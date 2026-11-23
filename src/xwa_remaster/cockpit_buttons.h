@@ -1,15 +1,25 @@
 #ifndef XWA_REMASTER_COCKPIT_BUTTONS_H
 #define XWA_REMASTER_COCKPIT_BUTTONS_H
 
-/* The buttons of the cockpit that a VR hand points at and presses.
+/* The buttons of the cockpit that a VR hand presses.
  *
  * A material of a model can have buttons: rectangles in its texture
  * coordinates, each with the name of an input action (the `buttons` of its
- * AERON_flight_model extension). Each frame, a ray goes from the fingertip
- * of each hand along the controller's aim. Where it first meets the cockpit,
- * or the other hand's model, on a material that has buttons, a dot is drawn.
- * On a button, the button's label is drawn too, and pulling the trigger does
- * the button's action. */
+ * AERON_flight_model extension). The cockpit and the other hand's model can
+ * have them. Each frame, each hand is tested in one of two ways:
+ *
+ * - Touch, as in XWAU: the nearest point on a button material, up to 5 cm
+ *   from the fingertip. The hand's model points when that point is on a
+ *   button. While the trigger is held there, the model moves so that the
+ *   fingertip touches the button.
+ * - Point: a ray from the fingertip along the controller's aim, up to the
+ *   first surface it hits. A beam shows it while the trigger is touched or
+ *   the ray is on a material that has buttons. The ray stays on a button a
+ *   little past its edge. Because pulling the trigger moves the ray, the
+ *   trigger presses the button that the ray was on a moment before.
+ *
+ * A dot is drawn on the material. On a button, the button's label is drawn
+ * too, and pulling the trigger does the button's action. */
 
 #include "aeron/render.h"
 #include "aeron/scene/scene3d.h"
@@ -20,9 +30,10 @@
 extern "C" {
 #endif
 
-/* The Cockpit Buttons option, the length of the ray in metres, and whether
- * the hand gets a short haptic tick on a button. */
-void XwaRemasterCockpitButtons_SetOptions(int enabled, float ray_m, int haptics);
+/* Sets the options: Cockpit Buttons on or off, Point mode (otherwise Touch
+ * mode), the length of the ray in metres, and whether a hand gets a short
+ * haptic tick on a button. */
+void XwaRemasterCockpitButtons_SetOptions(int enabled, int point_mode, float ray_m, int haptics);
 
 /* Tests the hands against the cockpit that the flight scene draws in this
  * frame, and does the press. `cockpit` is the cockpit's scene instance, and
@@ -32,14 +43,19 @@ void XwaRemasterCockpitButtons_SetOptions(int enabled, float ray_m, int haptics)
 void XwaRemasterCockpitButtons_Update(const AeronSceneMeshInstance* cockpit, const float seat_rows[9],
 									  const float seat_pos[3]);
 
-/* Whether the hand points at a material that has buttons: the dot shows, and
- * the hand's model points. `hand` is 0 for the left hand, 1 for the right. */
-int XwaRemasterCockpitButtons_OnPanel(int hand);
-/* Whether the hand points at a button: its trigger then presses the button,
- * and must not reach the bindings. */
+/* Whether the hand's model points: in Touch mode the fingertip is near a
+ * button, and in Point mode the beam shows. `hand` is 0 for the left hand, 1
+ * for the right. */
+int XwaRemasterCockpitButtons_Pointing(int hand);
+/* Whether the hand's trigger would press a button. The trigger must then
+ * not reach the bindings. */
 int XwaRemasterCockpitButtons_OnButton(int hand);
+/* Touch mode: while the trigger is held on a button, gives the scene offset
+ * that moves the hand's fingertip onto the button. Returns 0 otherwise. */
+int XwaRemasterCockpitButtons_FingerOffset(int hand, float out[3]);
 
-/* Prepares the dots and the labels on the HUD's planes, outside any pass.
+/* Prepares the beams, the dots and the labels on the HUD's planes, outside
+ * any pass.
  * `planes` is NULL when the HUD's markers aren't on planes: nothing is
  * drawn then. The seat camera is this frame's. */
 void XwaRemasterCockpitButtons_PrepareMarkers(AeronCommandBuffer* cmd, XwaRemasterAssets* assets,

@@ -43,6 +43,15 @@ typedef enum XwaModernVrStickMode {
 	XWA_MODERN_VR_STICK_MODE_COUNT,
 } XwaModernVrStickMode;
 
+/* How a VR hand reaches the cockpit's buttons. In both modes the trigger
+ * presses the button. Touch: the fingertip goes near the button, as in
+ * XWAU. Point: a beam from the fingertip points at the button. */
+typedef enum XwaModernVrButtonMode {
+	XWA_MODERN_VR_BUTTON_TOUCH = 0,
+	XWA_MODERN_VR_BUTTON_POINT,
+	XWA_MODERN_VR_BUTTON_MODE_COUNT,
+} XwaModernVrButtonMode;
+
 /* Head tracking on a screen: the player's head moves the flight view.
  * TrackIR reads the TrackIR software, or OpenTrack's "freetrack 2.0 Enhanced"
  * output, and only works on Windows. OpenTrack reads OpenTrack's "UDP over
@@ -88,9 +97,10 @@ typedef struct XwaModernInputOptions {
 	int vr_throttle;
 	/* Multiplies the hand travel that gives the stick's full deflection. */
 	float vr_stick_range;
-	/* A VR hand can point at the cockpit's buttons and press them, and how
-	 * far from the fingertip a button can be, in metres. */
+	/* Whether VR hands can press the cockpit's buttons, how they reach them,
+	 * and in Point mode the length of the beam, in metres. */
 	int vr_cockpit_buttons;
+	XwaModernVrButtonMode vr_button_mode;
 	float vr_button_ray_m;
 	XwaControllerOptions controllers;
 	/* Sorted with XwaKeyboardMapping_Sort. */

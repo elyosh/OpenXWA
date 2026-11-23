@@ -102,11 +102,15 @@ static XwaVrHandPose vr_hand_pose(const VrHandState* state) {
 	if (XwaVrStick_Held(hand)) {
 		return XWA_VR_HAND_POSE_GRASP;
 	}
-	/* It points at a panel that has buttons. */
-	if (XwaRemasterCockpitButtons_OnPanel(hand)) {
+	/* It is reaching for a cockpit button. */
+	if (XwaRemasterCockpitButtons_Pointing(hand)) {
 		return XWA_VR_HAND_POSE_POINT;
 	}
 	return state->hand.trigger >= VR_HAND_POINT_TRIGGER ? XWA_VR_HAND_POSE_POINT : XWA_VR_HAND_POSE_NEUTRAL;
+}
+
+float XwaRemasterVrHands_Trigger(int hand) {
+	return hand >= 0 && hand < 2 && s.hands[hand].hand.active ? s.hands[hand].hand.trigger : 0.0f;
 }
 
 int XwaRemasterVrHands_NeedSync(void) {
@@ -371,6 +375,14 @@ int XwaRemasterVrHands_Instance(int hand, const float seat_rows[9], const float 
 	AeronXrHand placed = state->hand;
 	placed.grip = vr_hand_placement(&state->hand);
 	vr_hand_transform(state->config, &placed, seat_rows, seat_pos, state->transform);
+	/* Touch mode: while the trigger presses a button, the hand moves onto
+	 * it. */
+	float onto[3];
+	if (XwaRemasterCockpitButtons_FingerOffset(hand, onto)) {
+		for (int row = 0; row < 3; row++) {
+			state->transform[row * 4 + 3] += onto[row];
+		}
+	}
 	state->transform_valid = 1;
 	memset(out, 0, sizeof *out);
 	out->mesh = mesh;

@@ -49,6 +49,10 @@ void XwaRemasterVrHands_PoseTransform(const AeronViewPose* pose, const float sea
  * that lies on a desk hasn't. */
 int XwaRemasterVrHands_Moved(int hand);
 
+/* How far the hand's trigger is pulled, from 0 to 1. 0 for a hand that
+ * isn't tracked. */
+float XwaRemasterVrHands_Trigger(int hand);
+
 /* The ray that a hand points with, in the scene: it starts at the fingertip
  * of the hand's model and follows the controller's aim. `direction` has a
  * length of 1. `units_per_m` gets the scene units for one metre of the

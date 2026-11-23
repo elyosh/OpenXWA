@@ -238,7 +238,20 @@ static void XwaVrTrackingPage_VrControls(AeronUiContext* ui) {
 	}
 	AeronUi_Help(ui, "How far your hand moves for the stick's full travel.");
 	changed |= AeronUi_Toggle(ui, "Cockpit Buttons", &options.vr_cockpit_buttons) != 0;
-	AeronUi_Help(ui, "Point at a cockpit button and pull the trigger to press it.");
+	AeronUi_Help(ui, "Press the cockpit's buttons with your hands.");
+	if (options.vr_cockpit_buttons) {
+		static const char* const button_modes[] = { "Touch", "Point" };
+		int button_mode = (int)options.vr_button_mode;
+		if (AeronUi_Selector(ui, "Button Mode", &button_mode, button_modes,
+							 XWA_MODERN_VR_BUTTON_MODE_COUNT)) {
+			options.vr_button_mode = (XwaModernVrButtonMode)button_mode;
+			changed = true;
+		}
+		if (options.vr_button_mode == XWA_MODERN_VR_BUTTON_TOUCH)
+			AeronUi_Help(ui, "Bring your fingertip to a button and pull the trigger to press it.");
+		else
+			AeronUi_Help(ui, "Point the beam at a button and pull the trigger to press it.");
+	}
 	if (changed && !XwaModernInputOptions_Set(&options))
 		XwaOptionsWindow_ReportError("The VR options are invalid.");
 }

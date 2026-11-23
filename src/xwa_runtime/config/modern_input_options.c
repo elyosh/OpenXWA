@@ -59,6 +59,8 @@ int XwaModernInputOptions_Validate(const XwaModernInputOptions* options, char* e
 	if (options->vr_stick < XWA_MODERN_VR_STICK_OFF || options->vr_stick >= XWA_MODERN_VR_STICK_MODE_COUNT ||
 		!(options->vr_stick_range >= XWA_MODERN_VR_STICK_RANGE_MIN) ||
 		options->vr_stick_range > XWA_MODERN_VR_STICK_RANGE_MAX ||
+		options->vr_button_mode < XWA_MODERN_VR_BUTTON_TOUCH ||
+		options->vr_button_mode >= XWA_MODERN_VR_BUTTON_MODE_COUNT ||
 		!(options->vr_button_ray_m >= XWA_MODERN_VR_BUTTON_RAY_MIN_M) ||
 		options->vr_button_ray_m > XWA_MODERN_VR_BUTTON_RAY_MAX_M) {
 		return XwaModernInputOptions_Error(error, error_size, "VR controller setting is invalid");
@@ -96,7 +98,8 @@ int XwaModernInputOptions_Equal(const XwaModernInputOptions* a, const XwaModernI
 		   a->vr_mod_keyboard == b->vr_mod_keyboard && a->vr_menu_controllers == b->vr_menu_controllers &&
 		   a->vr_stick == b->vr_stick && a->vr_stick_hand == b->vr_stick_hand &&
 		   a->vr_throttle == b->vr_throttle && a->vr_stick_range == b->vr_stick_range &&
-		   a->vr_cockpit_buttons == b->vr_cockpit_buttons && a->vr_button_ray_m == b->vr_button_ray_m &&
+		   a->vr_cockpit_buttons == b->vr_cockpit_buttons && a->vr_button_mode == b->vr_button_mode &&
+		   a->vr_button_ray_m == b->vr_button_ray_m &&
 		   XwaControllerOptions_Equals(&a->controllers, &b->controllers) &&
 		   XwaKeyboardMapping_Equal(&a->keyboard, &b->keyboard);
 }

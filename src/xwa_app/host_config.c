@@ -830,6 +830,7 @@ static int host_config_input_int(const AeronConfigFile* config, const char* key,
 
 static const char* const k_vr_stick_names[XWA_MODERN_VR_STICK_MODE_COUNT] = { "off", "tilt", "slide" };
 static const char* const k_vr_hand_names[] = { "left", "right" };
+static const char* const k_vr_button_mode_names[XWA_MODERN_VR_BUTTON_MODE_COUNT] = { "touch", "point" };
 static const char* const k_head_tracking_names[XWA_MODERN_HEAD_TRACKING_COUNT] = { "off", "trackir",
 																				   "opentrack" };
 
@@ -916,14 +917,18 @@ static int host_config_input_scalars(const AeronConfigFile* config, int required
 		return 0;
 	}
 	out->head_tracking = (XwaModernHeadTracking)head_tracking;
+	int button_mode = out->vr_button_mode;
 	if (!host_config_input_bool(config, "input.vr_cockpit_buttons", required, &out->vr_cockpit_buttons, error,
 								error_size) ||
+		!host_config_input_name(config, "input.vr_button_mode", required, k_vr_button_mode_names,
+								XWA_MODERN_VR_BUTTON_MODE_COUNT, &button_mode, error, error_size) ||
 		!host_config_input_float(config, "input.vr_stick_range", required, XWA_MODERN_VR_STICK_RANGE_MIN,
 								 XWA_MODERN_VR_STICK_RANGE_MAX, &out->vr_stick_range, error, error_size) ||
 		!host_config_input_float(config, "input.vr_button_ray_m", required, XWA_MODERN_VR_BUTTON_RAY_MIN_M,
 								 XWA_MODERN_VR_BUTTON_RAY_MAX_M, &out->vr_button_ray_m, error, error_size)) {
 		return 0;
 	}
+	out->vr_button_mode = (XwaModernVrButtonMode)button_mode;
 
 	node = AeronConfigFile_GetNode(config, "input.mouse_mode");
 	if (!node) {
@@ -1290,6 +1295,10 @@ static int host_config_set_input_options(AeronConfigFile* document, const XwaMod
 										defaults->vr_throttle, error) &&
 			 host_config_set_input_bool(document, "input.vr_cockpit_buttons", options->vr_cockpit_buttons,
 										defaults->vr_cockpit_buttons, error) &&
+			 (options->vr_button_mode == defaults->vr_button_mode
+				  ? host_config_remove_key(document, "input.vr_button_mode", error)
+				  : AeronConfigFile_SetString(document, "input.vr_button_mode",
+											  k_vr_button_mode_names[options->vr_button_mode], error)) &&
 			 (options->vr_button_ray_m == defaults->vr_button_ray_m
 				  ? host_config_remove_key(document, "input.vr_button_ray_m", error)
 				  : AeronConfigFile_SetFloat(document, "input.vr_button_ray_m", options->vr_button_ray_m,

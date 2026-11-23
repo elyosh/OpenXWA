@@ -970,15 +970,15 @@ Each hand, `left` and `right`, can have these keys:
 | `model` | The name that the hand's model files start with, without a folder or an extension. | `vr_hand_left`, `vr_hand_right` |
 | `offset_m` | Where the model's origin is on the hand, in metres, in the space of the grip pose. | `[0, 0, 0]` |
 | `rotation_deg` | How the model is turned before it is moved by `offset_m`: degrees around X, then Y, then Z. | `[0, 0, 0]` |
-| `tip_m` | The tip of the index finger of the pointing model, in metres, in the model's own space. | `[0, -0.128, -0.01]` |
+| `tip_m` | The tip of the index finger of the pointing model, in metres, in the model's own space. The hand presses the cockpit's buttons from this point. | `[0, -0.128, -0.01]` |
 
 A hand has up to three models in `flight/models`, one for each pose:
 
 | File | When it is shown |
 |-|-|
 | `<model>_neutral.glb` | The hand is at rest. This file is required. |
-| `<model>_point.glb` | The player touches the trigger. Without the file, the neutral model is shown. |
-| `<model>_grasp.glb` | Not used yet. |
+| `<model>_point.glb` | The player touches the trigger, or the hand reaches for a [cockpit button](materials.md#cockpit-buttons). Without the file, the neutral model is shown. |
+| `<model>_grasp.glb` | The hand holds the virtual stick or throttle. Without the file, the neutral model is shown. |
 
 Each file is a [model](models.md) with one part and no animation. A mod
 replaces a hand when it has the neutral model of that hand. The hand then
@@ -996,7 +996,7 @@ All the keys are optional. If a hand has a wrong value, the game ignores
 all the keys of that hand and writes an error in the log.
 
 The player can hide the hands with **Show Hands**, or keep OpenXWA's own
-hands by turning **Use the Mod's Hands** off, in the Controllers options.
+hands by turning **Use the Mod's Hands** off, in the VR & Tracking options.
 
 ### particle_lights
 

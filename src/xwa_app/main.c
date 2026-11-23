@@ -188,8 +188,9 @@ static void apply_modern_input_options(const XwaModernInputOptions* options) {
 	XwaVrHands_SetUseMod(options->vr_mod_hands);
 	XwaVrKeyboard_SetUseMod(options->vr_mod_keyboard);
 	XwaRemasterMenuHands_SetControllers(options->vr_menu_controllers);
-	XwaRemasterCockpitButtons_SetOptions(options->vr_cockpit_buttons, options->vr_button_ray_m,
-										 options->rumble_enabled);
+	XwaRemasterCockpitButtons_SetOptions(options->vr_cockpit_buttons,
+										 options->vr_button_mode == XWA_MODERN_VR_BUTTON_POINT,
+										 options->vr_button_ray_m, options->rumble_enabled);
 	XwaRemasterVrKeyboard_SetHaptics(options->rumble_enabled);
 	Config_ApplyModernInputOptions(options);
 }

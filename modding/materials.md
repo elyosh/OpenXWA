@@ -405,10 +405,10 @@ hologram.
 
 ## Cockpit buttons
 
-A material can have buttons: rectangles of its texture coordinates that a
-player in VR can press. The player points a hand at the cockpit. A dot shows
-where the hand points on a material that has buttons. On a button, the
-button's label shows too, and the trigger presses it.
+A material can have buttons: rectangles in its texture coordinates that a
+player in VR presses with the trigger. The player either touches the button
+with a fingertip, as in XWAU, or points a beam at it, depending on the
+**Button Mode** option. On a button, the button's label shows.
 
 ```json
 "extensions": {
@@ -426,19 +426,19 @@ button's label shows too, and the trigger presses it.
 |-|-|
 | `rect` | Required. `[u0, v0, u1, v1]` in the material's texture coordinates, as for a screen's `dst`. The corners can be in any order. |
 | `action` | Required. The name of an input action, as in the key bindings of `config.yaml`, such as `cycle_weapon`. |
-| `label` | The text shown when the hand points at the button. Without it, the game shows the action's name from the options. |
+| `label` | The text shown when the hand is on the button. Without it, the game shows the action's name from the options. |
 
 - A material has up to 80 buttons, and a model up to 256.
 - When two buttons of a material overlap, the first one in the list is
   pressed.
 - A button with an action that the game doesn't know does nothing. The game
   logs a warning for it.
-- A button only works where the player can see it: another part of the
-  cockpit in front of it blocks it. Glass and holograms don't.
+- In Point mode, another part of the cockpit in front of a button blocks
+  it. Glass and holograms don't. In Touch mode, only the distance counts.
 - Buttons work in the cockpit of the player's craft, and on the models of
   the [VR hands](flight.md#vr_hands), where the other hand can press them.
 - The player can turn the buttons off with **Cockpit Buttons** in the
-  Controllers options.
+  VR & Tracking options.
 
 The importer converts the Active Cockpit files of an XWAU mod
 (`DynamicCockpit/<Cockpit>.ac`) into buttons. See
