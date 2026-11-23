@@ -301,10 +301,10 @@ static char* glove_buttons(const char* settings_path, int hand, const XwauNames*
 			}
 		} else if (inside && strcasecmp(param, "action") == 0) {
 			char key[64];
-			/* XWAU compares these rectangles with the OBJ file's texture
-			   coordinates, which count V from the bottom of the image. */
+			/* XWAU doesn't flip these rectangles. It flips the V of the
+			   glove's OBJ files instead, as mesh_corner does. */
 			const int result =
-				XwauActiveCockpit_ParseAction(value, width, height, true, names, &buttons[count], key);
+				XwauActiveCockpit_ParseAction(value, width, height, false, names, &buttons[count], key);
 			if (result == 0)
 				ToolLog_Write(TOOL_LOG_INFO,
 							  "VR gloves: the key %s has no action in the game's default key bindings, so "
