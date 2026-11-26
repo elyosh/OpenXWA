@@ -8944,9 +8944,14 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 			paused = snap->game_time_ticks == prev->game_time_ticks;
 			mb_regen =
 				!paused || fl_temporal_pose_changed(snap, prev) || preview_rotation_changed || head_moved;
-			/* Prev lookup by stable identity: objectSignature is unique
-			 * per spawn (slot reuse bumps it), so signature + slot pins
-			 * the same live object across the pair. */
+			/* Find each object in the previous snapshot by slot and
+			 * objectSignature. Only objects made by Object_Create get a new
+			 * signature (object.c). Slots taken with
+			 * Object_AllocSlotForGenus keep the old one, or get 1 in
+			 * multiplayer and films, and an object that turns into an
+			 * explosion keeps its own. So the match can be another object
+			 * that took the same slot. Users that care check the type too,
+			 * as fl_derive_object_billboard does. */
 			if (fl_reserve_prev_index(snap->flight_object_count)) {
 				for (uint32_t i = 0; i < snap->flight_object_count; i++) {
 					const XwaFlightObject* f = &snap->flight_objects[i];
