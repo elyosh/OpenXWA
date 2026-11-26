@@ -23,6 +23,11 @@
  *   each level's last layer whole, empty rows included; --staging: as --slabs, but the workers lay the blocks out
  *   straight into staging buffers the render thread mapped, which it then copies from (Aeron_MapStagingBuffer), with
  *   rows and offsets aligned as D3D12 wants.
+ * A version 3 pack is already in that layout (aeron/scene/volume_pack.h): with --staging, the workers unpack each
+ * chunk straight into its staging buffer and only add the slots' layer to the indexes. With an older pack, they unpack
+ * it, lay the blocks out into the staging buffer and build the indexes from the bricks' records, as the game would.
+ * In both cases the render thread copies the same things: the blocks, the flames, both indexes and the glow. A
+ * version 3 pack only runs with --staging.
  * Run it under `taskpolicy -c background` on a Mac for its efficiency cores, as a stand-in for a slower CPU.
  */
 #include "aeron/main.h" /* SDL_main on platforms that need it */
@@ -39,16 +44,17 @@
 #include <string.h>
 
 #define MAX_EXPLOSIONS 16
-/* atlas: slots per side (384 texels), so a row of blocks is 768 bytes in BC4 and 1536 in BC5, multiples of 256 as
- * D3D12 wants for copies (see Aeron_UploadTextureFromStagingCmd) */
-#define AS 32
-#define AD 40 /* slot layers (480 texels deep) */
+/* atlas: slots per side, as a version 3 pack lays its bricks out (768 texels), so a row of blocks is 1536 bytes in
+ * BC4 and 3072 in BC5, multiples of 256 as D3D12 wants for copies (see Aeron_UploadTextureFromStagingCmd), and a
+ * slice of any number of rows of slots a multiple of 512. A level's bricks always fit in one layer. */
+#define AS PACK_ATLAS_SLOTS
+#define AD 16 /* slot layers (192 texels deep) */
 /* The glow, in BC7: per slice, GLOW_ROW texels per row in the staging buffer (16 blocks, 256 bytes) and GLOW_TALL rows
  * (14 rows of blocks), so a slice is 3584 bytes, a multiple of 512, as D3D12 wants for copies of several slices. The
  * glow's tiles in its texture are GLOW_TALL texels tall too, since D3D12 also wants the rows per slice to be the copy's
  * height: the last 4 rows are empty. */
-#define GLOW_ROW 64
-#define GLOW_TALL 56
+#define GLOW_ROW PACK_GLOW_ROW
+#define GLOW_TALL PACK_GLOW_TALL
 #define GLOW_SLICE (GLOW_ROW / 4 * 16 * (GLOW_TALL / 4))
 /* A version 1 pack, for comparison: its glow in RGBA8, GLOW_ROW texels of 4 bytes per row, the tiles 52 tall. */
 static int g_glow_rgba8;
@@ -58,6 +64,9 @@ static int g_glow_rgba8;
 static uint8_t*          g_data;
 static const PackHeader* g_head;
 static const PackChunk*  g_chunks;
+static int               g_v3; /* a version 3 pack */
+/* the levels' bricks per axis, their first texel in a region of the index, and its width */
+static int g_level_nb[8], g_level_offset[8], g_index_w;
 
 static const PackChunk* find_chunk(int frame, int level) {
 	for (uint32_t c = 0; c < g_head->chunk_count; ++c)
@@ -76,11 +85,15 @@ typedef struct Job {
 	uint8_t* layers[2]; /* --slabs: the density and flame blocks in the atlas's layer layout, made by the worker */
 	int      layer_count[2];
 	int      last_rows[2]; /* the last layer's rows of slots (the others have AS) */
-	/* --staging: the buffer the worker lays the blocks out in, mapped by the render thread, and where the flame
-	 * blocks start in it */
+	/* --staging: the buffer the worker lays the blocks out in (or unpacks a version 3 chunk into), mapped by the
+	 * render thread; where the flame blocks and the indexes start in it, and the indexes' rows per slice */
 	AeronStagingBuffer* stage;
 	uint8_t*            mapped;
-	uint32_t            flames_at;
+	uint32_t            flames_at, index_at, flame_index_at, index_rows;
+	/* --staging: the atlas layers the render thread gave the level's density and flames when it asked for it, and
+	 * the level's rows of slots of each */
+	int layer[2], rows[2];
+	uint32_t density_at;
 } Job;
 
 #define MAX_JOBS 1024
@@ -103,8 +116,7 @@ static size_t row_bytes_of(int bytes) {
 }
 
 /* The layers' size for n bricks: count layers, the last with last_rows rows of slots. Each layer is AS rows, but the
- * last only its rows with bricks (all AS with --pad-layers), so the upload has no empty rows. With --staging the last
- * layer's rows are even, so a BC4 slice is a multiple of 512 bytes (D3D12's rule for copies of several slices). */
+ * last only its rows with bricks (all AS with --pad-layers), so the upload has no empty rows. */
 static size_t layers_size(uint32_t n, int bytes, int* count, int* last_rows) {
 	const int per_layer = AS * AS;
 	*count              = (int)((n + per_layer - 1) / per_layer);
@@ -114,8 +126,6 @@ static size_t layers_size(uint32_t n, int bytes, int* count, int* last_rows) {
 		return 0;
 	}
 	*last_rows = g_pad_layers ? AS : (int)((in_last + AS - 1) / AS);
-	if (g_slabs == 3 && *last_rows % 2)
-		++*last_rows;
 	return ((size_t)(*count > 0 ? *count - 1 : 0) * AS + *last_rows) * row_bytes_of(bytes);
 }
 
@@ -139,6 +149,79 @@ static void layers_into(uint8_t* mem, const uint8_t* src, uint32_t n, int bytes,
 static AeronStagingBuffer* g_stage_free[MAX_JOBS];
 static int                 g_stage_free_count;
 static uint32_t            g_stage_size;
+
+/* --staging, a pack before version 3: the level's index and flame index built from the bricks' records and the empty
+ * bricks' distances, with the slots' layer, as the game would. They're built in ordinary memory, laid out as a version
+ * 3 pack stores them, then written into the staging buffer from `end` on, once and in order. */
+static void job_index_v2(Job* job, const uint32_t head[4], uint32_t end) {
+	const uint32_t n = head[0], nf = head[1], nb = head[2];
+	const int      bytes = job->level == 0 ? 8 : 16;
+	const uint8_t* rec   = job->out + 16;
+	const uint8_t* dist  = rec + (size_t)n * 8 + (size_t)n * BLOCKS * bytes + (size_t)nf * BLOCKS * 8;
+	job->index_rows      = (nb + 1) & ~1u;
+	const uint32_t ib = pack_index_bytes(nb, job->index_rows), fia = pack_align(ib);
+	job->index_at       = pack_align(end);
+	job->flame_index_at = job->index_at + fia;
+	if (job->flame_index_at + ib > g_stage_size) {
+		fprintf(stderr, "staging buffer too small for frame %d level %d's indexes\n", job->frame, job->level);
+		abort();
+	}
+	uint8_t* local = calloc(fia + ib, 1);
+	uint8_t *index = local, *fidx = local + fia;
+	for (uint32_t x = 0; x < nb; ++x)
+		for (uint32_t y = 0; y < nb; ++y)
+			for (uint32_t z = 0; z < nb; ++z)
+				index[(((size_t)x * job->index_rows + y) * PACK_INDEX_ROW + z) * 4 + 3] = dist[((size_t)x * nb + y) * nb + z];
+	uint32_t fi = 0;
+	for (uint32_t i = 0; i < n; ++i) {
+		const uint8_t* r  = rec + (size_t)i * 8;
+		const size_t   at = (((size_t)r[0] * job->index_rows + r[1]) * PACK_INDEX_ROW + r[2]) * 4;
+		index[at] = (uint8_t)(i % AS), index[at + 1] = (uint8_t)(i / AS), index[at + 2] = (uint8_t)job->layer[0], index[at + 3] = 0;
+		if (r[4])
+			fidx[at] = (uint8_t)(fi % AS), fidx[at + 1] = (uint8_t)(fi / AS), fidx[at + 2] = (uint8_t)job->layer[1], ++fi;
+		else
+			fidx[at] = fidx[at + 1] = fidx[at + 2] = 255;
+		fidx[at + 3] = r[3];
+	}
+	memcpy(job->mapped + job->index_at, local, fia + ib);
+	free(local);
+}
+
+/* --staging, a version 3 pack: the chunk unpacked into ordinary memory, a level's indexes given the slots' layer (the
+ * level starts at row 0 of it here), then the whole chunk written into the staging buffer once, in order. Unpacking
+ * straight into the staging buffer made the worker about 7 times slower on an M4 Pro: zstd reads back what it has
+ * written, and staging memory is slow to read. */
+static void job_unpack_v3(Job* job, const PackChunk* c) {
+	job->size = 0;
+	if (c->size > g_stage_size)
+		return;
+	uint8_t*     local = malloc(c->size ? c->size : 1);
+	const size_t z     = ZSTD_decompress(local, c->size, g_data + c->offset, c->packed);
+	if (ZSTD_isError(z) || z != c->size || (job->level < PACK_LEVEL_TABLES && c->size < sizeof(PackLevelHead))) {
+		free(local);
+		return;
+	}
+	if (job->level < PACK_LEVEL_TABLES) {
+		const PackLevelHead* h  = (const PackLevelHead*)local;
+		const uint32_t       nb = h->nb, ir = h->index_rows;
+		uint8_t *            index = local + h->index_at, *fidx = local + h->flame_index_at;
+		for (uint32_t x = 0; x < nb; ++x)
+			for (uint32_t y = 0; y < nb; ++y)
+				for (uint32_t zz = 0; zz < nb; ++zz) {
+					const size_t e = (((size_t)x * ir + y) * PACK_INDEX_ROW + zz) * 4;
+					if (index[e + 3] == 0) {
+						index[e + 2] = (uint8_t)job->layer[0];
+						if (fidx[e] != 255)
+							fidx[e + 2] = (uint8_t)job->layer[1];
+					}
+				}
+		job->rows[0] = (int)h->rows, job->rows[1] = (int)h->flame_rows, job->index_rows = ir;
+		job->density_at = h->density_at, job->flames_at = h->flames_at, job->index_at = h->index_at, job->flame_index_at = h->flame_index_at;
+	}
+	memcpy(job->mapped, local, c->size);
+	job->size = c->size;
+	free(local);
+}
 
 static void job_layers(Job* job) {
 	uint32_t head[4];
@@ -165,6 +248,9 @@ static void job_layers(Job* job) {
 			mem = job->layers[part] = calloc(size ? size : 1, 1);
 		if (mem)
 			layers_into(mem, blk[part], head[part], b, job->layer_count[part], job->last_rows[part]);
+		job->rows[part] = job->layer_count[part] ? job->last_rows[part] : 0;
+		if (g_slabs == 3 && part)
+			job_index_v2(job, head, job->flames_at + (uint32_t)size);
 	}
 }
 
@@ -204,16 +290,18 @@ static int SDLCALL worker_main(void* user) {
 		Job*             job = &g_jobs[j];
 		const double     t0  = now_s();
 		const PackChunk* c   = find_chunk(job->frame, job->level);
-		job->out             = c ? malloc(c->size) : NULL;
+		job->out             = c && !g_v3 ? malloc(c->size) : NULL;
 		job->size            = 0;
-		if (c && job->out) {
+		if (c && g_v3)
+			job_unpack_v3(job, c);
+		else if (c && job->out) {
 			const size_t z = ZSTD_decompress(job->out, c->size, g_data + c->offset, c->packed);
 			job->size      = ZSTD_isError(z) ? 0 : z;
 		}
 		job->layers[0] = job->layers[1] = NULL;
-		if (job->size && job->level != 255 && (g_slabs == 1 || g_slabs == 3))
+		if (!g_v3 && job->size && job->level != 255 && (g_slabs == 1 || g_slabs == 3))
 			job_layers(job);
-		if (job->size && job->level == 255 && g_slabs == 3)
+		if (!g_v3 && job->size && job->level == 255 && g_slabs == 3)
 			job_glow(job, (int)g_head->glow_size);
 		job->ms = (now_s() - t0) * 1000.0;
 		SDL_LockMutex(g_lock);
@@ -236,8 +324,14 @@ static void queue_job(int explosion, int frame, int level) {
 			exit(1);
 		}
 	}
+	/* --staging: the level's atlas layers, given now so the worker can put them in the indexes */
+	static int next_layer[3];
+	int        layer[2] = { 0, 0 };
+	if (g_slabs == 3 && level < PACK_LEVEL_TABLES)
+		layer[0] = next_layer[level == 0 ? 0 : 1]++ % AD, layer[1] = next_layer[2]++ % AD;
 	SDL_LockMutex(g_lock);
-	g_jobs[g_job_tail % MAX_JOBS] = (Job) { .explosion = explosion, .frame = frame, .level = level, .stage = stage, .mapped = mapped };
+	g_jobs[g_job_tail % MAX_JOBS] = (Job) { .explosion = explosion, .frame = frame, .level = level, .stage = stage, .mapped = mapped,
+											 .layer = { layer[0], layer[1] } };
 	++g_job_tail;
 	SDL_SignalCondition(g_wake);
 	SDL_UnlockMutex(g_lock);
@@ -300,6 +394,21 @@ int main(int argc, char** argv) {
 	}
 	g_head   = (const PackHeader*)g_data;
 	g_chunks = (const PackChunk*)(g_data + sizeof(PackHeader));
+	g_v3     = g_head->version >= 3;
+	if (g_v3 && g_slabs != 3) {
+		fprintf(stderr, "%s: a version 3 pack runs only with --staging\n", pack);
+		return 1;
+	}
+	if (g_head->levels > 8 || g_head->brick != 10 || g_head->slot != SLOT_TEXELS) {
+		fprintf(stderr, "%s: unexpected levels or bricks\n", pack);
+		return 1;
+	}
+	for (uint32_t L = 0; L < g_head->levels; ++L) {
+		g_level_nb[L]     = (int)(((g_head->grid >> L) + g_head->brick - 1) / g_head->brick);
+		g_level_offset[L] = g_index_w;
+		g_index_w += g_level_nb[L];
+	}
+	const int nb0 = g_level_nb[0];
 	if (playback_fps <= 0.0) {
 		/* the pack's rate: frame_seconds in NAME.yaml, beside NAME.volume */
 		char         yaml[1024];
@@ -344,11 +453,22 @@ int main(int argc, char** argv) {
 																		.debug_name = "glow" });
 	if (!glow_tex)
 		return 1;
-	/* --staging: one buffer per job, big enough for any chunk of levels 0 and 1 laid out (at most the chunk's size,
-	 * plus two rows of slots of padding per part and the alignment) or the glow */
+	/* --staging: the index and flame index, a region per explosion and frame (two frames each), rows per slice made
+	 * even as a version 3 pack stores them */
+	AeronTexture* index_tex[2];
+	for (int part = 0; part < 2; ++part)
+		if (!(index_tex[part] = Aeron_CreateTexture(&(AeronTextureDesc) { .width = g_index_w * MAX_EXPLOSIONS, .height = (nb0 + 1) & ~1,
+																		  .depth = nb0 * 2, .mip_count = 1, .format = AERON_TEXTURE_FORMAT_RGBA8_UNORM,
+																		  .usage = AERON_TEXTURE_USAGE_SAMPLED | AERON_TEXTURE_USAGE_TRANSFER_DST,
+																		  .debug_name = part ? "flame index" : "index" })))
+			return 1;
+	/* --staging: one buffer per job, big enough for any chunk of levels 0 and 1 (a version 3 chunk as it is; an older
+	 * one laid out: at most the chunk's size, plus a row of slots of padding per part, the indexes and the
+	 * alignment) or the glow */
+	const uint32_t index_room = 2 * pack_align(pack_index_bytes((uint32_t)nb0, (uint32_t)((nb0 + 1) & ~1))) + 2048;
 	for (uint32_t c = 0; c < g_head->chunk_count; ++c)
-		if (g_chunks[c].level <= 1 && g_chunks[c].size + 2 * row_bytes_of(16) * 2 + 1024 > g_stage_size)
-			g_stage_size = (uint32_t)(g_chunks[c].size + 2 * row_bytes_of(16) * 2 + 1024);
+		if (g_chunks[c].level <= 1 && g_chunks[c].size + 2 * row_bytes_of(16) + index_room > g_stage_size)
+			g_stage_size = (uint32_t)(g_chunks[c].size + 2 * row_bytes_of(16) + index_room);
 	if (glow_staged > g_stage_size)
 		g_stage_size = glow_staged;
 	if (g_slabs == 3)
@@ -422,21 +542,32 @@ int main(int argc, char** argv) {
 														   .width = glow, .height = g_glow_rgba8 ? glow : GLOW_TALL, .depth = glow,
 														   .row_length = GLOW_ROW, .rows_per_slice = g_glow_rgba8 ? 0 : GLOW_TALL };
 					uploaded += glow_staged;
-				} else
+				} else {
+					/* the level's density and flames: rows of slots into their layer (one each: a level fits in one),
+					 * then its index and flame index into the explosion's region for this frame */
 					for (int part = 0; part < 2; ++part) {
 						Atlas* at = part ? &atl[2] : &atl[job->level == 0 ? 0 : 1];
-						at->next  = (at->next + AS * AS - 1) / (AS * AS) * (AS * AS);
-						for (int l = 0; l < job->layer_count[part]; ++l) {
-							const int rows = l == job->layer_count[part] - 1 ? job->last_rows[part] : AS;
-							int       x, y, z;
-							slot_xyz(at->next, &x, &y, &z);
-							at->next += AS * AS;
-							sc[nsc++] = (AeronStagedTextureCopy) { .buffer = job->stage, .texture = at->tex, .z = z * SLOT_TEXELS, .width = AS * SLOT_TEXELS,
-																   .height = rows * SLOT_TEXELS, .depth = SLOT_TEXELS,
-																   .offset = (part ? job->flames_at : 0) + (uint32_t)((size_t)l * AS * row_bytes_of(at->bytes)) };
-							uploaded += rows * row_bytes_of(at->bytes);
+						if (!job->rows[part])
+							continue;
+						if (!g_v3 && job->layer_count[part] != 1) {
+							fprintf(stderr, "frame %d level %d: more bricks than an atlas layer holds\n", job->frame, job->level);
+							return 1;
 						}
+						sc[nsc++] = (AeronStagedTextureCopy) { .buffer = job->stage, .texture = at->tex, .z = job->layer[part] * SLOT_TEXELS,
+															   .width = AS * SLOT_TEXELS, .height = job->rows[part] * SLOT_TEXELS, .depth = SLOT_TEXELS,
+															   .offset = part ? job->flames_at : job->density_at };
+						uploaded += job->rows[part] * row_bytes_of(at->bytes);
 					}
+					const int nb = g_level_nb[job->level];
+					for (int part = 0; part < 2; ++part) {
+						sc[nsc++] = (AeronStagedTextureCopy) { .buffer = job->stage, .texture = index_tex[part],
+															   .x = g_index_w * job->explosion + g_level_offset[job->level], .z = nb0 * (job->frame % 2),
+															   .width = nb, .height = (int)job->index_rows, .depth = nb,
+															   .offset = part ? job->flame_index_at : job->index_at, .row_length = PACK_INDEX_ROW,
+															   .rows_per_slice = job->index_rows };
+						uploaded += pack_index_bytes((uint32_t)nb, job->index_rows);
+					}
+				}
 			} else if (job->level == 255) {
 				if (nup + 1 > cap)
 					cap = (nup + 1) * 2, up = realloc(up, sizeof *up * cap);
@@ -559,6 +690,7 @@ int main(int argc, char** argv) {
 		nz += cpu_ms[d] > 0.05;
 	}
 	qsort(cpu_ms + 1, display_frames - 1, sizeof(double), cmp_double);
+	printf("PACK version %u\n", g_head->version);
 	printf("STREAM %d explosion%s %s, %s, %d worker%s, %.3g frames per second, %.1f s: unpacked %.0f MB/s, uploaded %.0f MB/s; workers busy %.0f%% of one core; render thread "
 		   "%.3f ms per display frame on average, 99th percentile %.3f, largest %.3f (%d of %d display frames upload); GPU copies "
 		   "%.3f ms per display frame on average, largest %.3f (display frame %d; from the 30th on %.3f); %ld regions; %ld late\n",
@@ -574,6 +706,7 @@ int main(int argc, char** argv) {
 	for (int a = 0; a < 3; ++a)
 		Aeron_DestroyTexture(atl[a].tex);
 	Aeron_DestroyTexture(glow_tex);
+	Aeron_DestroyTexture(index_tex[0]), Aeron_DestroyTexture(index_tex[1]);
 	Aeron_Shutdown();
 	return 0;
 }

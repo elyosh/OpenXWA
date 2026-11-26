@@ -29,10 +29,11 @@
  *   - the explosion's light for ships: the fire seen from the 18 views of EmberGen's exports, summed over each view's
  *     pixels and weighted by the views' solid angles, then divided by the brightest channel of any frame (NAME.yaml's
  *     light, linear RGB, peak 1), as the impostor plan's light curve (docs/explosion_impostor_plan.md, 1.3).
- *   Each frame's tables and glow are one zstd chunk, and each frame's level another, so a renderer reads, unpacks and
- *   uploads only the levels it draws.
- *   The file: a header, a table of the chunks, then the chunks (see PackHeader, PackChunk, FrameInfo and the level
- *   chunk's layout at write_level).
+ *   Per frame, its tables are one zstd chunk, its glow another and each of its levels another, so a renderer reads,
+ *   unpacks and uploads only the levels it draws. Everything is stored in the layout the GPU copies it in (the bricks
+ *   as rows of atlas slots, the indexes with the bricks' slots, the rows padded as D3D12 wants), so a renderer copies
+ *   an unpacked chunk into a staging buffer as it is and uploads from there.
+ *   The file: a header, a table of the chunks, then the chunks (aeron/scene/volume_pack.h).
  *
  * The reading along one axis touches two neighbouring voxels (a 416 voxel centre is a quarter of a voxel from a 208
  * one: 3/4 of the nearer, 1/4 of the other), so every operator is applied a line of voxels at a time, and the normal
@@ -44,6 +45,7 @@
 #include "bc7_codec.h"
 
 #include <SDL3/SDL.h>
+#define ZSTD_STATIC_LINKING_ONLY /* ZSTD_c_literalCompressionMode */
 #include <zstd.h>
 
 #include <math.h>
@@ -699,11 +701,24 @@ static void level_brick(void* ctx, int i, int thread) {
 	}
 }
 
-/* A level's chunk, unpacked: uint32 brick_count, flame_count, nb, 0; brick_count records of 8 bytes (brick x, y, z on
- * numpy axes, densest 8-bit density of its 12^3 texels, 1 if it has flames, 3 zero bytes), in Morton order; their
- * blocks (BLOCKS_PER_SLOT per brick: BC4 at level 0, BC5 density then temperature at the others); the flame bricks'
- * BC4 blocks, in the same order; nb^3 distances (0 for the occupied bricks). */
-static void write_level(const Level* lv, int level, Buf* out) {
+/* n bricks' blocks (BLOCKS_PER_SLOT x bytes each, one brick after the other) laid out as the pack stores them: brick i
+ * at column i % PACK_ATLAS_SLOTS and row i / PACK_ATLAS_SLOTS, slice by slice (volume_pack.h). out holds
+ * pack_slots_bytes(rows, bytes) bytes, zeroed. */
+static void slots_layout(const uint8_t* src, uint32_t n, uint32_t rows, int bytes, uint8_t* out) {
+	const size_t bpr = PACK_ATLAS_SLOTS * 3, bh = (size_t)rows * 3; /* blocks per row, rows of blocks per slice */
+	for (uint32_t i = 0; i < n; ++i) {
+		const size_t   sx = i % PACK_ATLAS_SLOTS, sy = i / PACK_ATLAS_SLOTS;
+		const uint8_t* b  = src + (size_t)i * BLOCKS_PER_SLOT * bytes;
+		for (int w = 0; w < SLOT; ++w)
+			for (int r = 0; r < 3; ++r)
+				memcpy(out + (((size_t)w * bh + sy * 3 + r) * bpr + sx * 3) * bytes, b + ((size_t)(w * 3 + r) * 3) * bytes, (size_t)3 * bytes);
+	}
+}
+
+/* A level's chunk, unpacked (volume_pack.h): a PackLevelHead, the density blocks (BC4 at level 0, BC5 density then
+ * temperature at the others) and the flame blocks laid out as rows of slots, the index and the flame index. Its rows
+ * of slots go in *rows and *flame_rows. 0 if the level has more bricks than an atlas layer holds. */
+static int write_level(const Level* lv, int level, Buf* out, uint16_t* rows_out, uint16_t* flame_rows_out) {
 	const int    n = lv->n, nb = (n + BRICK - 1) / BRICK;
 	const size_t nbc = (size_t)nb * nb * nb;
 	uint8_t*     occ = calloc(nbc, 1);
@@ -751,13 +766,45 @@ static void write_level(const Level* lv, int level, Buf* out) {
 	parallel_for(count, level_brick, &job);
 	uint8_t* dist = malloc(nbc);
 	brick_distances(occ, nb, dist);
-	const uint32_t head[4] = { (uint32_t)count, (uint32_t)flames, (uint32_t)nb, 0 };
-	buf_put(out, head, sizeof head);
-	buf_put(out, job.records, (size_t)count * 8);
-	buf_put(out, job.blocks, (size_t)count * BLOCKS_PER_SLOT * bytes);
-	buf_put(out, job.flame_blocks, (size_t)flames * BLOCKS_PER_SLOT * 8);
-	buf_put(out, dist, nbc);
+	PackLevelHead head = { (uint32_t)count, (uint32_t)flames, (uint32_t)nb };
+	head.rows          = ((uint32_t)count + PACK_ATLAS_SLOTS - 1) / PACK_ATLAS_SLOTS;
+	head.flame_rows    = ((uint32_t)flames + PACK_ATLAS_SLOTS - 1) / PACK_ATLAS_SLOTS;
+	head.index_rows    = ((uint32_t)nb + 1) & ~1u;
+	const int ok       = head.rows <= PACK_ATLAS_SLOTS && nb <= PACK_INDEX_ROW;
+	if (!ok)
+		fprintf(stderr, "level %d: %d bricks, more than an atlas layer's %d\n", level, count, PACK_ATLAS_SLOTS * PACK_ATLAS_SLOTS);
+	else {
+		head.density_at     = pack_align(sizeof head);
+		head.flames_at      = pack_align(head.density_at + pack_slots_bytes(head.rows, (uint32_t)bytes));
+		head.index_at       = pack_align(head.flames_at + pack_slots_bytes(head.flame_rows, 8));
+		head.flame_index_at = pack_align(head.index_at + pack_index_bytes(head.nb, head.index_rows));
+		const size_t total  = head.flame_index_at + pack_index_bytes(head.nb, head.index_rows);
+		uint8_t*     chunk  = calloc(total, 1);
+		memcpy(chunk, &head, sizeof head);
+		slots_layout(job.blocks, head.bricks, head.rows, (int)bytes, chunk + head.density_at);
+		slots_layout(job.flame_blocks, head.flame_bricks, head.flame_rows, 8, chunk + head.flames_at);
+		uint8_t* index = chunk + head.index_at, *flame_index = chunk + head.flame_index_at;
+		/* the empty bricks' distances (the occupied ones' are 0), then the occupied bricks' slots */
+		for (int x = 0; x < nb; ++x)
+			for (int y = 0; y < nb; ++y)
+				for (int z = 0; z < nb; ++z)
+					index[(((size_t)x * head.index_rows + y) * PACK_INDEX_ROW + z) * 4 + 3] = dist[((size_t)x * nb + y) * nb + z];
+		for (int i = 0; i < count; ++i) {
+			const uint8_t* r  = job.records + (size_t)i * 8;
+			const size_t   at = (((size_t)r[0] * head.index_rows + r[1]) * PACK_INDEX_ROW + r[2]) * 4;
+			index[at] = (uint8_t)(i % PACK_ATLAS_SLOTS), index[at + 1] = (uint8_t)(i / PACK_ATLAS_SLOTS);
+			if (flame_of[i] >= 0)
+				flame_index[at] = (uint8_t)(flame_of[i] % PACK_ATLAS_SLOTS), flame_index[at + 1] = (uint8_t)(flame_of[i] / PACK_ATLAS_SLOTS);
+			else
+				flame_index[at] = flame_index[at + 1] = flame_index[at + 2] = 255;
+			flame_index[at + 3] = r[3];
+		}
+		buf_put(out, chunk, total);
+		free(chunk);
+		*rows_out = (uint16_t)head.rows, *flame_rows_out = (uint16_t)head.flame_rows;
+	}
 	free(occ), free(fl), free(keyed), free(order), free(flame_of), free(job.records), free(job.blocks), free(job.flame_blocks), free(dist);
+	return ok;
 }
 
 /* The next coarser level: density and flames the mean of 2 x 2 x 2 voxels; the temperature the mean over the voxels
@@ -814,11 +861,58 @@ static Level quantize(const LevelF* a) {
 	return l;
 }
 
-/* zstd-compresses buf as a chunk at the end of the file. */
+/* volume_fit's model: the fire tables are 16 temperatures by 8 flames, the albedo 16 by 8 densities */
+#define FIT_NT 16
+#define FIT_NF 8
+#define FIT_ND 8
+
+static float hg(float g, float c) {
+	return (1.0f - g * g) / (4.0f * 3.14159265f * powf(1.0f + g * g - 2.0f * g * c, 1.5f));
+}
+
+/* A frame's tables and lighting table, as half floats (volume_pack.h). */
+static void frame_tables(const FrameInfo* info, uint16_t* tables, uint16_t* lut) {
+	static const float shadow[6]  = { 0.0625f, 0.125f, 0.25f, 0.5f, 1.0f, 2.0f };
+	static const float phase_g[4] = { -0.3f, 0.0f, 0.3f, 0.6f };
+	/* rows 0-7 the fire per metre, 8-15 per extinction (over flames), 16-23 the albedo (over density) */
+	for (int iu = 0; iu < FIT_NT; ++iu)
+		for (int iv = 0; iv < 8; ++iv)
+			for (int c = 0; c < 4; ++c) {
+				tables[((size_t)iv * PACK_TABLE_W + iu) * 4 + c] = float_to_half(c < 3 ? info->fire[(iu * FIT_NF + iv) * 3 + c] : 0.0f);
+				tables[((size_t)(8 + iv) * PACK_TABLE_W + iu) * 4 + c] =
+					float_to_half(c < 3 ? info->fire[(FIT_NT * FIT_NF + iu * FIT_NF + iv) * 3 + c] : 0.0f);
+				tables[((size_t)(16 + iv) * PACK_TABLE_W + iu) * 4 + c] = float_to_half(c == 0 ? info->albedo[iu * FIT_ND + iv] : 0.0f);
+			}
+	for (int j = 0; j < PACK_LUT_COS; ++j)
+		for (int i = 0; i < PACK_LUT_TAU; ++i) {
+			const float cosv = -1.0f + 2.0f * j / (PACK_LUT_COS - 1);
+			const float s    = (float)i / (PACK_LUT_TAU - 1);
+			const float tau  = PACK_LUT_TAU_MAX * s * s;
+			for (int c = 0; c < 3; ++c) {
+				double v = 0.0;
+				for (int q = 0; q < 4; ++q)
+					for (int k = 0; k < 6; ++k)
+						v += info->light_mix[q * 6 + k] * hg(phase_g[q], cosv) * exp(-shadow[k] * info->light_alphas[c] * tau);
+				lut[((size_t)j * PACK_LUT_TAU + i) * 4 + c] = float_to_half((float)(v * info->light_tints[c]));
+			}
+			lut[((size_t)j * PACK_LUT_TAU + i) * 4 + 3] = 0;
+		}
+}
+
+/* zstd-compresses buf as a chunk at the end of the file: level 19, with the literals left uncompressed. The bytes
+ * zstd can't match here are mostly the BC blocks' near-random indices, which Huffman coding barely shrinks, and
+ * decoding it is the slow part of unpacking. On frame 30's levels 0 and 1 against level 9 with Huffman coding: 2.4%
+ * smaller and 22% faster to unpack (the study's "Pack version 3"). Any zstd decoder reads it. */
 static int write_chunk(FILE* f, const Buf* b, PackChunk* chunk, int frame, int level, size_t* packed_total) {
 	const size_t bound = ZSTD_compressBound(b->n);
 	void*        dst   = malloc(bound);
-	const size_t z     = ZSTD_compress(dst, bound, b->p, b->n, 9);
+	ZSTD_CCtx*   cctx  = ZSTD_createCCtx();
+	size_t       z     = cctx ? ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, 19) : (size_t)-1;
+	if (cctx && !ZSTD_isError(z))
+		z = ZSTD_CCtx_setParameter(cctx, ZSTD_c_literalCompressionMode, ZSTD_ps_disable);
+	if (cctx && !ZSTD_isError(z))
+		z = ZSTD_compress2(cctx, dst, bound, b->p, b->n);
+	ZSTD_freeCCtx(cctx);
 	if (ZSTD_isError(z)) {
 		fprintf(stderr, "zstd: %s\n", ZSTD_getErrorName(z));
 		free(dst);
@@ -876,7 +970,7 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 		free(axes);
 		return 0;
 	}
-	const int   chunks = nf * (1 + LEVELS);
+	const int   chunks = nf * (2 + LEVELS);
 	PackHeader  header = { "XWAVOL1", PACK_VERSION, (uint32_t)nf, LEVELS, 0, BRICK, SLOT, 0, (uint32_t)chunks, voxel,
 						   { origin[0], origin[1], origin[2] } };
 	PackChunk*  table  = calloc(chunks, sizeof(PackChunk));
@@ -974,10 +1068,26 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 			fprintf(stderr, "the light: the views' grid is wrong\n");
 			return 0;
 		}
+		/* the frame's tables chunk: FrameInfo, the tables and the lighting table */
 		Buf fb = { 0 };
-		buf_put(&fb, info, sizeof *info);
-		/* In BC7: the slices along x, one after the other, make a 2D image h wide (z) and h * h tall (x, then y). h is
-		 * a multiple of 4, so no block crosses two slices. Alpha is 255, so the encoder spends no bits on it. */
+		{
+			uint8_t* tc = calloc(pack_tables_chunk_bytes(), 1);
+			memcpy(tc, info, sizeof *info);
+			frame_tables(info, (uint16_t*)(tc + pack_tables_at()), (uint16_t*)(tc + pack_lut_at()));
+			buf_put(&fb, tc, pack_tables_chunk_bytes());
+			free(tc);
+		}
+		if (!write_chunk(f, &fb, &table[ci++], i, PACK_LEVEL_TABLES, &packed_frame))
+			return 0;
+		raw_frame += fb.n;
+		fb.n = 0;
+		/* The glow, in BC7: the slices along x, one after the other, make a 2D image h wide (z) and h * h tall (x, then
+		 * y). h is a multiple of 4, so no block crosses two slices. Alpha is 255, so the encoder spends no bits on it.
+		 * Then each slice's rows of blocks padded to PACK_GLOW_ROW texels, and the slices to PACK_GLOW_TALL rows. */
+		if (h % 4 || h > PACK_GLOW_ROW || h > PACK_GLOW_TALL) {
+			fprintf(stderr, "the glow is %d texels, not a multiple of 4 up to %d\n", h, PACK_GLOW_TALL);
+			return 0;
+		}
 		uint8_t*     glow8 = malloc((size_t)h * h * h * 4);
 		const size_t bc7   = bc7_codec_image_size(h, h * h);
 		uint8_t*     glow7 = malloc(bc7);
@@ -990,8 +1100,16 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 			fprintf(stderr, "the glow's BC7 encoding failed\n");
 			return 0;
 		}
-		buf_put(&fb, glow7, bc7);
-		if (!write_chunk(f, &fb, &table[ci++], i, 255, &packed_frame))
+		{
+			uint8_t*     gp  = calloc(pack_glow_bytes((uint32_t)h), 1);
+			const size_t row = (size_t)h / 4 * 16; /* a row of blocks, unpadded */
+			for (int x = 0; x < h; ++x)
+				for (int by = 0; by < h / 4; ++by)
+					memcpy(gp + ((size_t)x * (PACK_GLOW_TALL / 4) + by) * (PACK_GLOW_ROW / 4) * 16, glow7 + ((size_t)x * (h / 4) + by) * row, row);
+			buf_put(&fb, gp, pack_glow_bytes((uint32_t)h));
+			free(gp);
+		}
+		if (!write_chunk(f, &fb, &table[ci++], i, PACK_LEVEL_GLOW, &packed_frame))
 			return 0;
 		raw_frame += fb.n;
 		free(fb.p), free(glow8), free(glow7), free(glow);
@@ -1006,9 +1124,11 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 				fprintf(stderr, "level %d is %d voxels, odd: the grids should be 208^3\n", L, cur.n);
 				return 0;
 			}
-			write_level(&q, L, &lb);
-			if (!write_chunk(f, &lb, &table[ci++], i, L, &packed_level[L]))
+			uint16_t rows = 0, flame_rows = 0;
+			if (!write_level(&q, L, &lb, &rows, &flame_rows) || !write_chunk(f, &lb, &table[ci], i, L, &packed_level[L]))
 				return 0;
+			table[ci].rows = rows, table[ci].flame_rows = flame_rows;
+			++ci;
 			raw_level[L] += lb.n;
 			free(lb.p), free(q.d), free(q.t), free(q.f);
 			if (L + 1 < LEVELS) {

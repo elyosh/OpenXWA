@@ -773,9 +773,10 @@ static int pack_open(const char* path) {
 		return 0;
 	}
 	g_pack = (const PackHeader*)g_pack_data;
-	if (memcmp(g_pack->magic, "XWAVOL1", 8) || g_pack->version < 1 || g_pack->version > PACK_VERSION ||
+	/* versions 1 and 2 only: version 3 stores the bricks in the GPU's copy layout, which this program doesn't read */
+	if (memcmp(g_pack->magic, "XWAVOL1", 8) || g_pack->version < 1 || g_pack->version > 2 ||
 		sizeof(PackHeader) + (size_t)g_pack->chunk_count * sizeof(PackChunk) > size) {
-		fprintf(stderr, "%s: not a version 1 or %d explosion volume\n", path, PACK_VERSION);
+		fprintf(stderr, "%s: not a version 1 or 2 explosion volume\n", path);
 		return 0;
 	}
 	g_pack_chunks = (const PackChunk*)(g_pack_data + sizeof(PackHeader));
