@@ -632,6 +632,69 @@ if(WIN32)
 endif()
 
 if(XWA_BUILD_TOOLS)
+    # GPU time of ray-marching explosion volumes at 4K (explosion impostor
+    # plan, step 0). Its shaders land beside the others.
+    add_executable(volume_bench tools/volume_bench/volume_bench.c)
+    target_link_libraries(volume_bench PRIVATE aeron)
+    target_include_directories(volume_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
+    set_target_properties(volume_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    target_compile_definitions(volume_bench PRIVATE VOLUME_BENCH_SHADER_DIR="shaders")
+    aeron_compile_hlsl(VOLUME_BENCH_SHADER_OUTPUTS ${CMAKE_BINARY_DIR}/shaders
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_bench_march.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_bench_upsample.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_bench_impostor.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_bench_light.comp.hlsl)
+    add_custom_target(volume_bench_shaders DEPENDS ${VOLUME_BENCH_SHADER_OUTPUTS})
+    add_dependencies(volume_bench volume_bench_shaders aeron_shaders)
+
+    # The explosion fly-by of the volume study, drawn on the GPU with the
+    # fitted look (explosion_bakes/scripts/step0/gpu_flyby.py runs it).
+    add_executable(volume_flyby_gpu tools/volume_bench/volume_flyby_gpu.c)
+    # FLYBY_PACK reads volume_bake's packs: their layout, zstd and the BC decoder.
+    find_package(zstd REQUIRED CONFIG)
+    target_link_libraries(volume_flyby_gpu PRIVATE aeron $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    target_include_directories(volume_flyby_gpu PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/explosion_volume
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/bcdec)
+    set_target_properties(volume_flyby_gpu PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    target_compile_definitions(volume_flyby_gpu PRIVATE VOLUME_BENCH_SHADER_DIR="shaders")
+    aeron_compile_hlsl(VOLUME_FLYBY_SHADER_OUTPUTS ${CMAKE_BINARY_DIR}/shaders
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_flyby.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game_light.comp.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game_bricks.frag.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game_bricks_light.comp.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game_bricks_mid.comp.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/volume_bench/volume_game_bricks_fade.frag.hlsl)
+    add_custom_target(volume_flyby_shaders DEPENDS ${VOLUME_FLYBY_SHADER_OUTPUTS})
+    # volume_bench_upsample.frag comes from volume_bench_shaders.
+    add_dependencies(volume_flyby_gpu volume_flyby_shaders volume_bench_shaders aeron_shaders)
+
+    # The explosion volume's look fitted to EmberGen's renders (docs/explosion_volume_plan.md, step 1).
+    add_executable(volume_fit
+        tools/explosion_volume/volume_fit.c
+        tools/explosion_volume/volume_common.c
+        tools/explosion_volume/exr_read.cc
+        tools/explosion_volume/stb_zlib.c)
+    target_link_libraries(volume_fit PRIVATE aeron)
+    target_include_directories(volume_fit PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
+    set_target_properties(volume_fit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    # The explosion volume's data from the grids and the fit's tables (docs/explosion_volume_plan.md, step 1).
+    add_executable(volume_bake
+        tools/explosion_volume/volume_bake.c
+        tools/explosion_volume/volume_common.c)
+    find_package(zstd REQUIRED CONFIG)
+    # The glow in BC7: imgbake's encoder.
+    target_link_libraries(volume_bake PRIVATE aeron imgbake $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    set_target_properties(volume_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    add_executable(volume_stream_bench
+        tools/explosion_volume/volume_stream_bench.c
+        tools/explosion_volume/volume_common.c)
+    target_link_libraries(volume_stream_bench PRIVATE aeron $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    set_target_properties(volume_stream_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
     add_executable(mission_dump tools/mission_dump.c)
     target_include_directories(mission_dump PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)

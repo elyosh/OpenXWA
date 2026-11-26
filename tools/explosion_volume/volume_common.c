@@ -1,0 +1,502 @@
+/*
+ * Helpers shared by the explosion volume tools (volume_common.h).
+ */
+#include "volume_common.h"
+
+#include <SDL3/SDL.h>
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+int g_threads = 1;
+
+uint16_t float_to_half(float f) {
+	uint32_t x;
+	memcpy(&x, &f, 4);
+	const uint32_t sign = (x >> 16) & 0x8000;
+	int            exp  = (int)((x >> 23) & 0xff) - 127 + 15;
+	uint32_t       mant = x & 0x7fffff;
+	if (((x >> 23) & 0xff) == 0xff)
+		return (uint16_t)(sign | 0x7c00 | (mant ? 0x200 : 0));
+	if (exp >= 31)
+		return (uint16_t)(sign | 0x7c00);
+	if (exp <= 0) {
+		if (exp < -10)
+			return (uint16_t)sign;
+		mant |= 0x800000;
+		const int      shift = 14 - exp;
+		uint32_t       h     = mant >> shift;
+		const uint32_t rem = mant & ((1u << shift) - 1), half = 1u << (shift - 1);
+		if (rem > half || (rem == half && (h & 1)))
+			++h;
+		return (uint16_t)(sign | h);
+	}
+	uint32_t       h   = (uint32_t)exp << 10 | mant >> 13;
+	const uint32_t rem = mant & 0x1fff;
+	if (rem > 0x1000 || (rem == 0x1000 && (h & 1)))
+		++h; /* may carry into the exponent, which is the right rounding */
+	return (uint16_t)(sign | h);
+}
+
+int write_npy_cube_f16(const char* path, const float* data, int n) {
+	char header[128];
+	int  len = snprintf(header, sizeof header, "{'descr': '<f2', 'fortran_order': False, 'shape': (%d, %d, %d), }", n, n, n);
+	while ((10 + len + 1) % 64)
+		header[len++] = ' ';
+	header[len++] = '\n';
+	FILE* f = fopen(path, "wb");
+	if (!f)
+		return 0;
+	fwrite("\x93NUMPY\x01\x00", 1, 8, f);
+	fputc(len & 0xff, f);
+	fputc(len >> 8, f);
+	fwrite(header, 1, (size_t)len, f);
+	const size_t count = (size_t)n * n * n;
+	uint16_t*    buf   = malloc(count * 2);
+	if (!buf) {
+		fclose(f);
+		return 0;
+	}
+	for (size_t i = 0; i < count; ++i)
+		buf[i] = float_to_half(data[i]);
+	fwrite(buf, 2, count, f);
+	free(buf);
+	return !fclose(f);
+}
+
+double now_s(void) {
+	return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
+}
+
+float half_to_float(uint16_t h) {
+	const uint32_t sign = (uint32_t)(h & 0x8000) << 16, exp = (h >> 10) & 0x1f, mant = h & 0x3ff;
+	uint32_t       bits;
+	if (exp == 0) {
+		if (!mant)
+			bits = sign;
+		else {
+			int e = -1;
+			uint32_t m = mant;
+			do {
+				++e;
+				m <<= 1;
+			} while (!(m & 0x400));
+			bits = sign | ((uint32_t)(127 - 15 - e) << 23) | ((m & 0x3ff) << 13);
+		}
+	} else if (exp == 31)
+		bits = sign | 0x7f800000 | (mant << 13);
+	else
+		bits = sign | ((exp + 127 - 15) << 23) | (mant << 13);
+	float f;
+	memcpy(&f, &bits, 4);
+	return f;
+}
+
+char* read_file(const char* path, size_t* size) {
+	FILE* f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	fseek(f, 0, SEEK_END);
+	long n = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	char* data = n >= 0 ? malloc((size_t)n + 1) : NULL;
+	if (data && fread(data, 1, (size_t)n, f) != (size_t)n) {
+		free(data);
+		data = NULL;
+	}
+	fclose(f);
+	if (data) {
+		data[n] = 0;
+		if (size)
+			*size = (size_t)n;
+	}
+	return data;
+}
+
+/* A float16 .npy of shape (n, n, n), as export_grids.py writes it, as floats. */
+float* load_npy_cube(const char* path, int* n_out) {
+	size_t size = 0;
+	char*  data = read_file(path, &size);
+	if (!data)
+		return NULL;
+	float* out = NULL;
+	if (size > 10 && !memcmp(data, "\x93NUMPY", 6)) {
+		const int    major  = (unsigned char)data[6];
+		const size_t hlen   = major == 1 ? (size_t)((unsigned char)data[8] | (unsigned char)data[9] << 8)
+										 : (size_t)((unsigned char)data[8] | (unsigned char)data[9] << 8 | (unsigned char)data[10] << 16 |
+													(size_t)(unsigned char)data[11] << 24);
+		const size_t start  = (major == 1 ? 10 : 12) + hlen;
+		const char*  header = data + (major == 1 ? 10 : 12);
+		const char*  shape  = strstr(header, "'shape': (");
+		int          a = 0, b = 0, c = 0;
+		if (strstr(header, "'<f2'") && strstr(header, "'fortran_order': False") && shape &&
+			sscanf(shape, "'shape': (%d, %d, %d)", &a, &b, &c) == 3 && a == b && b == c && a > 1 &&
+			start + (size_t)a * a * a * 2 <= size) {
+			const size_t count = (size_t)a * a * a;
+			out                = malloc(count * sizeof(float));
+			for (size_t i = 0; out && i < count; ++i) {
+				uint16_t h;
+				memcpy(&h, data + start + 2 * i, 2);
+				out[i] = half_to_float(h);
+			}
+			*n_out = a;
+		}
+	}
+	if (!out)
+		fprintf(stderr, "%s: not a float16 cube .npy\n", path);
+	free(data);
+	return out;
+}
+
+/* ---- .npz writing and reading (numpy's np.savez: a zip of .npy files, stored) ---- */
+
+static uint32_t crc32_of(const unsigned char* p, size_t n) {
+	static uint32_t table[256];
+	static int      ready = 0;
+	if (!ready) {
+		for (uint32_t i = 0; i < 256; ++i) {
+			uint32_t c = i;
+			for (int k = 0; k < 8; ++k)
+				c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+			table[i] = c;
+		}
+		ready = 1;
+	}
+	uint32_t c = 0xffffffffu;
+	for (size_t i = 0; i < n; ++i)
+		c = table[(c ^ p[i]) & 0xff] ^ (c >> 8);
+	return c ^ 0xffffffffu;
+}
+
+
+static void put16(FILE* f, unsigned v) {
+	fputc(v & 0xff, f);
+	fputc((v >> 8) & 0xff, f);
+}
+static void put32(FILE* f, uint32_t v) {
+	put16(f, v & 0xffff);
+	put16(f, v >> 16);
+}
+
+int write_npz(const char* path, const NpyArray* arrays, int count) {
+	FILE* f = fopen(path, "wb");
+	if (!f)
+		return 0;
+	uint32_t       offsets[8], crcs[8], sizes[8];
+	unsigned char* blobs[8];
+	for (int a = 0; a < count; ++a) {
+		char header[256], shape[64];
+		if (arrays[a].ndim == 0)
+			snprintf(shape, sizeof shape, "()");
+		else if (arrays[a].ndim == 1)
+			snprintf(shape, sizeof shape, "(%d,)", arrays[a].shape[0]);
+		else
+			snprintf(shape, sizeof shape, "(%d, %d)", arrays[a].shape[0], arrays[a].shape[1]);
+		int len = snprintf(header, sizeof header, "{'descr': '<f8', 'fortran_order': False, 'shape': %s, }", shape);
+		while ((10 + len + 1) % 64)
+			header[len++] = ' ';
+		header[len++] = '\n';
+		const size_t elems = arrays[a].ndim == 0 ? 1 : arrays[a].ndim == 1 ? (size_t)arrays[a].shape[0]
+																			: (size_t)arrays[a].shape[0] * arrays[a].shape[1];
+		const size_t total = 10 + (size_t)len + elems * 8;
+		unsigned char* blob = malloc(total);
+		memcpy(blob, "\x93NUMPY\x01\x00", 8);
+		blob[8] = (unsigned char)(len & 0xff);
+		blob[9] = (unsigned char)(len >> 8);
+		memcpy(blob + 10, header, (size_t)len);
+		memcpy(blob + 10 + len, arrays[a].data, elems * 8);
+		blobs[a]   = blob;
+		sizes[a]   = (uint32_t)total;
+		crcs[a]    = crc32_of(blob, total);
+		offsets[a] = (uint32_t)ftell(f);
+		char name[64];
+		snprintf(name, sizeof name, "%s.npy", arrays[a].name);
+		put32(f, 0x04034b50);
+		put16(f, 20);
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0x21);
+		put32(f, crcs[a]);
+		put32(f, sizes[a]);
+		put32(f, sizes[a]);
+		put16(f, (unsigned)strlen(name));
+		put16(f, 0);
+		fwrite(name, 1, strlen(name), f);
+		fwrite(blob, 1, total, f);
+	}
+	const uint32_t cd = (uint32_t)ftell(f);
+	for (int a = 0; a < count; ++a) {
+		char name[64];
+		snprintf(name, sizeof name, "%s.npy", arrays[a].name);
+		put32(f, 0x02014b50);
+		put16(f, 20);
+		put16(f, 20);
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0x21);
+		put32(f, crcs[a]);
+		put32(f, sizes[a]);
+		put32(f, sizes[a]);
+		put16(f, (unsigned)strlen(name));
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0);
+		put16(f, 0);
+		put32(f, 0);
+		put32(f, offsets[a]);
+		fwrite(name, 1, strlen(name), f);
+		free(blobs[a]);
+	}
+	const uint32_t cd_size = (uint32_t)ftell(f) - cd;
+	put32(f, 0x06054b50);
+	put16(f, 0);
+	put16(f, 0);
+	put16(f, (unsigned)count);
+	put16(f, (unsigned)count);
+	put32(f, cd_size);
+	put32(f, cd);
+	put16(f, 0);
+	return !fclose(f);
+}
+
+/* One array of a stored .npz, as doubles (float64 or float32), up to `max` values; returns the count, -1 if missing. */
+int read_npz_array(const char* path, const char* name, double* out, int max) {
+	size_t size = 0;
+	char*  data = read_file(path, &size);
+	if (!data)
+		return -1;
+	char want[64];
+	snprintf(want, sizeof want, "%s.npy", name);
+	int    result = -1;
+	size_t p      = 0;
+	while (p + 30 <= size && !memcmp(data + p, "PK\x03\x04", 4)) {
+		const unsigned char* h       = (const unsigned char*)data + p;
+		const unsigned       method  = h[8] | h[9] << 8;
+		uint64_t             csize   = h[18] | h[19] << 8 | h[20] << 16 | (uint32_t)h[21] << 24;
+		const unsigned       nlen    = h[26] | h[27] << 8, xlen = h[28] | h[29] << 8;
+		const char*          ename   = data + p + 30;
+		const size_t         payload = p + 30 + nlen + xlen;
+		if (csize == 0xffffffffu) {
+			/* ZIP64 (numpy writes its .npz so): the sizes are in the extra field 0x0001, uncompressed then compressed */
+			for (size_t e = p + 30 + nlen; e + 4 <= payload;) {
+				const unsigned char* x  = (const unsigned char*)data + e;
+				const unsigned       id = x[0] | x[1] << 8, len = x[2] | x[3] << 8;
+				if (id == 1 && len >= 16) {
+					csize = 0;
+					for (int b = 7; b >= 0; --b)
+						csize = csize << 8 | x[4 + 8 + b];
+					break;
+				}
+				e += 4 + len;
+			}
+		}
+		if (nlen == strlen(want) && !memcmp(ename, want, nlen) && method == 0 && payload + 10 <= size) {
+			const char*  npy   = data + payload;
+			const size_t hlen  = (unsigned char)npy[8] | (unsigned char)npy[9] << 8;
+			const char*  hdr   = npy + 10;
+			const int    is64  = strstr(hdr, "'<f8'") != NULL && strstr(hdr, "'<f8'") < hdr + hlen;
+			const int    is32  = strstr(hdr, "'<f4'") != NULL && strstr(hdr, "'<f4'") < hdr + hlen;
+			const size_t bytes = csize - 10 - hlen;
+			const int    n     = (int)(bytes / (is64 ? 8 : 4));
+			if ((is64 || is32) && n <= max) {
+				for (int i = 0; i < n; ++i) {
+					if (is64)
+						memcpy(&out[i], hdr + hlen + 8 * (size_t)i, 8);
+					else {
+						float v;
+						memcpy(&v, hdr + hlen + 4 * (size_t)i, 4);
+						out[i] = v;
+					}
+				}
+				result = n;
+			}
+			break;
+		}
+		p = payload + csize;
+	}
+	free(data);
+	return result;
+}
+
+/* ---- Threads: a parallel loop over items, each thread with its index ---- */
+
+typedef struct Pool {
+	ItemFunc     func;
+	void*        ctx;
+	int          count, thread;
+	SDL_AtomicInt next;
+} Pool;
+typedef struct PoolThread {
+	Pool* pool;
+	int   index;
+} PoolThread;
+
+static int SDLCALL pool_main(void* user) {
+	PoolThread* t = user;
+	for (;;) {
+		const int item = SDL_AddAtomicInt(&t->pool->next, 1);
+		if (item >= t->pool->count)
+			break;
+		t->pool->func(t->pool->ctx, item, t->index);
+	}
+	return 0;
+}
+
+void parallel_for(int count, ItemFunc func, void* ctx) {
+	Pool pool = { func, ctx, count, 0 };
+	SDL_SetAtomicInt(&pool.next, 0);
+	PoolThread  args[MAX_THREADS];
+	SDL_Thread* threads[MAX_THREADS];
+	const int   n = g_threads < count ? g_threads : count;
+	for (int i = 1; i < n; ++i) {
+		args[i]    = (PoolThread) { &pool, i };
+		threads[i] = SDL_CreateThread(pool_main, "fit", &args[i]);
+	}
+	args[0] = (PoolThread) { &pool, 0 };
+	pool_main(&args[0]);
+	for (int i = 1; i < n; ++i)
+		SDL_WaitThread(threads[i], NULL);
+}
+
+
+/* scipy.ndimage.gaussian_filter of a cube (mode "reflect", truncate 4), one axis at a time. */
+typedef struct BlurJob {
+	const float* src;
+	float*       dst;
+	int          n, axis, radius;
+	const float* kernel;
+} BlurJob;
+
+static void blur_line(void* ctx, int item, int thread) {
+	(void)thread;
+	const BlurJob* j = ctx;
+	const int      n = j->n;
+	const size_t   stride = j->axis == 0 ? (size_t)n * n : j->axis == 1 ? (size_t)n : 1;
+	/* item: the line's position on the two other axes */
+	const int    a = item / n, b = item % n;
+	const size_t base = j->axis == 0 ? (size_t)a * n + b : j->axis == 1 ? (size_t)a * n * n + b : ((size_t)a * n + b) * n;
+	for (int i = 0; i < n; ++i) {
+		float s = 0.0f;
+		for (int k = -j->radius; k <= j->radius; ++k) {
+			int m = i + k;
+			while (m < 0 || m >= n)
+				m = m < 0 ? -m - 1 : 2 * n - m - 1;
+			s += j->kernel[k + j->radius] * j->src[base + (size_t)m * stride];
+		}
+		j->dst[base + (size_t)i * stride] = s;
+	}
+}
+
+float* gaussian_cube(const float* src, int n, double sigma) {
+	const int radius = (int)(4.0 * sigma + 0.5);
+	float*    kernel = malloc(sizeof(float) * (2 * radius + 1));
+	double    sum    = 0;
+	for (int k = -radius; k <= radius; ++k)
+		sum += exp(-0.5 * k * k / (sigma * sigma));
+	for (int k = -radius; k <= radius; ++k)
+		kernel[k + radius] = (float)(exp(-0.5 * k * k / (sigma * sigma)) / sum);
+	const size_t count = (size_t)n * n * n;
+	float *      a = malloc(count * sizeof(float)), *b = malloc(count * sizeof(float));
+	const float* in = src;
+	float*       out = a;
+	for (int axis = 0; axis < 3; ++axis) {
+		BlurJob job = { in, out, n, axis, radius, kernel };
+		parallel_for(n * n, blur_line, &job);
+		in  = out;
+		out = out == a ? b : a;
+	}
+	free(kernel);
+	free(out); /* the buffer not holding the result */
+	return (float*)in;
+}
+
+
+int cmp_double(const void* a, const void* b) {
+	const double x = *(const double*)a, y = *(const double*)b;
+	return x < y ? -1 : x > y;
+}
+
+double median(double* v, size_t n) {
+	if (!n)
+		return NAN;
+	qsort(v, n, sizeof *v, cmp_double);
+	return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+
+
+/* A float32 .npy of any shape. */
+int write_npy_f32(const char* path, const float* data, int ndim, const int* shape) {
+	char   header[256], dims[128] = "";
+	size_t count = 1;
+	for (int i = 0; i < ndim; ++i) {
+		char d[24];
+		snprintf(d, sizeof d, "%d, ", shape[i]);
+		strcat(dims, d);
+		count *= (size_t)shape[i];
+	}
+	dims[strlen(dims) - 2] = 0;
+	int len = snprintf(header, sizeof header, "{'descr': '<f4', 'fortran_order': False, 'shape': (%s), }", dims);
+	while ((10 + len + 1) % 64)
+		header[len++] = ' ';
+	header[len++] = '\n';
+	FILE* f = fopen(path, "wb");
+	if (!f)
+		return 0;
+	fwrite("\x93NUMPY\x01\x00", 1, 8, f);
+	fputc(len & 0xff, f);
+	fputc(len >> 8, f);
+	fwrite(header, 1, (size_t)len, f);
+	fwrite(data, sizeof(float), count, f);
+	return !fclose(f);
+}
+
+
+/* "a,b,c" into up to max numbers; returns the count, -1 on garbage. */
+int parse_list(const char* s, double* out, int max) {
+	int n = 0;
+	while (*s) {
+		char* end;
+		const double v = strtod(s, &end);
+		if (end == s || n == max)
+			return -1;
+		out[n++] = v;
+		s = end;
+		if (*s == ',')
+			++s;
+		else if (*s)
+			return -1;
+	}
+	return n;
+}
+
+/* A number after "key": in a small JSON text, or NAN. */
+double json_number_at(const char* json, const char* key, int index) {
+	char want[64];
+	snprintf(want, sizeof want, "\"%s\"", key);
+	const char* p = strstr(json, want);
+	if (!p)
+		return NAN;
+	p = strchr(p + strlen(want), ':');
+	if (!p)
+		return NAN;
+	++p;
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+		++p;
+	if (*p == '[') {
+		++p;
+		for (int i = 0; i < index; ++i) {
+			p = strchr(p, ',');
+			if (!p)
+				return NAN;
+			++p;
+		}
+	} else if (index)
+		return NAN;
+	char*        end;
+	const double v = strtod(p, &end);
+	return end == p ? NAN : v;
+}
+
