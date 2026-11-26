@@ -1,10 +1,13 @@
 /*
- * Effects menu: the hyperspace jump and tunnel, and far laser bolts.
+ * Effects menu: the hyperspace jump and tunnel, far laser bolts, and volume
+ * explosions.
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
 
+#include "aeron/scene/volume_effect.h"
 #include "xwa_remaster/flight.h"
+#include "xwa_remaster/volume_explosions.h"
 
 static const ImGuiColorEditFlags k_hdr_color = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
 
@@ -327,8 +330,63 @@ static void xwa_window_laser_bolts(void*) {
 	}
 }
 
+/* ---- Explosions ------------------------------------------------------------- */
+
+static void xwa_window_explosions(void*) {
+	XwaFlightVolumeExplosionParams p;
+	XwaRemasterFlight_GetVolumeExplosions(&p);
+	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
+	ImGui::SetItemTooltip("Draws the explosions as the mod's volume explosions instead of their sprites.\n"
+						  "Only the drawing changes: a film plays back the same either way.");
+	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip("1 makes the largest box the smoke fills the size of the sprite it replaces.");
+	if (XwaDebug_ResetButton()) {
+		XwaRemasterFlight_GetVolumeExplosionsDefault(&p);
+		changed = true;
+	}
+	if (changed) {
+		XwaRemasterFlight_SetVolumeExplosions(&p);
+	}
+	const int assets = XwaVolumeExplosions_AssetCount();
+	if (!p.enabled && !assets) {
+		ImGui::TextDisabled("The mod's flight/explosions/ volumes load when this is first turned on.");
+		return;
+	}
+	if (!assets) {
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "The mod has no volumes in flight/explosions/.");
+		return;
+	}
+	ImGui::SeparatorText("Volumes");
+	for (int i = 0; i < assets; i++) {
+		ImGui::BulletText("%s", XwaVolumeExplosions_AssetName(i));
+	}
+	int volumes = 0, sprites = 0;
+	XwaVolumeExplosions_FrameCounts(&volumes, &sprites);
+	ImGui::Text("This frame: %d as volumes, %d kept as sprites (over %d)", volumes, sprites, AERON_SCENE_MAX_VOLUME_EFFECTS);
+	ImGui::SeparatorText("Streaming");
+	AeronVolumeEffectStreamingStats st;
+	AeronVolumeEffect_GetStreamingStats(&st);
+	static const char* const atlases[3] = { "Level 0 density", "Level 1 density and temperature", "Flames" };
+	for (int a = 0; a < 3; a++) {
+		const float used = st.rows[a] ? (float)st.rows_used[a] / (float)st.rows[a] : 0.0f;
+		char label[64];
+		snprintf(label, sizeof label, "%d / %d rows", st.rows_used[a], st.rows[a]);
+		ImGui::ProgressBar(used, ImVec2(160.0f, 0.0f), label);
+		ImGui::SameLine();
+		ImGui::TextUnformatted(atlases[a]);
+	}
+	ImGui::Text("Index regions: %d / %d", st.regions_used, st.regions);
+	ImGui::Text("Levels on the GPU: %d, waiting: %d", st.resident, st.waiting);
+	ImGui::Text("Copied this frame: %u copies, %.2f MB", st.copies, st.copied_bytes / 1e6);
+	ImGui::Text("Since the start: %llu overflows, %llu late, %.0f MB copied", (unsigned long long)st.overflows,
+				(unsigned long long)st.late, st.copied_total / 1e6);
+	ImGui::SetItemTooltip("Overflows: levels that didn't fit in the pool (drawn coarser meanwhile).\n"
+						  "Late: explosions shown on the frame before, as the next one wasn't on the GPU yet.");
+}
+
 void XwaDebugEffects_Register(void) {
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Hyperspace", xwa_window_hyperspace, 460, 640,
 					   xwa_hyperspace_closed);
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Laser Bolts", xwa_window_laser_bolts, 400, 0);
+	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Explosions", xwa_window_explosions, 440, 0);
 }

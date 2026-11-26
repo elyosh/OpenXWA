@@ -299,6 +299,18 @@ typedef struct XwaFlightLodParams {
 void XwaRemasterFlight_GetLod(XwaFlightLodParams* out);
 void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
 
+/* Volume explosions (volume_explosions.h): the game's explosions drawn as
+ * volumes instead of their sprites (effects.volume_explosions), and a scale
+ * on their size (effects.volume_explosion_size). Edits aren't saved. */
+typedef struct XwaFlightVolumeExplosionParams {
+	int enabled;
+	float size;
+} XwaFlightVolumeExplosionParams;
+
+void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out);
+void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams* in);
+void XwaRemasterFlight_GetVolumeExplosionsDefault(XwaFlightVolumeExplosionParams* out);
+
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out);
 void XwaRemasterFlight_SetProjectiles(const XwaFlightProjectileParams* in);
 void XwaRemasterFlight_GetProjectilesDefault(XwaFlightProjectileParams* out);

@@ -34,6 +34,7 @@
 #include "xwa_remaster/sky_stars.h"
 #include "xwa_remaster/speed_effect.h"
 #include "xwa_remaster/suns.h"
+#include "xwa_remaster/volume_explosions.h"
 #include "xwa_remaster/vr_hands.h"
 #include "xwa_remaster/xwa_remaster.h"
 #include "xwa_runtime/config/modern_camera_shake_options.h"
@@ -399,6 +400,8 @@ static struct {
 	XwaFlightPointLightParams plight;
 	XwaFlightPointLightParams plight_default;
 	float explosion_genus_emissive_strength;
+	/* effects.volume_explosions (volume_explosions.h) */
+	XwaFlightVolumeExplosionParams volume_explosions, volume_explosions_default;
 	float glow_mark_emissive_strength;
 	float cockpit_glow_mark_emissive_strength;
 	/* The same, for the marks in world segment mode on the cockpit model:
@@ -962,6 +965,8 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.emissive_scale",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
+		"effects.volume_explosions",
+		"effects.volume_explosion_size",
 		"effects.glow_mark_emissive_strength",
 		"effects.cockpit_glow_mark_emissive_strength",
 		"effects.cockpit_hit_flash_emissive_strength",
@@ -2057,6 +2062,14 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	s.volume_explosions.enabled = AeronConfigFile_GetBool(cf, "effects.volume_explosions", 0);
+	s.volume_explosions.size = (float)AeronConfigFile_GetFloat(cf, "effects.volume_explosion_size", 1.0);
+	if (!isfinite(s.volume_explosions.size) || s.volume_explosions.size <= 0.0f) {
+		Aeron_LogError("xwa.remaster", "%s: effects.volume_explosion_size must be above 0", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	s.volume_explosions_default = s.volume_explosions;
 	s.glow_mark_emissive_strength =
 		(float)AeronConfigFile_GetFloat(cf, "effects.glow_mark_emissive_strength", 0.0);
 	if (!isfinite(s.glow_mark_emissive_strength) || s.glow_mark_emissive_strength < 1.0f) {
@@ -2650,6 +2663,25 @@ static int fl_apply_texture_filtering(const XwaFlightTextureFilteringParams* in)
 	return 1;
 }
 
+void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.volume_explosions;
+	}
+}
+
+void XwaRemasterFlight_GetVolumeExplosionsDefault(XwaFlightVolumeExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.volume_explosions_default;
+	}
+}
+
+void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams* in) {
+	if (!in || !fl_cfg_ensure())
+		return;
+	s.volume_explosions.enabled = in->enabled != 0;
+	s.volume_explosions.size = isfinite(in->size) && in->size > 0.0f ? in->size : s.volume_explosions.size;
+}
+
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out) {
 	if (out && fl_cfg_ensure()) {
 		*out = s.projectiles;
@@ -3164,6 +3196,7 @@ static void fl_destroy_sized_resources(void) {
 	s.mb_enabled = 0;
 	s.mb_prev_snap = NULL;
 	s.snap = NULL;
+	XwaVolumeExplosions_Reset();
 	s.fsr_prev_host_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RESOURCES_RECREATED);
 }
@@ -4870,6 +4903,57 @@ static int fl_bb_depth_cmp(const void* pa, const void* pb) {
 	return za < zb ? 1 : (za > zb ? -1 : 0);
 }
 
+/* An explosion that volume explosions can replace: types 264 to 270, the art
+ * groups 2000 to 2006. */
+static int fl_is_volume_explosion_type(const XwaFlightObject* f) {
+	return f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type >= XWA_SNAP_TYPE_EXPLOSION_2000 &&
+		   f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2006;
+}
+
+/* The half size of an explosion's sprite in scene units, as
+ * fl_object_billboard_geometry sizes it, without the limit on its size on
+ * screen when close: the explosion's real size. 0 if it isn't drawn. */
+static float fl_explosion_half_size(const XwaFlightObject* f, const XwaFlightCamera* cam) {
+	int w = 0, h = 0, maxb = 0;
+	if (f->type_specific_0 == 0 || !XwaSnapshotExport_ModelTexFrame(f->object_type, f->type_specific_0, &w, &h, &maxb) ||
+		maxb <= 0) {
+		return 0.0f;
+	}
+	const uint16_t base = f->source_object_type == XWA_SNAP_TYPE_SSD && f->object_type == XWA_SNAP_TYPE_EXPLOSION_2006
+							  ? 0xffffu
+							  : XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, f->object_type, maxb);
+	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
+	return (float)(w > h ? w : h) * (float)maxb * (float)base / (512.0f * ps);
+}
+
+/* Picks the frame's explosions drawn as volumes (the nearest, up to the
+ * scene's limit), before the billboards skip them. Off on the map, or when
+ * the setting is off or the mod has no volumes. */
+static void fl_select_volume_explosions(const XwaSnapshot* snap) {
+	XwaVolumeExplosions_Begin(snap);
+	if (!s.volume_explosions.enabled || s.map_present || !XwaVolumeExplosions_Load()) {
+		return;
+	}
+	const XwaFlightCamera* cam = &snap->flight_camera;
+	float camera_local[3];
+	AeronWorld_LocalI32(s.origin_world, cam->world_pos, camera_local);
+	for (uint32_t i = 0; i < snap->flight_object_count; i++) {
+		const XwaFlightObject* f = &snap->flight_objects[i];
+		if (!fl_is_volume_explosion_type(f) || !fl_object_billboard_candidate(f, cam)) {
+			continue;
+		}
+		const float half = fl_explosion_half_size(f, cam);
+		if (!(half > 0.0f)) {
+			continue;
+		}
+		float local[3];
+		AeronWorld_LocalI32(s.origin_world, f->world_pos, local);
+		const float d[3] = { local[0] - camera_local[0], local[1] - camera_local[1], local[2] - camera_local[2] };
+		XwaVolumeExplosions_Add(f, local, half, sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+	}
+	XwaVolumeExplosions_Select();
+}
+
 /* Derives the billboards of entry `i`: a transient object, or an explosion,
  * debris or salvage of the main slots. */
 static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapshot* snap, uint32_t i,
@@ -4880,6 +4964,9 @@ static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapsh
 	 * leave ObjectRecord.regionIdx stale. */
 	if (!fl_object_in_render_region(f, cam->region)) {
 		return;
+	}
+	if (fl_is_volume_explosion_type(f) && XwaVolumeExplosions_Replaces(f->slot)) {
+		return; /* drawn as a volume (fl_select_volume_explosions) */
 	}
 	if (f->slot_class == XWA_SNAP_SLOT_TRANSIENT) {
 		if (f->genus == XWA_SNAP_GENUS_DEBRIS && cam->external) {
@@ -7140,6 +7227,7 @@ void XwaRemasterFlight_InvalidateHistory(void) {
 	s.mb_velocity_span_us = 0;
 	s.mb_enabled = 0;
 	s.mb_prev_snap = NULL;
+	XwaVolumeExplosions_Reset();
 	s.rig_previous_valid = 0;
 	s.rendered_tick_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RENDER_RESUMED);
@@ -9027,6 +9115,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * open); point-light candidates start with the accessor-law
 	 * sources (glow lights and cockpit lights append during/after the
 	 * walk). */
+	fl_select_volume_explosions(snap);
 	fl_derive_billboards(snap, assets, billboard_history_cam);
 	/* An environment with a sky replaces all of these together: its sky,
 	 * suns, lights and flares replace the starfield, the recovered
@@ -9112,6 +9201,12 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		Aeron_CommandBufferSetFailure(cmd, "Flight scene initialization failed");
 		s.snap = NULL;
 		return NULL;
+	}
+	{
+		/* the volume explosions chosen before the billboards, lit by the key light */
+		const XwaRemasterDirLight* key =
+			fl_key_light(scene_lighting.lights, scene_lighting.light_count, scene_lighting.key_index);
+		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size, key ? key->world_dir : NULL, key ? key->color : NULL);
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {
@@ -9675,6 +9770,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 }
 
 void XwaRemasterFlight_Shutdown(void) {
+	XwaVolumeExplosions_Shutdown();
 	fl_pool_free(&s.table_pool);
 	fl_pool_free(&s.anim_pool);
 	free(s.bolts);

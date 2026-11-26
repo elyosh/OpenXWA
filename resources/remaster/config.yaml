@@ -374,6 +374,16 @@ models:
   engine_emissive_strength: 10.0
 effects:
   explosion_genus_emissive_strength: 10.0
+  # Draws the game's explosions (the art groups 2000 to 2006) as the mod's
+  # volume explosions, flight/explosions/NAME.volume, instead of their
+  # sprites. Only the drawing changes: a film plays back the same either way.
+  # Each explosion plays its volume at its baked rate and stops when the game
+  # ends it. With several volumes, each explosion picks one. The debug UI can
+  # switch it (Effects > Explosions).
+  volume_explosions: false
+  # Scales the volumes: 1 makes the largest box their smoke fills over their
+  # life the size of the sprite they replace.
+  volume_explosion_size: 1.0
   glow_mark_emissive_strength: 20.0
   # The same, for the hit marks on the cockpit model. 0 hides them.
   cockpit_glow_mark_emissive_strength: 1.0
