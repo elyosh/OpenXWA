@@ -500,3 +500,75 @@ double json_number_at(const char* json, const char* key, int index) {
 	return end == p ? NAN : v;
 }
 
+
+void hash3(uint32_t a, uint32_t b, uint32_t c, double out[3]) {
+	uint32_t v[3] = { a * 1664525u + 1013904223u, b * 1664525u + 1013904223u, c * 1664525u + 1013904223u };
+	for (int r = 0; r < 2; ++r) {
+		v[0] += v[1] * v[2], v[1] += v[2] * v[0], v[2] += v[0] * v[1];
+		for (int i = 0; i < 3; ++i)
+			v[i] ^= v[i] >> 16;
+	}
+	for (int i = 0; i < 3; ++i)
+		out[i] = v[i] * (1.0 / 4294967296.0);
+}
+
+static void normalize3(double v[3]) {
+	const double n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	v[0] /= n, v[1] /= n, v[2] /= n;
+}
+
+static void cross3(const double a[3], const double b[3], double out[3]) {
+	out[0] = a[1] * b[2] - a[2] * b[1];
+	out[1] = a[2] * b[0] - a[0] * b[2];
+	out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+int octahedral_views(double dir[OCTAHEDRAL_VIEWS][3], double right[OCTAHEDRAL_VIEWS][3], double up[OCTAHEDRAL_VIEWS][3]) {
+	int count = 0;
+	for (int j = 0; j < 5; ++j)
+		for (int i = 0; i < 5; ++i) {
+			double u = -1 + 2 * i / 4.0, v = -1 + 2 * j / 4.0, d[3] = { u, v, 1.0 - fabs(u) - fabs(v) };
+			if (d[2] < 0) {
+				const double sx = d[0] >= 0 ? 1.0 : -1.0, sy = d[1] >= 0 ? 1.0 : -1.0;
+				d[0] = (1.0 - fabs(v)) * sx;
+				d[1] = (1.0 - fabs(u)) * sy;
+			}
+			normalize3(d);
+			int seen = 0;
+			for (int k = 0; k < count && !seen; ++k)
+				seen = (d[0] - dir[k][0]) * (d[0] - dir[k][0]) + (d[1] - dir[k][1]) * (d[1] - dir[k][1]) +
+							   (d[2] - dir[k][2]) * (d[2] - dir[k][2]) <
+					   1e-12;
+			if (seen)
+				continue;
+			if (count == OCTAHEDRAL_VIEWS)
+				return 0;
+			memcpy(dir[count], d, sizeof d);
+			const double up_ref[3] = { 0, 0, fabs(d[2]) < 0.999 ? 1.0 : 0.0 };
+			const double up_alt[3] = { 0, 1, 0 };
+			cross3(fabs(d[2]) < 0.999 ? up_ref : up_alt, d, right[count]);
+			normalize3(right[count]);
+			cross3(d, right[count], up[count]);
+			++count;
+		}
+	return count == OCTAHEDRAL_VIEWS;
+}
+
+void direction_weights(const double (*dir)[3], int count, double* weight) {
+	/* 200 000 directions on a Fibonacci sphere */
+	const int N = 200000;
+	for (int d = 0; d < count; ++d)
+		weight[d] = 0;
+	for (int i = 0; i < N; ++i) {
+		const double z = 1 - (2 * i + 1.0) / N, r = sqrt(1 - z * z), a = i * 2.399963229728653;
+		const double p[3] = { r * cos(a), r * sin(a), z };
+		int          best = 0;
+		double       best_dot = -2;
+		for (int d = 0; d < count; ++d) {
+			const double dot = p[0] * dir[d][0] + p[1] * dir[d][1] + p[2] * dir[d][2];
+			if (dot > best_dot)
+				best_dot = dot, best = d;
+		}
+		weight[best] += 1.0 / N;
+	}
+}

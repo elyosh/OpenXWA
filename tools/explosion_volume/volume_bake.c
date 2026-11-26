@@ -25,7 +25,10 @@
  *     with flames; each brick's densest point and the empty bricks' distance to the nearest occupied one;
  *   - the glow: the flames blurred over the fit's three distances, weighted by the fit's colours, at 52^3 in BC7 (8 bits
  *     per colour over the frame's brightest, the alpha unused);
- *   - the fit's tables.
+ *   - the fit's tables;
+ *   - the explosion's light for ships: the fire seen from the 18 views of EmberGen's exports, summed over each view's
+ *     pixels and weighted by the views' solid angles, then divided by the brightest channel of any frame (NAME.yaml's
+ *     light, linear RGB, peak 1), as the impostor plan's light curve (docs/explosion_impostor_plan.md, 1.3).
  *   Each frame's tables and glow are one zstd chunk, and each frame's level another, so a renderer reads, unpacks and
  *   uploads only the levels it draws.
  *   The file: a header, a table of the chunks, then the chunks (see PackHeader, PackChunk, FrameInfo and the level
@@ -429,6 +432,161 @@ static double temp_coord(double t) {
 	return c < 0 ? 0 : c > 1 ? 1 : c;
 }
 
+/* ---- The explosion's light ----
+ *
+ * The light that leaves the volume toward a direction is what an orthographic view from there sees, summed over its
+ * pixels: the fire along each ray, each point dimmed by the smoke between it and the camera. The light curve is that
+ * sum over the 18 views of EmberGen's exports, each weighted by its solid angle, as the impostor plan's light curve
+ * sums its views (docs/explosion_impostor_plan.md, 1.3). So fire buried in dense smoke counts for little, as for a
+ * ship nearby.
+ *
+ * The rays sample the grids as volume_fit's march draws the fire: trilinearly, at steps of one voxel, with the game's
+ * sample offsets. On explosion001 the sum is within 0.2% of the fit's own views summed the same way, and within 3%
+ * of EmberGen's Emissive + Scattering views (docs/explosion_volume.md, "The light curve"). Summing the voxels
+ * instead, without rays, was 14% too bright at frame 20 and 60% too bright by frame 40: the fire per extinction and
+ * the glow multiply fields that are read separately, and for thin flames the product of the voxels' values is larger
+ * than the product of their trilinear readings. */
+
+#define FIRE_NT 16 /* the fire tables: 16 temperature by 8 flames entries (volume_fit's NT, NF) */
+#define FIRE_NF 8
+_Static_assert(2 * FIRE_NT * FIRE_NF + 3 == PACK_FIRE, "the fire tables' size");
+
+typedef struct LightJob {
+	int          n, npx;
+	const float *d, *t, *f, *glow[3];
+	const float* fire;
+	double       k, voxel, reach, origin[3], centre[3];
+	int          lo[3], hi[3]; /* the voxels a reading of the density reaches, inclusive */
+	double       dir[OCTAHEDRAL_VIEWS][3], right[OCTAHEDRAL_VIEWS][3], up[OCTAHEDRAL_VIEWS][3];
+	double (*rows)[3];         /* per view and row of pixels: the row's fire, RGB */
+} LightJob;
+
+/* One row of one view's pixels, one ray per pixel (a voxel wide), from the camera's side through the grid. */
+static void light_row(void* ctx, int item, int thread) {
+	(void)thread;
+	LightJob*     j = ctx;
+	const int     v = item / j->npx, r = item % j->npx, n = j->n;
+	const double* d = j->dir[v];
+	const double  step = j->voxel, inv = 1.0 / j->voxel, k = j->k;
+	const double  vv = -((r + 0.5) / j->npx - 0.5) * 2 * j->reach;
+	double        sum[3] = { 0, 0, 0 };
+	for (int c = 0; c < j->npx; ++c) {
+		const double u = ((c + 0.5) / j->npx - 0.5) * 2 * j->reach;
+		double       x0[3], dx[3];
+		for (int a = 0; a < 3; ++a)
+			x0[a] = (j->centre[a] + u * j->right[v][a] + vv * j->up[v][a] - j->origin[a]) * inv, dx[a] = d[a] * inv;
+		/* the ray's span inside the box the density reaches: t along d, in metres from the grid's centre plane */
+		double tmin = -j->reach, tmax = j->reach;
+		for (int a = 0; a < 3 && tmin <= tmax; ++a) {
+			if (fabs(dx[a]) < 1e-12) {
+				if (x0[a] < j->lo[a] || x0[a] > j->hi[a])
+					tmin = 1, tmax = 0;
+				continue;
+			}
+			double t0 = (j->lo[a] - x0[a]) / dx[a], t1 = (j->hi[a] - x0[a]) / dx[a];
+			if (t0 > t1) {
+				const double tt = t0;
+				t0 = t1, t1 = tt;
+			}
+			tmin = fmax(tmin, t0), tmax = fmin(tmax, t1);
+		}
+		if (tmin > tmax)
+			continue;
+		/* the game's sample offsets, as the fit's march (its march_row) has them: along the grid axes the ray crosses
+		 * a voxel layer less often than every 10 voxels, each step moves up to half a voxel, on a sequence per pixel;
+		 * and the steps start a random fraction of a step in */
+		double off_width[3], off_start[3], jitter[3];
+		for (int a = 0; a < 3; ++a)
+			off_width[a] = fmin(fmax(1.0 - fabs(d[a]) * inv * 10.0, 0.0), 1.0);
+		hash3((uint32_t)v, (uint32_t)r, (uint32_t)c, off_start);
+		hash3((uint32_t)v + 7919u, (uint32_t)c, (uint32_t)r, jitter);
+		int s = (int)ceil((j->reach - tmax) / step - jitter[0]);
+		s = s < 0 ? 0 : s;
+		double od = 0;
+		for (;; ++s) {
+			const double t = j->reach - (s + jitter[0]) * step;
+			if (t < tmin || od > 20) /* past the box, or the rest is dimmed by over e^20 */
+				break;
+			double off[3];
+			for (int a = 0; a < 3; ++a) {
+				const double q = off_start[a] + s * 0.6180339887;
+				off[a]         = (q - floor(q) - 0.5) * off_width[a];
+			}
+			Tri tri;
+			tri_at(&tri, n, x0[0] + t * dx[0] + off[0], x0[1] + t * dx[1] + off[1], x0[2] + t * dx[2] + off[2]);
+			if (!tri.valid)
+				continue;
+			const double dens = tri_sample(&tri, j->d, n), sig = dens * k;
+			od += sig * step;
+			if (!(dens > 1e-4))
+				continue;
+			const double tc = exp(-(od - 0.5 * sig * step)), wl = tc * step, wd = sig * tc * step;
+			const double tu = temp_coord(tri_sample(&tri, j->t, n)) * (FIRE_NT - 1);
+			const double fv = fmin(fmax(tri_sample(&tri, j->f, n) / g_f_top, 0.0), 1.0) * (FIRE_NF - 1);
+			int          iu = (int)tu, iv = (int)fv;
+			iu = iu > FIRE_NT - 2 ? FIRE_NT - 2 : iu;
+			iv = iv > FIRE_NF - 2 ? FIRE_NF - 2 : iv;
+			const double fu = tu - iu, fw = fv - iv;
+			const int    cell[4] = { iu * FIRE_NF + iv, (iu + 1) * FIRE_NF + iv, iu * FIRE_NF + iv + 1, (iu + 1) * FIRE_NF + iv + 1 };
+			const double w[4]    = { (1 - fu) * (1 - fw), fu * (1 - fw), (1 - fu) * fw, fu * fw };
+			double       glow[3];
+			for (int gi = 0; gi < 3; ++gi)
+				glow[gi] = wd * tri_sample(&tri, j->glow[gi], n);
+			for (int ch = 0; ch < 3; ++ch) {
+				double e = 0;
+				for (int q = 0; q < 4; ++q)
+					e += w[q] * (wl * j->fire[cell[q] * 3 + ch] + wd * j->fire[(FIRE_NT * FIRE_NF + cell[q]) * 3 + ch]);
+				for (int gi = 0; gi < 3; ++gi)
+					e += glow[gi] * j->fire[(2 * FIRE_NT * FIRE_NF + gi) * 3 + ch];
+				sum[ch] += e;
+			}
+		}
+	}
+	for (int ch = 0; ch < 3; ++ch)
+		j->rows[item][ch] = sum[ch];
+}
+
+/* The light of one frame: the 18 views' fire, each summed over its pixels (times their area), weighted by solid
+ * angle. g: density, temperature and flames; blurs: the flames blurred over the fit's three distances. */
+static int frame_light(float* const g[3], float* const blurs[3], int n, const float origin[3], double voxel, double k,
+					   const float* fire, double out[3]) {
+	static LightJob job;
+	static double   weight[OCTAHEDRAL_VIEWS];
+	if (!octahedral_views(job.dir, job.right, job.up))
+		return 0;
+	direction_weights((const double(*)[3])job.dir, OCTAHEDRAL_VIEWS, weight);
+	const size_t count = (size_t)n * n * n;
+	int          lo[3] = { n, n, n }, hi[3] = { -1, -1, -1 };
+	for (size_t e = 0; e < count; ++e)
+		if (g[0][e] > 0) {
+			const int c[3] = { (int)(e / ((size_t)n * n)), (int)(e / n % n), (int)(e % n) };
+			for (int a = 0; a < 3; ++a)
+				lo[a] = c[a] < lo[a] ? c[a] : lo[a], hi[a] = c[a] > hi[a] ? c[a] : hi[a];
+		}
+	out[0] = out[1] = out[2] = 0;
+	if (hi[0] < 0)
+		return 1;
+	job.n = n, job.d = g[0], job.t = g[1], job.f = g[2], job.fire = fire, job.k = k, job.voxel = voxel;
+	for (int gi = 0; gi < 3; ++gi)
+		job.glow[gi] = blurs[gi];
+	for (int a = 0; a < 3; ++a) {
+		/* a trilinear reading reaches one voxel past the last with smoke, and the offsets half a voxel more */
+		job.lo[a] = lo[a] > 1 ? lo[a] - 2 : 0, job.hi[a] = hi[a] < n - 2 ? hi[a] + 2 : n - 1;
+		job.origin[a] = origin[a], job.centre[a] = origin[a] + 0.5 * (n - 1) * voxel;
+	}
+	job.reach = 0.5 * (n - 1) * voxel * sqrt(3.0) + voxel;
+	job.npx   = (int)ceil(2 * job.reach / voxel);
+	job.rows  = calloc((size_t)OCTAHEDRAL_VIEWS * job.npx, sizeof *job.rows);
+	parallel_for(OCTAHEDRAL_VIEWS * job.npx, light_row, &job);
+	const double area = (2 * job.reach / job.npx) * (2 * job.reach / job.npx);
+	for (int v = 0; v < OCTAHEDRAL_VIEWS; ++v)
+		for (int r = 0; r < job.npx; ++r)
+			for (int ch = 0; ch < 3; ++ch)
+				out[ch] += weight[v] * area * job.rows[(size_t)v * job.npx + r][ch];
+	free(job.rows);
+	return 1;
+}
+
 /* A growable byte buffer. */
 typedef struct Buf {
 	uint8_t* p;
@@ -700,6 +858,12 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 	const int density_asset = strstr(axes, "\"asset\"") != NULL;
 	const double density_top = json_number_at(axes, "density_top", 0);
 	free(meta);
+	if (json_number_at(axes, "glow_albedo", 0) == 1) {
+		/* the glow and the light below leave the albedo out of the glow */
+		fprintf(stderr, "%s/axes.json: glow_albedo is 1, which the baker doesn't handle\n", tables_dir);
+		free(axes);
+		return 0;
+	}
 	if (!(g_t_top > 0) || !(g_f_top > 0) || !(glow_m[0] > 0) || !(voxel > 0)) {
 		fprintf(stderr, "%s: missing axes\n", path);
 		return 0;
@@ -717,6 +881,7 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 						   { origin[0], origin[1], origin[2] } };
 	PackChunk*  table  = calloc(chunks, sizeof(PackChunk));
 	FrameInfo*  infos  = calloc(nf, sizeof(FrameInfo));
+	double(*light)[3]  = calloc(nf, sizeof *light);
 	fwrite(&header, sizeof header, 1, f);
 	fwrite(table, sizeof(PackChunk), chunks, f);
 	size_t       packed_level[LEVELS] = { 0 }, raw_level[LEVELS] = { 0 }, packed_frame = 0, raw_frame = 0;
@@ -805,6 +970,10 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 						o[ch] = rgb[ch] / (GLOW_FACTOR * GLOW_FACTOR * GLOW_FACTOR), gmax = fmaxf(gmax, o[ch]);
 				}
 		info->glow_scale = gmax > 0 ? gmax : 1.0f;
+		if (!frame_light(g, blurs, n, origin, voxel, k_frame, info->fire, light[i])) {
+			fprintf(stderr, "the light: the views' grid is wrong\n");
+			return 0;
+		}
 		Buf fb = { 0 };
 		buf_put(&fb, info, sizeof *info);
 		/* In BC7: the slices along x, one after the other, make a 2D image h wide (z) and h * h tall (x, then y). h is
@@ -878,8 +1047,9 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 		if (look) {
 			char* lj = read_file(look, &size);
 			if (lj) {
-				/* the colour treatment's parameters, as fitted (look/look_params.json), kept as JSON text */
-				fprintf(y, "colour_treatment_json: |\n");
+				/* the colour treatment's parameters, as fitted (look/look_params.json): JSON is YAML too, so the
+				 * file's text is the key's value */
+				fprintf(y, "colour_treatment:\n");
 				for (char* line = strtok(lj, "\n"); line; line = strtok(NULL, "\n"))
 					fprintf(y, "  %s\n", line);
 				free(lj);
@@ -891,9 +1061,19 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 			fprintf(y, "  - {k: %.9g, density_max: %.9g, glow_scale: %.9g, box: [%d, %d, %d, %d, %d, %d]}\n", infos[i].k, infos[i].density_max,
 					infos[i].glow_scale, infos[i].box_lo[0], infos[i].box_lo[1], infos[i].box_lo[2], infos[i].box_hi[0], infos[i].box_hi[1],
 					infos[i].box_hi[2]);
+		double peak = 0;
+		for (int i = 0; i < nf; ++i)
+			for (int ch = 0; ch < 3; ++ch)
+				peak = fmax(peak, light[i][ch]);
+		fprintf(y, "light_peak_fit_units: %.9g  # the brightest channel of the light below, before the division\n", peak);
+		fprintf(y, "light:  # per frame: the fire's light, linear RGB, over its brightest channel of any frame (volume_bake.c, "
+				   "frame_light)\n");
+		for (int i = 0; i < nf; ++i)
+			fprintf(y, "  - [%.6g, %.6g, %.6g]\n", peak > 0 ? light[i][0] / peak : 0, peak > 0 ? light[i][1] / peak : 0,
+					peak > 0 ? light[i][2] / peak : 0);
 		fclose(y);
 	}
-	free(table), free(infos), free(axes);
+	free(table), free(infos), free(light), free(axes);
 	return ok;
 }
 

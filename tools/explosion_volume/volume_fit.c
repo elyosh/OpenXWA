@@ -64,7 +64,7 @@
 #define N_ALB (NT * ND)   /* 128 */
 #define N_FIRE (2 * NT * NF + NGLOW)
 #define N_MIX (NG * NS)   /* 24 */
-#define N_VIEWS 18
+#define N_VIEWS OCTAHEDRAL_VIEWS
 #define N_CH 8            /* per pixel: E+S RGB, albedo, alpha, light RGB */
 #define MAX_FRAMES 512
 
@@ -98,17 +98,6 @@ static int g_offsets = 1;
 static int      g_render_rays = 4;
 static uint32_t g_ray_seed;
 
-/* Three numbers in [0, 1) from three integers. */
-static void hash3(uint32_t a, uint32_t b, uint32_t c, double out[3]) {
-	uint32_t v[3] = { a * 1664525u + 1013904223u, b * 1664525u + 1013904223u, c * 1664525u + 1013904223u };
-	for (int r = 0; r < 2; ++r) {
-		v[0] += v[1] * v[2], v[1] += v[2] * v[0], v[2] += v[0] * v[1];
-		for (int i = 0; i < 3; ++i)
-			v[i] ^= v[i] >> 16;
-	}
-	for (int i = 0; i < 3; ++i)
-		out[i] = v[i] * (1.0 / 4294967296.0);
-}
 static double g_fixed_alpha[3] = { 0.9, 1.12, 1.25 };
 static int    g_alpha_index[4]; /* 0: the extinction factor 1 (the mix's), 1-3: each channel's */
 /* the views the fit uses (all but --test-views) */
@@ -120,47 +109,9 @@ static int g_train[N_VIEWS], g_ntrain, g_is_test[N_VIEWS];
 
 static double g_view[N_VIEWS][3], g_right[N_VIEWS][3], g_up[N_VIEWS][3];
 
-static void normalize3(double v[3]) {
-	const double n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-	v[0] /= n, v[1] /= n, v[2] /= n;
-}
-
-static void cross3(const double a[3], const double b[3], double out[3]) {
-	out[0] = a[1] * b[2] - a[2] * b[1];
-	out[1] = a[2] * b[0] - a[0] * b[2];
-	out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-/* The 18 distinct views of a 5 x 5 octahedral grid, in grid order (impostor_geom.Grid(5)), and their right and up. */
+/* The views in the fit's order (impostor_geom.Grid(5)), and their right and up. */
 static int make_views(void) {
-	int count = 0;
-	for (int j = 0; j < 5; ++j)
-		for (int i = 0; i < 5; ++i) {
-			double u = -1 + 2 * i / 4.0, v = -1 + 2 * j / 4.0, d[3] = { u, v, 1.0 - fabs(u) - fabs(v) };
-			if (d[2] < 0) {
-				const double sx = d[0] >= 0 ? 1.0 : -1.0, sy = d[1] >= 0 ? 1.0 : -1.0;
-				d[0] = (1.0 - fabs(v)) * sx;
-				d[1] = (1.0 - fabs(u)) * sy;
-			}
-			normalize3(d);
-			int seen = 0;
-			for (int k = 0; k < count && !seen; ++k)
-				seen = (d[0] - g_view[k][0]) * (d[0] - g_view[k][0]) + (d[1] - g_view[k][1]) * (d[1] - g_view[k][1]) +
-							   (d[2] - g_view[k][2]) * (d[2] - g_view[k][2]) <
-					   1e-12;
-			if (seen)
-				continue;
-			if (count == N_VIEWS)
-				return 0;
-			memcpy(g_view[count], d, sizeof d);
-			const double up_ref[3] = { 0, 0, fabs(d[2]) < 0.999 ? 1.0 : 0.0 };
-			const double up_alt[3] = { 0, 1, 0 };
-			cross3(fabs(d[2]) < 0.999 ? up_ref : up_alt, d, g_right[count]);
-			normalize3(g_right[count]);
-			cross3(d, g_right[count], g_up[count]);
-			++count;
-		}
-	return count == N_VIEWS;
+	return octahedral_views(g_view, g_right, g_up);
 }
 
 static double hg(double g, double c) {
@@ -204,40 +155,6 @@ static int volume_load(Volume* v, const char* dir, int frame) {
 	for (size_t i = 0, c = (size_t)v->n * v->n * v->n; i < c; ++i)
 		v->dmax = fmax(v->dmax, v->d[i]);
 	return 1;
-}
-
-/* The trilinear weights of a point in voxel coordinates, 0 outside the grid (scipy's map_coordinates, order 1,
- * constant 0). */
-typedef struct Tri {
-	size_t base;
-	float  w[8];
-	int    valid;
-} Tri;
-
-static inline void tri_at(Tri* t, int n, double x, double y, double z) {
-	if (x < 0 || y < 0 || z < 0 || x > n - 1 || y > n - 1 || z > n - 1) {
-		t->valid = 0;
-		return;
-	}
-	int ix = (int)x, iy = (int)y, iz = (int)z;
-	ix = ix > n - 2 ? n - 2 : ix;
-	iy = iy > n - 2 ? n - 2 : iy;
-	iz = iz > n - 2 ? n - 2 : iz;
-	const float fx = (float)(x - ix), fy = (float)(y - iy), fz = (float)(z - iz);
-	t->base = ((size_t)ix * n + iy) * n + iz;
-	t->w[0] = (1 - fx) * (1 - fy) * (1 - fz), t->w[1] = (1 - fx) * (1 - fy) * fz;
-	t->w[2] = (1 - fx) * fy * (1 - fz), t->w[3] = (1 - fx) * fy * fz;
-	t->w[4] = fx * (1 - fy) * (1 - fz), t->w[5] = fx * (1 - fy) * fz;
-	t->w[6] = fx * fy * (1 - fz), t->w[7] = fx * fy * fz;
-	t->valid = 1;
-}
-
-static inline float tri_sample(const Tri* t, const float* a, int n) {
-	if (!t->valid)
-		return 0.0f;
-	const size_t nn = (size_t)n * n, b = t->base;
-	return t->w[0] * a[b] + t->w[1] * a[b + 1] + t->w[2] * a[b + n] + t->w[3] * a[b + n + 1] + t->w[4] * a[b + nn] +
-		   t->w[5] * a[b + nn + 1] + t->w[6] * a[b + nn + n] + t->w[7] * a[b + nn + n + 1];
 }
 
 /* ---- The views of one frame: 256 x 256 x N_CH, box-filtered from the EXRs ---- */
