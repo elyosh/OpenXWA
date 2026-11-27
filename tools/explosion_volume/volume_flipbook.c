@@ -272,8 +272,10 @@ static double fb_peak(const float* frames, int game_frames, int pixels) {
 	return peak;
 }
 
-/* Adds `groups` to FOLDER/explosions.yaml, keeping the others there. */
-static int fb_write_explosions(const char* folder, const char* name, const FbGroup* groups, int count) {
+/* Adds `groups` to FOLDER/explosions.yaml, each as {KEY: NAME, scale: S}, keeping the other groups there as they are
+ * (volumes or six-way flipbooks). */
+int VolumeExplosions_WriteGroups(const char* folder, const char* key, const char* name, const int* groups, const double* scales,
+								 int count) {
 	char             path[1100], line[8][160];
 	int              kept = 0;
 	AeronVfs*        vfs  = AeronVfs_Create(NULL);
@@ -292,11 +294,12 @@ static int fb_write_explosions(const char* folder, const char* name, const FbGro
 			const AeronConfigNode* entry = AeronConfigNode_MapValueAt(old, i);
 			int                    baked = 0;
 			for (int g = 0; g < count; ++g)
-				baked |= groups[g].group == group;
+				baked |= groups[g] == group;
 			if (baked)
 				continue;
-			snprintf(line[kept], sizeof line[kept], "  %d: {volume: %s, scale: %g}\n", group,
-					 AeronConfigNode_String(AeronConfigNode_MapGet(entry, "volume"), "?"),
+			const char* kind = AeronConfigNode_MapGet(entry, "sixway") ? "sixway" : "volume";
+			snprintf(line[kept], sizeof line[kept], "  %d: {%s: %s, scale: %g}\n", group, kind,
+					 AeronConfigNode_String(AeronConfigNode_MapGet(entry, kind), "?"),
 					 AeronConfigNode_Float(AeronConfigNode_MapGet(entry, "scale"), 0));
 			++kept;
 		}
@@ -307,15 +310,16 @@ static int fb_write_explosions(const char* folder, const char* name, const FbGro
 	FILE* y = fopen(path, "w");
 	if (!y)
 		return fb_error("can't write", path);
-	fputs("# The explosion groups drawn as volumes (src/xwa_runtime/models/explosion_volumes.h): each one's volume, whose pack\n"
-		  "# and flipbook (<volume>_flipbook.yaml) are beside this file, and its scale, the volume's largest smoke box over the\n"
-		  "# extent the game gives each explosion. Written by volume_bake flipbook. A group left out keeps the mod's sprites.\n"
+	fputs("# The explosion groups drawn as volumes or six-way flipbooks (src/xwa_runtime/models/explosion_volumes.h): each\n"
+		  "# one's volume (its pack and flipbook, <volume>_flipbook.yaml, beside this file) or six-way flipbook (<name>.yaml), and\n"
+		  "# its scale: the largest smoke box over the extent the game gives each explosion. Written by volume_bake flipbook and\n"
+		  "# volume_bake sixway. A group left out keeps the mod's sprites.\n"
 		  "groups:\n",
 		  y);
 	for (int i = 0; i < kept; ++i)
 		fputs(line[i], y);
 	for (int g = 0; g < count; ++g)
-		fprintf(y, "  %d: {volume: %s, scale: %g}\n", groups[g].group, name, groups[g].scale);
+		fprintf(y, "  %d: {%s: %s, scale: %g}\n", groups[g], key, name, scales[g]);
 	return fclose(y) == 0 ? 1 : fb_error("can't write", path);
 }
 
@@ -440,7 +444,11 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 	ok = ok && fb_write_flipbook(folder, name, frames, game_frames, pixels, peak);
 	if (ok)
 		printf("%s_flipbook: %d frames of %d px, volume_brightness %.4g\n", name, game_frames, pixels, peak);
-	ok = ok && (count == 0 || fb_write_explosions(folder, name, groups, count));
+	int    group_ids[8];
+	double group_scales[8];
+	for (int g = 0; g < count && g < 8; ++g)
+		group_ids[g] = groups[g].group, group_scales[g] = groups[g].scale;
+	ok = ok && (count == 0 || VolumeExplosions_WriteGroups(folder, "volume", name, group_ids, group_scales, count));
 	for (int g = 0; ok && g < count; ++g)
 		printf("group %d: %s, scale %g\n", groups[g].group, name, groups[g].scale);
 	free(frames);

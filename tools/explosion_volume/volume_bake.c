@@ -27,7 +27,7 @@
  *   - the glow: the flames blurred over the fit's three distances, weighted by the fit's colours, at 52^3 in BC7 (8 bits
  *     per colour over the frame's brightest, the alpha unused);
  *   - the fit's tables;
- *   - the explosion's light for ships: the fire seen from the 18 views of EmberGen's exports, summed over each view's
+ *   - the light the explosion casts on its surroundings: the fire seen from the 18 views of EmberGen's exports, summed over each view's
  *     pixels and weighted by the views' solid angles, then divided by the brightest channel of any frame (NAME.yaml's
  *     light, linear RGB, peak 1).
  *   Per frame, its tables are one zstd chunk, its glow another and each of its levels another, so a renderer reads,
@@ -552,7 +552,7 @@ static void light_row(void* ctx, int item, int thread) {
 /* The light of one frame: the 18 views' fire, each summed over its pixels (times their area), weighted by solid
  * angle. g: density, temperature and flames; blurs: the flames blurred over the fit's three distances. */
 static int frame_light(float* const g[3], float* const blurs[3], int n, const float origin[3], double voxel, double k,
-					   const float* fire, double out[3]) {
+					   const float* fire, double pixel_m, double out[3]) {
 	static LightJob job;
 	static double   weight[OCTAHEDRAL_VIEWS];
 	if (!octahedral_views(job.dir, job.right, job.up))
@@ -578,7 +578,7 @@ static int frame_light(float* const g[3], float* const blurs[3], int n, const fl
 		job.origin[a] = origin[a], job.centre[a] = origin[a] + 0.5 * (n - 1) * voxel;
 	}
 	job.reach = 0.5 * (n - 1) * voxel * sqrt(3.0) + voxel;
-	job.npx   = (int)ceil(2 * job.reach / voxel);
+	job.npx   = (int)ceil(2 * job.reach / (pixel_m > 0 ? pixel_m : voxel));
 	job.rows  = calloc((size_t)OCTAHEDRAL_VIEWS * job.npx, sizeof *job.rows);
 	parallel_for(OCTAHEDRAL_VIEWS * job.npx, light_row, &job);
 	const double area = (2 * job.reach / job.npx) * (2 * job.reach / job.npx);
@@ -588,6 +588,14 @@ static int frame_light(float* const g[3], float* const blurs[3], int n, const fl
 				out[ch] += weight[v] * area * job.rows[(size_t)v * job.npx + r][ch];
 	free(job.rows);
 	return 1;
+}
+
+/* frame_light for volume_bake sixway (volume_sixway.c): the tables' temperature and flames axes given, fire in the
+ * fit's layout, pixels pixel_m wide (the rays still step a voxel). */
+int volume_frame_light(double t_offset, double t_top, double f_top, float* const g[3], float* const blurs[3], int n,
+					   const float origin[3], double voxel, double k, const float* fire, double pixel_m, double out[3]) {
+	g_t_offset = t_offset, g_t_top = t_top, g_f_top = f_top;
+	return frame_light(g, blurs, n, origin, voxel, k, fire, pixel_m, out);
 }
 
 /* A growable byte buffer. */
@@ -1092,7 +1100,7 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 						o[ch] = rgb[ch] / (GLOW_FACTOR * GLOW_FACTOR * GLOW_FACTOR), gmax = fmaxf(gmax, o[ch]);
 				}
 		info->glow_scale = gmax > 0 ? gmax : 1.0f;
-		if (!frame_light(g, blurs, n, origin, voxel, k_frame, info->fire, light[i])) {
+		if (!frame_light(g, blurs, n, origin, voxel, k_frame, info->fire, 0.0, light[i])) {
 			fprintf(stderr, "the light: the views' grid is wrong\n");
 			return 0;
 		}
@@ -1257,11 +1265,25 @@ static int parse_frames(const char* s, int* frames, int max) {
 	return n;
 }
 
+/* volume_sixway.c: the six-way flipbook (volume_bake sixway) and its checks */
+int sixway_codec_main(int argc, char** argv);
+int sixway_vdb_check_main(int argc, char** argv);
+int sixway_bake_main(int argc, char** argv);
+int sixway_check_main(int argc, char** argv);
+
 int main(int argc, char** argv) {
 	if (argc < 2 || !strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")) {
 		fputs(USAGE, argc < 2 ? stderr : stdout);
 		return argc < 2 ? 2 : 0;
 	}
+	if (!strcmp(argv[1], "sixway-codec"))
+		return sixway_codec_main(argc, argv);
+	if (!strcmp(argv[1], "sixway"))
+		return sixway_bake_main(argc, argv);
+	if (!strcmp(argv[1], "sixway-check"))
+		return sixway_check_main(argc, argv);
+	if (!strcmp(argv[1], "vdb-check"))
+		return sixway_vdb_check_main(argc, argv);
 	if (!strcmp(argv[1], "flipbook"))
 		return VolumeFlipbook_Main(argc, argv);
 	int         threads = SDL_GetNumLogicalCPUCores();

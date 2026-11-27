@@ -368,29 +368,105 @@ typedef struct BlurJob {
 	float*       dst;
 	int          n, axis, radius;
 	const float* kernel;
+	float*       lines; /* per thread: a line with its mirrored edges, n + 2 radius floats */
 } BlurJob;
 
+/* One line of the grid along the job's axis. It's first copied, with its mirrored edges, into the thread's buffer, so
+ * the sum reads contiguous memory without checking the edges, in the same order as before (k from -radius to radius),
+ * so the result is the same to the bit. A line of zeros blurs to zeros. */
 static void blur_line(void* ctx, int item, int thread) {
-	(void)thread;
 	const BlurJob* j = ctx;
-	const int      n = j->n;
+	const int      n = j->n, r = j->radius;
 	const size_t   stride = j->axis == 0 ? (size_t)n * n : j->axis == 1 ? (size_t)n : 1;
 	/* item: the line's position on the two other axes */
 	const int    a = item / n, b = item % n;
 	const size_t base = j->axis == 0 ? (size_t)a * n + b : j->axis == 1 ? (size_t)a * n * n + b : ((size_t)a * n + b) * n;
+	float*       line = j->lines + (size_t)thread * (n + 2 * r);
+	int          any  = 0;
+	for (int i = -r; i < n + r; ++i) {
+		int m = i;
+		while (m < 0 || m >= n)
+			m = m < 0 ? -m - 1 : 2 * n - m - 1;
+		const float v = j->src[base + (size_t)m * stride];
+		line[i + r]   = v;
+		any |= v != 0.0f;
+	}
+	if (!any) {
+		for (int i = 0; i < n; ++i)
+			j->dst[base + (size_t)i * stride] = 0.0f;
+		return;
+	}
 	for (int i = 0; i < n; ++i) {
-		float s = 0.0f;
-		for (int k = -j->radius; k <= j->radius; ++k) {
-			int m = i + k;
-			while (m < 0 || m >= n)
-				m = m < 0 ? -m - 1 : 2 * n - m - 1;
-			s += j->kernel[k + j->radius] * j->src[base + (size_t)m * stride];
-		}
+		const float* p = line + i;
+		float        s = 0.0f;
+		for (int k = 0; k <= 2 * r; ++k)
+			s += j->kernel[k] * p[k];
 		j->dst[base + (size_t)i * stride] = s;
 	}
 }
 
+static float* gaussian_cube_exact(const float* src, int n, double sigma);
+
+typedef struct ScaleJob {
+	const float* src;
+	float*       dst;
+	int          n, f;
+} ScaleJob;
+
+/* One slab of coarse voxels: the mean of its f^3 fine voxels. */
+static void average_slab(void* ctx, int cx, int thread) {
+	(void)thread;
+	const ScaleJob* j = ctx;
+	const int       n = j->n, f = j->f, m = n / f;
+	const float     inv = 1.0f / (float)(f * f * f);
+	for (int x = cx * f; x < (cx + 1) * f; ++x)
+		for (int y = 0; y < n; ++y)
+			for (int z = 0; z < n; ++z)
+				j->dst[((size_t)cx * m + y / f) * m + z / f] += j->src[((size_t)x * n + y) * n + z] * inv;
+}
+
+/* One slab of fine voxels, read trilinearly from the coarse grid: fine voxel i is at coarse coordinate
+ * (i - (f - 1) / 2) / f, clamped to the coarse grid. */
+static void interpolate_slab(void* ctx, int x, int thread) {
+	(void)thread;
+	const ScaleJob* j = ctx;
+	const int       n = j->n, f = j->f, m = n / f;
+	for (int y = 0; y < n; ++y)
+		for (int z = 0; z < n; ++z) {
+			Tri          t;
+			const double c[3] = { fmin(fmax((x - 0.5 * (f - 1)) / f, 0.0), m - 1.0), fmin(fmax((y - 0.5 * (f - 1)) / f, 0.0), m - 1.0),
+								  fmin(fmax((z - 0.5 * (f - 1)) / f, 0.0), m - 1.0) };
+			tri_at(&t, m, c[0], c[1], c[2]);
+			j->dst[((size_t)x * n + y) * n + z] = tri_sample(&t, j->src, m);
+		}
+}
+
+/* A wide blur is computed on the grid averaged over f^3 voxels, f the largest power of two up to sigma / 4 that
+ * divides n, then read back trilinearly. Averaging over f voxels adds a variance of (f^2 - 1) / 12 voxels^2, and the
+ * linear reading back about f^2 / 6, so the coarse blur is narrowed to keep the total sigma. With at least 4 coarse
+ * voxels per sigma, the result is within a fraction of a percent of the exact blur, for f^3 times fewer voxels and
+ * f times shorter kernels; near the grid's faces the mirrored edges differ a little. */
 float* gaussian_cube(const float* src, int n, double sigma) {
+	int f = 1;
+	while (sigma / (2 * f) >= 4.0 && n % (2 * f) == 0)
+		f *= 2;
+	if (f == 1)
+		return gaussian_cube_exact(src, n, sigma);
+	const int    m      = n / f;
+	const double coarse = sqrt(fmax(sigma * sigma - (f * f - 1) / 12.0 - f * f / 6.0, 0.25)) / f;
+	float*       small  = calloc((size_t)m * m * m, sizeof(float));
+	ScaleJob     down   = { src, small, n, f };
+	parallel_for(m, average_slab, &down);
+	float* blurred = gaussian_cube_exact(small, m, coarse);
+	free(small);
+	float*   out = malloc(sizeof(float) * (size_t)n * n * n);
+	ScaleJob up  = { blurred, out, n, f };
+	parallel_for(n, interpolate_slab, &up);
+	free(blurred);
+	return out;
+}
+
+static float* gaussian_cube_exact(const float* src, int n, double sigma) {
 	const int radius = (int)(4.0 * sigma + 0.5);
 	float*    kernel = malloc(sizeof(float) * (2 * radius + 1));
 	double    sum    = 0;
@@ -400,14 +476,16 @@ float* gaussian_cube(const float* src, int n, double sigma) {
 		kernel[k + radius] = (float)(exp(-0.5 * k * k / (sigma * sigma)) / sum);
 	const size_t count = (size_t)n * n * n;
 	float *      a = malloc(count * sizeof(float)), *b = malloc(count * sizeof(float));
-	const float* in = src;
-	float*       out = a;
+	float*       lines = malloc(sizeof(float) * (size_t)MAX_THREADS * (n + 2 * radius));
+	const float* in    = src;
+	float*       out   = a;
 	for (int axis = 0; axis < 3; ++axis) {
-		BlurJob job = { in, out, n, axis, radius, kernel };
+		BlurJob job = { in, out, n, axis, radius, kernel, lines };
 		parallel_for(n * n, blur_line, &job);
 		in  = out;
 		out = out == a ? b : a;
 	}
+	free(lines);
 	free(kernel);
 	free(out); /* the buffer not holding the result */
 	return (float*)in;

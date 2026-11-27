@@ -676,6 +676,8 @@ if(XWA_BUILD_TOOLS)
     # The explosion volume's look fitted to EmberGen's renders.
     add_executable(volume_fit
         tools/explosion_volume/volume_fit.c
+        tools/explosion_volume/volume_model.c
+        tools/explosion_volume/vdb_read.c
         tools/explosion_volume/volume_common.c
         tools/explosion_volume/exr_read.cc
         tools/explosion_volume/stb_zlib.c)
@@ -688,11 +690,14 @@ if(XWA_BUILD_TOOLS)
     add_executable(volume_bake
         tools/explosion_volume/volume_bake.c
         tools/explosion_volume/volume_flipbook.c
+        tools/explosion_volume/volume_sixway.c
+        tools/explosion_volume/vdb_read.c
+        tools/explosion_volume/volume_model.c
         tools/explosion_volume/volume_common.c)
     find_package(zstd REQUIRED CONFIG)
     # The glow in BC7: imgbake's encoder.
     # The flipbook's atlases: the mod importer's sprite packer.
-    target_link_libraries(volume_bake PRIVATE aeron imgbake xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    target_link_libraries(volume_bake PRIVATE aeron imgbake imgbake_bc6h xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
     set_target_properties(volume_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     add_executable(volume_stream_bench
         tools/explosion_volume/volume_stream_bench.c

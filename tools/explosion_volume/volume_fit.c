@@ -24,7 +24,8 @@
  *     dense factorisations per frame, instead of a sparse factorisation of the whole.
  *
  * volume_fit [options] GRIDS_DIR EXPORT_DIR OUT_DIR FRAMES   (volume_fit --help lists the options)
- *   GRIDS_DIR: export_grids.py's grids (fFFF_{density,temperature,flames}.npy, float16, and meta.json);
+ *   GRIDS_DIR: EmberGen's VDBs (the export's vdb folder, <name>_<frame>.vdb), read with vdb_read.c, or export_grids.py's
+ *     grids (fFFF_{density,temperature,flames}.npy, float16, and meta.json);
  *   EXPORT_DIR: EmberGen's export: view_VV/<name>_F.exr for the 18 views (multi-layer EXR with Emissive + Scattering,
  *     Albedo, Alpha and Render All), and export.json, the facts of the export the fit needs:
  *       {"view_width": 285, "light_direction": [1, 0, 0], "light_intensity": 100, "playback_fps": 24}
@@ -49,27 +50,18 @@
 #include <string.h>
 
 #include "exr_read.h"
+#include "vdb_read.h"
 #include "volume_common.h"
+#include "volume_model.h"
 
 /* ---- The model's constants (volume_fit.py, volume_fit2.py) ---- */
 
 
-#define NT 16             /* the tables' temperature entries */
-#define NF 8              /* flames entries */
-#define ND 8              /* density entries */
-#define NS 6              /* shadow strengths */
-#define NG 4              /* phase functions */
-#define NGLOW 3           /* glow blurs */
 #define NALPHA 5          /* the light's extinction factors */
-#define N_ALB (NT * ND)   /* 128 */
-#define N_FIRE (2 * NT * NF + NGLOW)
-#define N_MIX (NG * NS)   /* 24 */
 #define N_VIEWS OCTAHEDRAL_VIEWS
 #define N_CH 8            /* per pixel: E+S RGB, albedo, alpha, light RGB */
 #define MAX_FRAMES 512
 
-static const double SHADOW[NS]       = { 0.0625, 0.125, 0.25, 0.5, 1.0, 2.0 };
-static const double HG_G[NG]         = { -0.3, 0.0, 0.3, 0.6 };
 /* the glow's blurs, as a share of the domain's width: 2, 6 and 16 m on explosion001's 208 m */
 static const double GLOW_SHARE[NGLOW] = { 2.0 / 208.0, 6.0 / 208.0, 16.0 / 208.0 };
 static const double ALPHAS[NALPHA]   = { 0.8, 0.9, 1.0, 1.12, 1.25 };
@@ -83,11 +75,11 @@ static const char* const EXR_NAMES[] = { "Emissive + Scattering.R", "Emissive + 
 static int    g_pix  = 256;
 static double g_step = 1.0, g_smooth_fire = 0.1, g_smooth_alb = 0.5, g_ridge = 0.01, g_joint = 1.0;
 /* from the export and the asset (see the header) */
-static double g_view_r, g_ray_reach, g_glow_m[NGLOW];
-static double g_temp_top, g_temp_offset = 200.0, g_flame_top, g_density_top;
-/* the model's options: the albedo's density axis over the asset's densest voxel instead of the frame's; the glow
- * multiplied by the albedo, as the sun's light is */
-static int g_density_asset = 1, g_glow_albedo;
+static double g_view_r, g_ray_reach;
+/* how the tables are read: the temperature, flames and density axes, the glow's blurs, the model's options (the
+ * albedo's density axis over the asset's densest voxel instead of the frame's; the glow multiplied by the albedo, as
+ * the sun's light is), and the light's extinction factor per channel (volume_model.h) */
+static VolumeAxes g_axes = VOLUME_AXES_DEFAULT;
 /* The game's sample offsets, which hide the lines where rays run along the voxel layers: along the axes a ray runs
  * nearly parallel to, each sample moves by up to half a voxel, spread evenly over the steps from a random start
  * per pixel, so trilinear filtering's kinks at the voxel layers average out along the ray as in the game. --no-offsets
@@ -98,7 +90,6 @@ static int g_offsets = 1;
 static int      g_render_rays = 4;
 static uint32_t g_ray_seed;
 
-static double g_fixed_alpha[3] = { 0.9, 1.12, 1.25 };
 static int    g_alpha_index[4]; /* 0: the extinction factor 1 (the mix's), 1-3: each channel's */
 /* the views the fit uses (all but --test-views) */
 static int g_train[N_VIEWS], g_ntrain, g_is_test[N_VIEWS];
@@ -115,7 +106,7 @@ static int make_views(void) {
 }
 
 static double hg(double g, double c) {
-	return (1 - g * g) / (4 * M_PI * pow(1 + g * g - 2 * g * c, 1.5));
+	return vm_hg(g, c);
 }
 
 /* ---- The volume of one frame ---- */
@@ -139,7 +130,33 @@ static void volume_free(Volume* v) {
 		v->glow[g] = NULL;
 }
 
+/* With GRIDS_DIR a folder of VDBs: their files' name before the frame's number (<name>_). */
+static char g_vdb_prefix[256];
+
 static int volume_load(Volume* v, const char* dir, int frame) {
+	if (g_vdb_prefix[0]) {
+		static const char* names[3] = { "density", "temperature", "flames" };
+		static const int   zero[3]  = { 0, 0, 0 };
+		char               path[1024], err[512];
+		VdbDense           g[3];
+		snprintf(path, sizeof path, "%s/%s%d.vdb", dir, g_vdb_prefix, frame);
+		if (!vdb_read_dense(path, names, 3, zero, zero, g, err, sizeof err)) {
+			fprintf(stderr, "%s\n", err);
+			return 0;
+		}
+		if (g[0].size[0] != g[0].size[1] || g[0].size[1] != g[0].size[2]) {
+			fprintf(stderr, "%s: the grid isn't a cube\n", path);
+			for (int i = 0; i < 3; ++i)
+				vdb_dense_free(&g[i]);
+			return 0;
+		}
+		v->n = g[0].size[0];
+		v->d = g[0].values, v->t = g[1].values, v->f = g[2].values;
+		v->dmax = 0;
+		for (size_t i = 0, c = (size_t)v->n * v->n * v->n; i < c; ++i)
+			v->dmax = fmax(v->dmax, v->d[i]);
+		return 1;
+	}
 	static const char* names[3] = { "density", "temperature", "flames" };
 	float**            dst[3]   = { &v->d, &v->t, &v->f };
 	for (int i = 0; i < 3; ++i) {
@@ -207,26 +224,16 @@ static void load_view(void* ctx, int v, int thread) {
 /* ---- The tables' coordinates (volume_fit.py) ---- */
 
 static inline double temp_coord(double t) {
-	const double c = log2(1.0 + fmax(t, 0.0) / g_temp_offset) / log2(1.0 + g_temp_top / g_temp_offset);
-	return fmin(fmax(c, 0.0), 1.0) * (NT - 1);
+	return vm_temp_coord(&g_axes, t);
 }
 static inline double flame_coord(double f) {
-	return fmin(fmax(f / g_flame_top, 0.0), 1.0) * (NF - 1);
+	return vm_flame_coord(&g_axes, f);
 }
 static inline double dens_coord(double d) {
-	return fmin(fmax(d, 0.0), 1.0) * (ND - 1);
+	return vm_dens_coord(d);
 }
-
-/* The 4 cells around (u, v) of a nu x nv table stored row by row, and their weights. */
 static inline void bilinear_cells(double u, double v, int nu, int nv, int cell[4], double w[4]) {
-	int iu = (int)floor(u), iv = (int)floor(v);
-	iu = iu > nu - 2 ? nu - 2 : iu;
-	iv = iv > nv - 2 ? nv - 2 : iv;
-	const double fu = u - iu, fv = v - iv;
-	cell[0] = iu * nv + iv, w[0] = (1 - fu) * (1 - fv);
-	cell[1] = (iu + 1) * nv + iv, w[1] = fu * (1 - fv);
-	cell[2] = iu * nv + iv + 1, w[2] = (1 - fu) * fv;
-	cell[3] = (iu + 1) * nv + iv + 1, w[3] = fu * fv;
+	vm_bilinear_cells(u, v, nu, nv, cell, w);
 }
 
 /* ---- Per frame: the equations, as normal matrices ---- */
@@ -365,7 +372,7 @@ static void march_row(void* vctx, int item, int thread) {
 			if (!(dens > 1e-4))
 				continue;
 			const double Tc = exp(-(od - 0.5 * sig * step)), wl = Tc * step, wd = sig * Tc * step;
-			const double tu = temp_coord(tri_sample(&tri, vol->t, n)), dv = dens_coord(dens / (g_density_asset ? g_density_top : vol->dmax));
+			const double tu = temp_coord(tri_sample(&tri, vol->t, n)), dv = dens_coord(dens / (g_axes.density_asset ? g_axes.density_top : vol->dmax));
 			int          cells[4];
 			double       w[4];
 			bilinear_cells(tu, dv, NT, ND, cells, w);
@@ -383,7 +390,7 @@ static void march_row(void* vctx, int item, int thread) {
 					for (int ch = 0; ch < 3; ++ch)
 						e3[ch] += wl * fw[a] * fr->fire[fc[a] * 3 + ch] + wd * fw[a] * fr->fire[(NT * NF + fc[a]) * 3 + ch];
 				for (int gi = 0; gi < NGLOW; ++gi) {
-					const double gl = wd * (g_glow_albedo ? alb : 1.0) * tri_sample(&tri, vol->glow[gi], n);
+					const double gl = wd * (g_axes.glow_albedo ? alb : 1.0) * tri_sample(&tri, vol->glow[gi], n);
 					for (int ch = 0; ch < 3; ++ch)
 						e3[ch] += gl * fr->fire[(2 * NT * NF + gi) * 3 + ch];
 				}
@@ -391,7 +398,7 @@ static void march_row(void* vctx, int item, int thread) {
 				for (int ch = 0; ch < 3; ++ch) {
 					double sh = 0;
 					for (int j = 0; j < NS; ++j)
-						sh += per_shadow[j] * exp(-SHADOW[j] * g_fixed_alpha[ch] * tm3);
+						sh += per_shadow[j] * exp(-SHADOW[j] * g_axes.alphas[ch] * tm3);
 					l3[ch] += wd * alb * sh * fr->tints[ch];
 				}
 				continue;
@@ -423,7 +430,7 @@ static void march_row(void* vctx, int item, int thread) {
 				const int cg = 2 * NT * NF + gi;
 				if (!markf[cg])
 					markf[cg] = 1, idxf[nnzf++] = cg;
-				rowf[cg] += wd * (g_glow_albedo ? alb : 1.0) * tri_sample(&tri, vol->glow[gi], n);
+				rowf[cg] += wd * (g_axes.glow_albedo ? alb : 1.0) * tri_sample(&tri, vol->glow[gi], n);
 			}
 			const double tm = tri_sample(&tri, vol->tau, n);
 			for (int ai = 0; ai < 4; ++ai)
@@ -1050,7 +1057,178 @@ static void volume_light(Volume* vol, double k) {
 		}
 	}
 	for (int gi = 0; gi < NGLOW; ++gi)
-		vol->glow[gi] = gaussian_cube(vol->f, vol->n, g_glow_m[gi] / vol->voxel);
+		vol->glow[gi] = gaussian_cube(vol->f, vol->n, g_axes.glow_m[gi] / vol->voxel);
+}
+
+/* ---- The six-way prototype (--sixway): the six-way flipbook's maps, and the references they were checked against ----
+ *
+ * Draws one view of a frame, the export's view from above (+Z, the view of today's flipbook), with the fit's model,
+ * and writes what a six-way sprite would store and what to check it against:
+ *   sixway_fFFF.npy: per pixel, the fire (3), the smoke's light from +X, -X, +Y, -Y, +Z, -Z (6 x RGB; +X is the
+ *     image's right, +Y its top, +Z the viewer's side), the albedo along the ray (the game's model for point lights
+ *     and ambient light), the alpha, where the smoke starts and ends along the view (z, toward the viewer, in metres),
+ *     then EmberGen's own view: Emissive + Scattering (3), Albedo, Alpha, Render All minus Emissive + Scattering (3);
+ *   sixref_fFFF.npy: the smoke's light (RGB) from each of the 34 directions of the grid's lines (the axes, the
+ *     diagonals of the faces and of the cube, and 8 directions between them such as (2, 1, 0)), in six_dirs'
+ *     order. Along the 8, the shadow reads one voxel every sqrt(5) voxels;
+ *   sixpoint_fFFF.npy: per point light of six_points, the smoke's light drawn with the sun's model (shadowed through
+ *     the smoke, with the phase) and with the game's model for point lights (the albedo times the fitted light,
+ *     no shadow, no phase), RGB each;
+ *   sixpoint_fFFF.json: the point lights' positions and intensities.
+ * The light of a direction is in the fit's units: a light like the export's (intensity 100) gives the fit's light. */
+
+#define SIX_CH 33
+#define SIX_DIRS 34
+#define SIX_POINTS 5
+#define SIX_BATCH 6
+
+static int g_sixway, g_sixway_maps_only;
+
+/* The 34 directions: the axes first, in the maps' order, then the diagonals, then 8 between them. */
+static int six_dirs(int s[SIX_DIRS][3]) {
+	static const int axes[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+	int count = 0;
+	for (int i = 0; i < 6; ++i)
+		memcpy(s[count++], axes[i], sizeof axes[i]);
+	for (int x = -1; x <= 1; ++x)
+		for (int y = -1; y <= 1; ++y)
+			for (int z = -1; z <= 1; ++z)
+				if (abs(x) + abs(y) + abs(z) >= 2)
+					s[count][0] = x, s[count][1] = y, s[count][2] = z, ++count;
+	static const int between[8][3] = { { 2, 1, 0 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 0, -1 },
+									   { 0, 2, 1 }, { 0, 2, -1 }, { 1, 0, 2 }, { 1, 0, -2 } };
+	for (int i = 0; i < 8; ++i)
+		memcpy(s[count++], between[i], sizeof between[i]);
+	return count;
+}
+
+/* The frame's maps, its 34 directions and its point lights (see the section's comment), with the shared model
+ * (volume_model.c). */
+static int six_frame(Volume* vol, const Frame* fr, const float* emb, const char* out_dir) {
+	const int    n = vol->n;
+	const size_t count = (size_t)n * n * n, npx = (size_t)g_pix * g_pix;
+	char         path[1024];
+	int          s[SIX_DIRS][3];
+	six_dirs(s);
+	const double t0 = now_s();
+	VolumeGrids  g  = { n, { vol->origin[0], vol->origin[1], vol->origin[2] }, vol->voxel, vol->dmax, vol->d, vol->t, vol->f,
+						{ vol->glow[0], vol->glow[1], vol->glow[2] } };
+	VolumeTables t;
+	t.k = fr->k;
+	memcpy(t.alb, fr->alb, sizeof t.alb);
+	memcpy(t.fire, fr->fire, sizeof t.fire);
+	memcpy(t.mix, fr->mix, sizeof t.mix);
+	memcpy(t.tints, fr->tints, sizeof t.tints);
+	const SixwayView view = { g_pix, g_view_r, g_step, g_ray_reach, g_render_rays, g_offsets, 0 };
+	/* the maps, with the six axes; then EmberGen's view from above beside them */
+	float* part = malloc(npx * SIXWAY_MAP_CH * sizeof(float));
+	vm_sixway_maps(&g, &g_axes, &t, &view, part);
+	float* maps = calloc(npx * SIX_CH, sizeof(float));
+	for (size_t p = 0; p < npx; ++p) {
+		memcpy(maps + p * SIX_CH, part + p * SIXWAY_MAP_CH, SIXWAY_MAP_CH * sizeof(float));
+		/* 25-27 Emissive + Scattering, 28 Albedo, 29 Alpha, 30-32 its light */
+		for (int e = 0; e < N_CH && emb; ++e)
+			maps[p * SIX_CH + SIXWAY_MAP_CH + e] = emb[p * N_CH + e];
+	}
+	free(part);
+	int ok = 1;
+	const int shape[3] = { g_pix, g_pix, SIX_CH };
+	snprintf(path, sizeof path, "%s/sixway_f%03d.npy", out_dir, fr->frame);
+	ok = write_npy_f32(path, maps, 3, shape);
+	if (g_sixway_maps_only || !ok) {
+		free(maps);
+		printf("SIXWAY frame %d: maps (%.1f s)\n", fr->frame, now_s() - t0);
+		fflush(stdout);
+		return ok;
+	}
+	/* the 34 directions: the axes' light is the maps', the others in batches */
+	float* refs = calloc(npx * SIX_DIRS * 3, sizeof(float));
+	for (size_t p = 0; p < npx; ++p)
+		for (int e = 0; e < 18; ++e)
+			refs[p * SIX_DIRS * 3 + e] = maps[p * SIX_CH + 3 + e];
+	float*      taus[SIX_BATCH];
+	SixwayLight lights[SIX_BATCH];
+	for (int b = 0; b < SIX_BATCH; ++b)
+		taus[b] = malloc(count * sizeof(float));
+	for (int first = 6; first < SIX_DIRS; first += SIX_BATCH) {
+		const int nb = SIX_DIRS - first < SIX_BATCH ? SIX_DIRS - first : SIX_BATCH;
+		for (int b = 0; b < nb; ++b) {
+			const int*   q = s[first + b];
+			const double l = sqrt((double)(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]));
+			vm_tau_lattice(&g, t.k, q[0], q[1], q[2], taus[b]);
+			lights[b].tau = taus[b];
+			vm_per_shadow(&t, -(double)q[2] / l, lights[b].per_shadow);
+		}
+		float* lp = calloc(npx * nb * 3, sizeof(float));
+		vm_sixway_march(&g, &g_axes, &t, &view, 1, lights, nb, NULL, 0, lp);
+		for (size_t p = 0; p < npx; ++p)
+			for (int e = 0; e < nb * 3; ++e)
+				refs[p * SIX_DIRS * 3 + first * 3 + e] = lp[p * nb * 3 + e];
+		free(lp);
+	}
+	for (int b = 0; b < SIX_BATCH; ++b)
+		free(taus[b]);
+	/* the point lights, around the frame's smoke box (density over 1% of its densest) */
+	int lo[3] = { n, n, n }, hi[3] = { -1, -1, -1 };
+	for (int x = 0; x < n; ++x)
+		for (int y = 0; y < n; ++y)
+			for (int z = 0; z < n; ++z)
+				if (vol->d[((size_t)x * n + y) * n + z] > 0.01 * vol->dmax) {
+					const int i[3] = { x, y, z };
+					for (int a = 0; a < 3; ++a)
+						lo[a] = i[a] < lo[a] ? i[a] : lo[a], hi[a] = i[a] > hi[a] ? i[a] : hi[a];
+				}
+	double centre[3], half = 0;
+	for (int a = 0; a < 3; ++a) {
+		centre[a] = vol->origin[a] + 0.5 * (lo[a] + hi[a]) * vol->voxel;
+		half      = fmax(half, 0.5 * (hi[a] - lo[a]) * vol->voxel);
+	}
+	/* outside to the right, outside on the viewer's side, at the edge on the right, at the centre, behind */
+	static const double where[SIX_POINTS][3] = { { 1.5, 0, 0 }, { 0, 0, 1.5 }, { 0.8, 0, 0 }, { 0, 0, 0 }, { 0, 0, -1.5 } };
+	SixwayPoint         pts[SIX_POINTS];
+	const int           m = n / 2;
+	for (int pi = 0; pi < SIX_POINTS; ++pi) {
+		SixwayPoint* p = &pts[pi];
+		for (int a = 0; a < 3; ++a)
+			p->pos[a] = centre[a] + where[pi][a] * half;
+		/* as bright at the smoke box's centre as the sun, or for a light inside it, at the box's half size */
+		const double dist = fmax(sqrt(where[pi][0] * where[pi][0] + where[pi][1] * where[pi][1] + where[pi][2] * where[pi][2]), 1.0) * half;
+		p->intensity = dist * dist;
+		p->r_min     = 0.05 * half;
+		float* tau   = malloc((size_t)m * m * m * sizeof(float));
+		vm_point_tau(&g, t.k, p->pos, tau);
+		p->tau = tau;
+	}
+	float* pout = calloc(npx * SIX_POINTS * 6, sizeof(float));
+	vm_sixway_march(&g, &g_axes, &t, &view, 2, NULL, 0, pts, SIX_POINTS, pout);
+	for (int pi = 0; pi < SIX_POINTS; ++pi)
+		free((void*)pts[pi].tau);
+	const int rshape[4] = { g_pix, g_pix, SIX_DIRS, 3 };
+	snprintf(path, sizeof path, "%s/sixref_f%03d.npy", out_dir, fr->frame);
+	ok = ok && write_npy_f32(path, refs, 4, rshape);
+	const int pshape[4] = { g_pix, g_pix, SIX_POINTS, 6 };
+	snprintf(path, sizeof path, "%s/sixpoint_f%03d.npy", out_dir, fr->frame);
+	ok = ok && write_npy_f32(path, pout, 4, pshape);
+	snprintf(path, sizeof path, "%s/sixpoint_f%03d.json", out_dir, fr->frame);
+	FILE* j = fopen(path, "w");
+	if (j) {
+		fprintf(j, "{\"centre\": [%.4f, %.4f, %.4f], \"half\": %.4f, \"points\": [", centre[0], centre[1], centre[2], half);
+		for (int pi = 0; pi < SIX_POINTS; ++pi)
+			fprintf(j, "%s{\"pos\": [%.4f, %.4f, %.4f], \"intensity\": %.6g, \"r_min\": %.4f}", pi ? ", " : "", pts[pi].pos[0],
+					pts[pi].pos[1], pts[pi].pos[2], pts[pi].intensity, pts[pi].r_min);
+		fprintf(j, "], \"dirs\": [");
+		for (int di = 0; di < SIX_DIRS; ++di)
+			fprintf(j, "%s[%d, %d, %d]", di ? ", " : "", s[di][0], s[di][1], s[di][2]);
+		fprintf(j, "], \"view_width\": %.4f, \"k\": %.6g}\n", 2 * g_view_r, fr->k);
+		fclose(j);
+	} else
+		ok = 0;
+	free(maps);
+	free(refs);
+	free(pout);
+	printf("SIXWAY frame %d: smoke box half %.1f m (%.1f s)\n", fr->frame, half, now_s() - t0);
+	fflush(stdout);
+	return ok;
 }
 
 /* Per view: sum |fit - EmberGen| / sum EmberGen on the luminance, where EmberGen's alpha is over 0.01. */
@@ -1083,7 +1261,8 @@ static double view_error(const float* ref, const float* fit, int which) {
 
 static const char* USAGE =
 	"Usage: volume_fit [options] GRIDS_DIR EXPORT_DIR OUT_DIR FRAMES\n"
-	"  GRIDS_DIR   export_grids.py's grids (fFFF_{density,temperature,flames}.npy, meta.json)\n"
+	"  GRIDS_DIR   EmberGen's VDBs (<name>_<frame>.vdb), or export_grids.py's grids (fFFF_{density,temperature,flames}.npy,\n"
+	"              meta.json)\n"
 	"  EXPORT_DIR  EmberGen's export: view_VV/<name>_F.exr and export.json\n"
 	"  OUT_DIR     the tables (tables_fFFF.npz, tables3_fFFF.npz) and axes.json\n"
 	"  FRAMES      0-98:2 (first-last:stride) or 0,2,4\n"
@@ -1105,6 +1284,9 @@ static const char* USAGE =
 	"  --render FRAMES      draw these frames' 18 views from the tables: the error per view against EmberGen's, and\n"
 	"                       OUT_DIR/views_fFFF.npy for fit_views.py\n"
 	"  --reference DIR      another fit's tables, measured on these equations\n"
+	"  --sixway FRAMES      with --tables: the six-way prototype's maps and references for these frames, from above\n"
+	"                       (the prototype of volume_bake sixway's maps, with references to check them)\n"
+	"  --sixway-maps FRAMES as --sixway, the maps only\n"
 	"  --tables DIR         no fit: draw --render's frames with these tables, read by their axes.json, or for older tables\n"
 	"                       by --temperature-top, --flames-top and --density-axis\n"
 	"  --density-scale-grids DIR  with --density-axis frame: each frame's densest voxel from these grids, as a renderer\n"
@@ -1161,7 +1343,7 @@ int main(int argc, char** argv) {
 			g_joint = atof(val);
 		} else if (!strcmp(a, "--alphas")) {
 			NEED_VALUE;
-			if (parse_list(val, g_fixed_alpha, 3) != 3) {
+			if (parse_list(val, g_axes.alphas, 3) != 3) {
 				fprintf(stderr, "--alphas: three numbers, such as 0.9,1.12,1.25\n");
 				return 2;
 			}
@@ -1171,9 +1353,9 @@ int main(int argc, char** argv) {
 				fprintf(stderr, "--density-axis: frame or asset\n");
 				return 2;
 			}
-			g_density_asset = !strcmp(val, "asset");
+			g_axes.density_asset = !strcmp(val, "asset");
 		} else if (!strcmp(a, "--glow-albedo")) {
-			g_glow_albedo = 1;
+			g_axes.glow_albedo = 1;
 		} else if (!strcmp(a, "--no-offsets")) {
 			g_offsets = 0;
 		} else if (!strcmp(a, "--render-rays")) {
@@ -1195,6 +1377,11 @@ int main(int argc, char** argv) {
 		} else if (!strcmp(a, "--render")) {
 			NEED_VALUE;
 			render_list = val;
+		} else if (!strcmp(a, "--sixway") || !strcmp(a, "--sixway-maps")) {
+			NEED_VALUE;
+			render_list        = val;
+			g_sixway           = 1;
+			g_sixway_maps_only = !strcmp(a, "--sixway-maps");
 		} else if (!strcmp(a, "--tables")) {
 			NEED_VALUE;
 			tables_dir = val;
@@ -1231,7 +1418,7 @@ int main(int argc, char** argv) {
 	}
 	const char *grids_dir = pos[0], *export_dir = pos[1], *out_dir = pos[2];
 	for (int ai = 0; ai < 4; ++ai) {
-		const double want = ai == 0 ? 1.0 : g_fixed_alpha[ai - 1];
+		const double want = ai == 0 ? 1.0 : g_axes.alphas[ai - 1];
 		g_alpha_index[ai] = -1;
 		for (int a = 0; a < NALPHA; ++a)
 			if (fabs(ALPHAS[a] - want) < 1e-9)
@@ -1289,7 +1476,33 @@ int main(int argc, char** argv) {
 	vol.origin[1] = meta ? json_number_at(meta, "origin", 1) : NAN;
 	vol.origin[2] = meta ? json_number_at(meta, "origin", 2) : NAN;
 	vol.voxel     = meta ? json_number_at(meta, "voxel", 0) : NAN;
+	const int has_meta = meta != NULL;
 	free(meta);
+	if (!has_meta) {
+		/* a folder of VDBs: the placement from the first one's density grid */
+		int    count = 0;
+		char** names = SDL_GlobDirectory(grids_dir, "*.vdb", 0, &count);
+		if (names && count > 0) {
+			const char* last = strrchr(names[0], '_');
+			if (last) {
+				snprintf(g_vdb_prefix, sizeof g_vdb_prefix, "%.*s", (int)(last - names[0] + 1), names[0]);
+				static const char* dn[1] = { "density" };
+				static const int   zero[3] = { 0, 0, 0 };
+				char               err[512];
+				VdbDense           d;
+				snprintf(path, sizeof path, "%s/%s", grids_dir, names[0]);
+				if (vdb_read_dense(path, dn, 1, zero, zero, &d, err, sizeof err)) {
+					for (int a = 0; a < 3; ++a)
+						vol.origin[a] = d.translation[a];
+					vol.voxel = d.voxel[0];
+					vdb_dense_free(&d);
+				} else
+					fprintf(stderr, "%s\n", err);
+			}
+		}
+		SDL_free(names);
+		snprintf(path, sizeof path, "%s (no meta.json, nor VDB files)", grids_dir);
+	}
 	if (!isfinite(vol.origin[0]) || !isfinite(vol.origin[1]) || !isfinite(vol.origin[2]) || !(vol.voxel > 0)) {
 		fprintf(stderr, "%s: no origin or voxel\n", path);
 		return 1;
@@ -1342,7 +1555,7 @@ int main(int argc, char** argv) {
 		for (int i = 0; i < nf; ++i) {
 			if (!volume_load(&vol, grids_dir, frames[i]))
 				return 1;
-			g_density_top = fmax(g_density_top, vol.dmax);
+			g_axes.density_top = fmax(g_axes.density_top, vol.dmax);
 			const size_t count = (size_t)vol.n * vol.n * vol.n;
 			for (size_t e = 0; e < count; ++e) {
 				if (vol.dmax > 0 && vol.d[e] > 0.002 * vol.dmax) {
@@ -1356,11 +1569,11 @@ int main(int argc, char** argv) {
 			}
 			volume_free(&vol);
 		}
-		g_temp_top  = temp_top > 0 ? temp_top : ceil(histogram_quantile(th, TBINS, tbin, 0.9999) / 10.0) * 10.0;
-		g_flame_top = flame_top > 0 ? flame_top : ceil(histogram_quantile(fh, FBINS, fbin, 0.9999) * 100.0) / 100.0;
+		g_axes.temp_top  = temp_top > 0 ? temp_top : ceil(histogram_quantile(th, TBINS, tbin, 0.9999) / 10.0) * 10.0;
+		g_axes.flame_top = flame_top > 0 ? flame_top : ceil(histogram_quantile(fh, FBINS, fbin, 0.9999) * 100.0) / 100.0;
 		free(th);
 		free(fh);
-		if (!(g_density_top > 0) || !(g_temp_top > 0) || !(g_flame_top > 0)) {
+		if (!(g_axes.density_top > 0) || !(g_axes.temp_top > 0) || !(g_axes.flame_top > 0)) {
 			fprintf(stderr, "the grids hold no smoke or no flames\n");
 			return 1;
 		}
@@ -1376,10 +1589,10 @@ int main(int argc, char** argv) {
 		}
 		g_ray_reach += vol.voxel;
 		for (int gi = 0; gi < NGLOW; ++gi)
-			g_glow_m[gi] = GLOW_SHARE[gi] * vol.n * vol.voxel;
+			g_axes.glow_m[gi] = GLOW_SHARE[gi] * vol.n * vol.voxel;
 		printf("ASSET densest %.3f, temperature axis to %.0f, flames axis to %.2f, rays reach %.1f m, glow blurs %.1f %.1f %.1f m, "
 			   "views %.1f m wide, light intensity %g (%.1f s)\n",
-			   g_density_top, g_temp_top, g_flame_top, g_ray_reach, g_glow_m[0], g_glow_m[1], g_glow_m[2], view_width, light_intensity,
+			   g_axes.density_top, g_axes.temp_top, g_axes.flame_top, g_ray_reach, g_axes.glow_m[0], g_axes.glow_m[1], g_axes.glow_m[2], view_width, light_intensity,
 			   now_s() - t0);
 	}
 	SDL_CreateDirectory(out_dir);
@@ -1387,8 +1600,8 @@ int main(int argc, char** argv) {
 		g_acc[t] = calloc(1, sizeof(Acc));
 	printf("FIT %d frames, %d threads, step %.2f m, smoothness %.3g (fire) %.3g (albedo), ridge %.3g, joint %.3g, density axis over the %s's "
 		   "densest, glow %s the albedo\n",
-		   nf, g_threads, g_step, g_smooth_fire, g_smooth_alb, g_ridge, g_joint, g_density_asset ? "asset" : "frame",
-		   g_glow_albedo ? "times" : "without");
+		   nf, g_threads, g_step, g_smooth_fire, g_smooth_alb, g_ridge, g_joint, g_axes.density_asset ? "asset" : "frame",
+		   g_axes.glow_albedo ? "times" : "without");
 	fflush(stdout);
 	const double t_start = now_s();
 
@@ -1397,24 +1610,24 @@ int main(int argc, char** argv) {
 	if (tables_dir) {
 		/* --tables: no fit; the frames of --render, with these tables, read by their axes.json if they have one */
 		if (!render_list) {
-			fprintf(stderr, "--tables needs --render\n");
+			fprintf(stderr, "--tables needs --render or --sixway\n");
 			return 2;
 		}
 		snprintf(path, sizeof path, "%s/axes.json", tables_dir);
 		char* aj = read_file(path, &size);
 		if (aj) {
-			g_temp_offset   = json_number_at(aj, "temperature_offset", 0);
-			g_temp_top      = json_number_at(aj, "temperature_top", 0);
-			g_flame_top     = json_number_at(aj, "flames_top", 0);
-			g_density_top   = json_number_at(aj, "density_top", 0);
-			g_density_asset = strstr(aj, "\"asset\"") != NULL;
-			g_glow_albedo   = json_number_at(aj, "glow_albedo", 0) > 0.5;
+			g_axes.temp_offset   = json_number_at(aj, "temperature_offset", 0);
+			g_axes.temp_top      = json_number_at(aj, "temperature_top", 0);
+			g_axes.flame_top     = json_number_at(aj, "flames_top", 0);
+			g_axes.density_top   = json_number_at(aj, "density_top", 0);
+			g_axes.density_asset = strstr(aj, "\"asset\"") != NULL;
+			g_axes.glow_albedo   = json_number_at(aj, "glow_albedo", 0) > 0.5;
 			for (int gi = 0; gi < NGLOW; ++gi)
-				g_glow_m[gi] = json_number_at(aj, "glow_m", gi);
+				g_axes.glow_m[gi] = json_number_at(aj, "glow_m", gi);
 			free(aj);
 		}
 		printf("TABLES %s, read with temperature axis to %.0f, flames axis to %.2f, density axis over the %s's densest%s\n", tables_dir,
-			   g_temp_top, g_flame_top, g_density_asset ? "asset" : "frame", scale_dir ? " (from the other grids)" : "");
+			   g_axes.temp_top, g_axes.flame_top, g_axes.density_asset ? "asset" : "frame", scale_dir ? " (from the other grids)" : "");
 		double list[MAX_FRAMES];
 		const int nl = parse_list(render_list, list, MAX_FRAMES);
 		for (int i = 0; i < nl; ++i) {
@@ -1426,7 +1639,7 @@ int main(int argc, char** argv) {
 			snprintf(path, sizeof path, "%s/tables3_f%03d.npz", tables_dir, fr->frame);
 			ok = ok && read_npz_array(path, "fire_x", fr->fire, N_FIRE * 3) == N_FIRE * 3 &&
 				 read_npz_array(path, "light_mix", fr->mix, N_MIX) == N_MIX && read_npz_array(path, "light_tints", fr->tints, 3) == 3 &&
-				 read_npz_array(path, "light_alphas", g_fixed_alpha, 3) == 3;
+				 read_npz_array(path, "light_alphas", g_axes.alphas, 3) == 3;
 			if (!ok) {
 				fprintf(stderr, "%s: no tables for frame %d\n", tables_dir, fr->frame);
 				return 1;
@@ -1626,7 +1839,7 @@ int main(int argc, char** argv) {
 		}
 		const NpyArray t1[2] = { { "A", f->alb, 1, { N_ALB } }, { "k", &f->k, 0, { 0 } } };
 		const NpyArray t3[5] = { { "fire_x", f->fire, 2, { N_FIRE, 3 } }, { "light_mix", f->mix, 1, { N_MIX } },
-								 { "light_alphas", g_fixed_alpha, 1, { 3 } }, { "light_tints", f->tints, 1, { 3 } },
+								 { "light_alphas", g_axes.alphas, 1, { 3 } }, { "light_tints", f->tints, 1, { 3 } },
 								 { "k", &f->k, 0, { 0 } } };
 		snprintf(path, sizeof path, "%s/tables_f%03d.npz", out_dir, f->frame);
 		int ok = write_npz(path, t1, 2);
@@ -1647,10 +1860,30 @@ int main(int argc, char** argv) {
 	fprintf(axes,
 			"{\n  \"temperature_offset\": %.9g,\n  \"temperature_top\": %.9g,\n  \"flames_top\": %.9g,\n"
 			"  \"density_axis\": \"%s\",\n  \"density_top\": %.9g,\n  \"glow_m\": [%.9g, %.9g, %.9g],\n  \"glow_albedo\": %d\n}\n",
-			g_temp_offset, g_temp_top, g_flame_top, g_density_asset ? "asset" : "frame", g_density_top, g_glow_m[0], g_glow_m[1],
-			g_glow_m[2], g_glow_albedo);
+			g_axes.temp_offset, g_axes.temp_top, g_axes.flame_top, g_axes.density_asset ? "asset" : "frame", g_axes.density_top, g_axes.glow_m[0], g_axes.glow_m[1],
+			g_axes.glow_m[2], g_axes.glow_albedo);
 	fclose(axes);
 draw:
+	/* --sixway: the six-way prototype's maps and references, instead of --render's views */
+	if (render_list && g_sixway) {
+		int top = -1;
+		for (int v = 0; v < N_VIEWS; ++v)
+			if (g_view[v][2] > 0.999)
+				top = v;
+		for (int i = 0; i < na; ++i) {
+			if (!volume_load(&vol, grids_dir, act[i]->frame))
+				return 1;
+			for (int gi = 0; gi < NGLOW; ++gi)
+				vol.glow[gi] = gaussian_cube(vol.f, vol.n, g_axes.glow_m[gi] / vol.voxel);
+			const int ok = six_frame(&vol, act[i], top >= 0 ? act[i]->views[top] : NULL, out_dir);
+			volume_free(&vol);
+			if (!ok) {
+				fprintf(stderr, "%s: the six-way maps of frame %d weren't written\n", out_dir, act[i]->frame);
+				return 1;
+			}
+		}
+		render_list = NULL;
+	}
 	/* --render: the views drawn from the tables, against EmberGen's */
 	if (render_list) {
 		static const char* what[4]  = { "fire", "albedo", "light", "Render All" };
