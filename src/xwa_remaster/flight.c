@@ -35,6 +35,8 @@
 #include "xwa_remaster/sky_stars.h"
 #include "xwa_remaster/speed_effect.h"
 #include "xwa_remaster/suns.h"
+#include "xwa_remaster/billboard_roll.h"
+#include "xwa_remaster/sixway_explosions.h"
 #include "xwa_remaster/volume_explosions.h"
 #include "xwa_remaster/vr_hands.h"
 #include "xwa_remaster/xwa_remaster.h"
@@ -105,6 +107,9 @@ typedef struct FlBackdropQuad {
 	int sun;
 } FlBackdropQuad;
 
+/* The sprites' rolls, kept steady from frame to frame (billboard_roll.h). */
+static XwaBillboardRolls fl_rolls;
+
 /* One state-derived scene billboard (explosion/spark/debris/chaff
  * sprite, wreck flame), resolved before AeronScene_Begin (atlas
  * uploads precede the passes) and submitted back-to-front. */
@@ -124,6 +129,9 @@ typedef struct FlBillboard {
 	uint8_t has_prev;
 	/* The build view (s.build) that the billboard faces. */
 	uint8_t build;
+	/* A six-way explosion (sixway_explosions.h): its flipbook and the moment shown; NULL for a textured sprite. */
+	const AeronSixwayEffectAsset* sixway;
+	float sixway_time;
 } FlBillboard;
 
 /* One lens-flare source (classic LensFlare_QueueSource): the anchored
@@ -3242,6 +3250,8 @@ static void fl_destroy_sized_resources(void) {
 	s.mb_prev_snap = NULL;
 	s.snap = NULL;
 	XwaVolumeExplosions_Reset();
+	XwaSixwayExplosions_Reset();
+	XwaBillboardRolls_Reset(&fl_rolls);
 	s.fsr_prev_host_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RESOURCES_RECREATED);
 }
@@ -4732,6 +4742,8 @@ static void fl_bb_push(const FlBuildView* build, const FlBillboardGeometry* g, c
 	if (b->has_prev)
 		memcpy(b->prev_corners, prev_corners, sizeof b->prev_corners);
 	b->build = (uint8_t)(build - s.build);
+	b->sixway = NULL;
+	b->sixway_time = 0.0f;
 }
 
 static const XwaFlightObject* fl_bb_previous_object(uint32_t snap_index) {
@@ -4810,7 +4822,10 @@ static int fl_object_billboard_geometry(const XwaFlightObject* f, const XwaFligh
 	if (v[2] < 1.0f)
 		return 0;
 	float z = v[2];
-	if (type == XWA_SNAP_TYPE_EXPLOSION_2006) {
+	/* A six-way explosion places its smoke in depth itself (sixway_explosions.h), so it stays where it is. */
+	const XwaExplosionVolume* listed =
+		XwaExplosionVolumes_Count() > 0 ? XwaExplosionVolumes_Find(XwaSnapshotExport_ModelTextureGroup(type)) : NULL;
+	if (type == XWA_SNAP_TYPE_EXPLOSION_2006 && !(listed && listed->sixway)) {
 		z -= (float)f->type_specific_w;
 		if (z <= 0.0f)
 			z = 1.0f;
@@ -4864,9 +4879,25 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 	FlBillboardGeometry geometry;
 	if (!fl_object_billboard_geometry(f, cam, build->crows, build->offset, &geometry))
 		return;
+	/* the roll, steady from frame to frame, and the one it had on the frame before */
+	float previous_roll = 0.0f;
+	int has_previous_roll = 0;
+	geometry.rot = XwaBillboardRolls_Follow(&fl_rolls, f->slot, f->signature, f->object_type, (int)(build - s.build),
+											build->crows, geometry.rot, history_cam ? history_world_to_view : NULL,
+											&previous_roll, &has_previous_roll);
+	/* A six-way explosion has no texture: its picture is wider than its smoke box by the flipbook's margin, and it
+	 * fades by the scene's depth itself. */
+	XwaSixwayExplosion sixway;
+	const int is_sixway = XwaSixwayExplosions_For(f, &sixway);
 	XwaAssetRef ref;
-	if (!fl_resolve_type_frame(assets, f->object_type, f->type_specific_0, &ref))
+	if (is_sixway) {
+		memset(&ref, 0, sizeof ref);
+		geometry.half_w *= sixway.picture_over_box;
+		geometry.half_h *= sixway.picture_over_box;
+		geometry.depth_bias = 0.0f;
+	} else if (!fl_resolve_type_frame(assets, f->object_type, f->type_specific_0, &ref)) {
 		return;
+	}
 	float previous_corners[4][3];
 	const float (*previous_corners_ptr)[3] = NULL;
 	const XwaFlightObject* pf = fl_bb_previous_object(snap_index);
@@ -4875,10 +4906,26 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 		FlBillboardGeometry previous_geometry;
 		if (fl_object_billboard_geometry(pf, history_cam, history_world_to_view, build->history_offset,
 										 &previous_geometry)) {
+			if (is_sixway) {
+				previous_geometry.half_w *= sixway.picture_over_box;
+				previous_geometry.half_h *= sixway.picture_over_box;
+			}
+			if (has_previous_roll) {
+				previous_geometry.rot = previous_roll;
+			}
 			fl_bb_geometry_corners_local(&previous_geometry, history_cam, history_world_to_view,
 										 build->history_offset, previous_corners);
 			previous_corners_ptr = previous_corners;
 		}
+	}
+	if (is_sixway) {
+		const uint32_t before = s.bb_count;
+		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous_corners_ptr, 1.0f);
+		if (s.bb_count > before) {
+			s.bb[before].sixway = sixway.asset;
+			s.bb[before].sixway_time = sixway.time;
+		}
+		return;
 	}
 	/* Classic billboards draw with color arg -1 = opaque white (the
 	 * texture as authored; the level argbColor is draw scratch). */
@@ -4935,6 +4982,13 @@ static void fl_derive_wreck_flames(const FlBuildView* build, const XwaFlightObje
 	XwaAssetRef ref;
 	if (!fl_resolve_type_frame(assets, XWA_SNAP_TYPE_FLAME_2008, f->anim_frame, &ref))
 		return;
+	/* the base roll, steady from frame to frame; each flame adds the object's roll to it */
+	float previous_base_roll = 0.0f;
+	int has_previous_base_roll = 0;
+	base_geometry.rot = XwaBillboardRolls_Follow(&fl_rolls, f->slot, f->signature, f->object_type,
+												 (int)(build - s.build), build->crows, base_geometry.rot,
+												 history_cam ? history_world_to_view : NULL, &previous_base_roll,
+												 &has_previous_base_roll);
 
 	FlBillboardGeometry previous_base;
 	uint8_t previous_mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
@@ -4948,6 +5002,9 @@ static void fl_derive_wreck_flames(const FlBuildView* build, const XwaFlightObje
 		fl_wreck_flame_base_geometry(pf, history_cam, history_world_to_view, build->history_offset,
 									 &previous_base, previous_mesh_types, &previous_mesh_count);
 	if (have_previous_base) {
+		if (has_previous_base_roll) {
+			previous_base.rot = previous_base_roll;
+		}
 		float rot = previous_base.rot;
 		const float roll_rad = (float)(int16_t)pf->roll * FL_Q16_TO_RAD;
 		for (int mesh = 0; mesh < previous_mesh_count; mesh++) {
@@ -5049,6 +5106,29 @@ static void fl_view_frustums(float frustums[][5][4]);
  * and aeron's volumes are authored for a unit exposure. */
 static float fl_volume_explosion_brightness(void) {
 	return exp2f(s.volume_explosions.authored_ev100 - AERON_SCENE_UNIT_EXPOSURE_EV100);
+}
+
+void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]) {
+	/* from the view's upper left, a little in front: x is right and y down in the view, z away from the camera */
+	const float dir_view[3] = { -0.5f, -0.6f, -0.62f };
+	float to_sun[3] = { 0.0f, 0.0f, 0.0f };
+	float norm = 0.0f;
+	for (int j = 0; j < 3; j++) {
+		to_sun[j] = world_to_view[0 * 3 + j] * dir_view[0] + world_to_view[1 * 3 + j] * dir_view[1] +
+					world_to_view[2 * 3 + j] * dir_view[2];
+		norm += to_sun[j] * to_sun[j];
+	}
+	norm = sqrtf(norm);
+	for (int j = 0; j < 3 && norm > 0.0f; j++) {
+		to_sun[j] /= norm;
+	}
+	const float fitted[3] = { 1.0f, 1.0f, 1.0f };
+	const XwaVolumeExplosionLight light = { .sun = s.volume_explosions.sun,
+											.point_lights = 0.0f,
+											.ambient = s.volume_explosions.ambient,
+											.brightness = fl_volume_explosion_brightness(),
+											.smoke_lighting = s.volume_explosions.smoke_lighting };
+	XwaVolumeExplosions_SetLighting(scene, to_sun, fitted, &light);
 }
 
 /* Picks the frame's explosions drawn as volumes (the nearest, up to the
@@ -5716,6 +5796,40 @@ static void fl_add_volume_explosion_lights(int cockpit_drawn) {
 	}
 }
 
+/* The light of a six-way explosion, from its flipbook's light curve, as
+ * fl_add_volume_explosion_lights gives a volume's: at the explosion's
+ * centre, as big as its smoke box. */
+static void fl_add_sixway_explosion_light(const XwaFlightObject* f, const XwaFlightCamera* cam,
+										  const XwaSixwayExplosion* sixway, int cockpit_drawn) {
+	const float strength = fl_volume_explosion_brightness() * s.volume_explosions.light;
+	const float box = AeronSixwayEffect_BoxSize(sixway->asset);
+	const float half = fl_explosion_half_size(f, cam);
+	AeronSceneLight light;
+	memset(&light, 0, sizeof light);
+	float radius = 0.0f;
+	if (!(strength > 0.0f) || !(box > 0.0f) || !(half > 0.0f) ||
+		!AeronSixwayEffect_Light(sixway->asset, sixway->time, light.color, &radius)) {
+		return;
+	}
+	/* scene units per metre of the simulation: the light grows with the area */
+	const float scale = 2.0f * half / box;
+	AeronWorld_LocalI32(s.origin_world, f->world_pos, light.pos);
+	const float k = strength * scale * scale * fl_cockpit_explosion_light_scale(cockpit_drawn, light.pos);
+	float peak = 0.0f;
+	for (int c = 0; c < 3; c++) {
+		light.color[c] *= k;
+		peak = light.color[c] > peak ? light.color[c] : peak;
+	}
+	if (!(peak > 0.0f)) {
+		return;
+	}
+	light.source_radius = radius * scale > 0.01f ? radius * scale : 0.01f;
+	light.radius = sqrtf(peak * XwaRemasterFlight_Exposure() / AERON_SCENE_LIGHT_CUTOFF);
+	if (light.radius > light.source_radius) {
+		fl_pool_add(&light, 0, 0);
+	}
+}
+
 static void fl_derive_point_lights(const XwaSnapshot* snap) {
 	if (!s.plight.enabled) {
 		return;
@@ -5754,6 +5868,11 @@ static void fl_derive_point_lights(const XwaSnapshot* snap) {
 		if (s.volume_explosions.enabled && s.volume_explosions.light_from_volume && fl_is_volume_explosion_type(f) &&
 			XwaVolumeExplosions_Lights(f->slot)) {
 			continue; /* its volume gives its light (fl_add_volume_explosion_lights) */
+		}
+		XwaSixwayExplosion sixway;
+		if (s.volume_explosions.light_from_volume && XwaSixwayExplosions_For(f, &sixway)) {
+			fl_add_sixway_explosion_light(f, cam, &sixway, cockpit_drawn);
+			continue; /* its flipbook gives its light */
 		}
 		float color[3];
 		float intensity = 0.0f;
@@ -6238,6 +6357,31 @@ static void fl_submit_engine_glows(const AeronSceneMesh* mesh, const float model
 	}
 }
 
+/* A six-way explosion (sixway_explosions.h) from its billboard's view-space
+ * corners. The default uvs put the picture's top left at corner 2, its top
+ * right at 3, its bottom right at 0 and its bottom left at 1. */
+static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
+	static const int order[4] = { 2, 3, 0, 1 };
+	const FlBuildView* build = &s.build[b->build];
+	const FlQuadTarget target = fl_build_target(build);
+	float local[4][3];
+	fl_view_corners_to_local(&target, corners, local);
+	float prev[4][3];
+	AeronSceneSixwayEffectDesc d;
+	memset(&d, 0, sizeof d);
+	d.asset = b->sixway;
+	d.time = b->sixway_time;
+	d.smoke_lighting = 1.0f;
+	d.view_mask = target.view_mask;
+	for (int c = 0; c < 4; c++) {
+		memcpy(d.corners[c], local[order[c]], sizeof d.corners[c]);
+		memcpy(prev[c], b->prev_corners[order[c]], sizeof prev[c]);
+	}
+	if (b->has_prev)
+		d.prev_corners = prev;
+	AeronScene_AddSixwayEffect(s.scene, &d);
+}
+
 /* Submit the derived set as OVERLAY billboards (corner build shared
  * with the retired capture path: rotated view-plane axes, (+h+w, +h-w,
  * -h-w, -h+w) loop matching the default UV order). */
@@ -6255,6 +6399,10 @@ static void fl_submit_billboards(void) {
 			corners[c][0] = b->center[0] + sw * ax[0] + sh * ay[0];
 			corners[c][1] = b->center[1] + sw * ax[1] + sh * ay[1];
 			corners[c][2] = b->center[2];
+		}
+		if (b->sixway) {
+			fl_submit_sixway(b, corners);
+			continue;
 		}
 		fl_submit_view_quad_ex(&s.build[b->build], AERON_SCENE_BILLBOARD_STAGE_OVERLAY, corners,
 							   fl_default_uvs, &b->ref, b->argb, NULL, b->depth_bias,
@@ -7398,6 +7546,8 @@ void XwaRemasterFlight_InvalidateHistory(void) {
 	s.mb_enabled = 0;
 	s.mb_prev_snap = NULL;
 	XwaVolumeExplosions_Reset();
+	XwaSixwayExplosions_Reset();
+	XwaBillboardRolls_Reset(&fl_rolls);
 	s.rig_previous_valid = 0;
 	s.rendered_tick_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RENDER_RESUMED);
@@ -8686,6 +8836,12 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 		s.snap = NULL;
 		return NULL;
 	}
+	XwaBillboardRolls_Begin(&fl_rolls);
+	/* six-way explosions: their clock, and a fixed light, as the map has no sun */
+	if (XwaSixwayExplosions_Load()) {
+		XwaSixwayExplosions_Begin(snap->game_time_ticks, snap->flight_camera.region);
+		XwaRemasterFlight_SetFixedExplosionLight(s.scene, s.crows);
+	}
 	AeronScene_SetPassHook(s.scene, AERON_SCENE_HOOK_BEFORE_OPAQUE, NULL, NULL);
 	AeronScene_SetPost(s.scene, NULL);
 	AeronScene_SetMotionContext(s.scene, NULL, NULL, 1);
@@ -9286,6 +9442,10 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * sources (glow lights and cockpit lights append during/after the
 	 * walk). */
 	fl_select_volume_explosions(snap);
+	XwaBillboardRolls_Begin(&fl_rolls);
+	if (XwaSixwayExplosions_Load()) {
+		XwaSixwayExplosions_Begin(snap->game_time_ticks, snap->flight_camera.region);
+	}
 	fl_derive_billboards(snap, assets, billboard_history_cam);
 	/* An environment with a sky replaces all of these together: its sky,
 	 * suns, lights and flares replace the starfield, the recovered
@@ -9381,8 +9541,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 												.ambient = s.volume_explosions.ambient,
 												.brightness = fl_volume_explosion_brightness(),
 												.smoke_lighting = s.volume_explosions.smoke_lighting };
-		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size, key ? key->world_dir : NULL, key ? key->color : NULL,
-								   &light);
+		XwaVolumeExplosions_SetLighting(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL, &light);
+		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {
@@ -9947,6 +10107,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 
 void XwaRemasterFlight_Shutdown(void) {
 	XwaVolumeExplosions_Shutdown();
+	XwaSixwayExplosions_Shutdown();
+	XwaBillboardRolls_Free(&fl_rolls);
 	fl_pool_free(&s.table_pool);
 	fl_pool_free(&s.anim_pool);
 	free(s.bolts);

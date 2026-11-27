@@ -8,6 +8,8 @@ enum {
 	XWA_MODERN_UNLOCKED_STEP_TICKS = 1,
 	XWA_MODERN_HANGAR_STEP_TICKS = 4,
 	XWA_MODERN_COMPATIBILITY_STEP_TICKS = 8,
+	/* a six-way explosion's step, as its lifetime counts them (explosion_volumes.h) */
+	XWA_MODERN_SIXWAY_EXPLOSION_STEP_TICKS = 16,
 };
 
 static int g_requestedStepTicks = XWA_MODERN_UNLOCKED_STEP_TICKS;
@@ -18,6 +20,7 @@ static int g_legacyCadenceDue;
 static uint16_t g_pendingAiTicks;
 static uint16_t g_pendingTransientAnimationTicks;
 static uint16_t g_pendingGlowMarkAnimationTicks;
+static uint16_t g_pendingSixwayExplosionTicks;
 
 static const char* XwaModernFlightTiming_ReasonName(XwaModernFlightTimingReason reason) {
 	switch (reason) {
@@ -40,6 +43,7 @@ static void XwaModernFlightTiming_ResetAccumulators(void) {
 	g_pendingAiTicks = 0;
 	g_pendingTransientAnimationTicks = 0;
 	g_pendingGlowMarkAnimationTicks = 0;
+	g_pendingSixwayExplosionTicks = 0;
 }
 
 void XwaModernFlightTiming_Configure(int requested_step_ticks) {
@@ -168,6 +172,15 @@ int XwaModernFlightTiming_AdvanceTransientAnimation(uint16_t elapsed_ticks) {
 		return 0;
 	}
 	g_pendingTransientAnimationTicks -= XWA_MODERN_COMPATIBILITY_STEP_TICKS;
+	return 1;
+}
+
+int XwaModernFlightTiming_AdvanceSixwayExplosionAnimation(uint16_t elapsed_ticks) {
+	g_pendingSixwayExplosionTicks = XwaModernFlightTiming_SaturatingAdd(g_pendingSixwayExplosionTicks, elapsed_ticks);
+	if (g_pendingSixwayExplosionTicks < XWA_MODERN_SIXWAY_EXPLOSION_STEP_TICKS) {
+		return 0;
+	}
+	g_pendingSixwayExplosionTicks -= XWA_MODERN_SIXWAY_EXPLOSION_STEP_TICKS;
 	return 1;
 }
 

@@ -401,10 +401,10 @@ static void vx_random_rotation(uint32_t seed, float q[4]) {
 	q[0] = b * cosf(u3), q[1] = a * sinf(u2), q[2] = a * cosf(u2), q[3] = b * sinf(u3);
 }
 
-int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3],
-							   const XwaVolumeExplosionLight* light) {
-	if (!scene || !g.volume_count)
-		return 0;
+void XwaVolumeExplosions_SetLighting(AeronScene3D* scene, const float to_sun[3], const float sun[3],
+									 const XwaVolumeExplosionLight* light) {
+	if (!scene)
+		return;
 	/* The key light is the light the volumes are fitted under, so the sun lights the smoke as it was baked to, and
 	 * the point lights relative to it; the look is calibrated in the game later (the plan's step 7). */
 	const float fitted = sun ? fmaxf(fmaxf(sun[0], sun[1]), sun[2]) : 0.0f;
@@ -428,6 +428,11 @@ int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_s
 												.shadowed_lights    = 4,
 												.weak_light         = 0.01f };
 	AeronScene_SetVolumeEffectLighting(scene, &lighting);
+}
+
+int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size) {
+	if (!scene || !g.volume_count)
+		return 0;
 	int added = 0;
 	for (int i = 0; i < g.volume_count; ++i) {
 		const VxCandidate* c = &g.candidates[i];

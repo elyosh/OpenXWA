@@ -135,6 +135,9 @@ void XwaRemasterFlight_GetExposureDefault(XwaFlightExposureParams* out);
  * (AeronScenePresent_ExposureFromEv100): the fixed one, or the newest the
  * meter read back. 1 before the configuration loads. */
 float XwaRemasterFlight_Exposure(void);
+/* Lights the six-way explosions of `scene` (sixway_explosions.h) with a fixed light from the view's upper left, and
+ * no point lights: for the map and the targeting computer. `world_to_view` holds the view's rows. */
+void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]);
 /* Logs how many instances and triangles the last frame drew at each level
  * of detail (the film benchmark). */
 void XwaRemasterFlight_LogLodStats(void);

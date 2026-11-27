@@ -55,6 +55,8 @@ const XwaExplosionVolume* XwaExplosionVolumes_Find(int group);
 void XwaExplosionVolumes_FlipbookBase(const XwaExplosionVolume* entry, char* path, size_t size);
 /* The path of a six-way entry's file in the mod folder: flight/explosions/<name>_sixway.yaml. */
 void XwaExplosionVolumes_SixwayPath(const XwaExplosionVolume* entry, char* path, size_t size);
+/* Whether art group `group` is a six-way flipbook's. */
+int XwaExplosionVolumes_IsSixwayGroup(int group);
 /* Forgets the file, for another mod. */
 void XwaExplosionVolumes_Shutdown(void);
 

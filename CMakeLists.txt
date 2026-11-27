@@ -381,6 +381,8 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/sky_stars.c
     src/xwa_remaster/speed_effect.c
     src/xwa_remaster/suns.c
+    src/xwa_remaster/billboard_roll.c
+    src/xwa_remaster/sixway_explosions.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
     src/xwa_remaster/cockpit_buttons.c

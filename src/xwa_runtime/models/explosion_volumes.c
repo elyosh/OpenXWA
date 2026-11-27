@@ -166,6 +166,11 @@ void XwaExplosionVolumes_FlipbookBase(const XwaExplosionVolume* entry, char* pat
 	snprintf(path, size, XWA_EXPLOSION_VOLUMES_FOLDER "/%s_flipbook", entry->volume);
 }
 
+int XwaExplosionVolumes_IsSixwayGroup(int group) {
+	const XwaExplosionVolume* e = XwaExplosionVolumes_Find(group);
+	return e != NULL && e->sixway;
+}
+
 void XwaExplosionVolumes_SixwayPath(const XwaExplosionVolume* entry, char* path, size_t size) {
 	snprintf(path, size, XWA_EXPLOSION_VOLUMES_FOLDER "/%s_sixway.yaml", entry->volume);
 }

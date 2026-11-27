@@ -7,6 +7,7 @@
 #include "aeron/scene/present.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/world.h"
+#include "xwa_remaster/billboard_roll.h"
 #include "xwa_remaster/color.h"
 #include "xwa_remaster/dynamic_cockpit.h"
 #include "xwa_remaster/effects.h"
@@ -16,6 +17,7 @@
 #include "xwa_remaster/hud_layout.h"
 #include "xwa_remaster/scene_lights.h"
 #include "xwa_remaster/ship.h"
+#include "xwa_remaster/sixway_explosions.h"
 #include "xwa_remaster/skins.h"
 #include "xwa_remaster/xwa_remaster.h"
 #include "xwa_runtime/models/craft_hud.h"
@@ -36,6 +38,9 @@ typedef struct CmdBillboard {
 	float rotation;
 	float depth_bias;
 	XwaAssetRef ref;
+	/* a six-way explosion (sixway_explosions.h): its flipbook and the moment shown; NULL for a sprite */
+	const AeronSixwayEffectAsset* sixway;
+	float sixway_time;
 } CmdBillboard;
 
 static struct {
@@ -272,11 +277,21 @@ static int cmd_submit_model(AeronCommandBuffer* cmd, XwaRemasterAssets* assets, 
 	return 1;
 }
 
-static float cmd_billboard_rotation(const float transform[16]) {
+/* The CMD's sprites' rolls, kept steady from frame to frame (billboard_roll.h). */
+static XwaBillboardRolls s_cmd_rolls;
+
+/* The original rule: the angle on screen of the object's right or forward axis, whichever lies flatter. */
+static float cmd_classic_rotation(const float transform[16]) {
 	const float a0[3] = { transform[0], transform[4], transform[8] };
 	const float a1[3] = { transform[1], transform[5], transform[9] };
 	const float* axis = fabsf(a0[2]) < fabsf(a1[2]) ? a0 : a1;
 	return axis[0] < 0.0f ? atan2f(axis[1], -axis[0]) : -atan2f(axis[1], axis[0]);
+}
+
+/* The roll of `object`'s sprite in the CMD, whose rows are `rows`. */
+static float cmd_billboard_rotation(const XwaFlightObject* object, const float rows[9], const float transform[16]) {
+	return XwaBillboardRolls_Follow(&s_cmd_rolls, object->slot, object->signature, object->object_type, 0, rows,
+									cmd_classic_rotation(transform), NULL, NULL, NULL);
 }
 
 static void cmd_add_billboard(const XwaFlightObject* object, const float center[3], float rotation, int frame,
@@ -326,6 +341,7 @@ static void cmd_add_billboard(const XwaFlightObject* object, const float center[
 			b->depth_bias = pull;
 	}
 	b->ref = ref;
+	b->sixway = NULL;
 }
 
 static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHudCrt* crt, const float rows[9],
@@ -336,7 +352,21 @@ static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHud
 	if (!cmd_eye_matrix(crt, rows, target, object, 0, transform))
 		return;
 	const float center[3] = { transform[3], transform[7], transform[11] };
-	cmd_add_billboard(object, center, cmd_billboard_rotation(transform), object->type_specific_0,
+	XwaSixwayExplosion sixway;
+	if (XwaSixwayExplosions_For(object, &sixway)) {
+		/* the size it has in flight: the CMD's eye space is in the game's units */
+		if (s_cmd.billboard_count >= CMD_MAX_BILLBOARDS || center[2] < 1.0f)
+			return;
+		CmdBillboard* b = &s_cmd.billboards[s_cmd.billboard_count++];
+		memset(b, 0, sizeof *b);
+		memcpy(b->center, center, sizeof b->center);
+		b->half_w = b->half_h = sixway.half_width;
+		b->rotation = cmd_billboard_rotation(object, rows, transform);
+		b->sixway = sixway.asset;
+		b->sixway_time = sixway.time;
+		return;
+	}
+	cmd_add_billboard(object, center, cmd_billboard_rotation(object, rows, transform), object->type_specific_0,
 					  object->object_type, 0, assets, crt);
 }
 
@@ -350,7 +380,7 @@ static void cmd_add_wreck_flames(const XwaFlightObject* object, const XwaHudCrt*
 	if (!mesh_count || !cmd_eye_matrix(crt, rows, target, object, 0, transform))
 		return;
 	const float center[3] = { transform[3], transform[7], transform[11] };
-	float rotation = cmd_billboard_rotation(transform);
+	float rotation = cmd_billboard_rotation(object, rows, transform);
 	const float roll = (float)(int16_t)object->roll * (2.0f * 3.14159265358979323846f / 65536.0f);
 	for (int i = 0; i < mesh_count; i++) {
 		if (mesh_types[i] == XWA_SNAP_MESH_FUSELAGE && XwaFlightObject_ComponentState(object, i) == 0) {
@@ -375,6 +405,25 @@ static void cmd_submit_billboards(void) {
 		const float c = cosf(b->rotation), sn = sinf(b->rotation);
 		const float right[2] = { b->half_w * c, -b->half_w * sn };
 		const float up[2] = { b->half_h * sn, b->half_h * c };
+		if (b->sixway) {
+			/* the default uvs put the picture's top left at corner 2, its top right at 3, its bottom right at 0 */
+			static const int order[4] = { 2, 3, 0, 1 };
+			AeronSceneSixwayEffectDesc six;
+			memset(&six, 0, sizeof six);
+			six.asset = b->sixway;
+			six.time = b->sixway_time;
+			six.smoke_lighting = 1.0f;
+			for (int corner = 0; corner < 4; corner++) {
+				const int k = order[corner];
+				const float sx = (k == 0 || k == 3) ? 1.0f : -1.0f;
+				const float sy = k <= 1 ? 1.0f : -1.0f;
+				six.corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
+				six.corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
+				six.corners[corner][2] = b->center[2];
+			}
+			AeronScene_AddSixwayEffect(s_cmd.scene, &six);
+			continue;
+		}
 		AeronSceneBillboardDesc desc;
 		memset(&desc, 0, sizeof desc);
 		desc.texture = b->ref.texture;
@@ -644,6 +693,7 @@ int XwaRemasterHudCmd_Init(void) {
 
 void XwaRemasterHudCmd_Shutdown(void) {
 	cmd_destroy_targets();
+	XwaBillboardRolls_Free(&s_cmd_rolls);
 	if (s_cmd.edge_pipeline)
 		Aeron_DestroyGraphicsPipeline(s_cmd.edge_pipeline);
 	if (s_cmd.edge_fs)
@@ -725,6 +775,12 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 		return;
 	}
 	AeronScene_SetPost(s_cmd.scene, &(AeronScenePostDesc) { 0 });
+	{
+		/* six-way explosions: a fixed light, in the CMD's eye space (its camera's) */
+		static const float eye_rows[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+		XwaRemasterFlight_SetFixedExplosionLight(s_cmd.scene, eye_rows);
+	}
+	XwaBillboardRolls_Begin(&s_cmd_rolls);
 	s_cmd.billboard_count = 0;
 	s_cmd.table_count = 0;
 	s_cmd.point_candidate_count = 0;

@@ -60,11 +60,16 @@ typedef struct XwaVolumeExplosionLight {
 	float sun, point_lights, ambient, smoke_lighting, brightness;
 } XwaVolumeExplosionLight;
 
-/* Adds the frame's volumes to the scene (after AeronScene_Begin), lit by the key light: `to_sun` toward it, `sun`
- * its illuminance per channel (NULL: no sun), with `light`'s scales. `size` scales them. Returns how many were added.
- * The fitted illuminance and the last key light are kept for a debug display (XwaVolumeExplosions_Lighting). */
-int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3],
-							   const XwaVolumeExplosionLight* light);
+/* Lights the volumes and the six-way explosions (aeron/scene/sixway_effect.h) of the frame (after
+ * AeronScene_Begin) by the key light: `to_sun` toward it, `sun` its illuminance per channel (NULL: no sun), with
+ * `light`'s scales. The fitted illuminance and the last key light are kept for a debug display
+ * (XwaVolumeExplosions_Lighting). */
+void XwaVolumeExplosions_SetLighting(AeronScene3D* scene, const float to_sun[3], const float sun[3],
+									 const XwaVolumeExplosionLight* light);
+
+/* Adds the frame's volumes to the scene (after XwaVolumeExplosions_SetLighting). `size` scales them. Returns how
+ * many were added. */
+int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size);
 
 /* The last frame's key light illuminance per channel, and the illuminance taken as the volumes' fitted light. */
 void XwaVolumeExplosions_Lighting(float sun[3], float* fitted);

@@ -62,6 +62,7 @@
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
+#include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/opt_synth.h"
@@ -1684,7 +1685,11 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	}
 
 #ifdef XWA_MODERN
-	if (XwaModernFlightTiming_AdvanceTransientAnimation((uint16_t)g_elapsedTicks)) {
+	/* Six-way explosions step every 64 ms, as their lifetime counts (explosion_volumes.h); the other effects of
+	   these slots on the transient cadence. */
+	const int transientDue = XwaModernFlightTiming_AdvanceTransientAnimation((uint16_t)g_elapsedTicks);
+	const int sixwayDue = XwaModernFlightTiming_AdvanceSixwayExplosionAnimation((uint16_t)g_elapsedTicks);
+	if (transientDue || sixwayDue) {
 #else
 	{
 #endif
@@ -1699,7 +1704,14 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 				currentObjIdx = (uint16_t)transientObjIdx;
 
 				if (g_objectTable[currentObjIdx].mobj != NULL &&
-					g_objectTable[currentObjIdx].objectType != OBJ_None) {
+					g_objectTable[currentObjIdx].objectType != OBJ_None
+#ifdef XWA_MODERN
+					&& (XwaExplosionVolumes_IsSixwayGroup(
+							g_objectTypes[g_objectTable[currentObjIdx].objectType].textureGroup)
+							? sixwayDue
+							: transientDue)
+#endif
+				) {
 					ObjectTypeInfo* modelInfo;
 
 					animFrame = g_objectTable[currentObjIdx].typeSpecificByte[0];

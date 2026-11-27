@@ -49,6 +49,10 @@ int XwaModernFlightTiming_IsLegacyCadenceDue(void);
 XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_AdvanceTransientAnimation(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_AdvanceGlowMarkAnimation(uint16_t elapsed_ticks);
+/* Whether the six-way explosions in the local transient slots take a step now: every 64 ms of game time, at any
+   rate, as the explosions of the main slots do. Their lifetime, from their flipbook's duration, counts 64 ms steps
+   (explosion_volumes.h), and the other effects of those slots step every 32 ms or every frame. */
+int XwaModernFlightTiming_AdvanceSixwayExplosionAnimation(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_ScaleStepTicks(int step_start_time, uint16_t elapsed_ticks, uint32_t rate,
 										 uint32_t divisor);
 
