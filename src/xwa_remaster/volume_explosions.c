@@ -150,8 +150,9 @@ int XwaVolumeExplosions_Load(void) {
 	if (XwaExplosionVolumes_Count() > 0) {
 		/* the volumes explosions.yaml names */
 		for (int i = 0; i < XwaExplosionVolumes_Count() && i < VX_MAX_ASSETS; ++i) {
-			const char* name = XwaExplosionVolumes_At(i)->volume;
-			g.entry_asset[i] = vx_load(name, strlen(name));
+			const XwaExplosionVolume* e = XwaExplosionVolumes_At(i);
+			/* a six-way flipbook's group isn't a volume */
+			g.entry_asset[i]            = e->sixway ? -1 : vx_load(e->volume, strlen(e->volume));
 		}
 	} else if (vfs && AeronVfs_Exists(vfs, AERON_VFS_ROOT_MOD, VX_DIR)) {
 		(void)AeronVfs_Glob(vfs, AERON_VFS_ROOT_MOD, VX_DIR, "*.volume", AERON_VFS_GLOB_FILES | AERON_VFS_GLOB_CASE_INSENSITIVE, vx_glob,

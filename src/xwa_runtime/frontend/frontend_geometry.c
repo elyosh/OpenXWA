@@ -497,15 +497,17 @@ static XwaGeometryAtlas* geometry_read_video(const char* path) {
 
 /* The geometry for `key`: the video at `video_path` when there is one (not
  * for DAT groups), else the atlas at `path`. */
-static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_path, const char* path,
-											 int needs_id) {
+/* The cache's entry for `key`: *found is 1 if it was there, else it's a new entry (NULL without memory). */
+static XwaGeometryEntry* geometry_entry(const char* key, int* found) {
 	XwaGeometryEntry* entry;
 
 	for (int i = 0; i < g_geometryEntryCount; ++i) {
 		if (strcmp(g_geometryEntries[i].key, key) == 0) {
-			return g_geometryEntries[i].atlas;
+			*found = 1;
+			return &g_geometryEntries[i];
 		}
 	}
+	*found = 0;
 	if (g_geometryEntryCount == g_geometryEntryCapacity) {
 		const int capacity = g_geometryEntryCapacity ? g_geometryEntryCapacity * 2 : 256;
 		XwaGeometryEntry* grown =
@@ -516,9 +518,53 @@ static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_
 		g_geometryEntries = grown;
 		g_geometryEntryCapacity = capacity;
 	}
-	geometry_load_design();
 	entry = &g_geometryEntries[g_geometryEntryCount++];
 	snprintf(entry->key, sizeof(entry->key), "%s", key);
+	entry->atlas = NULL;
+	return entry;
+}
+
+/* A six-way flipbook's group (explosion_volumes.h): one frame per 64 ms step of its lifetime at its speed, each the
+   size of its pictures, in the game's units, as a volume's flipbook has. Its images come from the six-way flipbook. */
+static const XwaGeometryAtlas* geometry_sixway(const char* key, const XwaExplosionVolume* sixway) {
+	int found;
+	XwaGeometryEntry* entry = geometry_entry(key, &found);
+	XwaGeometryAtlas* atlas;
+
+	if (entry == NULL || found) {
+		return entry ? entry->atlas : NULL;
+	}
+	atlas = (XwaGeometryAtlas*)calloc(1, sizeof(*atlas));
+	if (atlas == NULL) {
+		return NULL;
+	}
+	atlas->frames = (XwaGeometryFrame*)calloc((size_t)sixway->frames, sizeof(*atlas->frames));
+	if (atlas->frames == NULL) {
+		free(atlas);
+		return NULL;
+	}
+	atlas->frame_count = atlas->classic_frames = sixway->frames;
+	atlas->units = XWA_GEOMETRY_UNITS_GAME;
+	atlas->layout = -1;
+	for (int i = 0; i < sixway->frames; ++i) {
+		atlas->frames[i].id = i;
+		atlas->frames[i].size[0] = atlas->frames[i].size[1] = (float)sixway->pixels;
+	}
+	entry->atlas = atlas;
+	Aeron_LogVerbose("xwa.frontend", "%s: the six-way flipbook %s, %d frames at speed %g", key, sixway->volume,
+					 sixway->frames, sixway->speed);
+	return atlas;
+}
+
+static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_path, const char* path,
+											 int needs_id) {
+	int found;
+	XwaGeometryEntry* entry = geometry_entry(key, &found);
+
+	if (entry == NULL || found) {
+		return entry ? entry->atlas : NULL;
+	}
+	geometry_load_design();
 	entry->atlas = video_path != NULL ? geometry_read_video(video_path) : NULL;
 	if (entry->atlas != NULL) {
 		Aeron_LogVerbose("xwa.frontend", "%s: video for %s, %d frames", video_path, key,
@@ -581,6 +627,11 @@ const XwaGeometryAtlas* XwaFrontendGeometry_FindGroup(int group) {
 
 	art = XwaMissionArt_GroupSource(group);
 	volume = XwaExplosionVolumes_Find(group);
+	if (volume != NULL && volume->sixway) {
+		/* drawn as a six-way flipbook: frames for its lifetime (explosion_volumes.h) */
+		snprintf(key, sizeof(key), "explosions/group_%d", group);
+		return geometry_sixway(key, volume);
+	}
 	if (volume != NULL) {
 		/* drawn as a volume: its volume's flipbook (explosion_volumes.h) */
 		char base[128];

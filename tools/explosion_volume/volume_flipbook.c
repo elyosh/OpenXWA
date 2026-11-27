@@ -311,9 +311,9 @@ int VolumeExplosions_WriteGroups(const char* folder, const char* key, const char
 	if (!y)
 		return fb_error("can't write", path);
 	fputs("# The explosion groups drawn as volumes or six-way flipbooks (src/xwa_runtime/models/explosion_volumes.h): each\n"
-		  "# one's volume (its pack and flipbook, <volume>_flipbook.yaml, beside this file) or six-way flipbook (<name>.yaml), and\n"
-		  "# its scale: the largest smoke box over the extent the game gives each explosion. Written by volume_bake flipbook and\n"
-		  "# volume_bake sixway. A group left out keeps the mod's sprites.\n"
+		  "# one's volume (its pack and flipbook, <volume>_flipbook.yaml, beside this file) or six-way flipbook\n"
+		  "# (<name>_sixway.yaml), and its scale: the largest smoke box over the extent the game gives each explosion.\n"
+		  "# Written by volume_bake flipbook and volume_bake sixway. A group left out keeps the mod's sprites.\n"
 		  "groups:\n",
 		  y);
 	for (int i = 0; i < kept; ++i)

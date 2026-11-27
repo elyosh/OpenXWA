@@ -340,7 +340,8 @@ int sixway_vdb_check_main(int argc, char** argv) {
  * volume_bake sixway [options] EXPORT_DIR FIT_DIR OUT_DIR NAME [GROUP:SCALE]...
  *   EXPORT_DIR: EmberGen's export, its VDBs in EXPORT_DIR/vdb (<name>_<frame>.vdb) and export.json (playback_fps);
  *   FIT_DIR: volume_fit's tables for every frame, fitted on the full-resolution grids (axes.json, tables_fFFF.npz,
- *   tables3_fFFF.npz). Writes OUT_DIR/NAME.yaml and its pages, OUT_DIR/NAME_<map>.ktx2. Each GROUP (2000 to 2006, or 3000
+ *   tables3_fFFF.npz). Writes OUT_DIR/NAME_sixway.yaml and its pages, OUT_DIR/NAME_<map>.ktx2 (a volume of the same
+ *   name keeps NAME.yaml). Each GROUP (2000 to 2006, or 3000
  *   for the hit sparks) is added to OUT_DIR/explosions.yaml as {sixway: NAME, scale: SCALE}, SCALE the largest smoke box
  *   over the extent the game gives each explosion; the groups already there are kept.
  *   --look FILE: the colour treatment's parameters (look_params.json), copied into the YAML file.
@@ -1141,7 +1142,7 @@ int sixway_bake_main(int argc, char** argv) {
 	const double spacing  = (frames[nf - 1].time - frames[0].time) / (nf - 1);
 	const double playback = spacing > 0 ? 1.0 / (export_fps * spacing) : 1.0;
 	const double duration = (frames[nf - 1].time - frames[0].time) * playback + 1.0 / export_fps;
-	snprintf(path, sizeof path, "%s/%s.yaml", out_dir, name);
+	snprintf(path, sizeof path, "%s/%s_sixway.yaml", out_dir, name);
 	FILE* y = fopen(path, "w");
 	if (!y) {
 		fprintf(stderr, "%s: can't be written\n", path);
@@ -1231,7 +1232,7 @@ int sixway_check_main(int argc, char** argv) {
 	const int   want = atoi(argv[4]);
 	char        path[1200];
 	size_t      size = 0;
-	snprintf(path, sizeof path, "%s/%s.yaml", dir, name);
+	snprintf(path, sizeof path, "%s/%s_sixway.yaml", dir, name);
 	char* yaml = read_file(path, &size);
 	if (!yaml) {
 		fprintf(stderr, "%s: can't be read\n", path);

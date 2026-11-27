@@ -4997,7 +4997,8 @@ static int fl_is_volume_explosion_type(const XwaFlightObject* f) {
 		return 0;
 	}
 	if (XwaExplosionVolumes_Count() > 0) {
-		return XwaExplosionVolumes_Find(XwaSnapshotExport_ModelTextureGroup(f->object_type)) != NULL;
+		const XwaExplosionVolume* v = XwaExplosionVolumes_Find(XwaSnapshotExport_ModelTextureGroup(f->object_type));
+		return v != NULL && !v->sixway;
 	}
 	return (f->object_type >= XWA_SNAP_TYPE_EXPLOSION_2000 && f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2006) ||
 		   (s.volume_explosions.hit_sparks && f->object_type == XWA_SNAP_TYPE_SPARK_3000);

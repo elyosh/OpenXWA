@@ -1,11 +1,18 @@
 #ifndef XWA_RUNTIME_MODELS_EXPLOSION_VOLUMES_H
 #define XWA_RUNTIME_MODELS_EXPLOSION_VOLUMES_H
 
-/* The explosions a mod draws as volumes: flight/explosions/explosions.yaml.
+/* The explosions a mod draws as volumes or six-way flipbooks: flight/explosions/explosions.yaml.
  *
  *   groups:
  *     2000: {volume: explosion001, scale: 3.5}
+ *     2001: {sixway: explosion001, scale: 3.5, speed: 0.5}
  *     3000: {volume: explosion001, scale: 3.5}
+ *
+ * A six-way flipbook (`sixway`, flight/explosions/<name>_sixway.yaml and its textures, written by volume_bake sixway) stores
+ * each frame of an explosion with how its smoke responds to light from six directions, so its sprites are lit by the
+ * scene's lights. It plays at `speed` (1 as baked, optional): its lifetime, in the game's 64 ms steps, is its
+ * duration over the speed, at most 255 steps. The game makes the group's frames from it, one per step, the size of
+ * its pictures. The rest of this comment is about volumes.
  *
  * Each key is an art group: the explosions 2000 to 2006 (object types 264 to 270) or the hit sparks' 3000 (type 271).
  * A listed group is drawn as flight/explosions/<volume>.volume when volume explosions are on. Its sprites are the
@@ -28,8 +35,12 @@ extern "C" {
 
 typedef struct XwaExplosionVolume {
 	int   group;
-	char  volume[64]; /* the pack's name: <volume>.volume and <volume>.yaml in the folder */
+	int   sixway;     /* 1: drawn as the six-way flipbook <volume>_sixway.yaml; 0: as the volume <volume>.volume */
+	char  volume[64]; /* the name: the volume's pack (<volume>.volume and <volume>.yaml), or the six-way flipbook */
 	float scale;      /* its largest smoke box over the explosion's extent */
+	float speed;      /* six-way: how fast it plays, 1 as baked */
+	int   frames;     /* six-way: its lifetime in the game's 64 ms steps, ceil(duration / (speed * 64 ms)) */
+	int   pixels;     /* six-way: its pictures' width and height */
 	/* The flipbook's `volume_brightness`: its colours times this are the volume's radiance at its authored look, so
 	   in flight its sprites follow the volume explosions' brightness setting. 0 when the flipbook has none. */
 	float flipbook_brightness;
@@ -40,8 +51,10 @@ int                       XwaExplosionVolumes_Count(void);
 const XwaExplosionVolume* XwaExplosionVolumes_At(int index);
 /* Group `group`'s entry, or NULL when it keeps the mod's sprites. */
 const XwaExplosionVolume* XwaExplosionVolumes_Find(int group);
-/* The path of `entry`'s flipbook in the mod folder, without its extension: `.yaml`, `.ktx2`, `_p<n>.ktx2`. */
+/* The path of a volume entry's flipbook in the mod folder, without its extension: `.yaml`, `.ktx2`, `_p<n>.ktx2`. */
 void XwaExplosionVolumes_FlipbookBase(const XwaExplosionVolume* entry, char* path, size_t size);
+/* The path of a six-way entry's file in the mod folder: flight/explosions/<name>_sixway.yaml. */
+void XwaExplosionVolumes_SixwayPath(const XwaExplosionVolume* entry, char* path, size_t size);
 /* Forgets the file, for another mod. */
 void XwaExplosionVolumes_Shutdown(void);
 
