@@ -16,6 +16,7 @@
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
 #include "aeron/scene/view_rig.h"
+#include "aeron/scene/volume_effect.h"
 #include "aeron/scene/world.h"
 #include "xwa_remaster/captured_lighting.h"
 #include "xwa_remaster/cockpit_buttons.h"
@@ -966,6 +967,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
+		"effects.volume_explosion_pool_mb",
 		"effects.volume_explosion_authored_ev100",
 		"effects.volume_explosion_smoke_lighting",
 		"effects.volume_explosion_light",
@@ -2090,6 +2092,13 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	const double pool_mb = AeronConfigFile_GetFloat(cf, "effects.volume_explosion_pool_mb", 256.0);
+	if (!isfinite(pool_mb) || pool_mb < 32.0 || pool_mb > 2048.0) {
+		Aeron_LogError("xwa.remaster", "%s: effects.volume_explosion_pool_mb must be from 32 to 2048", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	AeronVolumeEffect_SetStreaming(&(AeronVolumeEffectStreaming) { .pool_mb = (int)pool_mb });
 	s.volume_explosions.sun = s.volume_explosions.point_lights = s.volume_explosions.ambient = 1.0f;
 	s.volume_explosions_default = s.volume_explosions;
 	s.glow_mark_emissive_strength =

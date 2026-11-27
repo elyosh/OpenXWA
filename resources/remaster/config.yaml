@@ -388,12 +388,18 @@ effects:
   volume_explosions_full_length: true
   # Also draws the sparks of laser hits on hulls (art group 3000) as volume
   # explosions, sized to their sprite and cut off when the game ends them, as
-  # the explosions are. They share the 32 volumes per frame with the
+  # the explosions are. They share the 64 volumes per frame with the
   # explosions, nearest first.
   volume_explosions_hit_sparks: false
   # Scales the volumes: 1 makes the largest box their smoke fills over their
   # life the size of the sprite they replace.
   volume_explosion_size: 1.0
+  # The GPU memory, in MB, for the finest detail of the explosions on
+  # screen (32 to 2048). It's all taken when the first volume explosion
+  # appears. When the explosions need more, the smallest on screen are drawn
+  # with less detail. 256 held a battle of 30 close explosions at full
+  # detail; lower it for graphics cards with little memory.
+  volume_explosion_pool_mb: 256
   # The exposure (EV100) at which the volumes look as their author made them:
   # their fire, their lit smoke and their light on ships. Higher makes them
   # brighter against the scene. 15 is the game's usual sunlit exposure

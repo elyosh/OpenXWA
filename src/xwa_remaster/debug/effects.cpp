@@ -401,8 +401,8 @@ static void xwa_window_explosions(void*) {
 	ImGui::SeparatorText("Streaming");
 	AeronVolumeEffectStreamingStats st;
 	AeronVolumeEffect_GetStreamingStats(&st);
-	static const char* const atlases[3] = { "Level 0 density", "Level 1 density and temperature", "Flames" };
-	for (int a = 0; a < 3; a++) {
+	static const char* const atlases[2] = { "Level 0 density and flames", "Level 1 density and temperature" };
+	for (int a = 0; a < 2; a++) {
 		const float used = st.rows[a] ? (float)st.rows_used[a] / (float)st.rows[a] : 0.0f;
 		char label[64];
 		snprintf(label, sizeof label, "%d / %d rows", st.rows_used[a], st.rows[a]);
