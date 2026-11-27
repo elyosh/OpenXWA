@@ -360,6 +360,8 @@ typedef struct SixFrame {
 	float* test;   /* pix^2 x 2: the luminance under the test lights, and the alpha, for fitting the scale */
 	float* vel;    /* pix^2 x 2: the velocity seen from above, in pixels per second of simulation (x right, y down) */
 	float* flow;   /* pix^2 x 2: the motion to the next stored frame, in pixels */
+	float* fire;   /* the fire over the frame's crop, RGB, or NULL without a crop */
+	double fire_max; /* its brightest luminance */
 } SixFrame;
 
 static int cmp_int(const void* a, const void* b) {
@@ -559,7 +561,8 @@ static double rebuild_error(const SixFrame* a, const SixFrame* b, const SixFrame
  * pixels, so the crop and its mips (LEVELS of them) start and end on 4 x 4 blocks at every level. Each crop is encoded
  * with its own mips, so crops never bleed into each other's, and its blocks are then copied into pages of PAGE pixels:
  *   0, 1: BC6H, the grey responses (their luminance), +X, -X, +Y and -Y, +Z, -Z;
- *   2: BC6H, the fire;
+ *   2: BC6H, the fire, in crops of its own: around the pixels whose fire is over FIRE_VISIBLE of the explosion's
+ *      brightest, in pages of their own, and none in a frame without such fire;
  *   3: BC7, the pixel's colour (red and blue over its luminance, 0 to 2 stored as 0 to 1; green follows from the
  *      luminance being 1) and the opacity;
  *   4: BC5, where the smoke starts and ends (z toward the viewer over half the pictures' width, -1 to 1 stored as 0
@@ -573,6 +576,12 @@ static double rebuild_error(const SixFrame* a, const SixFrame* b, const SixFrame
 #define FLOW_DIV 4
 #define FLOW_RANGE 0.25
 #define MAPS 5
+/* Fire under this share of the explosion's brightest fire isn't kept: it doesn't show. */
+#define FIRE_VISIBLE 1e-4
+/* The cells a frame step draws (NAME_cells.bin): squares of CELL pixels where either frame has something, as it moves
+ * along the flow over the step, grown by GROW pixels (the crops' gutter: what the coarsest level's filtering reads). */
+#define CELL 16
+#define GROW 8
 
 typedef struct Crop {
 	int      x, y, w, h;          /* in the picture's pixels */
@@ -695,7 +704,7 @@ static void encode_crop(const float* maps, int pix, double half, Crop* c) {
 			c->blocks[m][L] = malloc(bytes), c->bytes[m][L] = bytes;
 		bc6h_codec_encode_image(c->blocks[0][L], bytes, t0, w, h, BC6H_QUALITY_MED);
 		bc6h_codec_encode_image(c->blocks[1][L], bytes, t1, w, h, BC6H_QUALITY_MED);
-		bc6h_codec_encode_image(c->blocks[2][L], bytes, t2, w, h, BC6H_QUALITY_MED);
+		/* the fire has its own crops (encode_fire_crop) */
 		bc7_codec_encode_image(c->blocks[3][L], bytes, t3, w, h, BC7_QUALITY_MED);
 		bc5_codec_encode_image_from_rgba(c->blocks[4][L], bytes, t4, w, h);
 		free(t0), free(t1), free(t2), free(t3), free(t4);
@@ -707,6 +716,146 @@ static void encode_crop(const float* maps, int pix, double half, Crop* c) {
 		}
 	}
 	free(src);
+}
+
+/* The fire crop of a frame: the box of its fire over `threshold` (luminance), grown by GUTTER and to steps of ALIGN,
+ * encoded with LEVELS mips from `fire` (RGB over the frame's crop `c`). 0 without such fire. */
+static int encode_fire_crop(const float* fire, const Crop* c, int pix, double threshold, Crop* out) {
+	static const double LW3[3] = { 0.2126, 0.7152, 0.0722 };
+	int                 x0 = pix, y0 = pix, x1 = -1, y1 = -1;
+	for (int y = 0; y < c->h; ++y)
+		for (int x = 0; x < c->w; ++x) {
+			const float* f = fire + ((size_t)y * c->w + x) * 3;
+			if (f[0] * LW3[0] + f[1] * LW3[1] + f[2] * LW3[2] > threshold) {
+				const int px = c->x + x, py = c->y + y;
+				x0 = px < x0 ? px : x0, x1 = px > x1 ? px : x1, y0 = py < y0 ? py : y0, y1 = py > y1 ? py : y1;
+			}
+		}
+	memset(out, 0, sizeof *out);
+	if (x1 < 0)
+		return 0;
+	x0 = (x0 - GUTTER) / ALIGN * ALIGN, y0 = (y0 - GUTTER) / ALIGN * ALIGN;
+	x0 = x0 < 0 ? 0 : x0, y0 = y0 < 0 ? 0 : y0;
+	x1 = (x1 + GUTTER + ALIGN) / ALIGN * ALIGN, y1 = (y1 + GUTTER + ALIGN) / ALIGN * ALIGN;
+	x1 = x1 > pix ? pix : x1, y1 = y1 > pix ? pix : y1;
+	out->x = x0, out->y = y0, out->w = x1 - x0, out->h = y1 - y0;
+	int    w = out->w, h = out->h;
+	float* src = calloc((size_t)w * h * 3, sizeof(float));
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x) {
+			const int cx = x0 + x - c->x, cy = y0 + y - c->y;
+			if (cx >= 0 && cy >= 0 && cx < c->w && cy < c->h)
+				memcpy(src + ((size_t)y * w + x) * 3, fire + ((size_t)cy * c->w + cx) * 3, sizeof(float) * 3);
+		}
+	for (int L = 0; L < LEVELS; ++L) {
+		const size_t bytes = bc7_codec_image_size(w, h);
+		out->blocks[0][L]  = malloc(bytes), out->bytes[0][L] = bytes;
+		bc6h_codec_encode_image(out->blocks[0][L], bytes, src, w, h, BC6H_QUALITY_MED);
+		if (L + 1 < LEVELS) {
+			float* half_src = malloc(sizeof(float) * (size_t)(w / 2) * (h / 2) * 3);
+			downsample(src, w, h, 3, half_src);
+			free(src);
+			src = half_src, w /= 2, h /= 2;
+		}
+	}
+	free(src);
+	return 1;
+}
+
+/* A frame's content: what has smoke (opacity over 1/1024) or fire over `threshold`, grown by GROW pixels. */
+static uint8_t* frame_content(const SixFrame* f, const Crop* c, int pix, double threshold) {
+	static const double LW3[3] = { 0.2126, 0.7152, 0.0722 };
+	uint8_t*            has = calloc((size_t)pix * pix, 1);
+	uint8_t*            out = calloc((size_t)pix * pix, 1);
+	for (size_t p = 0; p < (size_t)pix * pix; ++p)
+		has[p] = f->test[p * 2 + 1] > 1.0f / 1024.0f;
+	if (f->fire)
+		for (int y = 0; y < c->h; ++y)
+			for (int x = 0; x < c->w; ++x) {
+				const float* v = f->fire + ((size_t)y * c->w + x) * 3;
+				if (v[0] * LW3[0] + v[1] * LW3[1] + v[2] * LW3[2] > threshold)
+					has[(size_t)(c->y + y) * pix + c->x + x] = 1;
+			}
+	/* grown: along x, then along y */
+	uint8_t* row = calloc((size_t)pix * pix, 1);
+	for (int y = 0; y < pix; ++y)
+		for (int x = 0; x < pix; ++x)
+			if (has[(size_t)y * pix + x])
+				for (int d = x - GROW < 0 ? 0 : x - GROW; d <= x + GROW && d < pix; ++d)
+					row[(size_t)y * pix + d] = 1;
+	for (int y = 0; y < pix; ++y)
+		for (int x = 0; x < pix; ++x)
+			if (row[(size_t)y * pix + x])
+				for (int d = y - GROW < 0 ? 0 : y - GROW; d <= y + GROW && d < pix; ++d)
+					out[(size_t)d * pix + x] = 1;
+	free(has), free(row);
+	return out;
+}
+
+/* A frame step's cells, merged into rectangles (x0, y0, x1, y1 in cells, the ends excluded) appended to `rects`: the
+ * cells where frame a (content `ca`) moved forward along `flow` by s, or frame b (`cb`, NULL for none) moved back by
+ * 1 - s, has something for some s of the step, as the shader reads them. Returns the rectangles added. */
+static int step_cells(const uint8_t* ca, const uint8_t* cb, const float* flow, int pix, uint8_t** rects, int* count, int* cap) {
+	const int n = pix / CELL;
+	uint8_t*  cell = calloc((size_t)n * n, 1);
+	for (int y = 0; y < pix; ++y)
+		for (int x = 0; x < pix; ++x) {
+			uint8_t*  k = &cell[(size_t)(y / CELL) * n + x / CELL];
+			const int steps = flow && cb ? 8 : 0;
+			const float mx = flow ? flow[((size_t)y * pix + x) * 2] : 0.0f, my = flow ? flow[((size_t)y * pix + x) * 2 + 1] : 0.0f;
+			for (int j = 0; j <= steps && !*k; ++j) {
+				const float s  = steps ? (float)j / steps : 0.0f;
+				const int   ax = (int)lrintf(x - s * mx), ay = (int)lrintf(y - s * my);
+				if (ax >= 0 && ay >= 0 && ax < pix && ay < pix && ca[(size_t)ay * pix + ax])
+					*k = 1;
+				if (cb && steps) {
+					const int bx = (int)lrintf(x + (1 - s) * mx), by = (int)lrintf(y + (1 - s) * my);
+					if (bx >= 0 && by >= 0 && bx < pix && by < pix && cb[(size_t)by * pix + bx])
+						*k = 1;
+				}
+			}
+		}
+	/* runs along each row; a run the row above had too extends its rectangle */
+	int added = 0, open_first = *count, open_end = *count;
+	for (int y = 0; y < n; ++y) {
+		const int row_first = *count;
+		for (int x = 0; x < n;) {
+			if (!cell[(size_t)y * n + x]) {
+				++x;
+				continue;
+			}
+			int e = x;
+			while (e < n && cell[(size_t)y * n + e])
+				++e;
+			int extended = 0;
+			for (int r = open_first; r < open_end && !extended; ++r) {
+				uint8_t* q = *rects + (size_t)r * 4;
+				if (q[0] == x && q[2] == e && q[3] == y)
+					q[3] = (uint8_t)(y + 1), extended = 1;
+			}
+			if (!extended) {
+				if (*count == *cap) {
+					*cap   = *cap ? *cap * 2 : 1024;
+					*rects = realloc(*rects, (size_t)*cap * 4);
+				}
+				uint8_t* q = *rects + (size_t)*count * 4;
+				q[0] = (uint8_t)x, q[1] = (uint8_t)y, q[2] = (uint8_t)e, q[3] = (uint8_t)(y + 1);
+				++*count, ++added;
+			}
+			x = e;
+		}
+		/* the rectangles that can still grow: those that reach this row */
+		(void)row_first;
+		int keep = *count;
+		for (int r = open_first; r < *count; ++r)
+			if ((*rects)[(size_t)r * 4 + 3] == y + 1) {
+				keep = r;
+				break;
+			}
+		open_first = keep, open_end = *count;
+	}
+	free(cell);
+	return added;
 }
 
 /* Shelf packing of rectangles (multiples of ALIGN) into pages of `page` pixels; returns the page count. */
@@ -955,8 +1104,19 @@ int sixway_bake_main(int argc, char** argv) {
 		f->test     = malloc(sizeof(float) * (size_t)pix * pix * 2);
 		f->vel      = malloc(sizeof(float) * (size_t)pix * pix * 2);
 		test_image(maps, pix, f->test);
-		if (crop_rect(maps, pix, &crops[i]))
+		if (crop_rect(maps, pix, &crops[i])) {
 			encode_crop(maps, pix, half, &crops[i]);
+			/* the fire over the crop, for its own crop once the explosion's brightest fire is known */
+			const Crop* c = &crops[i];
+			f->fire       = malloc(sizeof(float) * (size_t)c->w * c->h * 3);
+			for (int y = 0; y < c->h; ++y)
+				for (int x = 0; x < c->w; ++x) {
+					const float* m = maps + ((size_t)(c->y + y) * pix + c->x + x) * SIXWAY_MAP_CH;
+					float*       o = f->fire + ((size_t)y * c->w + x) * 3;
+					o[0] = m[0], o[1] = m[1], o[2] = m[2];
+					f->fire_max = fmax(f->fire_max, 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]);
+				}
+		}
 		project_velocity(&g, gd[3].values, t.k, pix, half, f->vel);
 		if (!frame_light_full(&g, &ax, &t, f->light)) {
 			fprintf(stderr, "frame %d: the light can't be computed\n", f->number);
@@ -1017,6 +1177,44 @@ int sixway_bake_main(int argc, char** argv) {
 		}
 	}
 	free(tmp);
+	/* 4b. the fire's crops, around what shows of it */
+	double fire_peak = 0;
+	for (int i = 0; i < nf; ++i)
+		fire_peak = fmax(fire_peak, frames[i].fire_max);
+	const double fire_threshold = FIRE_VISIBLE * fire_peak;
+	Crop*        fires          = calloc((size_t)nf, sizeof(Crop));
+	int          fire_frames    = 0;
+	for (int i = 0; i < nf; ++i)
+		if (frames[i].fire)
+			fire_frames += encode_fire_crop(frames[i].fire, &crops[i], pix, fire_threshold, &fires[i]);
+	printf("FIRE in %d of %d frames (over %.3g, %g of the brightest)\n", fire_frames, nf, fire_threshold, FIRE_VISIBLE);
+	/* 4c. each frame step's cells */
+	uint8_t* cell_rects = NULL;
+	int      cell_count = 0, cell_cap = 0;
+	int*     cell_first = calloc((size_t)nf, sizeof(int));
+	int*     cell_n     = calloc((size_t)nf, sizeof(int));
+	{
+		uint8_t* content = crops[0].w ? frame_content(&frames[0], &crops[0], pix, fire_threshold) : NULL;
+		double   share   = 0;
+		for (int i = 0; i < nf; ++i) {
+			uint8_t* next = i + 1 < nf && crops[i + 1].w ? frame_content(&frames[i + 1], &crops[i + 1], pix, fire_threshold) : NULL;
+			cell_first[i] = cell_count;
+			if (content || next) {
+				uint8_t* empty = content ? NULL : calloc((size_t)pix * pix, 1);
+				cell_n[i] = step_cells(content ? content : empty, next, i + 1 < nf ? frames[i].flow : NULL, pix, &cell_rects, &cell_count,
+									   &cell_cap);
+				free(empty);
+			}
+			for (int r = cell_first[i]; r < cell_count; ++r) {
+				const uint8_t* q = cell_rects + (size_t)r * 4;
+				share += (double)(q[2] - q[0]) * (q[3] - q[1]) * CELL * CELL / ((double)pix * pix);
+			}
+			free(content);
+			content = next;
+		}
+		free(content);
+		printf("CELLS %d rectangles, on average %.1f%% of the picture per step\n", cell_count, 100 * share / nf);
+	}
 	/* 5. the flows' crops: each covers both frames' crops, at a quarter of the size */
 	Crop*        flows = calloc((size_t)nf, sizeof(Crop));
 	const double range = FLOW_RANGE * pix;
@@ -1064,6 +1262,13 @@ int sixway_bake_main(int argc, char** argv) {
 	const int flow_pages = pack_rects(nf, ws, hs, PAGE / FLOW_DIV, pg, px, py);
 	for (int i = 0; i < nf; ++i)
 		flows[i].page = pg[i], flows[i].px = px[i], flows[i].py = py[i];
+	for (int i = 0; i < nf; ++i)
+		ws[i] = fires[i].w, hs[i] = fires[i].h;
+	int fire_pages = pack_rects(nf, ws, hs, PAGE, pg, px, py);
+	for (int i = 0; i < nf; ++i)
+		fires[i].page = fires[i].w ? pg[i] : -1, fires[i].px = px[i], fires[i].py = py[i];
+	/* a texture array has at least one page */
+	const int fire_layers = fire_pages > 0 ? fire_pages : 1;
 	free(ws), free(hs), free(pg), free(px), free(py);
 	/* an empty block of each map: no light, no fire, the colour white, no opacity, start and end at the centre; for the
 	 * flows, no motion */
@@ -1082,9 +1287,9 @@ int sixway_bake_main(int argc, char** argv) {
 	static const char* map_names[MAPS + 1] = { "responses_a", "responses_b", "fire", "colour", "depth", "flow" };
 	size_t             gpu_bytes = 0, file_bytes = 0;
 	for (int m = 0; m <= MAPS; ++m) {
-		const int      is_flow = m == MAPS, side0 = is_flow ? PAGE / FLOW_DIV : PAGE, levels = is_flow ? 1 : LEVELS;
-		const int      count   = is_flow ? flow_pages : pages;
-		const Crop*    list    = is_flow ? flows : crops;
+		const int      is_flow = m == MAPS, is_fire = m == 2, side0 = is_flow ? PAGE / FLOW_DIV : PAGE, levels = is_flow ? 1 : LEVELS;
+		const int      count   = is_flow ? flow_pages : is_fire ? fire_layers : pages;
+		const Crop*    list    = is_flow ? flows : is_fire ? fires : crops;
 		Ktx2WriteLevel lv[LEVELS];
 		uint8_t*       data[LEVELS];
 		if (count == 0)
@@ -1100,7 +1305,7 @@ int sixway_bake_main(int argc, char** argv) {
 				if (!c->w || c->page < 0)
 					continue;
 				const int      cbw = (c->w >> L) / 4, cbh = (c->h >> L) / 4, ox = (c->px >> L) / 4, oy = (c->py >> L) / 4;
-				const uint8_t* src = c->blocks[is_flow ? 0 : m][L];
+				const uint8_t* src = c->blocks[is_flow || is_fire ? 0 : m][L];
 				for (int by = 0; by < cbh; ++by)
 					memcpy(data[L] + per * (size_t)c->page + ((size_t)(oy + by) * bw + ox) * 16, src + (size_t)by * cbw * 16, (size_t)cbw * 16);
 			}
@@ -1157,13 +1362,15 @@ int sixway_bake_main(int argc, char** argv) {
 	fprintf(y, "pages: {size: %d, count: %d, levels: %d}\n", PAGE, pages, LEVELS);
 	fprintf(y, "flow_pages: {size: %d, count: %d, range: %g}  # the motion, over range times the pictures' width\n", PAGE / FLOW_DIV,
 			flow_pages, FLOW_RANGE);
+	fprintf(y, "fire_pages: {size: %d, count: %d, levels: %d}  # the fire's own crops, where it shows\n", PAGE, fire_layers, LEVELS);
 	fprintf(y, "maps: {");
 	for (int m = 0; m <= MAPS; ++m)
 		fprintf(y, "%s%s: %s_%s.ktx2", m ? ", " : "", map_names[m], name, map_names[m]);
-	fprintf(y, "}\n");
+	fprintf(y, ", cells: %s_cells.bin}\n", name);
 	fprintf(y, "frames:  # when the frame shows, in seconds from the explosion's start; the largest side of the smoke's box, in metres (the size of the light the\n"
 			   "  # explosion casts); the frame's page, its rectangle there (x, y, width, height) and where it starts in the\n"
-			   "  # picture; its flow to the next frame: page, rectangle, start in the picture, at a quarter size\n");
+			   "  # picture; its flow to the next frame: page, rectangle, start in the picture, at a quarter size; its fire's\n"
+			   "  # page, rectangle and start, where it shows\n");
 	for (int i = 0; i < nf; ++i) {
 		const Crop *c = &crops[i], *fl = &flows[i];
 		fprintf(y, "  - {time: %.9g, smoke_m: %.6g, page: %d, rect: [%d, %d, %d, %d], at: [%d, %d]", (frames[i].time - frames[0].time) * playback,
@@ -1172,6 +1379,10 @@ int sixway_bake_main(int argc, char** argv) {
 		if (fl->w)
 			fprintf(y, ", flow_page: %d, flow_rect: [%d, %d, %d, %d], flow_at: [%d, %d]", fl->page, fl->px, fl->py, fl->w, fl->h, fl->x,
 					fl->y);
+		const Crop* fc = &fires[i];
+		if (fc->w)
+			fprintf(y, ", fire_page: %d, fire_rect: [%d, %d, %d, %d], fire_at: [%d, %d]", fc->page, fc->px, fc->py, fc->w, fc->h, fc->x,
+					fc->y);
 		fprintf(y, "}\n");
 	}
 	/* the light the explosion casts, per frame, over its brightest channel of any frame, as volume_bake pack writes it */
@@ -1198,6 +1409,25 @@ int sixway_bake_main(int argc, char** argv) {
 		free(lj);
 	}
 	fclose(y);
+	/* the cells (CELL above): "SIXCELL1", then little-endian uint32 values: the version, the cell's size in pixels, the
+	 * cells across the picture, the frames and the rectangles; per frame its first rectangle and how many; then each
+	 * rectangle as four bytes, x0, y0, x1, y1 in cells, the ends excluded */
+	snprintf(path, sizeof path, "%s/%s_cells.bin", out_dir, name);
+	FILE* cf = fopen(path, "wb");
+	if (!cf) {
+		fprintf(stderr, "%s: can't be written\n", path);
+		return 1;
+	}
+	const uint32_t head[5] = { 1, CELL, (uint32_t)(pix / CELL), (uint32_t)nf, (uint32_t)cell_count };
+	fwrite("SIXCELL1", 1, 8, cf);
+	fwrite(head, sizeof head[0], 5, cf);
+	for (int i = 0; i < nf; ++i) {
+		const uint32_t fr[2] = { (uint32_t)cell_first[i], (uint32_t)cell_n[i] };
+		fwrite(fr, sizeof fr[0], 2, cf);
+	}
+	fwrite(cell_rects, 4, (size_t)cell_count, cf);
+	fclose(cf);
+	free(cell_rects), free(cell_first), free(cell_n);
 	if (ngroups && !VolumeExplosions_WriteGroups(out_dir, "sixway", name, group_ids, group_scales, ngroups))
 		return 1;
 	printf("PAGES %d of %d pixels, %d flow pages of %d: %.1f MB on the GPU, %.1f MB of files\n", pages, PAGE, flow_pages, PAGE / FLOW_DIV,
@@ -1239,7 +1469,7 @@ int sixway_check_main(int argc, char** argv) {
 		return 1;
 	}
 	double picture = 0;
-	int    pix = 0, page = -1, rect[4], at[2], index = -1;
+	int    pix = 0, page = -1, rect[4], at[2], index = -1, fire_page = -1, fire_rect[4] = { 0 }, fire_at[2] = { 0 };
 	double time = 0;
 	for (char* line = strtok(yaml, "\n"); line; line = strtok(NULL, "\n")) {
 		sscanf(line, "pixels: %d", &pix);
@@ -1249,6 +1479,11 @@ int sixway_check_main(int argc, char** argv) {
 			const char* rest = strstr(line, "page:");
 			if (sscanf(line, "  - {time: %lf", &time) != 1 || !rest ||
 				sscanf(rest, "page: %d, rect: [%d, %d, %d, %d], at: [%d, %d]", &page, &rect[0], &rect[1], &rect[2], &rect[3], &at[0], &at[1]) != 7)
+				page = -2;
+			/* the fire's own crop, where it shows */
+			const char* fire = rest ? strstr(rest, "fire_page:") : NULL;
+			if (fire && sscanf(fire, "fire_page: %d, fire_rect: [%d, %d, %d, %d], fire_at: [%d, %d]", &fire_page, &fire_rect[0], &fire_rect[1],
+							   &fire_rect[2], &fire_rect[3], &fire_at[0], &fire_at[1]) != 7)
 				page = -2;
 		}
 	}
@@ -1287,12 +1522,19 @@ int sixway_check_main(int argc, char** argv) {
 			fprintf(stderr, "%s: can't be read\n", path);
 			return 1;
 		}
-		const Ktx2Level lv = ktx2_level_face(k, 0, page);
+		dec[m] = calloc((size_t)w * h * 4, sizeof(float));
+		/* the fire is read from its own crop, into the frame's: nothing outside it */
+		const int  is_fire = m == 2;
+		const int* r       = is_fire ? fire_rect : rect;
+		if (is_fire && fire_page < 0) {
+			ktx2_close(k);
+			continue;
+		}
+		const Ktx2Level lv = ktx2_level_face(k, 0, is_fire ? fire_page : page);
 		const int       bw = lv.width / 4;
-		dec[m]             = malloc(sizeof(float) * (size_t)w * h * 4);
-		for (int by = 0; by < h / 4; ++by)
-			for (int bx = 0; bx < w / 4; ++bx) {
-				const uint8_t* block = lv.data + ((size_t)(rect[1] / 4 + by) * bw + rect[0] / 4 + bx) * 16;
+		for (int by = 0; by < r[3] / 4; ++by)
+			for (int bx = 0; bx < r[2] / 4; ++bx) {
+				const uint8_t* block = lv.data + ((size_t)(r[1] / 4 + by) * bw + r[0] / 4 + bx) * 16;
 				float          f[48];
 				uint8_t        u[64];
 				if (m < 3)
@@ -1303,7 +1545,12 @@ int sixway_check_main(int argc, char** argv) {
 					bcdec_bc5(block, u, 4 * 2);
 				for (int j = 0; j < 4; ++j)
 					for (int i = 0; i < 4; ++i) {
-						float* o = dec[m] + ((size_t)(by * 4 + j) * w + bx * 4 + i) * 4;
+						/* where the texel is in the frame's crop */
+						const int ox = is_fire ? fire_at[0] - at[0] + bx * 4 + i : bx * 4 + i;
+						const int oy = is_fire ? fire_at[1] - at[1] + by * 4 + j : by * 4 + j;
+						if (ox < 0 || oy < 0 || ox >= w || oy >= h)
+							continue;
+						float* o = dec[m] + ((size_t)oy * w + ox) * 4;
 						for (int c = 0; c < 4; ++c)
 							o[c] = m < 3 ? (c < 3 ? f[(j * 4 + i) * 3 + c] : 0) : m == 3 ? u[(j * 4 + i) * 4 + c] / 255.0f : (c < 2 ? u[(j * 4 + i) * 2 + c] / 255.0f : 0);
 					}
