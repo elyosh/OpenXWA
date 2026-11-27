@@ -10,6 +10,7 @@
 #include "xwa/util/memory.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_screens.h"
+#include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/mission_art.h"
 #include "xwa_runtime/models/mod_files.h"
 
@@ -573,12 +574,20 @@ const XwaGeometryAtlas* XwaFrontendGeometry_FindFile(const char* fileName) {
 const XwaGeometryAtlas* XwaFrontendGeometry_FindGroup(int group) {
 	static int fontReported;
 	char key[XWA_GEOMETRY_KEY_SIZE];
-	char path[96];
+	char path[160];
 	const XwaGeometryAtlas* atlas;
+	const XwaExplosionVolume* volume;
 	const char* art;
 
 	art = XwaMissionArt_GroupSource(group);
-	if (art != NULL) {
+	volume = XwaExplosionVolumes_Find(group);
+	if (volume != NULL) {
+		/* drawn as a volume: its volume's flipbook (explosion_volumes.h) */
+		char base[128];
+		XwaExplosionVolumes_FlipbookBase(volume, base, sizeof(base));
+		snprintf(key, sizeof(key), "explosions/group_%d", group);
+		snprintf(path, sizeof(path), "%s.yaml", base);
+	} else if (art != NULL) {
 		/* The mission's own art (mission_art.h). */
 		snprintf(key, sizeof(key), "%s/group_%d", art, group);
 		snprintf(path, sizeof(path), "resdata/mission_art/%s/group_%d.yaml", art, group);
@@ -969,6 +978,7 @@ void XwaFrontendGeometry_Shutdown(void) {
 	free(g_geometryEntries);
 	g_geometryEntries = NULL;
 	g_geometryEntryCount = 0;
+	XwaExplosionVolumes_Shutdown();
 	g_geometryEntryCapacity = 0;
 	free((void*)g_geometryDescriptors);
 	g_geometryDescriptors = NULL;

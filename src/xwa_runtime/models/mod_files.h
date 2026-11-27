@@ -27,6 +27,9 @@ typedef enum XwaModFileResult {
    error shows a message. */
 XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigFile** out);
 
+/* Stops the game because the mod's file `path` can't be used: `message` says why, at `line` (0: no line). */
+void XwaModFiles_Fatal(const char* path, int line, const char* message);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,6 +1,8 @@
 /*
  * volume_bake: an explosion volume's data from EmberGen's grids and volume_fit's tables.
  *
+ * volume_bake flipbook ...: the sprites of the explosion groups drawn as a volume (volume_flipbook.c).
+ *
  * volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES
  *   The 208^3 grids, by least squares (the study's lsq_downsample.py): from the simulation's 416^3 grids (SRC_DIR,
  *   export_grids.py's fFFF_{density,temperature,flames}.npy and meta.json), the values whose trilinear reading at the
@@ -39,6 +41,7 @@
  * matrix along an axis is tridiagonal.
  */
 #include "volume_common.h"
+#include "volume_flipbook.h"
 #include "volume_pack.h"
 
 #include "bc7_codec.h"
@@ -1225,6 +1228,8 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 /* ---- main ---- */
 
 static const char* USAGE = "Usage: volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
+						   "       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
+						   "                        [--work DIR] FOLDER NAME [GROUP:SCALE]...\n"
 						   "       volume_bake pack [--threads N] [--look LOOK_JSON] (--export EXPORT_DIR | --playback-fps N)\n"
 						   "                        GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
 						   "  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
@@ -1232,6 +1237,10 @@ static const char* USAGE = "Usage: volume_bake grids [--threads N] SRC_DIR OUT_D
 						   "  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, with\n"
 						   "         its axes.json); --look adds the colour treatment's parameters to NAME.yaml. The frames' playback\n"
 						   "         rate: \"playback_fps\" in EXPORT_DIR/export.json, or --playback-fps N, which wins over it.\n"
+						   "  flipbook: the sprites of the volume FOLDER/NAME (FOLDER: the mod's flight/explosions),\n"
+						   "         FOLDER/NAME_flipbook.yaml, from N-pixel images (512); each GROUP (2000 to 2006, or 3000 for the hit\n"
+						   "         sparks) goes in FOLDER/explosions.yaml with this volume and SCALE, its largest smoke box over the\n"
+						   "         extent the game gives each explosion (3.5: about the classic sprites' size at 1080 lines).\n"
 						   "  FRAMES: 0-99:1 (first-last:stride) or 0,2,4.\n";
 
 static int parse_frames(const char* s, int* frames, int max) {
@@ -1253,6 +1262,8 @@ int main(int argc, char** argv) {
 		fputs(USAGE, argc < 2 ? stderr : stdout);
 		return argc < 2 ? 2 : 0;
 	}
+	if (!strcmp(argv[1], "flipbook"))
+		return VolumeFlipbook_Main(argc, argv);
 	int         threads = SDL_GetNumLogicalCPUCores();
 	const char* look    = NULL;
 	const char* export_dir = NULL;

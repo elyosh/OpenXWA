@@ -19,6 +19,7 @@ my-mod/
     models/             3D models (.glb) and their settings (.yaml)
     effects/            effect libraries for animated materials
     environments/       environments.yaml and the sky images
+    explosions/         explosion volumes, their flipbooks and explosions.yaml
     missions/           one file per mission
     fonts/              fonts in flight
   frontend/

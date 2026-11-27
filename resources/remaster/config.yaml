@@ -374,12 +374,13 @@ models:
   engine_emissive_strength: 10.0
 effects:
   explosion_genus_emissive_strength: 10.0
-  # Draws the game's explosions (the art groups 2000 to 2006) as the mod's
-  # volume explosions, flight/explosions/NAME.volume, instead of their
-  # sprites. Only the drawing changes: a film plays back the same either way.
-  # Each explosion plays its volume at its baked rate and stops when the game
-  # ends it. With several volumes, each explosion picks one. The debug UI can
-  # switch it (Effects > Explosions).
+  # Draws the game's explosions as the mod's volume explosions,
+  # flight/explosions/NAME.volume, instead of their sprites. With the mod's
+  # flight/explosions/explosions.yaml, the groups it lists; without it, the art
+  # groups 2000 to 2006, each explosion picking one of the volumes. Only the
+  # drawing changes: a film plays back the same either way. Each explosion
+  # plays its volume at its baked rate and stops when the game ends it. The
+  # debug UI can switch it (Effects > Explosions).
   volume_explosions: false
   # Plays each volume to its end after the game ends the explosion. It stays
   # where the explosion was last seen and keeps its volume's light, but not
@@ -389,10 +390,12 @@ effects:
   # Also draws the sparks of laser hits on hulls (art group 3000) as volume
   # explosions, sized to their sprite and cut off when the game ends them, as
   # the explosions are. They share the 64 volumes per frame with the
-  # explosions, nearest first.
+  # explosions, nearest first. Only for a mod without explosions.yaml, which
+  # says itself whether the sparks are volumes.
   volume_explosions_hit_sparks: false
-  # Scales the volumes: 1 makes the largest box their smoke fills over their
-  # life the size of the sprite they replace.
+  # Scales the volumes. At 1, the largest box their smoke fills over their life
+  # is the size the mod's explosions.yaml gives them, or without it, the size
+  # of the sprite they replace. The sprites keep their size.
   volume_explosion_size: 1.0
   # The GPU memory, in MB, for the finest detail of the explosions on
   # screen (32 to 2048). It's all taken when the first volume explosion

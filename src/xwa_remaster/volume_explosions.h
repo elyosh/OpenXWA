@@ -1,21 +1,24 @@
 #ifndef XWA_REMASTER_VOLUME_EXPLOSIONS_H
 #define XWA_REMASTER_VOLUME_EXPLOSIONS_H
 
-/* Volume explosions: the game's explosions (object types 264 to 270, the
- * art groups 2000 to 2006, and optionally the sparks of laser hits on hulls, type 271) drawn as volumes instead of
- * their sprites, a switch for benchmarks and comparisons. The caller picks the types (flight.c).
+/* Volume explosions: the game's explosions drawn as volumes instead of their sprites. With the mod's explosions.yaml,
+ * the groups it lists; without it, as a switch for benchmarks and comparisons, the object types 264 to 270 (the art
+ * groups 2000 to 2006), and optionally the sparks of laser hits on hulls, type 271. The caller picks the types
+ * (flight.c).
  *
  * Only the drawing changes. The explosions' lifetimes, lights and lens flares stay the game's, so a film plays back
- * the same with sprites or volumes. Each explosion plays a volume at the rate it was baked at, from when the game
- * started it, and stops when the game ends it, even if the volume isn't finished (most of the mod's explosions last
- * 2 to 3.5 s, a volume about 4 s). With `full_length`, the volume plays on to its end after the game ends the
+ * the same with sprites or volumes. (With explosions.yaml, the lifetimes come from the volumes' flipbooks, which are
+ * as long as the volumes.) Each explosion plays a volume at the rate it was baked at, from when the game started it,
+ * and stops when the game ends it, even if the volume isn't finished (most of XWAU's explosions last 2 to 3.5 s, a
+ * volume about 4 s). With `full_length`, the volume plays on to its end after the game ends the
  * explosion: it lingers where the explosion was last seen, without moving, with the volume's light (or none with the
  * game's lights) and without the game's lens flare.
  *
- * The volumes are the mod's flight/explosions/NAME.volume and NAME.yaml. With several, each explosion picks one at
- * random; with one, every explosion uses it. Each explosion gets a random orientation, and the size of the sprite it
- * replaces. A scene draws at most AERON_SCENE_MAX_VOLUME_EFFECTS volumes: the nearest explosions get them, the others
- * keep their sprites. */
+ * The volumes are the mod's flight/explosions/NAME.volume and NAME.yaml. With the mod's explosions.yaml
+ * (explosion_volumes.h), each group it lists draws its volume, and the other groups keep their sprites. Without it,
+ * each explosion picks one of the volumes at random. Each explosion gets a random orientation, and the size of the
+ * sprite it replaces. A scene draws at most AERON_SCENE_MAX_VOLUME_EFFECTS volumes: the nearest explosions get them,
+ * the others keep their sprites. */
 
 #include <stdint.h>
 

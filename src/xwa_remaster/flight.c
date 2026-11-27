@@ -41,6 +41,7 @@
 #include "xwa_runtime/config/modern_camera_shake_options.h"
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
+#include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/runtime/presentation.h"
@@ -4748,11 +4749,42 @@ static int fl_object_billboard_candidate(const XwaFlightObject* f, const XwaFlig
 		   (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS);
 }
 
+static float fl_volume_explosion_brightness(void);
+
 static float fl_object_billboard_emissive_strength(const XwaFlightObject* f) {
 	/* The map has no bloom pass, so retain its established LDR appearance. */
-	if (!s.map_present && f->genus == XWA_SNAP_GENUS_EXPLOSION)
+	if (!s.map_present && f->genus == XWA_SNAP_GENUS_EXPLOSION) {
+		/* A volume explosion's flipbook is as bright as its volume: its texels times flipbook_brightness are the
+		 * volume's authored radiance, which the volume explosions' brightness takes to the scene's, and a texel of 1
+		 * is shown at the classic image radiance times the emissive scale (billboards3d.c). */
+		const int group = XwaSnapshotExport_ModelTextureGroup(f->object_type);
+		const XwaExplosionVolume* volume = XwaExplosionVolumes_Count() > 0 ? XwaExplosionVolumes_Find(group) : NULL;
+		const float image = XwaRemaster_ClassicRadiance() * AeronScene_EmissiveScale();
+		if (volume && volume->flipbook_brightness > 0.0f && image > 0.0f)
+			return volume->flipbook_brightness * fl_volume_explosion_brightness() / image;
 		return s.explosion_genus_emissive_strength;
+	}
 	return 1.0f;
+}
+
+/* For an explosion of a group drawn as a volume (explosion_volumes.h): half
+ * the size of its volume's largest smoke box, and of its sprite, in scene
+ * units: `scale` times the extent the game gave the explosion. The breakup
+ * explosions of a Super Star Destroyer, which the classic sprites draw at
+ * their largest size, get the extent that gives that size. 0 for other
+ * explosions, which keep the classic sprites' size. */
+static float fl_volume_explosion_half_size(const XwaFlightObject* f, int max_bounds) {
+	if (XwaExplosionVolumes_Count() == 0) {
+		return 0.0f;
+	}
+	const XwaExplosionVolume* volume = XwaExplosionVolumes_Find(XwaSnapshotExport_ModelTextureGroup(f->object_type));
+	if (!volume) {
+		return 0.0f;
+	}
+	const float extent = f->source_object_type == XWA_SNAP_TYPE_SSD && f->object_type == XWA_SNAP_TYPE_EXPLOSION_2006
+							 ? 65535.0f * (float)max_bounds / 2048.0f
+							 : (float)f->instance_extent;
+	return 0.5f * volume->scale * extent;
 }
 
 /* The sprite faces a build view: the game camera `cam` moved by `offset`,
@@ -4783,21 +4815,30 @@ static int fl_object_billboard_geometry(const XwaFlightObject* f, const XwaFligh
 		if (z <= 0.0f)
 			z = 1.0f;
 	}
-	uint16_t base;
-	if (f->source_object_type == XWA_SNAP_TYPE_SSD && type == XWA_SNAP_TYPE_EXPLOSION_2006) {
-		base = 0xffffu;
+	/* A volume explosion's flipbook: as large on screen as its volume, without
+	 * the classic size law and its limit on screen when close. Type 2006's
+	 * sprite is drawn nearer than the explosion (z above), so it's made
+	 * smaller by as much. */
+	const float volume_half = fl_volume_explosion_half_size(f, maxb);
+	if (volume_half > 0.0f) {
+		out->half_w = out->half_h = volume_half * z / v[2];
 	} else {
-		base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
-		if (base == 0)
-			return 0;
+		uint16_t base;
+		if (f->source_object_type == XWA_SNAP_TYPE_SSD && type == XWA_SNAP_TYPE_EXPLOSION_2006) {
+			base = 0xffffu;
+		} else {
+			base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
+			if (base == 0)
+				return 0;
+		}
+		float proj = (float)maxb * (float)base / z;
+		if (!(cam->death_star_mode && type == XWA_SNAP_TYPE_EXPLOSION_2006) && proj > 1024.0f)
+			proj = 1024.0f;
+		const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
+		const float px2vw = z / ps;
+		out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
+		out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
 	}
-	float proj = (float)maxb * (float)base / z;
-	if (!(cam->death_star_mode && type == XWA_SNAP_TYPE_EXPLOSION_2006) && proj > 1024.0f)
-		proj = 1024.0f;
-	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
-	const float px2vw = z / ps;
-	out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
-	out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
 	const float zs = z / v[2];
 	out->center[0] = v[0] * zs;
 	out->center[1] = v[1] * zs;
@@ -4947,13 +4988,19 @@ static int fl_bb_depth_cmp(const void* pa, const void* pb) {
 	return za < zb ? 1 : (za > zb ? -1 : 0);
 }
 
-/* An explosion that volume explosions replace: types 264 to 270, the art
- * groups 2000 to 2006, and with hit_sparks the sparks of laser hits on hulls,
- * type 271 (art group 3000). */
+/* An explosion that volume explosions replace: with the mod's
+ * explosions.yaml, those of the groups it lists (explosion_volumes.h);
+ * without it, types 264 to 270, the art groups 2000 to 2006, and with
+ * hit_sparks the sparks of laser hits on hulls, type 271 (art group 3000). */
 static int fl_is_volume_explosion_type(const XwaFlightObject* f) {
-	return f->genus == XWA_SNAP_GENUS_EXPLOSION &&
-		   ((f->object_type >= XWA_SNAP_TYPE_EXPLOSION_2000 && f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2006) ||
-			(s.volume_explosions.hit_sparks && f->object_type == XWA_SNAP_TYPE_SPARK_3000));
+	if (f->genus != XWA_SNAP_GENUS_EXPLOSION) {
+		return 0;
+	}
+	if (XwaExplosionVolumes_Count() > 0) {
+		return XwaExplosionVolumes_Find(XwaSnapshotExport_ModelTextureGroup(f->object_type)) != NULL;
+	}
+	return (f->object_type >= XWA_SNAP_TYPE_EXPLOSION_2000 && f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2006) ||
+		   (s.volume_explosions.hit_sparks && f->object_type == XWA_SNAP_TYPE_SPARK_3000);
 }
 
 /* The largest frame of a type's sprite animation, in pixels: a volume replacing
@@ -4971,15 +5018,21 @@ static int fl_largest_sprite_frame(int type, int* maxb) {
 	return largest;
 }
 
-/* The half size of an explosion's sprite in scene units, as
- * fl_object_billboard_geometry sizes it from its largest frame, without the
- * limit on its size on screen when close: the explosion's real size. 0 if it
- * isn't drawn. */
+/* Half the size of an explosion's volume in scene units. For a group drawn
+ * as a volume, its scale times the explosion's extent
+ * (fl_volume_explosion_half_size). Otherwise the half size of the sprite it
+ * replaces, as fl_object_billboard_geometry sizes it from its largest
+ * frame, without the limit on its size on screen when close. 0 if it isn't
+ * drawn. */
 static float fl_explosion_half_size(const XwaFlightObject* f, const XwaFlightCamera* cam) {
 	int maxb = 0;
 	const int frame_px = f->type_specific_0 ? fl_largest_sprite_frame(f->object_type, &maxb) : 0;
 	if (frame_px <= 0 || maxb <= 0) {
 		return 0.0f;
+	}
+	const float volume_half = fl_volume_explosion_half_size(f, maxb);
+	if (volume_half > 0.0f) {
+		return volume_half;
 	}
 	const uint16_t base = f->source_object_type == XWA_SNAP_TYPE_SSD && f->object_type == XWA_SNAP_TYPE_EXPLOSION_2006
 							  ? 0xffffu

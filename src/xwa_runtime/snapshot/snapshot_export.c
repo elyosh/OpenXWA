@@ -133,6 +133,13 @@ int XwaSnapshotExport_ModelFrameCount(int object_type) {
 	return g_objectTypes[object_type].frameCount;
 }
 
+int XwaSnapshotExport_ModelTextureGroup(int object_type) {
+	if (object_type <= 0 || object_type >= OBJ_Count) {
+		return -1;
+	}
+	return g_objectTypes[object_type].textureGroup;
+}
+
 /* Classic point-light source laws — the per-type switch of
  * FlightLight_AppendScenePointLightForObject as a pure function of
  * the captured object fields. The x4 multiplier of the explosion

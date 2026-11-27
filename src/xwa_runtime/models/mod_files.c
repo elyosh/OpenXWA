@@ -20,6 +20,15 @@ static void ModFiles_Fatal(char* message) {
 	File_PrintFatalMessageAndExit(message, 1);
 }
 
+void XwaModFiles_Fatal(const char* path, int line, const char* message) {
+	char text[1024];
+	if (line > 0)
+		snprintf(text, sizeof text, "The mod's file %s can't be used. Line %d: %s.", path, line, message);
+	else
+		snprintf(text, sizeof text, "The mod's file %s can't be used: %s.", path, message);
+	ModFiles_Fatal(text);
+}
+
 XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigFile** out) {
 	AeronConfigError error;
 	AeronConfigNodeType type;

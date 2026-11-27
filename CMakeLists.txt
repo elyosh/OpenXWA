@@ -295,6 +295,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/formations.c
     src/xwa_runtime/models/projectiles.c
     src/xwa_runtime/models/mod_files.c
+    src/xwa_runtime/models/explosion_volumes.c
     src/xwa_runtime/models/mag_pulse.c
     src/xwa_runtime/models/units.c
     src/xwa_runtime/models/jamming.c
@@ -685,10 +686,12 @@ if(XWA_BUILD_TOOLS)
     # The explosion volume's data from the grids and the fit's tables.
     add_executable(volume_bake
         tools/explosion_volume/volume_bake.c
+        tools/explosion_volume/volume_flipbook.c
         tools/explosion_volume/volume_common.c)
     find_package(zstd REQUIRED CONFIG)
     # The glow in BC7: imgbake's encoder.
-    target_link_libraries(volume_bake PRIVATE aeron imgbake $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    # The flipbook's atlases: the mod importer's sprite packer.
+    target_link_libraries(volume_bake PRIVATE aeron imgbake xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
     set_target_properties(volume_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     add_executable(volume_stream_bench
         tools/explosion_volume/volume_stream_bench.c

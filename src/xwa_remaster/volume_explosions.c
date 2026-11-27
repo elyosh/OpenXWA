@@ -7,6 +7,9 @@
  * orientations each time. A slot holds a new explosion when its type changes, its frame counter goes back, or it
  * wasn't seen for a while.
  *
+ * A mod's explosions.yaml (explosion_volumes.h) gives each group listed its volume; the other groups keep their sprites.
+ * Without it, every explosion picks one of the mod's volumes from its seed.
+ *
  * With full_length, an explosion the game ends before its volume does (it was seen on the frame before and isn't
  * now, or its slot holds a new one) moves to a list of lingering explosions, which play on where it was last seen,
  * without moving, until their volume ends. Moving them on at the speed measured over their last frames made some
@@ -19,6 +22,7 @@
 #include "aeron/scene/volume_effect.h"
 #include "aeron/scene/world.h"
 #include "aeron/vfs.h"
+#include "xwa_runtime/models/explosion_volumes.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -45,7 +49,7 @@ typedef struct VxAsset {
 /* An explosion followed by its slot: what makes it the same explosion from frame to frame, and where it was. */
 typedef struct VxSlot {
 	uint16_t type;
-	uint8_t  valid, counter;
+	uint8_t  valid, counter, asset;
 	int32_t  start_ticks, seen_ticks;
 	uint32_t seed, seen_frame;
 	int32_t  world[3]; /* its position when last seen, in the game's world */
@@ -57,6 +61,7 @@ typedef struct VxLinger {
 	uint32_t seed;
 	int32_t  start_ticks, world[3];
 	float    half_size;
+	int      asset;
 } VxLinger;
 
 /* An explosion of the frame: a live one by its slot, or a lingering one (slot -1). */
@@ -64,6 +69,7 @@ typedef struct VxCandidate {
 	int32_t  slot;
 	uint32_t seed;
 	int32_t  start_ticks;
+	int      asset;
 	float    pos[3], half_size, distance;
 	int      visible; /* some view sees it */
 } VxCandidate;
@@ -74,6 +80,8 @@ static struct {
 	int      tried;
 	VxAsset  assets[VX_MAX_ASSETS];
 	int      asset_count;
+	/* with explosions.yaml: each entry's asset (-1: it can't be loaded) */
+	int      entry_asset[VX_MAX_ASSETS];
 	VxSlot*  slots;
 	uint32_t slot_cap;
 	int32_t  now_ticks;
@@ -97,23 +105,23 @@ static struct {
 
 /* ---- the assets ---- */
 
-static int vx_glob(void* user, const AeronVfsEntry* entry) {
-	(void)user;
-	if (g.asset_count >= VX_MAX_ASSETS || entry->is_directory)
-		return 1;
-	const size_t n = strlen(entry->name);
-	if (n <= 7 || n - 7 >= sizeof g.assets[0].name || strcmp(entry->name + n - 7, ".volume") != 0)
-		return 1;
+/* Loads the mod's volume `name`; returns its index, or -1. */
+static int vx_load(const char* name, size_t n) {
+	for (int i = 0; i < g.asset_count; ++i)
+		if (strlen(g.assets[i].name) == n && strncmp(g.assets[i].name, name, n) == 0)
+			return i;
+	if (g.asset_count >= VX_MAX_ASSETS || n == 0 || n >= sizeof g.assets[0].name)
+		return -1;
 	VxAsset* v = &g.assets[g.asset_count];
-	memcpy(v->name, entry->name, n - 7);
-	v->name[n - 7] = '\0';
+	memcpy(v->name, name, n);
+	v->name[n] = '\0';
 	char yaml[160], volume[160];
 	snprintf(yaml, sizeof yaml, "%s/%s.yaml", VX_DIR, v->name);
 	snprintf(volume, sizeof volume, "%s/%s.volume", VX_DIR, v->name);
 	v->asset = AeronVolumeEffect_Load(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml, volume);
 	if (!v->asset) {
 		Aeron_LogWarn(VX_LOG, "volume explosions: %s can't be loaded; it's skipped", volume);
-		return 1;
+		return -1;
 	}
 	v->extent        = AeronVolumeEffect_Extent(v->asset);
 	v->frame_seconds = AeronVolumeEffect_FrameSeconds(v->asset);
@@ -121,9 +129,16 @@ static int vx_glob(void* user, const AeronVfsEntry* entry) {
 	if (!(v->extent > 0.0f) || !(v->frame_seconds > 0.0f) || v->frames < 1) {
 		Aeron_LogWarn(VX_LOG, "volume explosions: %s has no smoke; it's skipped", volume);
 		AeronVolumeEffect_Release(v->asset);
-		return 1;
+		return -1;
 	}
-	++g.asset_count;
+	return g.asset_count++;
+}
+
+static int vx_glob(void* user, const AeronVfsEntry* entry) {
+	(void)user;
+	const size_t n = strlen(entry->name);
+	if (!entry->is_directory && n > 7 && strcmp(entry->name + n - 7, ".volume") == 0)
+		(void)vx_load(entry->name, n - 7);
 	return 1;
 }
 
@@ -132,9 +147,16 @@ int XwaVolumeExplosions_Load(void) {
 		return g.asset_count;
 	g.tried = 1;
 	AeronVfs* vfs = Aeron_GetVfs();
-	if (vfs && AeronVfs_Exists(vfs, AERON_VFS_ROOT_MOD, VX_DIR))
+	if (XwaExplosionVolumes_Count() > 0) {
+		/* the volumes explosions.yaml names */
+		for (int i = 0; i < XwaExplosionVolumes_Count() && i < VX_MAX_ASSETS; ++i) {
+			const char* name = XwaExplosionVolumes_At(i)->volume;
+			g.entry_asset[i] = vx_load(name, strlen(name));
+		}
+	} else if (vfs && AeronVfs_Exists(vfs, AERON_VFS_ROOT_MOD, VX_DIR)) {
 		(void)AeronVfs_Glob(vfs, AERON_VFS_ROOT_MOD, VX_DIR, "*.volume", AERON_VFS_GLOB_FILES | AERON_VFS_GLOB_CASE_INSENSITIVE, vx_glob,
 							NULL);
+	}
 	if (g.asset_count)
 		Aeron_LogInfo(VX_LOG, "volume explosions: %d volume(s) loaded from the mod's %s", g.asset_count, VX_DIR);
 	else
@@ -189,8 +211,15 @@ static uint32_t vx_hash(uint32_t x) {
 	return x;
 }
 
-static const VxAsset* vx_asset_of(uint32_t seed) {
-	return &g.assets[seed % (uint32_t)g.asset_count];
+/* The volume an explosion of art group `group` draws, from its seed: its group's in explosions.yaml (-1: the group
+ * keeps its sprites), else any of the mod's. */
+static int vx_asset_for(int group, uint32_t seed) {
+	if (XwaExplosionVolumes_Count() == 0)
+		return g.asset_count ? (int)(seed % (uint32_t)g.asset_count) : -1;
+	for (int i = 0; i < XwaExplosionVolumes_Count() && i < VX_MAX_ASSETS; ++i)
+		if (XwaExplosionVolumes_At(i)->group == group)
+			return g.entry_asset[i];
+	return -1;
 }
 
 /* The volume's time, in its frames, at game tick `now` for an explosion that started at `start`. */
@@ -200,14 +229,15 @@ static float vx_time(const VxAsset* v, int32_t start, int32_t now) {
 
 /* An explosion the game ended, kept while its volume plays (full_length). */
 static void vx_linger(const VxSlot* sl) {
-	if (!g.full_length || g.linger_count >= VX_MAX_LINGER || !g.asset_count ||
-		vx_time(vx_asset_of(sl->seed), sl->start_ticks, g.now_ticks) >= (float)vx_asset_of(sl->seed)->frames)
+	const VxAsset* v = &g.assets[sl->asset];
+	if (!g.full_length || g.linger_count >= VX_MAX_LINGER || vx_time(v, sl->start_ticks, g.now_ticks) >= (float)v->frames)
 		return;
 	VxLinger* l    = &g.lingering[g.linger_count++];
 	l->seed        = sl->seed;
 	l->start_ticks = sl->start_ticks;
 	memcpy(l->world, sl->world, sizeof l->world);
 	l->half_size = sl->half_size;
+	l->asset     = sl->asset;
 }
 
 void XwaVolumeExplosions_Begin(const XwaSnapshot* snap, const int32_t origin_world[3], const float camera_local[3], int full_length,
@@ -244,13 +274,14 @@ void XwaVolumeExplosions_Skip(void) {
 }
 
 /* A candidate at world position `world`, with its distance to the camera and whether some view sees it. */
-static void vx_candidate(int32_t slot, uint32_t seed, int32_t start, const int32_t world[3], float half_size) {
+static void vx_candidate(int32_t slot, uint32_t seed, int32_t start, int asset, const int32_t world[3], float half_size) {
 	if (g.candidate_count >= VX_MAX_CANDIDATES)
 		return;
-	VxCandidate* c = &g.candidates[g.candidate_count++];
-	c->slot        = slot;
-	c->seed        = seed;
-	c->start_ticks = start;
+	VxCandidate* c    = &g.candidates[g.candidate_count++];
+	c->slot           = slot;
+	c->seed           = seed;
+	c->start_ticks    = start;
+	c->asset          = asset;
 	c->half_size   = half_size;
 	AeronWorld_LocalI32(g.origin_world, world, c->pos);
 	float d2 = 0.0f;
@@ -287,13 +318,19 @@ void XwaVolumeExplosions_Add(const XwaFlightObject* f, float half_size) {
 		sl->start_ticks = g.now_ticks - (int32_t)(f->type_specific_0 - 1) * VX_TICKS_PER_FRAME;
 		sl->seed        = vx_hash((uint32_t)f->slot * 0x9e3779b9u ^ vx_hash((uint32_t)sl->start_ticks / VX_TICKS_PER_FRAME) ^
 								  (uint32_t)f->object_type * 0x85ebca6bu);
+		const int asset = vx_asset_for(XwaSnapshotExport_ModelTextureGroup(f->object_type), sl->seed);
+		if (asset < 0) {
+			sl->valid = 0; /* it keeps its sprite */
+			return;
+		}
+		sl->asset = (uint8_t)asset;
 	}
 	sl->counter    = f->type_specific_0;
 	sl->seen_ticks = g.now_ticks;
 	sl->seen_frame = g.frame;
 	memcpy(sl->world, f->world_pos, sizeof sl->world);
 	sl->half_size = half_size;
-	vx_candidate(f->slot, sl->seed, sl->start_ticks, f->world_pos, half_size);
+	vx_candidate(f->slot, sl->seed, sl->start_ticks, sl->asset, f->world_pos, half_size);
 }
 
 /* The ones some view sees first, the nearest first. */
@@ -318,10 +355,10 @@ void XwaVolumeExplosions_Select(void) {
 	int kept = 0;
 	for (int i = 0; i < g.linger_count; ++i) {
 		const VxLinger* l = &g.lingering[i];
-		if (vx_time(vx_asset_of(l->seed), l->start_ticks, g.now_ticks) >= (float)vx_asset_of(l->seed)->frames)
+		if (vx_time(&g.assets[l->asset], l->start_ticks, g.now_ticks) >= (float)g.assets[l->asset].frames)
 			continue;
 		g.lingering[kept++] = *l;
-		vx_candidate(-1, l->seed, l->start_ticks, l->world, l->half_size);
+		vx_candidate(-1, l->seed, l->start_ticks, l->asset, l->world, l->half_size);
 	}
 	g.linger_count = kept;
 	qsort(g.candidates, (size_t)g.candidate_count, sizeof g.candidates[0], vx_nearest_first);
@@ -393,7 +430,7 @@ int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_s
 	int added = 0;
 	for (int i = 0; i < g.volume_count; ++i) {
 		const VxCandidate* c = &g.candidates[i];
-		const VxAsset*     v = vx_asset_of(c->seed);
+		const VxAsset*     v = &g.assets[c->asset];
 		/* the volume at its baked rate from the explosion's start; once it's over, nothing */
 		const float time = vx_time(v, c->start_ticks, g.now_ticks);
 		if (!(time >= 0.0f) || time >= (float)v->frames)
@@ -434,7 +471,7 @@ int XwaVolumeExplosions_LightAt(int index, float size, float pos[3], float rgb[3
 	if (index < 0 || index >= g.candidate_count)
 		return 0;
 	const VxCandidate* c    = &g.candidates[index];
-	const VxAsset*     v    = vx_asset_of(c->seed);
+	const VxAsset*     v    = &g.assets[c->asset];
 	const float        time = vx_time(v, c->start_ticks, g.now_ticks);
 	float              r    = 0.0f;
 	if (!(time >= 0.0f) || time >= (float)v->frames || !AeronVolumeEffect_Light(v->asset, time, rgb, &r))

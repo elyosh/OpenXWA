@@ -1680,6 +1680,8 @@ int XwaSnapshotExport_ModelMeshTypes(int object_type, uint8_t out_types[XWA_SNAP
  * table value; the explosion lens-flare window law reads it). 0 for
  * out-of-range types. */
 int XwaSnapshotExport_ModelFrameCount(int object_type);
+/* The art group a sprite type is drawn from (ObjectTypeInfo.textureGroup), or -1. */
+int XwaSnapshotExport_ModelTextureGroup(int object_type);
 
 /* Side accessor for the point-light SOURCE laws
  * (FlightLight_AppendScenePointLightForObject): the classic per-type
