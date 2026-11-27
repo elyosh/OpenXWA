@@ -381,9 +381,35 @@ effects:
   # ends it. With several volumes, each explosion picks one. The debug UI can
   # switch it (Effects > Explosions).
   volume_explosions: false
+  # Plays each volume to its end after the game ends the explosion. It stays
+  # where the explosion was last seen and keeps its volume's light, but not
+  # the game's lens flare. This only changes drawing, so a film plays back
+  # the same.
+  volume_explosions_full_length: true
+  # Also draws the sparks of laser hits on hulls (art group 3000) as volume
+  # explosions, sized to their sprite and cut off when the game ends them, as
+  # the explosions are. They share the 32 volumes per frame with the
+  # explosions, nearest first.
+  volume_explosions_hit_sparks: false
   # Scales the volumes: 1 makes the largest box their smoke fills over their
   # life the size of the sprite they replace.
   volume_explosion_size: 1.0
+  # The exposure (EV100) at which the volumes look as their author made them:
+  # their fire, their lit smoke and their light on ships. Higher makes them
+  # brighter against the scene. 15 is the game's usual sunlit exposure
+  # (exposure.ev100), so at that exposure they look as authored.
+  volume_explosion_authored_ev100: 15.0
+  # How brightly lights brighten the volumes' smoke: 1 lights it with the
+  # key light as it was baked, 2 twice as bright. The sun, the point lights
+  # and the environment's light keep their proportions. To calibrate.
+  volume_explosion_smoke_lighting: 1.0
+  # The volumes' light on ships and the scene, relative to their fire as
+  # drawn: 1 matches the fire, 0 turns it off.
+  volume_explosion_light: 2.0
+  # The volumes' light comes from their light curve, in the colour of their
+  # fire. Off, a replaced explosion keeps the game's light, so a sprite run
+  # and a volume run have the same lights.
+  volume_explosions_light_from_volume: true
   glow_mark_emissive_strength: 20.0
   # The same, for the hit marks on the cockpit model. 0 hides them.
   cockpit_glow_mark_emissive_strength: 1.0

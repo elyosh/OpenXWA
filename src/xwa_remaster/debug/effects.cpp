@@ -9,6 +9,8 @@
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/volume_explosions.h"
 
+#include <stdio.h>
+
 static const ImGuiColorEditFlags k_hdr_color = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
 
 /* ---- Hyperspace ------------------------------------------------------------ */
@@ -338,8 +340,40 @@ static void xwa_window_explosions(void*) {
 	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
 	ImGui::SetItemTooltip("Draws the explosions as the mod's volume explosions instead of their sprites.\n"
 						  "Only the drawing changes: a film plays back the same either way.");
+	changed |= XwaDebug_Checkbox("Full length", &p.full_length);
+	ImGui::SetItemTooltip("Plays each volume to its end after the game ends the explosion, where it was,\n"
+						  "without its light or lens flare. Off, the volume stops when the game ends it.");
+	changed |= XwaDebug_Checkbox("Hit sparks", &p.hit_sparks);
+	ImGui::SetItemTooltip("Also draws the sparks of laser hits on hulls (art group 3000) as volume explosions.\n"
+						  "They share the 32 volumes per frame with the explosions, nearest first.");
 	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SetItemTooltip("1 makes the largest box the smoke fills the size of the sprite it replaces.");
+	ImGui::SeparatorText("Brightness and light");
+	changed |= ImGui::SliderFloat("Authored look at EV100", &p.authored_ev100, 9.0f, 20.0f, "%.2f");
+	ImGui::SetItemTooltip("At this exposure, the explosions look as their author made them: their fire,\n"
+						  "their lit smoke and their light on ships. Higher makes them brighter.\n"
+						  "15 is the game's usual sunlit exposure.");
+	changed |= ImGui::SliderFloat("Smoke lighting", &p.smoke_lighting, 0.01f, 100.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip("How brightly lights brighten the smoke: 1 lights it with the key light as it was baked.\n"
+						  "The sun, the point lights and the ambient light keep their proportions.");
+	changed |= XwaDebug_Checkbox("Light from the volume", &p.light_from_volume);
+	ImGui::SetItemTooltip("The explosions' light comes from their volume, in the colour of their fire.\n"
+						  "Off, they keep the game's light, the same as the sprites.");
+	changed |= ImGui::SliderFloat("Explosion light", &p.light, 0.0f, 4.0f, "%.2f");
+	ImGui::SetItemTooltip("Their light on ships relative to their fire as drawn: 1 matches the fire.");
+	ImGui::SeparatorText("Light on the smoke (checks)");
+	changed |= ImGui::SliderFloat("Sun", &p.sun, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip("The key light, which counts as the light the volumes were baked under.");
+	changed |= ImGui::SliderFloat("Point lights", &p.point_lights, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip("The scene's point lights (ship lights, bolts, other explosions), relative to the key light.\n"
+						  "An explosion's own light, at its centre, doesn't light its smoke.");
+	changed |= ImGui::SliderFloat("Ambient", &p.ambient, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip("The environment's light, relative to the key light.");
+	{
+		float sun[3] = { 0.0f, 0.0f, 0.0f }, fitted = 0.0f;
+		XwaVolumeExplosions_Lighting(sun, &fitted);
+		ImGui::TextDisabled("Key light %.3g %.3g %.3g W/m2; fitted light %.3g W/m2", sun[0], sun[1], sun[2], fitted);
+	}
 	if (XwaDebug_ResetButton()) {
 		XwaRemasterFlight_GetVolumeExplosionsDefault(&p);
 		changed = true;
@@ -360,9 +394,10 @@ static void xwa_window_explosions(void*) {
 	for (int i = 0; i < assets; i++) {
 		ImGui::BulletText("%s", XwaVolumeExplosions_AssetName(i));
 	}
-	int volumes = 0, sprites = 0;
-	XwaVolumeExplosions_FrameCounts(&volumes, &sprites);
-	ImGui::Text("This frame: %d as volumes, %d kept as sprites (over %d)", volumes, sprites, AERON_SCENE_MAX_VOLUME_EFFECTS);
+	int volumes = 0, lingering = 0, sprites = 0;
+	XwaVolumeExplosions_FrameCounts(&volumes, &lingering, &sprites);
+	ImGui::Text("This frame: %d volumes (%d after the game ended them)", volumes, lingering);
+	ImGui::Text("Kept as sprites (over %d): %d", AERON_SCENE_MAX_VOLUME_EFFECTS, sprites);
 	ImGui::SeparatorText("Streaming");
 	AeronVolumeEffectStreamingStats st;
 	AeronVolumeEffect_GetStreamingStats(&st);

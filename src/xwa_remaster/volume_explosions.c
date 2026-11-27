@@ -6,12 +6,18 @@
  * picks its volume and its orientation. A film replays the same slots and clock, so it gets the same volumes and
  * orientations each time. A slot holds a new explosion when its type changes, its frame counter goes back, or it
  * wasn't seen for a while.
+ *
+ * With full_length, an explosion the game ends before its volume does (it was seen on the frame before and isn't
+ * now, or its slot holds a new one) moves to a list of lingering explosions, which play on where it was last seen,
+ * without moving, until their volume ends. Moving them on at the speed measured over their last frames made some
+ * slide away as the camera approached. Another region of the camera, or the game's time going back, forgets them.
  */
 #include "xwa_remaster/volume_explosions.h"
 
 #include "aeron/aeron.h"
 #include "aeron/log.h"
 #include "aeron/scene/volume_effect.h"
+#include "aeron/scene/world.h"
 #include "aeron/vfs.h"
 
 #include <math.h>
@@ -36,18 +42,33 @@ typedef struct VxAsset {
 	int                     frames;
 } VxAsset;
 
-/* An explosion followed by its slot. */
+/* An explosion followed by its slot: what makes it the same explosion from frame to frame, and where it was. */
 typedef struct VxSlot {
 	uint16_t type;
 	uint8_t  valid, counter;
 	int32_t  start_ticks, seen_ticks;
-	uint32_t seed;
+	uint32_t seed, seen_frame;
+	int32_t  world[3]; /* its position when last seen, in the game's world */
+	float    half_size;
 } VxSlot;
 
+/* An explosion the game has ended while its volume (full_length) still plays, where it was last seen. */
+typedef struct VxLinger {
+	uint32_t seed;
+	int32_t  start_ticks, world[3];
+	float    half_size;
+} VxLinger;
+
+/* An explosion of the frame: a live one by its slot, or a lingering one (slot -1). */
 typedef struct VxCandidate {
-	uint16_t slot;
+	int32_t  slot;
+	uint32_t seed;
+	int32_t  start_ticks;
 	float    pos[3], half_size, distance;
+	int      visible; /* some view sees it */
 } VxCandidate;
+
+#define VX_MAX_LINGER 256
 
 static struct {
 	int      tried;
@@ -56,11 +77,22 @@ static struct {
 	VxSlot*  slots;
 	uint32_t slot_cap;
 	int32_t  now_ticks;
+	uint32_t frame;      /* counts the frames that draw explosions */
+	int      region;     /* the camera's region; another one forgets everything */
+	int      full_length;
+	int32_t  origin_world[3];
+	float    camera_local[3];
+	float    frustums[8][5][4];
+	int      views;
+	float    size;
+	VxLinger lingering[VX_MAX_LINGER];
+	int      linger_count;
 	/* the frame's explosions, then the ones drawn as volumes (the nearest), by slot */
 	VxCandidate candidates[VX_MAX_CANDIDATES];
-	int         candidate_count, volume_count, sprite_count;
-	uint8_t*    replaced; /* per slot: 1 drawn as a volume or ended */
+	int         candidate_count, volume_count, lingering_count, sprite_count;
+	uint8_t*    replaced; /* per slot: 1 drawn as a volume or ended, 2 also giving its volume's light */
 	uint32_t    replaced_cap;
+	float       sun[3], fitted; /* the last key light and fitted illuminance, for a debug display */
 } g;
 
 /* ---- the assets ---- */
@@ -131,6 +163,7 @@ void XwaVolumeExplosions_Shutdown(void) {
 void XwaVolumeExplosions_Reset(void) {
 	if (g.slots)
 		memset(g.slots, 0, sizeof g.slots[0] * g.slot_cap);
+	g.linger_count = 0;
 }
 
 static int vx_grow(void** p, uint32_t* cap, uint32_t need, size_t size) {
@@ -156,22 +189,99 @@ static uint32_t vx_hash(uint32_t x) {
 	return x;
 }
 
-void XwaVolumeExplosions_Begin(const XwaSnapshot* snap) {
-	g.now_ticks       = snap ? snap->game_time_ticks : 0;
+static const VxAsset* vx_asset_of(uint32_t seed) {
+	return &g.assets[seed % (uint32_t)g.asset_count];
+}
+
+/* The volume's time, in its frames, at game tick `now` for an explosion that started at `start`. */
+static float vx_time(const VxAsset* v, int32_t start, int32_t now) {
+	return (float)(now - start) * (float)XWA_SNAP_GAME_TICK_SECONDS / v->frame_seconds;
+}
+
+/* An explosion the game ended, kept while its volume plays (full_length). */
+static void vx_linger(const VxSlot* sl) {
+	if (!g.full_length || g.linger_count >= VX_MAX_LINGER || !g.asset_count ||
+		vx_time(vx_asset_of(sl->seed), sl->start_ticks, g.now_ticks) >= (float)vx_asset_of(sl->seed)->frames)
+		return;
+	VxLinger* l    = &g.lingering[g.linger_count++];
+	l->seed        = sl->seed;
+	l->start_ticks = sl->start_ticks;
+	memcpy(l->world, sl->world, sizeof l->world);
+	l->half_size = sl->half_size;
+}
+
+void XwaVolumeExplosions_Begin(const XwaSnapshot* snap, const int32_t origin_world[3], const float camera_local[3], int full_length,
+							   const float (*frustums)[5][4], int views, float size) {
+	g.views = views < 0 ? 0 : views > 8 ? 8 : views;
+	if (frustums)
+		memcpy(g.frustums, frustums, sizeof g.frustums[0] * (size_t)g.views);
+	g.size = size > 0.0f ? size : 1.0f;
+	const int32_t now = snap ? snap->game_time_ticks : 0;
+	const int     region = snap ? snap->flight_camera.region : -1;
+	/* another region, or the game's time going back (a film rewound): what was seen no longer holds */
+	if (region != g.region || now < g.now_ticks)
+		XwaVolumeExplosions_Reset();
+	if (!full_length)
+		g.linger_count = 0;
+	g.region      = region;
+	g.full_length = full_length;
+	g.now_ticks   = now;
+	++g.frame;
+	memcpy(g.origin_world, origin_world, sizeof g.origin_world);
+	memcpy(g.camera_local, camera_local, sizeof g.camera_local);
 	g.candidate_count = 0;
-	g.volume_count = g.sprite_count = 0;
+	g.volume_count = g.lingering_count = g.sprite_count = 0;
 	if (g.replaced)
 		memset(g.replaced, 0, g.replaced_cap);
 }
 
-void XwaVolumeExplosions_Add(const XwaFlightObject* f, const float scene_pos[3], float half_size, float distance) {
-	if (!g.asset_count || !f || f->type_specific_0 == 0 || g.candidate_count >= VX_MAX_CANDIDATES ||
+void XwaVolumeExplosions_Skip(void) {
+	XwaVolumeExplosions_Reset();
+	g.candidate_count = 0;
+	g.volume_count = g.lingering_count = g.sprite_count = 0;
+	if (g.replaced)
+		memset(g.replaced, 0, g.replaced_cap);
+}
+
+/* A candidate at world position `world`, with its distance to the camera and whether some view sees it. */
+static void vx_candidate(int32_t slot, uint32_t seed, int32_t start, const int32_t world[3], float half_size) {
+	if (g.candidate_count >= VX_MAX_CANDIDATES)
+		return;
+	VxCandidate* c = &g.candidates[g.candidate_count++];
+	c->slot        = slot;
+	c->seed        = seed;
+	c->start_ticks = start;
+	c->half_size   = half_size;
+	AeronWorld_LocalI32(g.origin_world, world, c->pos);
+	float d2 = 0.0f;
+	for (int t = 0; t < 3; ++t)
+		d2 += (c->pos[t] - g.camera_local[t]) * (c->pos[t] - g.camera_local[t]);
+	c->distance = sqrtf(d2);
+	/* seen by some view: a sphere around its largest smoke box, sized as Submit sizes it */
+	const float radius = c->half_size * g.size * 1.7320508f;
+	c->visible = g.views == 0;
+	for (int v = 0; v < g.views && !c->visible; ++v) {
+		int inside = 1;
+		for (int p = 0; p < 5 && inside; ++p) {
+			const float* pl = g.frustums[v][p];
+			inside = pl[0] * c->pos[0] + pl[1] * c->pos[1] + pl[2] * c->pos[2] + pl[3] >= -radius;
+		}
+		c->visible = inside;
+	}
+}
+
+void XwaVolumeExplosions_Add(const XwaFlightObject* f, float half_size) {
+	if (!g.asset_count || !f || f->type_specific_0 == 0 || !(half_size > 0.0f) ||
 		!vx_grow((void**)&g.slots, &g.slot_cap, (uint32_t)f->slot + 1, sizeof *g.slots))
 		return;
-	/* a new explosion in the slot, or the one seen before */
-	VxSlot* sl = &g.slots[f->slot];
-	if (!sl->valid || sl->type != f->object_type || f->type_specific_0 < sl->counter || g.now_ticks - sl->seen_ticks > VX_STALE_TICKS ||
-		g.now_ticks < sl->seen_ticks) {
+	VxSlot*   sl   = &g.slots[f->slot];
+	const int same = sl->valid && sl->type == f->object_type && f->type_specific_0 >= sl->counter &&
+					 g.now_ticks - sl->seen_ticks <= VX_STALE_TICKS;
+	if (!same) {
+		/* a new explosion in the slot; the one before may still be playing */
+		if (sl->valid && sl->seen_frame + 1 == g.frame)
+			vx_linger(sl);
+		memset(sl, 0, sizeof *sl);
 		sl->valid       = 1;
 		sl->type        = f->object_type;
 		sl->start_ticks = g.now_ticks - (int32_t)(f->type_specific_0 - 1) * VX_TICKS_PER_FRAME;
@@ -180,29 +290,68 @@ void XwaVolumeExplosions_Add(const XwaFlightObject* f, const float scene_pos[3],
 	}
 	sl->counter    = f->type_specific_0;
 	sl->seen_ticks = g.now_ticks;
-	VxCandidate* c = &g.candidates[g.candidate_count++];
-	c->slot        = f->slot;
-	memcpy(c->pos, scene_pos, sizeof c->pos);
-	c->half_size = half_size;
-	c->distance  = distance;
+	sl->seen_frame = g.frame;
+	memcpy(sl->world, f->world_pos, sizeof sl->world);
+	sl->half_size = half_size;
+	vx_candidate(f->slot, sl->seed, sl->start_ticks, f->world_pos, half_size);
 }
 
+/* The ones some view sees first, the nearest first. */
 static int vx_nearest_first(const void* a, const void* b) {
-	const float x = ((const VxCandidate*)a)->distance, y = ((const VxCandidate*)b)->distance;
-	return (x > y) - (x < y);
+	const VxCandidate *p = a, *q = b;
+	if (p->visible != q->visible)
+		return q->visible - p->visible;
+	return (p->distance > q->distance) - (p->distance < q->distance);
 }
 
 void XwaVolumeExplosions_Select(void) {
+	/* The explosions seen on the frame before and not on this one: the game has ended them. Their volumes linger
+	 * (full_length). */
+	for (uint32_t i = 0; i < g.slot_cap; ++i) {
+		VxSlot* sl = &g.slots[i];
+		if (sl->valid && sl->seen_frame + 1 == g.frame)
+			vx_linger(sl);
+		if (sl->valid && sl->seen_frame != g.frame)
+			sl->valid = 0;
+	}
+	/* the lingering volumes still playing */
+	int kept = 0;
+	for (int i = 0; i < g.linger_count; ++i) {
+		const VxLinger* l = &g.lingering[i];
+		if (vx_time(vx_asset_of(l->seed), l->start_ticks, g.now_ticks) >= (float)vx_asset_of(l->seed)->frames)
+			continue;
+		g.lingering[kept++] = *l;
+		vx_candidate(-1, l->seed, l->start_ticks, l->world, l->half_size);
+	}
+	g.linger_count = kept;
 	qsort(g.candidates, (size_t)g.candidate_count, sizeof g.candidates[0], vx_nearest_first);
-	g.volume_count = g.candidate_count < AERON_SCENE_MAX_VOLUME_EFFECTS ? g.candidate_count : AERON_SCENE_MAX_VOLUME_EFFECTS;
-	g.sprite_count = g.candidate_count - g.volume_count;
-	for (int i = 0; i < g.volume_count; ++i)
-		if (vx_grow((void**)&g.replaced, &g.replaced_cap, (uint32_t)g.candidates[i].slot + 1, 1))
-			g.replaced[g.candidates[i].slot] = 1;
+	g.volume_count = 0;
+	g.sprite_count = 0;
+	for (int i = 0; i < g.candidate_count; ++i) {
+		const VxCandidate* c = &g.candidates[i];
+		if (c->slot >= 0 && vx_grow((void**)&g.replaced, &g.replaced_cap, (uint32_t)c->slot + 1, 1))
+			g.replaced[c->slot] = 2; /* its light comes from its volume, drawn or not */
+		if (!c->visible)
+			continue;
+		if (g.volume_count >= AERON_SCENE_MAX_VOLUME_EFFECTS) {
+			g.sprite_count += c->slot >= 0; /* a lingering one over the limit isn't drawn */
+			continue;
+		}
+		/* the volumes are the first volume_count candidates: the sort put the seen ones first */
+		++g.volume_count;
+		if (c->slot < 0)
+			++g.lingering_count;
+		else
+			g.replaced[c->slot] = 3;
+	}
 }
 
 int XwaVolumeExplosions_Replaces(uint16_t slot) {
-	return slot < g.replaced_cap && g.replaced[slot];
+	return slot < g.replaced_cap && g.replaced[slot] == 3;
+}
+
+int XwaVolumeExplosions_Lights(uint16_t slot) {
+	return slot < g.replaced_cap && g.replaced[slot] >= 2;
 }
 
 /* A uniformly random rotation (w, x, y, z) from a seed (Shoemake). */
@@ -214,7 +363,8 @@ static void vx_random_rotation(uint32_t seed, float q[4]) {
 	q[0] = b * cosf(u3), q[1] = a * sinf(u2), q[2] = a * cosf(u2), q[3] = b * sinf(u3);
 }
 
-int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3]) {
+int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3],
+							   const XwaVolumeExplosionLight* light) {
 	if (!scene || !g.volume_count)
 		return 0;
 	/* The key light is the light the volumes are fitted under, so the sun lights the smoke as it was baked to, and
@@ -222,40 +372,79 @@ int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_s
 	const float fitted = sun ? fmaxf(fmaxf(sun[0], sun[1]), sun[2]) : 0.0f;
 	const float none[3] = { 0.0f, 0.0f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f };
 	float       color[3] = { 0.0f, 0.0f, 0.0f };
-	for (int c = 0; c < 3 && fitted > 0.0f; ++c)
-		color[c] = sun[c] / fitted;
+	for (int c = 0; c < 3; ++c) {
+		g.sun[c] = sun ? sun[c] : 0.0f;
+		color[c] = fitted > 0.0f ? sun[c] / fitted * (light ? light->sun : 1.0f) : 0.0f;
+	}
+	/* smoke_lighting 2 lights the smoke twice as brightly: the fitted light is half the key light */
+	const float smoke = light && light->smoke_lighting > 0.0f ? light->smoke_lighting : 1.0f;
+	g.fitted = (fitted > 0.0f ? fitted : 1.0f) / smoke;
+	for (int c = 0; c < 3; ++c)
+		color[c] *= smoke;
 	AeronScene_SetVolumeEffectSun(scene, fitted > 0.0f ? to_sun : up, fitted > 0.0f ? color : none);
-	AeronSceneVolumeEffectLighting lighting = { .fitted_illuminance = fitted > 0.0f ? fitted : 1.0f,
-												.point_lights       = 1.0f,
-												.ambient            = 1.0f,
+	AeronScene_SetVolumeEffectBrightness(scene, light && light->brightness > 0.0f ? light->brightness : 1.0f);
+	AeronSceneVolumeEffectLighting lighting = { .fitted_illuminance = g.fitted,
+												.point_lights       = light ? light->point_lights : 1.0f,
+												.ambient            = light ? light->ambient : 1.0f,
 												.shadow_steps       = 0,
 												.shadowed_lights    = 4,
 												.weak_light         = 0.01f };
 	AeronScene_SetVolumeEffectLighting(scene, &lighting);
 	int added = 0;
 	for (int i = 0; i < g.volume_count; ++i) {
-		const VxCandidate* c  = &g.candidates[i];
-		const VxSlot*      sl = &g.slots[c->slot];
-		const VxAsset*     v  = &g.assets[sl->seed % (uint32_t)g.asset_count];
+		const VxCandidate* c = &g.candidates[i];
+		const VxAsset*     v = vx_asset_of(c->seed);
 		/* the volume at its baked rate from the explosion's start; once it's over, nothing */
-		const float time = (float)(g.now_ticks - sl->start_ticks) * (float)XWA_SNAP_GAME_TICK_SECONDS / v->frame_seconds;
+		const float time = vx_time(v, c->start_ticks, g.now_ticks);
 		if (!(time >= 0.0f) || time >= (float)v->frames)
 			continue;
 		AeronSceneVolumeEffectDesc d = { .asset            = v->asset,
 										 .time             = time,
 										 .scale            = 2.0f * c->half_size * size / v->extent,
-										 .smoke_brightness = 1.0f,
-										 .id               = sl->seed };
+										 .smoke_lighting = 1.0f,
+										 .id               = c->seed };
 		memcpy(d.position, c->pos, sizeof d.position);
-		vx_random_rotation(sl->seed, d.rotation);
+		vx_random_rotation(c->seed, d.rotation);
 		added += AeronScene_AddVolumeEffect(scene, &d);
 	}
 	return added;
 }
 
-void XwaVolumeExplosions_FrameCounts(int* volumes, int* sprites) {
+void XwaVolumeExplosions_FrameCounts(int* volumes, int* lingering, int* sprites) {
 	if (volumes)
 		*volumes = g.volume_count;
+	if (lingering)
+		*lingering = g.lingering_count;
 	if (sprites)
 		*sprites = g.sprite_count;
+}
+
+void XwaVolumeExplosions_Lighting(float sun[3], float* fitted) {
+	if (sun)
+		memcpy(sun, g.sun, sizeof g.sun);
+	if (fitted)
+		*fitted = g.fitted;
+}
+
+int XwaVolumeExplosions_LightCount(void) {
+	return g.candidate_count;
+}
+
+int XwaVolumeExplosions_LightAt(int index, float size, float pos[3], float rgb[3], float* radius) {
+	if (index < 0 || index >= g.candidate_count)
+		return 0;
+	const VxCandidate* c    = &g.candidates[index];
+	const VxAsset*     v    = vx_asset_of(c->seed);
+	const float        time = vx_time(v, c->start_ticks, g.now_ticks);
+	float              r    = 0.0f;
+	if (!(time >= 0.0f) || time >= (float)v->frames || !AeronVolumeEffect_Light(v->asset, time, rgb, &r))
+		return 0;
+	/* the volume's scale, as Submit gives it: its light grows with its area */
+	const float scale = 2.0f * c->half_size * size / v->extent;
+	for (int ch = 0; ch < 3; ++ch)
+		rgb[ch] *= scale * scale;
+	memcpy(pos, c->pos, 3 * sizeof(float));
+	if (radius)
+		*radius = r * scale;
+	return 1;
 }

@@ -300,11 +300,29 @@ void XwaRemasterFlight_GetLod(XwaFlightLodParams* out);
 void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
 
 /* Volume explosions (volume_explosions.h): the game's explosions drawn as
- * volumes instead of their sprites (effects.volume_explosions), and a scale
- * on their size (effects.volume_explosion_size). Edits aren't saved. */
+ * volumes instead of their sprites (effects.volume_explosions), played to
+ * their end after the game ends the explosion
+ * (effects.volume_explosions_full_length), the sparks of laser hits on hulls
+ * too (effects.volume_explosions_hit_sparks), and a scale on their size
+ * (effects.volume_explosion_size). Edits aren't saved. */
 typedef struct XwaFlightVolumeExplosionParams {
 	int enabled;
+	int full_length;
+	int hit_sparks;
 	float size;
+	/* The exposure (EV100) at which the explosions look as authored: their
+	 * brightness against the scene, their light included
+	 * (effects.volume_explosion_authored_ev100; higher is brighter); how
+	 * brightly lights brighten their smoke, 1 being the key light as it was
+	 * baked (effects.volume_explosion_smoke_lighting); their light on ships
+	 * relative to their fire (effects.volume_explosion_light); and whether
+	 * that light comes from the volume, or the game's light stays
+	 * (effects.volume_explosions_light_from_volume). */
+	float authored_ev100, smoke_lighting, light;
+	int light_from_volume;
+	/* Scales on the light on the smoke (debug UI only, 1 by default): the
+	 * key light, the point lights and the environment's light. */
+	float sun, point_lights, ambient;
 } XwaFlightVolumeExplosionParams;
 
 void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out);

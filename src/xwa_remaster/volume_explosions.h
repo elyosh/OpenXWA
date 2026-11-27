@@ -2,12 +2,15 @@
 #define XWA_REMASTER_VOLUME_EXPLOSIONS_H
 
 /* Volume explosions (docs/explosion_volume_plan.md, section 8): the game's explosions (object types 264 to 270, the
- * art groups 2000 to 2006) drawn as volumes instead of their sprites, a switch for benchmarks and comparisons.
+ * art groups 2000 to 2006, and optionally the sparks of laser hits on hulls, type 271) drawn as volumes instead of
+ * their sprites, a switch for benchmarks and comparisons. The caller picks the types (flight.c).
  *
  * Only the drawing changes. The explosions' lifetimes, lights and lens flares stay the game's, so a film plays back
  * the same with sprites or volumes. Each explosion plays a volume at the rate it was baked at, from when the game
  * started it, and stops when the game ends it, even if the volume isn't finished (most of the mod's explosions last
- * 2 to 3.5 s, a volume about 4 s).
+ * 2 to 3.5 s, a volume about 4 s). With `full_length`, the volume plays on to its end after the game ends the
+ * explosion: it lingers where the explosion was last seen, without moving, with the volume's light (or none with the
+ * game's lights) and without the game's lens flare.
  *
  * The volumes are the mod's flight/explosions/NAME.volume and NAME.yaml. With several, each explosion picks one at
  * random; with one, every explosion uses it. Each explosion gets a random orientation, and the size of the sprite it
@@ -32,20 +35,47 @@ void        XwaVolumeExplosions_Shutdown(void);
 /* Forgets the explosions seen so far: a new flight, or a jump in the game's time. */
 void XwaVolumeExplosions_Reset(void);
 
-/* The frame's explosions: Begin, then Add for each explosion that could be drawn (`scene_pos` its position in the
- * scene, `half_size` the half size of its sprite in scene units, `distance` from the camera), then Select. After
- * that, Replaces says which objects (by slot) are drawn as volumes, or not at all when their volume has ended. */
-void XwaVolumeExplosions_Begin(const XwaSnapshot* snap);
-void XwaVolumeExplosions_Add(const XwaFlightObject* object, const float scene_pos[3], float half_size, float distance);
+/* The frame's explosions: Begin (`origin_world` the scene's origin in the game's world, `camera_local` the camera in
+ * the scene, `frustums` the views' planes, inward and normalised, `size` the volumes' size scale), then Add for each
+ * explosion in the camera's region (`half_size` the half size of its sprite in scene units), then Select, which
+ * gives volumes to the nearest explosions some view sees. After that, Replaces says which objects (by slot) are drawn
+ * as volumes, or not at all when their volume has ended, and Lights which give their volume's light (every one
+ * added, seen or not). Skip instead of all that on a frame that draws no explosions: the lingering ones are
+ * forgotten. */
+void XwaVolumeExplosions_Begin(const XwaSnapshot* snap, const int32_t origin_world[3], const float camera_local[3], int full_length,
+							   const float (*frustums)[5][4], int views, float size);
+void XwaVolumeExplosions_Add(const XwaFlightObject* object, float half_size);
 void XwaVolumeExplosions_Select(void);
+void XwaVolumeExplosions_Skip(void);
 int  XwaVolumeExplosions_Replaces(uint16_t slot);
+int  XwaVolumeExplosions_Lights(uint16_t slot);
+
+/* How the volumes are lit and how bright they're drawn: scales on the light on the smoke (the key light, the point
+ * lights, the environment's light; 1: as fitted), how brightly lights brighten the smoke (`smoke_lighting`: 1 lights
+ * it with the key light as it was baked), and how bright the explosions are drawn against the scene (`brightness`). */
+typedef struct XwaVolumeExplosionLight {
+	float sun, point_lights, ambient, smoke_lighting, brightness;
+} XwaVolumeExplosionLight;
 
 /* Adds the frame's volumes to the scene (after AeronScene_Begin), lit by the key light: `to_sun` toward it, `sun`
- * its illuminance per channel (NULL: no sun). `size` scales them. Returns how many were added. */
-int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3]);
+ * its illuminance per channel (NULL: no sun), with `light`'s scales. `size` scales them. Returns how many were added.
+ * The fitted illuminance and the last key light are kept for a debug display (XwaVolumeExplosions_Lighting). */
+int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size, const float to_sun[3], const float sun[3],
+							   const XwaVolumeExplosionLight* light);
 
-/* The last frame's explosions drawn as volumes, and those that kept their sprites (over the limit). */
-void XwaVolumeExplosions_FrameCounts(int* volumes, int* sprites);
+/* The last frame's key light illuminance per channel, and the illuminance taken as the volumes' fitted light. */
+void XwaVolumeExplosions_Lighting(float sun[3], float* fitted);
+
+/* The light of the frame's explosions (after Select), seen or not, live or lingering: its position in the scene,
+ * its colour (the illuminance one scene unit away at brightness 1; AeronVolumeEffect_Light), its size in scene units
+ * (`size` as for Submit). LightAt returns 0 for one that gives no light now (its volume ended, or its pack has no
+ * light curve). */
+int XwaVolumeExplosions_LightCount(void);
+int XwaVolumeExplosions_LightAt(int index, float size, float pos[3], float rgb[3], float* radius);
+
+/* The last frame's explosions drawn as volumes, those of them that the game had already ended (full_length), and
+ * those some view sees that kept their sprites (over the limit). */
+void XwaVolumeExplosions_FrameCounts(int* volumes, int* lingering, int* sprites);
 
 #ifdef __cplusplus
 }

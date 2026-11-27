@@ -360,6 +360,7 @@ typedef struct XwaDirLight {
 #define XWA_SNAP_TYPE_LIGHTING_1000 237     /* OBJ_LightingEffectTextureGroup1000 (glow / flare sprites) */
 #define XWA_SNAP_TYPE_EXPLOSION_2000 264    /* OBJ_ExplosionTextureGroup2000 */
 #define XWA_SNAP_TYPE_EXPLOSION_2006 270    /* OBJ_ExplosionTextureGroup2006 (capital-ship blast) */
+#define XWA_SNAP_TYPE_SPARK_3000 271        /* OBJ_SparkTextureGroup3000 (a laser hit on a hull) */
 #define XWA_SNAP_TYPE_FLAME_2008 279        /* OBJ_AnimationTextureGroup2008 (wreck fire) */
 #define XWA_SNAP_TYPE_LASER_IMPERIAL_DS 306 /* OBJ_LaserImperialDS */
 /* Backdrop sun sprite range (lens-flare sources; mirrors
