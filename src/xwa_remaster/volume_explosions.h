@@ -1,7 +1,7 @@
 #ifndef XWA_REMASTER_VOLUME_EXPLOSIONS_H
 #define XWA_REMASTER_VOLUME_EXPLOSIONS_H
 
-/* Volume explosions (docs/explosion_volume_plan.md, section 8): the game's explosions (object types 264 to 270, the
+/* Volume explosions: the game's explosions (object types 264 to 270, the
  * art groups 2000 to 2006, and optionally the sparks of laser hits on hulls, type 271) drawn as volumes instead of
  * their sprites, a switch for benchmarks and comparisons. The caller picks the types (flight.c).
  *

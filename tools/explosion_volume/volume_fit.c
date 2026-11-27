@@ -2,7 +2,7 @@
  * volume_fit: the explosion volume's look, fitted to EmberGen's renders over all frames together.
  *
  * The C version of the study's fit (explosion_bakes/scripts/step0/volume_fit.py, volume_fit2.py and
- * volume_fit_joint.py, docs/explosion_volume.md "The look"), with the settings of the fly-by's tables. Per frame:
+ * volume_fit_joint.py), with the settings of the fly-by's tables. Per frame:
  *   - k, the extinction per density and metre, from the Alpha pass;
  *   - the albedo, a table over (temperature, density), against the Albedo pass;
  *   - the fire, two tables over (temperature, flames), emission per metre and per unit of extinction, plus the glow,
@@ -88,8 +88,8 @@ static double g_temp_top, g_temp_offset = 200.0, g_flame_top, g_density_top;
 /* the model's options: the albedo's density axis over the asset's densest voxel instead of the frame's; the glow
  * multiplied by the albedo, as the sun's light is */
 static int g_density_asset = 1, g_glow_albedo;
-/* The game's sample offsets (docs/explosion_volume.md, "Lines where rays run along the voxel layers"): along the axes a
- * ray runs nearly parallel to, each sample moves by up to half a voxel, spread evenly over the steps from a random start
+/* The game's sample offsets, which hide the lines where rays run along the voxel layers: along the axes a ray runs
+ * nearly parallel to, each sample moves by up to half a voxel, spread evenly over the steps from a random start
  * per pixel, so trilinear filtering's kinks at the voxel layers average out along the ray as in the game. --no-offsets
  * turns them off. */
 static int g_offsets = 1;

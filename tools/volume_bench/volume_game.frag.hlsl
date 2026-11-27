@@ -1,6 +1,6 @@
 /*
  * The game version of the explosion volume, with the fitted look of the
- * volume study (docs/explosion_volume.md), for tools/volume_bench.
+ * volume study, for tools/volume_bench.
  *
  * Baked per frame:
  *   - g_volume, RGBA8 with mips: the density over the frame's largest, the

@@ -1,6 +1,5 @@
 /*
- * volume_bake: an explosion volume's data from EmberGen's grids and volume_fit's tables (docs/explosion_volume_plan.md,
- * "The baker").
+ * volume_bake: an explosion volume's data from EmberGen's grids and volume_fit's tables.
  *
  * volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES
  *   The 208^3 grids, by least squares (the study's lsq_downsample.py): from the simulation's 416^3 grids (SRC_DIR,
@@ -12,7 +11,7 @@
  *
  * volume_bake pack [--threads N] [--look LOOK_JSON] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR
  *                  NAME FRAMES
- *   The pack (docs/explosion_volume_plan.md, "The pack"): from the 208^3 grids (volume_bake grids) and volume_fit's
+ *   The pack: from the 208^3 grids (volume_bake grids) and volume_fit's
  *   tables and axes.json, OUT_DIR/NAME.volume and OUT_DIR/NAME.yaml. The rate the frames play at, in frames per
  *   second, is the export's "playback_fps" in EXPORT_DIR/export.json, or --playback-fps (which wins over it); NAME.yaml
  *   holds it as frame_seconds, how long each stored frame is shown. Per frame:
@@ -28,7 +27,7 @@
  *   - the fit's tables;
  *   - the explosion's light for ships: the fire seen from the 18 views of EmberGen's exports, summed over each view's
  *     pixels and weighted by the views' solid angles, then divided by the brightest channel of any frame (NAME.yaml's
- *     light, linear RGB, peak 1), as the impostor plan's light curve (docs/explosion_impostor_plan.md, 1.3).
+ *     light, linear RGB, peak 1).
  *   Per frame, its tables are one zstd chunk, its glow another and each of its levels another, so a renderer reads,
  *   unpacks and uploads only the levels it draws. Everything is stored in the layout the GPU copies it in (the bricks
  *   as rows of atlas slots, the indexes with the bricks' slots, the rows padded as D3D12 wants), so a renderer copies
@@ -438,13 +437,12 @@ static double temp_coord(double t) {
  *
  * The light that leaves the volume toward a direction is what an orthographic view from there sees, summed over its
  * pixels: the fire along each ray, each point dimmed by the smoke between it and the camera. The light curve is that
- * sum over the 18 views of EmberGen's exports, each weighted by its solid angle, as the impostor plan's light curve
- * sums its views (docs/explosion_impostor_plan.md, 1.3). So fire buried in dense smoke counts for little, as for a
- * ship nearby.
+ * sum over the 18 views of EmberGen's exports, each weighted by its solid angle. So fire buried in dense smoke counts
+ * for little, as it does for a ship nearby.
  *
  * The rays sample the grids as volume_fit's march draws the fire: trilinearly, at steps of one voxel, with the game's
  * sample offsets. On explosion001 the sum is within 0.2% of the fit's own views summed the same way, and within 3%
- * of EmberGen's Emissive + Scattering views (docs/explosion_volume.md, "The light curve"). Summing the voxels
+ * of EmberGen's Emissive + Scattering views. Summing the voxels
  * instead, without rays, was 14% too bright at frame 20 and 60% too bright by frame 40: the fire per extinction and
  * the glow multiply fields that are read separately, and for thin flames the product of the voxels' values is larger
  * than the product of their trilinear readings. */
@@ -928,7 +926,7 @@ static void frame_tables(const FrameInfo* info, uint16_t* tables, uint16_t* lut)
 /* zstd-compresses buf as a chunk at the end of the file: level 19, with the literals left uncompressed. The bytes
  * zstd can't match here are mostly the BC blocks' near-random indices, which Huffman coding barely shrinks, and
  * decoding it is the slow part of unpacking. On frame 30's levels 0 and 1 against level 9 with Huffman coding: 2.4%
- * smaller and 22% faster to unpack (the study's "Pack version 3"). Any zstd decoder reads it. */
+ * smaller and 22% faster to unpack (pack version 3). Any zstd decoder reads it. */
 static int write_chunk(FILE* f, const Buf* b, PackChunk* chunk, int frame, int level, size_t* packed_total) {
 	const size_t bound = ZSTD_compressBound(b->n);
 	void*        dst   = malloc(bound);
@@ -1184,7 +1182,7 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 	snprintf(path, sizeof path, "%s/%s.yaml", out_dir, name);
 	FILE* y = fopen(path, "w");
 	if (y) {
-		fprintf(y, "# %s: an explosion volume (OpenXWA docs/explosion_volume_plan.md), written by volume_bake\n", name);
+		fprintf(y, "# %s: an explosion volume, written by volume_bake\n", name);
 		fprintf(y, "frames: %d\nframe_seconds: %.9g\nvoxel: %.9g\ngrid: %d\nlevels: %d\nbrick: %d\nslot: %d\nglow_size: %d\n", nf, 1.0 / playback_fps,
 				voxel, grid, LEVELS, BRICK, SLOT, glow_size);
 		fprintf(y, "origin: [%.9g, %.9g, %.9g]\n", origin[0], origin[1], origin[2]);

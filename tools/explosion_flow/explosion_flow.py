@@ -1,11 +1,11 @@
 """Reference implementation of motion-vector blending for explosion flipbooks.
 
-This is the prototype that docs/explosion_flow_blending_plan.md is based on.
-It reads the explosion atlases of an imported mod, computes the optical flow
-between each frame and the next with OpenCV's DIS, shrinks the vectors that
-the flow back from the next frame doesn't confirm, stores it the way the game
-will (one map per frame, a quarter of the frame size, 8 bits per channel),
-and blends frames with it.
+This is the prototype for blending the game's explosion flipbooks. It reads
+the explosion atlases of an imported mod, computes the optical flow between
+each frame and the next with OpenCV's DIS, shrinks the vectors that the flow
+back from the next frame doesn't confirm, stores it the way the game will
+(one map per frame, a quarter of the frame size, 8 bits per channel), and
+blends frames with it.
 
 Commands:
 

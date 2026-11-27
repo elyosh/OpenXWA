@@ -671,7 +671,7 @@ if(XWA_BUILD_TOOLS)
     # volume_bench_upsample.frag comes from volume_bench_shaders.
     add_dependencies(volume_flyby_gpu volume_flyby_shaders volume_bench_shaders aeron_shaders)
 
-    # The explosion volume's look fitted to EmberGen's renders (docs/explosion_volume_plan.md, step 1).
+    # The explosion volume's look fitted to EmberGen's renders.
     add_executable(volume_fit
         tools/explosion_volume/volume_fit.c
         tools/explosion_volume/volume_common.c
@@ -682,7 +682,7 @@ if(XWA_BUILD_TOOLS)
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
     set_target_properties(volume_fit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-    # The explosion volume's data from the grids and the fit's tables (docs/explosion_volume_plan.md, step 1).
+    # The explosion volume's data from the grids and the fit's tables.
     add_executable(volume_bake
         tools/explosion_volume/volume_bake.c
         tools/explosion_volume/volume_common.c)

@@ -1,6 +1,5 @@
 /*
- * volume_stream_bench: the cost of streaming an explosion volume's pack, as the game would (docs/explosion_volume_plan.md,
- * section 6.2 and step 1's "Streaming cost").
+ * volume_stream_bench: the cost of streaming an explosion volume's pack, as the game would.
  *
  * A game drawing at 60 Hz, paced in real time, shows close explosions playing the pack at its rate (frame_seconds in
  * NAME.yaml beside NAME.volume, or --playback-fps).

@@ -2,8 +2,6 @@
  * volume_bench: how long the GPU takes to draw explosions at 4K, as volumes
  * and as impostors.
  *
- * Step 0 of the explosion work (docs/explosion_impostor_plan.md, item 5).
- *
  * Volumes use real EmberGen density, exported by
  * explosion_bakes/scripts/step0/volbench_data2.py. Each frame of each
  * explosion:

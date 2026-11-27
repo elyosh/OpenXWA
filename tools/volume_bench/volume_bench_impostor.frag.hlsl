@@ -1,7 +1,6 @@
 /*
- * A stand-in for the impostor's fragment shader (docs/explosion_impostor_plan.md,
- * section 4.3), for tools/volume_bench: the same texture reads and roughly the
- * same arithmetic, on placeholder data, to time it against the volume.
+ * A stand-in for the impostor's fragment shader, for tools/volume_bench: the
+ * same texture reads and roughly the same arithmetic, on placeholder data, to time it against the volume.
  *
  * Per pixel: the ray against the explosion's sphere; the 3 views' weights;
  * for each view, the card's hit point, its time flow (BC5), and fire, light

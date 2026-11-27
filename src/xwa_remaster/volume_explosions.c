@@ -1,5 +1,5 @@
 /*
- * Volume explosions (volume_explosions.h; docs/explosion_volume_plan.md, section 8).
+ * Volume explosions (volume_explosions.h).
  *
  * Each explosion is followed by its slot: its start on the game's clock, estimated when it's first seen from its
  * frame counter (the game advances it about every 64 ms), and a seed from the slot, the start and the type, which

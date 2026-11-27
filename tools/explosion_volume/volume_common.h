@@ -63,7 +63,7 @@ void hash3(uint32_t a, uint32_t b, uint32_t c, double out[3]);
 #define OCTAHEDRAL_VIEWS 18
 int octahedral_views(double dir[OCTAHEDRAL_VIEWS][3], double right[OCTAHEDRAL_VIEWS][3], double up[OCTAHEDRAL_VIEWS][3]);
 /* Each direction's solid angle, as a share of the sphere: the share of evenly spread directions that are closer to
- * it than to any other (docs/explosion_impostor_plan.md, 1.3). The weights add up to 1. */
+ * it than to any other. The weights add up to 1. */
 void direction_weights(const double (*dir)[3], int count, double* weight);
 
 /* The trilinear weights of a point in voxel coordinates of an n^3 grid, 0 outside it (scipy's map_coordinates,
