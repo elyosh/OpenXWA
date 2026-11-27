@@ -871,6 +871,32 @@ static float hg(float g, float c) {
 }
 
 /* A frame's tables and lighting table, as half floats (volume_pack.h). */
+/* The share of the box lo..hi's cross-section whose column lets through less than PACK_OPAQUE_TRANSMITTANCE, the
+ * mean over the three axes: `d` the density (numpy order), `k` the extinction per unit of density and metre. */
+static float frame_opaque(const float* d, int n, const int lo[3], const int hi[3], double k, double voxel) {
+	if (hi[0] < lo[0])
+		return 0.0f;
+	const double opaque_tau = -log(PACK_OPAQUE_TRANSMITTANCE);
+	double       share      = 0.0;
+	for (int axis = 0; axis < 3; ++axis) {
+		const int a = (axis + 1) % 3, b = (axis + 2) % 3;
+		long      opaque = 0, columns = 0;
+		for (int i = lo[a]; i <= hi[a]; ++i)
+			for (int j = lo[b]; j <= hi[b]; ++j) {
+				double tau = 0.0;
+				for (int t = lo[axis]; t <= hi[axis]; ++t) {
+					int c[3];
+					c[axis] = t, c[a] = i, c[b] = j;
+					tau += d[((size_t)c[0] * n + c[1]) * n + c[2]];
+				}
+				opaque += tau * k * voxel >= opaque_tau;
+				++columns;
+			}
+		share += columns ? (double)opaque / columns : 0.0;
+	}
+	return (float)(share / 3.0);
+}
+
 static void frame_tables(const FrameInfo* info, uint16_t* tables, uint16_t* lut) {
 	static const float shadow[6]  = { 0.0625f, 0.125f, 0.25f, 0.5f, 1.0f, 2.0f };
 	static const float phase_g[4] = { -0.3f, 0.0f, 0.3f, 0.6f };
@@ -1040,6 +1066,7 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 		}
 		memcpy(info->box_lo, lo, sizeof lo);
 		memcpy(info->box_hi, hi, sizeof hi);
+		info->opaque = frame_opaque(g[0], n, lo, hi, k_frame, voxel);
 		/* the glow: the flames blurred over the fit's distances, weighted by its colours, the mean of 4^3 voxels */
 		float* blurs[3];
 		for (int k = 0; k < 3; ++k)
@@ -1176,11 +1203,11 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 			}
 		}
 		fprintf(y, "frame:  # per frame: k, the densest voxel the densities are stored over, the glow's scale, the box of the voxels "
-				   "with smoke (numpy axes, inclusive)\n");
+				   "with smoke (numpy axes, inclusive), the share of its cross-section that is opaque (FrameInfo)\n");
 		for (int i = 0; i < nf; ++i)
-			fprintf(y, "  - {k: %.9g, density_max: %.9g, glow_scale: %.9g, box: [%d, %d, %d, %d, %d, %d]}\n", infos[i].k, infos[i].density_max,
-					infos[i].glow_scale, infos[i].box_lo[0], infos[i].box_lo[1], infos[i].box_lo[2], infos[i].box_hi[0], infos[i].box_hi[1],
-					infos[i].box_hi[2]);
+			fprintf(y, "  - {k: %.9g, density_max: %.9g, glow_scale: %.9g, box: [%d, %d, %d, %d, %d, %d], opaque: %.4f}\n", infos[i].k,
+					infos[i].density_max, infos[i].glow_scale, infos[i].box_lo[0], infos[i].box_lo[1], infos[i].box_lo[2], infos[i].box_hi[0],
+					infos[i].box_hi[1], infos[i].box_hi[2], infos[i].opaque);
 		double peak = 0;
 		for (int i = 0; i < nf; ++i)
 			for (int ch = 0; ch < 3; ++ch)
