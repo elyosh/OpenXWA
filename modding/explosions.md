@@ -74,6 +74,9 @@ same sizes as the sprites of X-Wing Alliance Upgrade.
 The player can also make all the volumes larger or smaller with the
 `effects.volume_explosion_size` setting. This doesn't change the sprites.
 
+The `explosions` section of `flight/flight.yaml` can make the explosions
+of destroyed craft stop moving. See [Flight](flight.md#explosions).
+
 ## How long an explosion lasts
 
 An explosion lasts as long as its volume: the flipbook has one picture for

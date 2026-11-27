@@ -37,6 +37,7 @@ sections:
 | `docking` | how craft dock and carry each other |
 | `ai_attack` | how close AI craft get before they break off, and from how far they fire lasers |
 | `mag_pulse` | what a mag pulse hit does to a craft |
+| `explosions` | how explosions move |
 | `warhead_lock` | the AI's warhead lock ranges, by the genus of its craft |
 | `hyperspace` | how fast AI craft arrive and leave by hyperspace |
 | `headlights` | a light on the nose of the player's craft |
@@ -616,6 +617,32 @@ mag_pulse:
 | `disable_time_ms.large` | The same for other AI craft. The default is 28320. |
 
 The times go from 0 to 262140 milliseconds.
+
+### explosions
+
+`explosions` sets how explosions move.
+
+```yaml
+explosions:
+  destroyed_objects:
+    stop_ms: 500
+```
+
+| Key | Meaning |
+|-|-|
+| `destroyed_objects.stop_ms` | How long the explosion of a destroyed craft, piece of debris or rubble takes to stop. |
+
+When a craft, a piece of debris or rubble is destroyed, it turns into its
+explosion. In the original game, the explosion keeps moving at the
+object's speed until it ends. With `stop_ms`, it slows down evenly and
+stops after that time. With 0, it stops at once.
+
+The time goes from 0 to 262140 milliseconds. Without the key, explosions
+move as in the original game.
+
+Only the explosions move differently. Nothing else in the game uses an
+explosion's position after the explosion starts, so films and multiplayer
+games play the same.
 
 ### warhead_lock
 

@@ -169,6 +169,9 @@ uint16_t Object_AllocSlotForGenus(uint16_t genusId) {
 		if (g_objectTable[candidateObjIdx].objectType == 0) {
 			g_objectTable[candidateObjIdx].mobj->sourceObjIdx = -1;
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
+#ifdef XWA_MODERN
+			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+#endif
 			break;
 		}
 		++candidateObjIdx;
@@ -727,6 +730,9 @@ uint16_t Object_AllocLocalTransientSlot(void) {
 			if (g_objectTable[candidateObjIdx].objectType == 0) {
 				g_objectTable[candidateObjIdx].mobj->sourceObjIdx = -1;
 				g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
+#ifdef XWA_MODERN
+				g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+#endif
 				break;
 			}
 			++candidateObjIdx;
@@ -771,6 +777,10 @@ void Object_CopyStatePreservingStorage(unsigned int dstObjIdx, unsigned int srcO
 		g_objectTable[dstObjIdx].mobj->pCraft = savedCraft;
 		g_objectTable[dstObjIdx].mobj->pWarheadGuidance = savedGuidance;
 		g_objectTable[dstObjIdx].mobj->pCharData = savedCharData;
+#ifdef XWA_MODERN
+		/* a copy doesn't slow down as the source's explosion once did */
+		g_objectTable[dstObjIdx].mobj->explosionStopTicks = 0;
+#endif
 	}
 
 	savedMobj = g_objectTable[dstObjIdx].mobj;
@@ -793,6 +803,9 @@ uint16_t Object_SpawnDetachedComponent(uint16_t sourceObjIdx, uint8_t componentI
 		if (g_objectTable[candidateObjIdx].objectType == 0) {
 			g_objectTable[candidateObjIdx].mobj->sourceObjIdx = -1;
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
+#ifdef XWA_MODERN
+			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+#endif
 			break;
 		}
 		++candidateObjIdx;
@@ -846,6 +859,9 @@ uint16_t Object_SpawnEffectFragment(uint16_t sourceObjIdx) {
 		if (g_objectTable[candidateObjIdx].objectType == 0) {
 			g_objectTable[candidateObjIdx].mobj->sourceObjIdx = -1;
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
+#ifdef XWA_MODERN
+			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+#endif
 			break;
 		}
 		++candidateObjIdx;
@@ -930,6 +946,9 @@ uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx) {
 			if (g_objectTable[candidateObjIdx].objectType == 0) {
 				g_objectTable[candidateObjIdx].mobj->sourceObjIdx = -1;
 				g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
+#ifdef XWA_MODERN
+				g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+#endif
 				break;
 			}
 			++candidateObjIdx;
@@ -1093,6 +1112,9 @@ int Object_SpawnExplosionSpriteCloud(ObjectRecord* sourceObj, int sourceGenus) {
 			}
 
 			g_objectTable[objectIdx].objectType = OBJ_ExplosionTextureGroup2006;
+#ifdef XWA_MODERN
+			g_objectTable[objectIdx].mobj->explosionStopTicks = 0;
+#endif
 			g_objectTable[objectIdx].world_x = curX;
 			g_objectTable[objectIdx].world_y = curY;
 			g_objectTable[objectIdx].world_z = curZ;
@@ -2001,6 +2023,18 @@ void Object_UpdateLifetimeAndMovement(void) {
 		// Forward-move scalar for this step (LABEL_137).
 		fm = obj->mobj;
 #ifdef XWA_MODERN
+		/* A destroyed object's explosion slows down evenly to a stop (explosions.h). */
+		if (obj->genusId == GENUS_Explosion && fm->explosionStopTicks) {
+			const uint32_t age = (uint32_t)fm->explosionAgeTicks + (uint32_t)g_elapsedTicks;
+			if (age >= fm->explosionStopTicks) {
+				fm->speed = 0;
+				fm->explosionStopTicks = 0;
+			} else {
+				fm->explosionAgeTicks = (uint16_t)age;
+				fm->speed = (uint16_t)((uint32_t)fm->explosionStartSpeed * (fm->explosionStopTicks - age) /
+									   fm->explosionStopTicks);
+			}
+		}
 		fwdScalar = Object_ForwardMoveScalar(fm->speed);
 #else
 		if (fm->speed) {

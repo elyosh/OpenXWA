@@ -411,6 +411,13 @@ typedef struct MobileObject {
 	uint16_t moveFractionX;
 	uint16_t moveFractionY;
 	uint16_t moveFractionZ;
+	/* The explosion of a destroyed craft, debris or rubble slowing down to a
+	 * stop (explosions.h): its speed when it blew up, the ticks it takes to
+	 * stop, and the ticks since. explosionStopTicks 0: it doesn't slow down.
+	 * The slot allocators clear it. */
+	uint16_t explosionStartSpeed;
+	uint16_t explosionStopTicks;
+	uint16_t explosionAgeTicks;
 #endif
 } MobileObject;
 

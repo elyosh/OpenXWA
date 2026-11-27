@@ -39,6 +39,7 @@
 #include "xwa_runtime/models/collision_bvh.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/explosions.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/jamming.h"
@@ -2977,6 +2978,27 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 		}
 	}
 
+#ifdef XWA_MODERN
+	/* A craft, debris or rubble (not a projectile) that blows up: its explosion
+	 * stops, at once or over a time (explosions.h). */
+	{
+		MobileObject* mobj = g_objectTable[objIdx].mobj;
+		const int genus = g_objectTable[objIdx].genusId;
+		uint16_t stopTicks;
+
+		mobj->explosionStopTicks = 0;
+		if (genus != GENUS_PlayerProjectile && genus != GENUS_NpcProjectile &&
+			XwaExplosions_DestroyedObjectStopTicks(&stopTicks)) {
+			if (stopTicks == 0) {
+				mobj->speed = 0;
+			} else {
+				mobj->explosionStartSpeed = mobj->speed;
+				mobj->explosionStopTicks = stopTicks;
+				mobj->explosionAgeTicks = 0;
+			}
+		}
+	}
+#endif
 	g_objectTable[objIdx].mobj->instanceExtent =
 		g_objectTypes[(uint16_t)g_objectTable[objIdx].objectType].maxBoundsExtent;
 	g_objectTable[objIdx].objectType = explosionObjectType;
