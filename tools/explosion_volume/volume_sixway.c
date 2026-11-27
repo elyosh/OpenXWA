@@ -1130,9 +1130,17 @@ int sixway_bake_main(int argc, char** argv) {
 		if (ej)
 			export_fps = json_number_at(ej, "playback_fps", 0), free(ej);
 	}
-	/* game seconds per second of simulation: the export plays a frame every 1 / playback_fps seconds */
+	/* The game only needs time as the explosion plays: EmberGen's export plays a frame every 1 / playback_fps seconds,
+	 * so a second of simulation lasts 1 / (playback_fps * spacing) seconds, spacing the simulation time between the
+	 * export's frames (every frame is stored, evenly spaced). The explosion lasts from its first frame to the end of its
+	 * last, one more 1 / playback_fps. */
+	if (!(export_fps > 0)) {
+		fprintf(stderr, "%s/export.json: no playback_fps, the rate the export plays its frames at\n", export_dir);
+		return 1;
+	}
 	const double spacing  = (frames[nf - 1].time - frames[0].time) / (nf - 1);
-	const double playback = export_fps > 0 && spacing > 0 ? 1.0 / (export_fps * spacing) : 1.0;
+	const double playback = spacing > 0 ? 1.0 / (export_fps * spacing) : 1.0;
+	const double duration = (frames[nf - 1].time - frames[0].time) * playback + 1.0 / export_fps;
 	snprintf(path, sizeof path, "%s/%s.yaml", out_dir, name);
 	FILE* y = fopen(path, "w");
 	if (!y) {
@@ -1143,8 +1151,8 @@ int sixway_bake_main(int argc, char** argv) {
 	fprintf(y, "pixels: %d  # the pictures' width and height\n", pix);
 	fprintf(y, "picture_m: %.6g  # the width the pictures cover, in metres of the simulation, centred on its origin\n", 2 * half);
 	fprintf(y, "box_m: %.6g  # the largest smoke box over the frames, in metres\n", box);
-	fprintf(y, "playback_speed: %.9g  # game seconds per second of simulation, by default\n", playback);
-	fprintf(y, "velocity_scale: %.6g  # the fitted scale of the VDB's velocity, for the flows\n", best);
+	fprintf(y, "duration_s: %.9g  # how long the explosion lasts as it plays, in seconds, to the end of its last frame\n", duration);
+	fprintf(y, "# the scale fitted for the VDB's velocity, already in the flows: %.6g\n", best);
 	fprintf(y, "pages: {size: %d, count: %d, levels: %d}\n", PAGE, pages, LEVELS);
 	fprintf(y, "flow_pages: {size: %d, count: %d, range: %g}  # the motion, over range times the pictures' width\n", PAGE / FLOW_DIV,
 			flow_pages, FLOW_RANGE);
@@ -1152,12 +1160,13 @@ int sixway_bake_main(int argc, char** argv) {
 	for (int m = 0; m <= MAPS; ++m)
 		fprintf(y, "%s%s: %s_%s.ktx2", m ? ", " : "", map_names[m], name, map_names[m]);
 	fprintf(y, "}\n");
-	fprintf(y, "frames:  # the simulation time; the largest side of the smoke's box, in metres (the size of the light the\n"
+	fprintf(y, "frames:  # when the frame shows, in seconds from the explosion's start; the largest side of the smoke's box, in metres (the size of the light the\n"
 			   "  # explosion casts); the frame's page, its rectangle there (x, y, width, height) and where it starts in the\n"
 			   "  # picture; its flow to the next frame: page, rectangle, start in the picture, at a quarter size\n");
 	for (int i = 0; i < nf; ++i) {
 		const Crop *c = &crops[i], *fl = &flows[i];
-		fprintf(y, "  - {time: %.9g, smoke_m: %.6g, page: %d, rect: [%d, %d, %d, %d], at: [%d, %d]", frames[i].time, smoke_side[i],
+		fprintf(y, "  - {time: %.9g, smoke_m: %.6g, page: %d, rect: [%d, %d, %d, %d], at: [%d, %d]", (frames[i].time - frames[0].time) * playback,
+				smoke_side[i],
 				c->w ? c->page : -1, c->px, c->py, c->w, c->h, c->x, c->y);
 		if (fl->w)
 			fprintf(y, ", flow_page: %d, flow_rect: [%d, %d, %d, %d], flow_at: [%d, %d]", fl->page, fl->px, fl->py, fl->w, fl->h, fl->x,
