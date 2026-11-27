@@ -583,6 +583,43 @@ static double rebuild_error(const SixFrame* a, const SixFrame* b, const SixFrame
 #define CELL 16
 #define GROW 8
 
+/* Picks the frames to store: the first, then each time the farthest frame (at most MAX_SPAN later) such that every
+ * frame between is rebuilt from the two, moved along their mean velocity times `scale`, within `max_error`
+ * (rebuild_error), and the motion stays within the flow's range; the last. Marks them in keep[] and returns how many.
+ * With `print`, prints each kept frame and the largest error of its span. */
+#define MAX_SPAN 12
+static int pick_frames(const SixFrame* frames, int nf, double scale, double max_error, int pix, float* tmp, uint8_t* keep, int print) {
+	memset(keep, 0, (size_t)nf);
+	keep[0] = 1;
+	int kept = 1, k = 0;
+	while (k < nf - 1) {
+		int    next = k + 1;
+		double next_err = 0;
+		for (int j = k + 2; j < nf && j - k <= MAX_SPAN; ++j) {
+			/* the motion over the span, against the flow's range */
+			const double dt = frames[j].time - frames[k].time;
+			double       motion = 0;
+			for (size_t p = 0; p < (size_t)pix * pix; ++p) {
+				const double mx = 0.5 * (frames[k].vel[p * 2] + frames[j].vel[p * 2]) * dt * scale;
+				const double my = 0.5 * (frames[k].vel[p * 2 + 1] + frames[j].vel[p * 2 + 1]) * dt * scale;
+				motion = fmax(motion, fmax(fabs(mx), fabs(my)));
+			}
+			if (motion > 0.9 * FLOW_RANGE * pix)
+				break;
+			double worst = 0;
+			for (int m = k + 1; m < j && worst <= max_error; ++m)
+				worst = fmax(worst, rebuild_error(&frames[k], &frames[m], &frames[j], scale, pix, tmp));
+			if (worst > max_error)
+				break;
+			next = j, next_err = worst;
+		}
+		if (print)
+			printf("KEEP frame %d, then %d (%d skipped, largest error %.4f)\n", frames[k].number, frames[next].number, next - k - 1, next_err);
+		keep[next] = 1, ++kept, k = next;
+	}
+	return kept;
+}
+
 typedef struct Crop {
 	int      x, y, w, h;          /* in the picture's pixels */
 	int      page, px, py;        /* where it is in the pages */
@@ -938,6 +975,7 @@ int sixway_bake_main(int argc, char** argv) {
 	double      width = 0;
 	int         threads = SDL_GetNumLogicalCPUCores();
 	const char* dump = NULL;
+	double      max_error = 0; /* --max-error: store fewer frames (pick_frames) */
 	const char* look = NULL;
 	const char* pos[4];
 	int         npos = 0, ngroups = 0, group_ids[8];
@@ -959,6 +997,8 @@ int sixway_bake_main(int argc, char** argv) {
 			}
 		} else if (!strcmp(a, "--dump") && i + 1 < argc)
 			dump = argv[++i];
+		else if (!strcmp(a, "--max-error") && i + 1 < argc)
+			max_error = atof(argv[++i]);
 		else if (!strcmp(a, "--look") && i + 1 < argc)
 			look = argv[++i];
 		else if (a[0] == '-' && a[1]) {
@@ -979,7 +1019,7 @@ int sixway_bake_main(int argc, char** argv) {
 		}
 	}
 	if (npos != 4 || pix < ALIGN || pix % ALIGN || rays < 1) {
-		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--rays N] [--width M] [--threads N] [--frames FIRST-LAST] [--look FILE] [--dump all] "
+		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--rays N] [--width M] [--threads N] [--frames FIRST-LAST] [--look FILE] [--dump all] [--max-error E] "
 						"EXPORT_DIR FIT_DIR OUT_DIR NAME [GROUP:SCALE]...\n");
 		return 2;
 	}
@@ -1161,6 +1201,32 @@ int sixway_bake_main(int argc, char** argv) {
 			scales[ns++] = best * k;
 	}
 	printf("SCALE %g (the VDB's velocity over a second of simulation)\n", best);
+	/* 3b. which frames to store: all, or with --max-error only those the others can't be rebuilt without (pick_frames).
+	 * The playback rate comes from the simulation's spacing, before any frame is left out. */
+	const double sim_spacing = nf > 1 ? (frames[nf - 1].time - frames[0].time) / (nf - 1) : 0;
+	if (max_error > 0 && nf > 2) {
+		static const double tries[] = { 0.01, 0.02, 0.03, 0.05, 0.08, 0.12 };
+		uint8_t*            keep    = malloc((size_t)nf);
+		for (size_t t = 0; t < sizeof tries / sizeof tries[0]; ++t)
+			printf("FRAMES with --max-error %g: %d of %d\n", tries[t], pick_frames(frames, nf, best, tries[t], pix, tmp, keep, 0), nf);
+		const int kept = pick_frames(frames, nf, best, max_error, pix, tmp, keep, 1);
+		/* only the kept frames from here on */
+		int k = 0;
+		for (int i = 0; i < nf; ++i) {
+			if (!keep[i]) {
+				free(frames[i].test), free(frames[i].vel), free(frames[i].fire);
+				for (int m = 0; m < MAPS; ++m)
+					for (int L = 0; L < LEVELS; ++L)
+						free(crops[i].blocks[m][L]);
+				continue;
+			}
+			frames[k] = frames[i], crops[k] = crops[i], smoke_side[k] = smoke_side[i];
+			++k;
+		}
+		nf = k;
+		free(keep);
+		printf("FRAMES %d kept with --max-error %g\n", kept, max_error);
+	}
 	/* 4. the flows: each frame to the next stored one, along their mean velocity */
 	for (int i = 0; i + 1 < nf; ++i) {
 		SixFrame*    f  = &frames[i];
@@ -1344,7 +1410,7 @@ int sixway_bake_main(int argc, char** argv) {
 		fprintf(stderr, "%s/export.json: no playback_fps, the rate the export plays its frames at\n", export_dir);
 		return 1;
 	}
-	const double spacing  = (frames[nf - 1].time - frames[0].time) / (nf - 1);
+	const double spacing  = sim_spacing;
 	const double playback = spacing > 0 ? 1.0 / (export_fps * spacing) : 1.0;
 	const double duration = (frames[nf - 1].time - frames[0].time) * playback + 1.0 / export_fps;
 	snprintf(path, sizeof path, "%s/%s_sixway.yaml", out_dir, name);
