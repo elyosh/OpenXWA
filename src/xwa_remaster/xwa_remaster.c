@@ -1706,7 +1706,7 @@ static int rm_read_rgb(AeronRenderTarget* target, int width, int height, uint16_
 	return 1;
 }
 
-int XwaRemaster_CaptureFlightFrame(const char* name) {
+int XwaRemaster_CaptureFlightFrame(const char* name, int hdr) {
 	const XwaSnapshot* snap = XwaSnapshot_Current();
 	const char* reason = rm_frozen_frame_problem(snap);
 	/* A headset's frame is in the eye images, which can't be read back. */
@@ -1769,7 +1769,7 @@ int XwaRemaster_CaptureFlightFrame(const char* name) {
 	 * composed before the tonemap. */
 	int view_count;
 	XwaRemasterFlight_GetViewLayout(&view_count, NULL, NULL);
-	if (!failure) {
+	if (!failure && hdr) {
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		int recorded = 0;
 		if (cmd && view_count > 1) {
@@ -1796,6 +1796,10 @@ int XwaRemaster_CaptureFlightFrame(const char* name) {
 	if (failure) {
 		Aeron_LogError("xwa.benchmark", "film capture: %s", failure);
 		return 0;
+	}
+	if (!hdr) {
+		Aeron_LogInfo("xwa.benchmark", "film capture: wrote %s in the user folder", png_path);
+		return 1;
 	}
 	char exposure_text[64];
 	rm_exposure_text(exposure_text, sizeof exposure_text);

@@ -232,6 +232,24 @@ int XwaLaunchOptions_Parse(int argc, char** argv, XwaLaunchOptions* out, char* e
 			}
 			continue;
 		}
+		value = pass_through ? NULL : setup_option_value(argv[i], "--film-frames");
+		if (!pass_through && (value || strcmp(argv[i], "--film-frames") == 0)) {
+			char* end;
+			long count;
+
+			if (!value) {
+				if (++i >= argc) {
+					return setup_error(error, error_size, "%s requires a count", "--film-frames");
+				}
+				value = argv[i];
+			}
+			count = strtol(value, &end, 10);
+			if (!value[0] || *end || count < 1 || count > 100000) {
+				return setup_error(error, error_size, "%s requires a count of frames, 1 to 100000", "--film-frames");
+			}
+			out->film_frames = (int)count;
+			continue;
+		}
 		value = pass_through ? NULL : setup_option_value(argv[i], "--render-size");
 		if (!pass_through && (value || strcmp(argv[i], "--render-size") == 0)) {
 			char* end;
@@ -410,6 +428,12 @@ int XwaLaunchOptions_Parse(int argc, char** argv, XwaLaunchOptions* out, char* e
 	if (out->film_benchmark && out->film_pause_at < 0) {
 		return setup_error(error, error_size, "%s requires --film-pause-at", "--film-benchmark");
 	}
+	if (out->film_frames && !out->film_capture[0]) {
+		return setup_error(error, error_size, "%s requires --film-capture", "--film-frames");
+	}
+	if (out->film_frames && out->film_benchmark) {
+		return setup_error(error, error_size, "%s can't be used with --film-benchmark", "--film-frames");
+	}
 	return 1;
 }
 
@@ -512,6 +536,9 @@ const char* XwaLaunchOptions_Help(void) {
 		   "                            <name>.png, and the frame before the tonemap to\n"
 		   "                            <name>.hdr, in the user folder's capture folder,\n"
 		   "                            then quit\n"
+		   "  --film-frames <count>     with --film-capture: save this many consecutive\n"
+		   "                            film steps from the frozen one instead, to\n"
+		   "                            <name>_0000.png, <name>_0001.png and on (no HDR)\n"
 		   "  --film-benchmark          with --film-pause-at: measure the frozen frame's\n"
 		   "                            GPU time, then quit\n"
 		   "  --classic-2d-sound        play this run with the game's 3D sound off, as the\n"

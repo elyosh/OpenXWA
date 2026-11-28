@@ -721,7 +721,7 @@ int main(int argc, char** argv) {
 	XwaModernFlightTiming_Configure(host_config.flight_simulation_step_ticks);
 	XwaFilmState_Configure(selected_mod);
 	XwaFilmBenchmark_Configure(launch.play_film, launch.benchmark_out, launch.record_audio,
-							   launch.film_pause_at, launch.film_capture, launch.film_benchmark);
+							   launch.film_pause_at, launch.film_capture, launch.film_frames, launch.film_benchmark);
 	/* XwaRemaster_Init succeeded above, so the HD renderer is available. */
 	XwaModelSource_Configure(!host_config.force_opt_models);
 	XwaMovieTask_Configure(host_config.prefer_original_movies);
@@ -941,7 +941,8 @@ int main(int argc, char** argv) {
 			   render, which can wait for models or for the headset. */
 			const int frozen_frame_ready = !XwaRemaster_FrameWaits();
 			if (frozen_frame_ready && XwaFilmBenchmark_CaptureDue()) {
-				XwaFilmBenchmark_CaptureDone(XwaRemaster_CaptureFlightFrame(XwaFilmBenchmark_CaptureName()));
+				XwaFilmBenchmark_CaptureDone(
+					XwaRemaster_CaptureFlightFrame(XwaFilmBenchmark_CaptureName(), XwaFilmBenchmark_CaptureWantsHdr()));
 			}
 			if (frozen_frame_ready && XwaFilmBenchmark_MeasurementDue()) {
 				XwaFilmBenchmark_MeasurementDone(XwaRemaster_BenchmarkFlightFrames());

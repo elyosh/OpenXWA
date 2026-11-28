@@ -77,6 +77,13 @@ static uint32_t s_pendingCaptureUs = FILM_BENCHMARK_NONE;
 static int32_t s_pauseAt = -1;
 static char s_captureName[1024];
 static int s_captured;
+/* --film-frames: how many film steps to capture (0: just the frozen frame),
+   how many are done, the current one's file name, and the film time of the
+   first. */
+static int s_frames;
+static int s_frameIndex;
+static char s_frameName[1100];
+static int32_t s_firstFrameTime;
 static int s_measure;
 static int s_measured;
 static int s_frozen;
@@ -100,7 +107,7 @@ static uint32_t FilmBenchmark_Clamp(uint64_t us) {
 }
 
 void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const char* recordPath,
-								int32_t pauseAt, const char* captureName, int measure) {
+								int32_t pauseAt, const char* captureName, int frames, int measure) {
 	const size_t length = filmName != NULL ? strlen(filmName) : 0;
 	const int hasExtension = length >= 4 && (strcmp(filmName + length - 4, ".flm") == 0 ||
 											 strcmp(filmName + length - 4, ".FLM") == 0);
@@ -113,6 +120,8 @@ void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const
 	s_recordFailed = 0;
 	s_pauseAt = pauseAt >= 0 ? pauseAt : -1;
 	snprintf(s_captureName, sizeof s_captureName, "%s", captureName != NULL ? captureName : "");
+	s_frames = frames > 0 ? frames : 0;
+	s_frameIndex = 0;
 	s_measure = measure != 0;
 	if (length == 0) {
 		return;
@@ -478,16 +487,41 @@ int XwaFilmBenchmark_CaptureDue(void) {
 	return s_captureName[0] != '\0' && !s_captured && s_frozen && s_frozenFramesPresented != 0;
 }
 
-const char* XwaFilmBenchmark_CaptureName(void) { return s_captureName; }
+const char* XwaFilmBenchmark_CaptureName(void) {
+	if (!s_frames) {
+		return s_captureName;
+	}
+	snprintf(s_frameName, sizeof s_frameName, "%s_%04d", s_captureName, s_frameIndex);
+	return s_frameName;
+}
+
+int XwaFilmBenchmark_CaptureWantsHdr(void) { return !s_frames; }
 
 void XwaFilmBenchmark_CaptureDone(int ok) {
-	s_captured = 1;
 	if (s_state != FILM_BENCHMARK_PLAYING) {
+		s_captured = 1;
 		return;
 	}
 	if (!ok) {
+		s_captured = 1;
 		FilmBenchmark_Fail("the capture failed");
-	} else if (!s_measure) {
+		return;
+	}
+	if (s_frames) {
+		if (s_frameIndex == 0) {
+			s_firstFrameTime = g_filmStepInputTimestamp;
+		}
+		if (++s_frameIndex < s_frames) {
+			/* the next step: the film freezes again once it has played it */
+			s_frozen = 0;
+			s_freezeRequested = 1;
+			return;
+		}
+		Aeron_LogInfo("xwa.benchmark", "film benchmark: captured %d film steps, film time %d to %d", s_frameIndex,
+					  (int)s_firstFrameTime, (int)g_filmStepInputTimestamp);
+	}
+	s_captured = 1;
+	if (!s_measure) {
 		s_state = FILM_BENCHMARK_DONE;
 	}
 }

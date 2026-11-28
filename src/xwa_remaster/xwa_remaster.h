@@ -86,14 +86,14 @@ void XwaRemaster_Frame(int32_t delta_us);
 int XwaRemaster_BenchmarkFlightFrames(void);
 
 /* Captures the current flight snapshot for --film-capture. It renders the
- * snapshot once and writes two files in the user folder:
+ * snapshot once and writes in the user folder:
  * - `name`.png: the final image, with the HUD;
- * - `name`.hdr: the image the tonemap receives, which is the scene with its
- *   bloom, multiplied by the exposure, without the HUD.
+ * - with `hdr`, `name`.hdr: the image the tonemap receives, which is the
+ *   scene with its bloom, multiplied by the exposure, without the HUD.
  * Call it after Aeron_Present of a frame that rendered the snapshot.
  * Afterwards, the prepared presentation holds the HDR image until the next
  * render. Returns 0 if the frame can't be captured, and logs the reason. */
-int XwaRemaster_CaptureFlightFrame(const char* name);
+int XwaRemaster_CaptureFlightFrame(const char* name, int hdr);
 
 void XwaRemaster_Shutdown(void);
 
