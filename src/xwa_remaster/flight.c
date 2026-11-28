@@ -12,6 +12,7 @@
 #include "aeron/scene/bloom.h"
 #include "aeron/scene/environment.h"
 #include "aeron/scene/image_cache.h"
+#include "aeron/scene/mesh_overlay.h"
 #include "aeron/scene/present.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
@@ -6681,10 +6682,16 @@ static void fl_prepare_meshes(void) {
 	const uint64_t start_us = Aeron_NowUs();
 	uint32_t failed = 0;
 	const uint32_t models = XwaRemasterShip_PrepareMeshes(s.scene, &failed);
-	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s) prepared in %.1f ms", models,
+	/* The glow marks' overlays (glow_marks.c) depend on the scene too. Made
+	 * at the first mark instead, they held up its frame by 3 to 8 ms. */
+	const int overlays = AeronScene_PrepareMeshOverlays(s.scene);
+	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s) and the glow marks prepared in %.1f ms", models,
 				  (double)(Aeron_NowUs() - start_us) / 1000.0);
 	if (failed) {
 		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of %u model(s) couldn't all be created", failed);
+	}
+	if (!overlays) {
+		Aeron_LogWarn("xwa.remaster", "flight: the glow marks' pipelines couldn't be created");
 	}
 }
 
