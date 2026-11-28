@@ -107,6 +107,9 @@ typedef struct FrameSet {
 	uint8_t loaded; /* its pages are in the flight image cache */
 	int32_t missions[XWA_ASSETS_MAX_SET_MISSIONS];
 	int mission_count;
+	/* The flight image cache's entry of each page, kept once found while the pages are loaded (assets_kept_page),
+	   and cleared when they are invalidated. NULL until the first lookup. */
+	const AeronImageCacheEntry** pages;
 } FrameSet;
 
 /* Holds the `frame_sets` key of a group's atlas, and the group's current
@@ -139,6 +142,9 @@ typedef struct GroupSlot {
 	/* its volume explosion (explosion_volumes.h), or NULL, found once when the slot is made: the page paths need it
 	   every frame */
 	const XwaExplosionVolume* volume;
+	/* The flight image cache's entry of each page of its mod atlas, kept once found while the group is resident
+	   (assets_kept_page), and cleared when it's released. NULL until the first lookup. */
+	const AeronImageCacheEntry** flight_pages;
 } GroupSlot;
 
 struct XwaRemasterAssets {
@@ -231,10 +237,13 @@ void XwaRemasterAssets_Destroy(XwaRemasterAssets* a) {
 			Aeron_SpriteAtlasFree(&a->groups[i].atlas);
 		}
 		if (a->groups[i].frame_sets) {
-			for (int k = 0; k < a->groups[i].frame_sets->set_count; k++)
+			for (int k = 0; k < a->groups[i].frame_sets->set_count; k++) {
 				Aeron_SpriteAtlasFree(&a->groups[i].frame_sets->sets[k].atlas);
+				free(a->groups[i].frame_sets->sets[k].pages);
+			}
 			free(a->groups[i].frame_sets);
 		}
+		free(a->groups[i].flight_pages);
 	}
 	for (int i = 0; i < 3; i++) {
 		AeronFontAtlas_Release(&a->flight_fonts[i].atlas);
@@ -716,6 +725,8 @@ static void assets_release_frame_sets(XwaRemasterAssets* a, GroupSlot* slot) {
 			Aeron_ImageCacheInvalidate(a->flight_images, path);
 		}
 		set->loaded = 0;
+		free(set->pages);
+		set->pages = NULL;
 	}
 }
 
@@ -808,26 +819,60 @@ static int assets_frontend_group_frame(XwaRemasterAssets* a, GroupSlot* s, int f
 	return assets_find_texture(a->frontend_images, path, out) && apply_atlas_frame(&s->atlas, frame, out);
 }
 
+/* Where the flight image cache's entry of page `page` of an atlas of `page_count` pages is kept, in `*kept`, which is
+ * made on first use; NULL for a page out of range or when there's no memory. Drawing looks up an image for every
+ * particle and sprite of every frame, and finding a page by its path means building the path and comparing it with
+ * every path in the cache: keeping the entry saves both. An entry is only kept while its pages stay loaded, so the
+ * caller clears `*kept` when it invalidates them. */
+static const AeronImageCacheEntry** assets_kept_page(const AeronImageCacheEntry*** kept, int page_count, int page) {
+	if (page < 0 || page >= page_count)
+		return NULL;
+	if (!*kept)
+		*kept = (const AeronImageCacheEntry**)calloc((size_t)page_count, sizeof **kept);
+	return *kept ? &(*kept)[page] : NULL;
+}
+
 static int assets_flight_group_frame(XwaRemasterAssets* a, GroupSlot* s, int frame, XwaAssetRef* out) {
 	const int page = s->atlas.pages ? s->atlas.pages[frame] : 0;
-	char path[768];
-	assets_group_page_path(a, s, page, path);
-	return assets_find_texture(a->flight_images, path, out) && apply_atlas_frame(&s->atlas, frame, out);
+	/* The group's pages stay loaded while it's resident (assets_release_group clears the kept entries). */
+	const AeronImageCacheEntry** kept =
+		s->flight_resident && s->flight_source == ASSET_SOURCE_MOD
+			? assets_kept_page(&s->flight_pages, s->atlas.page_count > 0 ? s->atlas.page_count : 1, page)
+			: NULL;
+	const AeronImageCacheEntry* entry = kept ? *kept : NULL;
+	if (!entry) {
+		char path[768];
+		assets_group_page_path(a, s, page, path);
+		entry = Aeron_ImageCacheLoad(a->flight_images, NULL, path);
+		if (kept)
+			*kept = entry;
+	}
+	return assets_texture_ref(entry, out) && apply_atlas_frame(&s->atlas, frame, out);
 }
 
 static int assets_frame_set_frame(XwaRemasterAssets* a, GroupSlot* slot, int frame, XwaAssetRef* out) {
 	FrameSets* fs = slot->frame_sets;
 	fs->drawn = 1;
-	const FrameSet* set = assets_chosen_set(a, fs);
-	if (!set)
+	const FrameSet* chosen = assets_chosen_set(a, fs);
+	if (!chosen)
 		return assets_flight_group_frame(a, slot, frame, out);
+	FrameSet* set = &fs->sets[chosen - fs->sets];
 	XwaAssetRef own;
 	if (!assets_flight_group_frame(a, slot, frame, &own) || frame >= set->atlas.frame_count)
 		return 0;
 	const int page = set->atlas.pages ? set->atlas.pages[frame] : 0;
-	char path[768];
-	assets_set_page_path(a, set, page, path);
-	if (!assets_find_texture(a->flight_images, path, out) || !apply_atlas_frame(&set->atlas, frame, out))
+	/* A chosen set is loaded, and its pages stay loaded until assets_release_frame_sets clears the kept entries. */
+	const AeronImageCacheEntry** kept =
+		assets_kept_page(&set->pages, set->atlas.page_count > 0 ? set->atlas.page_count : 1, page);
+	const AeronImageCacheEntry* entry = kept ? *kept : NULL;
+	if (!entry) {
+		char path[768];
+		assets_set_page_path(a, set, page, path);
+		entry = Aeron_ImageCacheLoad(a->flight_images, NULL, path);
+		if (kept)
+			*kept = entry;
+	}
+	if (!assets_texture_ref(entry, out) || !apply_atlas_frame(&set->atlas, frame, out))
 		return 0;
 	out->classic_w = own.classic_w;
 	out->classic_h = own.classic_h;
@@ -952,10 +997,13 @@ static void assets_release_group(XwaRemasterAssets* a, GroupSlot* slot, int flig
 	} else if (*source == ASSET_SOURCE_ORIGINAL) {
 		Aeron_RuntimeAtlasRelease(flight ? &slot->flight_original_atlas : &slot->frontend_original_atlas);
 	}
-	if (flight)
+	if (flight) {
 		slot->flight_resident = 0;
-	else
+		free(slot->flight_pages);
+		slot->flight_pages = NULL;
+	} else {
 		slot->frontend_resident = 0;
+	}
 	*source = ASSET_SOURCE_MISSING;
 }
 
