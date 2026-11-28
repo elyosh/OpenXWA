@@ -495,13 +495,8 @@ static void light_row(void* ctx, int item, int thread) {
 		}
 		if (tmin > tmax)
 			continue;
-		/* the sample offsets of the fit's march (its march_row), which this light matches: along the grid axes the ray crosses
-		 * a voxel layer less often than every 10 voxels, each step moves up to half a voxel, on a sequence per pixel;
-		 * and the steps start a random fraction of a step in */
-		double off_width[3], off_start[3], jitter[3];
-		for (int a = 0; a < 3; ++a)
-			off_width[a] = fmin(fmax(1.0 - fabs(d[a]) * inv * 10.0, 0.0), 1.0);
-		hash3((uint32_t)v, (uint32_t)r, (uint32_t)c, off_start);
+		/* the steps start a random fraction of a step in, as in the fit's march (its march_row) */
+		double jitter[3];
 		hash3((uint32_t)v + 7919u, (uint32_t)c, (uint32_t)r, jitter);
 		int s = (int)ceil((j->reach - tmax) / step - jitter[0]);
 		s = s < 0 ? 0 : s;
@@ -510,13 +505,8 @@ static void light_row(void* ctx, int item, int thread) {
 			const double t = j->reach - (s + jitter[0]) * step;
 			if (t < tmin || od > 20) /* past the box, or the rest is dimmed by over e^20 */
 				break;
-			double off[3];
-			for (int a = 0; a < 3; ++a) {
-				const double q = off_start[a] + s * 0.6180339887;
-				off[a]         = (q - floor(q) - 0.5) * off_width[a];
-			}
 			Tri tri;
-			tri_at(&tri, n, x0[0] + t * dx[0] + off[0], x0[1] + t * dx[1] + off[1], x0[2] + t * dx[2] + off[2]);
+			tri_at(&tri, n, x0[0] + t * dx[0], x0[1] + t * dx[1], x0[2] + t * dx[2]);
 			if (!tri.valid)
 				continue;
 			const double dens = tri_sample(&tri, j->d, n), sig = dens * k;
@@ -573,7 +563,7 @@ static int frame_light(float* const g[3], float* const blurs[3], int n, const fl
 	for (int gi = 0; gi < 3; ++gi)
 		job.glow[gi] = blurs[gi];
 	for (int a = 0; a < 3; ++a) {
-		/* a trilinear reading reaches one voxel past the last with smoke, and the offsets half a voxel more */
+		/* a trilinear reading reaches one voxel past the last with smoke; a voxel more of margin */
 		job.lo[a] = lo[a] > 1 ? lo[a] - 2 : 0, job.hi[a] = hi[a] < n - 2 ? hi[a] + 2 : n - 1;
 		job.origin[a] = origin[a], job.centre[a] = origin[a] + 0.5 * (n - 1) * voxel;
 	}

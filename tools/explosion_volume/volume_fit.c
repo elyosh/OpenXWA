@@ -80,13 +80,13 @@ static double g_view_r, g_ray_reach;
  * albedo's density axis over the asset's densest voxel instead of the frame's; the glow multiplied by the albedo, as
  * the sun's light is), and the light's extinction factor per channel (volume_model.h) */
 static VolumeAxes g_axes = VOLUME_AXES_DEFAULT;
-/* The game's sample offsets, which hide the lines where rays run along the voxel layers: along the axes a ray runs
- * nearly parallel to, each sample moves by up to half a voxel, spread evenly over the steps from a random start
- * per pixel, so trilinear filtering's kinks at the voxel layers average out along the ray as in the game. --no-offsets
- * turns them off. */
-static int g_offsets = 1;
-/* Drawing views (--render): rays per pixel, each with its own offsets, averaged (--render-rays); g_ray_seed tells them
- * apart. */
+/* Sample offsets, which the game had and no longer has (--offsets turns them on): along the axes a ray runs nearly
+ * parallel to, each sample moves by up to half a voxel, spread evenly over the steps from a random start per pixel,
+ * so trilinear filtering's kinks at the voxel layers average out along the ray. Without them, the fit's errors on
+ * explosion001 were the same (albedo 14.1% against 14.0%, fire with glow 23.6% against 24.1%, light 16.6%). */
+static int g_offsets = 0;
+/* Drawing views (--render): rays per pixel, each with its own start (and offsets), averaged (--render-rays);
+ * g_ray_seed tells them apart. */
 static int      g_render_rays = 4;
 static uint32_t g_ray_seed;
 
@@ -340,8 +340,8 @@ static void march_row(void* vctx, int item, int thread) {
 		/* the steps start a random fraction of a step in, per pixel, as the game's march does: without it, every ray
 		 * samples the voxels at the same points along it, and the pattern lines up across the image */
 		double start_jitter[3];
-		hash3((uint32_t)v + 7919u, (uint32_t)c, (uint32_t)r, start_jitter);
-		const double t_start = g_offsets ? start_jitter[0] : 0.0;
+		hash3((uint32_t)v + 7919u + 104729u * g_ray_seed, (uint32_t)c, (uint32_t)r, start_jitter);
+		const double t_start = start_jitter[0];
 		for (int a = 0; a < 3; ++a)
 			base[a] = u * g_right[v][a] + vv * g_up[v][a];
 		double od = 0, integral = 0;
@@ -1275,8 +1275,8 @@ static const char* USAGE =
 	"  --alphas A,B,C       the light's extinction factor per channel, each 0.8, 0.9, 1, 1.12 or 1.25 (0.9,1.12,1.25)\n"
 	"  --density-axis W     the albedo's density axis over the densest voxel of the frame or of the asset (asset)\n"
 	"  --glow-albedo        the glow multiplied by the albedo, as the sun's light is (no gain on explosion001)\n"
-	"  --no-offsets         no sample offsets in the march (the game has them)\n"
-	"  --render-rays N      drawing views: rays per pixel, each with its own offsets, averaged (4; 1 shows the offsets' grain)\n"
+	"  --offsets            sample offsets in the march (the game no longer has them)\n"
+	"  --render-rays N      drawing views: rays per pixel, each with its own start and offsets, averaged (4)\n"
 	"  --temperature-top T  the temperature axis's top (the asset's 99.99th percentile)\n"
 	"  --flames-top F       the flames axis's top (the asset's 99.99th percentile)\n"
 	"Checks:\n"
@@ -1356,8 +1356,8 @@ int main(int argc, char** argv) {
 			g_axes.density_asset = !strcmp(val, "asset");
 		} else if (!strcmp(a, "--glow-albedo")) {
 			g_axes.glow_albedo = 1;
-		} else if (!strcmp(a, "--no-offsets")) {
-			g_offsets = 0;
+		} else if (!strcmp(a, "--offsets")) {
+			g_offsets = 1;
 		} else if (!strcmp(a, "--render-rays")) {
 			NEED_VALUE;
 			g_render_rays = atoi(val);
