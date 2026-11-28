@@ -64,6 +64,7 @@ static uint8_t*          g_data;
 static const PackHeader* g_head;
 static const PackChunk*  g_chunks;
 static int               g_v3; /* a version 3 pack */
+static int               g_index16; /* a version 5 pack: the index in RGBA16 */
 /* the levels' bricks per axis, their first texel in a region of the index, and its width */
 static int g_level_nb[8], g_level_offset[8], g_index_w;
 
@@ -158,7 +159,7 @@ static void job_index_v2(Job* job, const uint32_t head[4], uint32_t end) {
 	const uint8_t* rec   = job->out + 16;
 	const uint8_t* dist  = rec + (size_t)n * 8 + (size_t)n * BLOCKS * bytes + (size_t)nf * BLOCKS * 8;
 	job->index_rows      = (nb + 1) & ~1u;
-	const uint32_t ib = pack_index_bytes(nb, job->index_rows), fia = pack_align(ib);
+	const uint32_t ib = pack_flame_index_bytes(nb, job->index_rows), fia = pack_align(ib); /* both RGBA8 */
 	job->index_at       = pack_align(end);
 	job->flame_index_at = job->index_at + fia;
 	if (job->flame_index_at + ib > g_stage_size) {
@@ -207,11 +208,14 @@ static void job_unpack_v3(Job* job, const PackChunk* c) {
 		for (uint32_t x = 0; x < nb; ++x)
 			for (uint32_t y = 0; y < nb; ++y)
 				for (uint32_t zz = 0; zz < nb; ++zz) {
-					const size_t e = (((size_t)x * ir + y) * PACK_INDEX_ROW + zz) * 4;
-					if (index[e + 3] == 0) {
-						index[e + 2] = (uint8_t)job->layer[0];
-						if (fidx[e] != 255)
-							fidx[e + 2] = (uint8_t)job->layer[1];
+					const size_t e = ((size_t)x * ir + y) * PACK_INDEX_ROW + zz;
+					/* version 5: the index's texels are 8 bytes, an occupied brick's alpha 0x8000 and more, its layer in
+					 * b's low byte; before, 4 bytes, alpha 0 */
+					const int occupied = g_index16 ? (index[e * 8 + 7] & 0x80) != 0 : index[e * 4 + 3] == 0;
+					if (occupied) {
+						index[g_index16 ? e * 8 + 4 : e * 4 + 2] = (uint8_t)job->layer[0];
+						if (fidx[e * 4] != 255)
+							fidx[e * 4 + 2] = (uint8_t)job->layer[1];
 					}
 				}
 		job->rows[0] = (int)h->rows, job->rows[1] = (int)h->flame_rows, job->index_rows = ir;
@@ -394,6 +398,7 @@ int main(int argc, char** argv) {
 	g_head   = (const PackHeader*)g_data;
 	g_chunks = (const PackChunk*)(g_data + sizeof(PackHeader));
 	g_v3     = g_head->version >= 3;
+	g_index16 = g_head->version >= 5;
 	if (g_v3 && g_slabs != 3) {
 		fprintf(stderr, "%s: a version 3 pack runs only with --staging\n", pack);
 		return 1;
@@ -457,7 +462,8 @@ int main(int argc, char** argv) {
 	AeronTexture* index_tex[2];
 	for (int part = 0; part < 2; ++part)
 		if (!(index_tex[part] = Aeron_CreateTexture(&(AeronTextureDesc) { .width = g_index_w * MAX_EXPLOSIONS, .height = (nb0 + 1) & ~1,
-																		  .depth = nb0 * 2, .mip_count = 1, .format = AERON_TEXTURE_FORMAT_RGBA8_UNORM,
+																		  .depth = nb0 * 2, .mip_count = 1,
+																		  .format = part == 0 && g_index16 ? AERON_TEXTURE_FORMAT_RGBA16_UNORM : AERON_TEXTURE_FORMAT_RGBA8_UNORM,
 																		  .usage = AERON_TEXTURE_USAGE_SAMPLED | AERON_TEXTURE_USAGE_TRANSFER_DST,
 																		  .debug_name = part ? "flame index" : "index" })))
 			return 1;
@@ -564,7 +570,8 @@ int main(int argc, char** argv) {
 															   .width = nb, .height = (int)job->index_rows, .depth = nb,
 															   .offset = part ? job->flame_index_at : job->index_at, .row_length = PACK_INDEX_ROW,
 															   .rows_per_slice = job->index_rows };
-						uploaded += pack_index_bytes((uint32_t)nb, job->index_rows);
+						uploaded += part == 0 && g_index16 ? pack_index_bytes((uint32_t)nb, job->index_rows)
+															 : pack_flame_index_bytes((uint32_t)nb, job->index_rows);
 					}
 				}
 			} else if (job->level == 255) {

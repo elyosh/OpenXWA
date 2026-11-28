@@ -23,7 +23,7 @@
  *     no smoke reaches), since the finest level reads its temperature from there;
  *   - per level, the occupied bricks (10^3 voxels, stored as 12^3 texels with a one-voxel border) in Morton order:
  *     density in BC4 at the finest level, density and temperature in BC5 at the others, flames in BC4 for the bricks
- *     with flames; each brick's densest point and the empty bricks' distance to the nearest occupied one;
+ *     with flames; each brick's densest point and smoke box, and how far a ray can jump past each empty brick;
  *   - the glow: the flames blurred over the fit's three distances, weighted by the fit's colours, at 52^3 in BC7 (8 bits
  *     per colour over the frame's brightest, the alpha unused);
  *   - the fit's tables;
@@ -641,6 +641,68 @@ static void brick_distances(const uint8_t* occ, int nb, uint8_t* dist) {
 	}
 }
 
+/* What the index stores for each empty brick: 1 + how many voxels a ray can go past the brick's far side before a
+ * sample could read smoke (255 past 254); 0 for the occupied bricks. A sample reads the voxels whose centres are less
+ * than a voxel away along each axis (trilinear filtering), from a point the march moves by up to half a voxel, so the
+ * ray must stay 1.5 voxels away from every voxel with smoke, and the march adds a tenth of a voxel to each jump. The
+ * voxels with smoke are taken as the box around those of each brick, which can only shorten the distance. The jump
+ * is never shorter than the one `dist` (brick_distances) gives: past the bricks it guarantees empty. */
+static void empty_jumps(const uint8_t* d, int n, int nb, const uint8_t* occ, const uint8_t* dist, uint8_t* out) {
+	const size_t nbc = (size_t)nb * nb * nb;
+	int (*box)[6]    = malloc(sizeof *box * nbc); /* per brick: the smallest x, y, z of its voxels with smoke, then the largest */
+	for (size_t i = 0; i < nbc; ++i)
+		box[i][0] = box[i][1] = box[i][2] = n, box[i][3] = box[i][4] = box[i][5] = -1;
+	for (int x = 0; x < n; ++x)
+		for (int y = 0; y < n; ++y)
+			for (int z = 0; z < n; ++z) {
+				if (!d[((size_t)x * n + y) * n + z])
+					continue;
+				int*      b = box[((size_t)(x / BRICK) * nb + y / BRICK) * nb + z / BRICK];
+				const int v[3] = { x, y, z };
+				for (int a = 0; a < 3; ++a)
+					b[a] = v[a] < b[a] ? v[a] : b[a], b[3 + a] = v[a] > b[3 + a] ? v[a] : b[3 + a];
+			}
+	for (int bx = 0; bx < nb; ++bx)
+		for (int by = 0; by < nb; ++by)
+			for (int bz = 0; bz < nb; ++bz) {
+				const size_t i = ((size_t)bx * nb + by) * nb + bz;
+				if (occ[i]) {
+					out[i] = 0;
+					continue;
+				}
+				/* the nearest box with smoke, in rings of bricks around this one: the ring of the first box found
+				 * and the next can hold the nearest; past them, every box is farther */
+				const int b[3]  = { bx, by, bz };
+				double    best  = INFINITY;
+				int       found = -1;
+				for (int r = 1; r < nb && (found < 0 || r <= found + 1); ++r)
+					for (int X = bx - r; X <= bx + r; ++X)
+						for (int Y = by - r; Y <= by + r; ++Y)
+							for (int Z = bz - r; Z <= bz + r; ++Z) {
+								if (X < 0 || Y < 0 || Z < 0 || X >= nb || Y >= nb || Z >= nb ||
+									(abs(X - bx) < r && abs(Y - by) < r && abs(Z - bz) < r))
+									continue;
+								const int* s = box[((size_t)X * nb + Y) * nb + Z];
+								if (s[3] < 0)
+									continue;
+								/* the Chebyshev distance from this brick to the box's voxel centres */
+								double gap = 0;
+								for (int a = 0; a < 3; ++a) {
+									const double lo = b[a] * BRICK, hi = lo + BRICK;
+									gap = fmax(gap, fmax(lo - (s[3 + a] + 0.5), (s[a] + 0.5) - hi));
+								}
+								best  = fmin(best, gap);
+								found = found < 0 ? r : found;
+							}
+				const double voxels = isinf(best) ? 254 : floor(best - 1.6);
+				const int    before = dist[i] >= 255 ? 254 : BRICK * (dist[i] - 1);
+				int          jump   = voxels > before ? (int)voxels : before;
+				jump                = jump > 254 ? 254 : jump < 0 ? 0 : jump;
+				out[i]              = (uint8_t)(jump + 1);
+			}
+	free(box);
+}
+
 /* A brick's 12^3 texels of one 8-bit channel, border included and clamped to the level; texture order (u = numpy z
  * fastest, then v = y, slices w = x). */
 static void brick_texels(const uint8_t* g, int n, int bx, int by, int bz, uint8_t out[SLOT * SLOT * SLOT]) {
@@ -668,12 +730,68 @@ static void slot_bc4(const uint8_t tex[SLOT * SLOT * SLOT], uint8_t* out) {
 			}
 }
 
+/* Which of a BC4 block's 16 values decode to more than 0, as a GPU decodes them: a value between the endpoints is 0
+ * only when its weighted sum of them is. */
+static void bc4_nonzero(const uint8_t b[8], uint8_t nonzero[16]) {
+	const int r0 = b[0], r1 = b[1];
+	uint64_t  bits = 0;
+	for (int k = 0; k < 6; ++k)
+		bits |= (uint64_t)b[2 + k] << (8 * k);
+	for (int i = 0; i < 16; ++i) {
+		const int k = (int)(bits >> (3 * i) & 7);
+		int       v;
+		if (k < 2)
+			v = k == 0 ? r0 : r1;
+		else if (r0 > r1)
+			v = (8 - k) * r0 + (k - 1) * r1;
+		else
+			v = k == 6 ? 0 : k == 7 ? 255 : (6 - k) * r0 + (k - 1) * r1;
+		nonzero[i] = v > 0;
+	}
+}
+
+/* A brick's smoke box (volume_pack.h's index): the points of the brick from which a sample can read smoke, from its
+ * slot's density blocks as the GPU decodes them (BLOCKS_PER_SLOT blocks, `stride` bytes apart, the density's BC4
+ * block first). A sample reads the texels whose centres are less than a voxel away along each axis (trilinear
+ * filtering), from a point the march moves by up to half a voxel. Per texture axis u, v, w: the box's start in bits
+ * 0-3 and its end in bits 4-7, in voxels from the brick's first face; start 10 and end 0 when no texel has smoke. */
+static void slot_smoke_box(const uint8_t* blocks, int stride, uint8_t box[3]) {
+	int lo[3] = { SLOT, SLOT, SLOT }, hi[3] = { -1, -1, -1 }; /* the texels with smoke, per axis */
+	for (int w = 0; w < SLOT; ++w)
+		for (int by = 0; by < 3; ++by)
+			for (int bx = 0; bx < 3; ++bx) {
+				uint8_t nz[16];
+				bc4_nonzero(blocks + (size_t)((w * 3 + by) * 3 + bx) * stride, nz);
+				for (int y = 0; y < 4; ++y)
+					for (int x = 0; x < 4; ++x) {
+						if (!nz[y * 4 + x])
+							continue;
+						const int s[3] = { bx * 4 + x, by * 4 + y, w };
+						for (int a = 0; a < 3; ++a)
+							lo[a] = s[a] < lo[a] ? s[a] : lo[a], hi[a] = s[a] > hi[a] ? s[a] : hi[a];
+					}
+			}
+	for (int a = 0; a < 3; ++a) {
+		/* texel s is the brick's voxel s - 1, its centre s - 0.5 voxels from the first face: the points less than
+		 * 1.5 voxels from it are between s - 2 and s + 1 */
+		int start = hi[a] < 0 ? BRICK : lo[a] - 2, end = hi[a] < 0 ? 0 : hi[a] + 1;
+		start     = start < 0 ? 0 : start > BRICK ? BRICK : start;
+		end       = end < 0 ? 0 : end > BRICK ? BRICK : end;
+		box[a]    = (uint8_t)(start | end << 4);
+	}
+}
+
+/* Little-endian 16 bits. */
+static void put16(uint8_t* p, unsigned v) {
+	p[0] = (uint8_t)(v & 255u), p[1] = (uint8_t)(v >> 8 & 255u);
+}
+
 typedef struct LevelJob {
 	const Level*    lv;
 	int             level, nb, count, flame_count;
 	const int*      order;      /* the occupied bricks, Morton order (brick index x * nb^2 + y * nb + z) */
 	const int*      flame_of;   /* per occupied brick, its index among those with flames, -1 */
-	uint8_t*        records;    /* 8 bytes per occupied brick */
+	uint8_t*        records;    /* 8 bytes per occupied brick: x, y, z, the densest point, flames, the smoke box (u, v, w) */
 	uint8_t*        blocks;     /* density (and temperature) blocks */
 	uint8_t*        flame_blocks;
 } LevelJob;
@@ -691,7 +809,7 @@ static void level_brick(void* ctx, int i, int thread) {
 		densest = d[e] > densest ? d[e] : densest;
 	uint8_t* rec = j->records + (size_t)i * 8;
 	rec[0] = (uint8_t)bx, rec[1] = (uint8_t)by, rec[2] = (uint8_t)bz, rec[3] = densest;
-	rec[4] = j->flame_of[i] >= 0, rec[5] = rec[6] = rec[7] = 0;
+	rec[4] = j->flame_of[i] >= 0;
 	if (j->level == 0)
 		slot_bc4(d, j->blocks + (size_t)i * BLOCKS_PER_SLOT * 8);
 	else {
@@ -704,6 +822,11 @@ static void level_brick(void* ctx, int i, int thread) {
 		for (int k = 0; k < BLOCKS_PER_SLOT; ++k)
 			memcpy(out + k * 16, bd + k * 8, 8), memcpy(out + k * 16 + 8, bt + k * 8, 8);
 	}
+	/* the smoke box, from the density as the GPU decodes it */
+	if (j->level == 0)
+		slot_smoke_box(j->blocks + (size_t)i * BLOCKS_PER_SLOT * 8, 8, rec + 5);
+	else
+		slot_smoke_box(j->blocks + (size_t)i * BLOCKS_PER_SLOT * 16, 16, rec + 5);
 	if (j->flame_of[i] >= 0) {
 		brick_texels(lv->f, lv->n, bx, by, bz, f);
 		slot_bc4(f, j->flame_blocks + (size_t)j->flame_of[i] * BLOCKS_PER_SLOT * 8);
@@ -773,8 +896,9 @@ static int write_level(const Level* lv, int level, Buf* out, uint16_t* rows_out,
 	LevelJob     job   = { lv, level, nb, count, flames, order, flame_of, malloc((size_t)count * 8 + 1),
 						   malloc((size_t)count * BLOCKS_PER_SLOT * bytes + 1), malloc((size_t)flames * BLOCKS_PER_SLOT * 8 + 1) };
 	parallel_for(count, level_brick, &job);
-	uint8_t* dist = malloc(nbc);
+	uint8_t* dist = malloc(nbc), *jumps = malloc(nbc);
 	brick_distances(occ, nb, dist);
+	empty_jumps(lv->d, lv->n, nb, occ, dist, jumps);
 	PackLevelHead head = { (uint32_t)count, (uint32_t)flames, (uint32_t)nb };
 	head.rows          = ((uint32_t)count + PACK_ATLAS_SLOTS - 1) / PACK_ATLAS_SLOTS;
 	head.flame_rows    = ((uint32_t)flames + PACK_ATLAS_SLOTS - 1) / PACK_ATLAS_SLOTS;
@@ -787,32 +911,38 @@ static int write_level(const Level* lv, int level, Buf* out, uint16_t* rows_out,
 		head.flames_at      = pack_align(head.density_at + pack_slots_bytes(head.rows, (uint32_t)bytes));
 		head.index_at       = pack_align(head.flames_at + pack_slots_bytes(head.flame_rows, 8));
 		head.flame_index_at = pack_align(head.index_at + pack_index_bytes(head.nb, head.index_rows));
-		const size_t total  = head.flame_index_at + pack_index_bytes(head.nb, head.index_rows);
+		const size_t total  = head.flame_index_at + pack_flame_index_bytes(head.nb, head.index_rows);
 		uint8_t*     chunk  = calloc(total, 1);
 		memcpy(chunk, &head, sizeof head);
 		slots_layout(job.blocks, head.bricks, head.rows, (int)bytes, chunk + head.density_at);
 		slots_layout(job.flame_blocks, head.flame_bricks, head.flame_rows, 8, chunk + head.flames_at);
 		uint8_t* index = chunk + head.index_at, *flame_index = chunk + head.flame_index_at;
-		/* the empty bricks' distances (the occupied ones' are 0), then the occupied bricks' slots */
+		/* the empty bricks' jumps, then the occupied bricks' slots, smoke boxes, flames and densest points; the index
+		 * is RGBA16, the flame index RGBA8 */
 		for (int x = 0; x < nb; ++x)
 			for (int y = 0; y < nb; ++y)
 				for (int z = 0; z < nb; ++z)
-					index[(((size_t)x * head.index_rows + y) * PACK_INDEX_ROW + z) * 4 + 3] = dist[((size_t)x * nb + y) * nb + z];
+					put16(index + (((size_t)x * head.index_rows + y) * PACK_INDEX_ROW + z) * 8 + 6, jumps[((size_t)x * nb + y) * nb + z]);
 		for (int i = 0; i < count; ++i) {
-			const uint8_t* r  = job.records + (size_t)i * 8;
-			const size_t   at = (((size_t)r[0] * head.index_rows + r[1]) * PACK_INDEX_ROW + r[2]) * 4;
-			index[at] = (uint8_t)(i % PACK_ATLAS_SLOTS), index[at + 1] = (uint8_t)(i / PACK_ATLAS_SLOTS);
+			const uint8_t* r     = job.records + (size_t)i * 8;
+			const size_t   texel = ((size_t)r[0] * head.index_rows + r[1]) * PACK_INDEX_ROW + r[2];
+			uint8_t*       e     = index + texel * 8;
+			e[0] = (uint8_t)(i % PACK_ATLAS_SLOTS), e[1] = r[5];
+			e[2] = (uint8_t)(i / PACK_ATLAS_SLOTS), e[3] = r[6];
+			e[4] = 0, e[5] = r[7];
+			put16(e + 6, 0x8000u | (flame_of[i] >= 0 ? 0x100u : 0u) | r[3]);
+			uint8_t* fe = flame_index + texel * 4;
 			if (flame_of[i] >= 0)
-				flame_index[at] = (uint8_t)(flame_of[i] % PACK_ATLAS_SLOTS), flame_index[at + 1] = (uint8_t)(flame_of[i] / PACK_ATLAS_SLOTS);
+				fe[0] = (uint8_t)(flame_of[i] % PACK_ATLAS_SLOTS), fe[1] = (uint8_t)(flame_of[i] / PACK_ATLAS_SLOTS);
 			else
-				flame_index[at] = flame_index[at + 1] = flame_index[at + 2] = 255;
-			flame_index[at + 3] = r[3];
+				fe[0] = fe[1] = fe[2] = 255;
+			fe[3] = r[3];
 		}
 		buf_put(out, chunk, total);
 		free(chunk);
 		*rows_out = (uint16_t)head.rows, *flame_rows_out = (uint16_t)head.flame_rows;
 	}
-	free(occ), free(fl), free(keyed), free(order), free(flame_of), free(job.records), free(job.blocks), free(job.flame_blocks), free(dist);
+	free(occ), free(fl), free(keyed), free(order), free(flame_of), free(job.records), free(job.blocks), free(job.flame_blocks), free(dist), free(jumps);
 	return ok;
 }
 
