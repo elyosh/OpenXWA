@@ -5,6 +5,7 @@
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/engine_glows.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/stats_profiles.h"
@@ -1425,6 +1426,18 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 		}
 	}
 
+#ifdef XWA_MODERN
+	/* The cockpit's smoke or sparks, from a random spark hardpoint of the cockpit. */
+	{
+		XwaParticleRequest* request =
+			XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_COCKPIT_HIT, objectIndex);
+
+		if (request != NULL) {
+			request->direction[2] = 1.0f;
+			request->flags |= XWA_PARTICLE_REQUEST_HAS_DIRECTION;
+		}
+	}
+#endif
 	{
 		sparkIndex = (uint8_t)((uint16_t)GameRand2() % (int)g_cockpitSparkHardpointCount);
 		g_glowMarkPlaneScratch.center.y = -g_cockpitSparkHardpoints[sparkIndex].localY;

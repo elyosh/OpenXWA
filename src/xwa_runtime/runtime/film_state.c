@@ -10,6 +10,7 @@
 #include "xwa/render/renderer.h"
 #include "xwa/util/byte_order.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/hangar_scene.h"
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/mission_settings.h"
@@ -20,6 +21,7 @@
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Modern port module; no original counterpart.
@@ -37,16 +39,27 @@
 	   yaw remainder, core drift speed remainder, core pitch remainder,
 	   f64 core directed drift remainders[3], u16 shockwave light value,
 	 since version 2: u8 hyperspace arrival count, then for each arrival
-	   i32 object, cruise speed, end speed, aim point[3], u8 finished.
+	   i32 object, cruise speed, end speed, aim point[3], u8 finished,
+	 since version 3, the records of effect_records.h: u32 tick counter,
+	   u16 count of explosion records, then for each one u16 slot, u32 start
+	   tick, u8 cause, flags, index, count, u16 source slot, source type,
+	   weapon type, component, i32 source length, i16 source rows[9], f32 local
+	   position[3], normal[3]; u16 count of dying records, then for each one
+	   u16 slot, u32 start tick, i32 ticks.
    A newer block version is skipped. */
 
 enum {
-	FILM_STATE_VERSION = 2,
+	FILM_STATE_VERSION = 3,
 	FILM_STATE_MOD_NAME_MAX = 255,
 	FILM_STATE_MAX_SIZE = 2 + 2 + 1 + 1 + FILM_STATE_MOD_NAME_MAX + 4 * XWA_SHIELD_RECHARGE_FLIGHT_GROUPS +
 						  4 * XWA_WARHEAD_POOLS_FLIGHT_GROUPS * XWA_WARHEAD_POOLS_TYPES +
 						  4 * XWA_PLAYER_COUNT + 4 + 4 + 64 + 4 * 2 + 4 + 1 + 4 * 9 + 8 * 3 + 2 + 1 +
 						  XWA_CRAFT_HYPERSPACE_ARRIVALS * (4 * 6 + 1),
+	FILM_STATE_EXPLOSION_RECORD_SIZE = 2 + 4 + 4 + 2 * 4 + 4 + 2 * 9 + 4 * 6,
+	FILM_STATE_DYING_RECORD_SIZE = 2 + 4 + 4,
+	/* The effect records: at most one of each kind per slot. */
+	FILM_STATE_EFFECTS_MAX_SIZE =
+		4 + 2 + 2 + XWA_MAX_OBJECTS * (FILM_STATE_EXPLOSION_RECORD_SIZE + FILM_STATE_DYING_RECORD_SIZE),
 };
 
 static char s_modName[FILM_STATE_MOD_NAME_MAX + 1];
@@ -153,6 +166,228 @@ static void FilmState_GetBytes(FilmStateCursor* cursor, void* bytes, size_t size
 	}
 }
 
+static void FilmState_PutF32(FilmStateCursor* cursor, float value) {
+	uint32_t bits;
+
+	memcpy(&bits, &value, sizeof bits);
+	FilmState_PutI32(cursor, (int32_t)bits);
+}
+
+static float FilmState_GetF32(FilmStateCursor* cursor) {
+	const uint32_t bits = (uint32_t)FilmState_GetI32(cursor);
+	float value;
+
+	memcpy(&value, &bits, sizeof value);
+	return value;
+}
+
+/* ---- the effect records (effect_records.h) --------------------------- */
+
+/* The record that a film saves for `slot`, or NULL: the explosions of the regions' slots, which the world
+   state saves. The local transient slots aren't in it. */
+static const XwaExplosionRecord* FilmState_SavedExplosion(uint32_t slot) {
+	const XwaExplosionRecord* record;
+
+	if (g_objectTable[slot].objectType == OBJ_None || g_objectTable[slot].genusId != GENUS_Explosion) {
+		return NULL;
+	}
+	record = XwaEffectRecords_Explosion(slot);
+	return record != NULL && (record->cause != XWA_EXPLOSION_CAUSE_NONE ||
+							  record->source_slot != XWA_EFFECT_RECORD_NO_SLOT)
+			   ? record
+			   : NULL;
+}
+
+/* The dying record that a film saves for `slot`, or NULL. */
+static const XwaDyingRecord* FilmState_SavedDying(uint32_t slot) {
+	const ObjectRecord* object = &g_objectTable[slot];
+	const XwaDyingRecord* record;
+
+	if (object->objectType == OBJ_None || object->mobj == NULL || object->mobj->pCraft == NULL ||
+		object->mobj->pCraft->craftState != CRAFT_STATE_DYING) {
+		return NULL;
+	}
+	record = XwaEffectRecords_Dying(slot);
+	return record != NULL && record->ticks != 0 ? record : NULL;
+}
+
+/* The size of the effect records' part of the block. */
+static size_t FilmState_EffectsSize(void) {
+	size_t size = 4 + 2 + 2;
+	uint32_t slot;
+
+	if (g_objectTable == NULL) {
+		return size;
+	}
+	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
+		if (FilmState_SavedExplosion(slot) != NULL) {
+			size += FILM_STATE_EXPLOSION_RECORD_SIZE;
+		}
+		if (FilmState_SavedDying(slot) != NULL) {
+			size += FILM_STATE_DYING_RECORD_SIZE;
+		}
+	}
+	return size;
+}
+
+static void FilmState_PutExplosionRecord(FilmStateCursor* cursor, uint16_t slot,
+										 const XwaExplosionRecord* record) {
+	int i;
+
+	FilmState_PutU16(cursor, slot);
+	FilmState_PutI32(cursor, (int32_t)record->start_tick);
+	FilmState_PutU8(cursor, record->cause);
+	FilmState_PutU8(cursor, record->flags);
+	FilmState_PutU8(cursor, record->index);
+	FilmState_PutU8(cursor, record->count);
+	FilmState_PutU16(cursor, record->source_slot);
+	FilmState_PutU16(cursor, record->source_type);
+	FilmState_PutU16(cursor, record->weapon_type);
+	FilmState_PutU16(cursor, record->component);
+	FilmState_PutI32(cursor, record->source_length);
+	for (i = 0; i < 9; ++i) {
+		FilmState_PutU16(cursor, (uint16_t)record->source_rows[i]);
+	}
+	for (i = 0; i < 3; ++i) {
+		FilmState_PutF32(cursor, record->local_position[i]);
+	}
+	for (i = 0; i < 3; ++i) {
+		FilmState_PutF32(cursor, record->normal[i]);
+	}
+}
+
+static void FilmState_GetExplosionRecord(FilmStateCursor* cursor, uint16_t* slot,
+										 XwaExplosionRecord* record) {
+	int i;
+
+	*slot = FilmState_GetU16(cursor);
+	record->start_tick = (uint32_t)FilmState_GetI32(cursor);
+	record->cause = FilmState_GetU8(cursor);
+	record->flags = FilmState_GetU8(cursor);
+	record->index = FilmState_GetU8(cursor);
+	record->count = FilmState_GetU8(cursor);
+	record->source_slot = FilmState_GetU16(cursor);
+	record->source_type = FilmState_GetU16(cursor);
+	record->weapon_type = FilmState_GetU16(cursor);
+	record->component = FilmState_GetU16(cursor);
+	record->source_length = FilmState_GetI32(cursor);
+	for (i = 0; i < 9; ++i) {
+		record->source_rows[i] = (int16_t)FilmState_GetU16(cursor);
+	}
+	for (i = 0; i < 3; ++i) {
+		record->local_position[i] = FilmState_GetF32(cursor);
+	}
+	for (i = 0; i < 3; ++i) {
+		record->normal[i] = FilmState_GetF32(cursor);
+	}
+}
+
+/* Writes the effect records' part; `withRecords` 0 writes the counter with no records. */
+static void FilmState_PutEffects(FilmStateCursor* cursor, int withRecords) {
+	uint16_t count = 0;
+	uint32_t slot;
+
+	withRecords = withRecords && g_objectTable != NULL;
+	FilmState_PutI32(cursor, (int32_t)XwaEffectRecords_Tick());
+	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
+		count = (uint16_t)(count + (FilmState_SavedExplosion(slot) != NULL));
+	}
+	FilmState_PutU16(cursor, count);
+	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
+		const XwaExplosionRecord* record = FilmState_SavedExplosion(slot);
+
+		if (record != NULL) {
+			FilmState_PutExplosionRecord(cursor, (uint16_t)slot, record);
+		}
+	}
+	count = 0;
+	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
+		count = (uint16_t)(count + (FilmState_SavedDying(slot) != NULL));
+	}
+	FilmState_PutU16(cursor, count);
+	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
+		const XwaDyingRecord* record = FilmState_SavedDying(slot);
+
+		if (record != NULL) {
+			FilmState_PutU16(cursor, (uint16_t)slot);
+			FilmState_PutI32(cursor, (int32_t)record->start_tick);
+			FilmState_PutI32(cursor, record->ticks);
+		}
+	}
+}
+
+/* The effect records read from a block, until they're restored. */
+typedef struct FilmStateEffects {
+	uint32_t tick;
+	uint16_t explosionCount;
+	uint16_t* explosionSlots;
+	XwaExplosionRecord* explosions;
+	uint16_t dyingCount;
+	uint16_t* dyingSlots;
+	XwaDyingRecord* dying;
+} FilmStateEffects;
+
+static void FilmState_FreeEffects(FilmStateEffects* effects) {
+	free(effects->explosionSlots);
+	free(effects->explosions);
+	free(effects->dyingSlots);
+	free(effects->dying);
+	memset(effects, 0, sizeof *effects);
+}
+
+static void FilmState_GetEffects(FilmStateCursor* cursor, FilmStateEffects* effects) {
+	uint16_t i;
+
+	effects->tick = (uint32_t)FilmState_GetI32(cursor);
+	effects->explosionCount = FilmState_GetU16(cursor);
+	effects->explosionSlots = calloc(effects->explosionCount + 1u, sizeof *effects->explosionSlots);
+	effects->explosions = calloc(effects->explosionCount + 1u, sizeof *effects->explosions);
+	if (effects->explosionSlots == NULL || effects->explosions == NULL) {
+		cursor->ok = 0;
+		return;
+	}
+	for (i = 0; i < effects->explosionCount && cursor->ok; ++i) {
+		FilmState_GetExplosionRecord(cursor, &effects->explosionSlots[i], &effects->explosions[i]);
+	}
+	effects->dyingCount = FilmState_GetU16(cursor);
+	effects->dyingSlots = calloc(effects->dyingCount + 1u, sizeof *effects->dyingSlots);
+	effects->dying = calloc(effects->dyingCount + 1u, sizeof *effects->dying);
+	if (effects->dyingSlots == NULL || effects->dying == NULL) {
+		cursor->ok = 0;
+		return;
+	}
+	for (i = 0; i < effects->dyingCount && cursor->ok; ++i) {
+		effects->dyingSlots[i] = FilmState_GetU16(cursor);
+		effects->dying[i].start_tick = (uint32_t)FilmState_GetI32(cursor);
+		effects->dying[i].ticks = FilmState_GetI32(cursor);
+	}
+}
+
+/* Replaces the records of every slot with the film's. A film from before version 3 has none. */
+static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEffects) {
+	uint16_t i;
+
+	XwaEffectRecords_ClearAll();
+	if (!hasEffects) {
+		return;
+	}
+	XwaEffectRecords_SetTick(effects->tick);
+	for (i = 0; i < effects->explosionCount; ++i) {
+		XwaExplosionRecord* record = XwaEffectRecords_Explosion(effects->explosionSlots[i]);
+
+		if (record != NULL && effects->explosionSlots[i] < g_regionObjectSlotEnd) {
+			*record = effects->explosions[i];
+		}
+	}
+	for (i = 0; i < effects->dyingCount; ++i) {
+		XwaDyingRecord* record = XwaEffectRecords_Dying(effects->dyingSlots[i]);
+
+		if (record != NULL && effects->dyingSlots[i] < g_regionObjectSlotEnd) {
+			*record = effects->dying[i];
+		}
+	}
+}
+
 void XwaFilmState_Configure(const char* modFolder) {
 	const char* name = modFolder;
 	const char* p;
@@ -172,8 +407,12 @@ void XwaFilmState_Configure(const char* modFolder) {
 }
 
 void XwaFilmState_Write(void) {
-	static uint8_t buffer[4 + FILM_STATE_MAX_SIZE];
-	FilmStateCursor cursor = { buffer, sizeof buffer, 4, 1 };
+	/* Without the memory for the effect records, the block has the counter and no records. */
+	static uint8_t fallback[4 + FILM_STATE_MAX_SIZE + 4 + 2 + 2];
+	const size_t size = 4 + FILM_STATE_MAX_SIZE + FilmState_EffectsSize();
+	uint8_t* buffer = malloc(size);
+	const int withRecords = buffer != NULL;
+	FilmStateCursor cursor = { withRecords ? buffer : fallback, withRecords ? size : sizeof fallback, 4, 1 };
 	int32_t shieldDelays[XWA_SHIELD_RECHARGE_FLIGHT_GROUPS];
 	static int32_t warheadPools[XWA_WARHEAD_POOLS_FLIGHT_GROUPS][XWA_WARHEAD_POOLS_TYPES];
 	int32_t lastTargets[XWA_PLAYER_COUNT];
@@ -249,15 +488,22 @@ void XwaFilmState_Write(void) {
 		}
 		FilmState_PutU8(&cursor, (uint8_t)arrivals[i].finished);
 	}
+	if (!withRecords) {
+		Aeron_LogWarn("xwa.film",
+					  "film: no memory for the effect records; the film is recorded without them");
+	}
+	FilmState_PutEffects(&cursor, withRecords);
 
-	ByteOrder_WriteU32Le(buffer, (uint32_t)(cursor.at - 4));
-	Film_WriteBytesBuffered(buffer, cursor.at);
+	ByteOrder_WriteU32Le(cursor.data, (uint32_t)(cursor.at - 4));
+	Film_WriteBytesBuffered(cursor.data, cursor.at);
+	free(buffer);
 }
 
 void XwaFilmState_Read(void) {
-	static uint8_t buffer[FILM_STATE_MAX_SIZE];
+	uint8_t* buffer;
 	uint8_t sizeBytes[4];
-	FilmStateCursor cursor = { buffer, 0, 0, 1 };
+	FilmStateCursor cursor = { NULL, 0, 0, 1 };
+	FilmStateEffects effects;
 	int32_t shieldDelays[XWA_SHIELD_RECHARGE_FLIGHT_GROUPS];
 	static int32_t warheadPools[XWA_WARHEAD_POOLS_FLIGHT_GROUPS][XWA_WARHEAD_POOLS_TYPES];
 	int32_t lastTargets[XWA_PLAYER_COUNT];
@@ -275,12 +521,22 @@ void XwaFilmState_Read(void) {
 	int i;
 	int j;
 
+	memset(&effects, 0, sizeof effects);
 	if (!Film_ReadBytes(sizeBytes, sizeof sizeBytes)) {
 		return;
 	}
 	size = ByteOrder_ReadU32Le(sizeBytes);
-	cursor.size = size < sizeof buffer ? size : sizeof buffer;
-	if (!Film_ReadBytes(buffer, (int)cursor.size)) {
+	cursor.size = size < FILM_STATE_MAX_SIZE + FILM_STATE_EFFECTS_MAX_SIZE
+					  ? size
+					  : FILM_STATE_MAX_SIZE + FILM_STATE_EFFECTS_MAX_SIZE;
+	buffer = malloc(cursor.size + 1);
+	cursor.data = buffer;
+	if (buffer == NULL) {
+		Aeron_LogWarn("xwa.film", "film: no memory for the port's state block; it is ignored");
+		cursor.size = 0;
+		cursor.ok = 0;
+	} else if (!Film_ReadBytes(buffer, (int)cursor.size)) {
+		free(buffer);
 		return;
 	}
 	/* The rest of a larger block, from a newer version, is skipped. */
@@ -289,14 +545,20 @@ void XwaFilmState_Read(void) {
 		const uint32_t chunk = left < sizeof skip ? left : (uint32_t)sizeof skip;
 
 		if (!Film_ReadBytes(skip, (int)chunk)) {
+			free(buffer);
 			return;
 		}
 		left -= chunk;
 	}
+	if (buffer == NULL) {
+		return;
+	}
 	version = FilmState_GetU16(&cursor);
-	/* Version 1 is version 2 without the hyperspace arrivals. */
-	if ((version != 1 && version != FILM_STATE_VERSION) || !cursor.ok) {
+	/* Each version adds to the one before: version 1 has no hyperspace arrivals, and versions 1 and 2 have no
+	   effect records. */
+	if (version < 1 || version > FILM_STATE_VERSION || !cursor.ok) {
 		Aeron_LogWarn("xwa.film", "film: the port's state block has another version; it is ignored");
+		free(buffer);
 		return;
 	}
 
@@ -359,8 +621,13 @@ void XwaFilmState_Read(void) {
 			}
 		}
 	}
+	if (version >= 3) {
+		FilmState_GetEffects(&cursor, &effects);
+	}
+	free(buffer);
 	if (!cursor.ok) {
 		Aeron_LogWarn("xwa.film", "film: the port's state block is too short; it is ignored");
+		FilmState_FreeEffects(&effects);
 		return;
 	}
 
@@ -381,6 +648,8 @@ void XwaFilmState_Read(void) {
 	XwaHangarScene_RestoreFlightState(&scene);
 	DeathStar_ModernRestoreFlightState(&deathStar);
 	XwaCraftHyperspace_RestoreFlightState(arrivals);
+	FilmState_RestoreEffects(&effects, version >= 3);
+	FilmState_FreeEffects(&effects);
 }
 
 /* The table's layout: its slots, and the slots of its craft, projectile,

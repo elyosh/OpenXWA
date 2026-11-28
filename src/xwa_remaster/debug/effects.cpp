@@ -1,6 +1,6 @@
 /*
- * Effects menu: the hyperspace jump and tunnel, far laser bolts, and volume
- * explosions.
+ * Effects menu: the hyperspace jump and tunnel, far laser bolts, and
+ * explosions: why the game made them, and the volume explosions.
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
@@ -8,8 +8,10 @@
 #include "aeron/scene/volume_effect.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/volume_explosions.h"
+#include "xwa_runtime/snapshot/snapshot.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static const ImGuiColorEditFlags k_hdr_color = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
 
@@ -334,7 +336,138 @@ static void xwa_window_laser_bolts(void*) {
 
 /* ---- Explosions ------------------------------------------------------------- */
 
+/* The game's records of its explosions and particle effects (effect_records.h): the explosions of the
+ * camera's region with their cause, and the counts of the unplaced explosions and the particle requests since
+ * the window opened. */
+static uint32_t s_unplaced_seen[XWA_EXPLOSION_CAUSE_COUNT];
+static uint32_t s_requests_seen[XWA_PARTICLE_SITE_COUNT];
+static const XwaSnapshot* s_last_counted;
+
+static void xwa_explosions_closed(void*) {
+	memset(s_unplaced_seen, 0, sizeof s_unplaced_seen);
+	memset(s_requests_seen, 0, sizeof s_requests_seen);
+	s_last_counted = nullptr;
+}
+
+static void xwa_explosion_causes(const XwaSnapshot* snap) {
+	if (snap != s_last_counted) {
+		s_last_counted = snap;
+		for (uint32_t i = 0; i < snap->unplaced_explosion_count; i++) {
+			const uint8_t cause = snap->unplaced_explosions[i].record.cause;
+			s_unplaced_seen[cause < XWA_EXPLOSION_CAUSE_COUNT ? cause : 0]++;
+		}
+		for (uint32_t i = 0; i < snap->particle_request_count; i++) {
+			const uint8_t site = snap->particle_requests[i].site;
+			s_requests_seen[site < XWA_PARTICLE_SITE_COUNT ? site : 0]++;
+		}
+	}
+	uint32_t by_cause[XWA_EXPLOSION_CAUSE_COUNT] = {};
+	uint32_t explosions = 0;
+	for (uint32_t i = 0; i < snap->flight_object_count; i++) {
+		const XwaFlightObject* o = &snap->flight_objects[i];
+		if (o->genus == XWA_SNAP_GENUS_EXPLOSION) {
+			const uint8_t cause = o->explosion != nullptr ? o->explosion->cause : 0;
+			explosions++;
+			by_cause[cause < XWA_EXPLOSION_CAUSE_COUNT ? cause : 0]++;
+		}
+	}
+	ImGui::Text("%u explosions in the camera's region; tick %u", explosions, snap->effect_tick);
+	if (by_cause[0] != 0) {
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%u without a cause", by_cause[0]);
+		ImGui::SetItemTooltip("Made by a site that writes no record: a spawn site is missing.");
+	}
+	if (ImGui::BeginTable("explosion_causes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+		ImGui::TableSetupColumn("Cause");
+		ImGui::TableSetupColumn("Now");
+		ImGui::TableSetupColumn("Unplaced");
+		ImGui::TableHeadersRow();
+		for (int c = 1; c < XWA_EXPLOSION_CAUSE_COUNT; c++) {
+			if (by_cause[c] == 0 && s_unplaced_seen[c] == 0) {
+				continue;
+			}
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(XwaExplosionCause_Name(c));
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", by_cause[c]);
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", s_unplaced_seen[c]);
+		}
+		ImGui::EndTable();
+	}
+	ImGui::SetItemTooltip("Unplaced: explosions that the game tried to make without a free slot, since this\n"
+						  "window opened.");
+	if (ImGui::TreeNode("Particle requests since the window opened")) {
+		for (int site = 1; site < XWA_PARTICLE_SITE_COUNT; site++) {
+			if (s_requests_seen[site] != 0) {
+				ImGui::BulletText("%s: %u", XwaParticleSite_Name(site), s_requests_seen[site]);
+			}
+		}
+		ImGui::TreePop();
+	}
+	if (ImGui::TreeNode("Explosions")) {
+		if (ImGui::BeginTable("explosion_list", 7,
+							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+								  ImGuiTableFlags_ScrollY,
+							  ImVec2(0.0f, 240.0f))) {
+			ImGui::TableSetupScrollFreeze(0, 1);
+			ImGui::TableSetupColumn("Slot");
+			ImGui::TableSetupColumn("Type");
+			ImGui::TableSetupColumn("Cause");
+			ImGui::TableSetupColumn("Age");
+			ImGui::TableSetupColumn("Source");
+			ImGui::TableSetupColumn("Weapon");
+			ImGui::TableSetupColumn("Mesh");
+			ImGui::TableHeadersRow();
+			for (uint32_t i = 0; i < snap->flight_object_count; i++) {
+				const XwaFlightObject* o = &snap->flight_objects[i];
+				if (o->genus != XWA_SNAP_GENUS_EXPLOSION) {
+					continue;
+				}
+				const XwaExplosionRecord* r = o->explosion;
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				ImGui::Text("%u", o->slot);
+				ImGui::TableNextColumn();
+				ImGui::Text("%u", o->object_type);
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(XwaExplosionCause_Name(r != nullptr ? r->cause : 0));
+				if (r == nullptr) {
+					continue;
+				}
+				ImGui::TableNextColumn();
+				ImGui::Text("%u ms", 4u * (snap->effect_tick - r->start_tick));
+				ImGui::TableNextColumn();
+				if (r->source_type != 0) {
+					ImGui::Text("%u", r->source_type);
+				}
+				ImGui::TableNextColumn();
+				if (r->weapon_type != 0) {
+					ImGui::Text("%u", r->weapon_type);
+				}
+				ImGui::TableNextColumn();
+				if (r->component != XWA_EFFECT_RECORD_NO_MESH) {
+					ImGui::Text("%u", r->component);
+				}
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TreePop();
+	}
+}
+
 static void xwa_window_explosions(void*) {
+	const XwaSnapshot* snap = XwaSnapshot_Current();
+	if (ImGui::CollapsingHeader("Causes", ImGuiTreeNodeFlags_DefaultOpen)) {
+		if (snap != nullptr && snap->scene_kind == XWA_SCENE_FLIGHT && snap->flight_slot_count != 0) {
+			xwa_explosion_causes(snap);
+		} else {
+			ImGui::TextDisabled("Not in flight.");
+		}
+	}
+	if (!ImGui::CollapsingHeader("Volume explosions")) {
+		return;
+	}
 	XwaFlightVolumeExplosionParams p;
 	XwaRemasterFlight_GetVolumeExplosions(&p);
 	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
@@ -423,5 +556,6 @@ void XwaDebugEffects_Register(void) {
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Hyperspace", xwa_window_hyperspace, 460, 640,
 					   xwa_hyperspace_closed);
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Laser Bolts", xwa_window_laser_bolts, 400, 0);
-	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Explosions", xwa_window_explosions, 440, 0);
+	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Explosions", xwa_window_explosions, 440, 0,
+					   xwa_explosions_closed);
 }

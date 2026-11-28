@@ -30,6 +30,7 @@
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/docking.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/timing/ai_lead.h"
@@ -171,6 +172,7 @@ uint16_t Object_AllocSlotForGenus(uint16_t genusId) {
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
 #ifdef XWA_MODERN
 			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+			XwaEffectRecords_ClearExplosion(candidateObjIdx);
 #endif
 			break;
 		}
@@ -732,6 +734,7 @@ uint16_t Object_AllocLocalTransientSlot(void) {
 				g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
 #ifdef XWA_MODERN
 				g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+				XwaEffectRecords_ClearExplosion(candidateObjIdx);
 #endif
 				break;
 			}
@@ -805,6 +808,7 @@ uint16_t Object_SpawnDetachedComponent(uint16_t sourceObjIdx, uint8_t componentI
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
 #ifdef XWA_MODERN
 			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+			XwaEffectRecords_ClearExplosion(candidateObjIdx);
 #endif
 			break;
 		}
@@ -861,6 +865,7 @@ uint16_t Object_SpawnEffectFragment(uint16_t sourceObjIdx) {
 			g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
 #ifdef XWA_MODERN
 			g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+			XwaEffectRecords_ClearExplosion(candidateObjIdx);
 #endif
 			break;
 		}
@@ -927,6 +932,14 @@ uint16_t Object_SpawnEffectFragment(uint16_t sourceObjIdx) {
 	g_objectTable[objectIdx].mobj->framesAlive = 0;
 	g_objectTable[objectIdx].mobj->lifetimeTimer = 236 * ((GameRand() & 3) + 1);
 	g_objectTable[objectIdx].typeSpecificByte[0] = 1;
+#ifdef XWA_MODERN
+	/* The phase 2 step throws fragments off a broken-off part (OBJ_NoAsset_222) and off dying craft. */
+	XwaEffectRecords_SetSource(
+		XwaEffectRecords_StartExplosion(objectIdx, g_objectTable[sourceObjIdx].objectType == OBJ_NoAsset_222
+													   ? XWA_EXPLOSION_CAUSE_PART_FRAGMENT
+													   : XWA_EXPLOSION_CAUSE_DYING_FRAGMENT),
+		sourceObjIdx);
+#endif
 	return objectIdx;
 }
 
@@ -948,6 +961,7 @@ uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx) {
 				g_objectTable[candidateObjIdx].mobj->instanceExtent = 0;
 #ifdef XWA_MODERN
 				g_objectTable[candidateObjIdx].mobj->explosionStopTicks = 0;
+				XwaEffectRecords_ClearExplosion(candidateObjIdx);
 #endif
 				break;
 			}
@@ -1029,6 +1043,10 @@ uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx) {
 		}
 	}
 
+#ifdef XWA_MODERN
+	XwaEffectRecords_SetSource(XwaEffectRecords_StartExplosion(objectIdx, XWA_EXPLOSION_CAUSE_CHAFF),
+							   sourceObjIdx);
+#endif
 	return objectIdx;
 }
 
@@ -1157,6 +1175,19 @@ int Object_SpawnExplosionSpriteCloud(ObjectRecord* sourceObj, int sourceGenus) {
 			} else {
 				g_objectTable[objectIdx].mobj->speed = 0;
 			}
+#ifdef XWA_MODERN
+			/* A slot taken over gets a new record, so the renderer sees the old explosion end. */
+			{
+				XwaExplosionRecord* record =
+					XwaEffectRecords_StartExplosion(objectIdx, XWA_EXPLOSION_CAUSE_BREAKUP_CLOUD);
+
+				XwaEffectRecords_SetSource(record, (uint32_t)(sourceObj - g_objectTable));
+				if (record != NULL) {
+					record->index = (uint8_t)(spriteCount - remaining);
+					record->count = (uint8_t)spriteCount;
+				}
+			}
+#endif
 
 			curY += stepY;
 			curX += stepX;
@@ -1670,6 +1701,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 1) + 267), 0);
 						g_objectTable[objIdx].mobj->instanceExtent =
 							(unsigned int)g_objectTable[objIdx].mobj->instanceExtent >> 2;
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED);
+#endif
 						fsfx_PlaySound(35, objIdx, g_localPlayer);
 						ForceFeedback_PlayProximityEffectForObject(0, objIdx);
 						Mission_RecordCraftOutcome(objIdx, g_objectTable[objIdx].flightGroupIdx, 2);
@@ -1679,6 +1713,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 1) + 267), 0);
 						g_objectTable[objIdx].mobj->instanceExtent =
 							(unsigned int)g_objectTable[objIdx].mobj->instanceExtent >> 1;
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_RUBBLE_DESTROYED);
+#endif
 #ifdef XWA_MODERN
 						fsfx_PlaySound(XwaCraftSounds_Explosion(objIdx, fsfx_PickRandomSmallExplosionSfx()),
 									   objIdx, g_localPlayer);
@@ -1700,6 +1737,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 264), 0);
 						g_objectTable[objIdx].mobj->instanceExtent =
 							(unsigned int)g_objectTable[objIdx].mobj->instanceExtent >> 3;
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED);
+#endif
 						fsfx_PlaySound(37, objIdx, g_localPlayer);
 						ForceFeedback_PlayProximityEffectForObject(0, objIdx);
 						Mission_RecordCraftOutcome(objIdx, g_objectTable[objIdx].flightGroupIdx, 2);
@@ -1716,6 +1756,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 264), 0);
 						g_objectTable[objIdx].mobj->instanceExtent =
 							(unsigned int)g_objectTable[objIdx].mobj->instanceExtent >> 3;
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED);
+#endif
 						fsfx_PlaySound((GameRand() & 1) + 38, objIdx, g_localPlayer);
 						ForceFeedback_PlayProximityEffectForObject(0, objIdx);
 						Mission_RecordCraftOutcome(objIdx, g_objectTable[objIdx].flightGroupIdx, 2);
@@ -1726,6 +1769,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 						collide_ApplyDefaultProximityDamage(
 							objIdx, (unsigned int)g_objectTable[objIdx].mobj->damageAmount >> 2, objIdx);
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 264), 0);
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED);
+#endif
 						fsfx_PlaySound(36, objIdx, g_localPlayer);
 						ForceFeedback_PlayProximityEffectForObject(0, objIdx);
 						Mission_RecordCraftOutcome(objIdx, g_objectTable[objIdx].flightGroupIdx, 2);
@@ -1734,6 +1780,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 					case GENUS_Debris:
 						collide_ApplyDefaultProximityDamage(objIdx, 0x64, objIdx);
 						collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 264), 1);
+#ifdef XWA_MODERN
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_PART_DESTROYED);
+#endif
 						goto movement;
 
 					case GENUS_PlayerProjectile:
@@ -1753,6 +1802,16 @@ void Object_UpdateLifetimeAndMovement(void) {
 								objIdx, g_objectTable[objIdx].mobj->damageAmount, 0xFFFF);
 							collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 266),
 															 1);
+#ifdef XWA_MODERN
+							{
+								XwaExplosionRecord* record =
+									XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_WARHEAD_DETONATED);
+
+								if (record != NULL) {
+									record->weapon_type = record->source_type;
+								}
+							}
+#endif
 							if (obj->mobj->sourceObjIdx != -1) {
 								int ownerPlayer =
 									g_objectTable[(uint16_t)obj->mobj->sourceObjIdx].playerOwnerIdx;
@@ -1776,6 +1835,16 @@ void Object_UpdateLifetimeAndMovement(void) {
 							collide_ApplyDefaultProximityDamage(
 								objIdx, g_objectTable[objIdx].mobj->damageAmount, 0xFFFF);
 							collide_ConvertObjectToExplosion(objIdx, OBJ_SparkTextureGroup3000, 1);
+#ifdef XWA_MODERN
+							{
+								XwaExplosionRecord* record =
+									XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_SHOT_DESTROYED);
+
+								if (record != NULL) {
+									record->weapon_type = record->source_type;
+								}
+							}
+#endif
 							goto movement;
 						} else {
 							obj->objectType = OBJ_None;
@@ -2486,6 +2555,16 @@ void Object_UpdateLifetimeAndMovement(void) {
 			projectile_detonate:
 				collide_ApplyDefaultProximityDamage(objIdx, g_objectTable[objIdx].mobj->damageAmount, 0xFFFF);
 				collide_ConvertObjectToExplosion(objIdx, (ObjectTypeId)((GameRand() & 3) + 266), 1);
+#ifdef XWA_MODERN
+				{
+					XwaExplosionRecord* record =
+						XwaEffectRecords_SetCause(objIdx, XWA_EXPLOSION_CAUSE_WARHEAD_DETONATED);
+
+					if (record != NULL) {
+						record->weapon_type = record->source_type;
+					}
+				}
+#endif
 				goto advance;
 			}
 

@@ -31,6 +31,7 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
@@ -3540,6 +3541,9 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			int validTarget;
 			int flareTargetingThisProjectileCount;
 
+#ifdef XWA_MODERN
+			XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_FLARE, projectileObjIdx);
+#endif
 			if (g_useHardware3D) {
 				Particle_AttachEffectToObject(12, projectileObjIdx, NULL, NULL);
 			}

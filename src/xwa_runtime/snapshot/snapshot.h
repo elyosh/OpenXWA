@@ -22,6 +22,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "xwa_runtime/models/effect_records.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -412,6 +414,9 @@ typedef struct XwaFlightObject {
 								  * rule; debris-chunk model resolution). */
 	int16_t source_obj;          /* MobileObject.sourceObjIdx */
 	uint16_t speed;              /* MobileObject.speed (raw) */
+	/* MobileObject.lifetimeTimer: the ticks left before the game ends the
+	 * object, 0 when it has no limit. For a dying craft, its time left. */
+	int32_t lifetime_ticks;
 	int32_t instance_extent;     /* MobileObject.instanceExtent (spawn size;
 								  * preserve the full engine value — billboard
 								  * size narrows only after its classic scaling) */
@@ -419,6 +424,10 @@ typedef struct XwaFlightObject {
 	 * component's focus point in native OPT units, set at detach from the
 	 * mesh descriptor). */
 	float render_offset[3];
+	/* Why the game made this explosion (effect_records.h), in the
+	 * snapshot's explosion_records. Explosions only; NULL when the slot has
+	 * no record. */
+	const XwaExplosionRecord* explosion;
 	/* Only read by the debug dump. */
 	uint8_t fg_idx; /* flight-group index */
 	uint8_t region; /* raw ObjectRecord.regionIdx; not a render-visibility gate */
@@ -453,6 +462,14 @@ typedef struct XwaFlightObject {
 	 * hyperspace use the speed-boost scale formula (speed vs eg_max_speed); everything else the power-
 	 * margin formula (16 - redirects, engineOutputScale, throttle). */
 	uint8_t craft_state;        /* CraftData.craftState, XWA_SNAP_CRAFT_STATE_* */
+	/* A dying craft (XWA_SNAP_CRAFT_STATE_DYING): the tick it started dying
+	 * (XwaSnapshot.effect_tick's counter) and the ticks that the game gave it.
+	 * lifetime_ticks is its time left. dying_ticks is 0 when the game made it
+	 * die before the records began, such as a craft restored by a film from an
+	 * older version. A craft that became its explosion keeps its craft data
+	 * and this state. */
+	uint32_t dying_start_tick;
+	int32_t dying_ticks;
 	uint8_t eg_working;         /* CraftData.workingSubsystems != 0 */
 	uint8_t eg_shield_redirect; /* CraftData.shieldRedirect */
 	uint8_t eg_laser_redirect;  /* CraftData.laserRedirect */
@@ -957,6 +974,14 @@ typedef struct XwaParticleEffect {
 	uint16_t texture_object_type;
 	uint32_t render_flags; /* legacy material/filter state */
 	XwaPreciseWorldPoint emitter_world_pos;
+	/* The direction that the emitter's cone is around, at unit length, in
+	 * the owner's model axes (from the effect's base yaw and pitch), and the
+	 * owner's orientation that turns it into the world:
+	 * world = x * owner_rows[0..2] + y * owner_rows[3..5] + z * owner_rows[6..8].
+	 * The identity for an effect in the world, whose particles leave in
+	 * every direction. */
+	float direction[3];
+	float owner_rows[9];
 	uint32_t first_particle;
 	uint16_t particle_count;
 } XwaParticleEffect;
@@ -1258,6 +1283,8 @@ typedef struct XwaHudState {
 #define XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER 256
 #define XWA_SNAP_MAX_PARTICLE_EFFECTS 36
 #define XWA_SNAP_MAX_PARTICLES 3600
+#define XWA_SNAP_MAX_UNPLACED_EXPLOSIONS XWA_EFFECT_RECORDS_MAX_EVENTS
+#define XWA_SNAP_MAX_PARTICLE_REQUESTS XWA_EFFECT_RECORDS_MAX_REQUESTS
 #define XWA_SNAP_MAX_OPT_ASSETS 1024
 #define XWA_SNAP_OPT_NAME_MAX 64        /* XWA_MODEL_SOURCE_KEY_MAX */
 #define XWA_SNAP_MAX_TEXTURE_ASSETS 720 /* at least OBJ_Count, 709 */
@@ -1427,6 +1454,21 @@ typedef struct XwaSnapshot {
 	/* Entry indices by kind (XwaFlightObjectList). */
 	uint32_t* flight_lists[XWA_SNAP_LIST_COUNT];
 	uint32_t flight_list_count[XWA_SNAP_LIST_COUNT];
+	/* The records of the captured explosions (XwaFlightObject.explosion).
+	 * The array has room for every captured object. */
+	XwaExplosionRecord* explosion_records;
+	uint32_t explosion_record_count;
+	/* The counter of effect_records.h when the flight was captured: the
+	 * ticks since the mission loaded, which the records' times count. */
+	uint32_t effect_tick;
+	/* The explosions that the game tried to make in the camera's region since
+	 * the last snapshot and couldn't place, for lack of a slot, and the
+	 * particle effects that its call sites asked for there, oldest first
+	 * (effect_records.h). */
+	XwaExplosionEvent unplaced_explosions[XWA_SNAP_MAX_UNPLACED_EXPLOSIONS];
+	uint32_t unplaced_explosion_count;
+	XwaParticleRequest particle_requests[XWA_SNAP_MAX_PARTICLE_REQUESTS];
+	uint32_t particle_request_count;
 	XwaFlightMapState flight_map;
 	XwaFlightCamera flight_camera;
 	uint8_t flight_camera_valid;

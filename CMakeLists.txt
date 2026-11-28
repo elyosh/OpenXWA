@@ -297,6 +297,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/mod_files.c
     src/xwa_runtime/models/explosion_volumes.c
     src/xwa_runtime/models/mag_pulse.c
+    src/xwa_runtime/models/effect_records.c
     src/xwa_runtime/models/explosions.c
     src/xwa_runtime/models/units.c
     src/xwa_runtime/models/jamming.c

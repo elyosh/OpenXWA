@@ -548,6 +548,9 @@ void XwaSnapshot_Shutdown(void) {
 		free(s->flight_slot_index);
 		free(s->flight_component_states);
 		free(s->flight_mesh_angles);
+		free(s->explosion_records);
+		s->explosion_records = NULL;
+		s->explosion_record_count = 0;
 		for (int list = 0; list < XWA_SNAP_LIST_COUNT; list++) {
 			free(s->flight_lists[list]);
 			s->flight_lists[list] = NULL;
@@ -1331,6 +1334,31 @@ static int snapshot_particle_capture_effect(XwaSnapshot* s, const ParticleEffect
 		effect->textureFrameCount ? effect->textureObjectType : effect->def->textureObjectType;
 	dst->render_flags = effect->def->renderFlags;
 	dst->first_particle = s->particle_count;
+	/* The cone's axis, as Particle_UpdateEffect builds each particle's
+	 * direction from the base angles, and the matrix it turns it by: the
+	 * owner's rows for an attached effect, the particles' own transform for an
+	 * effect in the owner's space, nothing for one in the world. */
+	{
+		const double cos_yaw = cos(effect->yawBaseRad);
+		dst->direction[0] = (float)(-sin(effect->pitchBaseRad) * cos_yaw);
+		dst->direction[1] = (float)(cos(effect->pitchBaseRad) * cos_yaw);
+		dst->direction[2] = (float)sin(effect->yawBaseRad);
+		memset(dst->owner_rows, 0, sizeof dst->owner_rows);
+		dst->owner_rows[0] = dst->owner_rows[4] = dst->owner_rows[8] = 1.0f;
+		if (effect->objectIdx != UINT16_MAX && effect->useAttachedTransform && owner != NULL &&
+			owner->mobj != NULL) {
+			const MobileObject* m = owner->mobj;
+			const float q15 = 0.000030518509f;
+			const float rows[9] = { (float)m->cachedSideX * q15, (float)m->cachedSideY * q15,
+									(float)m->cachedSideZ * q15, -(float)m->cachedFwdX * q15,
+									-(float)m->cachedFwdY * q15, -(float)m->cachedFwdZ * q15,
+									(float)m->cachedUpX * q15,   (float)m->cachedUpY * q15,
+									(float)m->cachedUpZ * q15 };
+			memcpy(dst->owner_rows, rows, sizeof rows);
+		} else if (!effect->useAttachedTransform) {
+			memcpy(dst->owner_rows, local_transform.particle_to_world.m, sizeof dst->owner_rows);
+		}
+	}
 	if (effect->useAttachedTransform) {
 		if (!Particle_SnapshotEffectPoint(effect, dst->emitter_world_pos.base,
 										  dst->emitter_world_pos.offset)) {
@@ -1596,6 +1624,11 @@ static int snapshot_reserve_objects(XwaSnapshot* s, uint32_t count) {
 		return 0;
 	}
 	s->flight_objects = objects;
+	XwaExplosionRecord* records = realloc(s->explosion_records, (size_t)count * sizeof *records);
+	if (records == NULL) {
+		return 0;
+	}
+	s->explosion_records = records;
 	for (int list = 0; list < XWA_SNAP_LIST_COUNT; list++) {
 		uint32_t* indices = realloc(s->flight_lists[list], (size_t)count * sizeof *indices);
 		if (indices == NULL) {
@@ -1640,6 +1673,15 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 	 * render walk's slot-range dispatch class. */
 	f->type_specific_0 = o->typeSpecificByte[0];
 	f->type_specific_w = o->typeSpecificWord;
+	if (o->genusId == GENUS_Explosion) {
+		const XwaExplosionRecord* record = XwaEffectRecords_Explosion(i);
+		if (record != NULL &&
+			(record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT)) {
+			XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];
+			*copy = *record;
+			f->explosion = copy;
+		}
+	}
 	const MobileObject* m = o->mobj;
 	if (m) {
 		f->has_mobj = 1;
@@ -1655,6 +1697,7 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 		}
 		f->source_obj = m->sourceObjIdx;
 		f->speed = m->speed;
+		f->lifetime_ticks = m->lifetimeTimer;
 		f->instance_extent = m->instanceExtent;
 		f->source_object_type = m->sourceObjectType;
 		f->render_offset[0] = (float)m->renderOffsetX;
@@ -1692,6 +1735,13 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 			f->anim_frame = XWA_CRAFT_ANIM_FRAME(cd);
 			/* Engine-glow scale inputs (EngineGlow_RenderObjectGlows). */
 			f->craft_state = cd->craftState;
+			if (cd->craftState == CRAFT_STATE_DYING) {
+				const XwaDyingRecord* dying = XwaEffectRecords_Dying(i);
+				if (dying != NULL) {
+					f->dying_start_tick = dying->start_tick;
+					f->dying_ticks = dying->ticks;
+				}
+			}
 			f->eg_working = (uint8_t)(cd->workingSubsystems != 0);
 			f->eg_shield_redirect = cd->shieldRedirect;
 			f->eg_laser_redirect = cd->laserRedirect;
@@ -1728,6 +1778,10 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->hyperspace_streak_count = 0;
 	s->particle_effect_count = 0;
 	s->particle_count = 0;
+	s->explosion_record_count = 0;
+	s->unplaced_explosion_count = 0;
+	s->particle_request_count = 0;
+	s->effect_tick = XwaEffectRecords_Tick();
 	/* Mission_FreeObjectStorageHandles zeroes the storage handles but leaves
 	 * the locked base pointers (g_objectTable, mobile/craft pools) stale, and
 	 * the next launch ticks MAIN_LOOP_INIT before Mission_Init reallocates
@@ -1882,6 +1936,27 @@ void XwaSnapshot_CaptureFlight(void) {
 	 * records without advancing them or consuming the game RNG. */
 	if (g_objRenderState != NULL) {
 		snapshot_capture_particles(s, render_start, render_end);
+	}
+
+	/* The explosions without a slot and the particle requests since the last
+	 * capture, in the camera's region; the other regions aren't drawn. */
+	{
+		const uint32_t region = (uint32_t)g_players[g_localPlayer].regionIndex;
+		const uint32_t events = XwaEffectRecords_UnplacedCount();
+		const uint32_t requests = XwaEffectRecords_RequestCount();
+		for (uint32_t i = 0; i < events; i++) {
+			const XwaExplosionEvent* event = XwaEffectRecords_UnplacedAt(i);
+			if (event->region == region && s->unplaced_explosion_count < XWA_SNAP_MAX_UNPLACED_EXPLOSIONS) {
+				s->unplaced_explosions[s->unplaced_explosion_count++] = *event;
+			}
+		}
+		for (uint32_t i = 0; i < requests; i++) {
+			const XwaParticleRequest* request = XwaEffectRecords_RequestAt(i);
+			if (request->region == region && s->particle_request_count < XWA_SNAP_MAX_PARTICLE_REQUESTS) {
+				s->particle_requests[s->particle_request_count++] = *request;
+			}
+		}
+		s->dropped_records += XwaEffectRecords_TakePending();
 	}
 
 	/* Active legacy surface-projector state. Pool records persist across

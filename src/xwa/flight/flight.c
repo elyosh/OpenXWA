@@ -62,6 +62,7 @@
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
@@ -2216,6 +2217,23 @@ void FlightObject_UpdateSpecialBehavior(void) {
 			// Chaff cloud particles while chaff is active.
 			if (g_curCraft->craftState == CRAFT_STATE_NORMAL && g_curCraft->cmTypeId == 1 &&
 				g_curCraft->chaffActiveTimer) {
+#ifdef XWA_MODERN
+				/* The streaks behind the craft, before the classic code tests whether it was drawn. The
+				   classic code places them at a random point across the craft's width and height. */
+				if ((g_gameTime & 0xFFF) != 0) {
+					XwaParticleRequest* request =
+						XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_CHAFF, (uint16_t)objIdx);
+
+					if (request != NULL) {
+						request->offset[1] = (float)((double)-ModelBounds_GetMinY(objectTypeIndex) * 1.25);
+						request->spread[0] = (float)ModelBounds_GetSizeX(objectTypeIndex);
+						request->spread[2] = (float)ModelBounds_GetSizeZ(objectTypeIndex);
+						request->direction[1] = 1.0f;
+						request->flags |=
+							XWA_PARTICLE_REQUEST_HAS_OFFSET | XWA_PARTICLE_REQUEST_HAS_DIRECTION;
+					}
+				}
+#endif
 				if (g_useHardware3D && g_objRenderState[(uint16_t)objIdx].drawnThisFrame) {
 					if ((g_gameTime & 0xFFF) != 0) {
 						Vec3f localOffset;
@@ -6620,6 +6638,9 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				}
 				currentGameTime = (uint16_t)g_elapsedTicks + g_gameTime;
 				g_gameTime = currentGameTime;
+#ifdef XWA_MODERN
+				XwaEffectRecords_AdvanceTicks((uint16_t)g_elapsedTicks);
+#endif
 				if (currentGameTime < targetTimestamp) {
 					continue;
 				}
