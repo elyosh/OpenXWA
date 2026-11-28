@@ -633,6 +633,12 @@ static struct {
 	XwaHudThreats threats;
 	int map_present;
 	int suppress_hud;
+	/* The explosion types' largest sprite frames this frame (fl_largest_sprite_frame), as every explosion of a type
+	 * asks for its type's. Cleared each frame, as the game can load a type's textures between frames. */
+	struct {
+		int type, frame_px, maxb, found;
+	} sprite_frames[16];
+	int sprite_frame_count;
 } s;
 
 static int fl_set_scene_views(int several);
@@ -5064,14 +5070,33 @@ static int fl_is_volume_explosion_type(const XwaFlightObject* f) {
 /* The largest frame of a type's sprite animation, in pixels: a volume replacing
  * it keeps one size, since it grows by itself. */
 static int fl_largest_sprite_frame(int type, int* maxb) {
-	int largest = 0;
+	for (int i = 0; i < s.sprite_frame_count; i++) {
+		if (s.sprite_frames[i].type == type) {
+			if (s.sprite_frames[i].found) {
+				*maxb = s.sprite_frames[i].maxb;
+			}
+			return s.sprite_frames[i].frame_px;
+		}
+	}
+	int largest = 0, found = 0, bounds = 0;
 	const int frames = XwaSnapshotExport_ModelFrameCount(type);
 	for (int frame = 1; frame <= frames; frame++) {
 		int w = 0, h = 0;
-		if (XwaSnapshotExport_ModelTexFrame(type, frame, &w, &h, maxb)) {
+		if (XwaSnapshotExport_ModelTexFrame(type, frame, &w, &h, &bounds)) {
 			largest = w > largest ? w : largest;
 			largest = h > largest ? h : largest;
+			found = 1;
 		}
+	}
+	if (found) {
+		*maxb = bounds;
+	}
+	if (s.sprite_frame_count < (int)(sizeof s.sprite_frames / sizeof s.sprite_frames[0])) {
+		const int i = s.sprite_frame_count++;
+		s.sprite_frames[i].type = type;
+		s.sprite_frames[i].frame_px = largest;
+		s.sprite_frames[i].maxb = bounds;
+		s.sprite_frames[i].found = found;
 	}
 	return largest;
 }
@@ -9441,6 +9466,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * open); point-light candidates start with the accessor-law
 	 * sources (glow lights and cockpit lights append during/after the
 	 * walk). */
+	s.sprite_frame_count = 0;
 	fl_select_volume_explosions(snap);
 	XwaBillboardRolls_Begin(&fl_rolls);
 	if (XwaSixwayExplosions_Load()) {

@@ -136,6 +136,9 @@ typedef struct GroupSlot {
 	AeronRuntimeAtlas frontend_original_atlas;
 	AeronRuntimeAtlas flight_original_atlas;
 	FrameSets* frame_sets; /* NULL when the mod atlas has no `frame_sets` */
+	/* its volume explosion (explosion_volumes.h), or NULL, found once when the slot is made: the page paths need it
+	   every frame */
+	const XwaExplosionVolume* volume;
 } GroupSlot;
 
 struct XwaRemasterAssets {
@@ -488,9 +491,8 @@ static void assets_take_mission_art(XwaRemasterAssets* a, const XwaSnapshot* sna
 /* A slot's atlas under the mod folder, without its extension: a volume explosion's flipbook, which the groups of a
    volume share (explosion_volumes.h, as XwaFrontendGeometry_FindGroup), a mission's own art, or the shared atlases. */
 static void assets_group_base(const GroupSlot* slot, char* base, size_t size) {
-	const XwaExplosionVolume* volume = XwaExplosionVolumes_Find(slot->group);
-	if (volume && !volume->sixway)
-		XwaExplosionVolumes_FlipbookBase(volume, base, size);
+	if (slot->volume && !slot->volume->sixway)
+		XwaExplosionVolumes_FlipbookBase(slot->volume, base, size);
 	else if (slot->art[0])
 		snprintf(base, size, "resdata/mission_art/%s/group_%d", slot->art, slot->group);
 	else
@@ -511,11 +513,11 @@ static GroupSlot* assets_group_slot(XwaRemasterAssets* a, int group) {
 	memset(s, 0, sizeof *s);
 	s->group = (int16_t)group;
 	snprintf(s->art, sizeof s->art, "%s", art);
+	s->volume = XwaExplosionVolumes_Find(group);
 	char base[160];
 	char probe[768];
 	/* a six-way flipbook's group has no pages here: the six-way renderer draws it from its own textures */
-	const XwaExplosionVolume* sixway = XwaExplosionVolumes_Find(group);
-	if (sixway && sixway->sixway) {
+	if (s->volume && s->volume->sixway) {
 		s->mod_status = ASSET_LOAD_MISSING;
 		return s;
 	}
@@ -525,7 +527,7 @@ static GroupSlot* assets_group_slot(XwaRemasterAssets* a, int group) {
 	if (status == ASSET_LOAD_SUCCESS) {
 		s->mod_status = Aeron_SpriteAtlasLoad(&s->atlas, probe) ? ASSET_LOAD_SUCCESS : ASSET_LOAD_FAILED;
 		/* A mission's own art and a volume explosion's flipbook have no alternative frame sets. */
-		if (s->mod_status == ASSET_LOAD_SUCCESS && !s->art[0] && !XwaExplosionVolumes_Find(group))
+		if (s->mod_status == ASSET_LOAD_SUCCESS && !s->art[0] && !s->volume)
 			s->frame_sets = assets_read_frame_sets(a, group);
 	} else {
 		s->mod_status = (uint8_t)status;
@@ -881,8 +883,7 @@ static AssetLoadStatus assets_choose_group(XwaRemasterAssets* a, AeronCommandBuf
 	/* As for files: if an atlas sets a group's geometry, only the mod's
 	   texture is used, in the frontend and in flight. The stock DAT can have
 	   other frame counts and sizes than the ones the game uses. */
-	const XwaExplosionVolume* sixway = XwaExplosionVolumes_Find(slot->group);
-	if (sixway && sixway->sixway)
+	if (slot->volume && slot->volume->sixway)
 		return ASSET_LOAD_SUCCESS; /* drawn by the six-way renderer, from its own textures */
 	if (XwaFrontendGeometry_FindGroup(slot->group)) {
 		const AssetLoadStatus status =
