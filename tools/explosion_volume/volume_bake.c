@@ -11,10 +11,12 @@
  *   solution clamped to the 416^3 grid's range. Writes OUT_DIR/fFFF_*.npy (float16) and meta.json, as
  *   export_grids.py --half does, for volume_fit and the pack. FRAMES: 0-99:1 or 0,2,4.
  *
- * volume_bake pack [--threads N] [--look LOOK_JSON] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR
- *                  NAME FRAMES
+ * volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR
+ *                  TABLES_DIR OUT_DIR NAME FRAMES
  *   The pack: from the 208^3 grids (volume_bake grids) and volume_fit's
- *   tables and axes.json, OUT_DIR/NAME.volume and OUT_DIR/NAME.yaml. The rate the frames play at, in frames per
+ *   tables and axes.json, OUT_DIR/NAME.volume and OUT_DIR/NAME.yaml. The smoke thinner than the cutoff C (an optical
+ *   depth per metre, the fit's k times the density; DEFAULT_CUTOFF, or --cutoff C, 0 to keep all of it) is dropped
+ *   before anything else is made from the grids. The rate the frames play at, in frames per
  *   second, is the export's "playback_fps" in EXPORT_DIR/export.json, or --playback-fps (which wins over it); NAME.yaml
  *   holds it as frame_seconds, how long each stored frame is shown. Per frame:
  *   - the coarser levels (104, 52, 26, 13 voxels): density and flames the mean of 2 x 2 x 2 voxels; the temperature, on
@@ -54,6 +56,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The thinnest smoke the pack keeps, as an optical depth per metre (--cutoff). The baker stores each frame's density
+ * relative to its densest voxel, so without a fixed cutoff a fading explosion keeps smoke too thin to see, and the
+ * march crosses the large box it fills. At 0.0045, the late frames look nearly the same and are much cheaper to march
+ * (from 3 s on, a quarter to three quarters of the work). */
+#define DEFAULT_CUTOFF 0.0045
 
 /* ---- The reading along one axis: an n-long line from an m-long one (n = 2 m) ---- */
 
@@ -1083,7 +1091,7 @@ static int write_chunk(FILE* f, const Buf* b, PackChunk* chunk, int frame, int l
 }
 
 static int bake_pack(const char* grids_dir, const char* tables_dir, const char* out_dir, const char* name, const int* frames, int nf,
-					 const char* look, double playback_fps) {
+					 const char* look, double playback_fps, double cutoff) {
 	char   path[1024];
 	size_t size = 0;
 	/* the grids' placement, the tables' axes */
@@ -1157,6 +1165,11 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 		}
 		for (int e = 0; e < N_ALB; ++e)
 			info->albedo[e] = (float)tmp[e];
+		/* the cutoff: the box, the bricks, the levels and the light all follow from the density without that smoke */
+		if (cutoff > 0.0)
+			for (size_t e = 0; e < count; ++e)
+				if (k_frame * g[0][e] < cutoff)
+					g[0][e] = 0.0f;
 		snprintf(path, sizeof path, "%s/tables3_f%03d.npz", tables_dir, frames[i]);
 		if (read_npz_array(path, "fire_x", tmp, N_FIRE * 3) != N_FIRE * 3) {
 			fprintf(stderr, "%s: no tables\n", path);
@@ -1358,13 +1371,15 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 static const char* USAGE = "Usage: volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
 						   "       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
 						   "                        [--work DIR] FOLDER NAME [GROUP:SCALE]...\n"
-						   "       volume_bake pack [--threads N] [--look LOOK_JSON] (--export EXPORT_DIR | --playback-fps N)\n"
-						   "                        GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
+						   "       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
+						   "                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
 						   "  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
 						   "         the pack.\n"
 						   "  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, with\n"
 						   "         its axes.json); --look adds the colour treatment's parameters to NAME.yaml. The frames' playback\n"
 						   "         rate: \"playback_fps\" in EXPORT_DIR/export.json, or --playback-fps N, which wins over it.\n"
+						   "         --cutoff C drops the smoke thinner than C, an optical depth per metre (the fit's k times the\n"
+						   "         density); 0.0045 by default, 0 keeps all of it.\n"
 						   "  flipbook: the sprites of the volume FOLDER/NAME (FOLDER: the mod's flight/explosions),\n"
 						   "         FOLDER/NAME_flipbook.yaml, from N-pixel images (512); each GROUP (2000 to 2006, or 3000 for the hit\n"
 						   "         sparks) goes in FOLDER/explosions.yaml with this volume and SCALE, its largest smoke box over the\n"
@@ -1410,6 +1425,7 @@ int main(int argc, char** argv) {
 	const char* look    = NULL;
 	const char* export_dir = NULL;
 	double      playback_fps = NAN;
+	double      cutoff       = DEFAULT_CUTOFF;
 	const char* pos[8];
 	int         npos = 0;
 	for (int i = 2; i < argc; ++i) {
@@ -1421,6 +1437,8 @@ int main(int argc, char** argv) {
 			export_dir = argv[++i];
 		else if (!strcmp(argv[i], "--playback-fps") && i + 1 < argc)
 			playback_fps = atof(argv[++i]);
+		else if (!strcmp(argv[i], "--cutoff") && i + 1 < argc)
+			cutoff = atof(argv[++i]);
 		else if (argv[i][0] == '-' && argv[i][1] == '-') {
 			fprintf(stderr, "unknown option %s\n%s", argv[i], USAGE);
 			return 2;
@@ -1471,7 +1489,7 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 		const double t0 = now_s();
-		if (!bake_pack(pos[0], pos[1], pos[2], pos[3], frames, nf, look, playback_fps))
+		if (!bake_pack(pos[0], pos[1], pos[2], pos[3], frames, nf, look, playback_fps, cutoff))
 			return 1;
 		printf("PACK done, %d frames (%.0f s)\n", nf, now_s() - t0);
 		return 0;
