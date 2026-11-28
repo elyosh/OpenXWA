@@ -495,7 +495,7 @@ static void light_row(void* ctx, int item, int thread) {
 		}
 		if (tmin > tmax)
 			continue;
-		/* the game's sample offsets, as the fit's march (its march_row) has them: along the grid axes the ray crosses
+		/* the sample offsets of the fit's march (its march_row), which this light matches: along the grid axes the ray crosses
 		 * a voxel layer less often than every 10 voxels, each step moves up to half a voxel, on a sequence per pixel;
 		 * and the steps start a random fraction of a step in */
 		double off_width[3], off_start[3], jitter[3];
@@ -643,8 +643,8 @@ static void brick_distances(const uint8_t* occ, int nb, uint8_t* dist) {
 
 /* What the index stores for each empty brick: 1 + how many voxels a ray can go past the brick's far side before a
  * sample could read smoke (255 past 254); 0 for the occupied bricks. A sample reads the voxels whose centres are less
- * than a voxel away along each axis (trilinear filtering), from a point the march moves by up to half a voxel, so the
- * ray must stay 1.5 voxels away from every voxel with smoke, and the march adds a tenth of a voxel to each jump. The
+ * than a voxel away along each axis (trilinear filtering), so the ray must stay a voxel away from every voxel with
+ * smoke, and the march adds a tenth of a voxel to each jump. The
  * voxels with smoke are taken as the box around those of each brick, which can only shorten the distance. The jump
  * is never shorter than the one `dist` (brick_distances) gives: past the bricks it guarantees empty. */
 static void empty_jumps(const uint8_t* d, int n, int nb, const uint8_t* occ, const uint8_t* dist, uint8_t* out) {
@@ -694,7 +694,7 @@ static void empty_jumps(const uint8_t* d, int n, int nb, const uint8_t* occ, con
 								best  = fmin(best, gap);
 								found = found < 0 ? r : found;
 							}
-				const double voxels = isinf(best) ? 254 : floor(best - 1.6);
+				const double voxels = isinf(best) ? 254 : floor(best - 1.1);
 				const int    before = dist[i] >= 255 ? 254 : BRICK * (dist[i] - 1);
 				int          jump   = voxels > before ? (int)voxels : before;
 				jump                = jump > 254 ? 254 : jump < 0 ? 0 : jump;
@@ -753,7 +753,7 @@ static void bc4_nonzero(const uint8_t b[8], uint8_t nonzero[16]) {
 /* A brick's smoke box (volume_pack.h's index): the points of the brick from which a sample can read smoke, from its
  * slot's density blocks as the GPU decodes them (BLOCKS_PER_SLOT blocks, `stride` bytes apart, the density's BC4
  * block first). A sample reads the texels whose centres are less than a voxel away along each axis (trilinear
- * filtering), from a point the march moves by up to half a voxel. Per texture axis u, v, w: the box's start in bits
+ * filtering). Per texture axis u, v, w: the box's start in bits
  * 0-3 and its end in bits 4-7, in voxels from the brick's first face; start 10 and end 0 when no texel has smoke. */
 static void slot_smoke_box(const uint8_t* blocks, int stride, uint8_t box[3]) {
 	int lo[3] = { SLOT, SLOT, SLOT }, hi[3] = { -1, -1, -1 }; /* the texels with smoke, per axis */
@@ -773,7 +773,7 @@ static void slot_smoke_box(const uint8_t* blocks, int stride, uint8_t box[3]) {
 			}
 	for (int a = 0; a < 3; ++a) {
 		/* texel s is the brick's voxel s - 1, its centre s - 0.5 voxels from the first face: the points less than
-		 * 1.5 voxels from it are between s - 2 and s + 1 */
+		 * a voxel from it are between s - 1.5 and s + 0.5, in whole voxels s - 2 to s + 1 */
 		int start = hi[a] < 0 ? BRICK : lo[a] - 2, end = hi[a] < 0 ? 0 : hi[a] + 1;
 		start     = start < 0 ? 0 : start > BRICK ? BRICK : start;
 		end       = end < 0 ? 0 : end > BRICK ? BRICK : end;
