@@ -564,6 +564,7 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 	static const char* const quality_names[] = { "off", "low", "high" };
 	static const char* const shadow_quality_names[] = { "standard", "high" };
 	static const char* const fog_quality_names[] = { "low", "medium", "high", "very_high" };
+	static const char* const explosion_quality_names[] = { "performance", "automatic", "high" };
 	static const char* const fsr_names[] = { "off", "performance", "balanced", "quality", "native_aa" };
 	static const char* const msaa_names[] = { "off", "2x", "4x", "8x" };
 	const char* hdr_key = "video.hdr_output";
@@ -669,6 +670,14 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 		return 0;
 	}
 	out->fog_quality = (XwaModernFogQuality)value;
+
+	value = 0;
+	if (!host_config_named_value(config, "video.explosion_quality", explosion_quality_names,
+								 sizeof explosion_quality_names / sizeof explosion_quality_names[0], &value,
+								 XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY, override_mask, error, error_size)) {
+		return 0;
+	}
+	out->explosion_quality = (XwaModernExplosionQuality)value;
 	{
 		const char* amount_key = "video.motion_blur_amount";
 		const AeronConfigNode* amount_node = AeronConfigFile_GetNode(config, amount_key);
@@ -1168,6 +1177,7 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 	static const char* const quality_names[] = { "off", "low", "high" };
 	static const char* const shadow_quality_names[] = { "standard", "high" };
 	static const char* const fog_quality_names[] = { "low", "medium", "high", "very_high" };
+	static const char* const explosion_quality_names[] = { "performance", "automatic", "high" };
 	static const char* const fsr_names[] = { "off", "performance", "balanced", "quality", "native_aa" };
 	static const char* const msaa_names[] = { "off", "2x", "4x", "8x" };
 	static const char* const sdr_gamma_names[] = { "2.2", "2.4", "srgb" };
@@ -1193,7 +1203,8 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 		options->motion_blur_quality < XWA_MODERN_MOTION_BLUR_OFF ||
 		options->motion_blur_quality > XWA_MODERN_MOTION_BLUR_HIGH ||
 		options->fog_quality < XWA_MODERN_FOG_LOW || options->fog_quality > XWA_MODERN_FOG_VERY_HIGH ||
-		!isfinite(options->motion_blur_amount) || options->motion_blur_amount < 0.0f ||
+		options->explosion_quality < XWA_MODERN_EXPLOSIONS_PERFORMANCE ||
+		options->explosion_quality > XWA_MODERN_EXPLOSIONS_HIGH || !isfinite(options->motion_blur_amount) || options->motion_blur_amount < 0.0f ||
 		options->motion_blur_amount > 1.0f || !isfinite(options->bloom_amount) ||
 		options->bloom_amount < 0.0f || options->bloom_amount > XWA_MODERN_BLOOM_AMOUNT_MAX ||
 		options->sdr_gamma < XWA_MODERN_SDR_GAMMA_2_2 || options->sdr_gamma > XWA_MODERN_SDR_GAMMA_SRGB ||
@@ -1215,6 +1226,8 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 									 quality_names[options->motion_blur_quality], error) &&
 		   AeronConfigFile_SetString(document, "video.fog_quality", fog_quality_names[options->fog_quality],
 									 error) &&
+		   AeronConfigFile_SetString(document, "video.explosion_quality",
+									 explosion_quality_names[options->explosion_quality], error) &&
 		   AeronConfigFile_SetFloat(document, "video.motion_blur_amount", options->motion_blur_amount,
 									error) &&
 		   AeronConfigFile_SetFloat(document, "video.bloom_amount", options->bloom_amount, error) &&

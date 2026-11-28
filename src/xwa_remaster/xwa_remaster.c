@@ -23,6 +23,7 @@
 #include "aeron/scene/blend_ramp.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/view_rig.h"
+#include "aeron/scene/volume_effect.h"
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/captured_lighting.h"
 #include "xwa_remaster/cockpit_buttons.h"
@@ -312,7 +313,8 @@ static int XwaRemaster_VideoOptionsValid(const XwaModernVideoOptions* options) {
 		   options->motion_blur_quality >= XWA_MODERN_MOTION_BLUR_OFF &&
 		   options->motion_blur_quality <= XWA_MODERN_MOTION_BLUR_HIGH &&
 		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_VERY_HIGH &&
-		   isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
+		   options->explosion_quality >= XWA_MODERN_EXPLOSIONS_PERFORMANCE &&
+		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH && isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
 		   options->motion_blur_amount <= 1.0f && isfinite(options->bloom_amount) &&
 		   options->bloom_amount >= 0.0f && options->bloom_amount <= XWA_MODERN_BLOOM_AMOUNT_MAX &&
 		   options->sdr_gamma >= XWA_MODERN_SDR_GAMMA_2_2 &&
@@ -347,6 +349,7 @@ void XwaRemaster_GetVideoOptions(XwaModernVideoOptions* out) {
 	out->motion_blur_quality = (XwaModernMotionBlurQuality)motion_blur.quality;
 	out->motion_blur_amount = motion_blur.shutter;
 	out->fog_quality = (XwaModernFogQuality)AeronScene_FogQuality();
+	out->explosion_quality = (XwaModernExplosionQuality)AeronScene_VolumeEffectQuality();
 	out->bloom_amount = XwaRemasterFlight_BloomAmount();
 	out->hdr_output = XwaRemaster_GetHdrDesired();
 	out->sdr_gamma = XwaRemaster_SdrGammaFromDecode(Aeron_OutputSdrContentGamma());
@@ -389,6 +392,7 @@ void XwaRemaster_SetVideoOptions(const XwaModernVideoOptions* options) {
 	XwaRemasterFlight_SetMotionBlur(&motion_blur);
 	XwaRemasterFlight_SetBloomAmount(options->bloom_amount);
 	AeronScene_SetFogQuality((int)options->fog_quality);
+	AeronScene_SetVolumeEffectQuality((AeronVolumeEffectQuality)options->explosion_quality);
 
 	g.msaa_samples = XwaRemaster_ToSampleCount(options->msaa);
 	XwaRemasterFlight_GetTemporal(&temporal);
@@ -473,6 +477,9 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	 * user configuration. This happens before any scene render so the present
 	 * chains select the correct shader and swapchain format. Classic layers
 	 * remain SDR content when composed onto an scRGB swapchain. */
+	/* The game's default explosion quality. Aeron's is High, so that its
+	 * captures don't depend on the GPU's speed. */
+	AeronScene_SetVolumeEffectQuality(AERON_VOLUME_EFFECT_QUALITY_AUTOMATIC);
 	XwaRemaster_GetVideoOptions(&video_options);
 	video_override_mask = options->video_options_override_mask;
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_SSAO) {
@@ -504,6 +511,9 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_FOG_QUALITY) {
 		video_options.fog_quality = options->video_options.fog_quality;
+	}
+	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY) {
+		video_options.explosion_quality = options->video_options.explosion_quality;
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_HDR) {
 		video_options.hdr_output = options->video_options.hdr_output;

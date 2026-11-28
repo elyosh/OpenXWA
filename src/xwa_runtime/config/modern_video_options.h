@@ -50,6 +50,15 @@ typedef enum XwaModernFogQuality {
 	XWA_MODERN_FOG_VERY_HIGH,
 } XwaModernFogQuality;
 
+/* High always draws the explosions at full detail. Automatic draws them
+ * less sharp in heavy scenes, so the frame rate holds, and Performance does
+ * it sooner (AeronScene_SetVolumeEffectQuality). */
+typedef enum XwaModernExplosionQuality {
+	XWA_MODERN_EXPLOSIONS_PERFORMANCE = 0,
+	XWA_MODERN_EXPLOSIONS_AUTOMATIC,
+	XWA_MODERN_EXPLOSIONS_HIGH,
+} XwaModernExplosionQuality;
+
 typedef enum XwaModernWindowMode {
 	XWA_MODERN_WINDOW_MODE_WINDOWED = 0,
 	XWA_MODERN_WINDOW_MODE_FULLSCREEN,
@@ -123,6 +132,7 @@ typedef struct XwaModernVideoOptions {
 	XwaModernMsaa msaa;
 	XwaModernMotionBlurQuality motion_blur_quality;
 	XwaModernFogQuality fog_quality;
+	XwaModernExplosionQuality explosion_quality;
 	float motion_blur_amount; /* normalized shutter: 0.5 = 180 degrees */
 	/* The strength of the bloom, from 0 to XWA_MODERN_BLOOM_AMOUNT_MAX. At 1,
 	   it is the shipped bloom. It also scales the glow of projectiles. */
@@ -190,6 +200,7 @@ enum {
 	XWA_MODERN_VIDEO_OVERRIDE_VR_SCREEN_SCALE = 1u << 22,
 	XWA_MODERN_VIDEO_OVERRIDE_BLOOM_AMOUNT = 1u << 23,
 	XWA_MODERN_VIDEO_OVERRIDE_FOG_QUALITY = 1u << 24,
+	XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY = 1u << 25,
 };
 
 typedef void (*XwaModernVideoOptionsApplyFn)(const XwaModernVideoOptions* options);

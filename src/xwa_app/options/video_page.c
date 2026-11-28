@@ -103,6 +103,7 @@ static bool XwaVideoPage_FlightRendering(AeronUiContext* ui, XwaModernVideoOptio
 	static const char* const msaa[] = { "Off", "2x", "4x", "8x" };
 	static const char* const blur[] = { "Off", "Low Quality", "High Quality" };
 	static const char* const fog[] = { "Low", "Medium", "High", "Very High" };
+	static const char* const explosions[] = { "Performance", "Automatic", "High" };
 	bool changed = false;
 	int index;
 
@@ -151,6 +152,13 @@ static bool XwaVideoPage_FlightRendering(AeronUiContext* ui, XwaModernVideoOptio
 		options->fog_quality = (XwaModernFogQuality)index;
 		changed = true;
 	}
+	index = (int)options->explosion_quality;
+	if (AeronUi_Selector(ui, "Explosion Quality", &index, explosions, 3)) {
+		options->explosion_quality = (XwaModernExplosionQuality)index;
+		changed = true;
+	}
+	AeronUi_Help(ui, "Automatic draws the explosions a little less sharp in heavy scenes, so the frame rate holds. "
+					 "Performance does it sooner. High always draws them at full detail.");
 	/* As for the motion blur amount, a config.yaml value between two steps
 	   is kept until the player moves the slider. */
 	int bloom = (int)lroundf(options->bloom_amount * 100.0f);
