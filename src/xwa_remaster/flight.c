@@ -2305,6 +2305,12 @@ int XwaRemasterFlight_PrepareProcessAssets(AeronCommandBuffer* cmd, XwaRemasterA
 	if (loaded_font_tiers != 3) {
 		return 0;
 	}
+	/* The volume explosions' assets, shaders and streaming pool, so that the
+	 * first explosion doesn't wait for them. They're optional: a failure
+	 * leaves the classic explosions. */
+	if (s.volume_explosions.enabled && XwaVolumeExplosions_Load() > 0) {
+		(void)AeronVolumeEffect_PrepareGpu();
+	}
 	/* Authored environments are optional: failures leave the classic path. */
 	return XwaRemasterEnvironment_PrepareProcess(cmd);
 }
