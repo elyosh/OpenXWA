@@ -1,9 +1,12 @@
 #include "xwa_runtime/models/explosion_effects.h"
 
 #include "aeron/aeron.h"
+#include "aeron/asset/opt_model.h"
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/assets/sprite_resource.h"
+#include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/models/names.h"
 
@@ -82,6 +85,12 @@ static struct {
 	int sixway_count, sixway_capacity;
 	char (*volumes)[XWA_EFFECT_NAME_MAX];
 	int volume_count, volume_capacity;
+	/* How long each six-way flipbook and volume plays at speed 1, in seconds, in the order of `sixways` and
+	   `volumes`, and how many images each image group has, in the order of `image_groups`. 0 when it isn't
+	   known. */
+	float* sixway_seconds;
+	float* volume_seconds;
+	int* image_counts;
 } s_effects;
 
 static NamedCauseRules s_namedRules[XWA_EXPLOSION_CAUSE_COUNT];
@@ -1012,6 +1021,16 @@ static int ExplosionEffects_AddVariant(const XwaEffectVariant* variant) {
 	return 1;
 }
 
+/* Whether every layer of `variant` loops, so that none of them ends. */
+static int ExplosionEffects_OnlyLoops(const XwaEffectVariant* variant) {
+	for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
+		const XwaEffectLayer* layer = &s_effects.layers[k];
+		if (!layer->loop || (layer->kind == XWA_EFFECT_LAYER_SPRITE && layer->has_duration))
+			return 0;
+	}
+	return 1;
+}
+
 /* Reads effect `name`. It replaces an effect of the same name that was read before, from the stock file. */
 static void ExplosionEffects_ReadEffect(const SourceFile* file, const char* name,
 										const AeronConfigNode* node) {
@@ -1099,6 +1118,16 @@ static void ExplosionEffects_ReadEffect(const SourceFile* file, const char* name
 					  ExplosionEffects_Line(node), name);
 		return;
 	}
+	if (!effect.has_lifetime)
+		for (int v = 0; v < effect.variant_count; ++v)
+			if (ExplosionEffects_OnlyLoops(&s_effects.variants[effect.first_variant + v])) {
+				Aeron_LogWarn(
+					EFFECTS_LOG,
+					"%s:%d: effect %s: every layer of a variant loops, so it needs lifetime_ms. Without "
+					"it, the explosion lasts as long as the game's images.",
+					file->path, ExplosionEffects_Line(node), name);
+				break;
+			}
 	const int light_source_given =
 		light && (ExplosionEffects_IsName(light, "none") || AeronConfigNode_MapGet(light, "from") != NULL);
 	if (!light_source_given)
@@ -1294,6 +1323,75 @@ static void ExplosionEffects_ReadFile(const SourceFile* file, const AeronConfigN
 		ExplosionEffects_ReadRules(file, rules);
 }
 
+/* How long the six-way flipbook or the volume in the mod file `path` plays at speed 1, in seconds: a
+   flipbook's duration_s, or a volume's frames times its frame_seconds. 0 when the file can't be read. */
+static float ExplosionEffects_ReadAssetSeconds(const char* path, int volume) {
+	AeronConfigFile* file = NULL;
+	AeronConfigError error;
+	memset(&error, 0, sizeof error);
+	if (!AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, path, &file, &error)) {
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "explosion effects: %s can't be read, so its layers don't make explosions last longer",
+					  path);
+		return 0.0f;
+	}
+	const AeronConfigNode* root = AeronConfigFile_Root(file);
+	double seconds;
+	if (volume) {
+		/* aeron's default frame time when the file has none (volume_effect.c) */
+		seconds = (double)AeronConfigNode_Int(AeronConfigNode_MapGet(root, "frames"), 0) *
+				  AeronConfigNode_Float(AeronConfigNode_MapGet(root, "frame_seconds"), 1.0 / 24.0);
+	} else {
+		seconds = AeronConfigNode_Float(AeronConfigNode_MapGet(root, "duration_s"), 0.0);
+	}
+	AeronConfigFile_Destroy(file);
+	if (!(seconds > 0.0)) {
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "explosion effects: %s has no %s, so its layers don't make explosions last longer",
+					  path, volume ? "frames" : "duration_s");
+		return 0.0f;
+	}
+	return (float)seconds;
+}
+
+static void ExplosionEffects_ReadAssetLengths(void) {
+	char path[192];
+	s_effects.sixway_seconds =
+		calloc(s_effects.sixway_count ? (size_t)s_effects.sixway_count : 1, sizeof(float));
+	s_effects.volume_seconds =
+		calloc(s_effects.volume_count ? (size_t)s_effects.volume_count : 1, sizeof(float));
+	for (int i = 0; s_effects.sixway_seconds && i < s_effects.sixway_count; ++i) {
+		snprintf(path, sizeof path, "%s/%s_sixway.yaml", XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR,
+				 s_effects.sixways[i]);
+		s_effects.sixway_seconds[i] = ExplosionEffects_ReadAssetSeconds(path, 0);
+	}
+	for (int i = 0; s_effects.volume_seconds && i < s_effects.volume_count; ++i) {
+		snprintf(path, sizeof path, "%s/%s.yaml", XWA_EXPLOSION_EFFECTS_VOLUME_DIR, s_effects.volumes[i]);
+		s_effects.volume_seconds[i] = ExplosionEffects_ReadAssetSeconds(path, 1);
+	}
+}
+
+void XwaExplosionEffects_LoadMission(void) {
+	free(s_effects.image_counts);
+	s_effects.image_counts =
+		calloc(s_effects.image_group_count ? (size_t)s_effects.image_group_count : 1, sizeof(int));
+	for (int i = 0; s_effects.image_counts && i < s_effects.image_group_count; ++i) {
+		/* the group's images, as SpriteResource_LoadGroup would find them, without loading it: the atlas of
+		   the mod or of the mission's art, or else the original group's images in the catalog */
+		const int group = s_effects.image_groups[i];
+		const XwaGeometryAtlas* atlas = XwaFrontendGeometry_FindGroup(group);
+		int images = 0;
+		if (atlas != NULL) {
+			images = atlas->frame_count;
+		} else {
+			for (int k = 0; k < SPRITE_RESOURCE_MAX_CATALOG; ++k)
+				if (g_spriteCatalog[k].groupId == (uint16_t)group)
+					images += g_spriteCatalog[k].spriteCount;
+		}
+		s_effects.image_counts[i] = images;
+	}
+}
+
 void XwaExplosionEffects_Shutdown(void) {
 	for (int c = 0; c < XWA_EXPLOSION_CAUSE_COUNT; ++c) {
 		free(s_effects.causes[c].rule.by_type);
@@ -1309,6 +1407,9 @@ void XwaExplosionEffects_Shutdown(void) {
 	free(s_effects.image_groups);
 	free(s_effects.sixways);
 	free(s_effects.volumes);
+	free(s_effects.sixway_seconds);
+	free(s_effects.volume_seconds);
+	free(s_effects.image_counts);
 	memset(&s_effects, 0, sizeof s_effects);
 	memset(s_namedRules, 0, sizeof s_namedRules);
 }
@@ -1354,6 +1455,7 @@ void XwaExplosionEffects_Init(void) {
 		ExplosionEffects_FreeNamedTable(&s_namedRules[c].rule);
 		ExplosionEffects_FreeNamedTable(&s_namedRules[c].shielded);
 	}
+	ExplosionEffects_ReadAssetLengths();
 	if (s_effects.effect_count || rule_count)
 		Aeron_LogInfo(
 			EFFECTS_LOG,
@@ -1463,6 +1565,149 @@ XwaExplosionPick XwaExplosionEffects_Pick(const XwaExplosionRecord* record, uint
 		pick.variant = (uint16_t)variant;
 	}
 	return pick;
+}
+
+/* ---- how long an effect plays ---- */
+
+static float ExplosionEffects_RandomValue(uint32_t explosion_id, uint32_t start_tick, uint32_t layer,
+										  uint32_t copy, const XwaEffectRange* range, uint32_t key,
+										  int log_scale) {
+	const float fraction =
+		range->high > range->low
+			? XwaEffectHash_Fraction(XwaEffectHash(explosion_id, start_tick, layer, copy, key))
+			: 0.0f;
+	return XwaEffectRange_Value(range, fraction, log_scale);
+}
+
+int XwaExplosionEffects_CopyCount(uint32_t explosion_id, uint32_t start_tick, int layer_index) {
+	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(layer_index);
+	if (!layer)
+		return 0;
+	/* a whole number from low to high, each as likely */
+	const int low = (int)layer->count.low, high = (int)layer->count.high;
+	int count = low;
+	if (high > low)
+		count += (int)(XwaEffectHash_Fraction(XwaEffectHash(explosion_id, start_tick, (uint32_t)layer_index,
+															0xffffffffu, XWA_EFFECT_KEY_COUNT)) *
+					   (float)(high - low + 1));
+	count = count > high ? high : count;
+	return count < 0 ? 0 : count > XWA_EFFECT_MAX_LAYER_COPIES ? XWA_EFFECT_MAX_LAYER_COPIES : count;
+}
+
+void XwaExplosionEffects_CopyTiming(uint32_t explosion_id, uint32_t start_tick, int layer_index,
+									uint32_t copy_index, float source_length_m, XwaEffectCopyTiming* out) {
+	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(layer_index);
+	memset(out, 0, sizeof *out);
+	if (!layer)
+		return;
+	const uint32_t l = (uint32_t)layer_index, c = copy_index;
+	float size = ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->size.value,
+											  XWA_EFFECT_KEY_SIZE, 1);
+	if (layer->size.of_source) {
+		size *= source_length_m;
+		if (layer->size.min_m > 0.0f)
+			size = fmaxf(size, layer->size.min_m);
+		if (layer->size.max_m > 0.0f)
+			size = fminf(size, layer->size.max_m);
+	}
+	out->size_m = size;
+	out->delay_s = ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->delay_ms,
+												XWA_EFFECT_KEY_DELAY, 0) *
+				   0.001f;
+	out->play_speed =
+		ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->speed, XWA_EFFECT_KEY_SPEED, 1);
+	if (layer->speed_reference_m > 0.0f && size > 0.0f)
+		out->play_speed *= powf(size / layer->speed_reference_m, -layer->speed_follows_size);
+	out->start_s = ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->start_ms,
+												XWA_EFFECT_KEY_START, 0) *
+				   0.001f;
+	if (layer->has_duration)
+		out->duration_s = ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->duration_ms,
+													   XWA_EFFECT_KEY_DURATION, 1) *
+						  0.001f;
+	if (layer->has_frames_per_s)
+		out->frames_per_s = ExplosionEffects_RandomValue(explosion_id, start_tick, l, c, &layer->frames_per_s,
+														 XWA_EFFECT_KEY_FRAMES_PER_S, 1);
+}
+
+/* The index of `name` in a list of names, or -1. */
+static int ExplosionEffects_NameIndex(char (*list)[XWA_EFFECT_NAME_MAX], int count, const char* name) {
+	for (int i = 0; i < count; ++i)
+		if (strcmp(list[i], name) == 0)
+			return i;
+	return -1;
+}
+
+/* When a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it loops and so
+   never ends. */
+static double ExplosionEffects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTiming* timing) {
+	double length = 0.0;
+	int index;
+	switch (layer->kind) {
+		case XWA_EFFECT_LAYER_SIXWAY:
+		case XWA_EFFECT_LAYER_VOLUME:
+			if (layer->kind == XWA_EFFECT_LAYER_SIXWAY) {
+				if (layer->loop)
+					return -1.0;
+				index = ExplosionEffects_NameIndex(s_effects.sixways, s_effects.sixway_count, layer->asset);
+				length = index >= 0 && s_effects.sixway_seconds ? s_effects.sixway_seconds[index] : 0.0;
+			} else {
+				index = ExplosionEffects_NameIndex(s_effects.volumes, s_effects.volume_count, layer->asset);
+				length = index >= 0 && s_effects.volume_seconds ? s_effects.volume_seconds[index] : 0.0;
+			}
+			if (!(timing->play_speed > 0.0f))
+				return -1.0;
+			return timing->delay_s + fmax(length - timing->start_s, 0.0) / timing->play_speed;
+		case XWA_EFFECT_LAYER_SPRITE:
+			if (timing->duration_s > 0.0f)
+				return timing->delay_s + timing->duration_s;
+			if (layer->loop)
+				return -1.0;
+			if (!(timing->frames_per_s > 0.0f) || !(timing->play_speed > 0.0f))
+				return timing->delay_s;
+			/* each image once */
+			for (index = 0; index < s_effects.image_group_count; ++index)
+				if (s_effects.image_groups[index] == layer->image_group)
+					break;
+			length = index < s_effects.image_group_count && s_effects.image_counts
+						 ? (double)s_effects.image_counts[index]
+						 : 0.0;
+			return timing->delay_s + length / (timing->frames_per_s * timing->play_speed);
+		default:
+			return timing->delay_s + timing->duration_s;
+	}
+}
+
+uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id) {
+	const XwaExplosionEffect* effect = record ? XwaExplosionEffects_Effect(record->effect) : NULL;
+	const XwaEffectVariant* variant =
+		effect && record->variant < effect->variant_count
+			? XwaExplosionEffects_Variant(effect->first_variant + record->variant)
+			: NULL;
+	if (!variant)
+		return 0;
+	double seconds = 0.0;
+	if (effect->has_lifetime) {
+		seconds = ExplosionEffects_RandomValue(explosion_id, record->start_tick, 0xffffu, 0,
+											   &effect->lifetime_ms, XWA_EFFECT_KEY_LIFETIME, 1) *
+				  0.001;
+	} else {
+		const float source_length_m = (float)record->source_length * AERON_OPT_METERS_PER_UNIT;
+		for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
+			const int copies = XwaExplosionEffects_CopyCount(explosion_id, record->start_tick, k);
+			for (int c = 0; c < copies; ++c) {
+				XwaEffectCopyTiming timing;
+				XwaExplosionEffects_CopyTiming(explosion_id, record->start_tick, k, (uint32_t)c,
+											   source_length_m, &timing);
+				seconds = fmax(seconds, ExplosionEffects_CopyEnd(&s_effects.layers[k], &timing));
+			}
+		}
+	}
+	/* to the next tick: the game ends the explosion on the first step after its lifetime */
+	const double ticks = ceil(seconds / 0.004 - 1e-6);
+	if (!(ticks >= 1.0))
+		return 0;
+	return ticks >= 2147483647.0 ? 2147483647u : (uint32_t)ticks;
 }
 
 /* ---- random values ---- */

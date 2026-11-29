@@ -26,6 +26,10 @@ extern "C" {
 
 #define XWA_EXPLOSION_EFFECTS_MOD_PATH "flight/effects/explosion_effects.yaml"
 #define XWA_EXPLOSION_EFFECTS_STOCK_PATH "remaster/effects/explosion_effects.yaml"
+/* The mod's folders of the six-way flipbooks (<name>_sixway.yaml) and the volumes (<name>.volume and
+ * <name>.yaml) that the effects use. */
+#define XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR "flight/effects/flipbooks"
+#define XWA_EXPLOSION_EFFECTS_VOLUME_DIR "flight/effects/volumes"
 
 /* The effect of an explosion that no rule matches. The HD renderer draws it as it did before the effect
  * files existed. */
@@ -193,7 +197,8 @@ typedef struct XwaEffectVariant {
 
 typedef struct XwaExplosionEffect {
 	char name[XWA_EFFECT_NAME_MAX];
-	/* `lifetime_ms`, which the game doesn't use yet */
+	/* `lifetime_ms`: how long the game keeps the explosion. Without it, the explosion lasts as long as its
+	   layers play (XwaExplosionEffects_LifetimeTicks). */
 	uint8_t has_lifetime;
 	XwaEffectRange lifetime_ms;
 	XwaEffectLight light;
@@ -220,9 +225,13 @@ typedef struct XwaExplosionPick {
 	uint8_t rule_entry; /* XWA_EXPLOSION_RULE_* */
 } XwaExplosionPick;
 
-/* Reads the stock file and the mod's file, again if they were read before. */
+/* Reads the stock file and the mod's file, again if they were read before, and the lengths of the six-way
+ * flipbooks and volumes that the effects use. */
 void XwaExplosionEffects_Init(void);
 void XwaExplosionEffects_Shutdown(void);
+/* Counts the images of the image groups that the sprite layers use, for a mission: the mission can bring its
+ * own images (mission_art.h). Call it when a mission loads, after its art is known. */
+void XwaExplosionEffects_LoadMission(void);
 
 int XwaExplosionEffects_Count(void);
 const XwaExplosionEffect* XwaExplosionEffects_Effect(int index);
@@ -235,6 +244,36 @@ int XwaExplosionEffects_Find(const char* name);
  * tick select the variant: pass the explosion's slot, or XwaEffectHash_WorldPoint of its position when it has
  * no slot. */
 XwaExplosionPick XwaExplosionEffects_Pick(const XwaExplosionRecord* record, uint32_t explosion_id);
+
+/* How many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start: the
+ * effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. 0 when the record has
+ * no effect, or the effect has no such layer: then the explosion ends after the last image of its image
+ * group, as in the original game. `explosion_id` is as for XwaExplosionEffects_Pick. The game calls it when
+ * the explosion starts. */
+uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
+
+/* The most copies of a layer. */
+#define XWA_EFFECT_MAX_LAYER_COPIES 64
+
+/* How many copies of layer `layer_index` an explosion has, from 0 to XWA_EFFECT_MAX_LAYER_COPIES.
+ * `explosion_id` and `start_tick` are the explosion's, as for XwaEffectHash. */
+int XwaExplosionEffects_CopyCount(uint32_t explosion_id, uint32_t start_tick, int layer_index);
+
+/* When a copy of a layer plays. The game and the renderer both use these values, so the renderer draws
+ * each copy for as long as the game counted it. */
+typedef struct XwaEffectCopyTiming {
+	float size_m;       /* its size in metres (XwaEffectLayer.size) */
+	float delay_s;      /* when it starts, after the explosion */
+	float play_speed;   /* how fast it plays, with the speed that follows its size */
+	float start_s;      /* where it starts in its flipbook or volume */
+	float duration_s;   /* how long it shows, 0 when the layer has no duration_ms */
+	float frames_per_s; /* a sprite's images per second, 0 when the layer has no frames_per_s */
+} XwaEffectCopyTiming;
+
+/* The timing of copy `copy_index` of layer `layer_index`. `source_length_m` is the length of what blew up, in
+ * metres, for the sizes that follow it. */
+void XwaExplosionEffects_CopyTiming(uint32_t explosion_id, uint32_t start_tick, int layer_index,
+									uint32_t copy_index, float source_length_m, XwaEffectCopyTiming* out);
 
 /* What the effects use, so that it can be loaded with a mission: the image groups of the sprite, flash and
  * shockwave layers, the six-way flipbooks and the volumes, each listed once. */

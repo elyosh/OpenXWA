@@ -36,7 +36,7 @@ void XwaExplosionLayers_Shutdown(void);
 void XwaExplosionLayers_Reset(void);
 
 /* Whether explosion `f` is drawn by an effect, or hidden by a rule that says `none`. The flight renderer then
- * skips it in its older paths: sprites, explosions.yaml's flipbooks and volumes, lights and lens flares. */
+ * doesn't draw its sprite, light or lens flare. */
 int XwaExplosionLayers_Draws(const XwaFlightObject* f);
 
 typedef struct XwaExplosionLayersFrame {
@@ -91,6 +91,9 @@ typedef struct XwaExplosionItem {
 	float plane_u[3], plane_v[3];
 	/* sprite: drawn mirrored left to right */
 	uint8_t mirror;
+	/* A volume's flat flipbook: its `volume_brightness`, the radiance that a texel of 1 stands for at the
+	   volume's authored look, so the flight view draws it as bright as the volume. 0 for other items. */
+	float volume_brightness;
 	/* For the fallback of a volume layer: that layer's XwaExplosionVolumeLayer.id; 0 otherwise. The flight
 	   view draws it only where the layer gets no volume (XwaVolumeExplosions_LayerDrawn). The map and the
 	   targeting computer always draw it, as they draw no volumes. */
@@ -113,7 +116,7 @@ const XwaExplosionFlare* XwaExplosionLayers_Flare(int index);
 typedef enum XwaExplosionLightKind {
 	/* rgb is the illuminance one scene unit away, from the flipbook's or the volume's light curve, already
 	   scaled by the layer's size and the light's strength. The flight renderer still applies the volume
-	   explosions' brightness and light settings, as for explosions.yaml's flipbooks. */
+	   explosions' brightness and light settings. */
 	XWA_EXPLOSION_LIGHT_FLIPBOOK = 0,
 	/* rgb is in watts per channel, from the effect's light curve, already scaled by its strength */
 	XWA_EXPLOSION_LIGHT_WATTS,

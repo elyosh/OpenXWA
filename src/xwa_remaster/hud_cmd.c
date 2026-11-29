@@ -18,7 +18,6 @@
 #include "xwa_remaster/hud_layout.h"
 #include "xwa_remaster/scene_lights.h"
 #include "xwa_remaster/ship.h"
-#include "xwa_remaster/sixway_explosions.h"
 #include "xwa_remaster/skins.h"
 #include "xwa_remaster/xwa_remaster.h"
 #include "xwa_runtime/models/craft_hud.h"
@@ -39,7 +38,7 @@ typedef struct CmdBillboard {
 	float rotation;
 	float depth_bias;
 	XwaAssetRef ref;
-	/* a six-way explosion (sixway_explosions.h): its flipbook and the moment shown; NULL for a sprite */
+	/* a six-way sprite of an explosion effect: its flipbook and the moment shown; NULL for a sprite */
 	const AeronSixwayEffectAsset* sixway;
 	float sixway_time;
 	/* an item of an explosion effect (explosion_layers.h), or NULL */
@@ -392,20 +391,6 @@ static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHud
 	if (!cmd_eye_matrix(crt, rows, target, object, 0, transform))
 		return;
 	const float center[3] = { transform[3], transform[7], transform[11] };
-	XwaSixwayExplosion sixway;
-	if (XwaSixwayExplosions_For(object, &sixway)) {
-		/* the size it has in flight: the CMD's eye space is in the game's units */
-		if (s_cmd.billboard_count >= CMD_MAX_BILLBOARDS || center[2] < 1.0f)
-			return;
-		CmdBillboard* b = &s_cmd.billboards[s_cmd.billboard_count++];
-		memset(b, 0, sizeof *b);
-		memcpy(b->center, center, sizeof b->center);
-		b->half_w = b->half_h = sixway.half_width;
-		b->rotation = cmd_billboard_rotation(object, rows, transform);
-		b->sixway = sixway.asset;
-		b->sixway_time = sixway.time;
-		return;
-	}
 	cmd_add_billboard(object, center, cmd_billboard_rotation(object, rows, transform), object->type_specific_0,
 					  object->object_type, 0, assets, crt);
 }

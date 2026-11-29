@@ -19,7 +19,6 @@
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/models/explosion_effects.h"
-#include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -140,9 +139,6 @@ typedef struct GroupSlot {
 	AeronRuntimeAtlas frontend_original_atlas;
 	AeronRuntimeAtlas flight_original_atlas;
 	FrameSets* frame_sets; /* NULL when the mod atlas has no `frame_sets` */
-	/* its volume explosion (explosion_volumes.h), or NULL, found once when the slot is made: the page paths need it
-	   every frame */
-	const XwaExplosionVolume* volume;
 	/* The flight image cache's entry of each page of its mod atlas, kept once found while the group is resident
 	   (assets_kept_page), and cleared when it's released. NULL until the first lookup. */
 	const AeronImageCacheEntry** flight_pages;
@@ -498,14 +494,12 @@ static void assets_take_mission_art(XwaRemasterAssets* a, const XwaSnapshot* sna
 	a->mission_art_generation = snapshot->mission_art_generation;
 }
 
-/* A slot's atlas under the mod folder, without its extension: a volume explosion's flipbook, which the groups of a
-   volume share (explosion_volumes.h, as XwaFrontendGeometry_FindGroup), a mission's own art, or the shared atlases. */
+/* A slot's atlas under the mod folder, without its extension: the flat flipbook of an effect's volume, a
+   mission's own art, or the shared atlases. */
 static void assets_group_base(const GroupSlot* slot, char* base, size_t size) {
 	if (slot->group < 0)
-		snprintf(base, size, "flight/effects/volumes/%s_flipbook",
+		snprintf(base, size, "%s/%s_flipbook", XWA_EXPLOSION_EFFECTS_VOLUME_DIR,
 				 XwaExplosionEffects_VolumeAt(-1 - slot->group));
-	else if (slot->volume && !slot->volume->sixway)
-		XwaExplosionVolumes_FlipbookBase(slot->volume, base, size);
 	else if (slot->art[0])
 		snprintf(base, size, "resdata/mission_art/%s/group_%d", slot->art, slot->group);
 	else
@@ -526,21 +520,15 @@ static GroupSlot* assets_group_slot(XwaRemasterAssets* a, int group) {
 	memset(s, 0, sizeof *s);
 	s->group = (int16_t)group;
 	snprintf(s->art, sizeof s->art, "%s", art);
-	s->volume = group > 0 ? XwaExplosionVolumes_Find(group) : NULL;
 	char base[160];
 	char probe[768];
-	/* a six-way flipbook's group has no pages here: the six-way renderer draws it from its own textures */
-	if (s->volume && s->volume->sixway) {
-		s->mod_status = ASSET_LOAD_MISSING;
-		return s;
-	}
 	assets_group_base(s, base, sizeof base);
 	snprintf(probe, sizeof probe, "%s/%s.yaml", a->root, base);
 	const AssetLoadStatus status = assets_probe_mod_file(a, probe);
 	if (status == ASSET_LOAD_SUCCESS) {
 		s->mod_status = Aeron_SpriteAtlasLoad(&s->atlas, probe) ? ASSET_LOAD_SUCCESS : ASSET_LOAD_FAILED;
-		/* A mission's own art and a volume explosion's flipbook have no alternative frame sets. */
-		if (s->mod_status == ASSET_LOAD_SUCCESS && !s->art[0] && !s->volume)
+		/* A mission's own art and a volume's flat flipbook have no alternative frame sets. */
+		if (s->mod_status == ASSET_LOAD_SUCCESS && !s->art[0] && group > 0)
 			s->frame_sets = assets_read_frame_sets(a, group);
 	} else {
 		s->mod_status = (uint8_t)status;
@@ -932,8 +920,6 @@ static AssetLoadStatus assets_choose_group(XwaRemasterAssets* a, AeronCommandBuf
 	/* As for files: if an atlas sets a group's geometry, only the mod's
 	   texture is used, in the frontend and in flight. The stock DAT can have
 	   other frame counts and sizes than the ones the game uses. */
-	if (slot->volume && slot->volume->sixway)
-		return ASSET_LOAD_SUCCESS; /* drawn by the six-way renderer, from its own textures */
 	if (XwaFrontendGeometry_FindGroup(slot->group)) {
 		const AssetLoadStatus status =
 			assets_load_mod_group(a, flight ? a->flight_images : a->frontend_images, cmd, slot);
@@ -973,23 +959,6 @@ static AssetLoadStatus assets_choose_group(XwaRemasterAssets* a, AeronCommandBuf
 	return ASSET_LOAD_MISSING;
 }
 
-/* Whether another group drawn from the mod's pages has `slot`'s pages: the groups of a volume explosion share its
-   flipbook's. */
-static int assets_group_pages_shared(const XwaRemasterAssets* a, const GroupSlot* slot, int flight) {
-	char base[160], other[160];
-	assets_group_base(slot, base, sizeof base);
-	for (int i = 0; i < a->group_count; i++) {
-		const GroupSlot* g = &a->groups[i];
-		if (g == slot || !(flight ? g->flight_resident : g->frontend_resident) ||
-			(flight ? g->flight_source : g->frontend_source) != ASSET_SOURCE_MOD)
-			continue;
-		assets_group_base(g, other, sizeof other);
-		if (strcmp(base, other) == 0)
-			return 1;
-	}
-	return 0;
-}
-
 static void assets_release_group(XwaRemasterAssets* a, GroupSlot* slot, int flight) {
 	uint8_t* source = flight ? &slot->flight_source : &slot->frontend_source;
 	const int is_resident = flight ? slot->flight_resident : slot->frontend_resident;
@@ -1000,8 +969,7 @@ static void assets_release_group(XwaRemasterAssets* a, GroupSlot* slot, int flig
 		if (flight)
 			assets_release_frame_sets(a, slot);
 		const int page_count = slot->atlas.page_count > 0 ? slot->atlas.page_count : 1;
-		const int shared     = assets_group_pages_shared(a, slot, flight);
-		for (int page = 0; page < page_count && !shared; page++) {
+		for (int page = 0; page < page_count; page++) {
 			char path[768];
 			assets_group_page_path(a, slot, page, path);
 			Aeron_ImageCacheInvalidate(images, path);

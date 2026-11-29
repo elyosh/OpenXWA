@@ -46,7 +46,6 @@
 #include <SDL3/SDL.h>
 
 #include "vdb_read.h"
-#include "volume_flipbook.h"
 #include "volume_common.h"
 #include "volume_model.h"
 
@@ -337,21 +336,20 @@ int sixway_vdb_check_main(int argc, char** argv) {
 
 /* ---- volume_bake sixway: the six-way flipbook ----
  *
- * volume_bake sixway [options] EXPORT_DIR FIT_DIR OUT_DIR NAME [GROUP:SCALE]...
- *   EXPORT_DIR: EmberGen's export, its VDBs in EXPORT_DIR/vdb (<name>_<frame>.vdb) and export.json (playback_fps);
- *   FIT_DIR: volume_fit's tables for every frame, fitted on the full-resolution grids (axes.json, tables_fFFF.npz,
- *   tables3_fFFF.npz). Writes OUT_DIR/NAME_sixway.yaml and its pages, OUT_DIR/NAME_<map>.ktx2 (a volume of the same
- *   name keeps NAME.yaml). Each GROUP (2000 to 2006, or 3000
- *   for the hit sparks) is added to OUT_DIR/explosions.yaml as {sixway: NAME, scale: SCALE}, SCALE the largest smoke box
- *   over the extent the game gives each explosion; the groups already there are kept.
+ * volume_bake sixway [options] EXPORT_DIR FIT_DIR OUT_DIR NAME
+ *   EXPORT_DIR: EmberGen's export, its VDBs in EXPORT_DIR/vdb (<name>_<frame>.vdb) and export.json
+ * (playback_fps); FIT_DIR: volume_fit's tables for every frame, fitted on the full-resolution grids
+ * (axes.json, tables_fFFF.npz, tables3_fFFF.npz). Writes OUT_DIR/NAME_sixway.yaml and its pages,
+ * OUT_DIR/NAME_<map>.ktx2 (a volume of the same name keeps NAME.yaml). For an explosion effect, OUT_DIR is
+ * the mod's flight/effects/flipbooks.
  *   --look FILE: the colour treatment's parameters (look_params.json), copied into the YAML file.
- *   --pixels N (512), --rays N (4): the pictures' width and rays per pixel; --width M: the width the pictures cover,
- *   in metres (by default, enough for the smoke of every frame); --threads N (all cores); --frames FIRST-LAST: the
- *   frames stored
- *   (all); --dump FRAMES: also write these frames' maps and flows as .npy into OUT_DIR, for checking.
+ *   --pixels N (512), --rays N (4): the pictures' width and rays per pixel; --width M: the width the pictures
+ * cover, in metres (by default, enough for the smoke of every frame); --threads N (all cores); --frames
+ * FIRST-LAST: the frames stored (all); --dump FRAMES: also write these frames' maps and flows as .npy into
+ * OUT_DIR, for checking.
  *
- * Every stored frame's maps, the velocity seen from above, the velocity's scale fitted on rebuilt frames, the flows,
- * and the pages (see part 3b). */
+ * Every stored frame's maps, the velocity seen from above, the velocity's scale fitted on rebuilt frames, the
+ * flows, and the pages (see part 3b). */
 
 typedef struct SixFrame {
 	int    number;
@@ -978,8 +976,7 @@ int sixway_bake_main(int argc, char** argv) {
 	double      max_error = 0; /* --max-error: store fewer frames (pick_frames) */
 	const char* look = NULL;
 	const char* pos[4];
-	int         npos = 0, ngroups = 0, group_ids[8];
-	double      group_scales[8];
+	int npos = 0;
 	for (int i = 2; i < argc; ++i) {
 		const char* a = argv[i];
 		if (!strcmp(a, "--pixels") && i + 1 < argc)
@@ -1007,20 +1004,14 @@ int sixway_bake_main(int argc, char** argv) {
 		} else if (npos < 4)
 			pos[npos++] = a;
 		else {
-			char end;
-			int  group;
-			double scale;
-			if (ngroups == 8 || sscanf(a, "%d:%lf%c", &group, &scale, &end) != 2 || !((group >= 2000 && group <= 2006) || group == 3000) ||
-				!(scale > 0 && scale <= 1000)) {
-				fprintf(stderr, "%s: a group is GROUP:SCALE, the group 2000 to 2006 or 3000, its scale above 0, at most 1000\n", a);
-				return 2;
-			}
-			group_ids[ngroups] = group, group_scales[ngroups++] = scale;
+			fprintf(stderr, "%s: give EXPORT_DIR FIT_DIR OUT_DIR NAME and nothing more\n", a);
+			return 2;
 		}
 	}
 	if (npos != 4 || pix < ALIGN || pix % ALIGN || rays < 1) {
-		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--rays N] [--width M] [--threads N] [--frames FIRST-LAST] [--look FILE] [--dump all] [--max-error E] "
-						"EXPORT_DIR FIT_DIR OUT_DIR NAME [GROUP:SCALE]...\n");
+		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--rays N] [--width M] [--threads N] "
+						"[--frames FIRST-LAST] [--look FILE] [--dump all] [--max-error E] "
+						"EXPORT_DIR FIT_DIR OUT_DIR NAME\n");
 		return 2;
 	}
 	const char *export_dir = pos[0], *fit_dir = pos[1], *out_dir = pos[2], *name = pos[3];
@@ -1498,8 +1489,6 @@ int sixway_bake_main(int argc, char** argv) {
 	fwrite(cell_rects, 4, (size_t)cell_count, cf);
 	fclose(cf);
 	free(cell_rects), free(cell_first), free(cell_n);
-	if (ngroups && !VolumeExplosions_WriteGroups(out_dir, "sixway", name, group_ids, group_scales, ngroups))
-		return 1;
 	printf("PAGES %d of %d pixels, %d flow pages of %d: %.1f MB on the GPU, %.1f MB of files\n", pages, PAGE, flow_pages, PAGE / FLOW_DIV,
 		   gpu_bytes / 1e6, file_bytes / 1e6);
 	printf("DONE in %.1f s\n", now_s() - t_start);

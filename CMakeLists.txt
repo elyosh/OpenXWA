@@ -295,7 +295,6 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/formations.c
     src/xwa_runtime/models/projectiles.c
     src/xwa_runtime/models/mod_files.c
-    src/xwa_runtime/models/explosion_volumes.c
     src/xwa_runtime/models/mag_pulse.c
     src/xwa_runtime/models/effect_records.c
     src/xwa_runtime/models/explosion_effects.c
@@ -385,7 +384,6 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/suns.c
     src/xwa_remaster/billboard_roll.c
     src/xwa_remaster/explosion_layers.c
-    src/xwa_remaster/sixway_explosions.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
     src/xwa_remaster/cockpit_buttons.c

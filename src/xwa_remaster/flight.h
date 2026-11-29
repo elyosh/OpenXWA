@@ -135,8 +135,9 @@ void XwaRemasterFlight_GetExposureDefault(XwaFlightExposureParams* out);
  * (AeronScenePresent_ExposureFromEv100): the fixed one, or the newest the
  * meter read back. 1 before the configuration loads. */
 float XwaRemasterFlight_Exposure(void);
-/* Lights the six-way explosions of `scene` (sixway_explosions.h) with a fixed light from the view's upper left, and
- * no point lights: for the map and the targeting computer. `world_to_view` holds the view's rows. */
+/* Lights the six-way sprites of the explosion effects in `scene` with a fixed light from the view's upper
+ * left, and no point lights: for the map and the targeting computer. `world_to_view` holds the view's rows.
+ */
 void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]);
 /* Logs how many instances and triangles the last frame drew at each level
  * of detail (the film benchmark). */
@@ -302,27 +303,19 @@ typedef struct XwaFlightLodParams {
 void XwaRemasterFlight_GetLod(XwaFlightLodParams* out);
 void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
 
-/* Volume explosions (volume_explosions.h): the game's explosions drawn as
- * volumes instead of their sprites (effects.volume_explosions), played to
- * their end after the game ends the explosion
- * (effects.volume_explosions_full_length), the sparks of laser hits on hulls
- * too (effects.volume_explosions_hit_sparks), and a scale on their size
- * (effects.volume_explosion_size). Edits aren't saved. */
+/* Volume explosions (volume_explosions.h): whether the volume layers of the
+ * explosion effects are drawn as volumes (effects.volume_explosions), and a
+ * scale on their size (effects.volume_explosion_size). Edits aren't saved. */
 typedef struct XwaFlightVolumeExplosionParams {
 	int enabled;
-	int full_length;
-	int hit_sparks;
 	float size;
-	/* The exposure (EV100) at which the explosions look as authored: their
-	 * brightness against the scene, their light included
+	/* The exposure (EV100) at which the volumes and six-way flipbooks look as
+	 * authored: their brightness against the scene, their light included
 	 * (effects.volume_explosion_authored_ev100; higher is brighter); how
 	 * brightly lights brighten their smoke, 1 being the key light as it was
-	 * baked (effects.volume_explosion_smoke_lighting); their light on ships
-	 * relative to their fire (effects.volume_explosion_light); and whether
-	 * that light comes from the volume, or the game's light stays
-	 * (effects.volume_explosions_light_from_volume). */
+	 * baked (effects.volume_explosion_smoke_lighting); and their light on
+	 * ships relative to their fire (effects.volume_explosion_light). */
 	float authored_ev100, smoke_lighting, light;
-	int light_from_volume;
 	/* Scales on the light on the smoke (debug UI only, 1 by default): the
 	 * key light, the point lights and the environment's light. */
 	float sun, point_lights, ambient;

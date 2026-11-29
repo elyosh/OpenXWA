@@ -1,27 +1,24 @@
 /*
- * volume_bake flipbook: an explosion volume's sprites, for the explosion groups a mod draws as volumes
- * (src/xwa_runtime/models/explosion_volumes.h).
+ * volume_bake flipbook: the flat flipbook of an explosion volume. An effect's volume layer draws it where the
+ * volume isn't drawn (modding/explosions.md).
  *
- * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work DIR] FOLDER
- *                      NAME [GROUP:SCALE]...
- *   FOLDER holds the pack, NAME.volume and NAME.yaml: the mod's flight/explosions. Writes the volume's flipbook,
- *   FOLDER/NAME_flipbook.yaml and its pages, from images N pixels wide (512 by default). Each GROUP (2000 to 2006, or
- *   3000 for the hit sparks) is added to FOLDER/explosions.yaml with this volume and SCALE, its largest smoke box over
- *   the extent the game gives each explosion (3.5 keeps about the size of the classic sprites at 1080 lines); the
- *   groups already there are kept. Every group of the volume draws this one flipbook, so they share its pages.
+ * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work
+ * DIR] FOLDER NAME FOLDER holds the pack, NAME.volume and NAME.yaml: the mod's flight/effects/volumes. Writes
+ * the volume's flipbook, FOLDER/NAME_flipbook.yaml and its pages, from images N pixels wide (512 by default).
  *
- * The frames are aeron's own pictures of the volume, drawn by scene_capture (beside volume_bake by default) with the
- * volume alone, seen from far away along its z axis so the view is nearly flat. One image per 64 ms frame of the
- * game, at the middle of the time it shows, as long as the volume (the game frees an explosion when its frames run
- * out). Each image covers the volume's extent (AeronVolumeEffect_Extent), centred on its origin: the game makes a
- * volume that size from its sprite's size, so the sprite and the volume match.
+ * The frames are aeron's own pictures of the volume, drawn by scene_capture (beside volume_bake by default)
+ * with the volume alone, seen from far away along its z axis so the view is nearly flat. One image per 64 ms,
+ * at the middle of the time it shows, as long as the volume. Each image covers the volume's extent
+ * (AeronVolumeEffect_Extent), centred on its origin. An effect draws the flipbook at the size of the volume's
+ * largest smoke box, so the sprite and the volume match.
  *
  * Each frame is drawn twice, over black and over white: the black one is the premultiplied colour, and the
- * difference gives the alpha. The colour is stored over `peak` (by default the brightest frame's 99.9th percentile
- * of its lit pixels; brighter pixels are clipped), sRGB-encoded and premultiplied, and the flipbook's
- * volume_brightness is that peak: in flight, the game multiplies the sprites by it and by the volume explosions'
- * brightness, so they're as bright as the volume. The sun (in the camera's axes: x right, y up, z away from the
- * camera; by default from the upper left, on the camera's side) and the ambient light are baked in.
+ * difference gives the alpha. The colour is stored over `peak` (by default the brightest frame's 99.9th
+ * percentile of its lit pixels; brighter pixels are clipped), sRGB-encoded and premultiplied, and the
+ * flipbook's volume_brightness is that peak: in flight, the game multiplies the sprites by it and by the
+ * volume explosions' brightness, so they're as bright as the volume. The sun (in the camera's axes: x right,
+ * y up, z away from the camera; by default from the upper left, on the camera's side) and the ambient light
+ * are baked in.
  *
  * Work files go to --work DIR, which must not exist, or to a temporary folder that's removed afterwards.
  */
@@ -43,14 +40,8 @@
 #include <unistd.h>
 #endif
 
-#define FB_GAME_FRAME_SECONDS 0.064 /* the game advances an explosion's frame every 16 ticks of 4 ms */
-#define FB_MAX_GROUPS 8
+#define FB_GAME_FRAME_SECONDS 0.064 /* the time each image of the flipbook shows */
 #define FB_DISTANCE 50.0 /* the camera's distance, in extents: the view is nearly flat (scene_capture needs a field of view of 1 degree) */
-
-typedef struct FbGroup {
-	int    group;
-	double scale;
-} FbGroup;
 
 typedef struct FbPack {
 	int    frames;
@@ -272,59 +263,8 @@ static double fb_peak(const float* frames, int game_frames, int pixels) {
 	return peak;
 }
 
-/* Adds `groups` to FOLDER/explosions.yaml, each as {KEY: NAME, scale: S}, keeping the other groups there as they are
- * (volumes or six-way flipbooks). */
-int VolumeExplosions_WriteGroups(const char* folder, const char* key, const char* name, const int* groups, const double* scales,
-								 int count) {
-	char             path[1100], line[8][160];
-	int              kept = 0;
-	AeronVfs*        vfs  = AeronVfs_Create(NULL);
-	AeronConfigFile* file = NULL;
-	AeronConfigError error;
-	memset(&error, 0, sizeof error);
-	if (vfs && AeronVfs_SetRoot(vfs, AERON_VFS_ROOT_ASSET, folder) &&
-		AeronVfs_Exists(vfs, AERON_VFS_ROOT_ASSET, "explosions.yaml")) {
-		if (!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_ASSET, "explosions.yaml", &file, &error)) {
-			AeronVfs_Destroy(vfs);
-			return fb_error("the folder's explosions.yaml can't be read", error.message);
-		}
-		const AeronConfigNode* old = AeronConfigNode_MapGet(AeronConfigFile_Root(file), "groups");
-		for (size_t i = 0; i < AeronConfigNode_MapCount(old) && kept < 8; ++i) {
-			const int              group = atoi(AeronConfigNode_MapKeyAt(old, i));
-			const AeronConfigNode* entry = AeronConfigNode_MapValueAt(old, i);
-			int                    baked = 0;
-			for (int g = 0; g < count; ++g)
-				baked |= groups[g] == group;
-			if (baked)
-				continue;
-			const char* kind = AeronConfigNode_MapGet(entry, "sixway") ? "sixway" : "volume";
-			snprintf(line[kept], sizeof line[kept], "  %d: {%s: %s, scale: %g}\n", group, kind,
-					 AeronConfigNode_String(AeronConfigNode_MapGet(entry, kind), "?"),
-					 AeronConfigNode_Float(AeronConfigNode_MapGet(entry, "scale"), 0));
-			++kept;
-		}
-		AeronConfigFile_Destroy(file);
-	}
-	AeronVfs_Destroy(vfs);
-	snprintf(path, sizeof path, "%s/explosions.yaml", folder);
-	FILE* y = fopen(path, "w");
-	if (!y)
-		return fb_error("can't write", path);
-	fputs("# The explosion groups drawn as volumes or six-way flipbooks (src/xwa_runtime/models/explosion_volumes.h): each\n"
-		  "# one's volume (its pack and flipbook, <volume>_flipbook.yaml, beside this file) or six-way flipbook\n"
-		  "# (<name>_sixway.yaml), and its scale: the largest smoke box over the extent the game gives each explosion.\n"
-		  "# Written by volume_bake flipbook and volume_bake sixway. A group left out keeps the mod's sprites.\n"
-		  "groups:\n",
-		  y);
-	for (int i = 0; i < kept; ++i)
-		fputs(line[i], y);
-	for (int g = 0; g < count; ++g)
-		fprintf(y, "  %d: {%s: %s, scale: %g}\n", groups[g], key, name, scales[g]);
-	return fclose(y) == 0 ? 1 : fb_error("can't write", path);
-}
-
-/* Writes FOLDER/NAME_flipbook.yaml and its pages. Each frame's size is its width in pixels, for the map and the
- * targeting computer; in flight, the game draws it at each group's scale instead. */
+/* Writes FOLDER/NAME_flipbook.yaml and its pages. Each frame's size is its width in pixels; an effect draws
+ * it at the size of its volume layer instead. */
 static int fb_write_flipbook(const char* folder, const char* name, const float* frames, int game_frames, int pixels,
 							 double peak) {
 	const size_t n   = (size_t)pixels * pixels;
@@ -347,8 +287,9 @@ static int fb_write_flipbook(const char* folder, const char* name, const float* 
 	}
 	char comment[320], extra[128], base[96];
 	snprintf(comment, sizeof comment,
-			 "# The flipbook of the explosion volume %s, written by volume_bake flipbook: premultiplied colours, times\n"
-			 "# volume_brightness the volume's radiance. Each group of explosions.yaml draws it at its own scale.\n",
+			 "# The flipbook of the explosion volume %s, written by volume_bake flipbook: premultiplied "
+			 "colours, times\n"
+			 "# volume_brightness the volume's radiance.\n",
 			 name);
 	snprintf(extra, sizeof extra, "volume_brightness: %.9g\n", peak);
 	snprintf(base, sizeof base, "%s_flipbook", name);
@@ -370,7 +311,7 @@ static int fb_parse_vec3(const char* s, double v[3]) {
 int VolumeFlipbook_Main(int argc, char** argv) {
 	char        scene_capture[1024], work[1024] = "";
 	double      sun[3] = { -0.45, 0.55, -0.70 }, ambient = 0.0, peak = 0.0;
-	const char* pos[2 + FB_MAX_GROUPS];
+	const char* pos[2];
 	int         npos = 0, keep = 0, pixels = 512;
 	/* scene_capture beside this program */
 	snprintf(scene_capture, sizeof scene_capture, "%s", argv[0]);
@@ -394,27 +335,15 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 			keep = 1;
 		} else if (argv[i][0] == '-' && argv[i][1] == '-') {
 			return fb_exit(2, "unknown option", argv[i]);
-		} else if (npos < 2 + FB_MAX_GROUPS)
+		} else if (npos < 2)
 			pos[npos++] = argv[i];
 		else
-			return fb_exit(2, "too many groups", NULL);
+			return fb_exit(2, "give FOLDER NAME and nothing more", argv[i]);
 	}
 	if (npos < 2)
-		return fb_exit(2, "give FOLDER NAME [GROUP:SCALE]...", NULL);
+		return fb_exit(2, "give FOLDER NAME", NULL);
 	if (pixels < 4 || pixels > 2048)
 		return fb_exit(2, "--pixels is 4 to 2048", NULL);
-	FbGroup groups[FB_MAX_GROUPS];
-	int     count = 0;
-	for (int i = 2; i < npos; ++i) {
-		FbGroup* g = &groups[count++];
-		char     end;
-		if (sscanf(pos[i], "%d:%lf%c", &g->group, &g->scale, &end) != 2 ||
-			!((g->group >= 2000 && g->group <= 2006) || g->group == 3000) || !(g->scale > 0 && g->scale <= 1000))
-			return fb_exit(2, "a group is GROUP:SCALE, the group 2000 to 2006 or 3000, its scale above 0, at most 1000", pos[i]);
-		for (int k = 0; k + 1 < count; ++k)
-			if (groups[k].group == g->group)
-				return fb_exit(2, "a group is given twice", pos[i]);
-	}
 	const char* folder = pos[0];
 	const char* name   = pos[1];
 	char        program[1024];
@@ -428,8 +357,8 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 		fprintf(stderr, "flipbook: the smoke reaches %.0f%% past the sprite's edge from the volume's centre; it's cut there\n",
 				100.0 * (pack.reach / (0.5 * pack.extent) - 1.0));
 	const int game_frames = (int)ceil(pack.frames * pack.frame_seconds / FB_GAME_FRAME_SECONDS - 1e-6);
-	if (game_frames < 1 || game_frames > 255)
-		return fb_exit(1, "the volume lasts too long for the game's frame counter (255 frames of 64 ms)", NULL);
+	if (game_frames < 1 || game_frames > 1024)
+		return fb_exit(1, "the volume lasts too long: a flipbook has at most 1024 images of 64 ms", NULL);
 	if (!work[0] ? !fb_temp_folder(work, sizeof work) : !BakeSprites_MakeDirs(work))
 		return fb_exit(1, "can't make the work folder", work);
 	char   black[1100], white[1100];
@@ -444,13 +373,6 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 	ok = ok && fb_write_flipbook(folder, name, frames, game_frames, pixels, peak);
 	if (ok)
 		printf("%s_flipbook: %d frames of %d px, volume_brightness %.4g\n", name, game_frames, pixels, peak);
-	int    group_ids[8];
-	double group_scales[8];
-	for (int g = 0; g < count && g < 8; ++g)
-		group_ids[g] = groups[g].group, group_scales[g] = groups[g].scale;
-	ok = ok && (count == 0 || VolumeExplosions_WriteGroups(folder, "volume", name, group_ids, group_scales, count));
-	for (int g = 0; ok && g < count; ++g)
-		printf("group %d: %s, scale %g\n", groups[g].group, name, groups[g].scale);
 	free(frames);
 	if (!keep)
 		fb_remove_folder(work);

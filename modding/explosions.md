@@ -1,21 +1,16 @@
 # Explosions
 
-A mod can change how the HD renderer draws explosions in two ways:
+A mod changes how the HD renderer draws explosions with its effect file,
+`flight/effects/explosion_effects.yaml`. It has named effects, made of
+layers such as six-way flipbooks, volumes, flat sprites, flashes and
+shockwaves, and rules that pick an effect for each explosion from what
+caused it: a destroyed craft, a warhead hit, a hull explosion of a dying
+ship, and so on. An effect also decides how long the game keeps its
+explosion. See [Effects](#effects), [Rules](#rules) and [How long an
+explosion lasts](#how-long-an-explosion-lasts).
 
-- **Effect files** (`flight/effects/explosion_effects.yaml`): named effects,
-  made of layers such as six-way flipbooks, volumes, flat sprites, flashes
-  and shockwaves, and rules that pick an effect for each explosion from
-  what caused it: a destroyed craft, a warhead hit, a hull explosion of a
-  dying ship, and so on. See [Effects](#effects) and [Rules](#rules).
-- **`flight/explosions/explosions.yaml`**: a six-way flipbook or an
-  explosion volume for each of the image groups 2000 to 2006 and 3000.
-  Explosions that no rule gives an effect are still drawn this way. The
-  file also still sets how long the explosions of its six-way groups last.
-  See [explosions.yaml](#explosionsyaml).
-
-An explosion that gets nothing from either file is drawn with the mod's
-sprites, or the game's. The classic renderer always draws the original
-sprites.
+An explosion that no rule gives an effect is drawn with the mod's sprites,
+or the game's. The classic renderer always draws the original sprites.
 
 ## Files
 
@@ -25,8 +20,6 @@ sprites.
 | `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
 | `flight/effects/volumes/<name>_flipbook.yaml`, `<name>_flipbook.ktx2` | a volume's flat flipbook, drawn when the volume isn't |
-| `flight/explosions/explosions.yaml` | the groups drawn as six-way flipbooks or volumes |
-| `flight/explosions/<name>_sixway.yaml`, `<name>.volume`, ... | the flipbooks and volumes of `explosions.yaml` |
 
 `flight/effects/` also holds the libraries of animated materials
 ([Materials](materials.md)), so a library can't be named
@@ -78,7 +71,8 @@ effects:
 An effect has either `layers` or `variants`, a list of `{weight, layers}`.
 Each explosion picks one variant, and variants with more weight are picked
 more often. An effect can also have a `light` ([The light](#the-light)),
-and a `lifetime_ms` that the game doesn't use yet.
+and a `lifetime_ms`, how long the game keeps the explosion ([How long an
+explosion lasts](#how-long-an-explosion-lasts)). It can be a range.
 
 Effect names are lower-case letters, digits and `_`.
 
@@ -270,8 +264,8 @@ it, so the ramp is ignored, with a warning in the log.
 | `strength` | multiplies the light. Random |
 
 Light from a flipbook or a volume follows the volume explosions'
-brightness and light settings, like the light of the explosions in
-`explosions.yaml`. Near the cockpit, an explosion's
+brightness and light settings (`effects.volume_explosion_authored_ev100`
+and `effects.volume_explosion_light`). Near the cockpit, an explosion's
 light is dimmed (`point_lights.cockpit_explosion_light_scale`). An
 effect's light doesn't light its own six-way layers: the fire's glow
 already does.
@@ -344,8 +338,7 @@ The names of genera, object types and weapons are those of the mod files
 ([Object types](reference/object_types.md), [Weapons](reference/weapons.md)).
 When a mod renames an object type, its rules use the new name.
 
-An explosion that no rule gives an effect is drawn as it is without the
-effect files: by [explosions.yaml](#explosionsyaml), or with the sprites.
+An explosion that no rule gives an effect is drawn with the sprites.
 
 ### Explosions without a slot
 
@@ -358,56 +351,39 @@ this off for a cause.
 
 ## How long an explosion lasts
 
-The effects don't change how long the game's explosions last yet. The
-game ends an explosion after the last image of its image group, one image
-per 64 ms step. For a group that `explosions.yaml` draws with a six-way
-flipbook, the explosion lasts the flipbook's duration divided by its
-`speed`. A layer that plays longer lingers ([Lingering](#lingering)).
+The game keeps an explosion that has an effect for as long as its effect
+says:
+
+- the effect's `lifetime_ms`;
+- without it, until its last layer ends. A layer ends after its delay and
+  its `duration_ms`, or once its flipbook, volume or images have played at
+  its speed, from `start_ms`. Looping layers don't count, so an effect
+  whose layers all loop needs `lifetime_ms`. The log warns about it.
+
+The game ends the explosion on its first 4 ms step after that time. Until
+then, the classic renderer shows the last image of its image group.
+
+An explosion without an effect, or whose rule says `none`, ends after the
+last image of its image group, one image every 64 ms, as in the original
+game. So does an explosion whose effect gives no time, such as one whose
+flipbooks are missing.
+
+A layer that plays longer than its explosion lingers ([Lingering](#lingering)).
+So a long, smoky effect can have a short `lifetime_ms`: its smoke plays on,
+and its slot is free again sooner, so that more of a dying ship's hull
+explosions get a slot ([Explosions without a slot](#explosions-without-a-slot)).
 
 The game uses this time in its simulation: it decides when explosion slots
 become free, and so which later explosions happen and do their splash
-damage. A
-homing warhead fired at a craft that blew up flies around its explosion
-until the explosion ends, then detonates. A film or a multiplayer game
-plays correctly only with the same mod.
-
-## explosions.yaml
-
-```yaml
-groups:
-  2000: {sixway: explosion001, scale: 3.5, speed: 0.5}
-  2001: {volume: explosion001, scale: 3.5}
-  3000: {sixway: explosion001, scale: 0.45, speed: 0.5}
-```
-
-Each key is an image group: 2000 to 2006, or 3000. Each group has these
-keys:
-
-| Key | Meaning |
-|-|-|
-| `sixway` | The name of a six-way flipbook, `<name>_sixway.yaml` in `flight/explosions/`. |
-| `volume` | The name of a volume, `<name>.volume` and `<name>.yaml` in `flight/explosions/`. Letters, digits, `_` and `-`. |
-| `scale` | How large the explosion is (see [Size](#size)). Above 0, and at most 1000. |
-| `speed` | For a six-way flipbook: how fast it plays, 1 as baked. |
-
-A group has `sixway` or `volume`. Several groups can use the same flipbook
-or volume, and the game loads it once.
-
-A group drawn as a six-way flipbook lasts as long as the flipbook plays:
-its duration over `speed`, at most 255 steps of 64 ms. A group drawn as a
-volume lasts as long as its volume's flat flipbook, one picture per step.
-
-A group that isn't in the file keeps the mod's sprites. To keep sprites
-for every explosion, leave the file out.
-
-If `explosions.yaml` has a mistake, or a volume in it has no flipbook, the
-game stops with an error that names the file.
+damage. A homing warhead fired at a craft that blew up flies around its
+explosion until the explosion ends, then detonates. A film or a
+multiplayer game plays correctly only with the same mod.
 
 ## Size
 
 When the game creates an explosion, it gives it a size, called its extent.
-`explosions.yaml` and the sprites use it; the effects don't (see
-[Lengths](#lengths)). The extent depends on what the explosion is:
+The sprites use it; the effects don't (see [Lengths](#lengths)). The
+extent depends on what the explosion is:
 
 | Explosion | Extent |
 |-|-|
@@ -425,23 +401,13 @@ When the game creates an explosion, it gives it a size, called its extent.
 
 The length of a model is the longest side of its bounding box.
 
-The largest box that the volume's or the flipbook's smoke fills during the
-explosion is `scale` times the extent. So a fighter's explosion with a
-scale of 3.5 is 3.5 times as long as the fighter. A volume's flat flipbook
-is drawn at the same size as the volume.
-
-A scale of 3.5 for the explosions and 0.45 for the sparks gives about the
-same sizes as the sprites of X-Wing Alliance Upgrade.
-
-The player can also make all the volumes larger or smaller with the
-`effects.volume_explosion_size` setting. This doesn't change the sprites.
-
 The `explosions` section of `flight/flight.yaml` can make the explosions
 of destroyed craft stop moving. See [Flight](flight.md#explosions).
 
 ## A volume's flat flipbook
 
-The game shows a volume's flat flipbook instead of the volume:
+A volume layer without a `fallback` draws the volume's flat flipbook
+instead of the volume:
 
 - when the player turns volume explosions off (`effects.volume_explosions`
   in the settings, or Effects > Explosions in the debug menu);
@@ -453,18 +419,13 @@ left. Each sprite is as bright as its volume. When the player makes the
 volumes brighter or darker with `effects.volume_explosion_authored_ev100`,
 the sprites follow.
 
-`volume_bake flipbook` makes a volume's flipbook and adds groups to
-`explosions.yaml`:
+`volume_bake flipbook` makes a volume's flipbook, next to the volume:
 
 ```sh
-volume_bake flipbook <mod>/flight/explosions explosion001 2000:3.5 2001:3.5 3000:0.45
+volume_bake flipbook <mod>/flight/effects/volumes explosion001
 ```
 
-The first two arguments are the folder and the name of the volume. Each
-group after them is `<group>:<scale>`. The command keeps the groups that
-are already in `explosions.yaml`. Run it again for each volume. When you
-change only a scale, you can edit `explosions.yaml` instead. For a volume
-that only effects use, run it in `flight/effects/volumes/` without groups.
+The two arguments are the folder and the name of the volume.
 
 The command draws the volume with `scene_capture`, which must be next to
 `volume_bake`. It takes about 10 seconds.
@@ -484,14 +445,10 @@ and how many effects, rules, flipbooks and volumes the game loaded.
 
 In the debug menu, the Explosions window (Effects > Explosions) lists the
 explosions of the camera's region with their cause, their effect and
-variant, and the part of the rule that picked it. It also counts the
-effects drawn, those lingering, the sprites of the frame, and the copies
-left out because a limit was reached.
+variant, how long the effect makes them last, and the part of the rule
+that picked the effect. It also counts the effects drawn, those lingering,
+the sprites of the frame, and the copies left out because a limit was
+reached.
 
 Turn volume explosions on in the settings (`effects.volume_explosions:
 true`), or in the debug menu under Effects > Explosions.
-
-If the mod has volumes in `flight/explosions/` but no `explosions.yaml`,
-the game can still draw them, for tests: every explosion of the groups 2000
-to 2006 then picks one of the volumes, at the size of the mod's sprites.
-Ship an `explosions.yaml` with your mod.

@@ -21,7 +21,6 @@ my-mod/
                         explosion effects: explosion_effects.yaml,
                         flipbooks/ and volumes/
     environments/       environments.yaml and the sky images
-    explosions/         explosions.yaml, and its six-way flipbooks and volumes
     missions/           one file per mission
     fonts/              fonts in flight
   frontend/

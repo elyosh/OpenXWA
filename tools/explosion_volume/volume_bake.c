@@ -1368,23 +1368,25 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 
 /* ---- main ---- */
 
-static const char* USAGE = "Usage: volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
-						   "       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
-						   "                        [--work DIR] FOLDER NAME [GROUP:SCALE]...\n"
-						   "       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
-						   "                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
-						   "  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
-						   "         the pack.\n"
-						   "  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, with\n"
-						   "         its axes.json); --look adds the colour treatment's parameters to NAME.yaml. The frames' playback\n"
-						   "         rate: \"playback_fps\" in EXPORT_DIR/export.json, or --playback-fps N, which wins over it.\n"
-						   "         --cutoff C drops the smoke thinner than C, an optical depth per metre (the fit's k times the\n"
-						   "         density); 0.0045 by default, 0 keeps all of it.\n"
-						   "  flipbook: the sprites of the volume FOLDER/NAME (FOLDER: the mod's flight/explosions),\n"
-						   "         FOLDER/NAME_flipbook.yaml, from N-pixel images (512); each GROUP (2000 to 2006, or 3000 for the hit\n"
-						   "         sparks) goes in FOLDER/explosions.yaml with this volume and SCALE, its largest smoke box over the\n"
-						   "         extent the game gives each explosion (3.5: about the classic sprites' size at 1080 lines).\n"
-						   "  FRAMES: 0-99:1 (first-last:stride) or 0,2,4.\n";
+static const char* USAGE =
+	"Usage: volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
+	"       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
+	"                        [--work DIR] FOLDER NAME\n"
+	"       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
+	"                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
+	"  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
+	"         the pack.\n"
+	"  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, "
+	"with\n"
+	"         its axes.json); --look adds the colour treatment's parameters to NAME.yaml. The frames' "
+	"playback\n"
+	"         rate: \"playback_fps\" in EXPORT_DIR/export.json, or --playback-fps N, which wins over it.\n"
+	"         --cutoff C drops the smoke thinner than C, an optical depth per metre (the fit's k times the\n"
+	"         density); 0.0045 by default, 0 keeps all of it.\n"
+	"  flipbook: the flat flipbook of the volume FOLDER/NAME (FOLDER: the mod's flight/effects/volumes),\n"
+	"         FOLDER/NAME_flipbook.yaml, from N-pixel images (512). An effect's volume layer draws it where\n"
+	"         the volume isn't drawn.\n"
+	"  FRAMES: 0-99:1 (first-last:stride) or 0,2,4.\n";
 
 static int parse_frames(const char* s, int* frames, int max) {
 	int a0, a1, st, n = 0;

@@ -10,7 +10,6 @@
 #include "xwa/util/memory.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_screens.h"
-#include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/mission_art.h"
 #include "xwa_runtime/models/mod_files.h"
 
@@ -524,38 +523,6 @@ static XwaGeometryEntry* geometry_entry(const char* key, int* found) {
 	return entry;
 }
 
-/* A six-way flipbook's group (explosion_volumes.h): one frame per 64 ms step of its lifetime at its speed, each the
-   size of its pictures, in the game's units, as a volume's flipbook has. Its images come from the six-way flipbook. */
-static const XwaGeometryAtlas* geometry_sixway(const char* key, const XwaExplosionVolume* sixway) {
-	int found;
-	XwaGeometryEntry* entry = geometry_entry(key, &found);
-	XwaGeometryAtlas* atlas;
-
-	if (entry == NULL || found) {
-		return entry ? entry->atlas : NULL;
-	}
-	atlas = (XwaGeometryAtlas*)calloc(1, sizeof(*atlas));
-	if (atlas == NULL) {
-		return NULL;
-	}
-	atlas->frames = (XwaGeometryFrame*)calloc((size_t)sixway->frames, sizeof(*atlas->frames));
-	if (atlas->frames == NULL) {
-		free(atlas);
-		return NULL;
-	}
-	atlas->frame_count = atlas->classic_frames = sixway->frames;
-	atlas->units = XWA_GEOMETRY_UNITS_GAME;
-	atlas->layout = -1;
-	for (int i = 0; i < sixway->frames; ++i) {
-		atlas->frames[i].id = i;
-		atlas->frames[i].size[0] = atlas->frames[i].size[1] = (float)sixway->pixels;
-	}
-	entry->atlas = atlas;
-	Aeron_LogVerbose("xwa.frontend", "%s: the six-way flipbook %s, %d frames at speed %g", key, sixway->volume,
-					 sixway->frames, sixway->speed);
-	return atlas;
-}
-
 static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_path, const char* path,
 											 int needs_id) {
 	int found;
@@ -622,23 +589,10 @@ const XwaGeometryAtlas* XwaFrontendGeometry_FindGroup(int group) {
 	char key[XWA_GEOMETRY_KEY_SIZE];
 	char path[160];
 	const XwaGeometryAtlas* atlas;
-	const XwaExplosionVolume* volume;
 	const char* art;
 
 	art = XwaMissionArt_GroupSource(group);
-	volume = XwaExplosionVolumes_Find(group);
-	if (volume != NULL && volume->sixway) {
-		/* drawn as a six-way flipbook: frames for its lifetime (explosion_volumes.h) */
-		snprintf(key, sizeof(key), "explosions/group_%d", group);
-		return geometry_sixway(key, volume);
-	}
-	if (volume != NULL) {
-		/* drawn as a volume: its volume's flipbook (explosion_volumes.h) */
-		char base[128];
-		XwaExplosionVolumes_FlipbookBase(volume, base, sizeof(base));
-		snprintf(key, sizeof(key), "explosions/group_%d", group);
-		snprintf(path, sizeof(path), "%s.yaml", base);
-	} else if (art != NULL) {
+	if (art != NULL) {
 		/* The mission's own art (mission_art.h). */
 		snprintf(key, sizeof(key), "%s/group_%d", art, group);
 		snprintf(path, sizeof(path), "resdata/mission_art/%s/group_%d.yaml", art, group);
@@ -1029,7 +983,6 @@ void XwaFrontendGeometry_Shutdown(void) {
 	free(g_geometryEntries);
 	g_geometryEntries = NULL;
 	g_geometryEntryCount = 0;
-	XwaExplosionVolumes_Shutdown();
 	g_geometryEntryCapacity = 0;
 	free((void*)g_geometryDescriptors);
 	g_geometryDescriptors = NULL;

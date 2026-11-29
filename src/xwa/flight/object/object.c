@@ -11,6 +11,7 @@
 #include "xwa/flight/ai/paiman.h"
 #include "xwa/flight/ai/paiorder.h"
 #include "xwa/flight/flight.h"
+#include "xwa/flight/flight_light.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
@@ -1853,6 +1854,16 @@ void Object_UpdateLifetimeAndMovement(void) {
 					}
 
 					default:
+#ifdef XWA_MODERN
+						/* An explosion that its effect gives a lifetime (effect_records.h) ends here. In a
+						   craft slot, it clears the craft's AI link, as the end of its images does
+						   (FlightObject_UpdateSpecialBehavior). */
+						if (genus == GENUS_Explosion && objIdx >= g_activeRegionObjectSlotStart &&
+							objIdx < g_activeRegionCraftObjectSlotEnd && obj->mobj->pCraft != NULL &&
+							XwaEffectRecords_EndsByLifetime(objIdx)) {
+							Craft_ClearEffectiveAiObjectLink(obj->mobj->pCraft);
+						}
+#endif
 						obj->objectType = OBJ_None;
 						goto advance;
 				}

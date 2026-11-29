@@ -58,8 +58,10 @@ static const char* const s_siteNames[XWA_PARTICLE_SITE_COUNT] = {
 
 static uint32_t s_tick;
 static XwaExplosionRecord s_explosions[XWA_MAX_OBJECTS];
-/* The slots whose explosion record was started or changed since the last XwaEffectRecords_PickEffects, and
-   still needs its effect. */
+/* The slots whose explosion record was started or changed since the last XwaEffectRecords_PickEffects.
+   s_pickPending is PICK_NEEDED until the effect is picked, then PICKED until the end of the step starts the
+   countdown of the lifetime. */
+enum { PICK_NONE = 0, PICK_NEEDED, PICKED };
 static uint16_t s_pickSlots[XWA_MAX_OBJECTS];
 static uint8_t s_pickPending[XWA_MAX_OBJECTS];
 static uint32_t s_pickCount;
@@ -157,10 +159,14 @@ void XwaEffectRecords_InitRecord(XwaExplosionRecord* record, int cause) {
 /* Marks the explosion in `slot` to get its effect at the next XwaEffectRecords_PickEffects, when its spawn
    site has finished writing its record. */
 static void EffectRecords_PickLater(uint32_t slot) {
-	if (slot < XWA_MAX_OBJECTS && !s_pickPending[slot]) {
-		s_pickPending[slot] = 1;
+	if (slot >= XWA_MAX_OBJECTS) {
+		return;
+	}
+	if (s_pickPending[slot] == PICK_NONE) {
 		s_pickSlots[s_pickCount++] = (uint16_t)slot;
 	}
+	/* a record changed after an early pick is picked again */
+	s_pickPending[slot] = PICK_NEEDED;
 }
 
 /* Writes into `record` the effect that the rules give it. `explosion_id` is its slot, or the hash of its
@@ -176,16 +182,72 @@ static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id
 	record->unplaced = pick.unplaced;
 }
 
-void XwaEffectRecords_PickEffects(void) {
+/* Picks the effect of the explosion that starts in `slot`, and its lifetime. */
+static void EffectRecords_PickStart(uint32_t slot) {
+	XwaExplosionRecord* record = &s_explosions[slot];
+
+	EffectRecords_Pick(record, slot);
+	record->lifetime_ticks = XwaExplosionEffects_LifetimeTicks(record, slot);
+}
+
+/* Starts the countdown of the lifetime of the explosion in `slot`, at the end of a step of `stepTicks`. */
+static void EffectRecords_StartCountdown(uint32_t slot, uint16_t stepTicks) {
+	const XwaExplosionRecord* record = &s_explosions[slot];
+	MobileObject* mobj;
+	uint32_t gone;
+	uint32_t left;
+
+	if (record->lifetime_ticks == 0 || g_objectTable == NULL || slot >= g_objectTableSlotCount) {
+		return;
+	}
+	mobj = g_objectTable[slot].mobj;
+	if (g_objectTable[slot].objectType == OBJ_None || g_objectTable[slot].genusId != GENUS_Explosion ||
+		mobj == NULL) {
+		return;
+	}
+	/* The ticks since the explosion started, this step's included: the step that made it didn't count them.
+	   The timer must not be 0, which means no lifetime. */
+	gone = s_tick + stepTicks - record->start_tick;
+	left = record->lifetime_ticks > gone ? record->lifetime_ticks - gone : 1;
+	if (slot >= g_localTransientSlotStart && slot < g_localTransientSlotEnd) {
+		/* the game doesn't count the timers of these slots, so this one is only the lifetime's
+		   (FlightObject_UpdateDebrisAndTransientAnimations counts it) */
+		mobj->lifetimeTimer = left;
+	} else if (mobj->lifetimeTimer == 0 || mobj->lifetimeTimer > left) {
+		/* a fragment that has a shorter timer of its own keeps it */
+		mobj->lifetimeTimer = left;
+	}
+}
+
+void XwaEffectRecords_PickEffects(uint16_t stepTicks) {
 	uint32_t i;
 
 	for (i = 0; i < s_pickCount; ++i) {
 		const uint16_t slot = s_pickSlots[i];
 
-		s_pickPending[slot] = 0;
-		EffectRecords_Pick(&s_explosions[slot], slot);
+		if (s_pickPending[slot] == PICK_NEEDED) {
+			EffectRecords_PickStart(slot);
+		}
+		s_pickPending[slot] = PICK_NONE;
+		EffectRecords_StartCountdown(slot, stepTicks);
 	}
 	s_pickCount = 0;
+}
+
+int XwaEffectRecords_EndsByLifetime(uint32_t slot) {
+	if (slot >= XWA_MAX_OBJECTS) {
+		return 0;
+	}
+	if (s_pickPending[slot] == PICK_NEEDED) {
+		EffectRecords_PickStart(slot);
+		s_pickPending[slot] = PICKED;
+	}
+	return s_explosions[slot].lifetime_ticks != 0;
+}
+
+int XwaEffectRecords_LifetimeCounting(uint32_t slot) {
+	return slot < XWA_MAX_OBJECTS && s_pickPending[slot] == PICK_NONE &&
+		   s_explosions[slot].lifetime_ticks != 0;
 }
 
 void XwaEffectRecords_PickAllEffects(void) {

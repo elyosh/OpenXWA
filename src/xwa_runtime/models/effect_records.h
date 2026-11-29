@@ -10,10 +10,12 @@
  * Times are in flight ticks (4 ms) from this module's own counter. It starts at 0 when a mission loads and
  * never goes back, unlike g_gameTime, which goes back to 0 when the player enters a hangar.
  *
- * The game writes these records but never reads them, and writing them calls no random generator, so they
- * don't change the simulation. The snapshot passes them to the renderer. When a film starts recording, it
- * saves the counter and the records of the living explosions and dying craft (film_state.h), so a playback
- * starts with the same values. */
+ * Writing them calls no random generator. The game only reads one value back: the lifetime that an
+ * explosion's effect gives it (XwaExplosionRecord.lifetime_ticks), which decides when the explosion ends. An
+ * explosion without an effect ends as in the original game, so without effect files the simulation doesn't
+ * change. The snapshot passes the records to the renderer. When a film starts recording, it saves the counter
+ * and the records of the living explosions and dying craft (film_state.h), so a playback starts with the same
+ * values. */
 
 #include <stdint.h>
 
@@ -95,6 +97,11 @@ typedef struct XwaExplosionRecord {
 	uint16_t effect;
 	uint16_t variant;
 	uint8_t unplaced;
+	/* How many ticks the explosion lasts from start_tick, from its effect
+	   (XwaExplosionEffects_LifetimeTicks). 0: it ends after the last image of its image group, as in the
+	   original game. It's set once, when the explosion starts, and films save it: a playback of an older film
+	   keeps the original's ends. */
+	uint32_t lifetime_ticks;
 } XwaExplosionRecord;
 
 /* An explosion that the game tried to make and couldn't, because no slot was free. The record has no object,
@@ -183,12 +190,22 @@ void XwaEffectRecords_LoadMission(void);
 void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks);
 uint32_t XwaEffectRecords_Tick(void);
 
-/* Picks the effect of each explosion whose record was started or changed since the last call. Call it at the
-   end of each flight step, when the spawn sites have finished their records. The snapshot also calls it, in
-   case a step stopped early. Unplaced explosions get their effect when they're added. */
-void XwaEffectRecords_PickEffects(void);
-/* Picks the effect of every slot's explosion, after a film has restored the records. */
+/* Picks the effect and the lifetime of each explosion whose record was started or changed since the last
+   call, and starts the countdown of the lifetime: the object's lifetimeTimer. Call it at the end of each
+   flight step, when the spawn sites have finished their records, with the ticks that the step took (they're
+   counted as already gone). The snapshot also calls it, with 0, in case a step stopped early. Unplaced
+   explosions get their effect when they're added. */
+void XwaEffectRecords_PickEffects(uint16_t stepTicks);
+/* Picks the effect of every slot's explosion, after a film has restored the records. The lifetimes stay as
+   the film saved them. */
 void XwaEffectRecords_PickAllEffects(void);
+/* Whether the explosion in `slot` ends by its lifetime instead of after the last image of its image group.
+   The frame advance asks it, so it picks the effect at once if the slot is still waiting for the end of the
+   step; the countdown still starts at the end of the step. */
+int XwaEffectRecords_EndsByLifetime(uint32_t slot);
+/* Whether the countdown of the lifetime of the explosion in `slot` has started: it ends by its lifetime, and
+   the step that made it is over. */
+int XwaEffectRecords_LifetimeCounting(uint32_t slot);
 
 /* The record of the explosion in `slot`, or NULL when the slot is out of range. */
 XwaExplosionRecord* XwaEffectRecords_Explosion(uint32_t slot);

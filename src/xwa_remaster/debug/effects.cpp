@@ -419,7 +419,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		ImGui::TreePop();
 	}
 	if (ImGui::TreeNode("Explosions")) {
-		if (ImGui::BeginTable("explosion_list", 9,
+		if (ImGui::BeginTable("explosion_list", 10,
 							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
 								  ImGuiTableFlags_ScrollY,
 							  ImVec2(0.0f, 240.0f))) {
@@ -428,6 +428,8 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 			ImGui::TableSetupColumn("Type");
 			ImGui::TableSetupColumn("Cause");
 			ImGui::TableSetupColumn("Age");
+			/* empty when the explosion ends after the last image of its image group */
+			ImGui::TableSetupColumn("Lifetime");
 			ImGui::TableSetupColumn("Source");
 			ImGui::TableSetupColumn("Weapon");
 			ImGui::TableSetupColumn("Mesh");
@@ -452,6 +454,10 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 				}
 				ImGui::TableNextColumn();
 				ImGui::Text("%u ms", 4u * (snap->effect_tick - r->start_tick));
+				ImGui::TableNextColumn();
+				if (r->lifetime_ticks != 0) {
+					ImGui::Text("%u ms", 4u * r->lifetime_ticks);
+				}
 				ImGui::TableNextColumn();
 				if (r->source_type != 0) {
 					ImGui::Text("%u", r->source_type);
@@ -502,16 +508,10 @@ static void xwa_window_explosions(void*) {
 	XwaFlightVolumeExplosionParams p;
 	XwaRemasterFlight_GetVolumeExplosions(&p);
 	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
-	ImGui::SetItemTooltip("Draws the explosions as the mod's volume explosions instead of their sprites.\n"
-						  "Only the drawing changes: a film plays back the same either way.");
-	changed |= XwaDebug_Checkbox("Full length", &p.full_length);
-	ImGui::SetItemTooltip("Plays each volume to its end after the game ends the explosion, where it was,\n"
-						  "without its light or lens flare. Off, the volume stops when the game ends it.");
-	changed |= XwaDebug_Checkbox("Hit sparks", &p.hit_sparks);
-	ImGui::SetItemTooltip("Also draws the sparks of laser hits on hulls (art group 3000) as volume explosions.\n"
-						  "They share the 32 volumes per frame with the explosions, nearest first.");
+	ImGui::SetItemTooltip("Draws the volume layers of the explosion effects as volumes.\n"
+						  "Off, they draw their fallback. Only the drawing changes.");
 	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SetItemTooltip("1 makes the largest box the smoke fills the size of the sprite it replaces.");
+	ImGui::SetItemTooltip("Scales the volumes. At 1, they have the size that their layer gives them.");
 	ImGui::SeparatorText("Brightness and light");
 	changed |= ImGui::SliderFloat("Authored look at EV100", &p.authored_ev100, 9.0f, 20.0f, "%.2f");
 	ImGui::SetItemTooltip("At this exposure, the explosions look as their author made them: their fire,\n"
@@ -520,17 +520,15 @@ static void xwa_window_explosions(void*) {
 	changed |= ImGui::SliderFloat("Smoke lighting", &p.smoke_lighting, 0.01f, 100.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SetItemTooltip("How brightly lights brighten the smoke: 1 lights it with the key light as it was baked.\n"
 						  "The sun, the point lights and the ambient light keep their proportions.");
-	changed |= XwaDebug_Checkbox("Light from the volume", &p.light_from_volume);
-	ImGui::SetItemTooltip("The explosions' light comes from their volume, in the colour of their fire.\n"
-						  "Off, they keep the game's light, the same as the sprites.");
 	changed |= ImGui::SliderFloat("Explosion light", &p.light, 0.0f, 4.0f, "%.2f");
 	ImGui::SetItemTooltip("Their light on ships relative to their fire as drawn: 1 matches the fire.");
 	ImGui::SeparatorText("Light on the smoke (checks)");
 	changed |= ImGui::SliderFloat("Sun", &p.sun, 0.0f, 2.0f, "%.2f");
 	ImGui::SetItemTooltip("The key light, which counts as the light the volumes were baked under.");
 	changed |= ImGui::SliderFloat("Point lights", &p.point_lights, 0.0f, 2.0f, "%.2f");
-	ImGui::SetItemTooltip("The scene's point lights (ship lights, bolts, other explosions), relative to the key light.\n"
-						  "An explosion's own light, at its centre, doesn't light its smoke.");
+	ImGui::SetItemTooltip(
+		"The scene's point lights (ship lights, bolts, other explosions), relative to the key light.\n"
+		"An effect's own light doesn't light its smoke.");
 	changed |= ImGui::SliderFloat("Ambient", &p.ambient, 0.0f, 2.0f, "%.2f");
 	ImGui::SetItemTooltip("The environment's light, relative to the key light.");
 	{
@@ -546,22 +544,18 @@ static void xwa_window_explosions(void*) {
 		XwaRemasterFlight_SetVolumeExplosions(&p);
 	}
 	const int assets = XwaVolumeExplosions_AssetCount();
-	if (!p.enabled && !assets) {
-		ImGui::TextDisabled("The mod's flight/explosions/ volumes load when this is first turned on.");
-		return;
-	}
 	if (!assets) {
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "The mod has no volumes in flight/explosions/.");
+		ImGui::TextDisabled("The explosion effects use no volumes.");
 		return;
 	}
 	ImGui::SeparatorText("Volumes");
 	for (int i = 0; i < assets; i++) {
 		ImGui::BulletText("%s", XwaVolumeExplosions_AssetName(i));
 	}
-	int volumes = 0, lingering = 0, sprites = 0;
-	XwaVolumeExplosions_FrameCounts(&volumes, &lingering, &sprites);
-	ImGui::Text("This frame: %d volumes (%d after the game ended them)", volumes, lingering);
-	ImGui::Text("Kept as sprites (over %d): %d", AERON_SCENE_MAX_VOLUME_EFFECTS, sprites);
+	int volumes = 0, fallbacks = 0;
+	XwaVolumeExplosions_FrameCounts(&volumes, &fallbacks);
+	ImGui::Text("This frame: %d volumes", volumes);
+	ImGui::Text("Drawn as their fallback (over %d): %d", AERON_SCENE_MAX_VOLUME_EFFECTS, fallbacks);
 	ImGui::SeparatorText("Streaming");
 	AeronVolumeEffectStreamingStats st;
 	AeronVolumeEffect_GetStreamingStats(&st);

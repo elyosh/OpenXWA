@@ -16,7 +16,7 @@ the menus, such as the videos and the screen layouts.
 |-|-|
 | `resdata/atlas/group_<number>.yaml` | an image group of the game's `RESDATA` files, in the menus and in flight |
 | `resdata/mission_art/<name>/group_<number>.yaml` | an image group, only while a mission that lists `<name>` plays |
-| `flight/explosions/<name>_flipbook.yaml` | the sprites of the explosion groups that a mod draws as 3D volumes, see [Explosions](explosions.md) |
+| `flight/effects/volumes/<name>_flipbook.yaml` | the flat flipbook of a volume, which an explosion effect draws where it doesn't draw the volume, see [Explosions](explosions.md) |
 | `frontend/frontres/<dir>/atlas/<base>.yaml` | the file `FRONTRES/<dir>/<base>.*` of the game folder |
 
 The KTX2 files of an atlas are next to it, with the same name. When the mod
@@ -114,7 +114,8 @@ frames in the order of their `id`.
 
 An image group's atlas with `game_geometry: true` applies to the whole
 game, flight included. The simulation uses its frame counts too, so an
-animation such as an explosion lasts as many frames as the atlas has.
+animation such as an explosion lasts as many frames as the atlas has,
+unless an explosion effect sets how long it lasts ([Explosions](explosions.md#how-long-an-explosion-lasts)).
 
 The image group of the flight font can't use an atlas, because the game
 reads the pixels of its characters. The log says so, and the game uses the
