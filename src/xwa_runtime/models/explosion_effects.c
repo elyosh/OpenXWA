@@ -1,9 +1,11 @@
 #include "xwa_runtime/models/explosion_effects.h"
 
 #include "aeron/aeron.h"
+#include "aeron/asset/flight_names.h"
 #include "aeron/asset/opt_model.h"
 #include "aeron/config_file.h"
 #include "aeron/log.h"
+#include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/assets/object_type_info.h"
 #include "xwa/assets/sprite_resource.h"
@@ -555,6 +557,53 @@ static int ExplosionEffects_ReadLensFlare(const SourceFile* file, const AeronCon
 	return 1;
 }
 
+/* A six-way layer's `loop`: true, false, or {from_ms, to_ms, blend_ms}, each one optional. The blend uses the
+   part of the flipbook just before from_ms, so a longer one than from_ms or than the loop is cut. */
+static int ExplosionEffects_ReadLoop(const SourceFile* file, const AeronConfigNode* node,
+									 XwaEffectLayer* layer) {
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_BOOL) {
+		layer->loop = (uint8_t)AeronConfigNode_Bool(node, 0);
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: loop must be true, false or {from_ms, to_ms, blend_ms}",
+					  file->path, ExplosionEffects_Line(node));
+		return 0;
+	}
+	static const char* const keys[] = { "from_ms", "to_ms", "blend_ms" };
+	ExplosionEffects_WarnUnknownKeys(file, node, "loop", keys, sizeof keys / sizeof keys[0]);
+	float* const out[3] = { &layer->loop_from_ms, &layer->loop_to_ms, &layer->loop_blend_ms };
+	for (int k = 0; k < 3; ++k) {
+		const AeronConfigNode* value = AeronConfigNode_MapGet(node, keys[k]);
+		if (!value)
+			continue;
+		if (!ExplosionEffects_IsNumber(value) || AeronConfigNode_Float(value, 0.0) < 0.0) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: loop.%s must be a number, 0 or more", file->path,
+						  ExplosionEffects_Line(value), keys[k]);
+			return 0;
+		}
+		*out[k] = (float)AeronConfigNode_Float(value, 0.0);
+	}
+	if (AeronConfigNode_MapGet(node, "to_ms") && !(layer->loop_to_ms > layer->loop_from_ms)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: loop.to_ms must come after from_ms", file->path,
+					  ExplosionEffects_Line(node));
+		return 0;
+	}
+	const float longest = layer->loop_to_ms > 0.0f
+							  ? fminf(layer->loop_from_ms, layer->loop_to_ms - layer->loop_from_ms)
+							  : layer->loop_from_ms;
+	if (layer->loop_blend_ms > longest) {
+		Aeron_LogWarn(
+			EFFECTS_LOG,
+			"%s:%d: loop.blend_ms is cut to %g: the blend uses the part of the flipbook just before from_ms, "
+			"so it can't be longer than from_ms or than the loop",
+			file->path, ExplosionEffects_Line(node), longest);
+		layer->loop_blend_ms = longest;
+	}
+	layer->loop = 1;
+	return 1;
+}
+
 /* `fire_ramp`: a list of [place, [r, g, b]], with places from 0 to 1 in order. */
 static int ExplosionEffects_ReadFireRamp(const SourceFile* file, const AeronConfigNode* node,
 										 XwaEffectLayer* layer) {
@@ -595,6 +644,7 @@ static int ExplosionEffects_AddLayer(const XwaEffectLayer* layer) {
 static void ExplosionEffects_SetLayerDefaults(XwaEffectLayer* layer) {
 	memset(layer, 0, sizeof *layer);
 	layer->count.low = layer->count.high = 1.0f;
+	layer->count_per_mesh = -1;
 	layer->speed.low = layer->speed.high = 1.0f;
 	layer->opacity.low = layer->opacity.high = 1.0f;
 	layer->fire_brightness.low = layer->fire_brightness.high = 1.0f;
@@ -764,7 +814,24 @@ static int ExplosionEffects_ReadLayer(const SourceFile* file, const AeronConfigN
 	}
 	/* the other keys; a wrong value skips the layer */
 	int ok = 1;
-	if ((value = ExplosionEffects_LayerKey(&maps, "count")) && ok) {
+	if ((value = ExplosionEffects_LayerKey(&maps, "count")) && ok &&
+		AeronConfigNode_Type(value) == AERON_CONFIG_MAP) {
+		/* {per_mesh: TYPE}: one copy per mesh of that type in the source's model */
+		static const char* const keys[] = { "per_mesh" };
+		const AeronConfigNode* per_mesh = AeronConfigNode_MapGet(value, "per_mesh");
+		const char* name = AeronConfigNode_Type(per_mesh) == AERON_CONFIG_STRING
+							   ? AeronConfigNode_String(per_mesh, NULL)
+							   : NULL;
+		const int type = Aeron_FlightNameFind(AERON_FLIGHT_MESH_TYPES, name);
+		ExplosionEffects_WarnUnknownKeys(file, value, "count", keys, 1);
+		if (type < 0 || type > INT8_MAX) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: count.per_mesh must be a mesh type, such as fuselage or engine", file->path,
+						  ExplosionEffects_Line(value));
+			ok = 0;
+		}
+		layer->count_per_mesh = (int8_t)type;
+	} else if (value && ok) {
 		ok = ExplosionEffects_ReadRangeFrom(file, value, "count", 0.0f, &layer->count);
 		layer->count.low = floorf(layer->count.low), layer->count.high = floorf(layer->count.high);
 	}
@@ -820,8 +887,9 @@ static int ExplosionEffects_ReadLayer(const SourceFile* file, const AeronConfigN
 		ok = ExplosionEffects_ReadRangeFrom(file, value, "frames_per_s", 1e-3f, &layer->frames_per_s);
 		layer->has_frames_per_s = 1;
 	}
-	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE) &&
-		(value = ExplosionEffects_LayerKey(&maps, "loop")))
+	if (ok && kind == XWA_EFFECT_LAYER_SIXWAY && (value = ExplosionEffects_LayerKey(&maps, "loop")))
+		ok = ExplosionEffects_ReadLoop(file, value, layer);
+	else if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = ExplosionEffects_LayerKey(&maps, "loop")))
 		ok = ExplosionEffects_ReadBool(file, value, "loop", &layer->loop);
 	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME &&
 		(value = ExplosionEffects_LayerKey(&maps, "duration_ms"))) {
@@ -1994,18 +2062,29 @@ static float ExplosionEffects_RandomValue(uint32_t explosion_id, uint32_t start_
 	return XwaEffectRange_Value(range, fraction, log_scale);
 }
 
-int XwaExplosionEffects_CopyCount(uint32_t explosion_id, uint32_t start_tick, int layer_index) {
+int XwaExplosionEffects_CopyCount(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index) {
 	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(layer_index);
-	if (!layer)
+	if (!layer || !record)
 		return 0;
-	/* a whole number from low to high, each as likely */
-	const int low = (int)layer->count.low, high = (int)layer->count.high;
-	int count = low;
-	if (high > low)
-		count += (int)(XwaEffectHash_Fraction(XwaEffectHash(explosion_id, start_tick, (uint32_t)layer_index,
-															0xffffffffu, XWA_EFFECT_KEY_COUNT)) *
-					   (float)(high - low + 1));
-	count = count > high ? high : count;
+	int count = 0;
+	if (layer->count_per_mesh >= 0) {
+		/* the meshes of that type in the source's model */
+		const int meshes = record->source_type > 0 && record->source_type < OBJ_Count
+							   ? ModelMesh_GetObjectTypeMeshCount(record->source_type)
+							   : 0;
+		for (int m = 0; m < meshes; ++m)
+			count += (int)ModelMesh_GetObjectTypeMeshType(record->source_type, m) == layer->count_per_mesh;
+	} else {
+		/* a whole number from low to high, each as likely */
+		const int low = (int)layer->count.low, high = (int)layer->count.high;
+		count = low;
+		if (high > low)
+			count += (int)(XwaEffectHash_Fraction(XwaEffectHash(explosion_id, record->start_tick,
+																(uint32_t)layer_index, 0xffffffffu,
+																XWA_EFFECT_KEY_COUNT)) *
+						   (float)(high - low + 1));
+		count = count > high ? high : count;
+	}
 	return count < 0 ? 0 : count > XWA_EFFECT_MAX_LAYER_COPIES ? XWA_EFFECT_MAX_LAYER_COPIES : count;
 }
 
@@ -2120,7 +2199,7 @@ uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uin
 				  0.001;
 	} else {
 		for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
-			const int copies = XwaExplosionEffects_CopyCount(explosion_id, record->start_tick, k);
+			const int copies = XwaExplosionEffects_CopyCount(record, explosion_id, k);
 			for (int c = 0; c < copies; ++c) {
 				XwaEffectCopyTiming timing;
 				XwaExplosionEffects_CopyTiming(record, explosion_id, k, (uint32_t)c, &timing);

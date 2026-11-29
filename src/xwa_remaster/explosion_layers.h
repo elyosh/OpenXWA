@@ -84,9 +84,11 @@ typedef struct XwaExplosionItem {
 	/* half its width and height, and its roll on screen; the same on the frame before */
 	float half_width, half_height, roll;
 	float previous_half_width, previous_half_height, previous_roll;
-	/* six-way: the flipbook, the moment it shows in seconds, and how the sprite changes its look */
+	/* six-way: the flipbook, the moment it shows in seconds, the stretch that loops, and how the sprite
+	   changes its look. With a loop, sixway_time isn't wrapped: the renderer wraps it. */
 	const AeronSixwayEffectAsset* sixway;
 	float sixway_time;
+	AeronSixwayEffectLoop sixway_loop;
 	float smoke_lighting;
 	AeronSceneSixwayEffectLook look;
 	/* sprite and shockwave: the image group and the image in it (from 0); the linear colour, already

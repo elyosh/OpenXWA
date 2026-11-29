@@ -42,6 +42,11 @@ difference: when a part that broke off a craft blows up, the original game
 draws nothing, because it gives the explosion a size of 0. The stock
 `part` effect draws it as long as the part.
 
+A dying craft gets the stock `wreck_flames` effect, from the stock `dying`
+rule: the original's flames (group 2008) at the craft's centre, one sprite
+for each fuselage mesh, on 3 dying craft in 8. A model without a fuselage
+mesh gets none ([A craft's death](#a-crafts-death)).
+
 The stock effects are a good place to start: copy an effect into the mod's
 file under the same name, and the mod's effect replaces the stock one.
 
@@ -119,7 +124,7 @@ picks its own value, and keeps it for its whole life
 | Key | Kinds | Meaning | Default | Random |
 |-|-|-|-|-|
 | `size` | all | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths | needed, except for a flash without an image | yes |
-| `count` | all | how many copies of the layer | 1 | yes |
+| `count` | all | how many copies of the layer, or `{per_mesh: TYPE}`: one copy for each mesh of that type in the source's model, such as `fuselage` or `engine` ([mesh types](reference/model_values.md#mesh-types)). The copies aren't placed on those meshes: `spread` places them | 1 | yes, as a number |
 | `offset` | all | moves the layer along an axis, or toward the camera: `{along: AXIS, metres: M}`, or a length `of: source` ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `offset_m` | all | moves the layer by `[x, y, z]` metres in the effect's axes: +X right, +Y up, +Z forward | none | no |
 | `spread` | all | puts each copy at its own point ([Where a layer is](#where-a-layer-is)) | none | yes |
@@ -128,7 +133,7 @@ picks its own value, and keeps it for its whole life
 | `speed` | `sixway`, `sprite`, `volume` | how fast it plays: a number, or `{reference_m, follows_size, times}` ([Randomness](#randomness)). Volumes only play well up to 1 | 1 | yes |
 | `start_ms` | `sixway`, `volume` | how far into its flipbook or volume it starts | 0 | yes |
 | `frames_per_s` | `sprite` | how fast its images play. Without it, its images play once over `duration_ms` | none | yes |
-| `loop` | `sixway`, `sprite` | starts again when it ends. Six-way flipbooks aren't baked to loop yet, so they jump when they start again | `false` | no |
+| `loop` | `sixway`, `sprite` | `true` starts it again when it ends. A six-way layer can also loop over a stretch of its flipbook: `{from_ms, to_ms, blend_ms}` ([Looping six-way layers](#looping-six-way-layers)) | `false` | no |
 | `duration_ms` | `sprite`, `flash`, `shockwave` | how long it shows. A sprite needs it or `frames_per_s` | needed for a flash and a shockwave | yes |
 | `fade_in_ms`, `fade_out_ms` | all | how long the opacity takes to rise from 0 at the start, and to fall to 0 at the end | 0 | yes |
 | `opacity` | all | multiplies the opacity | 1 | yes |
@@ -241,6 +246,49 @@ A layer starts `delay_ms` after the explosion. A six-way layer shows its
 flipbook at `(time since the layer started) × speed + start_ms`, and ends
 when the flipbook ends. A sprite plays its images at `frames_per_s`, or
 once over `duration_ms`. A flash and a shockwave show for `duration_ms`.
+
+### Looping six-way layers
+
+A six-way layer with `loop` plays a stretch of its flipbook over and over,
+for fires and smoke that last:
+
+```yaml
+loop: true                                          # the whole flipbook
+loop: {from_ms: 1200, to_ms: 2900}                  # from 1.2 s to 2.9 s of the flipbook
+loop: {from_ms: 1200, to_ms: 2900, blend_ms: 500}   # 1.2 s to 2.9 s, blended over the last 500 ms
+```
+
+The times are flipbook times, like `start_ms`. `from_ms` defaults to 0
+and `to_ms` to the flipbook's end. When the layer reaches `to_ms`, it goes
+back to `from_ms`. A layer that starts before `from_ms` plays from its
+start to `to_ms` once, then loops.
+
+A flipbook only stores the motion from each of its frames to the next, so
+it has no motion from the loop's end back to its start. How the jump looks
+depends on `blend_ms`:
+
+- Without `blend_ms`, from the last frame that the flipbook stores before
+  `to_ms` until `to_ms`, the layer cross-fades to the frame at `from_ms`.
+  `from_ms` is moved to the nearest stored frame. This costs nothing
+  extra, and it's for flipbooks made to loop: their end already looks like
+  their start, so the short fade hides the jump. On a flipbook that isn't
+  made to loop, it shows as a quick cross-fade between two different
+  pictures.
+- With `blend_ms`, over the loop's last `blend_ms` the layer fades toward
+  the picture one loop length earlier, so that at `to_ms` it shows exactly
+  the picture at `from_ms`. Any stretch of any flipbook then loops without
+  a seam. The fade uses the part of the flipbook just before `from_ms`, so
+  `blend_ms` can't be longer than `from_ms`, nor than the loop: a longer
+  one is cut, with a warning in the log. While it fades, the layer costs
+  about 1.5 times as much to draw.
+
+Pick a stretch where the explosion has settled into fire or smoke: a
+stretch from the start of an explosion loops its blast. The layer's light
+loops with it.
+
+A looping layer never ends by itself. It stops when the game ends the
+explosion, or when a dying craft blows up. An effect whose layers all loop
+needs a `lifetime_ms` ([How long an explosion lasts](#how-long-an-explosion-lasts)).
 
 ### Lingering
 
@@ -479,7 +527,10 @@ effects:
 
 The `dying` rule takes `default`, `genus` and `type`: the craft's genus and
 object type. A model can have its own, as `dying` in its `effects` group
-([A model's own effects](#a-models-own-effects)).
+([A model's own effects](#a-models-own-effects)). The stock rule gives every
+dying craft `wreck_flames`, the original's flames ([Stock
+effects](#stock-effects)). A mod's entry replaces them for the craft it
+matches, and `none` removes them: `dying: {genus: {fighter: none}}`.
 
 The effect's layers are drawn on the craft from the killing hit, and follow
 it. Its `while_dying` entries start other effects on the craft:

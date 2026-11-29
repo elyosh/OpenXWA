@@ -2261,6 +2261,20 @@ effects:
             frames_per_s: 15.625
             color: [10, 10, 10]
             loop: true
+  wreck_flames:
+    # the flames over a dying craft, one sprite per fuselage mesh, on 3 dying craft in 8
+    variants:
+      - weight: 3
+        layers:
+          - sprite: 2008
+            count: {per_mesh: fuselage}
+            size: {metres: 0.0352648, per_pixel: true}
+            min_distance: {metres: 10.1563}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            linger: false
+      - weight: 5
+        layers: []
 rules:
   # explosions that were playing when a film from an older OpenXWA starts, by their own type
   unrecorded:
@@ -2376,3 +2390,5 @@ rules:
   death_star_shockwave:
     default: death_star_shockwave
     draw_dropped: false
+  dying:
+    default: wreck_flames

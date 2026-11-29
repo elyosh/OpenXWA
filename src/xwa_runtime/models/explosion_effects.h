@@ -138,6 +138,9 @@ typedef struct XwaEffectLayer {
 	 */
 	int image_group, frame;
 	XwaEffectRange count; /* how many copies, whole numbers */
+	/* -1, or a mesh type (AERON_FLIGHT_MESH_TYPES): then the layer has one copy per mesh of that type in its
+	   source's model, instead of `count` */
+	int8_t count_per_mesh;
 	/* the size; for a shockwave, its width at the start and at the end */
 	XwaEffectLength size, size_end;
 	uint8_t offset_kind; /* XwaEffectOffsetKind */
@@ -164,6 +167,9 @@ typedef struct XwaEffectLayer {
 	float speed_reference_m, speed_follows_size;
 	XwaEffectRange start_ms, frames_per_s, duration_ms, fade_in_ms, fade_out_ms, opacity;
 	uint8_t has_frames_per_s, has_duration, loop, linger;
+	/* sixway, with `loop`: the stretch of the flipbook that loops (AeronSixwayEffectLoop), in flipbook time
+	   like start_ms; loop_to_ms 0 means the flipbook's end */
+	float loop_from_ms, loop_to_ms, loop_blend_ms;
 	uint8_t random_roll; /* 1: a random starting roll; 0: roll_degrees */
 	XwaEffectRange roll_degrees, roll_rate_degrees;
 	uint8_t mirror; /* XwaEffectMirror */
@@ -332,9 +338,9 @@ uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uin
 /* The most copies of a layer. */
 #define XWA_EFFECT_MAX_LAYER_COPIES 64
 
-/* How many copies of layer `layer_index` an explosion has, from 0 to XWA_EFFECT_MAX_LAYER_COPIES.
- * `explosion_id` and `start_tick` are the explosion's, as for XwaEffectHash. */
-int XwaExplosionEffects_CopyCount(uint32_t explosion_id, uint32_t start_tick, int layer_index);
+/* How many copies of layer `layer_index` the explosion of `record` has, from 0 to
+ * XWA_EFFECT_MAX_LAYER_COPIES. `explosion_id` is the explosion's, as for XwaEffectHash. */
+int XwaExplosionEffects_CopyCount(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
 
 /* When a copy of a layer plays. The game and the renderer both use these values, so the renderer draws
  * each copy for as long as the game counted it. */

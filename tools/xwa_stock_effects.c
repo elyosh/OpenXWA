@@ -15,6 +15,12 @@
  * Left out: the depth bias, the Super Star Destroyer's fixed breakup size, the classic rule for a sprite's
  * first roll, and a sprite's size following the projection scale, which a cockpit's field of view changes.
  *
+ * The flames over a dying craft (group 2008) are the stock `dying` rule's effect, `wreck_flames`. Left out
+ * there: in the original, the flames turn with the craft's roll, the second one twice as fast as the first,
+ * and so on; the images move on once for each fuselage mesh, so they play faster on a model with several; a
+ * fuselage part that broke off loses its flame; and in films and multiplayer games every dying craft gets
+ * the flames.
+ *
  * Where the values come from:
  *   - how many images each group has, from the game's DAT files;
  *   - the game's light law (XwaSnapshotExport_PointLightForObject), sampled image by image and turned into
@@ -601,6 +607,46 @@ static void WriteEffect(const char* name, const char* comment, int transient, do
 		WriteVariant(&picks[i], transient, toward_camera);
 }
 
+/* The flames over a dying craft (Damage_QueueCraftBillboards): one sprite of group 2008 for each fuselage
+   mesh, at the craft's centre. The original draws them with a size of 256, which is an explosion's size for
+   an extent of the type's maxBoundsExtent / 8. It gives them to 3 dying craft in 8 (GameRand2() <= 0x6000,
+   collision.c); the others get smoke, particle effect 1, which the effects don't draw yet. The images move on
+   every 16 ticks (FlightObject_UpdateSpecialBehavior) and stop at the last, unless the group loops. The
+   flames end when the craft blows up. */
+static void WriteWreckFlames(void) {
+	const int type = OBJ_AnimationTextureGroup2008;
+	const Group* group = GroupOf(type);
+	const double extent = (double)g_objectTypes[type].maxBoundsExtent / 8.0;
+	const Size size = UNITS(extent, extent);
+	fprintf(s_out,
+			"  wreck_flames:\n"
+			"    # the flames over a dying craft, one sprite per fuselage mesh, on 3 dying craft in 8\n"
+			"    variants:\n"
+			"      - weight: 3\n"
+			"        layers:\n"
+			"          - sprite: %d\n"
+			"            count: {per_mesh: fuselage}\n"
+			"            size: ",
+			group->number);
+	WriteSize(group, &size);
+	fputs("\n            min_distance: ", s_out);
+	WriteLength(group, &size, 2.0, 0);
+	fputs("\n            frames_per_s: ", s_out);
+	WriteNumber(1000.0 / MAIN_STEP_MS);
+	/* the explosion sprites' brightness (effects.explosion_genus_emissive_strength), so the flames glow as
+	   much as they do */
+	fputs("\n            color: [", s_out);
+	WriteNumber(s_sprite_brightness);
+	fputs(", ", s_out);
+	WriteNumber(s_sprite_brightness);
+	fputs(", ", s_out);
+	WriteNumber(s_sprite_brightness);
+	fputs("]\n", s_out);
+	if (g_objectTypes[type].flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS)
+		fputs("            loop: true\n", s_out);
+	fputs("            linger: false\n      - weight: 5\n        layers: []\n", s_out);
+}
+
 static const char* TypeName(int type) { return XwaNames_StockName(&g_xwaObjectTypeNames, type); }
 
 static const char* GenusName(int genus) { return XwaNames_StockName(&g_xwaGenusNames, genus); }
@@ -670,6 +716,8 @@ static void WriteRules(void) {
 	WriteSimpleRule("death_star_reactor_hit", "death_star_reactor_hit");
 	WriteSimpleRule("death_star_reactor_blast", "death_star_reactor_blast");
 	WriteSimpleRule("death_star_shockwave", "death_star_shockwave");
+	/* every dying craft: a model without a fuselage mesh gets no flames */
+	fputs("  dying:\n    default: wreck_flames\n", s_out);
 }
 
 int main(int argc, char** argv) {
@@ -743,6 +791,7 @@ int main(int argc, char** argv) {
 				 g_objectTypes[type].textureGroup);
 		WriteEffect(name, comment, 0, type == OBJ_ExplosionTextureGroup2006 ? 0.5 : 0.0, &pick, 1);
 	}
+	WriteWreckFlames();
 	WriteRules();
 	if (fclose(s_out) != 0)
 		Fail("can't write", out_path);

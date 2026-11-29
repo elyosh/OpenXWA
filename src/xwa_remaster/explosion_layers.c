@@ -737,7 +737,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 		return;
 	LxRandom r = { effect, layer_index, 0xffffffffu };
 	int count = fallback_for_copy < 0
-					? XwaExplosionEffects_CopyCount(effect->explosion_id, effect->start_tick, layer_index)
+					? XwaExplosionEffects_CopyCount(&effect->record, effect->explosion_id, layer_index)
 					: 1;
 	if (effect->copy_count + count > LX_MAX_EFFECT_COPIES) {
 		g.dropped += effect->copy_count + count - LX_MAX_EFFECT_COPIES;
@@ -1240,6 +1240,19 @@ static uint32_t lx_add_volume_layer(const XwaExplosionLayersFrame* frame, const 
 	return out->id;
 }
 
+/* The stretch of `flipbook` that six-way layer `layer` loops over, in seconds of the flipbook; all zero when
+   it doesn't loop. */
+static AeronSixwayEffectLoop lx_sixway_loop(const XwaEffectLayer* layer,
+											const AeronSixwayEffectAsset* flipbook) {
+	AeronSixwayEffectLoop loop = { 0.0f, 0.0f, 0.0f };
+	if (!layer->loop || !flipbook)
+		return loop;
+	loop.from = 0.001f * layer->loop_from_ms;
+	loop.to = layer->loop_to_ms > 0.0f ? 0.001f * layer->loop_to_ms : AeronSixwayEffect_Duration(flipbook);
+	loop.blend = 0.001f * layer->loop_blend_ms;
+	return loop;
+}
+
 /* Whether copy `copy` keeps playing after its explosion has ended. A loop doesn't. All the copies of an
    explosion that the game couldn't place play, as it never existed. */
 static int lx_copy_outlives_explosion(const LxEffect* effect, const LxCopy* copy) {
@@ -1347,8 +1360,6 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 		if (!flipbook || !(AeronSixwayEffect_BoxSize(flipbook) > 0.0f))
 			return;
 		sixway_time = since_start * copy->play_speed + copy->start_s;
-		if (copy->loop && AeronSixwayEffect_Duration(flipbook) > 0.0f)
-			sixway_time = fmodf(sixway_time, AeronSixwayEffect_Duration(flipbook));
 		/* the picture is wider than the smoke's box */
 		half_width = half_height =
 			0.5f * copy->size * AeronSixwayEffect_PictureSize(flipbook) / AeronSixwayEffect_BoxSize(flipbook);
@@ -1397,6 +1408,7 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 		item->kind = XWA_EXPLOSION_ITEM_SIXWAY;
 		item->sixway = flipbook;
 		item->sixway_time = sixway_time;
+		item->sixway_loop = lx_sixway_loop(layer, flipbook);
 		item->smoke_lighting = copy->smoke_lighting;
 		AeronSceneSixwayEffectLook_Default(&item->look);
 		for (int ch = 0; ch < 3; ++ch) {
@@ -1486,10 +1498,8 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaExplosio
 	if (kind == XWA_EFFECT_LAYER_SIXWAY) {
 		const AeronSixwayEffectAsset* flipbook = lx_find_flipbook(layer->asset);
 		const float box = flipbook ? AeronSixwayEffect_BoxSize(flipbook) : 0.0f;
-		float time = played_s;
-		if (copy->loop && flipbook && AeronSixwayEffect_Duration(flipbook) > 0.0f)
-			time = fmodf(time, AeronSixwayEffect_Duration(flipbook));
-		if (!(box > 0.0f) || !AeronSixwayEffect_Light(flipbook, time, light->rgb, &radius))
+		const AeronSixwayEffectLoop loop = lx_sixway_loop(layer, flipbook);
+		if (!(box > 0.0f) || !AeronSixwayEffect_Light(flipbook, played_s, &loop, light->rgb, &radius))
 			return 0;
 		scale = copy->size / box;
 	} else {

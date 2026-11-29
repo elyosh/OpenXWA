@@ -111,7 +111,7 @@ typedef struct FlBackdropQuad {
 static XwaBillboardRolls fl_rolls;
 
 /* One state-derived scene billboard (explosion/spark/debris/chaff
- * sprite, wreck flame), resolved before AeronScene_Begin (atlas
+ * sprite, or an explosion effect's item), resolved before AeronScene_Begin (atlas
  * uploads precede the passes) and submitted back-to-front. */
 typedef struct FlBillboard {
 	float center[3];         /* view space; [2] is the adjusted depth */
@@ -4867,112 +4867,6 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 			   fl_object_billboard_emissive_strength(f));
 }
 
-static int fl_wreck_flame_base_geometry(const XwaFlightObject* f, const XwaFlightCamera* cam,
-										const float world_to_view[9], const float offset[3],
-										FlBillboardGeometry* out, uint8_t mesh_types[XWA_SNAP_MAX_MESH_SLOTS],
-										int* mesh_count) {
-	if (!f->has_craft || f->anim_frame == 0)
-		return 0;
-	*mesh_count = XwaSnapshotExport_ModelMeshTypes(f->object_type, mesh_types);
-	if (*mesh_count == 0)
-		return 0;
-	int w = 0, h = 0, maxb = 0;
-	if (!XwaSnapshotExport_ModelTexFrame(XWA_SNAP_TYPE_FLAME_2008, f->anim_frame, &w, &h, &maxb) ||
-		maxb <= 0) {
-		return 0;
-	}
-	float delta_world[3];
-	AeronWorld_DeltaI32(f->world_pos, cam->world_pos, delta_world);
-	fl_world_to_view(world_to_view, delta_world[0] - offset[0], delta_world[1] - offset[1],
-					 delta_world[2] - offset[2], out->center);
-	if (out->center[2] < 1.0f)
-		return 0;
-	float proj = (float)maxb * 256.0f / out->center[2];
-	if (proj > 1024.0f)
-		proj = 1024.0f;
-	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
-	const float px2vw = out->center[2] / ps;
-	out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
-	out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
-	out->rot = fl_billboard_roll(f, 0, world_to_view);
-	out->depth_bias = 0.0f;
-	return 1;
-}
-
-/* Wreck flames (Damage_QueueCraftBillboards mirror): one type-2008
- * sprite per destroyed MESH_Fuselage slot, all at the object center,
- * the object's roll accumulating onto the billboard angle per flame,
- * frame from the anim_frame byte (componentState[49] originally), base size 256. */
-static void fl_derive_wreck_flames(const FlBuildView* build, const XwaFlightObject* f, uint32_t snap_index,
-								   XwaRemasterAssets* assets, const XwaFlightCamera* history_cam) {
-	const XwaFlightCamera* cam = &s.snap->flight_camera;
-	const float* history_world_to_view = build->history_crows;
-	uint8_t mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
-	int mesh_count = 0;
-	FlBillboardGeometry base_geometry;
-	if (!fl_wreck_flame_base_geometry(f, cam, build->crows, build->offset, &base_geometry, mesh_types,
-									  &mesh_count))
-		return;
-	XwaAssetRef ref;
-	if (!fl_resolve_type_frame(assets, XWA_SNAP_TYPE_FLAME_2008, f->anim_frame, &ref))
-		return;
-	/* the base roll, steady from frame to frame; each flame adds the object's roll to it */
-	float previous_base_roll = 0.0f;
-	int has_previous_base_roll = 0;
-	base_geometry.rot = XwaBillboardRolls_Follow(&fl_rolls, f->slot, f->signature, f->object_type,
-												 (int)(build - s.build), build->crows, base_geometry.rot,
-												 history_cam ? history_world_to_view : NULL, &previous_base_roll,
-												 &has_previous_base_roll);
-
-	FlBillboardGeometry previous_base;
-	uint8_t previous_mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
-	float previous_rot[XWA_SNAP_MAX_MESH_SLOTS];
-	uint8_t previous_flame[XWA_SNAP_MAX_MESH_SLOTS] = { 0 };
-	int previous_mesh_count = 0;
-	const XwaFlightObject* pf = fl_bb_previous_object(snap_index);
-	const int have_previous_base =
-		pf && pf->object_type == f->object_type && history_cam && pf->slot_class == XWA_SNAP_SLOT_MAIN &&
-		pf->genus == XWA_SNAP_GENUS_SALVAGE_JUNK &&
-		fl_wreck_flame_base_geometry(pf, history_cam, history_world_to_view, build->history_offset,
-									 &previous_base, previous_mesh_types, &previous_mesh_count);
-	if (have_previous_base) {
-		if (has_previous_base_roll) {
-			previous_base.rot = previous_base_roll;
-		}
-		float rot = previous_base.rot;
-		const float roll_rad = (float)(int16_t)pf->roll * FL_Q16_TO_RAD;
-		for (int mesh = 0; mesh < previous_mesh_count; mesh++) {
-			if (previous_mesh_types[mesh] == XWA_SNAP_MESH_FUSELAGE &&
-				XwaFlightObject_ComponentState(pf, mesh) == 0) {
-				rot += roll_rad;
-				previous_rot[mesh] = rot;
-				previous_flame[mesh] = 1;
-			}
-		}
-	}
-
-	const float roll_rad = (float)(int16_t)f->roll * FL_Q16_TO_RAD;
-	float rot = base_geometry.rot;
-	for (int mesh = 0; mesh < mesh_count; mesh++) {
-		if (mesh_types[mesh] != XWA_SNAP_MESH_FUSELAGE || XwaFlightObject_ComponentState(f, mesh) != 0) {
-			continue;
-		}
-		rot += roll_rad; /* classic: billboardAngle += roll per queued flame */
-		FlBillboardGeometry geometry = base_geometry;
-		geometry.rot = rot;
-		float previous_corners[4][3];
-		const float (*previous_corners_ptr)[3] = NULL;
-		if (have_previous_base && mesh < previous_mesh_count && previous_flame[mesh]) {
-			FlBillboardGeometry previous_geometry = previous_base;
-			previous_geometry.rot = previous_rot[mesh];
-			fl_bb_geometry_corners_local(&previous_geometry, history_cam, history_world_to_view,
-										 build->history_offset, previous_corners);
-			previous_corners_ptr = previous_corners;
-		}
-		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous_corners_ptr, 1.0f);
-	}
-}
-
 static int fl_bb_depth_cmp(const void* pa, const void* pb) {
 	const float za = ((const FlBillboard*)pa)->center[2];
 	const float zb = ((const FlBillboard*)pb)->center[2];
@@ -5037,8 +4931,9 @@ static void fl_select_volume_explosions(const XwaSnapshot* snap) {
 	XwaVolumeExplosions_Select();
 }
 
-/* Derives the billboards of entry `i`: a transient object, or an explosion,
- * debris or salvage of the main slots. */
+/* Derives the billboards of entry `i`: a transient object, or an explosion
+ * or debris of the main slots. A dying craft's flames (group 2008) come
+ * from the stock `dying` effect. */
 static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapshot* snap, uint32_t i,
 									   XwaRemasterAssets* assets, const XwaFlightCamera* history_cam) {
 	const XwaFlightObject* f = &snap->flight_objects[i];
@@ -5056,12 +4951,9 @@ static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapsh
 			return; /* classic hides transient debris externally */
 		}
 		fl_derive_object_billboard(build, f, i, assets, history_cam);
-	} else if (f->slot_class == XWA_SNAP_SLOT_MAIN) {
-		if (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS) {
-			fl_derive_object_billboard(build, f, i, assets, history_cam);
-		} else if (f->genus == XWA_SNAP_GENUS_SALVAGE_JUNK) {
-			fl_derive_wreck_flames(build, f, i, assets, history_cam);
-		}
+	} else if (f->slot_class == XWA_SNAP_SLOT_MAIN &&
+			   (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS)) {
+		fl_derive_object_billboard(build, f, i, assets, history_cam);
 	}
 }
 
@@ -5163,6 +5055,7 @@ static void fl_derive_billboards(const XwaSnapshot* snap, XwaRemasterAssets* ass
 								 const XwaFlightCamera* history_cam) {
 	static const XwaFlightObjectList lists[] = { XWA_SNAP_LIST_EXPLOSION, XWA_SNAP_LIST_DEBRIS,
 												 XWA_SNAP_LIST_TRANSIENT };
+	s.bb_count = 0;
 	s.bb_count = 0;
 	for (uint32_t b = 0; b < s.build_count; b++) {
 		const uint32_t first = s.bb_count;
@@ -6314,6 +6207,7 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 		 * sprites, and the effect's own light, which doesn't light it */
 		d.smoke_lighting = b->item->smoke_lighting;
 		d.look = &b->item->look;
+		d.loop = b->item->sixway_loop;
 		d.group = b->item->effect_id;
 		d.own_light = b->item->effect_id;
 	}
@@ -6829,8 +6723,6 @@ static int fl_map_submit_object(const XwaFlightMapObject* map_object, const XwaF
 	if (!is_bolt && f->object_type != XWA_SNAP_TYPE_DEBRIS_CHUNK) {
 		XwaRemasterGlowMarks_SubmitObject(s.scene, context->cmd, context->assets, s.snap, f, prepared.mesh,
 										  model_matrix, prepared.table, 1.0f, 1.0f, 1);
-		if (map_object->render_kind == XWA_FLIGHT_MAP_RENDER_CRAFT)
-			fl_derive_wreck_flames(&s.build[0], f, snapshot_index, context->assets, NULL);
 		if (s.glow_ok) {
 			fl_submit_engine_glows(prepared.mesh, model_matrix, prepared.table, f->eg_knockout_mask,
 								   f->eg_hidden_mask,
@@ -10055,7 +9947,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		XwaRemasterTrails_SubmitRegion(s.trails[b], s.scene, cam->region);
 	}
 
-	/* State-derived explosion/debris/spark sprites and wreck flames
+	/* State-derived explosion/debris/spark sprites and the explosion effects' items
 	 * (OVERLAY stage, back-to-front; engine glows submit per instance
 	 * above, in the classic per-object order). */
 	fl_submit_billboards();

@@ -395,27 +395,6 @@ static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHud
 					  object->object_type, 0, assets, crt);
 }
 
-static void cmd_add_wreck_flames(const XwaFlightObject* object, const XwaHudCrt* crt, const float rows[9],
-								 const XwaFlightObject* target, XwaRemasterAssets* assets) {
-	if (!object->has_craft || !object->anim_frame)
-		return;
-	uint8_t mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
-	const int mesh_count = XwaSnapshotExport_ModelMeshTypes(object->object_type, mesh_types);
-	float transform[16];
-	if (!mesh_count || !cmd_eye_matrix(crt, rows, target, object, 0, transform))
-		return;
-	const float center[3] = { transform[3], transform[7], transform[11] };
-	float rotation = cmd_billboard_rotation(object, rows, transform);
-	const float roll = (float)(int16_t)object->roll * (2.0f * 3.14159265358979323846f / 65536.0f);
-	for (int i = 0; i < mesh_count; i++) {
-		if (mesh_types[i] == XWA_SNAP_MESH_FUSELAGE && XwaFlightObject_ComponentState(object, i) == 0) {
-			rotation += roll;
-			cmd_add_billboard(object, center, rotation, object->anim_frame, XWA_SNAP_TYPE_FLAME_2008, 256,
-							  assets, crt);
-		}
-	}
-}
-
 static int cmd_billboard_compare(const void* lhs, const void* rhs) {
 	const float a = ((const CmdBillboard*)lhs)->center[2];
 	const float b = ((const CmdBillboard*)rhs)->center[2];
@@ -441,6 +420,7 @@ static void cmd_submit_billboards(void) {
 			if (b->item) {
 				six.smoke_lighting = b->item->smoke_lighting;
 				six.look = &b->item->look;
+				six.loop = b->item->sixway_loop;
 				six.group = b->item->effect_id;
 			}
 			for (int corner = 0; corner < 4; corner++) {
@@ -859,14 +839,14 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 		cmd_submit_model(cmd, assets, snapshot, crt, rows, target, target, 0, 1, glow_ok ? &glow_ref : NULL,
 						 target_transform);
 	}
-	cmd_add_wreck_flames(target, crt, rows, target, assets);
+	/* a dying craft's flames (group 2008) come from the stock `dying` effect, which cmd_add_effect_items
+	   draws */
 	if (target->has_craft && target->carried_object_slot != 0xffffu &&
 		target->carried_object_slot != snapshot->hud.player_slot) {
 		const XwaFlightObject* carried =
 			cmd_find_object(snapshot, target->carried_object_slot, target->carried_object_signature);
 		if (carried && carried->has_craft) {
 			cmd_submit_model(cmd, assets, snapshot, crt, rows, target, carried, 0, 0, NULL, NULL);
-			cmd_add_wreck_flames(carried, crt, rows, target, assets);
 		}
 	}
 	for (uint32_t i = 0; i < snapshot->flight_object_count; i++) {
