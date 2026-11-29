@@ -8875,9 +8875,8 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 		return NULL;
 	}
 	XwaBillboardRolls_Begin(&fl_rolls);
-	/* six-way explosions: their clock, and a fixed light, as the map has no sun */
+	/* six-way explosions: a fixed light, as the map has no sun (their clock started with the frame) */
 	if (XwaSixwayExplosions_Load()) {
-		XwaSixwayExplosions_Begin(snap->game_time_ticks, snap->flight_camera.region);
 		XwaRemasterFlight_SetFixedExplosionLight(s.scene, s.crows);
 	}
 	AeronScene_SetPassHook(s.scene, AERON_SCENE_HOOK_BEFORE_OPAQUE, NULL, NULL);
@@ -9317,6 +9316,10 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 								 ? XwaRemasterShip_MeshForName(snap->cockpit.model_name)
 								 : NULL,
 							 hud_w, hud_h);
+	/* The six-way explosions' clock, before the targeting computer draws them. */
+	if (XwaSixwayExplosions_Load()) {
+		XwaSixwayExplosions_Begin(snap->game_time_ticks, snap->effect_tick, snap->flight_camera.region);
+	}
 	XwaRemasterHud_PrepareFrame(cmd, snap, assets, hud_view, hud_w, hud_h);
 	/* The dots and labels of the cockpit buttons are drawn with the HUD's
 	 * markers, on planes in each eye's image. */
@@ -9482,9 +9485,6 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	s.sprite_frame_count = 0;
 	fl_select_volume_explosions(snap);
 	XwaBillboardRolls_Begin(&fl_rolls);
-	if (XwaSixwayExplosions_Load()) {
-		XwaSixwayExplosions_Begin(snap->game_time_ticks, snap->flight_camera.region);
-	}
 	fl_derive_billboards(snap, assets, billboard_history_cam);
 	/* An environment with a sky replaces all of these together: its sky,
 	 * suns, lights and flares replace the starfield, the recovered

@@ -36,6 +36,7 @@ static struct {
 	SxSlot*                 slots;
 	uint32_t                slot_cap;
 	int32_t                 now_ticks;
+	uint32_t effect_tick;
 	int                     region;
 	uint32_t                frame;
 } g;
@@ -85,12 +86,13 @@ void XwaSixwayExplosions_Reset(void) {
 		memset(g.slots, 0, sizeof g.slots[0] * g.slot_cap);
 }
 
-void XwaSixwayExplosions_Begin(int32_t now_ticks, int region) {
+void XwaSixwayExplosions_Begin(int32_t now_ticks, uint32_t effect_tick, int region) {
 	/* another region, or the game's time going back (a film rewound): what was seen no longer holds */
 	if (region != g.region || now_ticks < g.now_ticks)
 		XwaSixwayExplosions_Reset();
-	g.region    = region;
+	g.region = region;
 	g.now_ticks = now_ticks;
+	g.effect_tick = effect_tick;
 	++g.frame;
 }
 
@@ -118,28 +120,36 @@ int XwaSixwayExplosions_For(const XwaFlightObject* f, XwaSixwayExplosion* out) {
 			entry = i;
 	if (entry < 0 || !g.asset[entry] || !sx_grow((uint32_t)f->slot + 1))
 		return 0;
-	SxSlot* sl = &g.slots[f->slot];
-	if (sl->seen_frame != g.frame || !sl->valid) {
-		/* The same explosion implies the same start. Another one in the slot starts a whole lifetime later, and only
-		 * the explosions on screen are seen, so a slot can hold a new one without being seen empty. */
-		const int32_t start = g.now_ticks - (int32_t)(f->type_specific_0 - 1) * SX_TICKS_PER_FRAME;
-		const int32_t drift = start > sl->start_ticks ? start - sl->start_ticks : sl->start_ticks - start;
-		const int     same  = sl->valid && sl->type == f->object_type && f->type_specific_0 >= sl->counter &&
-						 drift <= SX_SAME_START_TICKS && g.now_ticks - sl->seen_ticks <= SX_STALE_TICKS;
-		if (!same) {
-			memset(sl, 0, sizeof *sl);
-			sl->valid       = 1;
-			sl->type        = f->object_type;
-			sl->start_ticks = start;
-		}
-		sl->counter    = f->type_specific_0;
-		sl->seen_ticks = g.now_ticks;
-		sl->seen_frame = g.frame;
-	}
 	const XwaExplosionVolume*     e = XwaExplosionVolumes_At(entry);
 	const AeronSixwayEffectAsset* a = g.asset[entry];
+	int32_t age_ticks;
+	if (f->explosion != NULL) {
+		/* the game's record: when it started */
+		age_ticks = (int32_t)(g.effect_tick - f->explosion->start_tick);
+	} else {
+		SxSlot* sl = &g.slots[f->slot];
+		if (sl->seen_frame != g.frame || !sl->valid) {
+			/* The same explosion implies the same start. Another one in the slot starts a whole lifetime
+			 * later, and only the explosions on screen are seen, so a slot can hold a new one without being
+			 * seen empty. */
+			const int32_t start = g.now_ticks - (int32_t)(f->type_specific_0 - 1) * SX_TICKS_PER_FRAME;
+			const int32_t drift = start > sl->start_ticks ? start - sl->start_ticks : sl->start_ticks - start;
+			const int same = sl->valid && sl->type == f->object_type && f->type_specific_0 >= sl->counter &&
+							 drift <= SX_SAME_START_TICKS && g.now_ticks - sl->seen_ticks <= SX_STALE_TICKS;
+			if (!same) {
+				memset(sl, 0, sizeof *sl);
+				sl->valid = 1;
+				sl->type = f->object_type;
+				sl->start_ticks = start;
+			}
+			sl->counter = f->type_specific_0;
+			sl->seen_ticks = g.now_ticks;
+			sl->seen_frame = g.frame;
+		}
+		age_ticks = g.now_ticks - sl->start_ticks;
+	}
 	out->asset            = a;
-	out->time             = (float)((double)(g.now_ticks - sl->start_ticks) * XWA_SNAP_GAME_TICK_SECONDS) * e->speed;
+	out->time = (float)((double)age_ticks * XWA_SNAP_GAME_TICK_SECONDS) * e->speed;
 	out->picture_over_box = AeronSixwayEffect_BoxSize(a) > 0.0f ? AeronSixwayEffect_PictureSize(a) / AeronSixwayEffect_BoxSize(a) : 1.0f;
 	float extent = (float)f->instance_extent;
 	if (f->source_object_type == XWA_SNAP_TYPE_SSD && f->object_type == XWA_SNAP_TYPE_EXPLOSION_2006) {
