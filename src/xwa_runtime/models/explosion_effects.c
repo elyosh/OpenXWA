@@ -1,0 +1,1505 @@
+#include "xwa_runtime/models/explosion_effects.h"
+
+#include "aeron/aeron.h"
+#include "aeron/config_file.h"
+#include "aeron/log.h"
+#include "xwa/assets/object_type_info.h"
+#include "xwa_runtime/models/mod_files.h"
+#include "xwa_runtime/models/names.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Modern port module; no original counterpart. */
+
+#define EFFECTS_LOG "xwa.models"
+#define GENUS_COUNT 22
+
+/* ---- rules, once the effects are known ---- */
+
+/* A rule's entry for one object type or weapon type. Effects are indices, XWA_EXPLOSION_EFFECT_HIDDEN for
+ * `none`, or XWA_EXPLOSION_EFFECT_NONE where the rule gives nothing. */
+typedef struct RuleEntry {
+	int value;
+	uint16_t effect;
+} RuleEntry;
+
+typedef struct RuleTable {
+	uint16_t default_effect;
+	uint16_t by_genus[GENUS_COUNT];
+	RuleEntry* by_type;
+	int type_count;
+	RuleEntry* by_weapon;
+	int weapon_count;
+} RuleTable;
+
+typedef struct CauseRules {
+	uint8_t present;
+	uint8_t unplaced;
+	uint8_t has_shielded;
+	RuleTable rule, shielded;
+} CauseRules;
+
+/* ---- rules as read, with effect names ----
+ * A rule can name an effect from the other file, so the names become indices only once both files are read.
+ */
+
+typedef struct NamedEntry {
+	int value;
+	char effect[XWA_EFFECT_NAME_MAX];
+} NamedEntry;
+
+typedef struct NamedRuleTable {
+	char default_effect[XWA_EFFECT_NAME_MAX];
+	char by_genus[GENUS_COUNT][XWA_EFFECT_NAME_MAX];
+	NamedEntry* by_type;
+	int type_count;
+	NamedEntry* by_weapon;
+	int weapon_count;
+} NamedRuleTable;
+
+typedef struct NamedCauseRules {
+	uint8_t present, unplaced, has_shielded;
+	NamedRuleTable rule, shielded;
+	/* where the rule was written, for messages about effect names that don't exist */
+	char path[128];
+	int line;
+} NamedCauseRules;
+
+static struct {
+	XwaExplosionEffect* effects;
+	int effect_count, effect_capacity;
+	XwaEffectVariant* variants;
+	int variant_count, variant_capacity;
+	XwaEffectLayer* layers;
+	int layer_count, layer_capacity;
+	CauseRules causes[XWA_EXPLOSION_CAUSE_COUNT];
+	int* image_groups;
+	int image_group_count, image_group_capacity;
+	char (*sixways)[XWA_EFFECT_NAME_MAX];
+	int sixway_count, sixway_capacity;
+	char (*volumes)[XWA_EFFECT_NAME_MAX];
+	int volume_count, volume_capacity;
+} s_effects;
+
+static NamedCauseRules s_namedRules[XWA_EXPLOSION_CAUSE_COUNT];
+
+/* The file being read. The stock file uses the stock names of object types and weapons. */
+typedef struct SourceFile {
+	const char* path;
+	int uses_stock_names;
+} SourceFile;
+
+/* ---- arrays ---- */
+
+static int ExplosionEffects_Reserve(void** data, int* capacity, int count, size_t size) {
+	if (count <= *capacity)
+		return 1;
+	int grown_capacity = *capacity ? *capacity : 16;
+	while (grown_capacity < count)
+		grown_capacity *= 2;
+	void* grown = realloc(*data, (size_t)grown_capacity * size);
+	if (!grown)
+		return 0;
+	*data = grown;
+	*capacity = grown_capacity;
+	return 1;
+}
+
+/* Adds `name` to a list of names, once. */
+static void ExplosionEffects_AddName(char (**list)[XWA_EFFECT_NAME_MAX], int* count, int* capacity,
+									 const char* name) {
+	for (int i = 0; i < *count; ++i)
+		if (strcmp((*list)[i], name) == 0)
+			return;
+	if (!ExplosionEffects_Reserve((void**)list, capacity, *count + 1, sizeof **list))
+		return;
+	snprintf((*list)[*count], XWA_EFFECT_NAME_MAX, "%s", name);
+	++*count;
+}
+
+static void ExplosionEffects_AddImageGroup(int group) {
+	if (group <= 0)
+		return;
+	for (int i = 0; i < s_effects.image_group_count; ++i)
+		if (s_effects.image_groups[i] == group)
+			return;
+	if (ExplosionEffects_Reserve((void**)&s_effects.image_groups, &s_effects.image_group_capacity,
+								 s_effects.image_group_count + 1, sizeof *s_effects.image_groups))
+		s_effects.image_groups[s_effects.image_group_count++] = group;
+}
+
+/* ---- values ---- */
+
+static int ExplosionEffects_Line(const AeronConfigNode* node) {
+	return node ? AeronConfigNode_Line(node) : 0;
+}
+
+static int ExplosionEffects_IsNumber(const AeronConfigNode* node) {
+	const AeronConfigNodeType type = AeronConfigNode_Type(node);
+	return (type == AERON_CONFIG_INT || type == AERON_CONFIG_FLOAT) &&
+		   isfinite(AeronConfigNode_Float(node, NAN));
+}
+
+static int ExplosionEffects_IsName(const AeronConfigNode* node, const char* text) {
+	const char* s =
+		AeronConfigNode_Type(node) == AERON_CONFIG_STRING ? AeronConfigNode_String(node, NULL) : NULL;
+	return s && strcmp(s, text) == 0;
+}
+
+/* Reads a number, or a range [low, high]. */
+static int ExplosionEffects_ReadRange(const SourceFile* file, const AeronConfigNode* node, const char* key,
+									  XwaEffectRange* out) {
+	if (ExplosionEffects_IsNumber(node)) {
+		out->low = out->high = (float)AeronConfigNode_Float(node, 0.0);
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_SEQUENCE && AeronConfigNode_SequenceCount(node) == 2 &&
+		ExplosionEffects_IsNumber(AeronConfigNode_SequenceGet(node, 0)) &&
+		ExplosionEffects_IsNumber(AeronConfigNode_SequenceGet(node, 1))) {
+		out->low = (float)AeronConfigNode_Float(AeronConfigNode_SequenceGet(node, 0), 0.0);
+		out->high = (float)AeronConfigNode_Float(AeronConfigNode_SequenceGet(node, 1), 0.0);
+		if (out->high < out->low) {
+			const float swap = out->low;
+			out->low = out->high;
+			out->high = swap;
+		}
+		return 1;
+	}
+	Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be a number or a range [low, high]", file->path,
+				  ExplosionEffects_Line(node), key);
+	return 0;
+}
+
+/* Reads a number or a range whose values can't be below `min`. */
+static int ExplosionEffects_ReadRangeFrom(const SourceFile* file, const AeronConfigNode* node,
+										  const char* key, float min, XwaEffectRange* out) {
+	if (!ExplosionEffects_ReadRange(file, node, key, out))
+		return 0;
+	if (out->low < min) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s can't be below %g", file->path, ExplosionEffects_Line(node),
+					  key, min);
+		return 0;
+	}
+	return 1;
+}
+
+static int ExplosionEffects_ReadBool(const SourceFile* file, const AeronConfigNode* node, const char* key,
+									 uint8_t* out) {
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_BOOL) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be true or false", file->path, ExplosionEffects_Line(node),
+					  key);
+		return 0;
+	}
+	*out = (uint8_t)AeronConfigNode_Bool(node, 0);
+	return 1;
+}
+
+static int ExplosionEffects_ReadVector(const SourceFile* file, const AeronConfigNode* node, const char* key,
+									   float out[3]) {
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_SEQUENCE && AeronConfigNode_SequenceCount(node) == 3) {
+		int ok = 1;
+		for (int i = 0; i < 3 && ok; ++i) {
+			ok = ExplosionEffects_IsNumber(AeronConfigNode_SequenceGet(node, (size_t)i));
+			out[i] = (float)AeronConfigNode_Float(AeronConfigNode_SequenceGet(node, (size_t)i), 0.0);
+		}
+		if (ok)
+			return 1;
+	}
+	Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be three numbers", file->path, ExplosionEffects_Line(node),
+				  key);
+	return 0;
+}
+
+/* Reads a colour [r, g, b] whose channels can each be a range. */
+static int ExplosionEffects_ReadColor(const SourceFile* file, const AeronConfigNode* node, const char* key,
+									  XwaEffectRange out[3]) {
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_SEQUENCE || AeronConfigNode_SequenceCount(node) != 3) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be [r, g, b]", file->path, ExplosionEffects_Line(node),
+					  key);
+		return 0;
+	}
+	for (int i = 0; i < 3; ++i)
+		if (!ExplosionEffects_ReadRangeFrom(file, AeronConfigNode_SequenceGet(node, (size_t)i), key, 0.0f,
+											&out[i]))
+			return 0;
+	return 1;
+}
+
+static int ExplosionEffects_ReadAxis(const SourceFile* file, const AeronConfigNode* node, const char* key,
+									 uint8_t* out) {
+	static const char* const names[] = { "forward", "up", "right", "normal" };
+	for (int i = 0; i < 4; ++i)
+		if (ExplosionEffects_IsName(node, names[i])) {
+			*out = (uint8_t)i;
+			return 1;
+		}
+	Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be forward, up, right or normal", file->path,
+				  ExplosionEffects_Line(node), key);
+	return 0;
+}
+
+/* Warns about each key of `map` that isn't in `keys`. */
+static void ExplosionEffects_WarnUnknownKeys(const SourceFile* file, const AeronConfigNode* map,
+											 const char* what, const char* const* keys, size_t count) {
+	for (size_t i = 0; i < AeronConfigNode_MapCount(map); ++i) {
+		const char* key = AeronConfigNode_MapKeyAt(map, i);
+		size_t k = 0;
+		while (k < count && strcmp(keys[k], key) != 0)
+			++k;
+		if (k == count)
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s doesn't take %s; it's ignored", file->path,
+						  ExplosionEffects_Line(AeronConfigNode_MapValueAt(map, i)), what, key);
+	}
+}
+
+/* Reads a length from the keys of `map`: `of: source` with `scale`, `min_m` and `max_m`, or `metres`. With
+   `required` 0, a map with neither is accepted as no length. */
+static int ExplosionEffects_ReadLength(const SourceFile* file, const AeronConfigNode* map, const char* key,
+									   int required, XwaEffectLength* out) {
+	memset(out, 0, sizeof *out);
+	const AeronConfigNode* of = AeronConfigNode_MapGet(map, "of");
+	const AeronConfigNode* metres = AeronConfigNode_MapGet(map, "metres");
+	if (AeronConfigNode_Type(map) != AERON_CONFIG_MAP || (of && metres) || (!of && !metres && required)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be {of: source, scale: S} or {metres: M}", file->path,
+					  ExplosionEffects_Line(map), key);
+		return 0;
+	}
+	if (metres)
+		return ExplosionEffects_ReadRangeFrom(file, metres, key, 0.0f, &out->value);
+	if (!of)
+		return 1;
+	if (!ExplosionEffects_IsName(of, "source")) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s: `of` can only be source", file->path,
+					  ExplosionEffects_Line(of), key);
+		return 0;
+	}
+	out->of_source = 1;
+	const AeronConfigNode* scale = AeronConfigNode_MapGet(map, "scale");
+	const AeronConfigNode* min_m = AeronConfigNode_MapGet(map, "min_m");
+	const AeronConfigNode* max_m = AeronConfigNode_MapGet(map, "max_m");
+	XwaEffectRange limit;
+	if (!scale) {
+		out->value.low = out->value.high = 1.0f;
+	} else if (!ExplosionEffects_ReadRangeFrom(file, scale, key, 0.0f, &out->value)) {
+		return 0;
+	}
+	if (min_m) {
+		if (!ExplosionEffects_ReadRangeFrom(file, min_m, key, 0.0f, &limit))
+			return 0;
+		out->min_m = limit.low;
+	}
+	if (max_m) {
+		if (!ExplosionEffects_ReadRangeFrom(file, max_m, key, 0.0f, &limit))
+			return 0;
+		out->max_m = limit.low;
+	}
+	return 1;
+}
+
+static const char* const LENGTH_KEYS[] = { "of", "scale", "min_m", "max_m", "metres" };
+
+/* ---- layers ---- */
+
+static const char* const KIND_NAMES[] = { "sixway", "volume", "sprite", "flash", "shockwave" };
+
+/* The layer kinds that take each key, one bit per XwaEffectLayerKind. */
+enum {
+	FOR_SIXWAY = 1u << XWA_EFFECT_LAYER_SIXWAY,
+	FOR_VOLUME = 1u << XWA_EFFECT_LAYER_VOLUME,
+	FOR_SPRITE = 1u << XWA_EFFECT_LAYER_SPRITE,
+	FOR_FLASH = 1u << XWA_EFFECT_LAYER_FLASH,
+	FOR_SHOCKWAVE = 1u << XWA_EFFECT_LAYER_SHOCKWAVE,
+	FOR_ALL = FOR_SIXWAY | FOR_VOLUME | FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE,
+};
+
+typedef struct LayerKey {
+	const char* name;
+	uint8_t kinds;
+} LayerKey;
+
+static const LayerKey LAYER_KEYS[] = {
+	{ "size", FOR_ALL },
+	{ "count", FOR_ALL },
+	{ "offset", FOR_ALL },
+	{ "offset_m", FOR_ALL },
+	{ "spread", FOR_ALL },
+	{ "motion", FOR_ALL },
+	{ "delay_ms", FOR_ALL },
+	{ "speed", FOR_SIXWAY | FOR_SPRITE | FOR_VOLUME },
+	{ "start_ms", FOR_SIXWAY | FOR_VOLUME },
+	{ "frames_per_s", FOR_SPRITE },
+	{ "loop", FOR_SIXWAY | FOR_SPRITE },
+	{ "duration_ms", FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE },
+	{ "fade_in_ms", FOR_ALL },
+	{ "fade_out_ms", FOR_ALL },
+	{ "opacity", FOR_ALL },
+	{ "roll", FOR_SIXWAY | FOR_SPRITE | FOR_FLASH },
+	{ "roll_rate_degrees", FOR_SIXWAY | FOR_SPRITE | FOR_FLASH },
+	{ "mirror", FOR_SIXWAY | FOR_SPRITE },
+	{ "rotation", FOR_VOLUME },
+	{ "fallback", FOR_VOLUME },
+	{ "smoke_tint", FOR_SIXWAY },
+	{ "fire_tint", FOR_SIXWAY },
+	{ "fire_brightness", FOR_SIXWAY },
+	{ "fire_ramp", FOR_SIXWAY },
+	{ "smoke_lighting", FOR_SIXWAY },
+	{ "color", FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE },
+	{ "lens_flare", FOR_FLASH },
+	{ "image_group", FOR_FLASH | FOR_SHOCKWAVE },
+	{ "frame", FOR_FLASH | FOR_SHOCKWAVE },
+	{ "plane", FOR_SHOCKWAVE },
+	{ "linger", FOR_ALL },
+	{ "min_screen_px", FOR_ALL },
+};
+
+/* Where a layer's keys are: its own map, and for a flash or a shockwave written as `flash: {...}`, that map
+ * too. */
+typedef struct LayerMaps {
+	const AeronConfigNode* layer;
+	const AeronConfigNode* kind;
+} LayerMaps;
+
+static const AeronConfigNode* ExplosionEffects_LayerKey(const LayerMaps* maps, const char* key) {
+	const AeronConfigNode* value = AeronConfigNode_MapGet(maps->layer, key);
+	return value ? value : maps->kind ? AeronConfigNode_MapGet(maps->kind, key) : NULL;
+}
+
+static int ExplosionEffects_ReadLayer(const SourceFile* file, const AeronConfigNode* map, int allow_volume,
+									  XwaEffectLayer* layer);
+
+/* `offset: {along: AXIS, ...a length}` */
+static int ExplosionEffects_ReadOffset(const SourceFile* file, const AeronConfigNode* node,
+									   XwaEffectLayer* layer) {
+	static const char* const keys[] = { "along", "of", "scale", "min_m", "max_m", "metres" };
+	const AeronConfigNode* along = AeronConfigNode_MapGet(node, "along");
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP || !along) {
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "%s:%d: offset must be {along: AXIS, metres: M} or {along: AXIS, of: source, scale: S}",
+					  file->path, ExplosionEffects_Line(node));
+		return 0;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, "offset", keys, sizeof keys / sizeof keys[0]);
+	if (!ExplosionEffects_ReadAxis(file, along, "offset.along", &layer->offset_axis) ||
+		!ExplosionEffects_ReadLength(file, node, "offset", 1, &layer->offset))
+		return 0;
+	layer->offset_kind = XWA_EFFECT_OFFSET_ALONG_AXIS;
+	return 1;
+}
+
+/* `spread: {shape, along, even, jitter_degrees, ...a length}`. A `hull` spread takes no length. */
+static int ExplosionEffects_ReadSpread(const SourceFile* file, const AeronConfigNode* node,
+									   XwaEffectLayer* layer) {
+	static const char* const keys[] = { "shape", "along", "even",  "jitter_degrees", "of",
+										"scale", "min_m", "max_m", "metres" };
+	static const char* const shapes[] = { "sphere", "shell", "disc", "ring", "line", "hull" };
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: spread must be a map: {shape: SHAPE, metres: M}", file->path,
+					  ExplosionEffects_Line(node));
+		return 0;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, "spread", keys, sizeof keys / sizeof keys[0]);
+	const AeronConfigNode* shape = AeronConfigNode_MapGet(node, "shape");
+	layer->spread = XWA_EFFECT_SPREAD_SPHERE;
+	if (shape) {
+		layer->spread = XWA_EFFECT_SPREAD_NONE;
+		for (int i = 0; i < 6; ++i)
+			if (ExplosionEffects_IsName(shape, shapes[i]))
+				layer->spread = (uint8_t)(XWA_EFFECT_SPREAD_SPHERE + i);
+		if (layer->spread == XWA_EFFECT_SPREAD_NONE) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: spread.shape must be sphere, shell, disc, ring, line or hull",
+						  file->path, ExplosionEffects_Line(shape));
+			return 0;
+		}
+	}
+	const int on_hull = layer->spread == XWA_EFFECT_SPREAD_HULL;
+	layer->spread_axis =
+		layer->spread == XWA_EFFECT_SPREAD_LINE ? XWA_EFFECT_AXIS_FORWARD : XWA_EFFECT_AXIS_NORMAL;
+	const AeronConfigNode* along = AeronConfigNode_MapGet(node, "along");
+	const AeronConfigNode* even = AeronConfigNode_MapGet(node, "even");
+	const AeronConfigNode* jitter = AeronConfigNode_MapGet(node, "jitter_degrees");
+	if ((along && !ExplosionEffects_ReadAxis(file, along, "spread.along", &layer->spread_axis)) ||
+		(even && !ExplosionEffects_ReadBool(file, even, "spread.even", &layer->spread_even)) ||
+		(jitter && !ExplosionEffects_ReadRangeFrom(file, jitter, "spread.jitter_degrees", 0.0f,
+												   &layer->jitter_degrees)) ||
+		(!on_hull && !ExplosionEffects_ReadLength(file, node, "spread", 1, &layer->spread_length)))
+		return 0;
+	return 1;
+}
+
+/* `motion: object`, `motion: still`, or a map of how the layer is thrown. */
+static int ExplosionEffects_ReadMotion(const SourceFile* file, const AeronConfigNode* node,
+									   XwaEffectLayer* layer) {
+	static const char* const keys[] = { "inherit",      "speed_m_per_s", "direction",
+										"cone_degrees", "drag_per_s",    "acceleration_m_per_s2" };
+	if (ExplosionEffects_IsName(node, "object")) {
+		layer->motion = XWA_EFFECT_MOTION_OBJECT;
+		return 1;
+	}
+	if (ExplosionEffects_IsName(node, "still")) {
+		layer->motion = XWA_EFFECT_MOTION_STILL;
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: motion must be object, still, or a map of how the layer is thrown",
+					  file->path, ExplosionEffects_Line(node));
+		return 0;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, "motion", keys, sizeof keys / sizeof keys[0]);
+	layer->motion = XWA_EFFECT_MOTION_THROWN;
+	const AeronConfigNode* value;
+	if ((value = AeronConfigNode_MapGet(node, "inherit")) &&
+		!ExplosionEffects_ReadRangeFrom(file, value, "motion.inherit", 0.0f, &layer->inherit))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "speed_m_per_s")) &&
+		!ExplosionEffects_ReadRangeFrom(file, value, "motion.speed_m_per_s", 0.0f, &layer->speed_m_per_s))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "cone_degrees")) &&
+		!ExplosionEffects_ReadRangeFrom(file, value, "motion.cone_degrees", 0.0f, &layer->cone_degrees))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "drag_per_s")) &&
+		!ExplosionEffects_ReadRangeFrom(file, value, "motion.drag_per_s", 0.0f, &layer->drag_per_s))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "acceleration_m_per_s2")) &&
+		!ExplosionEffects_ReadVector(file, value, "motion.acceleration_m_per_s2",
+									 layer->acceleration_m_per_s2))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "direction"))) {
+		if (ExplosionEffects_IsName(value, "outward")) {
+			layer->direction = XWA_EFFECT_DIRECTION_OUTWARD;
+		} else if (ExplosionEffects_IsName(value, "random")) {
+			layer->direction = XWA_EFFECT_DIRECTION_RANDOM;
+		} else if (AeronConfigNode_Type(value) == AERON_CONFIG_SEQUENCE) {
+			if (!ExplosionEffects_ReadVector(file, value, "motion.direction", layer->direction_vector))
+				return 0;
+			layer->direction = XWA_EFFECT_DIRECTION_VECTOR;
+		} else {
+			if (!ExplosionEffects_ReadAxis(file, value, "motion.direction", &layer->direction_axis)) {
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: motion.direction can also be outward, random or [x, y, z]",
+							  file->path, ExplosionEffects_Line(value));
+				return 0;
+			}
+			layer->direction = XWA_EFFECT_DIRECTION_AXIS;
+		}
+	}
+	return 1;
+}
+
+/* A flash's `lens_flare`: false, or a list of [ms, strength]. */
+static int ExplosionEffects_ReadLensFlare(const SourceFile* file, const AeronConfigNode* node,
+										  XwaEffectLayer* layer) {
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_BOOL && !AeronConfigNode_Bool(node, 1)) {
+		layer->lens_flare_count = -1;
+		return 1;
+	}
+	const size_t count = AeronConfigNode_SequenceCount(node);
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_SEQUENCE || count < 1 || count > XWA_EFFECT_CURVE_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: lens_flare must be false or a list of 1 to %d [ms, strength]",
+					  file->path, ExplosionEffects_Line(node), XWA_EFFECT_CURVE_MAX);
+		return 0;
+	}
+	for (size_t i = 0; i < count; ++i) {
+		const AeronConfigNode* point = AeronConfigNode_SequenceGet(node, i);
+		XwaEffectRange ms;
+		if (AeronConfigNode_SequenceCount(point) != 2 ||
+			!ExplosionEffects_ReadRangeFrom(file, AeronConfigNode_SequenceGet(point, 0), "lens_flare's time",
+											0.0f, &ms) ||
+			!ExplosionEffects_ReadRangeFrom(file, AeronConfigNode_SequenceGet(point, 1),
+											"lens_flare's strength", 0.0f, &layer->lens_flare_strength[i]) ||
+			(i > 0 && ms.low < layer->lens_flare_ms[i - 1])) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: lens_flare's points are [ms, strength], in order of time",
+						  file->path, ExplosionEffects_Line(point));
+			return 0;
+		}
+		layer->lens_flare_ms[i] = ms.low;
+	}
+	layer->lens_flare_count = (int)count;
+	return 1;
+}
+
+/* `fire_ramp`: a list of [place, [r, g, b]], with places from 0 to 1 in order. */
+static int ExplosionEffects_ReadFireRamp(const SourceFile* file, const AeronConfigNode* node,
+										 XwaEffectLayer* layer) {
+	const size_t count = AeronConfigNode_SequenceCount(node);
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_SEQUENCE || count < 1 || count > XWA_EFFECT_RAMP_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: fire_ramp must be a list of 1 to %d [place, [r, g, b]]",
+					  file->path, ExplosionEffects_Line(node), XWA_EFFECT_RAMP_MAX);
+		return 0;
+	}
+	for (size_t i = 0; i < count; ++i) {
+		const AeronConfigNode* stop = AeronConfigNode_SequenceGet(node, i);
+		const AeronConfigNode* at = AeronConfigNode_SequenceGet(stop, 0);
+		const float place = (float)AeronConfigNode_Float(at, -1.0);
+		if (AeronConfigNode_SequenceCount(stop) != 2 || !ExplosionEffects_IsNumber(at) || place < 0.0f ||
+			place > 1.0f || (i > 0 && place < layer->fire_ramp_at[i - 1]) ||
+			!ExplosionEffects_ReadVector(file, AeronConfigNode_SequenceGet(stop, 1), "fire_ramp's colour",
+										 layer->fire_ramp_color[i])) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: fire_ramp's stops are [place, [r, g, b]], places from 0 to 1 in order",
+						  file->path, ExplosionEffects_Line(stop));
+			return 0;
+		}
+		layer->fire_ramp_at[i] = place;
+	}
+	layer->fire_ramp_count = (int)count;
+	return 1;
+}
+
+/* Adds a layer to the list of all layers. Returns its index, or -1. */
+static int ExplosionEffects_AddLayer(const XwaEffectLayer* layer) {
+	if (!ExplosionEffects_Reserve((void**)&s_effects.layers, &s_effects.layer_capacity,
+								  s_effects.layer_count + 1, sizeof *s_effects.layers))
+		return -1;
+	s_effects.layers[s_effects.layer_count] = *layer;
+	return s_effects.layer_count++;
+}
+
+static void ExplosionEffects_SetLayerDefaults(XwaEffectLayer* layer) {
+	memset(layer, 0, sizeof *layer);
+	layer->count.low = layer->count.high = 1.0f;
+	layer->speed.low = layer->speed.high = 1.0f;
+	layer->opacity.low = layer->opacity.high = 1.0f;
+	layer->fire_brightness.low = layer->fire_brightness.high = 1.0f;
+	layer->smoke_lighting.low = layer->smoke_lighting.high = 1.0f;
+	for (int c = 0; c < 3; ++c) {
+		layer->smoke_tint[c].low = layer->smoke_tint[c].high = 1.0f;
+		layer->fire_tint[c].low = layer->fire_tint[c].high = 1.0f;
+		layer->color[c].low = layer->color[c].high = 1.0f;
+	}
+	layer->random_roll = 1;
+	layer->linger = 1;
+	layer->volume_up_axis = XWA_EFFECT_AXIS_RANDOM;
+	layer->plane_normal = XWA_EFFECT_AXIS_RANDOM;
+	layer->fallback_layer = -1;
+}
+
+/* Reads a layer from its map. A volume's fallback can't be a volume (`allow_volume` 0). Returns 0, after a
+   warning, when the layer is skipped. */
+static int ExplosionEffects_ReadLayer(const SourceFile* file, const AeronConfigNode* map, int allow_volume,
+									  XwaEffectLayer* layer) {
+	ExplosionEffects_SetLayerDefaults(layer);
+	if (AeronConfigNode_Type(map) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a layer must be a map; it's skipped", file->path,
+					  ExplosionEffects_Line(map));
+		return 0;
+	}
+	/* its kind: the one key of KIND_NAMES that it has */
+	int kind = -1;
+	const AeronConfigNode* kind_value = NULL;
+	for (int k = 0; k < 5; ++k) {
+		const AeronConfigNode* value = AeronConfigNode_MapGet(map, KIND_NAMES[k]);
+		if (!value)
+			continue;
+		if (kind >= 0) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a layer has both %s and %s; it's skipped", file->path,
+						  ExplosionEffects_Line(map), KIND_NAMES[kind], KIND_NAMES[k]);
+			return 0;
+		}
+		kind = k;
+		kind_value = value;
+	}
+	if (kind < 0) {
+		if (AeronConfigNode_MapGet(map, "particles"))
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: particles layers aren't drawn yet; the layer is skipped",
+						  file->path, ExplosionEffects_Line(map));
+		else
+			Aeron_LogWarn(
+				EFFECTS_LOG,
+				"%s:%d: a layer needs one of sixway, volume, sprite, flash or shockwave; it's skipped",
+				file->path, ExplosionEffects_Line(map));
+		return 0;
+	}
+	if (kind == XWA_EFFECT_LAYER_VOLUME && !allow_volume) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a volume's fallback can't be a volume; it's skipped", file->path,
+					  ExplosionEffects_Line(map));
+		return 0;
+	}
+	layer->kind = (uint8_t)kind;
+	LayerMaps maps = { map, NULL };
+	const char* kind_name = KIND_NAMES[kind];
+	if (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME) {
+		const char* name = AeronConfigNode_Type(kind_value) == AERON_CONFIG_STRING
+							   ? AeronConfigNode_String(kind_value, NULL)
+							   : NULL;
+		if (!name || !XwaNames_ValidName(name) || strlen(name) >= sizeof layer->asset) {
+			Aeron_LogWarn(
+				EFFECTS_LOG,
+				"%s:%d: %s must be a file name of lower-case letters, digits and '_'; the layer is skipped",
+				file->path, ExplosionEffects_Line(kind_value), kind_name);
+			return 0;
+		}
+		snprintf(layer->asset, sizeof layer->asset, "%s", name);
+	} else if (kind == XWA_EFFECT_LAYER_SPRITE) {
+		layer->image_group =
+			ExplosionEffects_IsNumber(kind_value) ? (int)AeronConfigNode_Int(kind_value, 0) : 0;
+		if (layer->image_group <= 0) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: sprite must be the number of an image group; the layer is skipped",
+						  file->path, ExplosionEffects_Line(kind_value));
+			return 0;
+		}
+	} else if (AeronConfigNode_Type(kind_value) == AERON_CONFIG_MAP) {
+		maps.kind = kind_value;
+		for (size_t i = 0; i < AeronConfigNode_MapCount(kind_value); ++i)
+			if (AeronConfigNode_MapGet(map, AeronConfigNode_MapKeyAt(kind_value, i))) {
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s is given twice; the layer is skipped", file->path,
+							  ExplosionEffects_Line(map), AeronConfigNode_MapKeyAt(kind_value, i));
+				return 0;
+			}
+	} else if (AeronConfigNode_Type(kind_value) != AERON_CONFIG_NULL &&
+			   !(AeronConfigNode_Type(kind_value) == AERON_CONFIG_BOOL &&
+				 AeronConfigNode_Bool(kind_value, 0))) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be a map of its keys; the layer is skipped", file->path,
+					  ExplosionEffects_Line(kind_value), kind_name);
+		return 0;
+	}
+	/* warn about keys that are unknown, or that this kind doesn't take */
+	const AeronConfigNode* key_maps[2] = { map, maps.kind };
+	for (int m = 0; m < 2; ++m)
+		for (size_t i = 0; key_maps[m] && i < AeronConfigNode_MapCount(key_maps[m]); ++i) {
+			const char* key = AeronConfigNode_MapKeyAt(key_maps[m], i);
+			const int line = ExplosionEffects_Line(AeronConfigNode_MapValueAt(key_maps[m], i));
+			if (m == 0 && strcmp(key, kind_name) == 0)
+				continue;
+			int known = 0, taken = 0;
+			for (size_t k = 0; k < sizeof LAYER_KEYS / sizeof LAYER_KEYS[0] && !known; ++k)
+				if (strcmp(LAYER_KEYS[k].name, key) == 0) {
+					known = 1;
+					taken = (LAYER_KEYS[k].kinds >> kind) & 1u;
+				}
+			if (!known)
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a layer doesn't take %s; it's ignored", file->path, line,
+							  key);
+			else if (!taken)
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a %s layer doesn't take %s; it's ignored", file->path,
+							  line, kind_name, key);
+		}
+	const AeronConfigNode* value;
+	if (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) {
+		const AeronConfigNode* group = ExplosionEffects_LayerKey(&maps, "image_group");
+		const AeronConfigNode* frame = ExplosionEffects_LayerKey(&maps, "frame");
+		layer->image_group =
+			group && ExplosionEffects_IsNumber(group) ? (int)AeronConfigNode_Int(group, 0) : 0;
+		layer->frame = frame && ExplosionEffects_IsNumber(frame) ? (int)AeronConfigNode_Int(frame, 0) : 1;
+		if ((group && layer->image_group <= 0) || layer->frame < 1) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: image_group and frame must be numbers from 1; the layer is skipped",
+						  file->path, ExplosionEffects_Line(group ? group : frame));
+			return 0;
+		}
+		if (kind == XWA_EFFECT_LAYER_SHOCKWAVE && layer->image_group == 0) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a shockwave needs image_group; the layer is skipped",
+						  file->path, ExplosionEffects_Line(map));
+			return 0;
+		}
+	}
+	const AeronConfigNode* size = ExplosionEffects_LayerKey(&maps, "size");
+	if (kind == XWA_EFFECT_LAYER_SHOCKWAVE) {
+		static const char* const keys[] = { "start", "end" };
+		const AeronConfigNode* start = AeronConfigNode_MapGet(size, "start");
+		const AeronConfigNode* end = AeronConfigNode_MapGet(size, "end");
+		if (!size || !start || !end) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: a shockwave needs size: {start: LENGTH, end: LENGTH}; the layer is skipped",
+						  file->path, ExplosionEffects_Line(size ? size : map));
+			return 0;
+		}
+		ExplosionEffects_WarnUnknownKeys(file, size, "size", keys, 2);
+		if (!ExplosionEffects_ReadLength(file, start, "size.start", 1, &layer->size) ||
+			!ExplosionEffects_ReadLength(file, end, "size.end", 1, &layer->size_end))
+			return 0;
+	} else if (size) {
+		ExplosionEffects_WarnUnknownKeys(file, size, "size", LENGTH_KEYS,
+										 sizeof LENGTH_KEYS / sizeof LENGTH_KEYS[0]);
+		if (!ExplosionEffects_ReadLength(file, size, "size", 1, &layer->size))
+			return 0;
+	} else if (kind != XWA_EFFECT_LAYER_FLASH || layer->image_group != 0) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a %s layer needs size; it's skipped", file->path,
+					  ExplosionEffects_Line(map), kind_name);
+		return 0;
+	}
+	/* the other keys; a wrong value skips the layer */
+	int ok = 1;
+	if ((value = ExplosionEffects_LayerKey(&maps, "count")) && ok) {
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "count", 0.0f, &layer->count);
+		layer->count.low = floorf(layer->count.low), layer->count.high = floorf(layer->count.high);
+	}
+	if ((value = ExplosionEffects_LayerKey(&maps, "offset")) && ok)
+		ok = ExplosionEffects_ReadOffset(file, value, layer);
+	if ((value = ExplosionEffects_LayerKey(&maps, "offset_m")) && ok) {
+		if (layer->offset_kind != XWA_EFFECT_OFFSET_NONE) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a layer takes offset or offset_m, not both", file->path,
+						  ExplosionEffects_Line(value));
+			ok = 0;
+		} else {
+			ok = ExplosionEffects_ReadVector(file, value, "offset_m", layer->offset_vector_m);
+			layer->offset_kind = XWA_EFFECT_OFFSET_VECTOR;
+		}
+	}
+	if ((value = ExplosionEffects_LayerKey(&maps, "spread")) && ok)
+		ok = ExplosionEffects_ReadSpread(file, value, layer);
+	if ((value = ExplosionEffects_LayerKey(&maps, "motion")) && ok)
+		ok = ExplosionEffects_ReadMotion(file, value, layer);
+	if ((value = ExplosionEffects_LayerKey(&maps, "delay_ms")) && ok)
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "delay_ms", 0.0f, &layer->delay_ms);
+	if ((value = ExplosionEffects_LayerKey(&maps, "speed")) && ok &&
+		(kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE ||
+		 kind == XWA_EFFECT_LAYER_VOLUME)) {
+		if (AeronConfigNode_Type(value) == AERON_CONFIG_MAP) {
+			/* {reference_m, follows_size, times}: the speed follows the size */
+			static const char* const keys[] = { "reference_m", "follows_size", "times" };
+			const AeronConfigNode* reference = AeronConfigNode_MapGet(value, "reference_m");
+			const AeronConfigNode* follows = AeronConfigNode_MapGet(value, "follows_size");
+			const AeronConfigNode* times = AeronConfigNode_MapGet(value, "times");
+			ExplosionEffects_WarnUnknownKeys(file, value, "speed", keys, 3);
+			XwaEffectRange read;
+			ok = reference &&
+				 ExplosionEffects_ReadRangeFrom(file, reference, "speed.reference_m", 1e-3f, &read);
+			layer->speed_reference_m = read.low;
+			if (ok && follows) {
+				ok = ExplosionEffects_ReadRange(file, follows, "speed.follows_size", &read);
+				layer->speed_follows_size = read.low;
+			}
+			if (ok && times)
+				ok = ExplosionEffects_ReadRangeFrom(file, times, "speed.times", 1e-3f, &layer->speed);
+			if (!reference)
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: speed needs reference_m", file->path,
+							  ExplosionEffects_Line(value));
+		} else {
+			ok = ExplosionEffects_ReadRangeFrom(file, value, "speed", 1e-3f, &layer->speed);
+		}
+	}
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME) &&
+		(value = ExplosionEffects_LayerKey(&maps, "start_ms")))
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "start_ms", 0.0f, &layer->start_ms);
+	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = ExplosionEffects_LayerKey(&maps, "frames_per_s"))) {
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "frames_per_s", 1e-3f, &layer->frames_per_s);
+		layer->has_frames_per_s = 1;
+	}
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE) &&
+		(value = ExplosionEffects_LayerKey(&maps, "loop")))
+		ok = ExplosionEffects_ReadBool(file, value, "loop", &layer->loop);
+	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME &&
+		(value = ExplosionEffects_LayerKey(&maps, "duration_ms"))) {
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "duration_ms", 1.0f, &layer->duration_ms);
+		layer->has_duration = 1;
+	}
+	if (ok && (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) &&
+		!layer->has_duration) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a %s layer needs duration_ms; it's skipped", file->path,
+					  ExplosionEffects_Line(map), kind_name);
+		ok = 0;
+	}
+	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && !layer->has_duration && !layer->has_frames_per_s) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a sprite layer needs duration_ms or frames_per_s; it's skipped",
+					  file->path, ExplosionEffects_Line(map));
+		ok = 0;
+	}
+	if (ok && (value = ExplosionEffects_LayerKey(&maps, "fade_in_ms")))
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "fade_in_ms", 0.0f, &layer->fade_in_ms);
+	if (ok && (value = ExplosionEffects_LayerKey(&maps, "fade_out_ms")))
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "fade_out_ms", 0.0f, &layer->fade_out_ms);
+	if (ok && (value = ExplosionEffects_LayerKey(&maps, "opacity")))
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "opacity", 0.0f, &layer->opacity);
+	if (ok && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_SHOCKWAVE) {
+		if ((value = ExplosionEffects_LayerKey(&maps, "roll")) && !ExplosionEffects_IsName(value, "random")) {
+			ok = ExplosionEffects_ReadRange(file, value, "roll", &layer->roll_degrees);
+			layer->random_roll = 0;
+		}
+		if (ok && (value = ExplosionEffects_LayerKey(&maps, "roll_rate_degrees")))
+			ok = ExplosionEffects_ReadRange(file, value, "roll_rate_degrees", &layer->roll_rate_degrees);
+	}
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE) &&
+		(value = ExplosionEffects_LayerKey(&maps, "mirror"))) {
+		if (ExplosionEffects_IsName(value, "random"))
+			layer->mirror = XWA_EFFECT_MIRROR_RANDOM;
+		else
+			ok = ExplosionEffects_ReadBool(file, value, "mirror", &layer->mirror);
+	}
+	if (ok && kind == XWA_EFFECT_LAYER_VOLUME && (value = ExplosionEffects_LayerKey(&maps, "rotation")) &&
+		!ExplosionEffects_IsName(value, "random")) {
+		const AeronConfigNode* along = AeronConfigNode_MapGet(value, "along");
+		ok = along && ExplosionEffects_ReadAxis(file, along, "rotation.along", &layer->volume_up_axis);
+		if (!along)
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: rotation must be random or {along: AXIS}", file->path,
+						  ExplosionEffects_Line(value));
+	}
+	if (ok && kind == XWA_EFFECT_LAYER_SIXWAY) {
+		if ((value = ExplosionEffects_LayerKey(&maps, "smoke_tint")))
+			ok = ExplosionEffects_ReadColor(file, value, "smoke_tint", layer->smoke_tint);
+		if (ok && (value = ExplosionEffects_LayerKey(&maps, "fire_tint")))
+			ok = ExplosionEffects_ReadColor(file, value, "fire_tint", layer->fire_tint);
+		if (ok && (value = ExplosionEffects_LayerKey(&maps, "fire_brightness")))
+			ok =
+				ExplosionEffects_ReadRangeFrom(file, value, "fire_brightness", 0.0f, &layer->fire_brightness);
+		if (ok && (value = ExplosionEffects_LayerKey(&maps, "smoke_lighting")))
+			ok = ExplosionEffects_ReadRangeFrom(file, value, "smoke_lighting", 0.0f, &layer->smoke_lighting);
+		if (ok && (value = ExplosionEffects_LayerKey(&maps, "fire_ramp")))
+			ok = ExplosionEffects_ReadFireRamp(file, value, layer);
+	}
+	if (ok &&
+		(kind == XWA_EFFECT_LAYER_SPRITE || kind == XWA_EFFECT_LAYER_FLASH ||
+		 kind == XWA_EFFECT_LAYER_SHOCKWAVE) &&
+		(value = ExplosionEffects_LayerKey(&maps, "color")))
+		ok = ExplosionEffects_ReadColor(file, value, "color", layer->color);
+	if (ok && kind == XWA_EFFECT_LAYER_FLASH && (value = ExplosionEffects_LayerKey(&maps, "lens_flare")))
+		ok = ExplosionEffects_ReadLensFlare(file, value, layer);
+	if (ok && kind == XWA_EFFECT_LAYER_SHOCKWAVE && (value = ExplosionEffects_LayerKey(&maps, "plane")) &&
+		!ExplosionEffects_IsName(value, "random")) {
+		ok = ExplosionEffects_ReadAxis(file, value, "plane", &layer->plane_normal);
+		if (!ok)
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: plane can also be random", file->path,
+						  ExplosionEffects_Line(value));
+	}
+	if (ok && (value = ExplosionEffects_LayerKey(&maps, "linger")))
+		ok = ExplosionEffects_ReadBool(file, value, "linger", &layer->linger);
+	if (ok && (value = ExplosionEffects_LayerKey(&maps, "min_screen_px"))) {
+		XwaEffectRange px;
+		ok = ExplosionEffects_ReadRangeFrom(file, value, "min_screen_px", 0.0f, &px);
+		layer->min_screen_px = px.low;
+	}
+	if (ok && kind == XWA_EFFECT_LAYER_VOLUME && (value = ExplosionEffects_LayerKey(&maps, "fallback"))) {
+		XwaEffectLayer fallback;
+		ok = ExplosionEffects_ReadLayer(file, value, 0, &fallback);
+		if (ok)
+			layer->fallback_layer = ExplosionEffects_AddLayer(&fallback);
+		ok = ok && layer->fallback_layer >= 0;
+	}
+	if (!ok) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: the %s layer is skipped", file->path, ExplosionEffects_Line(map),
+					  kind_name);
+		return 0;
+	}
+	/* list what a mission will need to load for it */
+	if (kind == XWA_EFFECT_LAYER_SIXWAY)
+		ExplosionEffects_AddName(&s_effects.sixways, &s_effects.sixway_count, &s_effects.sixway_capacity,
+								 layer->asset);
+	else if (kind == XWA_EFFECT_LAYER_VOLUME)
+		ExplosionEffects_AddName(&s_effects.volumes, &s_effects.volume_count, &s_effects.volume_capacity,
+								 layer->asset);
+	ExplosionEffects_AddImageGroup(layer->image_group);
+	return 1;
+}
+
+/* ---- effects ---- */
+
+/* Reads a list of layers and adds the ones without mistakes to the list of all layers, one after the other.
+   Returns 0 when `list` isn't a list. */
+static int ExplosionEffects_ReadLayers(const SourceFile* file, const AeronConfigNode* list, int* first,
+									   int* count) {
+	if (AeronConfigNode_Type(list) != AERON_CONFIG_SEQUENCE) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: layers must be a list", file->path, ExplosionEffects_Line(list));
+		return 0;
+	}
+	/* A volume's fallback is added to the list of all layers as soon as it's read, so read the whole list
+	   first: its layers must stay one after the other. */
+	const size_t total = AeronConfigNode_SequenceCount(list);
+	XwaEffectLayer* read = calloc(total ? total : 1, sizeof *read);
+	int kept = 0;
+	for (size_t i = 0; read && i < total; ++i)
+		if (ExplosionEffects_ReadLayer(file, AeronConfigNode_SequenceGet(list, i), 1, &read[kept]))
+			++kept;
+	*first = s_effects.layer_count;
+	for (int i = 0; i < kept; ++i)
+		(void)ExplosionEffects_AddLayer(&read[i]);
+	*count = kept;
+	free(read);
+	return 1;
+}
+
+static int ExplosionEffects_ReadLight(const SourceFile* file, const AeronConfigNode* node,
+									  XwaEffectLight* light) {
+	static const char* const keys[] = { "from", "strength", "curve", "radius_m", "power_w_per_m" };
+	if (ExplosionEffects_IsName(node, "none")) {
+		light->from = XWA_EFFECT_LIGHT_NONE;
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light must be none or a map", file->path,
+					  ExplosionEffects_Line(node));
+		return 0;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, "light", keys, sizeof keys / sizeof keys[0]);
+	const AeronConfigNode* from = AeronConfigNode_MapGet(node, "from");
+	const AeronConfigNode* value;
+	if (from) {
+		static const char* const names[] = { "none", "sixway", "volume", "curve" };
+		int found = -1;
+		for (int i = 0; i < 4; ++i)
+			if (ExplosionEffects_IsName(from, names[i]))
+				found = i;
+		if (found < 0) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.from must be sixway, volume, curve or none", file->path,
+						  ExplosionEffects_Line(from));
+			return 0;
+		}
+		light->from = (uint8_t)found;
+	}
+	if ((value = AeronConfigNode_MapGet(node, "strength")) &&
+		!ExplosionEffects_ReadRangeFrom(file, value, "light.strength", 0.0f, &light->strength))
+		return 0;
+	if ((value = AeronConfigNode_MapGet(node, "radius_m"))) {
+		XwaEffectRange read;
+		if (!ExplosionEffects_ReadRangeFrom(file, value, "light.radius_m", 0.0f, &read))
+			return 0;
+		light->radius_m = read.low;
+	}
+	if ((value = AeronConfigNode_MapGet(node, "power_w_per_m"))) {
+		XwaEffectRange read;
+		if (!ExplosionEffects_ReadRangeFrom(file, value, "light.power_w_per_m", 0.0f, &read))
+			return 0;
+		light->power_w_per_m = read.low;
+	}
+	const AeronConfigNode* curve = AeronConfigNode_MapGet(node, "curve");
+	if (light->from == XWA_EFFECT_LIGHT_CURVE) {
+		const size_t count = AeronConfigNode_SequenceCount(curve);
+		if (!curve || AeronConfigNode_Type(curve) != AERON_CONFIG_SEQUENCE || count < 1 ||
+			count > XWA_EFFECT_CURVE_MAX) {
+			Aeron_LogWarn(
+				EFFECTS_LOG,
+				"%s:%d: a light from a curve needs curve: a list of 1 to %d [ms, [r, g, b], power_w]",
+				file->path, ExplosionEffects_Line(curve ? curve : node), XWA_EFFECT_CURVE_MAX);
+			return 0;
+		}
+		for (size_t i = 0; i < count; ++i) {
+			const AeronConfigNode* point = AeronConfigNode_SequenceGet(curve, i);
+			const AeronConfigNode* ms = AeronConfigNode_SequenceGet(point, 0);
+			const AeronConfigNode* power = AeronConfigNode_SequenceGet(point, 2);
+			light->curve_ms[i] = (float)AeronConfigNode_Float(ms, -1.0);
+			light->curve_power_w[i] = (float)AeronConfigNode_Float(power, -1.0);
+			if (AeronConfigNode_SequenceCount(point) != 3 || !ExplosionEffects_IsNumber(ms) ||
+				!ExplosionEffects_IsNumber(power) || light->curve_ms[i] < 0.0f ||
+				light->curve_power_w[i] < 0.0f || (i > 0 && light->curve_ms[i] < light->curve_ms[i - 1]) ||
+				!ExplosionEffects_ReadVector(file, AeronConfigNode_SequenceGet(point, 1),
+											 "light.curve's colour", light->curve_rgb[i])) {
+				Aeron_LogWarn(EFFECTS_LOG,
+							  "%s:%d: light.curve's points are [ms, [r, g, b], power_w], in order of time",
+							  file->path, ExplosionEffects_Line(point));
+				return 0;
+			}
+		}
+		light->curve_count = (int)count;
+	} else if (curve) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.curve needs from: curve; it's ignored", file->path,
+					  ExplosionEffects_Line(curve));
+	}
+	return 1;
+}
+
+/* When the effect's light doesn't say where it comes from: the first six-way flipbook, else the first
+   volume, else none. */
+static uint8_t ExplosionEffects_DefaultLight(const XwaExplosionEffect* effect) {
+	uint8_t from = XWA_EFFECT_LIGHT_NONE;
+	for (int v = effect->first_variant; v < effect->first_variant + effect->variant_count; ++v) {
+		const XwaEffectVariant* variant = &s_effects.variants[v];
+		for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
+			if (s_effects.layers[k].kind == XWA_EFFECT_LAYER_SIXWAY)
+				return XWA_EFFECT_LIGHT_SIXWAY;
+			if (s_effects.layers[k].kind == XWA_EFFECT_LAYER_VOLUME)
+				from = XWA_EFFECT_LIGHT_VOLUME;
+		}
+	}
+	return from;
+}
+
+static int ExplosionEffects_AddVariant(const XwaEffectVariant* variant) {
+	if (!ExplosionEffects_Reserve((void**)&s_effects.variants, &s_effects.variant_capacity,
+								  s_effects.variant_count + 1, sizeof *s_effects.variants))
+		return 0;
+	s_effects.variants[s_effects.variant_count++] = *variant;
+	return 1;
+}
+
+/* Reads effect `name`. It replaces an effect of the same name that was read before, from the stock file. */
+static void ExplosionEffects_ReadEffect(const SourceFile* file, const char* name,
+										const AeronConfigNode* node) {
+	static const char* const keys[] = { "layers", "variants", "light", "lifetime_ms", "while_dying" };
+	if (!XwaNames_ValidName(name) || strlen(name) >= XWA_EFFECT_NAME_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "%s:%d: the effect name %s must be lower-case letters, digits and '_'; it's skipped",
+					  file->path, ExplosionEffects_Line(node), name);
+		return;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s must be a map; it's skipped", file->path,
+					  ExplosionEffects_Line(node), name);
+		return;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, "an effect", keys, sizeof keys / sizeof keys[0]);
+	if (AeronConfigNode_MapGet(node, "while_dying"))
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s: while_dying isn't drawn yet; it's ignored", file->path,
+					  ExplosionEffects_Line(node), name);
+	XwaExplosionEffect effect;
+	memset(&effect, 0, sizeof effect);
+	snprintf(effect.name, sizeof effect.name, "%s", name);
+	effect.light.strength.low = effect.light.strength.high = 1.0f;
+	const AeronConfigNode* layers = AeronConfigNode_MapGet(node, "layers");
+	const AeronConfigNode* variants = AeronConfigNode_MapGet(node, "variants");
+	const AeronConfigNode* light = AeronConfigNode_MapGet(node, "light");
+	const AeronConfigNode* lifetime = AeronConfigNode_MapGet(node, "lifetime_ms");
+	if ((layers != NULL) == (variants != NULL)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s needs either layers or variants; it's skipped",
+					  file->path, ExplosionEffects_Line(node), name);
+		return;
+	}
+	if (lifetime) {
+		if (!ExplosionEffects_ReadRangeFrom(file, lifetime, "lifetime_ms", 1.0f, &effect.lifetime_ms)) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s is skipped", file->path, ExplosionEffects_Line(node),
+						  name);
+			return;
+		}
+		effect.has_lifetime = 1;
+	}
+	if (light && !ExplosionEffects_ReadLight(file, light, &effect.light)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s is skipped", file->path, ExplosionEffects_Line(node),
+					  name);
+		return;
+	}
+	effect.first_variant = s_effects.variant_count;
+	if (layers) {
+		XwaEffectVariant variant = { 1.0f, 0, 0 };
+		if (!ExplosionEffects_ReadLayers(file, layers, &variant.first_layer, &variant.layer_count) ||
+			!ExplosionEffects_AddVariant(&variant))
+			return;
+	} else {
+		if (AeronConfigNode_Type(variants) != AERON_CONFIG_SEQUENCE ||
+			AeronConfigNode_SequenceCount(variants) == 0) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: effect %s: variants must be a list of {weight, layers}; it's skipped",
+						  file->path, ExplosionEffects_Line(variants), name);
+			return;
+		}
+		for (size_t i = 0; i < AeronConfigNode_SequenceCount(variants); ++i) {
+			static const char* const variant_keys[] = { "weight", "layers" };
+			const AeronConfigNode* item = AeronConfigNode_SequenceGet(variants, i);
+			const AeronConfigNode* weight = AeronConfigNode_MapGet(item, "weight");
+			const AeronConfigNode* list = AeronConfigNode_MapGet(item, "layers");
+			XwaEffectVariant variant = { 1.0f, 0, 0 };
+			XwaEffectRange read;
+			if (AeronConfigNode_Type(item) != AERON_CONFIG_MAP || !list) {
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s: a variant needs layers; it's skipped",
+							  file->path, ExplosionEffects_Line(item), name);
+				continue;
+			}
+			ExplosionEffects_WarnUnknownKeys(file, item, "a variant", variant_keys, 2);
+			if (weight) {
+				if (!ExplosionEffects_ReadRangeFrom(file, weight, "weight", 0.0f, &read))
+					continue;
+				variant.weight = read.low;
+			}
+			if (ExplosionEffects_ReadLayers(file, list, &variant.first_layer, &variant.layer_count))
+				(void)ExplosionEffects_AddVariant(&variant);
+		}
+	}
+	effect.variant_count = s_effects.variant_count - effect.first_variant;
+	if (effect.variant_count == 0) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effect %s has no variant left; it's skipped", file->path,
+					  ExplosionEffects_Line(node), name);
+		return;
+	}
+	const int light_source_given =
+		light && (ExplosionEffects_IsName(light, "none") || AeronConfigNode_MapGet(light, "from") != NULL);
+	if (!light_source_given)
+		effect.light.from = ExplosionEffects_DefaultLight(&effect);
+	/* The replaced effect's variants and layers stay in their lists, unused. */
+	const int replaced = XwaExplosionEffects_Find(name);
+	if (replaced >= 0) {
+		s_effects.effects[replaced] = effect;
+		return;
+	}
+	if (ExplosionEffects_Reserve((void**)&s_effects.effects, &s_effects.effect_capacity,
+								 s_effects.effect_count + 1, sizeof *s_effects.effects))
+		s_effects.effects[s_effects.effect_count++] = effect;
+}
+
+/* ---- rules ---- */
+
+static void ExplosionEffects_FreeNamedTable(NamedRuleTable* table) {
+	free(table->by_type);
+	free(table->by_weapon);
+	memset(table, 0, sizeof *table);
+}
+
+/* Reads the effect name of a rule entry: an effect, or `none`. */
+static int ExplosionEffects_ReadEffectName(const SourceFile* file, const AeronConfigNode* node,
+										   const char* key, char out[XWA_EFFECT_NAME_MAX]) {
+	const char* name =
+		AeronConfigNode_Type(node) == AERON_CONFIG_STRING ? AeronConfigNode_String(node, NULL) : NULL;
+	if (!name || strlen(name) >= XWA_EFFECT_NAME_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must name an effect, or none", file->path,
+					  ExplosionEffects_Line(node), key);
+		return 0;
+	}
+	snprintf(out, XWA_EFFECT_NAME_MAX, "%s", name);
+	return 1;
+}
+
+/* Reads a map of names (genera, object types or weapons) to effects. */
+static void ExplosionEffects_ReadNamedEntries(const SourceFile* file, const AeronConfigNode* node,
+											  const XwaNameTable* names, const char* key, NamedEntry** out,
+											  int* count) {
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s must be a map of names to effects", file->path,
+					  ExplosionEffects_Line(node), key);
+		return;
+	}
+	const size_t total = AeronConfigNode_MapCount(node);
+	*out = calloc(total ? total : 1, sizeof **out);
+	*count = 0;
+	for (size_t i = 0; *out && i < total; ++i) {
+		const char* name = AeronConfigNode_MapKeyAt(node, i);
+		const AeronConfigNode* value = AeronConfigNode_MapValueAt(node, i);
+		const int found =
+			file->uses_stock_names ? XwaNames_FindStock(names, name) : XwaNames_Find(names, name);
+		if (found < 0) {
+			XwaNames_LogUnknown(names, file->path, ExplosionEffects_Line(value), key, name);
+			continue;
+		}
+		if (!ExplosionEffects_ReadEffectName(file, value, key, (*out)[*count].effect))
+			continue;
+		(*out)[(*count)++].value = found;
+	}
+}
+
+/* Reads a rule: an effect name, or a map. The map of a cause's rule (`top`) can also have `shielded`, a rule
+   of its own, and `unplaced`. */
+static void ExplosionEffects_ReadRule(const SourceFile* file, const AeronConfigNode* node, const char* cause,
+									  int top, NamedCauseRules* rules, NamedRuleTable* table) {
+	static const char* const keys[] = { "default", "genus", "type", "weapon", "shielded", "unplaced" };
+	memset(table, 0, sizeof *table);
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_STRING) {
+		(void)ExplosionEffects_ReadEffectName(file, node, cause, table->default_effect);
+		return;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: the rule for %s must be an effect name or a map", file->path,
+					  ExplosionEffects_Line(node), cause);
+		return;
+	}
+	ExplosionEffects_WarnUnknownKeys(file, node, top ? "a rule" : "shielded", keys, top ? 6 : 4);
+	const AeronConfigNode* value;
+	if ((value = AeronConfigNode_MapGet(node, "default")))
+		(void)ExplosionEffects_ReadEffectName(file, value, "default", table->default_effect);
+	if ((value = AeronConfigNode_MapGet(node, "genus"))) {
+		NamedEntry* genus = NULL;
+		int count = 0;
+		ExplosionEffects_ReadNamedEntries(file, value, &g_xwaGenusNames, "genus", &genus, &count);
+		for (int i = 0; i < count; ++i)
+			memcpy(table->by_genus[genus[i].value], genus[i].effect, XWA_EFFECT_NAME_MAX);
+		free(genus);
+	}
+	if ((value = AeronConfigNode_MapGet(node, "type")))
+		ExplosionEffects_ReadNamedEntries(file, value, &g_xwaObjectTypeNames, "type", &table->by_type,
+										  &table->type_count);
+	if ((value = AeronConfigNode_MapGet(node, "weapon")))
+		ExplosionEffects_ReadNamedEntries(file, value, &g_xwaWeaponTypeNames, "weapon", &table->by_weapon,
+										  &table->weapon_count);
+	if (top && (value = AeronConfigNode_MapGet(node, "shielded"))) {
+		ExplosionEffects_ReadRule(file, value, "shielded", 0, rules, &rules->shielded);
+		rules->has_shielded = 1;
+	}
+	if (top && (value = AeronConfigNode_MapGet(node, "unplaced")))
+		(void)ExplosionEffects_ReadBool(file, value, "unplaced", &rules->unplaced);
+}
+
+/* Reads the `rules` map. A cause's rule replaces the one read before for it, from the stock file. */
+static void ExplosionEffects_ReadRules(const SourceFile* file, const AeronConfigNode* node) {
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: rules must be a map of causes", file->path,
+					  ExplosionEffects_Line(node));
+		return;
+	}
+	for (size_t i = 0; i < AeronConfigNode_MapCount(node); ++i) {
+		const char* cause_name = AeronConfigNode_MapKeyAt(node, i);
+		const AeronConfigNode* value = AeronConfigNode_MapValueAt(node, i);
+		int cause = -1;
+		for (int c = 0; c < XWA_EXPLOSION_CAUSE_COUNT && cause < 0; ++c)
+			if (strcmp(XwaExplosionCause_Name(c), cause_name) == 0)
+				cause = c;
+		if (cause < 0) {
+			if (strcmp(cause_name, "dying") == 0)
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: the dying rule isn't drawn yet; it's ignored", file->path,
+							  ExplosionEffects_Line(value));
+			else
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: %s isn't a cause; it's ignored", file->path,
+							  ExplosionEffects_Line(value), cause_name);
+			continue;
+		}
+		NamedCauseRules* rules = &s_namedRules[cause];
+		ExplosionEffects_FreeNamedTable(&rules->rule);
+		ExplosionEffects_FreeNamedTable(&rules->shielded);
+		memset(rules, 0, sizeof *rules);
+		rules->present = 1;
+		rules->unplaced = 1;
+		snprintf(rules->path, sizeof rules->path, "%s", file->path);
+		rules->line = ExplosionEffects_Line(value);
+		ExplosionEffects_ReadRule(file, value, cause_name, 1, rules, &rules->rule);
+	}
+}
+
+/* The index of the effect that a rule names. An empty name means the rule gives nothing. */
+static uint16_t ExplosionEffects_EffectIndex(const NamedCauseRules* rules, const char* name) {
+	if (!name[0])
+		return XWA_EXPLOSION_EFFECT_NONE;
+	if (strcmp(name, "none") == 0)
+		return XWA_EXPLOSION_EFFECT_HIDDEN;
+	const int found = XwaExplosionEffects_Find(name);
+	if (found < 0) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: there's no effect named %s; that part of the rule is ignored",
+					  rules->path, rules->line, name);
+		return XWA_EXPLOSION_EFFECT_NONE;
+	}
+	return (uint16_t)found;
+}
+
+/* Turns the effect names of a rule into effect indices. */
+static void ExplosionEffects_ResolveRule(const NamedCauseRules* rules, const NamedRuleTable* named,
+										 RuleTable* table) {
+	table->default_effect = ExplosionEffects_EffectIndex(rules, named->default_effect);
+	for (int i = 0; i < GENUS_COUNT; ++i)
+		table->by_genus[i] = ExplosionEffects_EffectIndex(rules, named->by_genus[i]);
+	table->by_type = calloc(named->type_count ? (size_t)named->type_count : 1, sizeof *table->by_type);
+	table->by_weapon =
+		calloc(named->weapon_count ? (size_t)named->weapon_count : 1, sizeof *table->by_weapon);
+	for (int i = 0; table->by_type && i < named->type_count; ++i)
+		table->by_type[table->type_count++] =
+			(RuleEntry) { named->by_type[i].value,
+						  ExplosionEffects_EffectIndex(rules, named->by_type[i].effect) };
+	for (int i = 0; table->by_weapon && i < named->weapon_count; ++i)
+		table->by_weapon[table->weapon_count++] =
+			(RuleEntry) { named->by_weapon[i].value,
+						  ExplosionEffects_EffectIndex(rules, named->by_weapon[i].effect) };
+}
+
+/* ---- loading ---- */
+
+static void ExplosionEffects_ReadFile(const SourceFile* file, const AeronConfigNode* root) {
+	static const char* const keys[] = { "effects", "rules" };
+	if (!root || AeronConfigNode_Type(root) != AERON_CONFIG_MAP)
+		return;
+	ExplosionEffects_WarnUnknownKeys(file, root, "the file", keys, 2);
+	const AeronConfigNode* effects = AeronConfigNode_MapGet(root, "effects");
+	const AeronConfigNode* rules = AeronConfigNode_MapGet(root, "rules");
+	if (effects && AeronConfigNode_Type(effects) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: effects must be a map of names to effects", file->path,
+					  ExplosionEffects_Line(effects));
+	} else {
+		for (size_t i = 0; effects && i < AeronConfigNode_MapCount(effects); ++i)
+			ExplosionEffects_ReadEffect(file, AeronConfigNode_MapKeyAt(effects, i),
+										AeronConfigNode_MapValueAt(effects, i));
+	}
+	if (rules)
+		ExplosionEffects_ReadRules(file, rules);
+}
+
+void XwaExplosionEffects_Shutdown(void) {
+	for (int c = 0; c < XWA_EXPLOSION_CAUSE_COUNT; ++c) {
+		free(s_effects.causes[c].rule.by_type);
+		free(s_effects.causes[c].rule.by_weapon);
+		free(s_effects.causes[c].shielded.by_type);
+		free(s_effects.causes[c].shielded.by_weapon);
+		ExplosionEffects_FreeNamedTable(&s_namedRules[c].rule);
+		ExplosionEffects_FreeNamedTable(&s_namedRules[c].shielded);
+	}
+	free(s_effects.effects);
+	free(s_effects.variants);
+	free(s_effects.layers);
+	free(s_effects.image_groups);
+	free(s_effects.sixways);
+	free(s_effects.volumes);
+	memset(&s_effects, 0, sizeof s_effects);
+	memset(s_namedRules, 0, sizeof s_namedRules);
+}
+
+void XwaExplosionEffects_Init(void) {
+	XwaExplosionEffects_Shutdown();
+	AeronConfigFile* stock = NULL;
+	AeronConfigError error;
+	memset(&error, 0, sizeof error);
+	if (AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_RESOURCE, XWA_EXPLOSION_EFFECTS_STOCK_PATH,
+								   &stock, &error)) {
+		const SourceFile file = { "resources/" XWA_EXPLOSION_EFFECTS_STOCK_PATH, 1 };
+		ExplosionEffects_ReadFile(&file, AeronConfigFile_Root(stock));
+		AeronConfigFile_Destroy(stock);
+	} else if (error.code != AERON_CONFIG_ERROR_NOT_FOUND) {
+		Aeron_LogError(
+			EFFECTS_LOG,
+			"OpenXWA's file resources/%s can't be read (line %d: %s), so there are no stock effects",
+			XWA_EXPLOSION_EFFECTS_STOCK_PATH, error.line, error.message);
+	}
+	AeronConfigFile* mod = NULL;
+	if (XwaModFiles_Load(XWA_EXPLOSION_EFFECTS_MOD_PATH, 1, &mod) == XWA_MOD_FILE_LOADED) {
+		const SourceFile file = { XWA_EXPLOSION_EFFECTS_MOD_PATH, 0 };
+		ExplosionEffects_ReadFile(&file, AeronConfigFile_Root(mod));
+		AeronConfigFile_Destroy(mod);
+	}
+	/* The rules name effects of both files, so they're resolved once both are read. */
+	int rule_count = 0;
+	for (int c = 0; c < XWA_EXPLOSION_CAUSE_COUNT; ++c) {
+		const NamedCauseRules* named = &s_namedRules[c];
+		CauseRules* rules = &s_effects.causes[c];
+		if (!named->present)
+			continue;
+		rules->present = 1;
+		rules->unplaced = named->unplaced;
+		rules->has_shielded = named->has_shielded;
+		ExplosionEffects_ResolveRule(named, &named->rule, &rules->rule);
+		if (named->has_shielded)
+			ExplosionEffects_ResolveRule(named, &named->shielded, &rules->shielded);
+		++rule_count;
+	}
+	for (int c = 0; c < XWA_EXPLOSION_CAUSE_COUNT; ++c) {
+		ExplosionEffects_FreeNamedTable(&s_namedRules[c].rule);
+		ExplosionEffects_FreeNamedTable(&s_namedRules[c].shielded);
+	}
+	if (s_effects.effect_count || rule_count)
+		Aeron_LogInfo(
+			EFFECTS_LOG,
+			"explosion effects: %d effects, rules for %d causes, %d six-way flipbooks, %d volumes, %d "
+			"image groups",
+			s_effects.effect_count, rule_count, s_effects.sixway_count, s_effects.volume_count,
+			s_effects.image_group_count);
+}
+
+/* ---- lookups ---- */
+
+int XwaExplosionEffects_Count(void) { return s_effects.effect_count; }
+
+const XwaExplosionEffect* XwaExplosionEffects_Effect(int index) {
+	return index >= 0 && index < s_effects.effect_count ? &s_effects.effects[index] : NULL;
+}
+
+const XwaEffectVariant* XwaExplosionEffects_Variant(int index) {
+	return index >= 0 && index < s_effects.variant_count ? &s_effects.variants[index] : NULL;
+}
+
+const XwaEffectLayer* XwaExplosionEffects_Layer(int index) {
+	return index >= 0 && index < s_effects.layer_count ? &s_effects.layers[index] : NULL;
+}
+
+int XwaExplosionEffects_Find(const char* name) {
+	for (int i = 0; name && i < s_effects.effect_count; ++i)
+		if (strcmp(s_effects.effects[i].name, name) == 0)
+			return i;
+	return -1;
+}
+
+int XwaExplosionEffects_ImageGroupCount(void) { return s_effects.image_group_count; }
+
+int XwaExplosionEffects_ImageGroupAt(int index) {
+	return index >= 0 && index < s_effects.image_group_count ? s_effects.image_groups[index] : 0;
+}
+
+int XwaExplosionEffects_SixwayCount(void) { return s_effects.sixway_count; }
+
+const char* XwaExplosionEffects_SixwayAt(int index) {
+	return index >= 0 && index < s_effects.sixway_count ? s_effects.sixways[index] : "";
+}
+
+int XwaExplosionEffects_VolumeCount(void) { return s_effects.volume_count; }
+
+const char* XwaExplosionEffects_VolumeAt(int index) {
+	return index >= 0 && index < s_effects.volume_count ? s_effects.volumes[index] : "";
+}
+
+/* ---- picking an effect ---- */
+
+/* The effect that a rule table gives: the weapon's entry first, then the object type's, then the genus's,
+   then the default. `rule_entry` is set to the entry that gave it. */
+static uint16_t ExplosionEffects_TableEffect(const RuleTable* table, int source_type, int weapon_type,
+											 uint8_t* rule_entry) {
+	*rule_entry = XWA_EXPLOSION_RULE_WEAPON;
+	for (int i = 0; weapon_type > 0 && i < table->weapon_count; ++i)
+		if (table->by_weapon[i].value == weapon_type &&
+			table->by_weapon[i].effect != XWA_EXPLOSION_EFFECT_NONE)
+			return table->by_weapon[i].effect;
+	*rule_entry = XWA_EXPLOSION_RULE_TYPE;
+	for (int i = 0; source_type > 0 && i < table->type_count; ++i)
+		if (table->by_type[i].value == source_type && table->by_type[i].effect != XWA_EXPLOSION_EFFECT_NONE)
+			return table->by_type[i].effect;
+	*rule_entry = XWA_EXPLOSION_RULE_GENUS;
+	if (source_type > 0 && source_type < OBJ_Count) {
+		const int genus = g_objectTypes[source_type].genusId;
+		if (genus >= 0 && genus < GENUS_COUNT && table->by_genus[genus] != XWA_EXPLOSION_EFFECT_NONE)
+			return table->by_genus[genus];
+	}
+	*rule_entry = table->default_effect != XWA_EXPLOSION_EFFECT_NONE ? XWA_EXPLOSION_RULE_DEFAULT
+																	 : XWA_EXPLOSION_RULE_NONE;
+	return table->default_effect;
+}
+
+XwaExplosionPick XwaExplosionEffects_Pick(const XwaExplosionRecord* record, uint32_t explosion_id) {
+	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE };
+	if (!record || record->cause >= XWA_EXPLOSION_CAUSE_COUNT || !s_effects.causes[record->cause].present)
+		return pick;
+	const CauseRules* rules = &s_effects.causes[record->cause];
+	pick.unplaced = rules->unplaced;
+	if (rules->has_shielded && (record->flags & XWA_EXPLOSION_RECORD_SHIELDED)) {
+		pick.effect = ExplosionEffects_TableEffect(&rules->shielded, record->source_type, record->weapon_type,
+												   &pick.rule_entry);
+		if (pick.effect != XWA_EXPLOSION_EFFECT_NONE)
+			pick.rule_entry |= XWA_EXPLOSION_RULE_SHIELDED;
+	}
+	if (pick.effect == XWA_EXPLOSION_EFFECT_NONE)
+		pick.effect = ExplosionEffects_TableEffect(&rules->rule, record->source_type, record->weapon_type,
+												   &pick.rule_entry);
+	const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(pick.effect);
+	if (effect && effect->variant_count > 1) {
+		/* each variant is as likely as its share of the total weight */
+		const XwaEffectVariant* variants = &s_effects.variants[effect->first_variant];
+		float total = 0.0f;
+		for (int i = 0; i < effect->variant_count; ++i)
+			total += variants[i].weight;
+		float remaining = XwaEffectHash_Fraction(
+							  XwaEffectHash(explosion_id, record->start_tick, 0, 0, XWA_EFFECT_KEY_VARIANT)) *
+						  total;
+		int variant = 0;
+		while (variant + 1 < effect->variant_count && remaining >= variants[variant].weight) {
+			remaining -= variants[variant].weight;
+			++variant;
+		}
+		pick.variant = (uint16_t)variant;
+	}
+	return pick;
+}
+
+/* ---- random values ---- */
+
+/* A 32-bit integer hash finaliser (Chris Wellons' "lowbias32"). */
+static uint32_t ExplosionEffects_Mix(uint32_t x) {
+	x ^= x >> 16;
+	x *= 0x7feb352du;
+	x ^= x >> 15;
+	x *= 0x846ca68bu;
+	x ^= x >> 16;
+	return x;
+}
+
+uint32_t XwaEffectHash(uint32_t explosion_id, uint32_t start_tick, uint32_t layer, uint32_t copy,
+					   uint32_t key) {
+	uint32_t h = ExplosionEffects_Mix(explosion_id * 0x9e3779b9u + 0x632be5abu);
+	h = ExplosionEffects_Mix(h ^ start_tick * 0x85ebca6bu);
+	h = ExplosionEffects_Mix(h ^ layer * 0xc2b2ae35u);
+	h = ExplosionEffects_Mix(h ^ copy * 0x27d4eb2fu);
+	return ExplosionEffects_Mix(h ^ key * 0x165667b1u);
+}
+
+uint32_t XwaEffectHash_WorldPoint(const int32_t world[3]) {
+	const uint32_t h =
+		ExplosionEffects_Mix(ExplosionEffects_Mix((uint32_t)world[0]) ^ (uint32_t)world[1] * 0x9e3779b9u);
+	return ExplosionEffects_Mix(h ^ (uint32_t)world[2] * 0x85ebca6bu);
+}
+
+float XwaEffectHash_Fraction(uint32_t hash) { return (float)(hash >> 8) * (1.0f / 16777216.0f); }
+
+float XwaEffectRange_Value(const XwaEffectRange* range, float fraction, int log_scale) {
+	if (!range)
+		return 0.0f;
+	if (range->high <= range->low)
+		return range->low;
+	if (log_scale && range->low > 0.0f)
+		return range->low * powf(range->high / range->low, fraction);
+	return range->low + (range->high - range->low) * fraction;
+}

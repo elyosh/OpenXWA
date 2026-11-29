@@ -386,6 +386,8 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
 			*record = effects->dying[i];
 		}
 	}
+	/* films don't save the explosions' effects: pick them again from the restored records */
+	XwaEffectRecords_PickAllEffects();
 }
 
 void XwaFilmState_Configure(const char* modFolder) {

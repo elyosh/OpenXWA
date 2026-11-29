@@ -6639,6 +6639,9 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				currentGameTime = (uint16_t)g_elapsedTicks + g_gameTime;
 				g_gameTime = currentGameTime;
 #ifdef XWA_MODERN
+				/* pick the effects of the explosions made in this step, now that their records are complete
+				 */
+				XwaEffectRecords_PickEffects();
 				XwaEffectRecords_AdvanceTicks((uint16_t)g_elapsedTicks);
 #endif
 				if (currentGameTime < targetTimestamp) {

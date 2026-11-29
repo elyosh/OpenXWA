@@ -1318,13 +1318,14 @@ void DeathStar_HandleReactorHit(unsigned int projectileObjIdx, unsigned int reac
 			g_objectTable[projectileObjIdx].mobj->speedRemainder = 0;
 #ifdef XWA_MODERN
 			{
-				XwaExplosionRecord* record = XwaEffectRecords_Explosion(projectileObjIdx);
+				const XwaExplosionRecord* converted = XwaEffectRecords_Explosion(projectileObjIdx);
+				/* Turning the projectile into an explosion recorded the projectile as the source. Keep its
+				   type as the weapon: the source is the reactor. */
+				const uint16_t weaponType = converted != NULL ? converted->source_type : 0;
+				XwaExplosionRecord* record = XwaEffectRecords_StartExplosion(
+					projectileObjIdx, XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_HIT);
 
 				if (record != NULL) {
-					/* The conversion took the projectile as the source: the source is the reactor. */
-					const uint16_t weaponType = record->source_type;
-
-					XwaEffectRecords_InitRecord(record, XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_HIT);
 					XwaEffectRecords_SetSource(record, reactorObjIdx);
 					record->weapon_type = weaponType;
 					XwaEffectRecords_SetPointFromWorld(record, g_objectTable[projectileObjIdx].world_x,

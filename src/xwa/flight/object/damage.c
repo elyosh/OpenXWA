@@ -754,10 +754,8 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 				g_objectTable[explosionObjIdx].mobj->instanceExtent =
 					ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
 #ifdef XWA_MODERN
-				record = XwaEffectRecords_Explosion(explosionObjIdx);
-				if (record != NULL) {
-					*record = modernRecord;
-				} else {
+				record = XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
+				if (record == NULL) {
 					record = &modernRecord;
 				}
 #endif
@@ -1227,12 +1225,9 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	g_objectTable[localX].mobj->moveVectorDirty = 1;
 #ifdef XWA_MODERN
 	{
-		XwaExplosionRecord* record = XwaEffectRecords_Explosion(explosionObjIdx);
 		XwaParticleRequest* request;
 
-		if (record != NULL) {
-			*record = modernRecord;
-		}
+		(void)XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
 		/* The hull explosion's particles, before the classic code's tests. On the forced explosion, the
 		   classic code picks a random vertex of the mesh. */
 		request = XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_HULL_EXPLOSION, sourceObjIdx);

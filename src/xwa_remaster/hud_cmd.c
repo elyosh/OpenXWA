@@ -11,6 +11,7 @@
 #include "xwa_remaster/color.h"
 #include "xwa_remaster/dynamic_cockpit.h"
 #include "xwa_remaster/effects.h"
+#include "xwa_remaster/explosion_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/glow_marks.h"
 #include "xwa_remaster/hud_cmd_math.h"
@@ -41,6 +42,8 @@ typedef struct CmdBillboard {
 	/* a six-way explosion (sixway_explosions.h): its flipbook and the moment shown; NULL for a sprite */
 	const AeronSixwayEffectAsset* sixway;
 	float sixway_time;
+	/* an item of an explosion effect (explosion_layers.h), or NULL */
+	const XwaExplosionItem* item;
 } CmdBillboard;
 
 static struct {
@@ -342,6 +345,43 @@ static void cmd_add_billboard(const XwaFlightObject* object, const float center[
 	}
 	b->ref = ref;
 	b->sixway = NULL;
+	b->item = NULL;
+}
+
+/* Adds the sprites of the explosion effects (explosion_layers.h), moved into the CMD's eye space, at the same
+ * size as in flight. Like the map, the CMD draws no shockwaves and no effect lights. */
+static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target,
+								 XwaRemasterAssets* assets) {
+	for (int i = 0; i < XwaExplosionLayers_ItemCount() && s_cmd.billboard_count < CMD_MAX_BILLBOARDS; i++) {
+		const XwaExplosionItem* item = XwaExplosionLayers_Item(i);
+		if (item->kind == XWA_EXPLOSION_ITEM_SHOCKWAVE)
+			continue;
+		const double relative[3] = { item->world[0] - (double)target->world_pos[0],
+									 item->world[1] - (double)target->world_pos[1],
+									 item->world[2] - (double)target->world_pos[2] };
+		float eye[3];
+		for (int r = 0; r < 3; r++)
+			eye[r] = (float)((double)rows[r * 3] * relative[0] + (double)rows[r * 3 + 1] * relative[1] +
+							 (double)rows[r * 3 + 2] * relative[2]);
+		eye[2] += cmd_camera_distance(crt);
+		if (eye[2] < 1.0f)
+			continue;
+		XwaAssetRef ref;
+		memset(&ref, 0, sizeof ref);
+		if (item->kind == XWA_EXPLOSION_ITEM_SPRITE &&
+			!XwaRemasterAssets_FlightAtlasFrame(assets, item->image_group, item->image, &ref))
+			continue;
+		CmdBillboard* b = &s_cmd.billboards[s_cmd.billboard_count++];
+		memset(b, 0, sizeof *b);
+		memcpy(b->center, eye, sizeof b->center);
+		b->half_w = item->half_width;
+		b->half_h = item->half_height;
+		b->rotation = item->roll;
+		b->ref = ref;
+		b->sixway = item->sixway;
+		b->sixway_time = item->sixway_time;
+		b->item = item;
+	}
 }
 
 static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHudCrt* crt, const float rows[9],
@@ -413,6 +453,11 @@ static void cmd_submit_billboards(void) {
 			six.asset = b->sixway;
 			six.time = b->sixway_time;
 			six.smoke_lighting = 1.0f;
+			if (b->item) {
+				six.smoke_lighting = b->item->smoke_lighting;
+				six.look = &b->item->look;
+				six.group = b->item->effect_id;
+			}
 			for (int corner = 0; corner < 4; corner++) {
 				const int k = order[corner];
 				const float sx = (k == 0 || k == 3) ? 1.0f : -1.0f;
@@ -436,10 +481,17 @@ static void cmd_submit_billboards(void) {
 			desc.corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
 			desc.corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
 			desc.corners[corner][2] = b->center[2];
-			desc.uv[corner][0] = b->ref.u0 + uv[corner][0] * (b->ref.u1 - b->ref.u0);
+			/* a sprite of an explosion effect: mirrored if it says so, and in its colour */
+			const int u_corner = b->item && b->item->mirror ? (corner ^ 1) : corner;
+			desc.uv[corner][0] = b->ref.u0 + uv[u_corner][0] * (b->ref.u1 - b->ref.u0);
 			desc.uv[corner][1] = b->ref.v0 + uv[corner][1] * (b->ref.v1 - b->ref.v0);
 			desc.colors[corner][0] = desc.colors[corner][1] = desc.colors[corner][2] =
 				desc.colors[corner][3] = 1.0f;
+			if (b->item) {
+				for (int c = 0; c < 3; c++)
+					desc.colors[corner][c] = b->item->color[c];
+				desc.colors[corner][3] = b->item->opacity;
+			}
 		}
 		AeronScene_AddBillboard(s_cmd.scene, &desc);
 	}
@@ -855,10 +907,13 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 		} else if (object->genus == XWA_SNAP_GENUS_EXPLOSION &&
 				   (object->slot_class == XWA_SNAP_SLOT_MAIN ||
 					object->slot_class == XWA_SNAP_SLOT_TRANSIENT)) {
-			cmd_add_object_billboard(object, crt, rows, target, assets);
-			float eye[3];
-			cmd_world_delta_to_eye(rows, crt, target, object, eye);
-			cmd_add_point_light(snapshot, object, eye);
+			/* an explosion with an effect is drawn by cmd_add_effect_items */
+			if (!XwaExplosionLayers_Draws(object)) {
+				cmd_add_object_billboard(object, crt, rows, target, assets);
+				float eye[3];
+				cmd_world_delta_to_eye(rows, crt, target, object, eye);
+				cmd_add_point_light(snapshot, object, eye);
+			}
 			if (object->slot_class == XWA_SNAP_SLOT_MAIN) {
 				XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, object->slot,
 												 object->signature);
@@ -872,6 +927,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, target->slot, target->signature);
 	XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, target->slot, target->signature);
 	cmd_add_particle_lights(snapshot, rows, target, target->slot, target->signature);
+	cmd_add_effect_items(crt, rows, target, assets);
 	cmd_submit_billboards();
 	AeronScene_SetExposure(s_cmd.scene, s_cmd.exposure);
 	cmd_submit_point_lights(cmd_finalize_point_lights());

@@ -31,6 +31,11 @@ extern "C" {
 
 /* Loads the mod's volumes the first time it's called (it needs the render device); returns how many there are. */
 int         XwaVolumeExplosions_Load(void);
+/* Loads volume `name` of the explosion effects, from flight/effects/volumes/<name>.volume and <name>.yaml.
+ * It needs the render device. Returns the volume's index, or -1 when it can't be loaded.
+ * XwaVolumeExplosions_NamedAsset returns the loaded volume, or NULL. */
+int XwaVolumeExplosions_LoadNamed(const char* name);
+const struct AeronVolumeEffectAsset* XwaVolumeExplosions_NamedAsset(const char* name);
 int         XwaVolumeExplosions_AssetCount(void);
 const char* XwaVolumeExplosions_AssetName(int index);
 void        XwaVolumeExplosions_Shutdown(void);
@@ -48,6 +53,18 @@ void XwaVolumeExplosions_Reset(void);
 void XwaVolumeExplosions_Begin(const XwaSnapshot* snap, const int32_t origin_world[3], const float camera_local[3], int full_length,
 							   const float (*frustums)[5][4], int views, float size);
 void XwaVolumeExplosions_Add(const XwaFlightObject* object, float half_size);
+/* Adds a volume layer of an explosion effect (explosion_layers.h). Call it between Begin and Select.
+ *   - `id` is nonzero and different for each layer of the frame;
+ *   - `name` is a volume loaded by XwaVolumeExplosions_LoadNamed;
+ *   - `half_size` is half the largest box of its smoke, in scene units;
+ *   - `frame` is the volume's frame to show, with a fraction;
+ *   - `rotation` turns the volume's axes into the world's, as w, x, y, z.
+ * Like the other explosions, Select only keeps it if it's among the nearest ones that a view sees. After
+ * Select, XwaVolumeExplosions_LayerDrawn tells whether it was kept. If it wasn't, the effect draws the
+ * layer's fallback instead. */
+void XwaVolumeExplosions_AddLayer(uint32_t id, const char* name, const int32_t world[3], float half_size,
+								  float frame, const float rotation[4]);
+int XwaVolumeExplosions_LayerDrawn(uint32_t id);
 void XwaVolumeExplosions_Select(void);
 void XwaVolumeExplosions_Skip(void);
 int  XwaVolumeExplosions_Replaces(uint16_t slot);

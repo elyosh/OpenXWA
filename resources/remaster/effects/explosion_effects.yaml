@@ -1,0 +1,10 @@
+# OpenXWA's stock explosion effects and their rules. The format is the same as
+# a mod's flight/effects/explosion_effects.yaml (modding/explosions.md).
+# An effect in a mod replaces the stock effect with the same name, and a mod's
+# rule for a cause replaces the stock rule for that cause. This file uses the
+# stock names of object types and weapons, even when a mod renames them.
+#
+# There are no stock effects yet, so an explosion without a rule is drawn as it
+# was without the effect files.
+effects: {}
+rules: {}

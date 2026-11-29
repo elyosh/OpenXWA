@@ -640,9 +640,11 @@ stops after that time. With 0, it stops at once.
 The time goes from 0 to 262140 milliseconds. Without the key, explosions
 move as in the original game.
 
-Only the explosions move differently. Nothing else in the game uses an
-explosion's position after the explosion starts, so films and multiplayer
-games play the same.
+Only the explosions move differently, but the game uses their position: a
+homing warhead fired at a craft that blew up flies around its explosion
+until the explosion ends, then detonates, and where the explosion is
+decides where the warhead's splash damage happens. So a film or a
+multiplayer game plays correctly only with the same `stop_ms`.
 
 ### warhead_lock
 

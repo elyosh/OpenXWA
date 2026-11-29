@@ -18,6 +18,7 @@
 #include "xwa_remaster/original_2d.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
+#include "xwa_runtime/models/explosion_effects.h"
 #include "xwa_runtime/models/explosion_volumes.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/snapshot/snapshot.h"
@@ -500,7 +501,10 @@ static void assets_take_mission_art(XwaRemasterAssets* a, const XwaSnapshot* sna
 /* A slot's atlas under the mod folder, without its extension: a volume explosion's flipbook, which the groups of a
    volume share (explosion_volumes.h, as XwaFrontendGeometry_FindGroup), a mission's own art, or the shared atlases. */
 static void assets_group_base(const GroupSlot* slot, char* base, size_t size) {
-	if (slot->volume && !slot->volume->sixway)
+	if (slot->group < 0)
+		snprintf(base, size, "flight/effects/volumes/%s_flipbook",
+				 XwaExplosionEffects_VolumeAt(-1 - slot->group));
+	else if (slot->volume && !slot->volume->sixway)
 		XwaExplosionVolumes_FlipbookBase(slot->volume, base, size);
 	else if (slot->art[0])
 		snprintf(base, size, "resdata/mission_art/%s/group_%d", slot->art, slot->group);
@@ -522,7 +526,7 @@ static GroupSlot* assets_group_slot(XwaRemasterAssets* a, int group) {
 	memset(s, 0, sizeof *s);
 	s->group = (int16_t)group;
 	snprintf(s->art, sizeof s->art, "%s", art);
-	s->volume = XwaExplosionVolumes_Find(group);
+	s->volume = group > 0 ? XwaExplosionVolumes_Find(group) : NULL;
 	char base[160];
 	char probe[768];
 	/* a six-way flipbook's group has no pages here: the six-way renderer draws it from its own textures */
@@ -942,6 +946,14 @@ static AssetLoadStatus assets_choose_group(XwaRemasterAssets* a, AeronCommandBuf
 						   flight ? "flight" : "frontend", slot->group);
 		return status == ASSET_LOAD_MISSING ? ASSET_LOAD_SUCCESS : status;
 	}
+	/* the flat flipbook of an effect's volume (XwaRemasterAssets_EffectVolumeGroup) only exists in the mod */
+	if (slot->group < 0) {
+		const AssetLoadStatus status =
+			assets_load_mod_group(a, flight ? a->flight_images : a->frontend_images, cmd, slot);
+		if (status == ASSET_LOAD_SUCCESS)
+			*out_source = ASSET_SOURCE_MOD;
+		return status;
+	}
 	const int first = a->prefer_original_2d ? ASSET_SOURCE_ORIGINAL : ASSET_SOURCE_MOD;
 	for (int attempt = 0; attempt < 2; attempt++) {
 		const int source = attempt == 0
@@ -1251,6 +1263,29 @@ int XwaRemasterAssets_FrontendAtlasSprite(XwaRemasterAssets* a, int group, int i
 	return frame >= 0 && assets_frontend_group_frame(a, slot, frame, out);
 }
 
+/* Marks flight image group `group` as used by texture generation `generation`, and loads it if it isn't
+   loaded yet. Returns 0 when it fails to load. */
+static int assets_keep_flight_group(XwaRemasterAssets* a, AeronCommandBuffer* cmd, int group,
+									uint64_t generation) {
+	GroupSlot* slot = assets_group_slot(a, group);
+	if (!slot)
+		return 0;
+	slot->flight_seen_generation = generation;
+	if (!slot->flight_resident) {
+		const AssetLoadStatus status = assets_choose_group(a, cmd, slot, 1, &slot->flight_source);
+		if (status != ASSET_LOAD_SUCCESS && status != ASSET_LOAD_MISSING) {
+			Aeron_LogError("xwa.remaster", "flight group %d: load failed", slot->group);
+			return 0;
+		}
+		slot->flight_resident = 1;
+		if (slot->flight_source == ASSET_SOURCE_MOD)
+			assets_load_frame_sets(a, cmd, slot);
+		Aeron_LogVerbose("xwa.remaster", "flight group %d: source=%s", slot->group,
+						 assets_source_name(slot->flight_source));
+	}
+	return 1;
+}
+
 int XwaRemasterAssets_FlightTexturesNeedSync(const XwaRemasterAssets* a, const XwaSnapshot* snapshot) {
 	return a && snapshot &&
 		   (a->texture_asset_generation != snapshot->texture_asset_generation ||
@@ -1278,24 +1313,22 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 												   &frames_mode, &sprite_id)) {
 			continue;
 		}
-		GroupSlot* slot = assets_group_slot(a, group);
 		(void)frames_mode;
 		(void)sprite_id;
-		if (!slot)
+		if (!assets_keep_flight_group(a, cmd, group, snapshot->texture_asset_generation))
 			return 0;
-		slot->flight_seen_generation = snapshot->texture_asset_generation;
-		if (!slot->flight_resident) {
-			const AssetLoadStatus status = assets_choose_group(a, cmd, slot, 1, &slot->flight_source);
-			if (status != ASSET_LOAD_SUCCESS && status != ASSET_LOAD_MISSING) {
-				Aeron_LogError("xwa.remaster", "flight group %d: load failed", slot->group);
-				return 0;
-			}
-			slot->flight_resident = 1;
-			if (slot->flight_source == ASSET_SOURCE_MOD)
-				assets_load_frame_sets(a, cmd, slot);
-			Aeron_LogVerbose("xwa.remaster", "flight group %d: source=%s", slot->group,
-							 assets_source_name(slot->flight_source));
-		}
+	}
+	/* the image groups that the explosion effects use: the renderer can only draw images that are loaded */
+	for (int i = 0; i < XwaExplosionEffects_ImageGroupCount(); i++) {
+		if (!assets_keep_flight_group(a, cmd, XwaExplosionEffects_ImageGroupAt(i),
+									  snapshot->texture_asset_generation))
+			return 0;
+	}
+	/* the flat flipbooks of the effects' volumes, drawn by a volume layer that gets no volume */
+	for (int i = 0; i < XwaExplosionEffects_VolumeCount(); i++) {
+		if (!assets_keep_flight_group(a, cmd, XwaRemasterAssets_EffectVolumeGroup(i),
+									  snapshot->texture_asset_generation))
+			return 0;
 	}
 
 	uint32_t page_count = 0;
@@ -1337,6 +1370,8 @@ void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t gener
 	Aeron_LogVerbose("xwa.remaster", "flight texture assets committed: generation=%llu",
 					 (unsigned long long)a->texture_asset_generation);
 }
+
+int XwaRemasterAssets_EffectVolumeGroup(int volume_index) { return -1 - volume_index; }
 
 int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int frame_index0, XwaAssetRef* out) {
 	if (!a || !out || frame_index0 < 0) {

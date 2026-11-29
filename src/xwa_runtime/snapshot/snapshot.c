@@ -1782,6 +1782,8 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->unplaced_explosion_count = 0;
 	s->particle_request_count = 0;
 	s->effect_tick = XwaEffectRecords_Tick();
+	/* a flight step that stops early, when the mission ends, doesn't pick its explosions' effects */
+	XwaEffectRecords_PickEffects();
 	/* Mission_FreeObjectStorageHandles zeroes the storage handles but leaves
 	 * the locked base pointers (g_objectTable, mobile/craft pools) stale, and
 	 * the next launch ticks MAIN_LOOP_INIT before Mission_Init reallocates

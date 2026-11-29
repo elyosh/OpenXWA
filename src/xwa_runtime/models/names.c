@@ -855,6 +855,20 @@ void XwaNames_RenameObjectType(int objectType, const char* name) {
 
 void XwaNames_ResetObjectTypeNames(void) { memset(s_objectTypeRenames, 0, sizeof s_objectTypeRenames); }
 
+int XwaNames_FindStock(const XwaNameTable* table, const char* text) {
+	int index;
+
+	if (text == NULL) {
+		return -1;
+	}
+	for (index = 0; index < table->count; ++index) {
+		if (table->names[index] != NULL && strcmp(table->names[index], text) == 0) {
+			return table->first + index;
+		}
+	}
+	return -1;
+}
+
 const char* XwaNames_StockName(const XwaNameTable* table, int value) {
 	if (value < table->first || value - table->first >= table->count) {
 		return NULL;

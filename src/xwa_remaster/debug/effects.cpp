@@ -6,8 +6,10 @@
 #include "xwa_remaster/debug/debug_internal.h"
 
 #include "aeron/scene/volume_effect.h"
+#include "xwa_remaster/explosion_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/volume_explosions.h"
+#include "xwa_runtime/models/explosion_effects.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #include <stdio.h>
@@ -372,6 +374,17 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		}
 	}
 	ImGui::Text("%u explosions in the camera's region; tick %u", explosions, snap->effect_tick);
+	{
+		int effects = 0, lingering = 0, items = 0, dropped = 0;
+		XwaExplosionLayers_Counts(&effects, &lingering, &items, &dropped);
+		ImGui::Text("%d effects drawn, %d lingering; %d sprites and shockwaves; %d copies dropped", effects,
+					lingering, items, dropped);
+		ImGui::SetItemTooltip(
+			"Effects: the explosion effects (explosion_effects.yaml) being drawn.\n"
+			"Lingering: effects still playing after their explosion ended.\n"
+			"Sprites and shockwaves: what the effects drew this frame.\n"
+			"Copies dropped: copies left out since the flight started, because a limit was reached.");
+	}
 	if (by_cause[0] != 0) {
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%u without a cause", by_cause[0]);
 		ImGui::SetItemTooltip("Made by a site that writes no record: a spawn site is missing.");
@@ -406,7 +419,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		ImGui::TreePop();
 	}
 	if (ImGui::TreeNode("Explosions")) {
-		if (ImGui::BeginTable("explosion_list", 7,
+		if (ImGui::BeginTable("explosion_list", 9,
 							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
 								  ImGuiTableFlags_ScrollY,
 							  ImVec2(0.0f, 240.0f))) {
@@ -418,6 +431,8 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 			ImGui::TableSetupColumn("Source");
 			ImGui::TableSetupColumn("Weapon");
 			ImGui::TableSetupColumn("Mesh");
+			ImGui::TableSetupColumn("Effect");
+			ImGui::TableSetupColumn("Rule");
 			ImGui::TableHeadersRow();
 			for (uint32_t i = 0; i < snap->flight_object_count; i++) {
 				const XwaFlightObject* o = &snap->flight_objects[i];
@@ -448,6 +463,22 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 				ImGui::TableNextColumn();
 				if (r->component != XWA_EFFECT_RECORD_NO_MESH) {
 					ImGui::Text("%u", r->component);
+				}
+				/* the effect that the rules picked, its variant, and which entry of the rule picked it */
+				ImGui::TableNextColumn();
+				const XwaExplosionEffect* e = XwaExplosionEffects_Effect(r->effect);
+				if (r->effect == XWA_EXPLOSION_EFFECT_HIDDEN) {
+					ImGui::TextUnformatted("none");
+				} else if (e != nullptr) {
+					ImGui::Text(e->variant_count > 1 ? "%s (%u)" : "%s", e->name, r->variant + 1u);
+				}
+				ImGui::TableNextColumn();
+				const XwaExplosionPick pick = XwaExplosionEffects_Pick(r, o->slot);
+				static const char* const kRuleEntryNames[] = { "", "default", "genus", "type", "weapon" };
+				const int entry = pick.rule_entry & ~XWA_EXPLOSION_RULE_SHIELDED;
+				if (entry != XWA_EXPLOSION_RULE_NONE) {
+					ImGui::Text("%s%s", pick.rule_entry & XWA_EXPLOSION_RULE_SHIELDED ? "shielded " : "",
+								kRuleEntryNames[entry]);
 				}
 			}
 			ImGui::EndTable();

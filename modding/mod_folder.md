@@ -17,9 +17,11 @@ my-mod/
     object_types/       one file per object type
     craft_types/        one file per craft type
     models/             3D models (.glb) and their settings (.yaml)
-    effects/            effect libraries for animated materials
+    effects/            effect libraries for animated materials, and the
+                        explosion effects: explosion_effects.yaml,
+                        flipbooks/ and volumes/
     environments/       environments.yaml and the sky images
-    explosions/         explosion volumes, their flipbooks and explosions.yaml
+    explosions/         explosions.yaml, and its six-way flipbooks and volumes
     missions/           one file per mission
     fonts/              fonts in flight
   frontend/
@@ -193,7 +195,11 @@ the keys that switch to classic graphics do nothing.
   shields and damage keep the game's own points. See
   [Craft](craft.md#units). Two values of a model still use the game's
   units: `hangar_doors.distance`, in game units of 1/40.96 metre, and
-  `step_ticks`, in ticks of 4 ms.
+  `step_ticks`, in ticks of 4 ms. Effects aren't craft or shots, so their
+  speeds are in metres per second (`speed_m_per_s`), their accelerations in
+  metres per second per second (`acceleration_m_per_s2`), and rates in
+  something per second (`roll_rate_degrees` per second, `frames_per_s`,
+  `drag_per_s`).
 - **Models** use the glTF axes: +Y is up and the nose points along +Z.
   Lengths are in metres.
 - **Screen positions and sizes** in the `frontend/` and `resdata/` files are

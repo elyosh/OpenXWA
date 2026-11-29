@@ -1424,6 +1424,10 @@ int sixway_bake_main(int argc, char** argv) {
 	fprintf(y, "picture_m: %.6g  # the width the pictures cover, in metres of the simulation, centred on its origin\n", 2 * half);
 	fprintf(y, "box_m: %.6g  # the largest smoke box over the frames, in metres\n", box);
 	fprintf(y, "duration_s: %.9g  # how long the explosion lasts as it plays, in seconds, to the end of its last frame\n", duration);
+	fprintf(y,
+			"fire_peak: %.9g  # the luminance of the brightest fire over all frames, in the units the fire "
+			"is stored in\n",
+			fire_peak);
 	fprintf(y, "# the scale fitted for the VDB's velocity, already in the flows: %.6g\n", best);
 	fprintf(y, "pages: {size: %d, count: %d, levels: %d}\n", PAGE, pages, LEVELS);
 	fprintf(y, "flow_pages: {size: %d, count: %d, range: %g}  # the motion, over range times the pictures' width\n", PAGE / FLOW_DIV,

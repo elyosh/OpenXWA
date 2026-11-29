@@ -90,8 +90,9 @@ OpenXWA --mod "/path/to/my-first-mod"
   mission voices and sound changes.
 - [Images](images.md): the atlas format of 2D images, image groups, mission
   art and fonts.
-- [Explosions](explosions.md): 3D explosion volumes in place of the
-  explosion sprites.
+- [Explosions](explosions.md): explosion effects made of six-way
+  flipbooks, volumes, sprites, flashes and shockwaves, and the rules that
+  pick one for each explosion.
 - [Frontend](frontend.md): menus, the concourse, briefings, medals, movies
   and room animations.
 - [Text](text.md): replacing the game's text.
@@ -115,5 +116,7 @@ OpenXWA --mod "/path/to/my-first-mod"
 - [Sound banks](reference/sound_banks.md): the banks of `sounds.yaml` and
   when each one plays.
 - [Image groups](reference/image_groups.md): what each image group holds.
+- [Explosion causes](reference/explosion_causes.md): the causes of the
+  explosion rules, with their source, weapon and normal.
 - [Frontend screens](reference/frontend_screens.md): the screens that can
   have a layout.

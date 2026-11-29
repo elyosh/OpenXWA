@@ -1,5 +1,7 @@
 #include "xwa_runtime/models/effect_records.h"
 
+#include "xwa_runtime/models/explosion_effects.h"
+
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type_info.h"
 #include "xwa/flight/object/collision.h"
@@ -56,6 +58,11 @@ static const char* const s_siteNames[XWA_PARTICLE_SITE_COUNT] = {
 
 static uint32_t s_tick;
 static XwaExplosionRecord s_explosions[XWA_MAX_OBJECTS];
+/* The slots whose explosion record was started or changed since the last XwaEffectRecords_PickEffects, and
+   still needs its effect. */
+static uint16_t s_pickSlots[XWA_MAX_OBJECTS];
+static uint8_t s_pickPending[XWA_MAX_OBJECTS];
+static uint32_t s_pickCount;
 static XwaDyingRecord s_dying[XWA_MAX_OBJECTS];
 static uint16_t s_damageWeapon;
 
@@ -90,6 +97,8 @@ void XwaEffectRecords_ClearAll(void) {
 	uint32_t slot;
 
 	memset(s_dying, 0, sizeof s_dying);
+	memset(s_pickPending, 0, sizeof s_pickPending);
+	s_pickCount = 0;
 	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
 		EffectRecords_Clear(&s_explosions[slot]);
 	}
@@ -128,6 +137,7 @@ static void EffectRecords_Clear(XwaExplosionRecord* record) {
 	memset(record, 0, sizeof *record);
 	record->source_slot = XWA_EFFECT_RECORD_NO_SLOT;
 	record->component = XWA_EFFECT_RECORD_NO_MESH;
+	record->effect = 0xffffu;
 }
 
 void XwaEffectRecords_ClearExplosion(uint32_t slot) {
@@ -144,11 +154,66 @@ void XwaEffectRecords_InitRecord(XwaExplosionRecord* record, int cause) {
 	record->start_tick = s_tick;
 }
 
+/* Marks the explosion in `slot` to get its effect at the next XwaEffectRecords_PickEffects, when its spawn
+   site has finished writing its record. */
+static void EffectRecords_PickLater(uint32_t slot) {
+	if (slot < XWA_MAX_OBJECTS && !s_pickPending[slot]) {
+		s_pickPending[slot] = 1;
+		s_pickSlots[s_pickCount++] = (uint16_t)slot;
+	}
+}
+
+/* Writes into `record` the effect that the rules give it. `explosion_id` is its slot, or the hash of its
+   position for an explosion without a slot. A record without a cause or a source gets no effect. */
+static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
+	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE };
+
+	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT) {
+		pick = XwaExplosionEffects_Pick(record, explosion_id);
+	}
+	record->effect = pick.effect;
+	record->variant = pick.variant;
+	record->unplaced = pick.unplaced;
+}
+
+void XwaEffectRecords_PickEffects(void) {
+	uint32_t i;
+
+	for (i = 0; i < s_pickCount; ++i) {
+		const uint16_t slot = s_pickSlots[i];
+
+		s_pickPending[slot] = 0;
+		EffectRecords_Pick(&s_explosions[slot], slot);
+	}
+	s_pickCount = 0;
+}
+
+void XwaEffectRecords_PickAllEffects(void) {
+	uint32_t slot;
+
+	memset(s_pickPending, 0, sizeof s_pickPending);
+	s_pickCount = 0;
+	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
+		EffectRecords_Pick(&s_explosions[slot], slot);
+	}
+}
+
 XwaExplosionRecord* XwaEffectRecords_StartExplosion(uint32_t slot, int cause) {
 	XwaExplosionRecord* record = XwaEffectRecords_Explosion(slot);
 
 	if (record != NULL) {
 		XwaEffectRecords_InitRecord(record, cause);
+		EffectRecords_PickLater(slot);
+	}
+	return record;
+}
+
+XwaExplosionRecord* XwaEffectRecords_SetExplosion(uint32_t slot, const XwaExplosionRecord* source) {
+	XwaExplosionRecord* record = XwaEffectRecords_Explosion(slot);
+
+	if (record != NULL && source != NULL) {
+		*record = *source;
+		EffectRecords_PickLater(slot);
 	}
 	return record;
 }
@@ -158,6 +223,7 @@ XwaExplosionRecord* XwaEffectRecords_SetCause(uint32_t slot, int cause) {
 
 	if (record != NULL) {
 		record->cause = (uint8_t)cause;
+		EffectRecords_PickLater(slot);
 	}
 	return record;
 }
@@ -278,6 +344,8 @@ void XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worl
 	event->world_pos[0] = worldX;
 	event->world_pos[1] = worldY;
 	event->world_pos[2] = worldZ;
+	/* the record is complete here, so the effect can be picked at once */
+	EffectRecords_Pick(&event->record, XwaEffectHash_WorldPoint(event->world_pos));
 	event->region = record->source_slot != XWA_EFFECT_RECORD_NO_SLOT
 						? EffectRecords_SlotRegion(record->source_slot)
 						: (uint8_t)regionIdx;

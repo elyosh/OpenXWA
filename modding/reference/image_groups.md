@@ -18,8 +18,8 @@ text. Fonts in flight come from `flight/fonts/` instead.
 | 1000 | Lens flares, engine glows, and the white flash when a craft enters hyperspace. The 3D craft in the menus also use its engine glows. |
 | 2000 to 2005 | Explosions of craft and of hits. The game picks one of four at random. |
 | 2006 | A large explosion cloud, made of many images. |
-| 2007 | Electric sparks over the hull of a damaged craft. |
-| 2008 | Electric sparks over the hull of a craft hit by ion weapons. |
+| 2007 | Electric sparks: drawn over the hull of a craft whose weapons were disabled by a mag pulse or that is held by a beam, and as the explosion of a mag pulse hit when the hit effects option is off. |
+| 2008 | Flames over the fuselage of a dying fighter, and over salvage. |
 | 3000 to 3003 | Sparks and small explosions when lasers hit. |
 | 3004 | Spark particles. |
 | 3005 | Flashes on the hull of a craft that is hit. |

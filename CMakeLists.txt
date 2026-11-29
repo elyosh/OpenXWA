@@ -298,6 +298,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/explosion_volumes.c
     src/xwa_runtime/models/mag_pulse.c
     src/xwa_runtime/models/effect_records.c
+    src/xwa_runtime/models/explosion_effects.c
     src/xwa_runtime/models/explosions.c
     src/xwa_runtime/models/units.c
     src/xwa_runtime/models/jamming.c
@@ -383,6 +384,7 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/speed_effect.c
     src/xwa_remaster/suns.c
     src/xwa_remaster/billboard_roll.c
+    src/xwa_remaster/explosion_layers.c
     src/xwa_remaster/sixway_explosions.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
@@ -545,6 +547,12 @@ if(APPLE)
     set_source_files_properties(${XWA_MACOS_RESOURCE_FILES} PROPERTIES
         HEADER_FILE_ONLY TRUE
         MACOSX_PACKAGE_LOCATION Resources/resources/remaster)
+
+    set(XWA_MACOS_EFFECT_FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/effects/explosion_effects.yaml")
+    target_sources(xwa PRIVATE ${XWA_MACOS_EFFECT_FILES})
+    set_source_files_properties(${XWA_MACOS_EFFECT_FILES} PROPERTIES
+        HEADER_FILE_ONLY TRUE
+        MACOSX_PACKAGE_LOCATION Resources/resources/remaster/effects)
 
     target_sources(xwa PRIVATE "${XWA_AERON_SCENE3D_DEFAULTS}")
     set_source_files_properties("${XWA_AERON_SCENE3D_DEFAULTS}" PROPERTIES

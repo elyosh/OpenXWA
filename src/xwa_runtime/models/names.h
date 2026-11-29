@@ -92,6 +92,9 @@ void XwaNames_RenameObjectType(int objectType, const char* name);
 void XwaNames_ResetObjectTypeNames(void);
 /* Returns the value named `text`, or -1 when no value has this name. */
 int XwaNames_Find(const XwaNameTable* table, const char* text);
+/* The same, but with the stock names, even for object types that the mod
+   renamed. OpenXWA's own files use the stock names. */
+int XwaNames_FindStock(const XwaNameTable* table, const char* text);
 
 /* Reads `node` as a name from `table` and stores its value in `*out`. `node`
    is the value of `key` in file `path`. If the name isn't in the table, logs

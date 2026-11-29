@@ -1,20 +1,19 @@
 #ifndef XWA_RUNTIME_MODELS_EFFECT_RECORDS_H
 #define XWA_RUNTIME_MODELS_EFFECT_RECORDS_H
 
-/* The game's records of its explosions and particle effects, for the HD renderer
- * (docs/explosion_particle_modding_plan.md, sections 10, 10.1, 12.1 and 15.7):
- *   - a record for each explosion object, by slot: why the game made it, what blew up, and where on it;
- *   - the explosions that the game tried to make but couldn't place, because no slot was free;
+/* Records that the game keeps about its explosions and particle effects, for the HD renderer:
+ *   - for each explosion object, by slot: why the game made it, what blew up, and where on it;
+ *   - the explosions that the game tried to make but couldn't, because no slot was free;
  *   - when each dying craft started dying, and how long it has to die;
- *   - the particle effects that the game's call sites would make, written before the sites test whether the
- *     classic view walk drew the object, so they don't depend on the classic camera.
- * Times are in flight ticks (4 ms) from a counter of this module, which starts at 0 when a mission loads and
- * never goes back. g_gameTime can't be used: it goes back to 0 when the player enters a hangar.
+ *   - the particle effects that the game's call sites would make. They're recorded before the sites test
+ *     whether the classic view walk drew the object, so they don't depend on the classic camera.
+ * Times are in flight ticks (4 ms) from this module's own counter. It starts at 0 when a mission loads and
+ * never goes back, unlike g_gameTime, which goes back to 0 when the player enters a hangar.
  *
- * The game writes these records and never reads them, and writing them calls no random generator, so they
- * don't change the simulation. The snapshot passes them to the renderer. Films save the counter, the records
- * of the explosions alive and the dying craft when recording starts (film_state.h), so a playback has the
- * same values. */
+ * The game writes these records but never reads them, and writing them calls no random generator, so they
+ * don't change the simulation. The snapshot passes them to the renderer. When a film starts recording, it
+ * saves the counter and the records of the living explosions and dying craft (film_state.h), so a playback
+ * starts with the same values. */
 
 #include <stdint.h>
 
@@ -25,7 +24,7 @@ extern "C" {
 #define XWA_EFFECT_RECORD_NO_SLOT 0xffffu
 #define XWA_EFFECT_RECORD_NO_MESH 0xffffu
 
-/* Why the game made an explosion (the spawn sites of the plan's section 2.1). */
+/* Why the game made an explosion: one value for each kind of spawn site. */
 typedef enum XwaExplosionCause {
 	XWA_EXPLOSION_CAUSE_NONE = 0, /* no record: the slot's explosion wasn't made by a site that writes one */
 	XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED,
@@ -89,6 +88,13 @@ typedef struct XwaExplosionRecord {
 	int16_t source_rows[9];
 	float local_position[3]; /* where the explosion is on the source */
 	float normal[3];         /* the surface's outward normal there, unit length */
+	/* The effect that the rules picked when the explosion started (explosion_effects.h): its index, or
+	   XWA_EXPLOSION_EFFECT_NONE (0xffff), and its variant. `unplaced` is 0 when the rule says that an
+	   unplaced explosion isn't drawn. The pick only depends on the rest of the record, so films don't save
+	   these fields: a playback picks them again. */
+	uint16_t effect;
+	uint16_t variant;
+	uint8_t unplaced;
 } XwaExplosionRecord;
 
 /* An explosion that the game tried to make and couldn't, because no slot was free. The record has no object,
@@ -105,8 +111,8 @@ typedef struct XwaDyingRecord {
 	int32_t ticks; /* 0 when the slot's craft isn't dying */
 } XwaDyingRecord;
 
-/* The call sites of the classic particle effects (the plan's section 15.1). Each would make one effect, or
- * picks one of several types. */
+/* The call sites of the classic particle effects. A site makes one particle effect type, or picks one of
+ * several types. */
 typedef enum XwaParticleSite {
 	XWA_PARTICLE_SITE_NONE = 0,
 	XWA_PARTICLE_SITE_CHAFF,               /* a craft drops chaff: type 10 */
@@ -177,6 +183,13 @@ void XwaEffectRecords_LoadMission(void);
 void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks);
 uint32_t XwaEffectRecords_Tick(void);
 
+/* Picks the effect of each explosion whose record was started or changed since the last call. Call it at the
+   end of each flight step, when the spawn sites have finished their records. The snapshot also calls it, in
+   case a step stopped early. Unplaced explosions get their effect when they're added. */
+void XwaEffectRecords_PickEffects(void);
+/* Picks the effect of every slot's explosion, after a film has restored the records. */
+void XwaEffectRecords_PickAllEffects(void);
+
 /* The record of the explosion in `slot`, or NULL when the slot is out of range. */
 XwaExplosionRecord* XwaEffectRecords_Explosion(uint32_t slot);
 /* Clears the record of `slot`. The slot allocators call it, so an explosion made by a site that writes no
@@ -187,6 +200,11 @@ void XwaEffectRecords_InitRecord(XwaExplosionRecord* record, int cause);
 /* Starts the record of the explosion in `slot`: clears it and sets its cause and start tick. Returns it, or
    NULL when the slot is out of range. */
 XwaExplosionRecord* XwaEffectRecords_StartExplosion(uint32_t slot, int cause);
+/* Copies `source`, a record that a spawn site filled in before it had a slot, into the record of `slot`.
+   Returns the slot's record, or NULL when the slot is out of range.
+   Write a slot's record only through StartExplosion, SetExplosion or SetCause: they mark it so that
+   XwaEffectRecords_PickEffects picks its effect. Its fields can then change until the end of the step. */
+XwaExplosionRecord* XwaEffectRecords_SetExplosion(uint32_t slot, const XwaExplosionRecord* source);
 /* Sets the cause of the record that collide_ConvertObjectToExplosion started for `slot`, keeping its source
    and start tick. Returns the record, or NULL when the slot is out of range. */
 XwaExplosionRecord* XwaEffectRecords_SetCause(uint32_t slot, int cause);
