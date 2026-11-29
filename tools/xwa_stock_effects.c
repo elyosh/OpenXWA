@@ -607,7 +607,7 @@ static const char* GenusName(int genus) { return XwaNames_StockName(&g_xwaGenusN
 
 /* A rule with a default effect and no other entry. */
 static void WriteSimpleRule(const char* cause, const char* effect) {
-	fprintf(s_out, "  %s:\n    default: %s\n    unplaced: false\n", cause, effect);
+	fprintf(s_out, "  %s:\n    default: %s\n    draw_dropped: false\n", cause, effect);
 }
 
 static void WriteRules(void) {
@@ -629,7 +629,7 @@ static void WriteRules(void) {
 		fprintf(s_out, "      %s: craft_small\n", GenusName(small[i]));
 	for (size_t i = 0; i < sizeof large / sizeof large[0]; ++i)
 		fprintf(s_out, "      %s: craft_large\n", GenusName(large[i]));
-	fputs("    unplaced: false\n", s_out);
+	fputs("    draw_dropped: false\n", s_out);
 
 	WriteSimpleRule("hull_explosion", "hull_explosion");
 	WriteSimpleRule("dying_fragment", "fragment");
@@ -639,7 +639,7 @@ static void WriteRules(void) {
 	WriteSimpleRule("part_destroyed", "part");
 	WriteSimpleRule("rubble_destroyed", "rubble");
 	fputs(
-		"  warhead_hit:\n    default: warhead_hit\n    shielded: warhead_hit_shields\n    unplaced: false\n",
+		"  warhead_hit:\n    default: warhead_hit\n    shielded: warhead_hit_shields\n    draw_dropped: false\n",
 		s_out);
 	WriteSimpleRule("warhead_detonated", "warhead");
 	WriteSimpleRule("shot_destroyed", "shot");
@@ -654,13 +654,13 @@ static void WriteRules(void) {
 		else if (type == OBJ_LaserIon || type == OBJ_LaserIonTurbo || type == OBJ_WarheadIonPulse)
 			fprintf(s_out, "      %s: ion_shot\n", TypeName(type));
 	}
-	fputs("    unplaced: false\n", s_out);
+	fputs("    draw_dropped: false\n", s_out);
 	WriteSimpleRule("laser_spark", "laser_spark");
 	WriteSimpleRule("mag_pulse_spark", "mag_pulse_spark");
 	fprintf(s_out,
 			"  static_hit:\n    default: static_hit\n    weapon:\n      %s: static_hit_ion\n      %s: "
 			"static_hit_ion\n"
-			"    unplaced: false\n",
+			"    draw_dropped: false\n",
 			XwaNames_StockName(&g_xwaWeaponTypeNames, OBJ_LaserIon),
 			XwaNames_StockName(&g_xwaWeaponTypeNames, OBJ_LaserIonTurbo));
 	WriteSimpleRule("static_destroyed", "static_destroyed");

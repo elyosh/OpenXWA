@@ -4,7 +4,11 @@
  * Each effect being drawn is an LxEffect. It keeps its explosion's record, the explosion's last position and
  * velocity, its axes, and one LxCopy for each copy of each layer of its variant, with the copy's random
  * values. A copy that stays where it started, or is thrown, records where it started on the first frame it
- * shows.
+ * shows. An effect whose copies stay on the source (`motion: source`) follows the source object by its slot.
+ *
+ * A dying craft whose `dying` rule gives it an effect gets an LxSequence. It starts the effect's own layers
+ * on the craft, and the effects of its `while_dying` entries, as LxEffects without an explosion object: their
+ * anchor is a point on the craft, which moves as the entry's `motion` says.
  */
 #include "xwa_remaster/explosion_layers.h"
 
@@ -29,6 +33,11 @@
 #define LX_MAX_EFFECT_COPIES 256
 #define LX_MAX_EFFECTS 2048
 #define LX_MAX_ITEMS 8192
+#define LX_MAX_SEQUENCES 64
+/* A sequence follows this many of its effect's while_dying entries, and starts at most this many effects a
+ * frame, so that one first seen late in its death doesn't start them all in one frame. */
+#define LX_SEQUENCE_ENTRIES 16
+#define LX_SEQUENCE_STARTS_PER_FRAME 64
 /* The second and later copies of a layer aren't drawn when they're narrower than this on screen, in pixels:
  * a far effect doesn't need its extra fireballs. */
 #define LX_EXTRA_COPY_MIN_PX 3.0f
@@ -44,6 +53,9 @@ typedef struct LxCopy {
 	float size, size_end;
 	/* from the explosion to the copy, in the world: the layer's offset plus the copy's place in the spread */
 	float offset[3];
+	/* `motion: source`: the same offset in the source's model axes, as the source was posed when the
+	   explosion started */
+	float source_offset[3];
 	/* an offset toward the camera, on every frame, in scene units */
 	float camera_offset;
 	/* closer to the camera than this, in scene units, the copy stops growing on screen; 0 for no limit */
@@ -96,7 +108,45 @@ typedef struct LxEffect {
 	float axes[4][3];
 	LxCopy* copies;
 	int copy_count;
+	/* What blew up or was hit, for `motion: source`, as it was last seen: its position, its axes (right,
+	   forward and up) and its velocity in scene units per second. source_known is set once it has been seen,
+	   and source_gone once it isn't there anymore: it's then taken to move on at its last velocity. */
+	uint8_t tracks_source, source_known, source_gone;
+	/* the light is on the source too: the variant's first layer has `motion: source` */
+	uint8_t light_on_source;
+	double source_world[3];
+	float source_axes[3][3];
+	float source_velocity[3];
+	uint32_t source_seen_tick;
+	/* An effect that a dying craft's sequence started has no explosion object. Its anchor moves as
+	   anchor_motion says, from its place on the craft (the record's source): with the craft's centre
+	   (`object`, anchor_offset away in the world), at the record's point on it (`source`), from where it
+	   started (`still`), or thrown from there. It counts as existing while the craft dies, until
+	   anchor_end_tick when it's nonzero. */
+	uint8_t on_dying_craft, anchor_motion;
+	float anchor_offset[3];
+	double anchor_start[3];
+	float anchor_velocity[3], anchor_drag, anchor_acceleration[3];
+	uint32_t anchor_end_tick;
 } LxEffect;
+
+/* A dying craft whose dying effect is being drawn. */
+typedef struct LxSequence {
+	uint16_t slot;
+	uint32_t start_tick; /* when the craft started dying */
+	int32_t ticks;       /* the time that the game gave it */
+	/* the dying record: its effect and variant, with the craft as its source */
+	XwaExplosionRecord record;
+	uint32_t seen_frame;
+	/* the craft's position and velocity (scene units per second) when it was last seen */
+	double craft_world[3];
+	float craft_velocity[3];
+	uint32_t seen_tick;
+	uint8_t body_started;
+	/* for each while_dying entry: whether its `count` has started, and the next effect of its rate */
+	uint8_t counted[LX_SEQUENCE_ENTRIES];
+	uint32_t next[LX_SEQUENCE_ENTRIES];
+} LxSequence;
 
 static struct {
 	int loaded;
@@ -118,6 +168,9 @@ static struct {
 	int has_tick;
 	/* the main camera in the game's world, this frame */
 	double camera_world[3];
+	const XwaSnapshot* snap; /* the frame's */
+	LxSequence sequences[LX_MAX_SEQUENCES];
+	int sequence_count;
 	/* A snapshot can be drawn twice, as when a headset moves before the next game step: its unplaced
 	   explosions are only taken once. */
 	uint64_t unplaced_snapshot_tick;
@@ -256,6 +309,7 @@ void XwaExplosionLayers_Shutdown(void) {
 
 void XwaExplosionLayers_Reset(void) {
 	lx_drop_all_effects();
+	g.sequence_count = 0;
 	g.has_tick = 0;
 }
 
@@ -389,7 +443,20 @@ static float lx_random_length(const LxRandom* r, const XwaEffectLength* length, 
 		if (length->max_m > 0.0f)
 			metres = fminf(metres, length->max_m);
 	}
-	return metres * AERON_OPT_UNITS_PER_METER;
+	return metres * XwaExplosionEffects_Scale(&r->effect->record) * AERON_OPT_UNITS_PER_METER;
+}
+
+/* A vector in the world in the model axes of a source whose axes are `axes` (right, forward and up): the OPT
+   axes, where the world vector is right * x - forward * y + up * z. */
+static void lx_world_to_model(const float axes[3][3], const float v[3], float out[3]) {
+	out[0] = axes[0][0] * v[0] + axes[0][1] * v[1] + axes[0][2] * v[2];
+	out[1] = -(axes[1][0] * v[0] + axes[1][1] * v[1] + axes[1][2] * v[2]);
+	out[2] = axes[2][0] * v[0] + axes[2][1] * v[1] + axes[2][2] * v[2];
+}
+
+static void lx_model_to_world(const float axes[3][3], const float v[3], float out[3]) {
+	for (int i = 0; i < 3; ++i)
+		out[i] = axes[0][i] * v[0] - axes[1][i] * v[1] + axes[2][i] * v[2];
 }
 
 /* A vector in the effect's axes (x right, y up, z forward, as in model files), in the world. */
@@ -448,7 +515,8 @@ static const float* lx_triangle_area_totals(const AeronSceneMesh* mesh, uint32_t
  * so that the point the explosion came from (the record's local position) is at the explosion; without such a
  * point, the explosion is at the model's origin. Returns 0 when there's no source or its model isn't loaded.
  */
-static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, float c, float out[3]) {
+static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, float c, float out[3],
+								   float normal[3]) {
 	if (effect->record.source_slot == XWA_EFFECT_RECORD_NO_SLOT || effect->record.source_type == 0)
 		return 0;
 	const char* name = XwaSnapshotExport_ModelName(effect->record.source_type);
@@ -478,6 +546,14 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 		if (effect->record.flags & XWA_EXPLOSION_RECORD_HAS_POINT)
 			p[i] -= effect->record.local_position[i];
 	}
+	if (normal) {
+		/* the surface's normal there, in the model's OPT axes, from the vertices' normals */
+		const float* n0 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo]].normal;
+		const float* n1 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 1]].normal;
+		const float* n2 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 2]].normal;
+		for (int i = 0; i < 3; ++i)
+			normal[i] = w0 * n0[i] + w1 * n1[i] + w2 * n2[i];
+	}
 	/* OPT axes in the world: right * x - forward * y + up * z */
 	for (int i = 0; i < 3; ++i)
 		out[i] = effect->axes[XWA_EFFECT_AXIS_RIGHT][i] * p[0] -
@@ -506,7 +582,8 @@ static void lx_copy_offset(const LxEffect* effect, const XwaEffectLayer* layer, 
 	const float a = lx_random_fraction(r, XWA_EFFECT_KEY_SPREAD_A),
 				b = lx_random_fraction(r, XWA_EFFECT_KEY_SPREAD_B);
 	if (layer->spread == XWA_EFFECT_SPREAD_HULL) {
-		if (lx_random_point_on_hull(effect, a, b, lx_random_fraction(r, XWA_EFFECT_KEY_SPREAD_C), point))
+		if (lx_random_point_on_hull(effect, a, b, lx_random_fraction(r, XWA_EFFECT_KEY_SPREAD_C), point,
+									NULL))
 			for (int i = 0; i < 3; ++i)
 				out[i] += point[i];
 		return;
@@ -727,6 +804,18 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 			copy->lens_flare_strength[p] = lx_random_value(&r, &layer->lens_flare_strength[p],
 														   XWA_EFFECT_KEY_LENS_FLARE + (uint32_t)p, 0);
 		lx_copy_offset(effect, layer, &r, k, count, pattern, pattern_angle, copy->offset);
+		if (layer->motion == XWA_EFFECT_MOTION_SOURCE) {
+			/* the effect's axes are the source's when the explosion started */
+			const float axes[3][3] = {
+				{ effect->axes[XWA_EFFECT_AXIS_RIGHT][0], effect->axes[XWA_EFFECT_AXIS_RIGHT][1],
+				  effect->axes[XWA_EFFECT_AXIS_RIGHT][2] },
+				{ effect->axes[XWA_EFFECT_AXIS_FORWARD][0], effect->axes[XWA_EFFECT_AXIS_FORWARD][1],
+				  effect->axes[XWA_EFFECT_AXIS_FORWARD][2] },
+				{ effect->axes[XWA_EFFECT_AXIS_UP][0], effect->axes[XWA_EFFECT_AXIS_UP][1],
+				  effect->axes[XWA_EFFECT_AXIS_UP][2] },
+			};
+			lx_world_to_model(axes, copy->offset, copy->source_offset);
+		}
 		if (layer->offset_kind == XWA_EFFECT_OFFSET_ALONG_AXIS &&
 			layer->offset_axis == XWA_EFFECT_AXIS_CAMERA)
 			copy->camera_offset = lx_random_length(&r, &layer->offset, XWA_EFFECT_KEY_OFFSET);
@@ -799,6 +888,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 		LxCopy* fallback = &effect->copies[first];
 		const LxCopy* volume = &effect->copies[volume_copy];
 		memcpy(fallback->offset, volume->offset, sizeof fallback->offset);
+		memcpy(fallback->source_offset, volume->source_offset, sizeof fallback->source_offset);
 		fallback->camera_offset = volume->camera_offset;
 		memcpy(fallback->direction, volume->direction, sizeof fallback->direction);
 		memcpy(fallback->acceleration, volume->acceleration, sizeof fallback->acceleration);
@@ -827,9 +917,8 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 
 /* Makes the effect's copies: those of its variant's layers, then each volume copy's fallback. */
 static void lx_add_copies(LxEffect* effect) {
-	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(effect->effect_index);
 	const XwaEffectVariant* variant =
-		definition ? XwaExplosionEffects_Variant(definition->first_variant + effect->variant) : NULL;
+		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
 	if (!variant)
 		return;
 	for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k)
@@ -906,6 +995,13 @@ static LxEffect* lx_start_effect(const XwaExplosionRecord* record, uint16_t slot
 	effect->seen_tick = g.effect_tick;
 	lx_set_axes(effect, f);
 	lx_add_copies(effect);
+	for (int k = 0; k < effect->copy_count; ++k)
+		if (effect->copies[k].motion == XWA_EFFECT_MOTION_SOURCE)
+			effect->tracks_source = 1;
+	const XwaEffectVariant* variant =
+		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
+	const XwaEffectLayer* first = variant ? XwaExplosionEffects_Layer(variant->first_layer) : NULL;
+	effect->light_on_source = first && first->motion == XWA_EFFECT_MOTION_SOURCE;
 	return effect;
 }
 
@@ -976,12 +1072,109 @@ static float lx_pixels_wide(const XwaExplosionLayersFrame* frame, const float sc
 	return distance > 1.0f ? width * frame->focal_px / distance : 1e30f;
 }
 
+/* Where something thrown from `start` at `velocity`, slowed by `drag` and pulled by `acceleration`, is after
+   `t` seconds. With drag k and acceleration a, the position is x0 + (a/k) t + (v0 - a/k)(1 - e^(-kt)) / k,
+   and x0 + v0 t + a t^2 / 2 without drag. Unlike stepping the motion each frame, this gives the same path at
+   any frame rate. */
+static void lx_thrown_position(const double start[3], const float velocity[3], float drag,
+							   const float acceleration[3], float t, double out[3]) {
+	for (int i = 0; i < 3; ++i) {
+		double moved;
+		if (drag > 1e-6f) {
+			const double k = drag, terminal = acceleration[i] / k;
+			moved = terminal * t + (velocity[i] - terminal) * (1.0 - exp(-k * t)) / k;
+		} else {
+			moved = velocity[i] * t + 0.5 * acceleration[i] * t * t;
+		}
+		out[i] = start[i] + moved;
+	}
+}
+
+/* ---- the source, for `motion: source` ---- */
+
+/* Updates what the effect knows of its source from the frame's snapshot. The source is the object in the
+   record's slot, while it has the record's type and isn't an explosion: a craft that blew up is gone. Once
+   gone, it stays gone, so that a new object in the slot isn't taken for it. */
+static void lx_track_source(LxEffect* effect) {
+	if (!effect->tracks_source || effect->source_gone)
+		return;
+	const XwaFlightObject* source = effect->record.source_slot != XWA_EFFECT_RECORD_NO_SLOT
+										? XwaSnapshot_FlightObjectAtSlot(g.snap, effect->record.source_slot)
+										: NULL;
+	if (!source || !source->has_mobj || source->object_type != effect->record.source_type ||
+		source->genus == XWA_SNAP_GENUS_EXPLOSION || source->render_region != g.region) {
+		effect->source_gone = 1;
+		return;
+	}
+	const uint32_t ticks = g.effect_tick - effect->source_seen_tick;
+	if (effect->source_known && ticks > 0) {
+		const float elapsed_s = (float)((double)ticks * XWA_SNAP_GAME_TICK_SECONDS);
+		for (int i = 0; i < 3; ++i)
+			effect->source_velocity[i] =
+				(float)(((double)source->world_pos[i] - effect->source_world[i]) / elapsed_s);
+	}
+	for (int i = 0; i < 3; ++i) {
+		effect->source_world[i] = (double)source->world_pos[i];
+		for (int a = 0; a < 3; ++a)
+			effect->source_axes[a][i] = (float)source->rows[3 * a + i] / 32768.0f;
+	}
+	for (int a = 0; a < 3; ++a)
+		if (!(lx_normalize(effect->source_axes[a]) > 0.0f))
+			memset(effect->source_axes[a], 0, sizeof effect->source_axes[a]),
+				effect->source_axes[a][a] = 1.0f;
+	if (!effect->source_known && !(effect->record.flags & XWA_EXPLOSION_RECORD_HAS_POINT)) {
+		/* Without a point, use the explosion's place on the source when the source is first seen. */
+		float d[3];
+		for (int i = 0; i < 3; ++i)
+			d[i] = (float)(effect->explosion_world[i] - effect->source_world[i]);
+		lx_world_to_model((const float (*)[3])effect->source_axes, d, effect->record.local_position);
+		effect->record.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+	}
+	effect->source_seen_tick = g.effect_tick;
+	effect->source_known = 1;
+}
+
+/* Where the source is at the frame's tick, and its axes. Once gone, it moves on at its last velocity and
+   keeps its last axes. Returns 0 when the source has never been seen. */
+static int lx_source_now(const LxEffect* effect, double world[3], float axes[3][3]) {
+	if (!effect->source_known)
+		return 0;
+	const float elapsed_s =
+		effect->source_gone
+			? (float)((double)(g.effect_tick - effect->source_seen_tick) * XWA_SNAP_GAME_TICK_SECONDS)
+			: 0.0f;
+	for (int i = 0; i < 3; ++i)
+		world[i] = effect->source_world[i] + (double)(effect->source_velocity[i] * elapsed_s);
+	memcpy(axes, effect->source_axes, sizeof effect->source_axes);
+	return 1;
+}
+
+/* Where a point on the source is now: the record's point, moved by `extra` (in the source's model axes, game
+   units). Returns 0 when the source has never been seen. */
+static int lx_point_on_source(const LxEffect* effect, const float extra[3], double out[3]) {
+	double source[3];
+	float axes[3][3];
+	if (!lx_source_now(effect, source, axes))
+		return 0;
+	float local[3] = { 0.0f, 0.0f, 0.0f }, moved[3];
+	for (int i = 0; i < 3; ++i)
+		local[i] = ((effect->record.flags & XWA_EXPLOSION_RECORD_HAS_POINT) ? effect->record.local_position[i]
+																			: 0.0f) +
+				   (extra ? extra[i] : 0.0f);
+	lx_model_to_world(axes, local, moved);
+	for (int i = 0; i < 3; ++i)
+		out[i] = source[i] + (double)moved[i];
+	return 1;
+}
+
 /* Where copy `copy` is at `t` seconds since the explosion started, in the world, before its offset toward the
    camera. */
 static void lx_copy_position_in_world(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
+	if (copy->motion == XWA_EFFECT_MOTION_SOURCE && lx_point_on_source(effect, copy->source_offset, out))
+		return;
 	double explosion[3];
 	lx_explosion_position(effect, explosion);
-	if (copy->motion == XWA_EFFECT_MOTION_OBJECT) {
+	if (copy->motion == XWA_EFFECT_MOTION_OBJECT || copy->motion == XWA_EFFECT_MOTION_SOURCE) {
 		for (int i = 0; i < 3; ++i)
 			out[i] = explosion[i] + (double)copy->offset[i];
 		return;
@@ -1005,21 +1198,8 @@ static void lx_copy_position_in_world(LxEffect* effect, LxCopy* copy, float t, d
 		memcpy(out, copy->start_world, sizeof copy->start_world);
 		return;
 	}
-	/* With drag k and acceleration a, the position after t seconds is
-	   x0 + (a/k) t + (v0 - a/k)(1 - e^(-kt)) / k, and x0 + v0 t + a t^2 / 2 without drag. Unlike stepping the
-	   motion each frame, this gives the same path at any frame rate. */
-	for (int i = 0; i < 3; ++i) {
-		double moved;
-		if (copy->drag > 1e-6f) {
-			const double k = copy->drag, terminal = copy->acceleration[i] / k;
-			moved = terminal * since_start +
-					(copy->start_velocity[i] - terminal) * (1.0 - exp(-k * since_start)) / k;
-		} else {
-			moved = copy->start_velocity[i] * since_start +
-					0.5 * copy->acceleration[i] * since_start * since_start;
-		}
-		out[i] = copy->start_world[i] + moved;
-	}
+	lx_thrown_position(copy->start_world, copy->start_velocity, copy->drag, copy->acceleration, since_start,
+					   out);
 }
 
 /* Copy `copy`'s opacity at `t`, faded in after its start and out before its end. */
@@ -1371,12 +1551,13 @@ static const XwaEffectLight* lx_effect_light(const LxEffect* effect) {
 	if (!definition)
 		return NULL;
 	const XwaEffectVariant* variant =
-		XwaExplosionEffects_Variant(definition->first_variant + effect->variant);
+		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
 	const XwaEffectLight* light = variant && variant->has_light ? &variant->light : &definition->light;
 	return light->from != XWA_EFFECT_LIGHT_NONE ? light : NULL;
 }
 
-/* Adds the effect's light at `t` to the frame, at the explosion's position. */
+/* Adds the effect's light at `t` to the frame, at the explosion's position, or at its point on the source
+   when the first layer stays there. */
 static void lx_add_effect_light(const XwaExplosionLayersFrame* frame, LxEffect* effect, float t) {
 	const XwaEffectLight* definition = lx_effect_light(effect);
 	if (!definition)
@@ -1397,7 +1578,8 @@ static void lx_add_effect_light(const XwaExplosionLayersFrame* frame, LxEffect* 
 	const float strength = lx_random_value(&r, &definition->strength, XWA_EFFECT_KEY_LIGHT_STRENGTH, 0);
 	for (int ch = 0; ch < 3; ++ch)
 		light.rgb[ch] *= strength;
-	lx_explosion_position(effect, light.world);
+	if (!effect->light_on_source || !lx_point_on_source(effect, NULL, light.world))
+		lx_explosion_position(effect, light.world);
 	lx_to_scene(frame, light.world, light.scene_pos);
 	if (g.light_count >= g.light_capacity) {
 		const int capacity = g.light_capacity ? g.light_capacity * 2 : 64;
@@ -1473,6 +1655,262 @@ static void lx_start_unplaced_effects(const XwaSnapshot* snap) {
 	}
 }
 
+/* ---- dying craft ---- */
+
+/* Moves the anchor of an effect that a dying craft's sequence started, `t` seconds after it started, and
+   decides whether it still exists: while the craft is there, and until its end. */
+static void lx_update_anchor(LxEffect* effect, float t) {
+	lx_track_source(effect);
+	double world[3], craft[3];
+	float axes[3][3];
+	const int known = lx_source_now(effect, craft, axes);
+	switch (effect->anchor_motion) {
+		case XWA_EFFECT_MOTION_SOURCE:
+			if (!lx_point_on_source(effect, NULL, world))
+				memcpy(world, effect->anchor_start, sizeof world);
+			break;
+		case XWA_EFFECT_MOTION_OBJECT:
+			for (int i = 0; i < 3; ++i)
+				world[i] = known ? craft[i] + (double)effect->anchor_offset[i] : effect->anchor_start[i];
+			break;
+		case XWA_EFFECT_MOTION_THROWN:
+			lx_thrown_position(effect->anchor_start, effect->anchor_velocity, effect->anchor_drag,
+							   effect->anchor_acceleration, fmaxf(t, 0.0f), world);
+			break;
+		default:
+			memcpy(world, effect->anchor_start, sizeof world);
+			break;
+	}
+	const uint32_t ticks = g.effect_tick - effect->seen_tick;
+	if (ticks > 0) {
+		const float elapsed_s = (float)((double)ticks * XWA_SNAP_GAME_TICK_SECONDS);
+		for (int i = 0; i < 3; ++i)
+			effect->velocity[i] = (float)((world[i] - effect->explosion_world[i]) / elapsed_s);
+	}
+	memcpy(effect->explosion_world, world, sizeof world);
+	effect->seen_tick = g.effect_tick;
+	effect->explosion_exists =
+		known && !effect->source_gone &&
+		(!effect->anchor_end_tick || (int32_t)(g.effect_tick - effect->anchor_end_tick) < 0);
+	if (effect->explosion_exists)
+		effect->seen_frame = g.frame;
+}
+
+/* Starts an effect of a dying craft's sequence `seq`: effect `effect_index`, whose random values come from
+   `id`, `t` seconds after the craft started dying. `place` says where on the craft it goes and how it moves
+   (NULL: at its centre, moving with it); its place comes from `placement` and `layer`, as copy `copy` of
+   `count` (`index` for an even spread). The craft `f` is posed as it is now. */
+static void lx_start_on_craft(const LxSequence* seq, const XwaFlightObject* f, uint16_t effect_index,
+							  uint32_t id, float t, const XwaEffectLayer* place, uint32_t placement,
+							  uint32_t layer, uint32_t copy, int index, int count) {
+	XwaExplosionRecord record = seq->record;
+	record.start_tick = seq->start_tick + (uint32_t)lround((double)t / XWA_SNAP_GAME_TICK_SECONDS);
+	memcpy(record.source_rows, f->rows, sizeof record.source_rows);
+	record.effect = effect_index;
+	record.variant = XwaExplosionEffects_PickVariant(effect_index, id, record.start_tick);
+	record.flags = 0;
+	/* the craft as it's posed now, to place the effect */
+	LxEffect proxy;
+	memset(&proxy, 0, sizeof proxy);
+	proxy.explosion_id = placement;
+	proxy.start_tick = seq->start_tick;
+	proxy.record = record;
+	lx_set_axes(&proxy, NULL);
+	float offset[3] = { 0.0f, 0.0f, 0.0f }, normal[3] = { 0.0f, 0.0f, 0.0f };
+	int has_normal = 0;
+	LxCopy thrown;
+	memset(&thrown, 0, sizeof thrown);
+	if (place) {
+		LxRandom r = { &proxy, (int)layer, 0xffffffffu };
+		float pattern[4];
+		lx_random_rotation(lx_random_fraction(&r, XWA_EFFECT_KEY_PATTERN),
+						   lx_random_fraction(&r, XWA_EFFECT_KEY_PATTERN + 200),
+						   lx_random_fraction(&r, XWA_EFFECT_KEY_PATTERN + 300), pattern);
+		const float pattern_angle = 2.0f * LX_PI * lx_random_fraction(&r, XWA_EFFECT_KEY_PATTERN + 400);
+		r.copy_index = copy;
+		lx_copy_offset(&proxy, place, &r, index, count, pattern, pattern_angle, offset);
+		if (place->spread == XWA_EFFECT_SPREAD_HULL) {
+			/* the same point again, for its normal */
+			float point[3];
+			has_normal =
+				lx_random_point_on_hull(&proxy, lx_random_fraction(&r, XWA_EFFECT_KEY_SPREAD_A),
+										lx_random_fraction(&r, XWA_EFFECT_KEY_SPREAD_B),
+										lx_random_fraction(&r, XWA_EFFECT_KEY_SPREAD_C), point, normal);
+		}
+		if (place->motion == XWA_EFFECT_MOTION_THROWN)
+			lx_copy_throw(&proxy, place, &r, offset, &thrown);
+	}
+	/* its place on the craft, in the craft's model axes */
+	const float axes[3][3] = {
+		{ proxy.axes[XWA_EFFECT_AXIS_RIGHT][0], proxy.axes[XWA_EFFECT_AXIS_RIGHT][1],
+		  proxy.axes[XWA_EFFECT_AXIS_RIGHT][2] },
+		{ proxy.axes[XWA_EFFECT_AXIS_FORWARD][0], proxy.axes[XWA_EFFECT_AXIS_FORWARD][1],
+		  proxy.axes[XWA_EFFECT_AXIS_FORWARD][2] },
+		{ proxy.axes[XWA_EFFECT_AXIS_UP][0], proxy.axes[XWA_EFFECT_AXIS_UP][1],
+		  proxy.axes[XWA_EFFECT_AXIS_UP][2] },
+	};
+	lx_world_to_model(axes, offset, record.local_position);
+	record.flags = XWA_EXPLOSION_RECORD_HAS_POINT;
+	if (has_normal && lx_normalize(normal) > 0.0f) {
+		memcpy(record.normal, normal, sizeof normal);
+		record.flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
+	}
+	int32_t world[3];
+	for (int i = 0; i < 3; ++i)
+		world[i] = f->world_pos[i] + (int32_t)lroundf(offset[i]);
+	LxEffect* effect = lx_start_effect(&record, XWA_EFFECT_RECORD_NO_SLOT, id, world, NULL);
+	if (!effect)
+		return;
+	effect->on_dying_craft = 1;
+	effect->tracks_source = 1;
+	effect->anchor_motion = place ? place->motion : XWA_EFFECT_MOTION_OBJECT;
+	memcpy(effect->anchor_offset, offset, sizeof offset);
+	for (int i = 0; i < 3; ++i) {
+		effect->anchor_start[i] = (double)world[i];
+		effect->anchor_velocity[i] =
+			thrown.direction[i] * thrown.throw_speed + thrown.inherit * seq->craft_velocity[i];
+		effect->anchor_acceleration[i] = thrown.acceleration[i];
+	}
+	effect->anchor_drag = thrown.drag;
+	/* the effect's lifetime_ms ends it as the game would end an explosion; without one, the craft's end does
+	 */
+	const uint32_t lifetime = XwaExplosionEffects_LifetimeTicks(&record, id);
+	effect->anchor_end_tick = lifetime ? record.start_tick + lifetime : 0;
+}
+
+/* When the effect number `target` (with a fraction) of a rate entry starts, in seconds after the craft
+   started dying: the rate goes linearly from `a` per second at the killing hit to `b` at the end of the
+   craft's `total` seconds, and the entry starts counting at `delay`. -1 when that's after the craft's end. */
+static float lx_rate_start(float a, float b, float total, float delay, float target) {
+	/* the effects started by t: a (t - delay) + c2 (t^2 - delay^2), with c2 = (b - a) / (2 total) */
+	const double c2 = total > 0.0f ? (double)(b - a) / (2.0 * total) : 0.0;
+	const double c = (double)target + (double)a * delay + c2 * delay * delay;
+	double t;
+	if (fabs(c2) < 1e-9) {
+		if (!(a > 0.0f))
+			return -1.0f;
+		t = c / a;
+	} else {
+		const double discriminant = (double)a * a + 4.0 * c2 * c;
+		if (discriminant < 0.0)
+			return -1.0f;
+		t = (-(double)a + sqrt(discriminant)) / (2.0 * c2);
+	}
+	return t <= total ? (float)t : -1.0f;
+}
+
+/* Starts the effects of dying craft `f`'s sequence that are due: its dying effect's own layers at the killing
+   hit, each while_dying entry's `count` at its delay, and its rate. The times, counts and places come from
+   the hash of the craft's slot and the tick it started dying. */
+static void lx_update_sequence(LxSequence* seq, const XwaFlightObject* f) {
+	const uint32_t ticks = g.effect_tick - seq->seen_tick;
+	if (ticks > 0) {
+		const float elapsed_s = (float)((double)ticks * XWA_SNAP_GAME_TICK_SECONDS);
+		for (int i = 0; i < 3; ++i)
+			seq->craft_velocity[i] = (float)(((double)f->world_pos[i] - seq->craft_world[i]) / elapsed_s);
+	}
+	for (int i = 0; i < 3; ++i)
+		seq->craft_world[i] = (double)f->world_pos[i];
+	seq->seen_tick = g.effect_tick;
+	seq->seen_frame = g.frame;
+	const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(seq->record.effect);
+	if (!effect)
+		return;
+	const float now =
+		(float)((double)(int32_t)(g.effect_tick - seq->start_tick) * XWA_SNAP_GAME_TICK_SECONDS);
+	const float total = (float)((double)seq->ticks * XWA_SNAP_GAME_TICK_SECONDS);
+	if (!seq->body_started) {
+		seq->body_started = 1;
+		/* with the slot as its id, its variant is the one that the game picked */
+		if (effect->variant_count > 0)
+			lx_start_on_craft(seq, f, seq->record.effect, seq->slot, 0.0f, NULL, 0, 0, 0, 0, 1);
+	}
+	int starts = 0;
+	for (int i = 0; i < effect->dying_entry_count && i < LX_SEQUENCE_ENTRIES; ++i) {
+		const XwaEffectDyingEntry* entry = XwaExplosionEffects_DyingEntry(effect->first_dying_entry + i);
+		if (!entry || !XwaExplosionEffects_Effect(entry->effect))
+			continue;
+		const uint32_t layer = 0x10000u + (uint32_t)i;
+		const uint32_t placement =
+			XwaEffectHash(seq->slot, seq->start_tick, layer, 0xffffffffu, XWA_EFFECT_KEY_DYING_EFFECT);
+		const float delay =
+			XwaEffectRange_Value(&entry->delay_ms,
+								 XwaEffectHash_Fraction(XwaEffectHash(seq->slot, seq->start_tick, layer, 0,
+																	  XWA_EFFECT_KEY_DYING_DELAY)),
+								 0) *
+			0.001f;
+		if (!seq->counted[i] && now >= delay) {
+			seq->counted[i] = 1;
+			const int low = (int)entry->count.low, high = (int)entry->count.high;
+			int count = low;
+			if (high > low)
+				count += (int)(XwaEffectHash_Fraction(XwaEffectHash(seq->slot, seq->start_tick, layer, 0,
+																	XWA_EFFECT_KEY_DYING_COUNT)) *
+							   (float)(high - low + 1));
+			if (count > high)
+				count = high;
+			for (int k = 0; k < count; ++k)
+				lx_start_on_craft(seq, f, entry->effect,
+								  XwaEffectHash(seq->slot, seq->start_tick, layer, (uint32_t)k,
+												XWA_EFFECT_KEY_DYING_EFFECT),
+								  delay, &entry->place, placement, layer, (uint32_t)k, k, count);
+		}
+		if (!(entry->rate_start > 0.0f) && !(entry->rate_end > 0.0f))
+			continue;
+		while (starts < LX_SEQUENCE_STARTS_PER_FRAME) {
+			const uint32_t k = seq->next[i];
+			/* the rate's effects are copies 0x40000000 and up, apart from the count's */
+			const uint32_t copy = 0x40000000u + k;
+			const float share = XwaEffectHash_Fraction(
+				XwaEffectHash(seq->slot, seq->start_tick, layer, copy, XWA_EFFECT_KEY_DYING_TIME));
+			const float at =
+				lx_rate_start(entry->rate_start, entry->rate_end, total, delay, (float)k + share);
+			if (at < 0.0f || at > now)
+				break;
+			lx_start_on_craft(
+				seq, f, entry->effect,
+				XwaEffectHash(seq->slot, seq->start_tick, layer, copy, XWA_EFFECT_KEY_DYING_EFFECT), at,
+				&entry->place, placement, layer, copy, 0, 1);
+			++seq->next[i];
+			++starts;
+		}
+	}
+}
+
+/* Follows the dying craft of the camera's region whose dying rule gives them an effect: starts a sequence for
+   each new one, and drops those that are no longer dying there. */
+static void lx_track_dying_craft(const XwaSnapshot* snap) {
+	for (uint32_t n = 0; n < snap->flight_object_count; ++n) {
+		const XwaFlightObject* f = &snap->flight_objects[n];
+		if (!f->dying || f->genus == XWA_SNAP_GENUS_EXPLOSION || f->render_region != g.region ||
+			f->craft_state != XWA_SNAP_CRAFT_STATE_DYING || f->dying_ticks <= 0)
+			continue;
+		LxSequence* seq = NULL;
+		for (int i = 0; i < g.sequence_count && !seq; ++i)
+			if (g.sequences[i].slot == f->slot && g.sequences[i].start_tick == f->dying_start_tick)
+				seq = &g.sequences[i];
+		if (!seq) {
+			if (g.sequence_count >= LX_MAX_SEQUENCES)
+				continue;
+			seq = &g.sequences[g.sequence_count++];
+			memset(seq, 0, sizeof *seq);
+			seq->slot = f->slot;
+			seq->start_tick = f->dying_start_tick;
+			seq->ticks = f->dying_ticks;
+			seq->record = *f->dying;
+			for (int i = 0; i < 3; ++i)
+				seq->craft_world[i] = (double)f->world_pos[i];
+			seq->seen_tick = g.effect_tick;
+		}
+		lx_update_sequence(seq, f);
+	}
+	int kept = 0;
+	for (int i = 0; i < g.sequence_count; ++i)
+		if (g.sequences[i].seen_frame == g.frame)
+			g.sequences[kept++] = g.sequences[i];
+	g.sequence_count = kept;
+}
+
 void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	g.item_count = 0;
 	g.light_count = 0;
@@ -1489,6 +1927,7 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	g.effect_tick = snap->effect_tick;
 	g.has_tick = 1;
 	g.assets = frame->assets;
+	g.snap = snap;
 	for (int i = 0; i < 3; ++i)
 		g.camera_world[i] = (double)frame->origin_world[i] + (double)frame->camera_scene_pos[i];
 	++g.frame;
@@ -1499,14 +1938,19 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 			lx_track_explosion(f);
 	}
 	lx_start_unplaced_effects(snap);
+	lx_track_dying_craft(snap);
 	/* the frame's items, and dropping the effects that have finished */
 	int kept = 0;
 	for (int n = 0; n < g.effect_count; ++n) {
 		LxEffect* effect = &g.effects[n];
-		if (effect->explosion_exists && effect->seen_frame != g.frame)
-			effect->explosion_exists = 0; /* the game has ended the explosion */
 		const float t =
 			(float)((double)(int32_t)(g.effect_tick - effect->start_tick) * XWA_SNAP_GAME_TICK_SECONDS);
+		if (effect->on_dying_craft)
+			lx_update_anchor(effect, t);
+		else
+			lx_track_source(effect);
+		if (effect->explosion_exists && effect->seen_frame != g.frame)
+			effect->explosion_exists = 0; /* the game has ended the explosion */
 		if (!lx_effect_still_playing(effect, t)) {
 			free(effect->copies);
 			continue;
@@ -1553,6 +1997,8 @@ int XwaExplosionLayers_VolumeCount(void) { return g.volume_count; }
 const XwaExplosionVolumeLayer* XwaExplosionLayers_Volume(int index) {
 	return index >= 0 && index < g.volume_count ? &g.volumes[index] : NULL;
 }
+
+int XwaExplosionLayers_SequenceCount(void) { return g.sequence_count; }
 
 void XwaExplosionLayers_Counts(int* effects, int* lingering, int* items, int* dropped) {
 	if (effects)

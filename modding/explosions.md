@@ -7,7 +7,8 @@ shockwaves, and rules that pick an effect for each explosion from what
 caused it: a destroyed craft, a warhead hit, a hull explosion of a dying
 ship, and so on. An effect also decides how long the game keeps its
 explosion. See [Effects](#effects), [Rules](#rules) and [How long an
-explosion lasts](#how-long-an-explosion-lasts).
+explosion lasts](#how-long-an-explosion-lasts). A craft can also get an
+effect while it dies ([A craft's death](#a-crafts-death)).
 
 The HD renderer draws every explosion with an effect: the mod's, or one of
 OpenXWA's stock effects ([Stock effects](#stock-effects)). The classic
@@ -225,6 +226,7 @@ spread puts all the copies at the explosion.
 |-|-|
 | `object` (default) | follows the game's explosion. After the game ends the explosion, the layer keeps moving at the explosion's last speed |
 | `still` | stays where it started |
+| `source` | stays on what blew up or was hit, at the place where the explosion was made, and moves and turns with it. A hull explosion stays on the dying ship instead of being left behind, and a hit stays on the craft that was hit. When that object is gone, the layer moves on at its last speed. Without a source, such as a destroyed craft's own explosion, it's the same as `object` |
 | `{inherit, speed_m_per_s, direction, cone_degrees, drag_per_s, acceleration_m_per_s2}` | is thrown from where it starts. Its starting velocity is `speed_m_per_s` along `direction`, turned away from it by up to `cone_degrees`, plus `inherit` (0 to 1) times the explosion's velocity. `drag_per_s` slows it down: after `t` seconds, its speed is `e^(−drag_per_s·t)` times its starting speed. `acceleration_m_per_s2` is a constant acceleration, as a vector in the effect's axes. Each key is optional and 0 by default |
 
 `direction` is `outward` (from the explosion through the copy's place, the
@@ -252,7 +254,7 @@ looping layer always stops then.
 ### Randomness
 
 An explosion's variant and its values from the ranges are worked out from
-its slot and the moment it started. So it looks the same each time a film
+which explosion it is and the moment it started. So it looks the same each time a film
 plays, and on every computer in a multiplayer game. Sizes, lengths and
 speeds are picked on a log scale, so `[0.5, 2]` is as likely to halve as to
 double. A range for `count` gives a whole number. Each copy of a layer with
@@ -356,8 +358,9 @@ rules:
   dying_fragment: none
 ```
 
-Each key is a cause ([Explosion causes](reference/explosion_causes.md)). A
-rule is an effect's name, or a map with these keys:
+Each key is a cause ([Explosion causes](reference/explosion_causes.md)), or
+`dying` ([A craft's death](#a-crafts-death)). A rule is an effect's name,
+or a map with these keys:
 
 | Key | Meaning |
 |-|-|
@@ -366,7 +369,7 @@ rule is an effect's name, or a map with these keys:
 | `type` | effects by its object type |
 | `weapon` | effects by the weapon of a hit or a detonation |
 | `shielded` | for a hit on a target that still had shields: an effect's name, or a map with `default`, `genus`, `type` and `weapon` |
-| `unplaced` | `false` to not draw the explosions that the game couldn't make because no slot was free ([Explosions without a slot](#explosions-without-a-slot)). Default `true` |
+| `draw_dropped` | `false` to not draw the explosions that the game dropped because there were too many ([Dropped explosions](#dropped-explosions)). Default `true` |
 
 A rule tries `weapon` first, then `type`, then `genus`, then `default`.
 For a hit on shields, it tries the `shielded` part first. `none` draws
@@ -388,18 +391,129 @@ rules:
 To draw nothing for an explosion, the rule must say `none`: the stock rule
 isn't used then.
 
-### Explosions without a slot
+### Dropped explosions
 
-A region has 32 explosion slots by default. When they're full, the game
-doesn't make an explosion: a dying capital ship, for example, tries to make
-far more hull explosions than it has slots for. The effects still draw
-these explosions, as if they had already ended: their layers play to
-their end where the explosions would have been. `unplaced: false` turns
-this off for a cause.
+The game keeps at most 32 explosions at once in a region
+(`object_limits.explosions_per_region`, [Flight](flight.md)). When there
+are already that many, it drops new ones: they don't happen, and do no
+damage. A dying capital ship, for example, tries to make far more hull
+explosions than that.
 
-The stock rules all say `unplaced: false`, as the original game draws
+The effects can still draw the dropped explosions, where they would have
+been. They play as if they had already ended: their layers play once to
+their end, looping layers don't show, and `lifetime_ms` does nothing.
+`draw_dropped: false` turns this off for a cause. Only some explosions can
+be dropped: hull explosions, destroyed components, and hits on craft, mines,
+asteroids and parts of the Death Star ([Explosion causes](reference/explosion_causes.md)).
+
+The stock rules all say `draw_dropped: false`, as the original game draws
 nothing for these explosions. A mod's rule draws them, unless it says
-`unplaced: false` too.
+`draw_dropped: false` too.
+
+### A model's own effects
+
+A model's settings file, `flight/models/<model>.yaml`
+([Craft](craft.md#model-settings-files)), can have its own rules in an
+`effects` group. They apply to the explosions whose source has this model:
+the craft that blew up, the ship whose hull explodes, the craft that was
+hit.
+
+```yaml
+effects:
+  craft_destroyed: tie_blast
+  laser_spark:
+    default: green_spark              # this model's own sparks...
+    weapon: {ion_cannon: ion_spark}   # ...but ion hits keep the ion look
+  warhead_hit:
+    shielded: shield_flash            # only hits on shields; the others use the rules
+  dying: fighter_death
+  scale: 1.5
+```
+
+Each key is a cause or `dying`. Its value is an effect's name or `none`,
+or for a cause a map with `default`, `weapon` and `shielded`, as in a rule
+of the effect file. `dying` takes an effect's name or `none`.
+
+The model's rule for a cause comes first. When it gives an explosion no
+effect, the mod's rule for the cause is used, then the stock rule. So a
+model only needs to name the explosions it changes. `none` draws nothing,
+and the rules aren't used then. `draw_dropped` comes from the mod's or the
+stock rule.
+
+`scale` makes every explosion of the model bigger or smaller, whichever
+rule gives its effect: it multiplies the sizes, offsets and spreads of the
+effect's layers. A `speed` that follows the size then plays more slowly,
+so a bigger explosion can last longer in the game.
+
+## A craft's death
+
+A destroyed craft usually dies for a few seconds before it blows up. A
+capital ship tumbles for 5 to 11 seconds while its hull explodes, and a
+fighter spins out for up to 4 seconds. The `dying` rule gives the craft an
+effect for that time:
+
+```yaml
+rules:
+  dying:
+    genus: {starship: capital_death, platform: capital_death, fighter: fighter_death}
+  hull_explosion: none                   # hides the game's own hull explosions
+
+effects:
+  capital_death:
+    while_dying:
+      - effect: hull_burst
+        rate_per_s: {start: 2, end: 20}  # from the killing hit to the end
+        spread: {shape: hull}
+        motion: source
+      - effect: smoke_column             # a looping effect
+        count: [2, 4]
+        spread: {shape: hull}
+        motion: source
+  fighter_death:
+    layers:
+      - sprite: 2008
+        size: {of: source, scale: 1.5}
+        frames_per_s: 15
+        loop: true
+```
+
+The `dying` rule takes `default`, `genus` and `type`: the craft's genus and
+object type. A model can have its own, as `dying` in its `effects` group
+([A model's own effects](#a-models-own-effects)).
+
+The effect's layers are drawn on the craft from the killing hit, and follow
+it. Its `while_dying` entries start other effects on the craft:
+
+| Key | Meaning | Random |
+|-|-|-|
+| `effect` | the effect to start | |
+| `rate_per_s` | how many to start per second: a number, or `{start, end}`, from the killing hit to the end of the craft's time | no |
+| `count` | how many to start at once, at `delay_ms` | yes |
+| `delay_ms` | when the entry starts, after the killing hit | yes |
+| `spread`, `offset`, `motion` | where each effect starts and how it moves, as for a layer, with the craft as the source. `motion: source` keeps it on the hull | yes |
+
+An entry needs `rate_per_s` or `count`. An effect that an entry starts
+plays as an explosion's effect does. It ends after its `lifetime_ms`, or
+when its layers end. When the craft blows up, its looping layers stop and
+the others play to their end. It doesn't start its own `while_dying`
+entries. An effect can have only `while_dying`, without layers.
+
+The HD renderer starts these effects, not the game. They don't count
+toward the game's limit of explosions, do no damage, and change nothing in
+the game. Their times and places come from which craft it is and the moment
+it started dying, so a film shows them the same way each time. The game's
+own hull explosions still happen, and do their splash damage.
+`hull_explosion: none` hides them, and an effect for them with
+`motion: source` keeps them on the hull.
+
+Some craft blow up at once, without dying: a craft that isn't moving, one
+hit by a large warhead or object, and sometimes a craft flown by a player.
+They get no dying effect. When a flight group arrives, the game can remove
+a dying craft that no one owns, with no final explosion. Its effects then
+end as if it had blown up.
+
+The HD renderer follows up to 64 dying craft at once, and up to the first
+16 `while_dying` entries of an effect.
 
 ## How long an explosion lasts
 
@@ -423,12 +537,12 @@ time, such as one whose flipbooks are missing.
 
 A layer that plays longer than its explosion lingers ([Lingering](#lingering)).
 So a long, smoky effect can have a short `lifetime_ms`: its smoke plays on,
-and its slot is free again sooner, so that more of a dying ship's hull
-explosions get a slot ([Explosions without a slot](#explosions-without-a-slot)).
+and the game can make new explosions again sooner, so that fewer of a dying
+ship's hull explosions are dropped ([Dropped explosions](#dropped-explosions)).
 
-The game uses this time in its simulation: it decides when explosion slots
-become free, and so which later explosions happen and do their splash
-damage. A homing warhead fired at a craft that blew up flies around its
+The game uses this time in its simulation: it decides how many explosions
+there are at once, and so which later explosions happen and do their
+splash damage. A homing warhead fired at a craft that blew up flies around its
 explosion until the explosion ends, then detonates. A film or a
 multiplayer game plays correctly only with the same mod.
 

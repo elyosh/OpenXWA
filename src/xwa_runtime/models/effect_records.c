@@ -173,7 +173,7 @@ static void EffectRecords_PickLater(uint32_t slot) {
    position for an explosion without a slot. A record with no cause, no source slot and no source type
    belongs to an empty slot, and gets no effect. */
 static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
-	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE };
+	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE, 1.0f };
 
 	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
 		record->source_type != 0) {
@@ -182,6 +182,26 @@ static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id
 	record->effect = pick.effect;
 	record->variant = pick.variant;
 	record->unplaced = pick.unplaced;
+	record->scale = pick.scale;
+}
+
+/* Picks the effect of the craft that is dying in `slot`, and writes it into its dying record, with the craft
+   as the source. */
+static void EffectRecords_PickDying(uint32_t slot) {
+	XwaDyingRecord* dying = &s_dying[slot];
+	XwaExplosionPick pick;
+
+	EffectRecords_Clear(&dying->record);
+	if (dying->ticks == 0 || g_objectTable == NULL || slot >= g_objectTableSlotCount ||
+		g_objectTable[slot].objectType == OBJ_None) {
+		return;
+	}
+	dying->record.start_tick = dying->start_tick;
+	XwaEffectRecords_SetSource(&dying->record, slot);
+	pick = XwaExplosionEffects_PickDying(dying->record.source_type, slot, dying->start_tick);
+	dying->record.effect = pick.effect;
+	dying->record.variant = pick.variant;
+	dying->record.scale = pick.scale;
 }
 
 /* Picks the effect of the explosion that starts in `slot`, and its lifetime. */
@@ -299,6 +319,9 @@ void XwaEffectRecords_PickAllEffects(void) {
 	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
 		EffectRecords_FillUnrecorded(slot);
 		EffectRecords_Pick(&s_explosions[slot], slot);
+		if (s_dying[slot].ticks != 0) {
+			EffectRecords_PickDying(slot);
+		}
 	}
 }
 
@@ -507,6 +530,7 @@ void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks) {
 	if (record != NULL) {
 		record->start_tick = s_tick;
 		record->ticks = ticks;
+		EffectRecords_PickDying(slot);
 	}
 }
 

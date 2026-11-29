@@ -14,6 +14,11 @@
  * couldn't place in a slot plays the same way, from the start, at its position. Everything is dropped when
  * the camera changes region or the game's clock goes back, as when a film restarts.
  *
+ * A copy with `motion: source` stays on what blew up or was hit, at its point on it, while that object is in
+ * the snapshot. A dying craft that the `dying` rule gives an effect gets that effect's layers on it, and the
+ * effects of its `while_dying` entries, which this module starts. They need no slot and change nothing in the
+ * game.
+ *
  * Each effect gets a nonzero id. Its six-way sprites share one light list (AeronSceneSixwayEffectDesc.group)
  * and its own light doesn't light them (AeronSceneSixwayEffectDesc.own_light). */
 
@@ -154,6 +159,8 @@ const XwaExplosionVolumeLayer* XwaExplosionLayers_Volume(int index);
 /* For the debug window: the effects being drawn, those whose explosion has ended, the items of the frame, and
  * the copies left out since the flight began because a limit was reached. */
 void XwaExplosionLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
+/* For the debug window: the dying craft whose dying effect is being drawn. */
+int XwaExplosionLayers_SequenceCount(void);
 
 #ifdef __cplusplus
 }

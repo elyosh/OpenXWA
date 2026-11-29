@@ -13,6 +13,7 @@
 #include "xwa_runtime/models/craft_weapons.h"
 #include "xwa_runtime/models/docking.h"
 #include "xwa_runtime/models/engine_glows.h"
+#include "xwa_runtime/models/explosion_effects.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/jamming.h"
 #include "xwa_runtime/models/mag_pulse.h"
@@ -65,6 +66,7 @@ static const ModelSettingsGroup s_groups[] = {
 	{ "ai_attack", XwaAiAttack_ClearModelSettings, XwaAiAttack_ReadModelSettings },
 	{ "mag_pulse", XwaMagPulse_ClearModelSettings, XwaMagPulse_ReadModelSettings },
 	{ "cockpit_view", XwaCockpitView_ClearModelSettings, XwaCockpitView_ReadModelSettings },
+	{ "effects", XwaExplosionEffects_ClearModelSettings, XwaExplosionEffects_ReadModelSettings },
 };
 
 /* A model file that this mission has looked for. `file` is NULL when the

@@ -2295,38 +2295,38 @@ rules:
       container: craft_large
       starship: craft_large
       platform: craft_large
-    unplaced: false
+    draw_dropped: false
   hull_explosion:
     default: hull_explosion
-    unplaced: false
+    draw_dropped: false
   dying_fragment:
     default: fragment
-    unplaced: false
+    draw_dropped: false
   part_fragment:
     default: fragment
-    unplaced: false
+    draw_dropped: false
   breakup_cloud:
     default: breakup_cloud
-    unplaced: false
+    draw_dropped: false
   component_destroyed:
     default: component
-    unplaced: false
+    draw_dropped: false
   part_destroyed:
     default: part
-    unplaced: false
+    draw_dropped: false
   rubble_destroyed:
     default: rubble
-    unplaced: false
+    draw_dropped: false
   warhead_hit:
     default: warhead_hit
     shielded: warhead_hit_shields
-    unplaced: false
+    draw_dropped: false
   warhead_detonated:
     default: warhead
-    unplaced: false
+    draw_dropped: false
   shot_destroyed:
     default: shot
-    unplaced: false
+    draw_dropped: false
   shot_hit_shot:
     default: shot
     type:
@@ -2342,37 +2342,37 @@ rules:
       ion_pulse: warhead
       flare: warhead
       spark_projectile: warhead
-    unplaced: false
+    draw_dropped: false
   laser_spark:
     default: laser_spark
-    unplaced: false
+    draw_dropped: false
   mag_pulse_spark:
     default: mag_pulse_spark
-    unplaced: false
+    draw_dropped: false
   static_hit:
     default: static_hit
     weapon:
       ion_cannon: static_hit_ion
       ion_cannon_turbo: static_hit_ion
-    unplaced: false
+    draw_dropped: false
   static_destroyed:
     default: static_destroyed
-    unplaced: false
+    draw_dropped: false
   emplacement_collision:
     default: emplacement_collision
-    unplaced: false
+    draw_dropped: false
   chaff:
     default: chaff
-    unplaced: false
+    draw_dropped: false
   death_star_node:
     default: death_star_node
-    unplaced: false
+    draw_dropped: false
   death_star_reactor_hit:
     default: death_star_reactor_hit
-    unplaced: false
+    draw_dropped: false
   death_star_reactor_blast:
     default: death_star_reactor_blast
-    unplaced: false
+    draw_dropped: false
   death_star_shockwave:
     default: death_star_shockwave
-    unplaced: false
+    draw_dropped: false

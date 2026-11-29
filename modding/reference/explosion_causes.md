@@ -39,8 +39,11 @@ side of its model, or of its component.
 
 `hull_explosion`, `component_destroyed`, and the hits on craft
 (`warhead_hit`, `laser_spark`, `mag_pulse_spark`) and on objects
-(`static_hit`, `static_destroyed`, `death_star_node`) are also recorded
-when the region's explosion slots are full. The game then makes no
-explosion, but the effects can draw one anyway ([Explosions without a
-slot](../explosions.md#explosions-without-a-slot)). A hit in a region
-other than the player's always goes this way.
+(`static_hit`, `static_destroyed`, `death_star_node`) can be dropped, when
+the region already has as many explosions as the game allows. The effects
+can draw them anyway ([Dropped explosions](../explosions.md#dropped-explosions)).
+The game always drops the explosion of a hit in a region other than the
+player's.
+
+`dying` isn't a cause, but the rules can also give a craft an effect
+while it dies: see [A craft's death](../explosions.md#a-crafts-death).

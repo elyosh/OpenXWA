@@ -384,6 +384,10 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 			"Lingering: effects still playing after their explosion ended.\n"
 			"Sprites and shockwaves: what the effects drew this frame.\n"
 			"Copies dropped: copies left out since the flight started, because a limit was reached.");
+		ImGui::Text("%d dying craft with a dying effect", XwaExplosionLayers_SequenceCount());
+		ImGui::SetItemTooltip(
+			"Craft whose dying rule gives them an effect: its layers on the craft, and the\n"
+			"effects of its while_dying entries.");
 	}
 	if (by_cause[0] != 0) {
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%u without a cause", by_cause[0]);
@@ -392,7 +396,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	if (ImGui::BeginTable("explosion_causes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
 		ImGui::TableSetupColumn("Cause");
 		ImGui::TableSetupColumn("Now");
-		ImGui::TableSetupColumn("Unplaced");
+		ImGui::TableSetupColumn("Dropped");
 		ImGui::TableHeadersRow();
 		for (int c = 1; c < XWA_EXPLOSION_CAUSE_COUNT; c++) {
 			if (by_cause[c] == 0 && s_unplaced_seen[c] == 0) {
@@ -408,7 +412,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		}
 		ImGui::EndTable();
 	}
-	ImGui::SetItemTooltip("Unplaced: explosions that the game tried to make without a free slot, since this\n"
+	ImGui::SetItemTooltip("Dropped: explosions that the game didn't make because it had no free slot, since this\n"
 						  "window opened.");
 	if (ImGui::TreeNode("Particle requests since the window opened")) {
 		for (int site = 1; site < XWA_PARTICLE_SITE_COUNT; site++) {
@@ -481,9 +485,10 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 				ImGui::TableNextColumn();
 				const XwaExplosionPick pick = XwaExplosionEffects_Pick(r, o->slot);
 				static const char* const kRuleEntryNames[] = { "", "default", "genus", "type", "weapon" };
-				const int entry = pick.rule_entry & ~XWA_EXPLOSION_RULE_SHIELDED;
+				const int entry = pick.rule_entry & ~(XWA_EXPLOSION_RULE_SHIELDED | XWA_EXPLOSION_RULE_MODEL);
 				if (entry != XWA_EXPLOSION_RULE_NONE) {
-					ImGui::Text("%s%s", pick.rule_entry & XWA_EXPLOSION_RULE_SHIELDED ? "shielded " : "",
+					ImGui::Text("%s%s%s", pick.rule_entry & XWA_EXPLOSION_RULE_MODEL ? "model " : "",
+								pick.rule_entry & XWA_EXPLOSION_RULE_SHIELDED ? "shielded " : "",
 								kRuleEntryNames[entry]);
 				}
 			}

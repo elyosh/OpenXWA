@@ -91,12 +91,14 @@ typedef struct XwaExplosionRecord {
 	float local_position[3]; /* where the explosion is on the source */
 	float normal[3];         /* the surface's outward normal there, unit length */
 	/* The effect that the rules picked when the explosion started (explosion_effects.h): its index, or
-	   XWA_EXPLOSION_EFFECT_NONE (0xffff), and its variant. `unplaced` is 0 when the rule says that an
-	   unplaced explosion isn't drawn. The pick only depends on the rest of the record, so films don't save
+	   XWA_EXPLOSION_EFFECT_NONE (0xffff), and its variant. `unplaced` is 0 when the rule says that a
+	   dropped explosion isn't drawn (`draw_dropped: false`). The pick only depends on the rest of the record, so films don't save
 	   these fields: a playback picks them again. */
 	uint16_t effect;
 	uint16_t variant;
 	uint8_t unplaced;
+	/* the `scale` of the source's model settings, which multiplies the effect's lengths; 0 counts as 1 */
+	float scale;
 	/* How many ticks the explosion lasts from start_tick, from its effect
 	   (XwaExplosionEffects_LifetimeTicks). 0: it ends after the last image of its image group, as in the
 	   original game. It's set once, when the explosion starts, and films save it: a playback of an older film
@@ -112,10 +114,14 @@ typedef struct XwaExplosionEvent {
 	uint8_t region;
 } XwaExplosionEvent;
 
-/* When a dying craft started dying, and how long the game gave it. Its time left is its lifetimeTimer. */
+/* When a dying craft started dying, and how long the game gave it. Its time left is its lifetimeTimer.
+ * `record` holds the effect that the `dying` rule picked (explosion_effects.h), with the craft as its source,
+ * as it was when it started dying. Like an explosion's effect, it only depends on the rest, so films don't
+ * save it: a playback picks it again. */
 typedef struct XwaDyingRecord {
 	uint32_t start_tick;
 	int32_t ticks; /* 0 when the slot's craft isn't dying */
+	XwaExplosionRecord record;
 } XwaDyingRecord;
 
 /* The call sites of the classic particle effects. A site makes one particle effect type, or picks one of
@@ -196,8 +202,8 @@ uint32_t XwaEffectRecords_Tick(void);
    counted as already gone). The snapshot also calls it, with 0, in case a step stopped early. Unplaced
    explosions get their effect when they're added. */
 void XwaEffectRecords_PickEffects(uint16_t stepTicks);
-/* Picks the effect of every slot's explosion, after a film has restored the records. The lifetimes stay as
-   the film saved them. */
+/* Picks the effect of every slot's explosion and dying craft, after a film has restored the records. The
+   lifetimes stay as the film saved them. */
 void XwaEffectRecords_PickAllEffects(void);
 /* Whether the explosion in `slot` ends by its lifetime instead of after the last image of its image group.
    The frame advance asks it, so it picks the effect at once if the slot is still waiting for the end of the
@@ -248,7 +254,7 @@ void XwaEffectRecords_BeginDamage(uint32_t damageSourceSlot);
 void XwaEffectRecords_EndDamage(void);
 uint16_t XwaEffectRecords_DamageWeapon(void);
 
-/* The craft in `slot` starts dying, with `ticks` to live. */
+/* The craft in `slot` starts dying, with `ticks` to live. Picks its dying effect. */
 void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks);
 /* The dying record of `slot`, or NULL when the slot is out of range. */
 XwaDyingRecord* XwaEffectRecords_Dying(uint32_t slot);

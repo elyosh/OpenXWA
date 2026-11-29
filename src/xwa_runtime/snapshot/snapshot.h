@@ -470,6 +470,10 @@ typedef struct XwaFlightObject {
 	 * and this state. */
 	uint32_t dying_start_tick;
 	int32_t dying_ticks;
+	/* The effect that the `dying` rule gave the craft, in the snapshot's
+	 * explosion_records (XwaDyingRecord.record): its source is the craft.
+	 * NULL when the rule gives none, or the rule says `none`. */
+	const XwaExplosionRecord* dying;
 	uint8_t eg_working;         /* CraftData.workingSubsystems != 0 */
 	uint8_t eg_shield_redirect; /* CraftData.shieldRedirect */
 	uint8_t eg_laser_redirect;  /* CraftData.laserRedirect */
