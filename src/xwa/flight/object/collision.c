@@ -3023,6 +3023,8 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 		}
 	}
 #endif
+	/* For a broken-off part (OBJ_NoAsset_222) this is 0, as in the original: type 222 has no model, so nothing
+	   sets its maxBoundsExtent. The part's explosion then has no sprite. */
 	g_objectTable[objIdx].mobj->instanceExtent =
 		g_objectTypes[(uint16_t)g_objectTable[objIdx].objectType].maxBoundsExtent;
 	g_objectTable[objIdx].objectType = explosionObjectType;

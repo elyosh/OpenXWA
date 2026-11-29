@@ -473,8 +473,14 @@ static void cmd_submit_billboards(void) {
 			desc.colors[corner][0] = desc.colors[corner][1] = desc.colors[corner][2] =
 				desc.colors[corner][3] = 1.0f;
 			if (b->item) {
+				/* No bloom here, so a colour above 1 is scaled down until its brightest channel is 1, which
+				 * keeps its hue. The item's colour already includes its opacity. */
+				const float* color = b->item->color;
+				const float brightest = fmaxf(fmaxf(color[0], color[1]), color[2]);
+				const float scale =
+					brightest > b->item->opacity && brightest > 0.0f ? b->item->opacity / brightest : 1.0f;
 				for (int c = 0; c < 3; c++)
-					desc.colors[corner][c] = b->item->color[c];
+					desc.colors[corner][c] = color[c] * scale;
 				desc.colors[corner][3] = b->item->opacity;
 			}
 		}

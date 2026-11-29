@@ -44,6 +44,10 @@ typedef struct LxCopy {
 	float size, size_end;
 	/* from the explosion to the copy, in the world: the layer's offset plus the copy's place in the spread */
 	float offset[3];
+	/* an offset toward the camera, on every frame, in scene units */
+	float camera_offset;
+	/* closer to the camera than this, in scene units, the copy stops growing on screen; 0 for no limit */
+	float min_distance;
 	/* in seconds since the explosion started */
 	float delay_s, end_s;
 	/* how fast the copy plays, where it starts in its flipbook, and how long it shows (0: until its end) */
@@ -90,7 +94,6 @@ typedef struct LxEffect {
 	uint32_t seen_tick;
 	/* indexed by XwaEffectAxis */
 	float axes[4][3];
-	float source_length_m;
 	LxCopy* copies;
 	int copy_count;
 } LxEffect;
@@ -113,6 +116,8 @@ static struct {
 	int region;
 	uint32_t effect_tick;
 	int has_tick;
+	/* the main camera in the game's world, this frame */
+	double camera_world[3];
 	/* A snapshot can be drawn twice, as when a headset moves before the next game step: its unplaced
 	   explosions are only taken once. */
 	uint64_t unplaced_snapshot_tick;
@@ -255,8 +260,7 @@ void XwaExplosionLayers_Reset(void) {
 }
 
 int XwaExplosionLayers_Draws(const XwaFlightObject* f) {
-	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->explosion &&
-		   f->explosion->effect != XWA_EXPLOSION_EFFECT_NONE;
+	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type != XWA_SNAP_TYPE_LIGHTING_1000;
 }
 
 /* How many images image group `group` has, and the width of its widest one (its images' own size, classic_w).
@@ -379,7 +383,7 @@ static float lx_random_value(const LxRandom* r, const XwaEffectRange* range, uin
 static float lx_random_length(const LxRandom* r, const XwaEffectLength* length, uint32_t key) {
 	float metres = lx_random_value(r, &length->value, key, 1);
 	if (length->of_source) {
-		metres *= r->effect->source_length_m;
+		metres *= XwaExplosionEffects_SourceLength(length, &r->effect->record);
 		if (length->min_m > 0.0f)
 			metres = fmaxf(metres, length->min_m);
 		if (length->max_m > 0.0f)
@@ -488,7 +492,7 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 static void lx_copy_offset(const LxEffect* effect, const XwaEffectLayer* layer, const LxRandom* r, int index,
 						   int count, const float pattern[4], float pattern_angle, float out[3]) {
 	memset(out, 0, 3 * sizeof(float));
-	if (layer->offset_kind == XWA_EFFECT_OFFSET_ALONG_AXIS) {
+	if (layer->offset_kind == XWA_EFFECT_OFFSET_ALONG_AXIS && layer->offset_axis != XWA_EFFECT_AXIS_CAMERA) {
 		const float length = lx_random_length(r, &layer->offset, XWA_EFFECT_KEY_OFFSET);
 		for (int i = 0; i < 3; ++i)
 			out[i] = effect->axes[layer->offset_axis][i] * length;
@@ -687,8 +691,8 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 		copy->loop = layer->loop;
 		/* the values that decide when it plays, as the game counted them for the explosion's lifetime */
 		XwaEffectCopyTiming timing;
-		XwaExplosionEffects_CopyTiming(effect->explosion_id, effect->start_tick, layer_index, r.copy_index,
-									   effect->source_length_m, &timing);
+		XwaExplosionEffects_CopyTiming(&effect->record, effect->explosion_id, layer_index, r.copy_index,
+									   &timing);
 		copy->size = timing.size_m * AERON_OPT_UNITS_PER_METER;
 		copy->size_end = layer->kind == XWA_EFFECT_LAYER_SHOCKWAVE
 							 ? lx_random_length(&r, &layer->size_end, XWA_EFFECT_KEY_SIZE_END)
@@ -723,6 +727,10 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 			copy->lens_flare_strength[p] = lx_random_value(&r, &layer->lens_flare_strength[p],
 														   XWA_EFFECT_KEY_LENS_FLARE + (uint32_t)p, 0);
 		lx_copy_offset(effect, layer, &r, k, count, pattern, pattern_angle, copy->offset);
+		if (layer->offset_kind == XWA_EFFECT_OFFSET_ALONG_AXIS &&
+			layer->offset_axis == XWA_EFFECT_AXIS_CAMERA)
+			copy->camera_offset = lx_random_length(&r, &layer->offset, XWA_EFFECT_KEY_OFFSET);
+		copy->min_distance = lx_random_length(&r, &layer->min_distance, XWA_EFFECT_KEY_MIN_DISTANCE);
 		if (layer->motion == XWA_EFFECT_MOTION_THROWN)
 			lx_copy_throw(effect, layer, &r, copy->offset, copy);
 		if (layer->kind == XWA_EFFECT_LAYER_SHOCKWAVE)
@@ -791,6 +799,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 		LxCopy* fallback = &effect->copies[first];
 		const LxCopy* volume = &effect->copies[volume_copy];
 		memcpy(fallback->offset, volume->offset, sizeof fallback->offset);
+		fallback->camera_offset = volume->camera_offset;
 		memcpy(fallback->direction, volume->direction, sizeof fallback->direction);
 		memcpy(fallback->acceleration, volume->acceleration, sizeof fallback->acceleration);
 		fallback->motion = volume->motion, fallback->throw_speed = volume->throw_speed;
@@ -895,7 +904,6 @@ static LxEffect* lx_start_effect(const XwaExplosionRecord* record, uint16_t slot
 	for (int i = 0; i < 3; ++i)
 		effect->explosion_world[i] = (double)world[i];
 	effect->seen_tick = g.effect_tick;
-	effect->source_length_m = (float)record->source_length * AERON_OPT_METERS_PER_UNIT;
 	lx_set_axes(effect, f);
 	lx_add_copies(effect);
 	return effect;
@@ -968,8 +976,9 @@ static float lx_pixels_wide(const XwaExplosionLayersFrame* frame, const float sc
 	return distance > 1.0f ? width * frame->focal_px / distance : 1e30f;
 }
 
-/* Where copy `copy` is at `t` seconds since the explosion started, in the world. */
-static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
+/* Where copy `copy` is at `t` seconds since the explosion started, in the world, before its offset toward the
+   camera. */
+static void lx_copy_position_in_world(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
 	double explosion[3];
 	lx_explosion_position(effect, explosion);
 	if (copy->motion == XWA_EFFECT_MOTION_OBJECT) {
@@ -1057,6 +1066,22 @@ static int lx_copy_outlives_explosion(const LxEffect* effect, const LxCopy* copy
 	return (copy->linger || effect->unplaced) && isfinite(copy->end_s);
 }
 
+/* Where copy `copy` is at `t` seconds since the explosion started, in the world: moved toward the camera by
+   its camera offset, but no closer than one unit in front of it. */
+static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
+	lx_copy_position_in_world(effect, copy, t, out);
+	if (!(copy->camera_offset > 0.0f))
+		return;
+	const double d[3] = { g.camera_world[0] - out[0], g.camera_world[1] - out[1],
+						  g.camera_world[2] - out[2] };
+	const double distance = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+	const double moved = fmin((double)copy->camera_offset, distance - 1.0);
+	if (!(moved > 0.0))
+		return;
+	for (int i = 0; i < 3; ++i)
+		out[i] += d[i] / distance * moved;
+}
+
 /* The image of a sprite, flash or shockwave copy at `since_start` seconds after the copy started, and its
    half width and height. Returns 0 when it has nothing to show. */
 static int lx_copy_image(const XwaExplosionLayersFrame* frame, LxCopy* copy, float since_start, int* group,
@@ -1096,10 +1121,13 @@ static int lx_copy_image(const XwaExplosionLayersFrame* frame, LxCopy* copy, flo
 		return 0;
 	const float w = (float)(ref.classic_w > 0 ? ref.classic_w : ref.w);
 	const float h = (float)(ref.classic_h > 0 ? ref.classic_h : ref.h);
-	const float width = copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE
-							? copy->size + (copy->size_end - copy->size) *
-											   fminf(fmaxf(since_start / copy->duration_s, 0.0f), 1.0f)
-							: copy->size;
+	float width = copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE
+					  ? copy->size + (copy->size_end - copy->size) *
+										 fminf(fmaxf(since_start / copy->duration_s, 0.0f), 1.0f)
+					  : copy->size;
+	/* a size per pixel of the widest image */
+	if (copy->kind == XWA_EFFECT_LAYER_SPRITE && !copy->draws_volume_flipbook && layer->size.per_pixel)
+		width *= widest;
 	/* A sprite's size is its widest image's; its other images keep their width relative to it. */
 	*half_width = 0.5f * width * (copy->kind == XWA_EFFECT_LAYER_SPRITE && widest > 0.0f ? w / widest : 1.0f);
 	*half_height = w > 0.0f ? *half_width * h / w : *half_width;
@@ -1146,6 +1174,17 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 			0.5f * copy->size * AeronSixwayEffect_PictureSize(flipbook) / AeronSixwayEffect_BoxSize(flipbook);
 	} else if (!lx_copy_image(frame, copy, since_start, &group, &image, &half_width, &half_height)) {
 		return;
+	}
+	if (copy->min_distance > 0.0f) {
+		/* closer than min_distance, drawn as big as it looks from there */
+		const float d[3] = { scene_pos[0] - frame->camera_scene_pos[0],
+							 scene_pos[1] - frame->camera_scene_pos[1],
+							 scene_pos[2] - frame->camera_scene_pos[2] };
+		const float distance = sqrtf(lx_dot(d, d));
+		if (distance < copy->min_distance) {
+			half_width *= distance / copy->min_distance;
+			half_height *= distance / copy->min_distance;
+		}
 	}
 	if (!lx_visible(frame, scene_pos, 1.42f * fmaxf(half_width, half_height)))
 		return;
@@ -1234,9 +1273,21 @@ static void lx_add_copy_flare(const XwaExplosionLayersFrame* frame, LxEffect* ef
 			return;
 		g.flares = grown, g.flare_capacity = capacity;
 	}
+	double world[3];
+	float scene_pos[3];
+	lx_copy_position(effect, copy, t, world);
+	lx_to_scene(frame, world, scene_pos);
+	if (layer->max_distance_m > 0.0f) {
+		const float d[3] = { scene_pos[0] - frame->camera_scene_pos[0],
+							 scene_pos[1] - frame->camera_scene_pos[1],
+							 scene_pos[2] - frame->camera_scene_pos[2] };
+		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >
+			powf(layer->max_distance_m * AERON_OPT_UNITS_PER_METER, 2.0f))
+			return;
+	}
 	XwaExplosionFlare* flare = &g.flares[g.flare_count++];
-	lx_copy_position(effect, copy, t, flare->world);
-	lx_to_scene(frame, flare->world, flare->scene_pos);
+	memcpy(flare->world, world, sizeof flare->world);
+	memcpy(flare->scene_pos, scene_pos, sizeof flare->scene_pos);
 	flare->strength = strength;
 }
 
@@ -1284,7 +1335,7 @@ static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, f
 	const float ms = t * 1000.0f;
 	float rgb[3] = { 0.0f, 0.0f, 0.0f }, power_w = 0.0f;
 	if (curve->curve_count > 0) {
-		/* the points before and after `ms`; the colour stays the last point's after it, for power_w_per_m */
+		/* the points before and after `ms` */
 		int after = curve->curve_count - 1;
 		for (int p = 0; p < curve->curve_count; ++p)
 			if (ms < curve->curve_ms[p]) {
@@ -1297,16 +1348,13 @@ static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, f
 		for (int ch = 0; ch < 3; ++ch)
 			rgb[ch] = curve->curve_rgb[before][ch] +
 					  (curve->curve_rgb[after][ch] - curve->curve_rgb[before][ch]) * s;
-		if (ms >= curve->curve_ms[0] && ms <= curve->curve_ms[curve->curve_count - 1])
+		/* no light outside the curve; within it, plus the watts per metre of the first layer's size */
+		if (ms >= curve->curve_ms[0] && ms <= curve->curve_ms[curve->curve_count - 1]) {
 			power_w = curve->curve_power_w[before] +
 					  (curve->curve_power_w[after] - curve->curve_power_w[before]) * s;
-	}
-	if (curve->power_w_per_m > 0.0f && effect->copy_count > 0) {
-		int playing = 0;
-		for (int k = 0; k < effect->copy_count && !playing; ++k)
-			playing = t < effect->copies[k].end_s;
-		if (playing)
-			power_w += curve->power_w_per_m * effect->copies[0].size / AERON_OPT_UNITS_PER_METER;
+			if (effect->copy_count > 0)
+				power_w += curve->power_w_per_m * effect->copies[0].size / AERON_OPT_UNITS_PER_METER;
+		}
 	}
 	if (!(power_w > 0.0f))
 		return 0;
@@ -1317,25 +1365,36 @@ static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, f
 	return 1;
 }
 
+/* The light of the effect: its variant's own, or the effect's. NULL when it has none. */
+static const XwaEffectLight* lx_effect_light(const LxEffect* effect) {
+	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(effect->effect_index);
+	if (!definition)
+		return NULL;
+	const XwaEffectVariant* variant =
+		XwaExplosionEffects_Variant(definition->first_variant + effect->variant);
+	const XwaEffectLight* light = variant && variant->has_light ? &variant->light : &definition->light;
+	return light->from != XWA_EFFECT_LIGHT_NONE ? light : NULL;
+}
+
 /* Adds the effect's light at `t` to the frame, at the explosion's position. */
 static void lx_add_effect_light(const XwaExplosionLayersFrame* frame, LxEffect* effect, float t) {
-	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(effect->effect_index);
-	if (!definition || definition->light.from == XWA_EFFECT_LIGHT_NONE)
+	const XwaEffectLight* definition = lx_effect_light(effect);
+	if (!definition)
 		return;
 	XwaExplosionLight light;
 	memset(&light, 0, sizeof light);
 	light.effect_id = effect->id;
 	int lit = 0;
-	if (definition->light.from == XWA_EFFECT_LIGHT_SIXWAY)
+	if (definition->from == XWA_EFFECT_LIGHT_SIXWAY)
 		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_SIXWAY, t, &light);
-	else if (definition->light.from == XWA_EFFECT_LIGHT_VOLUME)
+	else if (definition->from == XWA_EFFECT_LIGHT_VOLUME)
 		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_VOLUME, t, &light);
 	else
-		lit = lx_curve_light(effect, &definition->light, t, &light);
+		lit = lx_curve_light(effect, definition, t, &light);
 	if (!lit)
 		return;
 	const LxRandom r = { effect, 0xffff, 0 };
-	const float strength = lx_random_value(&r, &definition->light.strength, XWA_EFFECT_KEY_LIGHT_STRENGTH, 0);
+	const float strength = lx_random_value(&r, &definition->strength, XWA_EFFECT_KEY_LIGHT_STRENGTH, 0);
 	for (int ch = 0; ch < 3; ++ch)
 		light.rgb[ch] *= strength;
 	lx_explosion_position(effect, light.world);
@@ -1430,10 +1489,13 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	g.effect_tick = snap->effect_tick;
 	g.has_tick = 1;
 	g.assets = frame->assets;
+	for (int i = 0; i < 3; ++i)
+		g.camera_world[i] = (double)frame->origin_world[i] + (double)frame->camera_scene_pos[i];
 	++g.frame;
 	for (uint32_t i = 0; i < snap->flight_object_count; ++i) {
 		const XwaFlightObject* f = &snap->flight_objects[i];
-		if (f->render_region == region && f->slot_class != XWA_SNAP_SLOT_OTHER && XwaExplosionLayers_Draws(f))
+		if (f->render_region == region && f->slot_class != XWA_SNAP_SLOT_OTHER &&
+			XwaExplosionLayers_Draws(f) && f->explosion)
 			lx_track_explosion(f);
 	}
 	lx_start_unplaced_effects(snap);

@@ -4776,7 +4776,8 @@ static int fl_object_billboard_candidate(const XwaFlightObject* f, const XwaFlig
 static float fl_volume_explosion_brightness(void);
 
 static float fl_object_billboard_emissive_strength(const XwaFlightObject* f) {
-	/* The map has no bloom pass, so retain its established LDR appearance. */
+	/* Only the superlaser's glow gets here: the effects draw the other objects of the explosion genus. The
+	 * map has no bloom pass, so retain its established LDR appearance. */
 	if (!s.map_present && f->genus == XWA_SNAP_GENUS_EXPLOSION) {
 		return s.explosion_genus_emissive_strength;
 	}
@@ -4805,38 +4806,21 @@ static int fl_object_billboard_geometry(const XwaFlightObject* f, const XwaFligh
 					 delta_world[2] - offset[2], v);
 	if (v[2] < 1.0f)
 		return 0;
-	float z = v[2];
-	if (type == XWA_SNAP_TYPE_EXPLOSION_2006) {
-		z -= (float)f->type_specific_w;
-		if (z <= 0.0f)
-			z = 1.0f;
-	}
-	uint16_t base;
-	if (f->source_object_type == XWA_SNAP_TYPE_SSD && type == XWA_SNAP_TYPE_EXPLOSION_2006) {
-		base = 0xffffu;
-	} else {
-		base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
-		if (base == 0)
-			return 0;
-	}
+	/* debris and the superlaser's glow; the explosions are drawn by their effects (explosion_layers.h) */
+	const float z = v[2];
+	const uint16_t base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
+	if (base == 0)
+		return 0;
 	float proj = (float)maxb * (float)base / z;
-	if (!(cam->death_star_mode && type == XWA_SNAP_TYPE_EXPLOSION_2006) && proj > 1024.0f)
+	if (proj > 1024.0f)
 		proj = 1024.0f;
 	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
 	const float px2vw = z / ps;
 	out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
 	out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
-	const float zs = z / v[2];
-	out->center[0] = v[0] * zs;
-	out->center[1] = v[1] * zs;
-	out->center[2] = z;
+	memcpy(out->center, v, sizeof out->center);
 	out->rot = fl_billboard_roll(f, f->slot_class == XWA_SNAP_SLOT_TRANSIENT, world_to_view);
 	out->depth_bias = 0.0f;
-	if (type >= XWA_SNAP_TYPE_EXPLOSION_2000 && type < XWA_SNAP_TYPE_EXPLOSION_2006) {
-		const float pull = (float)((w > h ? w : h) << 8);
-		if (pull < z)
-			out->depth_bias = pull;
-	}
 	return 1;
 }
 
@@ -5149,6 +5133,12 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		if (!s.map_present && item->volume_brightness > 0.0f && image > 0.0f) {
 			strength = item->volume_brightness * fl_volume_explosion_brightness() / image;
 		}
+		/* The map has no bloom pass, so a colour above 1 is scaled down until its brightest channel is 1,
+		 * which keeps its hue. The item's colour already includes its opacity. */
+		const float brightest = fmaxf(fmaxf(item->color[0], item->color[1]), item->color[2]);
+		if (s.map_present && brightest > item->opacity && brightest > 0.0f) {
+			strength = item->opacity / brightest;
+		}
 		const uint32_t index = s.bb_count;
 		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous, strength);
 		if (s.bb_count == index) {
@@ -5158,8 +5148,9 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		b->item = item;
 		b->sixway = item->sixway;
 		b->sixway_time = item->sixway_time;
+		/* an effect's sprite takes its brightness from its tint, not from the billboard's strength */
 		for (int c = 0; c < 3; c++) {
-			b->tint[c] = item->color[c];
+			b->tint[c] = item->color[c] * strength;
 		}
 		b->tint[3] = item->opacity;
 	}
@@ -5210,10 +5201,6 @@ static void fl_derive_billboards(const XwaSnapshot* snap, XwaRemasterAssets* ass
 
 static const int fl_lens_frame[FL_LENS_RINGS] = { 3, 4, 5, 4, 7, 8, 7 };
 static const float fl_lens_size[FL_LENS_RINGS] = { 256.0f, 160.0f, 128.0f, 96.0f, 256.0f, 256.0f, 96.0f };
-/* flareSpriteOrColor (renderer.c @ 0x5FF538): faint white overrides
- * for the explosion-flash window, indexed by flare frame. */
-static const uint32_t fl_lens_flash_argb[6] = { 0x08ffffffu, 0x16ffffffu, 0x32ffffffu,
-												0x32ffffffu, 0x16ffffffu, 0x16ffffffu };
 
 /* Adds a flare source to `view`, if the source is on that view's screen. */
 static void fl_lens_add_source(int view, const float anchor_local[3], uint32_t argb) {
@@ -5297,35 +5284,6 @@ static void fl_derive_view_lens_sources(const XwaSnapshot* snap, int view,
 		/* Classic passes -1: DrawModelTexture stomps the level tint
 		 * with it -> opaque white (the sprite as authored). */
 		fl_lens_add_source(view, anchor, 0xffffffffu);
-	}
-
-	/* Explosion flashes: the render walk's case-13 window (current-region
-	 * MAIN slots only — transient sparks never queue flares). */
-	for (uint32_t k = 0; k < snap->flight_list_count[XWA_SNAP_LIST_EXPLOSION] && *count < FL_MAX_LENS_SOURCES;
-		 k++) {
-		const XwaFlightObject* f = &snap->flight_objects[snap->flight_lists[XWA_SNAP_LIST_EXPLOSION][k]];
-		if (!fl_object_in_render_region(f, cam->region) || f->slot_class != XWA_SNAP_SLOT_MAIN ||
-			f->genus != XWA_SNAP_GENUS_EXPLOSION || XwaExplosionLayers_Draws(f)) {
-			continue;
-		}
-		if (f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2000 || f->object_type > XWA_SNAP_TYPE_EXPLOSION_2006) {
-			continue;
-		}
-		const int flare_frame =
-			XwaSnapshotExport_ModelFrameCount(f->object_type) - 4 - (int)f->type_specific_0;
-		if (flare_frame < 0 || flare_frame > 5) {
-			continue;
-		}
-		float v[3];
-		float delta_world[3];
-		AeronWorld_DeltaI32(f->world_pos, cam->world_pos, delta_world);
-		fl_world_to_view(crows, delta_world[0], delta_world[1], delta_world[2], v);
-		if (v[2] <= 0.0f || v[2] >= 16384.0f) {
-			continue; /* classic viewZ < 0x4000 */
-		}
-		float local[3];
-		fl_object_local(f, local);
-		fl_lens_add_source(view, local, fl_lens_flash_argb[flare_frame]);
 	}
 }
 

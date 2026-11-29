@@ -35,8 +35,9 @@ void XwaExplosionLayers_Shutdown(void);
 /* Drops every effect being drawn: for a new flight, or when the game's clock jumps. */
 void XwaExplosionLayers_Reset(void);
 
-/* Whether explosion `f` is drawn by an effect, or hidden by a rule that says `none`. The flight renderer then
- * doesn't draw its sprite, light or lens flare. */
+/* Whether `f` is an explosion, which only its effect draws: nothing draws it when no rule gives it an effect,
+ * or the rule says `none`. The superlaser's glow has the genus of an explosion but isn't one: the flight
+ * renderer draws it as a sprite. */
 int XwaExplosionLayers_Draws(const XwaFlightObject* f);
 
 typedef struct XwaExplosionLayersFrame {

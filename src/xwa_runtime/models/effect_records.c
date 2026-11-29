@@ -16,7 +16,7 @@
 /* Modern port module; no original counterpart. */
 
 static const char* const s_causeNames[XWA_EXPLOSION_CAUSE_COUNT] = {
-	"none",
+	"unrecorded",
 	"craft_destroyed",
 	"hull_explosion",
 	"dying_fragment",
@@ -170,11 +170,13 @@ static void EffectRecords_PickLater(uint32_t slot) {
 }
 
 /* Writes into `record` the effect that the rules give it. `explosion_id` is its slot, or the hash of its
-   position for an explosion without a slot. A record without a cause or a source gets no effect. */
+   position for an explosion without a slot. A record with no cause, no source slot and no source type
+   belongs to an empty slot, and gets no effect. */
 static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
 	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE };
 
-	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT) {
+	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
+		record->source_type != 0) {
 		pick = XwaExplosionEffects_Pick(record, explosion_id);
 	}
 	record->effect = pick.effect;
@@ -250,12 +252,52 @@ int XwaEffectRecords_LifetimeCounting(uint32_t slot) {
 		   s_explosions[slot].lifetime_ticks != 0;
 }
 
+/* Fills the record of the explosion in `slot` when it has none, as when a film from before the records starts
+   with explosions playing. The explosion is its own source: its type, its extent as the length, and its
+   orientation. Its start comes from its image counter, which the game advances every 16 ticks. The
+   superlaser's glow has the genus of an explosion but isn't one. */
+static void EffectRecords_FillUnrecorded(uint32_t slot) {
+	const ObjectRecord* object;
+	const MobileObject* mobj;
+	XwaExplosionRecord* record = &s_explosions[slot];
+	uint32_t steps;
+
+	if (g_objectTable == NULL || slot >= g_objectTableSlotCount ||
+		record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
+		record->source_type != 0) {
+		return;
+	}
+	object = &g_objectTable[slot];
+	mobj = object->mobj;
+	if (object->objectType == OBJ_None || object->genusId != GENUS_Explosion ||
+		object->objectType == OBJ_LightingEffectTextureGroup1000 || mobj == NULL) {
+		return;
+	}
+	EffectRecords_Clear(record);
+	record->source_type = object->objectType;
+	record->source_length = mobj->instanceExtent;
+	steps = object->typeSpecificByte[0] > 1 ? object->typeSpecificByte[0] - 1u : 0u;
+	/* The start can be before tick 0. That's fine: the ticks since the start are a difference, which wraps
+	   around. */
+	record->start_tick = s_tick - 16u * steps;
+	record->source_rows[0] = mobj->cachedSideX;
+	record->source_rows[1] = mobj->cachedSideY;
+	record->source_rows[2] = mobj->cachedSideZ;
+	record->source_rows[3] = mobj->cachedFwdX;
+	record->source_rows[4] = mobj->cachedFwdY;
+	record->source_rows[5] = mobj->cachedFwdZ;
+	record->source_rows[6] = mobj->cachedUpX;
+	record->source_rows[7] = mobj->cachedUpY;
+	record->source_rows[8] = mobj->cachedUpZ;
+}
+
 void XwaEffectRecords_PickAllEffects(void) {
 	uint32_t slot;
 
 	memset(s_pickPending, 0, sizeof s_pickPending);
 	s_pickCount = 0;
 	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
+		EffectRecords_FillUnrecorded(slot);
 		EffectRecords_Pick(&s_explosions[slot], slot);
 	}
 }

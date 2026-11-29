@@ -744,6 +744,12 @@ if(XWA_BUILD_TOOLS)
     # libraries because the name tables are there.
     add_executable(xwa_mod_tables tools/xwa_mod_tables.c)
     target_link_libraries(xwa_mod_tables PRIVATE xwa_core xwa_remaster)
+
+    # Writes OpenXWA's stock explosion effects,
+    # resources/remaster/effects/explosion_effects.yaml, from the original
+    # game's values: its image groups, its light law and its lens flare.
+    add_executable(xwa_stock_effects tools/xwa_stock_effects.c)
+    target_link_libraries(xwa_stock_effects PRIVATE xwa_core xwa_remaster xwa_asset_bake_lib)
 endif()
 
 if(XWA_BUILD_MOD_IMPORTER)

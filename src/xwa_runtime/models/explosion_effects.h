@@ -46,6 +46,14 @@ typedef struct XwaEffectRange {
 /* A length: `value` times the length of what blew up (of_source), or `value` metres. */
 typedef struct XwaEffectLength {
 	uint8_t of_source;
+	/* a sprite's size only: the length is per pixel of the group's widest image, at its atlas size
+	   (classic_w), so a mod's bigger images draw bigger. XwaEffectCopyTiming.size_m, and so the speed that
+	   follows the size and the light's power_w_per_m, leave this factor out. */
+	uint8_t per_pixel;
+	/* for of_source: the source's length is divided by the count of the explosion's series
+	   (XwaExplosionRecord.count). A breakup cloud's 1 to 4 explosions, or 6 for the Super Star Destroyer,
+	   share their ship's length. */
+	uint8_t shared;
 	XwaEffectRange value;
 	float min_m, max_m; /* for of_source: the shortest and longest length in metres, 0 for no limit */
 } XwaEffectLength;
@@ -56,6 +64,8 @@ typedef enum XwaEffectAxis {
 	XWA_EFFECT_AXIS_UP,
 	XWA_EFFECT_AXIS_RIGHT,
 	XWA_EFFECT_AXIS_NORMAL, /* the outward normal of the surface that exploded or was hit */
+	/* For an offset only: toward the camera, on every frame. It isn't one of the effect's fixed axes. */
+	XWA_EFFECT_AXIS_CAMERA,
 	/* For a shockwave's plane and a volume's up: a random direction for each explosion. */
 	XWA_EFFECT_AXIS_RANDOM = 0xff,
 } XwaEffectAxis;
@@ -166,6 +176,11 @@ typedef struct XwaEffectLayer {
 	/* shockwave: the effect axis that its plane is across, or XWA_EFFECT_AXIS_RANDOM */
 	uint8_t plane_normal;
 	float min_screen_px;
+	/* sprite, sixway and flash: when the camera is closer than this, the layer is drawn as big as it looks
+	   from this distance, so it stops getting bigger on screen. 0 for no limit. */
+	XwaEffectLength min_distance;
+	/* flash: no lens flare farther than this from the camera, in metres; 0 for no limit */
+	float max_distance_m;
 } XwaEffectLayer;
 
 typedef enum XwaEffectLightFrom {
@@ -184,22 +199,27 @@ typedef struct XwaEffectLight {
 	int curve_count;
 	float curve_ms[XWA_EFFECT_CURVE_MAX], curve_rgb[XWA_EFFECT_CURVE_MAX][3],
 		curve_power_w[XWA_EFFECT_CURVE_MAX];
-	/* the light's radius, and the watts added for each metre of the first layer's size */
+	/* the light's radius, and the watts added for each metre of the first layer's size while the curve
+	   lasts */
 	float radius_m, power_w_per_m;
 } XwaEffectLight;
 
 /* A variant of an effect: layers first_layer to first_layer + layer_count - 1. An effect with `layers`
- * instead of `variants` has one variant. */
+ * instead of `variants` has one variant. A variant with its own `light` (has_light) uses it instead of the
+ * effect's. */
 typedef struct XwaEffectVariant {
 	float weight;
 	int first_layer, layer_count;
+	uint8_t has_light;
+	XwaEffectLight light;
 } XwaEffectVariant;
 
 typedef struct XwaExplosionEffect {
 	char name[XWA_EFFECT_NAME_MAX];
 	/* `lifetime_ms`: how long the game keeps the explosion. Without it, the explosion lasts as long as its
-	   layers play (XwaExplosionEffects_LifetimeTicks). */
-	uint8_t has_lifetime;
+	   layers play (XwaExplosionEffects_LifetimeTicks). With `lifetime_ms: images`, lifetime_images is 1: the
+	   game ends the explosion after the last image of its image group, as in the original. */
+	uint8_t has_lifetime, lifetime_images;
 	XwaEffectRange lifetime_ms;
 	XwaEffectLight light;
 	int first_variant, variant_count;
@@ -242,14 +262,16 @@ int XwaExplosionEffects_Find(const char* name);
 
 /* Picks the effect and variant for the explosion described by `record`. `explosion_id` and the record's start
  * tick select the variant: pass the explosion's slot, or XwaEffectHash_WorldPoint of its position when it has
- * no slot. */
+ * no slot. A record without a cause takes the `unrecorded` rule, whose `type` entries match the record's
+ * source type: the caller sets it to the explosion's own type. When the mod's rule for a cause gives no
+ * effect, the stock rule for that cause is tried. */
 XwaExplosionPick XwaExplosionEffects_Pick(const XwaExplosionRecord* record, uint32_t explosion_id);
 
 /* How many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start: the
  * effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. 0 when the record has
- * no effect, or the effect has no such layer: then the explosion ends after the last image of its image
- * group, as in the original game. `explosion_id` is as for XwaExplosionEffects_Pick. The game calls it when
- * the explosion starts. */
+ * no effect, the effect says `lifetime_ms: images`, or it has no such layer: then the explosion ends after
+ * the last image of its image group, as in the original game. `explosion_id` is as for
+ * XwaExplosionEffects_Pick. The game calls it when the explosion starts. */
 uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
 
 /* The most copies of a layer. */
@@ -270,10 +292,13 @@ typedef struct XwaEffectCopyTiming {
 	float frames_per_s; /* a sprite's images per second, 0 when the layer has no frames_per_s */
 } XwaEffectCopyTiming;
 
-/* The timing of copy `copy_index` of layer `layer_index`. `source_length_m` is the length of what blew up, in
- * metres, for the sizes that follow it. */
-void XwaExplosionEffects_CopyTiming(uint32_t explosion_id, uint32_t start_tick, int layer_index,
-									uint32_t copy_index, float source_length_m, XwaEffectCopyTiming* out);
+/* The timing of copy `copy_index` of layer `layer_index`, for the explosion that `record` describes:
+ * `explosion_id` is as for XwaExplosionEffects_Pick. */
+void XwaExplosionEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index,
+									uint32_t copy_index, XwaEffectCopyTiming* out);
+/* The length of what blew up that `length` multiplies, in metres: the record's source length, divided by the
+ * count of its series for a `shared` length. */
+float XwaExplosionEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionRecord* record);
 
 /* What the effects use, so that it can be loaded with a mission: the image groups of the sprite, flash and
  * shockwave layers, the six-way flipbooks and the volumes, each listed once. */
@@ -329,6 +354,7 @@ typedef enum XwaEffectKey {
 	XWA_EFFECT_KEY_PLANE = XWA_EFFECT_KEY_LENS_FLARE + XWA_EFFECT_CURVE_MAX,
 	XWA_EFFECT_KEY_LIGHT_STRENGTH,
 	XWA_EFFECT_KEY_LIFETIME,
+	XWA_EFFECT_KEY_MIN_DISTANCE,
 } XwaEffectKey;
 
 /* A hash of an explosion (its id and start tick), a layer, a copy of the layer and a key. */

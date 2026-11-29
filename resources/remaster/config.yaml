@@ -373,6 +373,10 @@ models:
   opt_projectile_emissive_strength: 20.0
   engine_emissive_strength: 10.0
 effects:
+  # The superlaser's glow is drawn this many times brighter than a white
+  # classic image. tools/xwa_stock_effects.c also uses this value as the
+  # colour of the stock explosion sprites, so a change here only reaches
+  # them when the tool runs again.
   explosion_genus_emissive_strength: 10.0
   # Draws the volume layers of the explosion effects as volumes. Off, they
   # draw their fallback instead. Only the drawing changes: a film plays back

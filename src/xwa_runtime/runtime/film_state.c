@@ -382,6 +382,8 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
 
 	XwaEffectRecords_ClearAll();
 	if (!hasEffects) {
+		/* the explosions alive have no record: they take the unrecorded rule */
+		XwaEffectRecords_PickAllEffects();
 		return;
 	}
 	XwaEffectRecords_SetTick(effects->tick);
@@ -399,7 +401,8 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
 			*record = effects->dying[i];
 		}
 	}
-	/* films don't save the explosions' effects: pick them again from the restored records */
+	/* films don't save the explosions' effects: pick them again from the restored records, and from the
+	   explosions themselves for those without one */
 	XwaEffectRecords_PickAllEffects();
 }
 

@@ -9,8 +9,9 @@ ship, and so on. An effect also decides how long the game keeps its
 explosion. See [Effects](#effects), [Rules](#rules) and [How long an
 explosion lasts](#how-long-an-explosion-lasts).
 
-An explosion that no rule gives an effect is drawn with the mod's sprites,
-or the game's. The classic renderer always draws the original sprites.
+The HD renderer draws every explosion with an effect: the mod's, or one of
+OpenXWA's stock effects ([Stock effects](#stock-effects)). The classic
+renderer always draws the original sprites.
 
 ## Files
 
@@ -30,10 +31,26 @@ or the game's. The classic renderer always draws the original sprites.
 volume, from an EmberGen simulation. This page doesn't cover these steps
 yet.
 
-OpenXWA has stock effects in the same format, in
-`resources/remaster/effects/explosion_effects.yaml`. An effect in the mod
-replaces the stock effect with the same name, and a mod rule for a cause
-replaces the stock rule for that cause. There are no stock effects yet.
+### Stock effects
+
+OpenXWA's stock effects are in
+`resources/remaster/effects/explosion_effects.yaml`, in the same format.
+They make the explosions look like the original game's: the same images,
+sizes, lights and lens flares, and the same timing. There's one
+difference: when a part that broke off a craft blows up, the original game
+draws nothing, because it gives the explosion a size of 0. The stock
+`part` effect draws it as long as the part.
+
+The stock effects are a good place to start: copy an effect into the mod's
+file under the same name, and the mod's effect replaces the stock one.
+
+The stock effects follow the mod's images. Their sizes are per pixel of
+the images (`per_pixel`, see [Lengths](#lengths)), so a mod whose atlas
+gives a group bigger images gets bigger explosions, as in the original
+game.
+
+A mod only needs rules for the explosions it changes: the stock rules
+still apply to the others ([Rules](#rules)).
 
 ## Effects
 
@@ -72,7 +89,8 @@ An effect has either `layers` or `variants`, a list of `{weight, layers}`.
 Each explosion picks one variant, and variants with more weight are picked
 more often. An effect can also have a `light` ([The light](#the-light)),
 and a `lifetime_ms`, how long the game keeps the explosion ([How long an
-explosion lasts](#how-long-an-explosion-lasts)). It can be a range.
+explosion lasts](#how-long-an-explosion-lasts)). A variant can have its
+own `light`, which replaces the effect's.
 
 Effect names are lower-case letters, digits and `_`.
 
@@ -101,7 +119,7 @@ picks its own value, and keeps it for its whole life
 |-|-|-|-|-|
 | `size` | all | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths | needed, except for a flash without an image | yes |
 | `count` | all | how many copies of the layer | 1 | yes |
-| `offset` | all | moves the layer along an axis: `{along: AXIS, metres: M}`, or a length `of: source` ([Where a layer is](#where-a-layer-is)) | none | yes |
+| `offset` | all | moves the layer along an axis, or toward the camera: `{along: AXIS, metres: M}`, or a length `of: source` ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `offset_m` | all | moves the layer by `[x, y, z]` metres in the effect's axes: +X right, +Y up, +Z forward | none | no |
 | `spread` | all | puts each copy at its own point ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `motion` | all | how the layer moves ([How a layer moves](#how-a-layer-moves)) | `object` | yes |
@@ -129,6 +147,8 @@ picks its own value, and keeps it for its whole life
 | `plane` | `shockwave` | `random`, or across an axis: `normal`, `forward`, `up` or `right` | `random` | |
 | `linger` | all | keeps playing after the game ends the explosion ([Lingering](#lingering)) | `true` | no |
 | `min_screen_px` | all | isn't drawn while it's narrower than this on screen, in pixels | 0 | no |
+| `min_distance` | `sixway`, `sprite`, `flash` | a length. When the camera is closer than this, the layer stops getting bigger on screen, so it doesn't fill the screen | none | yes |
+| `max_distance_m` | `flash` | no lens flare when the flash is farther from the camera than this | none | no |
 
 A key that a kind doesn't take is ignored, with a warning in the log.
 
@@ -144,6 +164,19 @@ A key that a kind doesn't take is ignored, with a warning in the log.
 `min_m` and `max_m` limit an `of: source` length. For hits, `metres` is
 usually the better choice: the target's length says little about how big a
 laser spark or a warhead blast should be.
+
+Two more keys change a length:
+
+- `shared: true`, with `of: source`, divides the source's length by the
+  number of explosions in the series. Only a dying ship's breakup cloud
+  comes in a series: 1 to 4 explosions along the ship, or 6 for the Super
+  Star Destroyer. With `scale: 1`, the cloud is as long as the ship.
+- `per_pixel: true`, in a sprite's `size` only, makes the length a size per
+  pixel of the group's widest image, at the `size` that its atlas gives it
+  ([Images](images.md)). So bigger images in a mod's atlas draw bigger.
+  A `speed` that follows the size ([Randomness](#randomness)) and the
+  light's `power_w_per_m` use the length before it's multiplied by the
+  pixels.
 
 The size that the game gives the explosion ([Size](#size)) isn't used. So
 a capital ship's explosion doesn't have to be an eighth of its length, and
@@ -163,7 +196,10 @@ explosion starts:
 | `normal` | the outward normal of the surface, for hits and hull explosions. Without one, `up` |
 
 `offset` moves the layer along an axis, and `offset_m` moves it by a
-vector. `spread` puts each copy at its own point. It's written
+vector. `{along: camera, ...}` moves the layer toward the camera instead,
+on every frame, but never past the camera. Use it to show an explosion in
+front of the hull it's on: the stock breakup cloud is moved half the
+ship's length toward the camera. `spread` puts each copy at its own point. It's written
 `{shape: SHAPE, ...a length}`, with these shapes:
 
 | Shape | The point is |
@@ -253,13 +289,14 @@ it, so the ramp is ignored, with a warning in the log.
 
 ### The light
 
-`light` gives the effect one light, at the explosion:
+`light` gives the effect one light, at the explosion. A variant's own
+`light` takes the same keys:
 
 | Key | Meaning |
 |-|-|
 | `from: sixway` | the light that the flipbook of the effect's first six-way layer gives at that layer's time, scaled up with the layer's size. The default when the effect has a six-way layer |
 | `from: volume` | the same from the effect's first volume layer. The default when it has a volume layer and no six-way layer |
-| `from: curve` | `curve: [[ms, [r, g, b], power_w], ...]`: the linear colour and the power in watts at times after the explosion's start, interpolated in between, with no light after the last point. `radius_m` is the light's size, so a hull next to it gets soft light. `power_w_per_m` adds that many watts for each metre of the first layer's size, while the effect plays |
+| `from: curve` | `curve: [[ms, [r, g, b], power_w], ...]`: the linear colour and the power in watts at times after the explosion's start, interpolated in between, with no light after the last point. `radius_m` is the light's size, so a hull next to it gets soft light. `power_w_per_m` adds that many watts for each metre of the first layer's size, between the curve's first and last points |
 | `none` | no light. The default without a six-way or volume layer |
 | `strength` | multiplies the light. Random |
 
@@ -296,7 +333,8 @@ of a volume is drawn over it.
 The map and the targeting computer draw the six-way, sprite and flash
 layers, and the volume layers' fallbacks, with a fixed light from the upper
 left. They don't draw shockwaves, and the effects' lights don't light
-them.
+them. They have no glow, so a `color` above 1 is scaled down until its
+brightest channel is 1.
 
 ## Rules
 
@@ -338,7 +376,17 @@ The names of genera, object types and weapons are those of the mod files
 ([Object types](reference/object_types.md), [Weapons](reference/weapons.md)).
 When a mod renames an object type, its rules use the new name.
 
-An explosion that no rule gives an effect is drawn with the sprites.
+When a mod's rule gives an explosion no effect, the stock rule for the
+cause is used. So a rule can name only the explosions it changes:
+
+```yaml
+rules:
+  craft_destroyed:
+    type: {tie_fighter: tie_blast}   # the other craft keep the stock effects
+```
+
+To draw nothing for an explosion, the rule must say `none`: the stock rule
+isn't used then.
 
 ### Explosions without a slot
 
@@ -349,12 +397,18 @@ these explosions, as if they had already ended: their layers play to
 their end where the explosions would have been. `unplaced: false` turns
 this off for a cause.
 
+The stock rules all say `unplaced: false`, as the original game draws
+nothing for these explosions. A mod's rule draws them, unless it says
+`unplaced: false` too.
+
 ## How long an explosion lasts
 
 The game keeps an explosion that has an effect for as long as its effect
 says:
 
-- the effect's `lifetime_ms`;
+- the effect's `lifetime_ms`, which can be a range. `lifetime_ms: images`
+  keeps the original game's time: until the last image of the explosion's
+  image group;
 - without it, until its last layer ends. A layer ends after its delay and
   its `duration_ms`, or once its flipbook, volume or images have played at
   its speed, from `start_ms`. Looping layers don't count, so an effect
@@ -363,10 +417,9 @@ says:
 The game ends the explosion on its first 4 ms step after that time. Until
 then, the classic renderer shows the last image of its image group.
 
-An explosion without an effect, or whose rule says `none`, ends after the
-last image of its image group, one image every 64 ms, as in the original
-game. So does an explosion whose effect gives no time, such as one whose
-flipbooks are missing.
+An explosion whose rule says `none` ends after the last image of its image
+group, as in the original game. So does an explosion whose effect gives no
+time, such as one whose flipbooks are missing.
 
 A layer that plays longer than its explosion lingers ([Lingering](#lingering)).
 So a long, smoky effect can have a short `lifetime_ms`: its smoke plays on,
@@ -382,8 +435,9 @@ multiplayer game plays correctly only with the same mod.
 ## Size
 
 When the game creates an explosion, it gives it a size, called its extent.
-The sprites use it; the effects don't (see [Lengths](#lengths)). The
-extent depends on what the explosion is:
+The classic renderer draws the sprites at that size. The effects don't use
+it ([Lengths](#lengths)); the stock effects write the same sizes as
+lengths. The extent depends on what the explosion is:
 
 | Explosion | Extent |
 |-|-|
@@ -391,7 +445,7 @@ extent depends on what the explosion is:
 | A utility craft, buoy, pilot or emplacement blows up | a quarter of the length of its model |
 | A transport, freighter, container, starship or station blows up | an eighth of the length of its model |
 | Rubble blows up | half the length of its model |
-| A part that broke off a craft blows up | 0: no sprite is drawn |
+| A part that broke off a craft blows up | 0: the classic renderer draws no sprite |
 | A capital ship breaks up (group 2006) | the length of its model, shared between the 1 to 4 explosions along it |
 | A component of a craft is destroyed | the length of the component |
 | A damaged hull explodes in places | a sixteenth of the length of the craft |

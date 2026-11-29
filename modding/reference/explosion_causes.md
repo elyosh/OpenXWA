@@ -41,10 +41,6 @@ side of its model, or of its component.
 (`warhead_hit`, `laser_spark`, `mag_pulse_spark`) and on objects
 (`static_hit`, `static_destroyed`, `death_star_node`) are also recorded
 when the region's explosion slots are full. The game then makes no
-explosion, but the effects draw one anyway, unless the rule says
-`unplaced: false`. A hit in a region other than the player's always goes
-this way.
-
-An explosion that was already playing when a film recorded by an older
-version starts has no cause. It's drawn as it is without the effect
-files.
+explosion, but the effects can draw one anyway ([Explosions without a
+slot](../explosions.md#explosions-without-a-slot)). A hit in a region
+other than the player's always goes this way.

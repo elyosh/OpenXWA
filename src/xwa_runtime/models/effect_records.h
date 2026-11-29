@@ -54,7 +54,7 @@ typedef enum XwaExplosionCause {
 	XWA_EXPLOSION_CAUSE_COUNT
 } XwaExplosionCause;
 
-/* The cause's name, as mod files will write it ("craft_destroyed"), or "none". */
+/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EXPLOSION_CAUSE_NONE is "unrecorded". */
 const char* XwaExplosionCause_Name(int cause);
 
 /* XwaExplosionRecord.flags. */
