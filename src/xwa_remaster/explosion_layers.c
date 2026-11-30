@@ -170,8 +170,7 @@ typedef struct LxParticles {
 	uint8_t requested, emitting;
 	XwaParticlePreview settings;
 	char flipbook[XWA_EFFECT_NAME_MAX]; /* to find it again after a reload */
-	/* a pool of that flipbook alone, and its ring */
-	AeronParticlePool* pool;
+	/* their ring, from the flipbooks' pool */
 	AeronParticleRing* ring;
 	/* where they're born in the game's world, which is also the ring's origin, and the direction they leave in */
 	double world[3];
@@ -191,8 +190,9 @@ typedef struct LxParticles {
 static struct {
 	int loaded;
 	struct XwaRemasterAssets* assets; /* the frame's */
-	/* in the order of XwaExplosionEffects_SixwayAt; NULL for one that can't be loaded */
-	AeronSixwayEffectAsset** flipbooks;
+	/* the six-way flipbooks, loaded into one pool, which owns them and which their sprites and the particles draw
+	   from: in the order of XwaExplosionEffects_SixwayAt, without a flipbook for one that can't be loaded */
+	AeronFlipbookPool* pool;
 	int flipbook_count;
 	/* the volume_brightness of each volume's flat flipbook, in the order of XwaExplosionEffects_VolumeAt; 0
 	   when it has none */
@@ -253,11 +253,25 @@ static struct {
 
 /* ---- loading ---- */
 
-static const AeronSixwayEffectAsset* lx_find_flipbook(const char* name) {
+/* Flipbook `name`'s index in the pool, or -1. */
+static int lx_flipbook_index(const char* name) {
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (strcmp(XwaExplosionEffects_SixwayAt(i), name) == 0)
-			return g.flipbooks[i];
-	return NULL;
+			return i;
+	return -1;
+}
+
+static const AeronSixwayEffectAsset* lx_find_flipbook(const char* name) {
+	return AeronFlipbookPool_Flipbook(g.pool, lx_flipbook_index(name));
+}
+
+/* Releases the test particles' ring, then the pool and its flipbooks. */
+static void lx_release_flipbooks(void) {
+	AeronParticleRing_Destroy(g.particles.ring);
+	g.particles.ring = NULL;
+	AeronFlipbookPool_Destroy(g.pool);
+	g.pool = NULL;
+	g.flipbook_count = 0;
 }
 
 /* A fire ramp needs the flipbook's brightest fire, which flipbooks baked before `fire_peak` was added don't
@@ -306,19 +320,25 @@ int XwaExplosionLayers_Load(void) {
 	g.next_id = 1;
 	g.region = -1;
 	const int count = XwaExplosionEffects_SixwayCount();
-	g.flipbooks = calloc(count > 0 ? (size_t)count : 1, sizeof *g.flipbooks);
-	int loaded = 0;
-	for (int i = 0; g.flipbooks && i < count; ++i) {
-		char path[192];
-		snprintf(path, sizeof path, "%s/%s_sixway.yaml", XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR,
+	char (*paths)[192] = calloc(count > 0 ? (size_t)count : 1, sizeof *paths);
+	AeronFlipbookPoolSource* sources = calloc(count > 0 ? (size_t)count : 1, sizeof *sources);
+	for (int i = 0; paths && sources && i < count; ++i) {
+		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR,
 				 XwaExplosionEffects_SixwayAt(i));
-		g.flipbooks[i] = AeronSixwayEffect_Load(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, path);
-		if (g.flipbooks[i])
+		sources[i] = (AeronFlipbookPoolSource) { Aeron_GetVfs(), AERON_VFS_ROOT_MOD, paths[i] };
+	}
+	g.pool = count > 0 && paths && sources ? AeronFlipbookPool_Load(sources, count) : NULL;
+	g.flipbook_count = count;
+	int loaded = 0;
+	for (int i = 0; i < count; ++i) {
+		if (AeronFlipbookPool_Flipbook(g.pool, i))
 			++loaded;
 		else
-			Aeron_LogWarn(LX_LOG, "explosion effects: %s can't be loaded, so its layers aren't drawn", path);
+			Aeron_LogWarn(LX_LOG, "explosion effects: %s can't be loaded, so its layers aren't drawn",
+						  paths ? paths[i] : XwaExplosionEffects_SixwayAt(i));
 	}
-	g.flipbook_count = g.flipbooks ? count : 0;
+	free(paths);
+	free(sources);
 	lx_warn_about_fire_ramps();
 	g.volume_brightness = calloc((size_t)XwaExplosionEffects_VolumeCount() + 1, sizeof *g.volume_brightness);
 	for (int i = 0; i < XwaExplosionEffects_VolumeCount(); ++i) {
@@ -343,12 +363,7 @@ static void lx_drop_all_effects(void) {
 void XwaExplosionLayers_Shutdown(void) {
 	lx_drop_all_effects();
 	free(g.preview.effect.copies);
-	AeronParticleRing_Destroy(g.particles.ring);
-	AeronParticlePool_Destroy(g.particles.pool);
-	for (int i = 0; i < g.flipbook_count; ++i)
-		if (g.flipbooks[i])
-			AeronSixwayEffect_Release(g.flipbooks[i]);
-	free(g.flipbooks);
+	lx_release_flipbooks();
 	free(g.volume_brightness);
 	free(g.effects);
 	free(g.effect_of_slot);
@@ -2115,18 +2130,15 @@ int XwaExplosionLayers_PreviewShowing(void) { return g.preview.showing || g.prev
    flipbook anymore. */
 static void lx_particles_start(LxParticles* p) {
 	AeronParticleRing_Destroy(p->ring);
-	AeronParticlePool_Destroy(p->pool);
 	p->ring = NULL;
-	p->pool = NULL;
 	p->emitting = 0;
-	const AeronSixwayEffectAsset* asset = lx_find_flipbook(p->flipbook);
-	if (!asset)
+	const int flipbook = lx_flipbook_index(p->flipbook);
+	if (!AeronFlipbookPool_Flipbook(g.pool, flipbook))
 		return;
 	const float alive = p->settings.rate_per_s * p->settings.lifetime_s;
 	const float capacity = fminf(ceilf(alive * 1.25f) + 16.0f, (float)AERON_PARTICLE_RING_MAX);
-	p->pool = AeronParticlePool_Create(&asset, 1);
-	p->ring = p->pool ? AeronParticleRing_Create(p->pool, (uint32_t)capacity) : NULL;
-	AeronParticleLook look = { .flipbook = 0, .flow = 1, .smoke_lighting = 1.0f };
+	p->ring = AeronParticleRing_Create(g.pool, (uint32_t)capacity);
+	AeronParticleLook look = { .flipbook = flipbook, .flow = 1, .smoke_lighting = 1.0f };
 	AeronSceneSixwayEffectLook_Default(&look.look);
 	p->emitting = p->ring != NULL && AeronParticleRing_SetLooks(p->ring, &look, 1);
 	p->time = p->prev_time = 0.0;
@@ -2164,7 +2176,7 @@ static void lx_update_particles(const XwaExplosionLayersFrame* frame) {
 	p->owed = due < (float)LX_MAX_FRAME_BIRTHS ? due - (float)count : 0.0f;
 	static AeronParticleBirth births[LX_MAX_FRAME_BIRTHS];
 	const float speed = settings->speed_m_per_s * AERON_OPT_UNITS_PER_METER;
-	const float duration = AeronParticlePool_Duration(p->pool, 0);
+	const float duration = AeronFlipbookPool_Duration(g.pool, lx_flipbook_index(p->flipbook));
 	for (uint32_t i = 0; i < count; ++i, ++p->born) {
 		float random[4];
 		for (uint32_t key = 0; key < 4; ++key)
@@ -2207,9 +2219,7 @@ void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles) {
 
 void XwaExplosionLayers_StopParticles(void) {
 	AeronParticleRing_Destroy(g.particles.ring);
-	AeronParticlePool_Destroy(g.particles.pool);
 	g.particles.ring = NULL;
-	g.particles.pool = NULL;
 	g.particles.requested = 0;
 	g.particles.emitting = 0;
 	g.particles.has_desc = 0;
@@ -2274,13 +2284,8 @@ static void lx_reload(const XwaExplosionLayersFrame* frame) {
 	if (read) {
 		/* the effects being drawn and the flipbooks refer to the old tables by index */
 		XwaExplosionLayers_Reset();
-		for (int i = 0; i < g.flipbook_count; ++i)
-			if (g.flipbooks[i])
-				AeronSixwayEffect_Release(g.flipbooks[i]);
-		free(g.flipbooks);
+		lx_release_flipbooks();
 		free(g.volume_brightness);
-		g.flipbooks = NULL;
-		g.flipbook_count = 0;
 		g.volume_brightness = NULL;
 		g.group_count = 0;
 		XwaVolumeExplosions_Shutdown();
