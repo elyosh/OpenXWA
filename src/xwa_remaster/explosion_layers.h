@@ -91,6 +91,8 @@ typedef struct XwaExplosionItem {
 	/* six-way: the flipbook, the moment it shows in seconds, the stretch that loops, and how the sprite
 	   changes its look. With a loop, sixway_time isn't wrapped: the renderer wraps it. */
 	const AeronSixwayEffectAsset* sixway;
+	/* the flipbook's index in the flipbooks' pool (XwaExplosionLayers_Pool) */
+	int sixway_flipbook;
 	float sixway_time;
 	AeronSixwayEffectLoop sixway_loop;
 	float smoke_lighting;
@@ -212,6 +214,10 @@ void XwaExplosionLayers_StopParticles(void);
 int XwaExplosionLayers_ParticleCount(void);
 /* The test particles' ring for this frame's scene (AeronScene_AddParticles), or NULL. */
 const AeronSceneParticlesDesc* XwaExplosionLayers_Particles(void);
+
+/* The pool of the loaded six-way flipbooks, which six-way sprites (AeronSceneSixwayEffectDesc.pool) and
+   particles draw from, or NULL. */
+const AeronParticlePool* XwaExplosionLayers_Pool(void);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
 void XwaExplosionLayers_RequestReload(void);

@@ -415,9 +415,12 @@ static void cmd_submit_billboards(void) {
 			AeronSceneSixwayEffectDesc six;
 			memset(&six, 0, sizeof six);
 			six.asset = b->sixway;
+			six.pool = XwaExplosionLayers_Pool();
+			six.flipbook = -1;
 			six.time = b->sixway_time;
 			six.smoke_lighting = 1.0f;
 			if (b->item) {
+				six.flipbook = b->item->sixway_flipbook;
 				six.smoke_lighting = b->item->smoke_lighting;
 				six.look = &b->item->look;
 				six.loop = b->item->sixway_loop;
