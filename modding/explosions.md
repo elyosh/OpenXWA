@@ -28,9 +28,9 @@ renderer always draws the original sprites.
 `explosion_effects`, `particle_effects`, `trail_effects`, `flipbooks` or
 `volumes`.
 
-`volume_bake sixway` makes a six-way flipbook and `volume_bake pack` a
-volume, from an EmberGen simulation. This page doesn't cover these steps
-yet.
+`volume_bake sixway` makes a six-way flipbook from an EmberGen simulation
+([Making a six-way flipbook](#making-a-six-way-flipbook)). `volume_bake
+pack` makes a volume; this page doesn't cover it yet.
 
 ### Stock effects
 
@@ -622,6 +622,150 @@ The length of a model is the longest side of its bounding box.
 
 The `explosions` section of `flight/flight.yaml` can make the explosions
 of destroyed craft stop moving. See [Flight](flight.md#explosions).
+
+## Making a six-way flipbook
+
+A six-way flipbook is made in two steps: you export the explosion from
+EmberGen with fixed settings, then `volume_bake sixway` turns the export
+into a flipbook. The bake measures everything it needs from the export, so
+there's nothing to tune for each explosion. It takes a minute or two.
+
+The flipbook shows the explosion from one side, as EmberGen's front
+camera sees it. The game lights it from any side, and shows it as
+EmberGen's viewport showed it.
+
+### The export
+
+Use EmberGen 1.2.13 or 1.2.14. Newer versions have no orthographic camera
+and no Albedo pass.
+
+**The simulation:**
+
+- A cubic domain, centred on the origin, that holds the explosion at every
+  frame. Ground material: None.
+- Raymarch sharpening as you like it. It's part of the look, and the bake
+  measures it.
+- The flipbook always shows the same side of the explosion, and the game
+  turns each copy to a random angle on screen. Smoke that rises shows which
+  way is up, so simulate without buoyancy, or give the effect's layer
+  `roll: 0`.
+
+**The light:**
+
+- One Directional light at position (1000, 0, 0), pointing at (0, 0, 0).
+  Intensity 100, white, with Inherit sun color off.
+- The Ambient node off.
+
+**The cameras:** three orthographic cameras, level, with the same width.
+The width must hold the explosion at every frame, but it doesn't have to be
+exact: the bake measures it.
+
+| Camera | Yaw | What it shows |
+|-|-|-|
+| `cam_front` | 0 | the flipbook's view, lit from the side |
+| `cam_right` | 90 | the explosion lit from the front |
+| `cam_left` | -90 | the explosion lit from behind |
+
+**The Render nodes:** HDR EXR Multi Layer, 1024 × 1024 pixels,
+premultiplied alpha, Shapes Rendering: Ignore, particles off, every frame.
+Six Point in world space, with the black background on. Leave the other
+settings at their defaults.
+
+| Render node | Camera | Passes | Folder |
+|-|-|-|-|
+| 1 | `cam_front` | Render All in both HDR and SDR, Emissive + Scattering, Albedo, Six Point 1, Six Point 2 | `cam_front` |
+| 2 | `cam_right` | Render All, Emissive + Scattering, Albedo, Six Point 1 | `cam_right` |
+| 3 | `cam_left` | Render All, Emissive + Scattering, Albedo, Six Point 1 | `cam_left` |
+
+The SDR layer of `cam_front`'s pictures records how EmberGen's viewport
+shows the explosion. The bake uses it to make the game show the explosion
+the same way. Use the same viewport settings for all your explosions, so
+that they look alike in the game.
+
+**The VDB node:** Density and Velocity, Z Up Right Handed, in metres, every
+frame, into the folder `vdb`.
+
+**Export:** select the three Render nodes and the VDB node, and use
+"Export selected". Each export runs the simulation again, and two runs
+don't give exactly the same smoke, so all the files must come from one
+export.
+
+Then add a file `export.json` next to the folders:
+
+```json
+{ "playback_fps": 60 }
+```
+
+`playback_fps` is the frame rate the explosion is made to play at. At 60,
+an export of 100 frames lasts 1.67 seconds in the game at `speed: 1`. If
+the light's intensity isn't 100, add `"light_intensity"` with its value.
+
+The export then looks like this, with the same file names in every folder:
+
+```text
+my_blast/
+  export.json
+  cam_front/      my_blast_0.exr, my_blast_1.exr, ...
+  cam_right/
+  cam_left/
+  vdb/            my_blast_0.vdb, my_blast_1.vdb, ...
+```
+
+### The bake
+
+```sh
+volume_bake sixway my_blast <mod>/flight/effects/flipbooks my_blast
+```
+
+The arguments are the export's folder, the folder to write the flipbook
+to, and the flipbook's name. An effect then uses it with
+`sixway: my_blast`. A bake of 100 frames takes a little over a minute on
+a 14-core Mac.
+
+| Option | Meaning |
+|-|-|
+| `--pixels N` | The width of each frame, in pixels: a multiple of 32, 512 by default. Use 128 or 256 for effects that stay small on screen, such as smoke puffs. |
+| `--max-error E` | Keeps fewer frames: only those the game can't rebuild from their neighbours within `E`. The bake prints how many frames each value from 0.01 to 0.12 keeps. For example, 0.03 kept 47 of 100 frames. |
+| `--look FILE` | Uses the look in `FILE`, written by `volume_bake look`, instead of making one from the SDR layer. Several explosions can then share one look. |
+| `--playback-fps N` | The frame rate, instead of `export.json`'s `playback_fps`. |
+| `--frames FIRST-LAST` | Bakes only these frames, for example to leave out a slow end. |
+
+`volume_bake look EXPORT FILE` makes the look of an export, from its
+`cam_front` pictures, and writes it to `FILE`.
+
+The bake picks how the frames are packed into textures, so that small
+flipbooks don't waste memory.
+
+### What the bake reports
+
+| Line | What it tells you |
+|-|-|
+| `LOOK` | The SDR layer the look was made from, and how close the game's display gets to EmberGen's viewport: the mean gap, from 0 to 1, with the look and without it. Around 0.01 is a close match. |
+| `CALIBRATION` | The width of the cameras' pictures and the sharpening that the bake measured. |
+| `FRAME` | For each frame, how far the flipbook's light is from EmberGen's, lit from the side, from the front and from behind. Most frames are under 15%, and some reach 25%. The first frames, which have little smoke, can be further off. "not solved" means the frame has too little smoke to measure: it uses the light of a nearby frame that has enough. |
+| `WARNING` | Smoke touches the edge of a camera's picture, so it's cut off there. Make the cameras wider and export again. |
+| `FRAMES` | How many frames each `--max-error` would keep. |
+| `PAGES` | How much memory the flipbook takes on the GPU. |
+
+The bake stops with an error when the export doesn't fit the recipe. The
+usual causes:
+
+- "the VDB's opacity matches the front camera's alpha poorly", or "the
+  frames disagree on the cameras' width": a camera isn't level or doesn't
+  have the right yaw, or the files come from different exports.
+- "the pictures must be 1024 x 1024 pixels".
+- "the grid isn't a cube": make the domain cubic.
+- "no SDR layer": export `cam_front`'s Render All in SDR too, or use
+  `--look`. The message lists the layers it found.
+- "no playback_fps": add `export.json`, or use `--playback-fps`.
+
+### Brightness
+
+The smoke's brightness comes from the simulation: under the same light,
+smoke with a lighter colour in EmberGen is brighter in the game too. To
+make one explosion's smoke darker or brighter without baking it again, set
+`smoke_lighting` on its layers. It multiplies the light the smoke gets:
+`smoke_lighting: 0.3` gives it 30% of the light. The fire doesn't change.
 
 ## A volume's flat flipbook
 

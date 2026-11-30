@@ -47,7 +47,9 @@
 
 #include "vdb_read.h"
 #include "volume_common.h"
+#include "volume_look.h"
 #include "volume_model.h"
+#include "volume_sixway_light.h"
 
 #define BCDEC_IMPLEMENTATION
 #include "../../aeron/third_party/bcdec/bcdec.h"
@@ -336,20 +338,23 @@ int sixway_vdb_check_main(int argc, char** argv) {
 
 /* ---- volume_bake sixway: the six-way flipbook ----
  *
- * volume_bake sixway [options] EXPORT_DIR FIT_DIR OUT_DIR NAME
- *   EXPORT_DIR: EmberGen's export, its VDBs in EXPORT_DIR/vdb (<name>_<frame>.vdb) and export.json
- * (playback_fps); FIT_DIR: volume_fit's tables for every frame, fitted on the full-resolution grids
- * (axes.json, tables_fFFF.npz, tables3_fFFF.npz). Writes OUT_DIR/NAME_sixway.yaml and its pages,
- * OUT_DIR/NAME_<map>.ktx2 (a volume of the same name keeps NAME.yaml). For an explosion effect, OUT_DIR is
- * the mod's flight/effects/flipbooks.
- *   --look FILE: the colour treatment's parameters (look_params.json), copied into the YAML file.
- *   --pixels N (512), --rays N (4): the pictures' width and rays per pixel; --width M: the width the pictures
- * cover, in metres (by default, enough for the smoke of every frame); --threads N (all cores); --frames
- * FIRST-LAST: the frames stored (all); --dump FRAMES: also write these frames' maps and flows as .npy into
- * OUT_DIR, for checking.
+ * volume_bake sixway [options] EXPORT_DIR OUT_DIR NAME
+ *   EXPORT_DIR: an EmberGen export made to the recipe in modding/explosions.md: cam_front (with an SDR layer of Render
+ * All), cam_right and cam_left (<name>_<frame>.exr) and vdb (<name>_<frame>.vdb, with density and velocity), and
+ * export.json (playback_fps, light_intensity if it isn't 100). Writes OUT_DIR/NAME_sixway.yaml and its pages,
+ * OUT_DIR/NAME_<map>.ktx2. For an explosion effect, OUT_DIR is the mod's flight/effects/flipbooks.
+ *   --look FILE: the look (the colour treatment, volume_bake look's JSON) to copy into the YAML file, instead of the
+ * one fitted from cam_front's SDR layer (volume_look.c).
+ *   --max-error E: store only the frames that the flows can't rebuild from their neighbours within E.
+ *   --pixels N (512): the pictures' width; --width M: the width the pictures cover, in metres (by default, enough
+ * for the smoke of every frame); --threads N (all cores); --frames FIRST-LAST: the frames stored (all);
+ * --playback-fps N: the rate the frames play at, over export.json's; --dump FRAMES: also write these frames' maps
+ * and flows as .npy into OUT_DIR, for checking.
  *
- * Every stored frame's maps, the velocity seen from above, the velocity's scale fitted on rebuilt frames, the
- * flows, and the pages (see part 3b). */
+ * The cameras' framing and EmberGen's sharpening, measured on three frames (volume_sixway_light.c); every stored
+ * frame's maps (the fire, opacity and albedo from the front camera, the six responses from the VDB and the
+ * cameras' light) and the velocity seen from the front; the velocity's scale fitted on rebuilt frames, the flows,
+ * and the pages (see part 3b). */
 
 typedef struct SixFrame {
 	int    number;
@@ -387,6 +392,29 @@ static int list_vdb_frames(const char* dir, char* prefix, size_t prefix_size, in
 }
 
 /* A separable Gaussian blur of a pix x pix image of `ch` channels, in place. */
+typedef struct BlurRows {
+	const float*  src;
+	float*        dst;
+	const double* kernel;
+	int           pix, ch, radius, pass; /* pass 0 along x, 1 along y */
+} BlurRows;
+
+static void blur_row(void* ctx, int y, int thread) {
+	(void)thread;
+	const BlurRows* j = ctx;
+	const int       pix = j->pix, ch = j->ch, radius = j->radius;
+	for (int x = 0; x < pix; ++x)
+		for (int c = 0; c < ch; ++c) {
+			double acc = 0;
+			for (int i = -radius; i <= radius; ++i) {
+				const int xx = j->pass ? x : x + i, yy = j->pass ? y + i : y;
+				if (xx >= 0 && yy >= 0 && xx < pix && yy < pix)
+					acc += j->kernel[i + radius] * j->src[((size_t)yy * pix + xx) * ch + c];
+			}
+			j->dst[((size_t)y * pix + x) * ch + c] = (float)acc;
+		}
+}
+
 static void blur_image(float* img, int pix, int ch, double sigma) {
 	const int radius = (int)ceil(3 * sigma);
 	double*   kernel = malloc(sizeof(double) * (size_t)(2 * radius + 1));
@@ -397,19 +425,8 @@ static void blur_image(float* img, int pix, int ch, double sigma) {
 		kernel[i] /= sum;
 	float* tmp = malloc(sizeof(float) * (size_t)pix * pix * ch);
 	for (int pass = 0; pass < 2; ++pass) {
-		const float* src = pass ? tmp : img;
-		float*       dst = pass ? img : tmp;
-		for (int y = 0; y < pix; ++y)
-			for (int x = 0; x < pix; ++x)
-				for (int c = 0; c < ch; ++c) {
-					double acc = 0;
-					for (int i = -radius; i <= radius; ++i) {
-						const int xx = pass ? x : x + i, yy = pass ? y + i : y;
-						if (xx >= 0 && yy >= 0 && xx < pix && yy < pix)
-							acc += kernel[i + radius] * src[((size_t)yy * pix + xx) * ch + c];
-					}
-					dst[((size_t)y * pix + x) * ch + c] = (float)acc;
-				}
+		BlurRows j = { pass ? tmp : img, pass ? img : tmp, kernel, pix, ch, radius, pass };
+		parallel_for(pix, blur_row, &j);
 	}
 	free(tmp);
 	free(kernel);
@@ -557,7 +574,9 @@ static double rebuild_error(const SixFrame* a, const SixFrame* b, const SixFrame
  *
  * Each frame's maps are cropped to the smoke (and its fire), with an empty border of GUTTER pixels, in steps of ALIGN
  * pixels, so the crop and its mips (LEVELS of them) start and end on 4 x 4 blocks at every level. Each crop is encoded
- * with its own mips, so crops never bleed into each other's, and its blocks are then copied into pages of PAGE pixels:
+ * with its own mips, so crops never bleed into each other's, and its blocks are then copied into pages. The pages'
+ * size is the power of two, from the pictures' width to PAGE_MAX, that takes the least GPU memory (pick_page), so a
+ * small flipbook doesn't fill most of a large page with nothing. The maps:
  *   0, 1: BC6H, the grey responses (their luminance), +X, -X, +Y and -Y, +Z, -Z;
  *   2: BC6H, the fire, in crops of its own: around the pixels whose fire is over FIRE_VISIBLE of the explosion's
  *      brightest, in pages of their own, and none in a frame without such fire;
@@ -565,12 +584,14 @@ static double rebuild_error(const SixFrame* a, const SixFrame* b, const SixFrame
  *      luminance being 1) and the opacity;
  *   4: BC5, where the smoke starts and ends (z toward the viewer over half the pictures' width, -1 to 1 stored as 0
  *      to 1), carried into the pixels without smoke from their neighbours.
- * Each frame's flow to the next stored frame covers both frames' crops, at a quarter of the size, in pages of
- * PAGE / 4: BC5, the motion over FLOW_RANGE of the picture's width, -1 to 1 stored as 0 to 1, no mips. */
+ * Each frame's flow to the next stored frame covers both frames' crops, at a quarter of the size, in pages of a
+ * quarter of the size: BC5, the motion over FLOW_RANGE of the picture's width, -1 to 1 stored as 0 to 1, no mips. */
 #define LEVELS 4
 #define ALIGN 32
 #define GUTTER 8
-#define PAGE 1024
+#define PAGE_MAX 1024
+/* The most pages in one texture array: Vulkan only promises 256 layers. */
+#define PAGES_MAX 256
 #define FLOW_DIV 4
 #define FLOW_RANGE 0.25
 #define MAPS 5
@@ -925,6 +946,50 @@ static int pack_rects(int count, const int* ws, const int* hs, int page, int* pg
 	return pages;
 }
 
+/* GPUs store textures in tiles, so a page takes more memory than its pixels: on an Apple M4 Pro, a 128-pixel page with
+ * its 4 levels takes 1.5 times its size, as its small levels share a 16 KB block. The layout is up to the driver and
+ * the tiles go up to 64 KB elsewhere, so the pages are sized for the worst: each level rounded up to TILE bytes, the
+ * levels smaller than that together in one tile. On a 128-pixel test bake, pages sized for no padding would take twice
+ * the memory on such a GPU; sized for TILE, they take a fifth more than the best size on a GPU without padding. */
+#define TILE 65536.0
+
+/* The memory one page of a map takes, with `levels` levels: a byte per pixel (BC5, BC6H and BC7), padded as above. */
+static double page_bytes(int size, int levels) {
+	double tiles = 0, tail = 0;
+	for (int L = 0; L < levels; ++L) {
+		const double bytes = (double)(size >> L) * (size >> L);
+		if (bytes >= TILE)
+			tiles += ceil(bytes / TILE);
+		else
+			tail += bytes;
+	}
+	return (tiles + ceil(tail / TILE)) * TILE;
+}
+
+/* The pages' size that takes the least GPU memory (page_bytes) for the crops, the fire crops and the flows (sizes in
+ * ws/hs, fws/fhs and lws/lhs, quarter-size for the flows): PAGE_MAX and the powers of two below it down to pix (or pix,
+ * if larger), with at most PAGES_MAX pages in each map; the larger size when two take the same. On a 128-pixel test
+ * bake, 512-pixel pages took less memory than the best size in steps of ALIGN (896) with the tiles' padding up to
+ * 16 KB, and 2% more with 64 KB. The pages have LEVELS levels, the flows one. Each map has at least one page. */
+static int pick_page(int count, int pix, const int* ws, const int* hs, const int* fws, const int* fhs, const int* lws,
+					 const int* lhs, int* pg, int* px, int* py) {
+	const int top  = pix > PAGE_MAX ? pix : PAGE_MAX;
+	int       best = top;
+	double    least = -1;
+	for (int size = top; size >= pix; size /= 2) {
+		const int pages = pack_rects(count, ws, hs, size, pg, px, py);
+		const int fire  = pack_rects(count, fws, fhs, size, pg, px, py);
+		const int flow  = pack_rects(count, lws, lhs, size / FLOW_DIV, pg, px, py);
+		if (size != top && (pages > PAGES_MAX || fire > PAGES_MAX || flow > PAGES_MAX))
+			continue;
+		const double bytes = (4.0 * (pages > 0 ? pages : 1) + (fire > 0 ? fire : 1)) * page_bytes(size, LEVELS) +
+							 (flow > 0 ? flow : 1) * page_bytes(size / FLOW_DIV, 1);
+		if (least < 0 || bytes < least)
+			least = bytes, best = size;
+	}
+	return best;
+}
+
 /* volume_bake.c's frame_light: the fire's light leaving the volume, over EmberGen's 18 views, weighted by solid angle. */
 int volume_frame_light(double t_offset, double t_top, double f_top, float* const g[3], float* const blurs[3], int n,
 					   const float origin[3], double voxel, double k, const float* fire, double pixel_m, double out[3]);
@@ -944,7 +1009,76 @@ static int frame_light_full(const VolumeGrids* g, const VolumeAxes* ax, const Vo
 	return volume_frame_light(ax->temp_offset, ax->temp_top, ax->flame_top, grids, blurs, g->n, origin, g->voxel, t->k, fire, LIGHT_PIXEL_M, out);
 }
 
-/* A frame's VDB, read on its own thread while the frame before is computed. */
+/* At most this many VDB files are read at once: each read holds the whole file (360 MB for aerial_explosion_1_002's
+ * frames) and its grid. */
+#define READ_THREADS 6
+
+/* A frame's smoke box for the framing: the voxels over 0.5/255 of the frame's densest. */
+typedef struct FramingFrame {
+	int    ok, size[3], blo[3], bhi[3];
+	double origin[3], voxel;
+	char   err[512];
+} FramingFrame;
+
+typedef struct FramingJob {
+	const char *  vdb_dir, *prefix;
+	const int*    numbers;
+	int           size[3]; /* the grid's size, or 0, 0, 0 for its metadata's */
+	FramingFrame* out;
+} FramingJob;
+
+static void framing_frame(void* ctx, int i, int thread) {
+	(void)thread;
+	static const char* dens_name[1] = { "density" };
+	static const int   lo[3]        = { 0, 0, 0 };
+	const FramingJob*  j            = ctx;
+	FramingFrame*      f            = &j->out[i];
+	char               path[1200];
+	snprintf(path, sizeof path, "%s/%s%d.vdb", j->vdb_dir, j->prefix, j->numbers[i]);
+	VdbDense d;
+	if (!vdb_read_dense(path, dens_name, 1, lo, j->size, &d, f->err, sizeof f->err))
+		return;
+	memcpy(f->size, d.size, sizeof f->size);
+	memcpy(f->origin, d.translation, sizeof f->origin);
+	f->voxel = d.voxel[0];
+	const size_t count = (size_t)d.size[0] * d.size[1] * d.size[2];
+	const int    ny = d.size[1], nz = d.size[2];
+	float        dmax = 0;
+	for (size_t e = 0; e < count; ++e)
+		dmax = fmaxf(dmax, d.values[e]);
+	for (int a = 0; a < 3; ++a)
+		f->blo[a] = d.size[a], f->bhi[a] = -1;
+	for (size_t e = 0; e < count && dmax > 0; ++e)
+		if (d.values[e] >= dmax * (0.5f / 255.0f)) {
+			const int c[3] = { (int)(e / ((size_t)ny * nz)), (int)(e / nz % ny), (int)(e % nz) };
+			for (int a = 0; a < 3; ++a)
+				f->blo[a] = c[a] < f->blo[a] ? c[a] : f->blo[a], f->bhi[a] = c[a] > f->bhi[a] ? c[a] : f->bhi[a];
+		}
+	vdb_dense_free(&d);
+	f->ok = 1;
+}
+
+/* the frames after the first */
+static void framing_rest(void* ctx, int i, int thread) {
+	framing_frame(ctx, i + 1, thread);
+}
+
+/* How long each step of the bake took, for its DONE line. */
+typedef struct StepTimes {
+	int         count;
+	const char* name[12];
+	double      seconds[12], mark;
+} StepTimes;
+
+static void step_end(StepTimes* t, const char* name) {
+	const double now = now_s();
+	if (t->count < 12)
+		t->name[t->count] = name, t->seconds[t->count++] = now - t->mark;
+	t->mark = now;
+}
+
+/* A frame's VDB, read on its own thread while the frame before is computed. There are two, used in turn, and each
+ * keeps its grids' memory for its next frame. */
 typedef struct FrameRead {
 	char        path[1200];
 	const int*  size;
@@ -955,10 +1089,10 @@ typedef struct FrameRead {
 } FrameRead;
 
 static int frame_read_main(void* ctx) {
-	static const char* names[4] = { "density", "temperature", "flames", "velocity" };
+	static const char* names[2] = { "density", "velocity" };
 	static const int   lo[3]    = { 0, 0, 0 };
 	FrameRead*         r        = ctx;
-	r->ok = vdb_read_dense(r->path, names, 4, lo, r->size, r->gd, r->err, sizeof r->err);
+	r->ok = vdb_read_dense_reuse(r->path, names, 2, lo, r->size, r->gd, r->err, sizeof r->err);
 	return 0;
 }
 
@@ -969,20 +1103,20 @@ static void frame_read_start(FrameRead* r, const char* vdb_dir, const char* pref
 }
 
 int sixway_bake_main(int argc, char** argv) {
-	int         pix = 512, rays = 4, first = -1, last = -1;
-	double      width = 0;
+	int         pix = 512, first = -1, last = -1;
+	double      width = 0, playback_fps = 0;
 	int         threads = SDL_GetNumLogicalCPUCores();
 	const char* dump = NULL;
 	double      max_error = 0; /* --max-error: store fewer frames (pick_frames) */
 	const char* look = NULL;
-	const char* pos[4];
+	const char* pos[3];
 	int npos = 0;
 	for (int i = 2; i < argc; ++i) {
 		const char* a = argv[i];
 		if (!strcmp(a, "--pixels") && i + 1 < argc)
 			pix = atoi(argv[++i]);
-		else if (!strcmp(a, "--rays") && i + 1 < argc)
-			rays = atoi(argv[++i]);
+		else if (!strcmp(a, "--playback-fps") && i + 1 < argc)
+			playback_fps = atof(argv[++i]);
 		else if (!strcmp(a, "--width") && i + 1 < argc)
 			width = atof(argv[++i]);
 		else if (!strcmp(a, "--threads") && i + 1 < argc)
@@ -1001,20 +1135,19 @@ int sixway_bake_main(int argc, char** argv) {
 		else if (a[0] == '-' && a[1]) {
 			fprintf(stderr, "%s: unknown option\n", a);
 			return 2;
-		} else if (npos < 4)
+		} else if (npos < 3)
 			pos[npos++] = a;
 		else {
-			fprintf(stderr, "%s: give EXPORT_DIR FIT_DIR OUT_DIR NAME and nothing more\n", a);
+			fprintf(stderr, "%s: give EXPORT_DIR OUT_DIR NAME and nothing more\n", a);
 			return 2;
 		}
 	}
-	if (npos != 4 || pix < ALIGN || pix % ALIGN || rays < 1) {
-		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--rays N] [--width M] [--threads N] "
-						"[--frames FIRST-LAST] [--look FILE] [--dump all] [--max-error E] "
-						"EXPORT_DIR FIT_DIR OUT_DIR NAME\n");
+	if (npos != 3 || pix < ALIGN || pix % ALIGN) {
+		fprintf(stderr, "usage: volume_bake sixway [--pixels N] [--width M] [--threads N] [--frames FIRST-LAST] "
+						"[--playback-fps N] [--look FILE] [--dump all] [--max-error E] EXPORT_DIR OUT_DIR NAME\n");
 		return 2;
 	}
-	const char *export_dir = pos[0], *fit_dir = pos[1], *out_dir = pos[2], *name = pos[3];
+	const char *export_dir = pos[0], *out_dir = pos[1], *name = pos[2];
 	g_threads = threads < 1 ? 1 : threads > MAX_THREADS ? MAX_THREADS : threads;
 	char        vdb_dir[1024], prefix[256], path[1200], err[512];
 	snprintf(vdb_dir, sizeof vdb_dir, "%s/vdb", export_dir);
@@ -1028,83 +1161,142 @@ int sixway_bake_main(int argc, char** argv) {
 		fprintf(stderr, "%s: fewer than 2 frames\n", vdb_dir);
 		return 1;
 	}
-	VolumeAxes ax = VOLUME_AXES_DEFAULT;
-	if (!vm_read_axes(fit_dir, &ax)) {
-		fprintf(stderr, "%s/axes.json: can't be read\n", fit_dir);
+	/* the export's facts: the rate its frames play at, and the light's intensity (100 unless it says otherwise) */
+	double intensity = 100;
+	{
+		size_t sz = 0;
+		snprintf(path, sizeof path, "%s/export.json", export_dir);
+		char* ej = read_file(path, &sz);
+		if (ej) {
+			if (!(playback_fps > 0))
+				playback_fps = json_number_at(ej, "playback_fps", 0);
+			const double li = json_number_at(ej, "light_intensity", 0);
+			if (li > 0)
+				intensity = li;
+			free(ej);
+		}
+	}
+	if (!(playback_fps > 0)) {
+		fprintf(stderr, "%s/export.json: no playback_fps, the rate the export plays its frames at (or --playback-fps N)\n", export_dir);
 		return 1;
 	}
-	SDL_CreateDirectory(out_dir);
 	const double t_start = now_s();
-	/* 1. the framing: the smoke's boxes over every frame (voxels over 0.5/255 of the frame's densest) */
-	static const char* dens_name[1] = { "density" };
+	StepTimes    steps   = { 0 };
+	steps.mark           = t_start;
+	/* the look: --look's file, or fitted from the front camera's Render All and its SDR layer (volume_look.c) */
+	VolumeLook fitted;
+	if (!look) {
+		char lerr[1024];
+		if (!volume_look_from_export(export_dir, &fitted, lerr, sizeof lerr)) {
+			fprintf(stderr, "%s\nThe look is fitted from cam_front's Render All exported with SDR too (see modding/explosions.md), "
+							"or read from --look FILE\n",
+					lerr);
+			return 1;
+		}
+		printf("LOOK fitted on %d frames, from the layer \"%s\": exposure %.4f; the mean gap to EmberGen's display is %.4f "
+			   "with the look, %.4f without it (%.1f s)\n",
+			   fitted.frames, fitted.sdr_layer, fitted.exposure, fitted.error_look, fitted.error_agx, now_s() - t_start);
+		step_end(&steps, "look");
+	}
+	SDL_CreateDirectory(out_dir);
+	/* 1. the framing: the smoke's boxes over every frame (voxels over 0.5/255 of the frame's densest); the pictures show x
+	 * (their right) and z (their top) */
 	const int          lo[3] = { 0, 0, 0 };
 	int                size[3] = { 0, 0, 0 }, n = 0;
 	double             half = 0, box = 0, origin[3] = { 0, 0, 0 }, voxel = 0;
 	/* each frame's smoke box's largest side, in metres: the size of the light the explosion casts, as the volume's
 	 * (AeronVolumeEffect_Light) */
 	double*            smoke_side = calloc((size_t)nf, sizeof(double));
-	for (int i = 0; i < nf; ++i) {
-		/* the grid's size, from its metadata (original_texture_resolution), the first time */
-		VdbDense d;
-		snprintf(path, sizeof path, "%s/%s%d.vdb", vdb_dir, prefix, numbers[i]);
-		if (!vdb_read_dense(path, dens_name, 1, lo, size, &d, err, sizeof err)) {
-			fprintf(stderr, "%s\n", err);
+	FramingFrame*      boxes      = calloc((size_t)nf, sizeof(FramingFrame));
+	FramingJob         fj         = { vdb_dir, prefix, numbers, { 0, 0, 0 }, boxes };
+	/* the first frame alone: the grid's size comes from its metadata (original_texture_resolution) */
+	framing_frame(&fj, 0, 0);
+	if (boxes[0].ok) {
+		const int* s = boxes[0].size;
+		if (s[0] != s[1] || s[1] != s[2]) {
+			fprintf(stderr, "%s/%s%d.vdb: the grid isn't a cube (%d x %d x %d)\n", vdb_dir, prefix, numbers[0], s[0], s[1], s[2]);
 			return 1;
 		}
-		if (!n) {
-			if (d.size[0] != d.size[1] || d.size[1] != d.size[2]) {
-				fprintf(stderr, "%s: the grid isn't a cube (%d x %d x %d)\n", path, d.size[0], d.size[1], d.size[2]);
-				return 1;
-			}
-			n = d.size[0];
-			size[0] = size[1] = size[2] = n;
+		n = s[0];
+		size[0] = size[1] = size[2] = n;
+		memcpy(fj.size, size, sizeof size);
+		parallel_for_threads(nf - 1, READ_THREADS, framing_rest, &fj);
+	}
+	for (int i = 0; i < nf; ++i) {
+		const FramingFrame* f = &boxes[i];
+		if (!f->ok) {
+			fprintf(stderr, "%s\n", f->err);
+			return 1;
 		}
-		memcpy(origin, d.translation, sizeof origin);
-		voxel = d.voxel[0];
-		float dmax = 0;
-		for (size_t e = 0; e < (size_t)n * n * n; ++e)
-			dmax = fmaxf(dmax, d.values[e]);
-		int blo[3] = { n, n, n }, bhi[3] = { -1, -1, -1 };
-		for (size_t e = 0; e < (size_t)n * n * n && dmax > 0; ++e)
-			if (d.values[e] >= dmax * (0.5f / 255.0f)) {
-				const int c[3] = { (int)(e / ((size_t)n * n)), (int)(e / n % n), (int)(e % n) };
-				for (int a = 0; a < 3; ++a)
-					blo[a] = c[a] < blo[a] ? c[a] : blo[a], bhi[a] = c[a] > bhi[a] ? c[a] : bhi[a];
-			}
-		vdb_dense_free(&d);
+		memcpy(origin, f->origin, sizeof origin);
+		voxel = f->voxel;
+		const int *blo = f->blo, *bhi = f->bhi;
 		if (bhi[0] < 0)
 			continue;
 		for (int a = 0; a < 3; ++a) {
 			smoke_side[i] = fmax(smoke_side[i], (bhi[a] - blo[a] + 1) * voxel);
 			box = fmax(box, (bhi[a] - blo[a] + 1) * voxel);
-			if (a < 2)
+			if (a != 1)
 				half = fmax(half, fmax(fabs(origin[a] + (blo[a] - 1) * voxel), fabs(origin[a] + (bhi[a] + 1) * voxel)));
 		}
 	}
-	double reach = 0;
-	for (int c = 0; c < 8; ++c) {
-		double d2 = 0;
-		for (int a = 0; a < 3; ++a) {
-			const double x = origin[a] + ((c >> a) & 1 ? (n - 1) * voxel : 0.0);
-			d2 += x * x;
-		}
-		reach = fmax(reach, sqrt(d2));
-	}
-	reach += voxel;
+	free(boxes);
 	if (width > 0)
 		half = width / 2;
 	printf("FRAMING %d frames: the pictures cover %.1f m, the largest smoke box is %.1f m, %d x %d pixels (%.2f s)\n", nf, 2 * half,
 		   box, pix, pix, now_s() - t_start);
 	fflush(stdout);
-	/* 2. every frame: the maps, the test image, the velocity seen from above */
+	step_end(&steps, "framing");
+	/* 1b. the cameras' framing and EmberGen's sharpening, measured on three frames */
+	const SixLightExport ex = { export_dir, prefix, intensity };
+	SixLightCalib        cal;
+	{
+		const int cf[3] = { numbers[nf * 3 / 10], numbers[nf / 2], numbers[nf * 7 / 10] };
+		if (!six_light_calibrate(&ex, cf, 3, &cal))
+			return 1;
+	}
+	step_end(&steps, "calibration");
+	/* 2. every frame: the maps, the test image, the velocity seen from the front */
 	SixFrame*          frames = calloc((size_t)nf, sizeof(SixFrame));
 	Crop*              crops  = calloc((size_t)nf, sizeof(Crop));
 	bc6h_codec_init();
 	bc7_codec_init();
-	const SixwayView   view     = { pix, half, voxel, reach, rays, 1, 0 };
+	SixLightState      state;
+	memset(&state, 0, sizeof state);
+	/* the weights of the first frame with enough smoke to solve them, for the nearly empty frames before it */
+	{
+		int primed = 0;
+		for (int i = 0; i < nf && !primed; ++i) {
+			VdbDense    d;
+			const int   lo0[3] = { 0, 0, 0 };
+			const char* dn[1]  = { "density" };
+			snprintf(path, sizeof path, "%s/%s%d.vdb", vdb_dir, prefix, numbers[i]);
+			if (!vdb_read_dense(path, dn, 1, lo0, size, &d, err, sizeof err)) {
+				fprintf(stderr, "%s\n", err);
+				return 1;
+			}
+			double         unused[3];
+			SixLightReport r;
+			const int      got = six_light_frame(&ex, &cal, &state, numbers[i], d.values, n, voxel, origin, pix, half, NULL, unused, &r);
+			vdb_dense_free(&d);
+			if (!got)
+				return 1;
+			primed = got == 1;
+			if (primed)
+				printf("WEIGHTS for the first frames from frame %d, the first with enough smoke\n", numbers[i]);
+		}
+		if (!primed) {
+			fprintf(stderr, "no frame has enough smoke in all three cameras to solve the light\n");
+			return 1;
+		}
+	}
+	step_end(&steps, "first weights");
+	int                edge_frames = 0;
 	float*             maps     = malloc(sizeof(float) * (size_t)pix * pix * SIXWAY_MAP_CH);
 	FrameRead          reads[2];
 	memset(reads, 0, sizeof reads);
+	/* the grids turned to the six-way's axes, for the velocity seen from the front */
+	float* const view_d = malloc(sizeof(float) * (size_t)n * n * n), *const view_v = malloc(sizeof(float) * (size_t)n * n * n * 3);
 	frame_read_start(&reads[0], vdb_dir, prefix, numbers[0], size);
 	for (int i = 0; i < nf; ++i) {
 		const double t0 = now_s();
@@ -1119,17 +1311,11 @@ int sixway_bake_main(int argc, char** argv) {
 			frame_read_start(&reads[(i + 1) % 2], vdb_dir, prefix, numbers[i + 1], size);
 		VdbDense* gd = cur->gd;
 		snprintf(path, sizeof path, "%s", cur->path);
-		VolumeTables t;
-		if (!vm_read_tables(fit_dir, numbers[i], &t, &ax)) {
-			fprintf(stderr, "%s: no tables for frame %d\n", fit_dir, numbers[i]);
+		SixFrame*      f = &frames[i];
+		SixLightReport rep;
+		if (!six_light_frame(&ex, &cal, &state, numbers[i], gd[0].values, n, voxel, origin, pix, half, maps, f->light, &rep))
 			return 1;
-		}
-		VolumeGrids g = { n, { origin[0], origin[1], origin[2] }, voxel, 0, gd[0].values, gd[1].values, gd[2].values, { NULL } };
-		for (size_t e = 0; e < (size_t)n * n * n; ++e)
-			g.dmax = fmax(g.dmax, g.d[e]);
-		vm_grids_glow(&g, &ax);
-		vm_sixway_maps(&g, &ax, &t, &view, maps);
-		SixFrame* f = &frames[i];
+		edge_frames += rep.edge;
 		f->number   = numbers[i];
 		f->time     = gd[0].simulation_time;
 		f->test     = malloc(sizeof(float) * (size_t)pix * pix * 2);
@@ -1148,10 +1334,12 @@ int sixway_bake_main(int argc, char** argv) {
 					f->fire_max = fmax(f->fire_max, 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]);
 				}
 		}
-		project_velocity(&g, gd[3].values, t.k, pix, half, f->vel);
-		if (!frame_light_full(&g, &ax, &t, f->light)) {
-			fprintf(stderr, "frame %d: the light can't be computed\n", f->number);
-			return 1;
+		/* the velocity seen from the front: the grids turned to the six-way's axes, which project_velocity reads */
+		{
+			six_light_to_view(gd[0].values, n, 1, view_d);
+			six_light_to_view(gd[1].values, n, 3, view_v);
+			VolumeGrids g = { n, { origin[0], origin[2], -(origin[1] + (n - 1) * voxel) }, voxel, 0, view_d, NULL, NULL, { NULL } };
+			project_velocity(&g, view_v, rep.k, pix, half, f->vel);
 		}
 		if (f->time < 0) {
 			fprintf(stderr, "%s: no simulation_time in the grids' metadata\n", path);
@@ -1162,12 +1350,26 @@ int sixway_bake_main(int argc, char** argv) {
 			snprintf(path, sizeof path, "%s/maps_f%03d.npy", out_dir, f->number);
 			write_npy_f32(path, maps, 3, shape);
 		}
-		vm_grids_free(&g);
-		vdb_dense_free(&gd[3]);
-		printf("FRAME %d: time %.4f s, crop %d x %d (%.1f s)\n", f->number, f->time, crops[i].w, crops[i].h, now_s() - t0);
+		char solved[3][64];
+		for (int a = 0; a < 3; ++a)
+			if (rep.error[a] < 0)
+				snprintf(solved[a], sizeof solved[a], "not solved");
+			else
+				snprintf(solved[a], sizeof solved[a], "%.1f%% (colour %.3f)", rep.error[a] * 100, rep.colour_error[a]);
+		printf("FRAME %d: time %.4f s, crop %d x %d, k %.3f, alpha against the VDB %.4f, light error side-lit %s, front-lit %s, "
+			   "backlit %s%s (%.1f s)\n",
+			   f->number, f->time, crops[i].w, crops[i].h, rep.k, rep.alpha_corr, solved[0], solved[1], solved[2],
+			   rep.edge ? ", smoke at a picture's edge" : "", now_s() - t0);
 		fflush(stdout);
 	}
-	free(maps);
+	free(maps), free(view_d), free(view_v);
+	for (int r = 0; r < 2; ++r)
+		for (int g = 0; g < 2; ++g)
+			vdb_dense_free(&reads[r].gd[g]);
+	six_light_state_free(&state);
+	step_end(&steps, "frames");
+	if (edge_frames)
+		printf("WARNING: smoke touches a camera picture's edge in %d frames: it's cut there; widen the cameras\n", edge_frames);
 	/* 3. the velocity's scale: frames rebuilt from their neighbours, in the first fifth, where it moves most */
 	float*       tmp = malloc(sizeof(float) * (size_t)pix * pix * 6);
 	double       best = 1, best_err = INFINITY;
@@ -1192,6 +1394,7 @@ int sixway_bake_main(int argc, char** argv) {
 			scales[ns++] = best * k;
 	}
 	printf("SCALE %g (the VDB's velocity over a second of simulation)\n", best);
+	step_end(&steps, "velocity scale");
 	/* 3b. which frames to store: all, or with --max-error only those the others can't be rebuilt without (pick_frames).
 	 * The playback rate comes from the simulation's spacing, before any frame is left out. */
 	const double sim_spacing = nf > 1 ? (frames[nf - 1].time - frames[0].time) / (nf - 1) : 0;
@@ -1217,6 +1420,7 @@ int sixway_bake_main(int argc, char** argv) {
 		nf = k;
 		free(keep);
 		printf("FRAMES %d kept with --max-error %g\n", kept, max_error);
+		step_end(&steps, "frame choice");
 	}
 	/* 4. the flows: each frame to the next stored one, along their mean velocity */
 	for (int i = 0; i + 1 < nf; ++i) {
@@ -1306,27 +1510,27 @@ int sixway_bake_main(int argc, char** argv) {
 		bc5_codec_encode_image_from_rgba(c->blocks[0][0], bytes, rgba, c->w, c->h);
 		free(rgba);
 	}
-	/* 6. the pages */
-	int *ws = malloc(sizeof(int) * (size_t)nf), *hs = malloc(sizeof(int) * (size_t)nf);
+	step_end(&steps, "flows and crops");
+	/* 6. the pages, of the size that takes the least memory */
+	int *ws = malloc(sizeof(int) * (size_t)nf * 6), *hs = ws + nf, *fws = ws + 2 * nf, *fhs = ws + 3 * nf;
+	int *lws = ws + 4 * nf, *lhs = ws + 5 * nf;
 	int *pg = malloc(sizeof(int) * (size_t)nf), *px = malloc(sizeof(int) * (size_t)nf), *py = malloc(sizeof(int) * (size_t)nf);
 	for (int i = 0; i < nf; ++i)
-		ws[i] = crops[i].w, hs[i] = crops[i].h;
-	const int pages = pack_rects(nf, ws, hs, PAGE, pg, px, py);
+		ws[i] = crops[i].w, hs[i] = crops[i].h, fws[i] = fires[i].w, fhs[i] = fires[i].h, lws[i] = flows[i].w,
+		lhs[i] = flows[i].h;
+	const int page  = pick_page(nf, pix, ws, hs, fws, fhs, lws, lhs, pg, px, py);
+	const int pages = pack_rects(nf, ws, hs, page, pg, px, py);
 	for (int i = 0; i < nf; ++i)
 		crops[i].page = pg[i], crops[i].px = px[i], crops[i].py = py[i];
-	for (int i = 0; i < nf; ++i)
-		ws[i] = flows[i].w, hs[i] = flows[i].h;
-	const int flow_pages = pack_rects(nf, ws, hs, PAGE / FLOW_DIV, pg, px, py);
+	const int flow_pages = pack_rects(nf, lws, lhs, page / FLOW_DIV, pg, px, py);
 	for (int i = 0; i < nf; ++i)
 		flows[i].page = pg[i], flows[i].px = px[i], flows[i].py = py[i];
-	for (int i = 0; i < nf; ++i)
-		ws[i] = fires[i].w, hs[i] = fires[i].h;
-	int fire_pages = pack_rects(nf, ws, hs, PAGE, pg, px, py);
+	int fire_pages = pack_rects(nf, fws, fhs, page, pg, px, py);
 	for (int i = 0; i < nf; ++i)
 		fires[i].page = fires[i].w ? pg[i] : -1, fires[i].px = px[i], fires[i].py = py[i];
 	/* a texture array has at least one page */
 	const int fire_layers = fire_pages > 0 ? fire_pages : 1;
-	free(ws), free(hs), free(pg), free(px), free(py);
+	free(ws), free(pg), free(px), free(py);
 	/* an empty block of each map: no light, no fire, the colour white, no opacity, start and end at the centre; for the
 	 * flows, no motion */
 	uint8_t empty[MAPS + 1][16];
@@ -1344,7 +1548,7 @@ int sixway_bake_main(int argc, char** argv) {
 	static const char* map_names[MAPS + 1] = { "responses_a", "responses_b", "fire", "colour", "depth", "flow" };
 	size_t             gpu_bytes = 0, file_bytes = 0;
 	for (int m = 0; m <= MAPS; ++m) {
-		const int      is_flow = m == MAPS, is_fire = m == 2, side0 = is_flow ? PAGE / FLOW_DIV : PAGE, levels = is_flow ? 1 : LEVELS;
+		const int      is_flow = m == MAPS, is_fire = m == 2, side0 = is_flow ? page / FLOW_DIV : page, levels = is_flow ? 1 : LEVELS;
 		const int      count   = is_flow ? flow_pages : is_fire ? fire_layers : pages;
 		const Crop*    list    = is_flow ? flows : is_fire ? fires : crops;
 		Ktx2WriteLevel lv[LEVELS];
@@ -1384,24 +1588,12 @@ int sixway_bake_main(int argc, char** argv) {
 		free(file);
 		file_bytes += sz;
 	}
-	/* 7. the YAML file */
-	double export_fps = 0;
-	{
-		size_t sz = 0;
-		snprintf(path, sizeof path, "%s/export.json", export_dir);
-		char* ej = read_file(path, &sz);
-		if (ej)
-			export_fps = json_number_at(ej, "playback_fps", 0), free(ej);
-	}
-	/* The game only needs time as the explosion plays: EmberGen's export plays a frame every 1 / playback_fps seconds,
-	 * so a second of simulation lasts 1 / (playback_fps * spacing) seconds, spacing the simulation time between the
-	 * export's frames (every frame is stored, evenly spaced). The explosion lasts from its first frame to the end of its
-	 * last, one more 1 / playback_fps. */
-	if (!(export_fps > 0)) {
-		fprintf(stderr, "%s/export.json: no playback_fps, the rate the export plays its frames at\n", export_dir);
-		return 1;
-	}
-	const double spacing  = sim_spacing;
+	/* 7. the YAML file. The game only needs time as the explosion plays: EmberGen's export plays a frame every
+	 * 1 / playback_fps seconds, so a second of simulation lasts 1 / (playback_fps * spacing) seconds, spacing the
+	 * simulation time between the export's frames (every frame is stored, evenly spaced). The explosion lasts from its
+	 * first frame to the end of its last, one more 1 / playback_fps. */
+	const double export_fps = playback_fps;
+	const double spacing    = sim_spacing;
 	const double playback = spacing > 0 ? 1.0 / (export_fps * spacing) : 1.0;
 	const double duration = (frames[nf - 1].time - frames[0].time) * playback + 1.0 / export_fps;
 	snprintf(path, sizeof path, "%s/%s_sixway.yaml", out_dir, name);
@@ -1420,10 +1612,10 @@ int sixway_bake_main(int argc, char** argv) {
 			"is stored in\n",
 			fire_peak);
 	fprintf(y, "# the scale fitted for the VDB's velocity, already in the flows: %.6g\n", best);
-	fprintf(y, "pages: {size: %d, count: %d, levels: %d}\n", PAGE, pages, LEVELS);
-	fprintf(y, "flow_pages: {size: %d, count: %d, range: %g}  # the motion, over range times the pictures' width\n", PAGE / FLOW_DIV,
+	fprintf(y, "pages: {size: %d, count: %d, levels: %d}\n", page, pages, LEVELS);
+	fprintf(y, "flow_pages: {size: %d, count: %d, range: %g}  # the motion, over range times the pictures' width\n", page / FLOW_DIV,
 			flow_pages, FLOW_RANGE);
-	fprintf(y, "fire_pages: {size: %d, count: %d, levels: %d}  # the fire's own crops, where it shows\n", PAGE, fire_layers, LEVELS);
+	fprintf(y, "fire_pages: {size: %d, count: %d, levels: %d}  # the fire's own crops, where it shows\n", page, fire_layers, LEVELS);
 	fprintf(y, "maps: {");
 	for (int m = 0; m <= MAPS; ++m)
 		fprintf(y, "%s%s: %s_%s.ktx2", m ? ", " : "", map_names[m], name, map_names[m]);
@@ -1468,6 +1660,9 @@ int sixway_bake_main(int argc, char** argv) {
 		for (char* line = strtok(lj, "\n"); line; line = strtok(NULL, "\n"))
 			fprintf(y, "  %s\n", line);
 		free(lj);
+	} else {
+		fprintf(y, "colour_treatment:  # fitted from cam_front's layer \"%s\"\n", fitted.sdr_layer);
+		volume_look_write(y, &fitted, "  ");
 	}
 	fclose(y);
 	/* the cells (CELL above): "SIXCELL1", then little-endian uint32 values: the version, the cell's size in pixels, the
@@ -1489,9 +1684,16 @@ int sixway_bake_main(int argc, char** argv) {
 	fwrite(cell_rects, 4, (size_t)cell_count, cf);
 	fclose(cf);
 	free(cell_rects), free(cell_first), free(cell_n);
-	printf("PAGES %d of %d pixels, %d flow pages of %d: %.1f MB on the GPU, %.1f MB of files\n", pages, PAGE, flow_pages, PAGE / FLOW_DIV,
-		   gpu_bytes / 1e6, file_bytes / 1e6);
-	printf("DONE in %.1f s\n", now_s() - t_start);
+	printf("PAGES %d of %d pixels, %d flow pages of %d: %.1f MB on the GPU (up to %.1f MB with the tiles' padding), %.1f MB of "
+		   "files\n",
+		   pages, page, flow_pages, page / FLOW_DIV, gpu_bytes / 1e6,
+		   ((4.0 * pages + fire_layers) * page_bytes(page, LEVELS) + flow_pages * page_bytes(page / FLOW_DIV, 1)) / 1e6,
+		   file_bytes / 1e6);
+	step_end(&steps, "pages and files");
+	printf("DONE in %.1f s:", now_s() - t_start);
+	for (int s = 0; s < steps.count; ++s)
+		printf("%s %s %.1f s", s ? "," : "", steps.name[s], steps.seconds[s]);
+	printf("\n");
 	for (int i = 0; i < nf; ++i) {
 		free(frames[i].test), free(frames[i].vel), free(frames[i].flow);
 		for (int m = 0; m < MAPS; ++m)

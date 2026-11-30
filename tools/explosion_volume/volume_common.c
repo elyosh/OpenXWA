@@ -324,9 +324,9 @@ int read_npz_array(const char* path, const char* name, double* out, int max) {
 /* ---- Threads: a parallel loop over items, each thread with its index ---- */
 
 typedef struct Pool {
-	ItemFunc     func;
-	void*        ctx;
-	int          count, thread;
+	ItemFunc      func;
+	void*         ctx;
+	int           count, chunk;
 	SDL_AtomicInt next;
 } Pool;
 typedef struct PoolThread {
@@ -334,23 +334,32 @@ typedef struct PoolThread {
 	int   index;
 } PoolThread;
 
+/* The threads take the items a chunk at a time: one at a time, the shared counter cost more than small items. */
 static int SDLCALL pool_main(void* user) {
 	PoolThread* t = user;
 	for (;;) {
-		const int item = SDL_AddAtomicInt(&t->pool->next, 1);
-		if (item >= t->pool->count)
+		const int first = SDL_AddAtomicInt(&t->pool->next, t->pool->chunk);
+		if (first >= t->pool->count)
 			break;
-		t->pool->func(t->pool->ctx, item, t->index);
+		const int end = first + t->pool->chunk < t->pool->count ? first + t->pool->chunk : t->pool->count;
+		for (int item = first; item < end; ++item)
+			t->pool->func(t->pool->ctx, item, t->index);
 	}
 	return 0;
 }
 
 void parallel_for(int count, ItemFunc func, void* ctx) {
-	Pool pool = { func, ctx, count, 0 };
+	parallel_for_threads(count, g_threads, func, ctx);
+}
+
+void parallel_for_threads(int count, int max_threads, ItemFunc func, void* ctx) {
+	max_threads = max_threads < 1 ? 1 : max_threads > MAX_THREADS ? MAX_THREADS : max_threads;
+	const int n = max_threads < count ? max_threads : count;
+	/* about 8 chunks per thread, so the threads still finish together */
+	Pool pool = { func, ctx, count, n > 0 && count / (8 * n) > 1 ? count / (8 * n) : 1 };
 	SDL_SetAtomicInt(&pool.next, 0);
 	PoolThread  args[MAX_THREADS];
 	SDL_Thread* threads[MAX_THREADS];
-	const int   n = g_threads < count ? g_threads : count;
 	for (int i = 1; i < n; ++i) {
 		args[i]    = (PoolThread) { &pool, i };
 		threads[i] = SDL_CreateThread(pool_main, "fit", &args[i]);

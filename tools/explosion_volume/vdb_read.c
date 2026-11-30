@@ -19,17 +19,32 @@
 
 #include "volume_common.h"
 
+#ifdef _WIN32
+#define vdb_fseek _fseeki64
+#define vdb_ftell _ftelli64
+#else
+#define vdb_fseek fseeko
+#define vdb_ftell ftello
+#endif
+
 #define VDB_MAGIC 0x56444220LL
 #define FILE_VERSION_NODE_MASK_COMPRESSION 222
 #define FILE_VERSION_GRID_INSTANCING 216
 #define NO_MASK_AND_ALL_VALS 6
+/* the file is read in pieces of this size, in order */
+#define READ_PIECE ((size_t)8 << 20)
 
+/* The file, read as the parse goes: p holds the whole file's size, each byte at its offset, but only the parts the
+ * parse takes are read into it. skip() passes over bytes without reading them (the values of the grids that aren't
+ * asked for), so their memory is never touched either. */
 typedef struct Reader {
-	const uint8_t* p;
-	size_t         size, at;
-	char*          err;
-	size_t         err_size;
-	int            failed;
+	uint8_t* p;
+	size_t   size, at;
+	FILE*    file;
+	size_t   loaded, file_at; /* p holds the file up to loaded (but for what was skipped); the file's position */
+	char*    err;
+	size_t   err_size;
+	int      failed;
 } Reader;
 
 static int fail(Reader* r, const char* what) {
@@ -39,14 +54,39 @@ static int fail(Reader* r, const char* what) {
 	return 0;
 }
 
+/* Reads the file up to end at least, from where the parse is when it skipped past what was read. */
+static int load(Reader* r, size_t end) {
+	if (end <= r->loaded)
+		return 1;
+	const size_t from = r->loaded > r->at ? r->loaded : r->at;
+	size_t       to   = from + READ_PIECE > end ? from + READ_PIECE : end;
+	to                = to < r->size ? to : r->size;
+	if (r->file_at != from && vdb_fseek(r->file, (long long)from, SEEK_SET) != 0)
+		return fail(r, "the file can't be read");
+	if (fread(r->p + from, 1, to - from, r->file) != to - from)
+		return fail(r, "the file can't be read");
+	r->loaded = r->file_at = to;
+	return 1;
+}
+
 static const uint8_t* take(Reader* r, size_t n) {
 	if (r->failed || r->size - r->at < n) {
 		fail(r, "the file ends too early");
 		return NULL;
 	}
+	if (!load(r, r->at + n))
+		return NULL;
 	const uint8_t* q = r->p + r->at;
 	r->at += n;
 	return q;
+}
+
+/* Passes over n bytes without reading them. */
+static int skip(Reader* r, size_t n) {
+	if (r->failed || r->size - r->at < n)
+		return fail(r, "the file ends too early");
+	r->at += n;
+	return 1;
 }
 
 static uint32_t u32(Reader* r) {
@@ -153,8 +193,8 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
 	const uint8_t* values = node_values(r, g, n);
 	if (!values)
 		return 0;
-	/* the tiles: every value without a child */
-	for (size_t i = 0; i < n; ++i) {
+	/* the tiles: every value without a child (a grid that isn't read only needs the structure) */
+	for (size_t i = 0; i < n && g->dense; ++i) {
 		if (child_mask[i >> 3] >> (i & 7) & 1)
 			continue;
 		float     v[3];
@@ -245,11 +285,19 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 	}
 	if (r->failed || !transform(r, g->dense))
 		return 0;
-	if (g->dense && !g->dense->values) {
-		const int* s = g->dense->size;
+	if (g->dense) {
+		VdbDense*  d = g->dense;
+		const int* s = d->size;
 		if (s[0] <= 0 || s[1] <= 0 || s[2] <= 0)
 			return fail(r, "no box to read: none given, and no original_texture_resolution in the grid's metadata");
-		g->dense->values = malloc((size_t)s[0] * s[1] * s[2] * g->channels * sizeof(float));
+		const size_t need = (size_t)s[0] * s[1] * s[2] * g->channels;
+		if (d->capacity < need) {
+			free(d->values);
+			d->values   = malloc(need * sizeof(float));
+			d->capacity = d->values ? need : 0;
+			if (!d->values)
+				return fail(r, "out of memory");
+		}
 	}
 	/* the topology: the buffer count, then the root */
 	if ((int32_t)u32(r) != 1)
@@ -277,7 +325,13 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 		if (!internal_topology(r, g, at, 2))
 			return 0;
 	}
-	/* the buffers: each leaf's value mask again, then its values */
+	/* the buffers: each leaf's value mask again, then its values. A grid that isn't read is passed over whole, without
+	 * touching its bytes, so the mapped file doesn't read them from the disk: each leaf's buffer has the same size
+	 * without compression. */
+	if (!g->dense) {
+		const size_t leaf_bytes = 64 + 1 + (size_t)512 * g->channels * (g->half ? 2 : 4);
+		return skip(r, leaf_bytes * g->leaf_count);
+	}
 	for (size_t li = 0; li < g->leaf_count && !r->failed; ++li) {
 		if (!take(r, 64))
 			return 0;
@@ -301,14 +355,32 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 
 int vdb_read_dense(const char* path, const char* const* names, int count, const int lo[3], const int size[3], VdbDense* out,
 				   char* err, size_t err_size) {
-	size_t   file_size = 0;
-	uint8_t* data      = (uint8_t*)read_file(path, &file_size);
+	memset(out, 0, sizeof *out * (size_t)count);
+	return vdb_read_dense_reuse(path, names, count, lo, size, out, err, err_size);
+}
+
+int vdb_read_dense_reuse(const char* path, const char* const* names, int count, const int lo[3], const int size[3],
+						 VdbDense* out, char* err, size_t err_size) {
+	FILE*     file      = fopen(path, "rb");
+	long long file_size = -1;
+	if (file && vdb_fseek(file, 0, SEEK_END) == 0)
+		file_size = (long long)vdb_ftell(file);
+	uint8_t* data = file && file_size > 0 && vdb_fseek(file, 0, SEEK_SET) == 0 ? malloc((size_t)file_size) : NULL;
 	if (!data) {
+		if (file)
+			fclose(file);
 		snprintf(err, err_size, "%s: can't be read", path);
 		return 0;
 	}
-	Reader r = { data, file_size, 0, err, err_size, 0 };
-	memset(out, 0, sizeof *out * (size_t)count);
+	setvbuf(file, NULL, _IONBF, 0); /* the pieces are large: read straight into data */
+	Reader r = { data, (size_t)file_size, 0, file, 0, 0, err, err_size, 0 };
+	/* everything but the values, kept for this read */
+	for (int k = 0; k < count; ++k) {
+		float* const values   = out[k].values;
+		const size_t capacity = out[k].capacity;
+		memset(&out[k], 0, sizeof out[k]);
+		out[k].values = values, out[k].capacity = capacity;
+	}
 	int found = 0;
 	if (i64(&r) != VDB_MAGIC)
 		fail(&r, "not a VDB file");
@@ -353,7 +425,7 @@ int vdb_read_dense(const char* path, const char* const* names, int count, const 
 		}
 		g.half = strstr(type, "_HalfFloat") != NULL;
 		for (int k = 0; k < count; ++k)
-			if (!strcmp(names[k], name) && !out[k].values) {
+			if (!strcmp(names[k], name) && !out[k].name[0]) {
 				VdbDense* d = &out[k];
 				snprintf(d->name, sizeof d->name, "%s", name);
 				d->channels        = g.channels;
@@ -371,6 +443,7 @@ int vdb_read_dense(const char* path, const char* const* names, int count, const 
 		read_grid(&r, &g, version);
 		free(g.leaves);
 	}
+	fclose(file);
 	free(data);
 	if (!r.failed && found < count)
 		for (int k = 0; k < count; ++k)
@@ -394,5 +467,6 @@ int vdb_read_dense(const char* path, const char* const* names, int count, const 
 
 void vdb_dense_free(VdbDense* d) {
 	free(d->values);
-	d->values = NULL;
+	d->values   = NULL;
+	d->capacity = 0;
 }

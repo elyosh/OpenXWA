@@ -42,6 +42,8 @@ int read_npz_array(const char* path, const char* name, double* out, int max);
 typedef void (*ItemFunc)(void* ctx, int item, int thread);
 /* func(ctx, item, thread) for every item in [0, count), on g_threads threads. */
 void parallel_for(int count, ItemFunc func, void* ctx);
+/* The same on at most `threads` threads: for items that each hold much memory, such as whole files. */
+void parallel_for_threads(int count, int threads, ItemFunc func, void* ctx);
 
 /* scipy.ndimage.gaussian_filter of an n^3 cube (mode "reflect", truncate 4); a malloc'd result. */
 float* gaussian_cube(const float* src, int n, double sigma);

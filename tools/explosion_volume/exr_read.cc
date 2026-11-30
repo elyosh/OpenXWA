@@ -76,3 +76,30 @@ extern "C" int exr_read_channels(const char* path, int count, const char* const*
 		}
 	return ok;
 }
+
+extern "C" int exr_channel_names(const char* path, char*** names, char* err, size_t err_size) {
+	EXRVersion  version;
+	EXRHeader   header;
+	const char* message = nullptr;
+	*names = nullptr;
+	if (ParseEXRVersionFromFile(&version, path) != TINYEXR_SUCCESS) {
+		snprintf(err, err_size, "%s: not an EXR file", path);
+		return -1;
+	}
+	if (version.multipart || version.non_image || version.tiled) {
+		snprintf(err, err_size, "%s: only single-part scanline EXR files are read", path);
+		return -1;
+	}
+	InitEXRHeader(&header);
+	if (ParseEXRHeaderFromFile(&header, &version, path, &message) != TINYEXR_SUCCESS) {
+		snprintf(err, err_size, "%s: %s", path, message ? message : "header not read");
+		FreeEXRErrorMessage(message);
+		return -1;
+	}
+	const int count = header.num_channels;
+	*names          = (char**)malloc(sizeof(char*) * (size_t)(count > 0 ? count : 1));
+	for (int c = 0; c < count; ++c)
+		(*names)[c] = strdup(header.channels[c].name);
+	FreeEXRHeader(&header);
+	return count;
+}

@@ -16,6 +16,10 @@ extern "C" {
 int exr_read_channels(const char* path, int count, const char* const* names, int* width, int* height, float** out,
 					  char* err, size_t err_size);
 
+/* The names of a scanline EXR's channels, from its header: on success returns their count and sets *names to a malloc'd
+ * array of malloc'd strings, which the caller frees. On failure returns -1 and writes the reason to err. */
+int exr_channel_names(const char* path, char*** names, char* err, size_t err_size);
+
 #ifdef __cplusplus
 }
 #endif

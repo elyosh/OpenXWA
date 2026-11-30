@@ -1369,11 +1369,18 @@ static int bake_pack(const char* grids_dir, const char* tables_dir, const char* 
 /* ---- main ---- */
 
 static const char* USAGE =
-	"Usage: volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
+	"Usage: volume_bake sixway [--pixels N] [--max-error E] [--look FILE] [--playback-fps N] [--width M] [--threads N]\n"
+	"                        [--frames FIRST-LAST] EXPORT_DIR OUT_DIR NAME\n"
+	"       volume_bake look EXPORT_DIR OUT_JSON\n"
+	"       volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
 	"       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
 	"                        [--work DIR] FOLDER NAME\n"
 	"       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
 	"                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
+	"  sixway: a six-way flipbook, OUT_DIR/NAME_sixway.yaml and its textures, from an EmberGen export made\n"
+	"         to the recipe in modding/explosions.md. Its look is fitted from cam_front's Render All and\n"
+	"         its SDR layer, or read from --look FILE.\n"
+	"  look:  the look fitted from an export's cam_front pictures, written to OUT_JSON, for --look.\n"
 	"  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
 	"         the pack.\n"
 	"  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, "
@@ -1407,6 +1414,8 @@ int sixway_codec_main(int argc, char** argv);
 int sixway_vdb_check_main(int argc, char** argv);
 int sixway_bake_main(int argc, char** argv);
 int sixway_check_main(int argc, char** argv);
+/* volume_look.c: an explosion's look (volume_bake look) */
+int volume_look_main(int argc, char** argv);
 
 int main(int argc, char** argv) {
 	if (argc < 2 || !strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")) {
@@ -1417,6 +1426,8 @@ int main(int argc, char** argv) {
 		return sixway_codec_main(argc, argv);
 	if (!strcmp(argv[1], "sixway"))
 		return sixway_bake_main(argc, argv);
+	if (!strcmp(argv[1], "look"))
+		return volume_look_main(argc, argv);
 	if (!strcmp(argv[1], "sixway-check"))
 		return sixway_check_main(argc, argv);
 	if (!strcmp(argv[1], "vdb-check"))

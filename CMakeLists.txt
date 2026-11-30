@@ -700,9 +700,18 @@ if(XWA_BUILD_TOOLS)
         tools/explosion_volume/volume_bake.c
         tools/explosion_volume/volume_flipbook.c
         tools/explosion_volume/volume_sixway.c
+        tools/explosion_volume/volume_sixway_light.c
+        tools/explosion_volume/volume_look.c
         tools/explosion_volume/vdb_read.c
         tools/explosion_volume/volume_model.c
-        tools/explosion_volume/volume_common.c)
+        tools/explosion_volume/volume_common.c
+        tools/explosion_volume/exr_read.cc
+        tools/explosion_volume/stb_zlib.c)
+    target_include_directories(volume_bake PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
+    # Its libraries already have stb_image_write.
+    target_compile_definitions(volume_bake PRIVATE STB_ZLIB_NO_WRITE)
     find_package(zstd REQUIRED CONFIG)
     # The glow in BC7: imgbake's encoder.
     # The flipbook's atlases: the mod importer's sprite packer.
