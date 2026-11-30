@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 
+#include "aeron/scene/particles.h"
 #include "aeron/scene/sixway_effect.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -51,8 +52,9 @@ typedef struct XwaExplosionLayersFrame {
 	/* the scene's origin in the game's world, and the main camera in the scene */
 	int32_t origin_world[3];
 	float camera_scene_pos[3];
-	/* the main camera's view direction, unit length */
+	/* the main camera's view direction and its up, unit length */
 	float camera_forward[3];
+	float camera_up[3];
 	/* each view's planes, facing inward and normalised, to skip what no view sees; with 0 views, nothing is
 	   skipped */
 	const float (*frustums)[5][4];
@@ -186,6 +188,30 @@ void XwaExplosionLayers_SetPreviewNewSeed(int new_seed);
 void XwaExplosionLayers_SetPreviewSpeed(float speed);
 /* Whether a preview is shown, or will be on the next frame. */
 int XwaExplosionLayers_PreviewShowing(void);
+
+/* ---- the debug window's test particles ---- */
+
+/* Particles (aeron/scene/particles.h) of one six-way flipbook, until the effects have particle layers. They're
+   born at a point in front of the main camera and leave toward the camera's up, on the preview's clock
+   (XwaExplosionLayers_SetPreviewSpeed). Each one plays its flipbook once over its life and fades out. */
+typedef struct XwaParticlePreview {
+	int flipbook;         /* for XwaExplosionEffects_SixwayAt */
+	float rate_per_s;     /* births per second */
+	float lifetime_s;     /* how long each one lives */
+	float speed_m_per_s;  /* its speed at birth */
+	float cone_degrees;   /* the half angle of the cone around the camera's up that they leave in */
+	float size_start_m;   /* its width at birth and at its death */
+	float size_end_m;
+	float distance_m;     /* from the camera, straight ahead */
+} XwaParticlePreview;
+
+/* Emits `particles` from the next frame, in place of the ones before. */
+void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles);
+void XwaExplosionLayers_StopParticles(void);
+/* How many test particles may be alive, or -1 when none are emitted. */
+int XwaExplosionLayers_ParticleCount(void);
+/* The test particles' ring for this frame's scene (AeronScene_AddParticles), or NULL. */
+const AeronSceneParticlesDesc* XwaExplosionLayers_Particles(void);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
 void XwaExplosionLayers_RequestReload(void);

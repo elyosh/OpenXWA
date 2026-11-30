@@ -1124,8 +1124,10 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	if (Aeron_DebugUiVisible() && snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
-	/* The effects preview runs on its own clock, so a paused flight is drawn on every frame while it shows. */
-	if ((XwaExplosionLayers_PreviewShowing() || XwaExplosionLayers_ReloadPending()) &&
+	/* The effects preview and its test particles run on their own clock, so a paused flight is drawn on every
+	 * frame while they show. */
+	if ((XwaExplosionLayers_PreviewShowing() || XwaExplosionLayers_ParticleCount() >= 0 ||
+		 XwaExplosionLayers_ReloadPending()) &&
 		snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}

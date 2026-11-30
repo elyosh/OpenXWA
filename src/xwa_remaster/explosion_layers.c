@@ -165,6 +165,27 @@ typedef struct LxPreview {
 	uint64_t last_us;
 } LxPreview;
 
+/* The debug window's test particles (XwaExplosionLayers_StartParticles). */
+typedef struct LxParticles {
+	uint8_t requested, emitting;
+	XwaParticlePreview settings;
+	char flipbook[XWA_EFFECT_NAME_MAX]; /* to find it again after a reload */
+	AeronParticleRing* ring;
+	/* where they're born in the game's world, which is also the ring's origin, and the direction they leave in */
+	double world[3];
+	float up[3];
+	int region;
+	/* their clock, in seconds, now and on the previous frame */
+	double time, prev_time;
+	/* the part of a birth that this frame didn't make, for the next one */
+	float owed;
+	/* the births so far, which pick their random values */
+	uint32_t born;
+	uint64_t last_us;
+	AeronSceneParticlesDesc desc;
+	int has_desc;
+} LxParticles;
+
 static struct {
 	int loaded;
 	struct XwaRemasterAssets* assets; /* the frame's */
@@ -216,6 +237,7 @@ static struct {
 	} groups[64];
 	int group_count;
 	LxPreview preview;
+	LxParticles particles;
 	/* A reload waiting for the next frame, and the last reload's problems: their count, or -1 when the mod's
 	   file couldn't be read. */
 	uint8_t reload_requested;
@@ -319,6 +341,7 @@ static void lx_drop_all_effects(void) {
 void XwaExplosionLayers_Shutdown(void) {
 	lx_drop_all_effects();
 	free(g.preview.effect.copies);
+	AeronParticleRing_Destroy(g.particles.ring);
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (g.flipbooks[i])
 			AeronSixwayEffect_Release(g.flipbooks[i]);
@@ -2080,6 +2103,116 @@ void XwaExplosionLayers_SetPreviewSpeed(float speed) { g.preview.speed = fmaxf(s
 
 int XwaExplosionLayers_PreviewShowing(void) { return g.preview.showing || g.preview.requested; }
 
+/* ---- the debug window's test particles ---- */
+
+/* The most births in one frame. */
+#define LX_MAX_FRAME_BIRTHS 4096
+
+/* Starts the test particles again with an empty ring, from flipbook p->flipbook. They stop when there's no such
+   flipbook anymore. */
+static void lx_particles_start(LxParticles* p) {
+	AeronParticleRing_Destroy(p->ring);
+	p->ring = NULL;
+	p->emitting = 0;
+	const AeronSixwayEffectAsset* asset = lx_find_flipbook(p->flipbook);
+	if (!asset)
+		return;
+	const float alive = p->settings.rate_per_s * p->settings.lifetime_s;
+	const float capacity = fminf(ceilf(alive * 1.25f) + 16.0f, (float)AERON_PARTICLE_RING_MAX);
+	p->ring = AeronParticleRing_Create(asset, (uint32_t)capacity);
+	p->emitting = p->ring != NULL;
+	p->time = p->prev_time = 0.0;
+	p->owed = 0.0f;
+	p->born = 0;
+}
+
+/* Places the test particles' emitter in front of the main camera when they start or the camera changes region,
+   and makes the frame's births. */
+static void lx_update_particles(const XwaExplosionLayersFrame* frame) {
+	LxParticles* p = &g.particles;
+	p->has_desc = 0;
+	const uint64_t now_us = Aeron_NowUs();
+	/* on the preview's clock: at most a tenth of a second per frame, times its speed */
+	const float elapsed_s =
+		(p->last_us ? fminf((float)((double)(now_us - p->last_us) * 1e-6), 0.1f) : 0.0f) * g.preview.speed;
+	p->last_us = now_us;
+	if (p->requested || (p->emitting && p->region != g.region)) {
+		p->requested = 0;
+		const float distance = p->settings.distance_m * AERON_OPT_UNITS_PER_METER;
+		for (int i = 0; i < 3; ++i) {
+			p->world[i] = g.camera_world[i] + (double)(frame->camera_forward[i] * distance);
+			p->up[i] = frame->camera_up[i];
+		}
+		p->region = g.region;
+		lx_particles_start(p);
+	}
+	if (!p->emitting)
+		return;
+	p->prev_time = p->time;
+	p->time += elapsed_s;
+	const XwaParticlePreview* settings = &p->settings;
+	const float due = p->owed + settings->rate_per_s * elapsed_s;
+	const uint32_t count = due < (float)LX_MAX_FRAME_BIRTHS ? (uint32_t)due : LX_MAX_FRAME_BIRTHS;
+	p->owed = due < (float)LX_MAX_FRAME_BIRTHS ? due - (float)count : 0.0f;
+	static AeronParticleBirth births[LX_MAX_FRAME_BIRTHS];
+	const float speed = settings->speed_m_per_s * AERON_OPT_UNITS_PER_METER;
+	const float duration = AeronSixwayEffect_Duration(lx_find_flipbook(p->flipbook));
+	for (uint32_t i = 0; i < count; ++i, ++p->born) {
+		float random[4];
+		for (uint32_t key = 0; key < 4; ++key)
+			random[key] = XwaEffectHash_Fraction(XwaEffectHash(0, 0, 0, p->born, key));
+		float direction[3] = { p->up[0], p->up[1], p->up[2] };
+		lx_turn_in_cone(direction, settings->cone_degrees, random[0], random[1]);
+		/* spread evenly over the time since the last frame */
+		births[i] = (AeronParticleBirth) {
+			.time = p->prev_time + (double)elapsed_s * (double)(i + 1) / (double)count,
+			.velocity = { direction[0] * speed, direction[1] * speed, direction[2] * speed },
+			.lifetime = settings->lifetime_s,
+			.size_start = settings->size_start_m * AERON_OPT_UNITS_PER_METER,
+			.size_end = settings->size_end_m * AERON_OPT_UNITS_PER_METER,
+			.size_power = 1.0f,
+			.opacity_start = 1.0f,
+			.fire_start = 1.0f,
+			.fire_end = 1.0f,
+			.roll = 2.0f * LX_PI * random[2],
+			.flipbook_speed = duration / settings->lifetime_s,
+			.mirror = random[3] < 0.5f,
+		};
+	}
+	(void)AeronParticleRing_Add(p->ring, births, count);
+	p->desc = (AeronSceneParticlesDesc) {
+		.ring = p->ring, .time = p->time, .prev_time = p->prev_time, .smoke_lighting = 1.0f, .flow = 1
+	};
+	lx_to_scene(frame, p->world, p->desc.origin);
+	p->has_desc = 1;
+}
+
+void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles) {
+	const char* name = particles ? XwaExplosionEffects_SixwayAt(particles->flipbook) : NULL;
+	if (!name || !(particles->rate_per_s > 0.0f) || !(particles->lifetime_s > 0.0f) ||
+		!(particles->size_start_m > 0.0f) || !(particles->size_end_m > 0.0f))
+		return;
+	g.particles.settings = *particles;
+	snprintf(g.particles.flipbook, sizeof g.particles.flipbook, "%s", name);
+	g.particles.requested = 1;
+}
+
+void XwaExplosionLayers_StopParticles(void) {
+	AeronParticleRing_Destroy(g.particles.ring);
+	g.particles.ring = NULL;
+	g.particles.requested = 0;
+	g.particles.emitting = 0;
+	g.particles.has_desc = 0;
+}
+
+int XwaExplosionLayers_ParticleCount(void) {
+	return g.particles.emitting ? (int)AeronParticleRing_Count(g.particles.ring, g.particles.time) : -1;
+}
+
+const AeronSceneParticlesDesc* XwaExplosionLayers_Particles(void) {
+	return g.particles.has_desc ? &g.particles.desc : NULL;
+}
+
 /* ---- reloading the effect files ---- */
 
 #define LX_RELOAD_LINES 64
@@ -2149,6 +2282,9 @@ static void lx_reload(const XwaExplosionLayersFrame* frame) {
 		g.unplaced_snapshot_tick = 0;
 		if (g.preview.showing)
 			lx_preview_start(&g.preview);
+		/* the test particles draw from a flipbook that was just loaded again */
+		if (g.particles.emitting)
+			lx_particles_start(&g.particles);
 	}
 	Aeron_LogSetThreadSink(previous_sink, previous_user);
 	char category[64];
@@ -2178,6 +2314,7 @@ int XwaExplosionLayers_ReloadProblems(const char** message) {
 }
 
 void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
+	g.particles.has_desc = 0;
 	g.item_count = 0;
 	g.light_count = 0;
 	g.flare_count = 0;
@@ -2245,6 +2382,7 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 		if (g.effects[n].explosion_exists && g.effects[n].slot < g.slot_capacity)
 			g.effect_of_slot[g.effects[n].slot] = n + 1;
 	lx_update_preview(frame);
+	lx_update_particles(frame);
 }
 
 /* ---- the frame's results ---- */

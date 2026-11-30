@@ -9188,6 +9188,12 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		if (s.view_count > 0) {
 			memcpy(layers.camera_forward, frustums[0][4], sizeof layers.camera_forward);
 		}
+		/* the rows of the camera's rotation are its right, down and forward */
+		float camera_rows[9];
+		fl_quat_to_mat3(main_camera->ori, camera_rows);
+		for (int axis = 0; axis < 3; axis++) {
+			layers.camera_up[axis] = -camera_rows[3 + axis];
+		}
 		XwaExplosionLayers_Update(&layers);
 	}
 	XwaRemasterHud_PrepareFrame(cmd, snap, assets, hud_view, hud_w, hud_h);
@@ -9451,6 +9457,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 												.smoke_lighting = s.volume_explosions.smoke_lighting };
 		XwaVolumeExplosions_SetLighting(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL, &light);
 		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
+	}
+	/* the debug window's test particles */
+	const AeronSceneParticlesDesc* test_particles = XwaExplosionLayers_Particles();
+	if (test_particles && !cam->map_mode) {
+		AeronScene_AddParticles(s.scene, test_particles);
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {
