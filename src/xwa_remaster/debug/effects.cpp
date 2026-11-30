@@ -7,10 +7,10 @@
 #include "xwa_remaster/debug/debug_internal.h"
 
 #include "aeron/scene/volume_effect.h"
-#include "xwa_remaster/explosion_layers.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/volume_explosions.h"
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #include <stdio.h>
@@ -342,7 +342,7 @@ static void xwa_window_laser_bolts(void*) {
 /* The game's records of its explosions and particle effects (effect_records.h): the explosions of the
  * camera's region with their cause, and the counts of the unplaced explosions and the particle requests since
  * the window opened. */
-static uint32_t s_unplaced_seen[XWA_EXPLOSION_CAUSE_COUNT];
+static uint32_t s_unplaced_seen[XWA_EFFECT_CAUSE_COUNT];
 static uint32_t s_requests_seen[XWA_PARTICLE_SITE_COUNT];
 static const XwaSnapshot* s_last_counted;
 
@@ -357,35 +357,35 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		s_last_counted = snap;
 		for (uint32_t i = 0; i < snap->unplaced_explosion_count; i++) {
 			const uint8_t cause = snap->unplaced_explosions[i].record.cause;
-			s_unplaced_seen[cause < XWA_EXPLOSION_CAUSE_COUNT ? cause : 0]++;
+			s_unplaced_seen[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
 		}
 		for (uint32_t i = 0; i < snap->particle_request_count; i++) {
 			const uint8_t site = snap->particle_requests[i].site;
 			s_requests_seen[site < XWA_PARTICLE_SITE_COUNT ? site : 0]++;
 		}
 	}
-	uint32_t by_cause[XWA_EXPLOSION_CAUSE_COUNT] = {};
+	uint32_t by_cause[XWA_EFFECT_CAUSE_COUNT] = {};
 	uint32_t explosions = 0;
 	for (uint32_t i = 0; i < snap->flight_object_count; i++) {
 		const XwaFlightObject* o = &snap->flight_objects[i];
 		if (o->genus == XWA_SNAP_GENUS_EXPLOSION) {
 			const uint8_t cause = o->explosion != nullptr ? o->explosion->cause : 0;
 			explosions++;
-			by_cause[cause < XWA_EXPLOSION_CAUSE_COUNT ? cause : 0]++;
+			by_cause[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
 		}
 	}
 	ImGui::Text("%u explosions in the camera's region; tick %u", explosions, snap->effect_tick);
 	{
 		int effects = 0, lingering = 0, items = 0, dropped = 0;
-		XwaExplosionLayers_Counts(&effects, &lingering, &items, &dropped);
+		XwaEffectLayers_Counts(&effects, &lingering, &items, &dropped);
 		ImGui::Text("%d effects drawn, %d lingering; %d sprites and shockwaves; %d copies dropped", effects,
 					lingering, items, dropped);
 		ImGui::SetItemTooltip(
-			"Effects: the explosion effects (explosion_effects.yaml) being drawn.\n"
+			"Effects: the effects (effects.yaml) being drawn.\n"
 			"Lingering: effects still playing after their explosion ended.\n"
 			"Sprites and shockwaves: what the effects drew this frame.\n"
 			"Copies dropped: copies left out since the flight started, because a limit was reached.");
-		ImGui::Text("%d dying craft with a dying effect", XwaExplosionLayers_SequenceCount());
+		ImGui::Text("%d dying craft with a dying effect", XwaEffectLayers_SequenceCount());
 		ImGui::SetItemTooltip(
 			"Craft whose dying rule gives them an effect: its layers on the craft, and the\n"
 			"effects of its while_dying entries.");
@@ -399,13 +399,13 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		ImGui::TableSetupColumn("Now");
 		ImGui::TableSetupColumn("Dropped");
 		ImGui::TableHeadersRow();
-		for (int c = 1; c < XWA_EXPLOSION_CAUSE_COUNT; c++) {
+		for (int c = 1; c < XWA_EFFECT_CAUSE_COUNT; c++) {
 			if (by_cause[c] == 0 && s_unplaced_seen[c] == 0) {
 				continue;
 			}
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(XwaExplosionCause_Name(c));
+			ImGui::TextUnformatted(XwaEffectCause_Name(c));
 			ImGui::TableNextColumn();
 			ImGui::Text("%u", by_cause[c]);
 			ImGui::TableNextColumn();
@@ -453,7 +453,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 				ImGui::TableNextColumn();
 				ImGui::Text("%u", o->object_type);
 				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(XwaExplosionCause_Name(r != nullptr ? r->cause : 0));
+				ImGui::TextUnformatted(XwaEffectCause_Name(r != nullptr ? r->cause : 0));
 				if (r == nullptr) {
 					continue;
 				}
@@ -477,19 +477,19 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 				}
 				/* the effect that the rules picked, its variant, and which entry of the rule picked it */
 				ImGui::TableNextColumn();
-				const XwaExplosionEffect* e = XwaExplosionEffects_Effect(r->effect);
-				if (r->effect == XWA_EXPLOSION_EFFECT_HIDDEN) {
+				const XwaEffect* e = XwaEffects_Effect(r->effect);
+				if (r->effect == XWA_EFFECT_HIDDEN) {
 					ImGui::TextUnformatted("none");
 				} else if (e != nullptr) {
 					ImGui::Text(e->variant_count > 1 ? "%s (%u)" : "%s", e->name, r->variant + 1u);
 				}
 				ImGui::TableNextColumn();
-				const XwaExplosionPick pick = XwaExplosionEffects_Pick(r, o->slot);
+				const XwaEffectPick pick = XwaEffects_Pick(r, o->slot);
 				static const char* const kRuleEntryNames[] = { "", "default", "genus", "type", "weapon" };
-				const int entry = pick.rule_entry & ~(XWA_EXPLOSION_RULE_SHIELDED | XWA_EXPLOSION_RULE_MODEL);
-				if (entry != XWA_EXPLOSION_RULE_NONE) {
-					ImGui::Text("%s%s%s", pick.rule_entry & XWA_EXPLOSION_RULE_MODEL ? "model " : "",
-								pick.rule_entry & XWA_EXPLOSION_RULE_SHIELDED ? "shielded " : "",
+				const int entry = pick.rule_entry & ~(XWA_EFFECT_RULE_SHIELDED | XWA_EFFECT_RULE_MODEL);
+				if (entry != XWA_EFFECT_RULE_NONE) {
+					ImGui::Text("%s%s%s", pick.rule_entry & XWA_EFFECT_RULE_MODEL ? "model " : "",
+								pick.rule_entry & XWA_EFFECT_RULE_SHIELDED ? "shielded " : "",
 								kRuleEntryNames[entry]);
 				}
 			}
@@ -499,19 +499,19 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	}
 }
 
-/* The effect previewed in front of the camera (XwaExplosionLayers_SpawnPreview). The effect is kept by name,
+/* The effect previewed in front of the camera (XwaEffectLayers_SpawnPreview). The effect is kept by name,
  * since a reload can change the indices. */
 static char s_preview_effect[XWA_EFFECT_NAME_MAX];
-static XwaExplosionPreview s_preview = { 0, 0, 20.0f, 150.0f, 0, 1.0f };
+static XwaEffectPreview s_preview = { 0, 0, 20.0f, 150.0f, 0, 1.0f };
 static float s_preview_speed = 1.0f;
 static bool s_preview_frozen = false;
 
 static void xwa_explosion_preview(void) {
-	int index = XwaExplosionEffects_Find(s_preview_effect);
-	const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(index);
+	int index = XwaEffects_Find(s_preview_effect);
+	const XwaEffect* effect = XwaEffects_Effect(index);
 	if (ImGui::BeginCombo("Effect", effect != nullptr ? effect->name : "")) {
-		for (int i = 0; i < XwaExplosionEffects_Count(); i++) {
-			const XwaExplosionEffect* e = XwaExplosionEffects_Effect(i);
+		for (int i = 0; i < XwaEffects_Count(); i++) {
+			const XwaEffect* e = XwaEffects_Effect(i);
 			/* an effect with only while_dying entries has nothing of its own to show */
 			if (e->variant_count < 1) {
 				continue;
@@ -536,35 +536,35 @@ static void xwa_explosion_preview(void) {
 	bool new_seed = s_preview.new_seed != 0;
 	if (ImGui::Checkbox("New seed each time", &new_seed)) {
 		s_preview.new_seed = new_seed;
-		XwaExplosionLayers_SetPreviewNewSeed(new_seed);
+		XwaEffectLayers_SetPreviewNewSeed(new_seed);
 	}
 	bool speed_changed =
 		ImGui::SliderFloat("Speed", &s_preview_speed, 0.05f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
 	speed_changed |= ImGui::Checkbox("Freeze", &s_preview_frozen);
 	s_preview.speed = s_preview_frozen ? 0.0f : s_preview_speed;
 	if (speed_changed) {
-		XwaExplosionLayers_SetPreviewSpeed(s_preview.speed);
+		XwaEffectLayers_SetPreviewSpeed(s_preview.speed);
 	}
 	ImGui::BeginDisabled(effect == nullptr);
 	if (ImGui::Button("Spawn")) {
 		s_preview.effect = index;
-		XwaExplosionLayers_SpawnPreview(&s_preview);
+		XwaEffectLayers_SpawnPreview(&s_preview);
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	ImGui::BeginDisabled(!XwaExplosionLayers_PreviewShowing());
+	ImGui::BeginDisabled(!XwaEffectLayers_PreviewShowing());
 	if (ImGui::Button("Stop")) {
-		XwaExplosionLayers_StopPreview();
+		XwaEffectLayers_StopPreview();
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	ImGui::BeginDisabled(XwaExplosionLayers_ReloadPending() != 0);
+	ImGui::BeginDisabled(XwaEffectLayers_ReloadPending() != 0);
 	if (ImGui::Button("Reload")) {
-		XwaExplosionLayers_RequestReload();
+		XwaEffectLayers_RequestReload();
 	}
 	ImGui::EndDisabled();
 	const char* message = "";
-	const int problems = XwaExplosionLayers_ReloadProblems(&message);
+	const int problems = XwaEffectLayers_ReloadProblems(&message);
 	if (problems != 0 && message[0] != '\0') {
 		ImGui::PushStyleColor(ImGuiCol_Text, problems < 0 ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
 		ImGui::TextWrapped("%s", message);
@@ -572,21 +572,21 @@ static void xwa_explosion_preview(void) {
 	}
 }
 
-/* The test particles (XwaExplosionLayers_StartParticles), at the preview's distance and on its clock. The
+/* The test particles (XwaEffectLayers_StartParticles), at the preview's distance and on its clock. The
  * flipbook is kept by name, since a reload can change the indices. */
 static char s_particle_flipbook[XWA_EFFECT_NAME_MAX];
 static XwaParticlePreview s_particles = { 0, 40.0f, 3.0f, 5.0f, 30.0f, 5.0f, 20.0f, 150.0f };
 
 static void xwa_particle_preview(void) {
 	int index = -1;
-	for (int i = 0; i < XwaExplosionEffects_SixwayCount(); i++) {
-		if (strcmp(XwaExplosionEffects_SixwayAt(i), s_particle_flipbook) == 0) {
+	for (int i = 0; i < XwaEffects_SixwayCount(); i++) {
+		if (strcmp(XwaEffects_SixwayAt(i), s_particle_flipbook) == 0) {
 			index = i;
 		}
 	}
 	if (ImGui::BeginCombo("Flipbook", index >= 0 ? s_particle_flipbook : "")) {
-		for (int i = 0; i < XwaExplosionEffects_SixwayCount(); i++) {
-			const char* name = XwaExplosionEffects_SixwayAt(i);
+		for (int i = 0; i < XwaEffects_SixwayCount(); i++) {
+			const char* name = XwaEffects_SixwayAt(i);
 			if (ImGui::Selectable(name, i == index)) {
 				snprintf(s_particle_flipbook, sizeof s_particle_flipbook, "%s", name);
 				index = i;
@@ -607,15 +607,15 @@ static void xwa_particle_preview(void) {
 	if (ImGui::Button("Emit")) {
 		s_particles.flipbook = index;
 		s_particles.distance_m = s_preview.distance_m;
-		XwaExplosionLayers_SetPreviewSpeed(s_preview.speed);
-		XwaExplosionLayers_StartParticles(&s_particles);
+		XwaEffectLayers_SetPreviewSpeed(s_preview.speed);
+		XwaEffectLayers_StartParticles(&s_particles);
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	const int alive = XwaExplosionLayers_ParticleCount();
+	const int alive = XwaEffectLayers_ParticleCount();
 	ImGui::BeginDisabled(alive < 0);
 	if (ImGui::Button("Stop##particles")) {
-		XwaExplosionLayers_StopParticles();
+		XwaEffectLayers_StopParticles();
 	}
 	ImGui::EndDisabled();
 	if (alive >= 0) {
@@ -644,7 +644,7 @@ static void xwa_window_explosions(void*) {
 	XwaFlightVolumeExplosionParams p;
 	XwaRemasterFlight_GetVolumeExplosions(&p);
 	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
-	ImGui::SetItemTooltip("Draws the volume layers of the explosion effects as volumes.\n"
+	ImGui::SetItemTooltip("Draws the volume layers of the effects as volumes.\n"
 						  "Off, they draw their fallback. Only the drawing changes.");
 	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SetItemTooltip("Scales the volumes. At 1, they have the size that their layer gives them.");
@@ -681,7 +681,7 @@ static void xwa_window_explosions(void*) {
 	}
 	const int assets = XwaVolumeExplosions_AssetCount();
 	if (!assets) {
-		ImGui::TextDisabled("The explosion effects use no volumes.");
+		ImGui::TextDisabled("The effects use no volumes.");
 		return;
 	}
 	ImGui::SeparatorText("Volumes");

@@ -202,7 +202,7 @@ static const XwaExplosionRecord* FilmState_SavedExplosion(uint32_t slot) {
 		return NULL;
 	}
 	record = XwaEffectRecords_Explosion(slot);
-	return record != NULL && (record->cause != XWA_EXPLOSION_CAUSE_NONE ||
+	return record != NULL && (record->cause != XWA_EFFECT_CAUSE_NONE ||
 							  record->source_slot != XWA_EFFECT_RECORD_NO_SLOT)
 			   ? record
 			   : NULL;

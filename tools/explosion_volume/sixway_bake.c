@@ -2,20 +2,22 @@
  * volume_bake sixway [options] EXPORT_DIR OUT_DIR NAME
  *
  * Bakes a six-way explosion flipbook (sixway.h).
- *   EXPORT_DIR: an EmberGen export made with the recipe in modding/explosions.md: cam_front, cam_right and cam_left
- *     (<name>_<frame>.exr), vdb (<name>_<frame>.vdb, with density and velocity), and export.json (playback_fps, and
- *     light_intensity if it isn't 100).
- *   Writes OUT_DIR/NAME_sixway.yaml, the textures OUT_DIR/NAME_<map>.ktx2 and the cells OUT_DIR/NAME_cells.bin. For an
- *   explosion effect, OUT_DIR is the mod's flight/effects/flipbooks.
- *   --pixels N: picture width (512); --width M: width the pictures cover, in metres (default: enough for the smoke of
- *   every frame); --frames FIRST-LAST: frames to use (all); --playback-fps N: overrides export.json's playback rate;
- *   --look FILE: use a look from volume_bake look instead of fitting it from cam_front's SDR layer; --max-error E: keep
- *   only the frames needed to rebuild the others within error E; --threads N (all cores).
+ *   EXPORT_DIR: an EmberGen export made with the recipe in modding/effects.md: cam_front, cam_right and
+ * cam_left
+ *     (<name>_<frame>.exr), vdb (<name>_<frame>.vdb, with density and velocity), and export.json
+ * (playback_fps, and light_intensity if it isn't 100). Writes OUT_DIR/NAME_sixway.yaml, the textures
+ * OUT_DIR/NAME_<map>.ktx2 and the cells OUT_DIR/NAME_cells.bin. For an effect, OUT_DIR is the mod's
+ * flight/effects/flipbooks.
+ *   --pixels N: picture width (512); --width M: width the pictures cover, in metres (default: enough for the
+ * smoke of every frame); --frames FIRST-LAST: frames to use (all); --playback-fps N: overrides export.json's
+ * playback rate;
+ *   --look FILE: use a look from volume_bake look instead of fitting it from cam_front's SDR layer;
+ * --max-error E: keep only the frames needed to rebuild the others within error E; --threads N (all cores).
  *
- * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure each
- * camera's albedo scale on them; solve the first frames' light weights; make every frame's maps and velocity; fit the velocity scale; with --max-error, pick the
- * frames to keep; make the flows; crop and pack the pages; write the YAML and cells files. The DONE line at the end
- * gives each step's time.
+ * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure
+ * each camera's albedo scale on them; solve the first frames' light weights; make every frame's maps and
+ * velocity; fit the velocity scale; with --max-error, pick the frames to keep; make the flows; crop and pack
+ * the pages; write the YAML and cells files. The DONE line at the end gives each step's time.
  */
 #include <math.h>
 #include <stdio.h>
@@ -685,8 +687,10 @@ int sixway_bake_main(int argc, char** argv) {
 	if (!options.look) {
 		char err[1024];
 		if (!sixway_look_from_export(options.export_dir, &fitted, err, sizeof err)) {
-			fprintf(stderr, "%s\nTo fit the look, export cam_front's Render All in SDR too (see modding/explosions.md), or give "
-							"--look FILE\n",
+			fprintf(stderr,
+					"%s\nTo fit the look, export cam_front's Render All in SDR too (see modding/effects.md), "
+					"or give "
+					"--look FILE\n",
 					err);
 			return 1;
 		}

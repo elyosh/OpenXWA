@@ -1,22 +1,24 @@
 /*
- * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work DIR]
- *                      FOLDER NAME
+ * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work
+ * DIR] FOLDER NAME
  *
- * Bakes the flat flipbook of an explosion volume. An effect's volume layer draws it where the volume itself isn't drawn
- * (modding/explosions.md). FOLDER is the mod's flight/effects/volumes, holding NAME.volume and NAME.yaml. Writes
- * FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by default).
+ * Bakes the flat flipbook of an explosion volume. An effect's volume layer draws it where the volume itself
+ * isn't drawn (modding/effects.md). FOLDER is the mod's flight/effects/volumes, holding NAME.volume and
+ * NAME.yaml. Writes FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by default).
  *
- * scene_capture (next to volume_bake by default) draws the volume alone, seen from far away along its z axis so the
- * view is nearly flat. It draws one picture per 64 ms, at the middle of the time it shows, for as long as the volume
- * lasts. Each picture covers the volume's extent (AeronVolumeEffect_Extent), centred on its origin. Effects draw the
- * flipbook at the size of the volume's largest smoke box, so the sprite and the volume match.
+ * scene_capture (next to volume_bake by default) draws the volume alone, seen from far away along its z axis
+ * so the view is nearly flat. It draws one picture per 64 ms, at the middle of the time it shows, for as long
+ * as the volume lasts. Each picture covers the volume's extent (AeronVolumeEffect_Extent), centred on its
+ * origin. Effects draw the flipbook at the size of the volume's largest smoke box, so the sprite and the
+ * volume match.
  *
- * Each frame is drawn twice, over black and over white: the black picture is the premultiplied colour, and the
- * difference gives the alpha. The colour is divided by `peak`, sRGB-encoded and premultiplied. By default `peak` is
- * the 99.9th percentile of the lit pixels in the brightest frame; brighter pixels are clipped. The flipbook stores the
- * peak as volume_brightness, and in flight the game multiplies the sprites by it and by the volume explosions'
- * brightness, so they're as bright as the volume. The sun and the ambient light are baked in. The sun is in camera
- * space (x right, y up, z away from the camera), from the upper left on the camera's side by default.
+ * Each frame is drawn twice, over black and over white: the black picture is the premultiplied colour, and
+ * the difference gives the alpha. The colour is divided by `peak`, sRGB-encoded and premultiplied. By default
+ * `peak` is the 99.9th percentile of the lit pixels in the brightest frame; brighter pixels are clipped. The
+ * flipbook stores the peak as volume_brightness, and in flight the game multiplies the sprites by it and by
+ * the volume explosions' brightness, so they're as bright as the volume. The sun and the ambient light are
+ * baked in. The sun is in camera space (x right, y up, z away from the camera), from the upper left on the
+ * camera's side by default.
  *
  * Work files go to --work DIR, which must not exist, or else to a temporary folder that's removed afterwards.
  */

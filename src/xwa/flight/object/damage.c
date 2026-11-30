@@ -688,7 +688,7 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 
 			/* The component's explosion: its record, or without a slot, an unplaced explosion. The centre is
 			   in the model's axes. */
-			XwaEffectRecords_InitRecord(&modernRecord, XWA_EXPLOSION_CAUSE_COMPONENT_DESTROYED);
+			XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_COMPONENT_DESTROYED);
 			XwaEffectRecords_SetSource(&modernRecord, relatedObjIdx);
 			modernRecord.weapon_type = XwaEffectRecords_DamageWeapon();
 			modernRecord.component = componentIdx;
@@ -1155,7 +1155,7 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	Vec3f modernNormal;
 	int modernHasNormal = 0;
 
-	XwaEffectRecords_InitRecord(&modernRecord, XWA_EXPLOSION_CAUSE_HULL_EXPLOSION);
+	XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_HULL_EXPLOSION);
 	XwaEffectRecords_SetSource(&modernRecord, sourceObjIdx);
 	modernRecord.component = meshIdx;
 	modernRecord.local_position[0] = (float)localX;

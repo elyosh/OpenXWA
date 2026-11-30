@@ -10,8 +10,8 @@
 #include "xwa_remaster/billboard_roll.h"
 #include "xwa_remaster/color.h"
 #include "xwa_remaster/dynamic_cockpit.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/effects.h"
-#include "xwa_remaster/explosion_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/glow_marks.h"
 #include "xwa_remaster/hud_cmd_math.h"
@@ -38,11 +38,11 @@ typedef struct CmdBillboard {
 	float rotation;
 	float depth_bias;
 	XwaAssetRef ref;
-	/* a six-way sprite of an explosion effect: its flipbook and the moment shown; NULL for a sprite */
+	/* a six-way sprite of an effect: its flipbook and the moment shown; NULL for a sprite */
 	const AeronSixwayEffectAsset* sixway;
 	float sixway_time;
-	/* an item of an explosion effect (explosion_layers.h), or NULL */
-	const XwaExplosionItem* item;
+	/* an item of an effect (effect_layers.h), or NULL */
+	const XwaEffectItem* item;
 } CmdBillboard;
 
 static struct {
@@ -347,13 +347,13 @@ static void cmd_add_billboard(const XwaFlightObject* object, const float center[
 	b->item = NULL;
 }
 
-/* Adds the sprites of the explosion effects (explosion_layers.h), moved into the CMD's eye space, at the same
+/* Adds the sprites of the effects (effect_layers.h), moved into the CMD's eye space, at the same
  * size as in flight. Like the map, the CMD draws no shockwaves and no effect lights. */
 static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target,
 								 XwaRemasterAssets* assets) {
-	for (int i = 0; i < XwaExplosionLayers_ItemCount() && s_cmd.billboard_count < CMD_MAX_BILLBOARDS; i++) {
-		const XwaExplosionItem* item = XwaExplosionLayers_Item(i);
-		if (item->kind == XWA_EXPLOSION_ITEM_SHOCKWAVE)
+	for (int i = 0; i < XwaEffectLayers_ItemCount() && s_cmd.billboard_count < CMD_MAX_BILLBOARDS; i++) {
+		const XwaEffectItem* item = XwaEffectLayers_Item(i);
+		if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE)
 			continue;
 		const double relative[3] = { item->world[0] - (double)target->world_pos[0],
 									 item->world[1] - (double)target->world_pos[1],
@@ -367,7 +367,7 @@ static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], cons
 			continue;
 		XwaAssetRef ref;
 		memset(&ref, 0, sizeof ref);
-		if (item->kind == XWA_EXPLOSION_ITEM_SPRITE &&
+		if (item->kind == XWA_EFFECT_ITEM_SPRITE &&
 			!XwaRemasterAssets_FlightAtlasFrame(assets, item->image_group, item->image, &ref))
 			continue;
 		CmdBillboard* b = &s_cmd.billboards[s_cmd.billboard_count++];
@@ -446,7 +446,7 @@ static void cmd_submit_billboards(void) {
 			desc.corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
 			desc.corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
 			desc.corners[corner][2] = b->center[2];
-			/* a sprite of an explosion effect: mirrored if it says so, and in its colour */
+			/* a sprite of an effect: mirrored if it says so, and in its colour */
 			const int u_corner = b->item && b->item->mirror ? (corner ^ 1) : corner;
 			desc.uv[corner][0] = b->ref.u0 + uv[u_corner][0] * (b->ref.u1 - b->ref.u0);
 			desc.uv[corner][1] = b->ref.v0 + uv[corner][1] * (b->ref.v1 - b->ref.v0);
@@ -879,7 +879,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 				   (object->slot_class == XWA_SNAP_SLOT_MAIN ||
 					object->slot_class == XWA_SNAP_SLOT_TRANSIENT)) {
 			/* an explosion with an effect is drawn by cmd_add_effect_items */
-			if (!XwaExplosionLayers_Draws(object)) {
+			if (!XwaEffectLayers_Draws(object)) {
 				cmd_add_object_billboard(object, crt, rows, target, assets);
 				float eye[3];
 				cmd_world_delta_to_eye(rows, crt, target, object, eye);

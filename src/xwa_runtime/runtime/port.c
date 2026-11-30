@@ -58,7 +58,7 @@
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/craft_weapons.h"
 #include "xwa_runtime/models/docking.h"
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/explosions.h"
 #include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/formations.h"
@@ -222,7 +222,7 @@ int XwaPort_Init(void) {
 	XwaAiAttack_Init();
 	XwaMagPulse_Init();
 	XwaExplosions_Init();
-	XwaExplosionEffects_Init();
+	XwaEffects_Init();
 	XwaSoundBanks_Init();
 	if (SpriteResource_LoadCatalog("Resdata.txt") != 0) {
 		Aeron_LogError("xwa.assets", "Failed to load required sprite catalog 'Resdata.txt'");

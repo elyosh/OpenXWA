@@ -80,7 +80,7 @@ void ImportLog_Close(XwaModImportProgress* progress);
 /* ---- The authoring folder ----------------------------------------------- */
 
 /* The manifest of an authoring folder, import.json. For each entry that the
- * importer wrote (models/<key>, effects/<library>, effects/effects.yaml), it
+ * importer wrote (models/<key>, effects/<library>, effects/surface_effects.yaml), it
  * lists the entry's files with their size and modification time. */
 typedef struct ImportAuthoring {
 	char folder[IMPORT_PATH_CAP];

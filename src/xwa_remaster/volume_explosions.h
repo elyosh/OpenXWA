@@ -1,11 +1,11 @@
 #ifndef XWA_REMASTER_VOLUME_EXPLOSIONS_H
 #define XWA_REMASTER_VOLUME_EXPLOSIONS_H
 
-/* Volume explosions: the volume layers of the explosion effects (explosion_layers.h), drawn as explosion
+/* Volume explosions: the volume layers of the effects (effect_layers.h), drawn as explosion
  * volumes (aeron/scene/volume_effect.h). The volumes are flight/effects/volumes/NAME.volume and NAME.yaml.
  *
  * A scene draws at most AERON_SCENE_MAX_VOLUME_EFFECTS volumes. They go to the nearest layers that a view
- * sees. The others draw their fallback (explosion_layers.h). */
+ * sees. The others draw their fallback (effect_layers.h). */
 
 #include <stdint.h>
 
@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-/* Loads volume `name` of the explosion effects. It needs the render device. Returns the volume's index, or -1
+/* Loads volume `name` of the effects. It needs the render device. Returns the volume's index, or -1
  * when it can't be loaded. XwaVolumeExplosions_NamedAsset returns the loaded volume, or NULL. */
 int XwaVolumeExplosions_LoadNamed(const char* name);
 const struct AeronVolumeEffectAsset* XwaVolumeExplosions_NamedAsset(const char* name);

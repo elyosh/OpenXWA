@@ -17,9 +17,9 @@ my-mod/
     object_types/       one file per object type
     craft_types/        one file per craft type
     models/             3D models (.glb) and their settings (.yaml)
-    effects/            effect libraries for animated materials, and the
-                        explosion effects: explosion_effects.yaml,
-                        flipbooks/ and volumes/
+    effects/            effect libraries for animated materials, the hull
+                        surface effects (surface_effects.yaml), and the
+                        effects: effects.yaml, flipbooks/ and volumes/
     environments/       environments.yaml and the sky images
     missions/           one file per mission
     fonts/              fonts in flight
@@ -46,14 +46,14 @@ Every file and folder is optional. A mod only needs the files it changes.
 ## mod.yaml
 
 ```yaml
-version: 8
+version: 9
 name: "Rebel Fleet Refit"
 complete: true
 ```
 
 | Key | Meaning |
 |-|-|
-| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 8. |
+| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 9. |
 | `name` | The name that the **Mods** screen shows. The default is the folder name. |
 | `complete` | `false` marks a mod that isn't ready to play. The default is `true`. |
 

@@ -47,16 +47,16 @@ layout:
 my-project/
   models/
     xwing/
-      xwing.gltf        the model
-      xwing.bin         its meshes
-      textures/         its PNG textures
-        skins/<skin>/   the images of its skins
-      bake/probes/      its probes, after Bake Probes
+      xwing.gltf          the model
+      xwing.bin           its meshes
+      textures/           its PNG textures
+        skins/<skin>/     the images of its skins
+      bake/probes/        its probes, after Bake Probes
   effects/
-    effects.yaml        the blast marks and energy effects of the game
+    surface_effects.yaml  the blast marks and energy effects of the game
     mycockpit/
-      mycockpit.yaml    an effect library
-      frames/           the PNG images of the library
+      mycockpit.yaml      an effect library
+      frames/             the PNG images of the library
 ```
 
 Each model has its own folder, `models/<key>/`, and its file is
@@ -66,7 +66,7 @@ To replace an original model, use the name of its OPT file:
 
 Effect libraries hold the frames that animated materials play. All the
 models of a project share them. [Materials](materials.md) describes them,
-and `effects.yaml`.
+and `surface_effects.yaml`.
 
 Keep the project in its own folder, apart from the mod. The tools build
 the project into the mod folder.
@@ -172,7 +172,7 @@ them, and checks every frame that the materials play against them. If a
 rebuild removes an image that other models use, or changes its kind, it
 names those models. Their next build fails until you fix them.
 
-Export for Game doesn't copy `effects/effects.yaml` to the mod. Use
+Export for Game doesn't copy `effects/surface_effects.yaml` to the mod. Use
 `aeron_gltf_cook --build-project` for that.
 
 Both exports check the model first. Aeron > Problems lists each problem,
@@ -195,7 +195,7 @@ This builds the whole project into the mod folder:
 1. It builds each `effects/<library>/<library>.yaml` into
    `flight/effects/`. A library whose files haven't changed since the last
    build is left as it is.
-2. It copies `effects/effects.yaml` to `flight/effects/`.
+2. It copies `effects/surface_effects.yaml` to `flight/effects/`.
 3. It checks the materials of each `models/<key>/<key>.gltf` against the
    libraries, then cooks the model into `flight/models/<key>.glb`. When the
    model has a probes bake in `models/<key>/bake/probes/`, the `.glb`
@@ -209,7 +209,7 @@ my-mod/
     models/
       xwing.glb
     effects/
-      effects.yaml
+      surface_effects.yaml
       mycockpit.yaml
       mycockpit.*.ktx2
 ```

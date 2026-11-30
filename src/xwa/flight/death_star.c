@@ -1323,7 +1323,7 @@ void DeathStar_HandleReactorHit(unsigned int projectileObjIdx, unsigned int reac
 				   type as the weapon: the source is the reactor. */
 				const uint16_t weaponType = converted != NULL ? converted->source_type : 0;
 				XwaExplosionRecord* record = XwaEffectRecords_StartExplosion(
-					projectileObjIdx, XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_HIT);
+					projectileObjIdx, XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_HIT);
 
 				if (record != NULL) {
 					XwaEffectRecords_SetSource(record, reactorObjIdx);
@@ -4217,7 +4217,7 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 #ifdef XWA_MODERN
 				{
 					XwaExplosionRecord* record =
-						XwaEffectRecords_StartExplosion(newIdx, XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_BLAST);
+						XwaEffectRecords_StartExplosion(newIdx, XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_BLAST);
 
 					if (record != NULL) {
 						record->index = (uint8_t)spawnCount;
@@ -4239,7 +4239,7 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 #ifdef XWA_MODERN
 					if (newIdx != 0xFFFF) {
 						XwaExplosionRecord* record =
-							XwaEffectRecords_StartExplosion(newIdx, XWA_EXPLOSION_CAUSE_DEATH_STAR_SHOCKWAVE);
+							XwaEffectRecords_StartExplosion(newIdx, XWA_EFFECT_CAUSE_DEATH_STAR_SHOCKWAVE);
 
 						if (record != NULL) {
 							record->index = (uint8_t)i;

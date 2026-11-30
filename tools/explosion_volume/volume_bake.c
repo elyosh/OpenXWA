@@ -16,7 +16,8 @@
 #define MAX_FRAMES 4096
 
 static const char* const USAGE =
-	"Usage: volume_bake sixway [--pixels N] [--max-error E] [--look FILE] [--playback-fps N] [--width M] [--threads N]\n"
+	"Usage: volume_bake sixway [--pixels N] [--max-error E] [--look FILE] [--playback-fps N] [--width M] "
+	"[--threads N]\n"
 	"                        [--frames FIRST-LAST] EXPORT_DIR OUT_DIR NAME\n"
 	"       volume_bake look EXPORT_DIR OUT_JSON\n"
 	"       volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
@@ -25,7 +26,7 @@ static const char* const USAGE =
 	"       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
 	"                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
 	"  sixway:   bakes a six-way flipbook (OUT_DIR/NAME_sixway.yaml and its textures) from an EmberGen\n"
-	"            export made with the recipe in modding/explosions.md. The look is fitted from cam_front's\n"
+	"            export made with the recipe in modding/effects.md. The look is fitted from cam_front's\n"
 	"            Render All and SDR layers, or read from --look FILE.\n"
 	"  look:     fits the look to an export's cam_front pictures and writes it to OUT_JSON, for --look.\n"
 	"  grids:    downsamples 416^3 .npy grids to 208^3 by least squares, for volume_fit and pack.\n"
@@ -35,7 +36,8 @@ static const char* const USAGE =
 	"            drops smoke thinner than C, an optical depth per metre (the fit's k times the density):\n"
 	"            0.0045 by default, 0 keeps everything.\n"
 	"  flipbook: bakes the flat flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME (FOLDER is the\n"
-	"            mod's flight/effects/volumes) from N-pixel pictures (512). An effect's volume layer draws it\n"
+	"            mod's flight/effects/volumes) from N-pixel pictures (512). An effect's volume layer draws "
+	"it\n"
 	"            where the volume itself isn't drawn.\n"
 	"  FRAMES:   0-99:1 (first-last:step) or 0,2,4.\n";
 

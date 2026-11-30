@@ -135,7 +135,7 @@ void XwaRemasterFlight_GetExposureDefault(XwaFlightExposureParams* out);
  * (AeronScenePresent_ExposureFromEv100): the fixed one, or the newest the
  * meter read back. 1 before the configuration loads. */
 float XwaRemasterFlight_Exposure(void);
-/* Lights the six-way sprites of the explosion effects in `scene` with a fixed light from the view's upper
+/* Lights the six-way sprites of the effects in `scene` with a fixed light from the view's upper
  * left, and no point lights: for the map and the targeting computer. `world_to_view` holds the view's rows.
  */
 void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]);
@@ -304,7 +304,7 @@ void XwaRemasterFlight_GetLod(XwaFlightLodParams* out);
 void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
 
 /* Volume explosions (volume_explosions.h): whether the volume layers of the
- * explosion effects are drawn as volumes (effects.volume_explosions), and a
+ * effects are drawn as volumes (effects.volume_explosions), and a
  * scale on their size (effects.volume_explosion_size). Edits aren't saved. */
 typedef struct XwaFlightVolumeExplosionParams {
 	int enabled;

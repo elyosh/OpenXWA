@@ -1,7 +1,7 @@
-/* Writes OpenXWA's stock explosion effects:
+/* Writes OpenXWA's stock effects:
  *
  *   xwa_stock_effects --game-data <game folder> --config resources/remaster/config.yaml
- *                     --out resources/remaster/effects/explosion_effects.yaml
+ *                     --out resources/remaster/effects/effects.yaml
  *
  * Each stock effect draws the images of the groups that the original picks from, at the size that the
  * original gives the explosion, with the original's light and lens flare. It keeps the original's timing
@@ -767,11 +767,11 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	fputs(
-		"# OpenXWA's stock explosion effects and rules. tools/xwa_stock_effects.c writes this file from the\n"
+		"# OpenXWA's stock effects and rules. tools/xwa_stock_effects.c writes this file from the\n"
 		"# original game's values: don't edit it, run the tool again. The format is the same as a mod's\n"
-		"# flight/effects/explosion_effects.yaml (modding/explosions.md). A mod's effect replaces the stock\n"
-		"# effect with the same name, and a mod's rule for a cause comes before the stock rule. This file\n"
-		"# uses the stock names of object types and weapons, even when a mod renames them.\n"
+		"# flight/effects/effects.yaml (modding/effects.md). A mod's effect replaces the stock effect\n"
+		"# with the same name, and a mod's rule for a cause comes before the stock rule. This file uses\n"
+		"# the stock names of object types and weapons, even when a mod renames them.\n"
 		"#\n"
 		"# Each effect draws the images of the groups that the original game picks from, one variant each,\n"
 		"# at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: "

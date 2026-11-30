@@ -2931,7 +2931,7 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 	/* The record of the explosion, with the object as its source, before it changes. The caller sets the
 	   cause. A destroyed fighter's cloud of puffs is requested before the classic code tests whether it was
 	   drawn. */
-	XwaEffectRecords_SetSource(XwaEffectRecords_StartExplosion(objIdx, XWA_EXPLOSION_CAUSE_NONE), objIdx);
+	XwaEffectRecords_SetSource(XwaEffectRecords_StartExplosion(objIdx, XWA_EFFECT_CAUSE_NONE), objIdx);
 	if (g_objectTable[objIdx].genusId == GENUS_Fighter) {
 		XwaParticleRequest* request = XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_FIGHTER_DESTROYED,
 																		  XWA_EFFECT_RECORD_NO_SLOT);
@@ -5987,9 +5987,9 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 		   effects option, ion shots, mag pulses and hits on shields make no object. Without a free transient
 		   slot, the spark that the game would have made is an unplaced explosion. */
 		{
-			const int cause = effectClass == 0   ? XWA_EXPLOSION_CAUSE_WARHEAD_HIT
-							  : effectClass == 1 ? XWA_EXPLOSION_CAUSE_LASER_SPARK
-												 : XWA_EXPLOSION_CAUSE_MAG_PULSE_SPARK;
+			const int cause = effectClass == 0   ? XWA_EFFECT_CAUSE_WARHEAD_HIT
+							  : effectClass == 1 ? XWA_EFFECT_CAUSE_LASER_SPARK
+												 : XWA_EFFECT_CAUSE_MAG_PULSE_SPARK;
 			const int madeObject = effectSlot != 0xFFFF && g_objectTable[effectSlot].objectType != OBJ_None;
 			const int wouldMake = effectClass == 0 || !(g_useHardware3D && g_hitEffectsEnabled) ||
 								  (shieldTotal == 0 && effectClass == 1 && !ionFlag);
@@ -6260,9 +6260,9 @@ static int collide_ModernStaticHitCause(unsigned int staticObjIdx, uint16_t stat
 	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
 
 	if (genusId == GENUS_DeathStarTunnelSegment) {
-		return destroyed ? XWA_EXPLOSION_CAUSE_DEATH_STAR_NODE : XWA_EXPLOSION_CAUSE_STATIC_HIT;
+		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
 	}
-	return destroyed ? XWA_EXPLOSION_CAUSE_STATIC_DESTROYED : XWA_EXPLOSION_CAUSE_STATIC_HIT;
+	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
 }
 #endif
 
@@ -7652,8 +7652,7 @@ void collide_collisions(void) {
 							obj->mobj->speed = 0;
 							obj->mobj->instanceExtent *= 4;
 #ifdef XWA_MODERN
-							XwaEffectRecords_SetCause(sourceObjIdx,
-													  XWA_EXPLOSION_CAUSE_EMPLACEMENT_COLLISION);
+							XwaEffectRecords_SetCause(sourceObjIdx, XWA_EFFECT_CAUSE_EMPLACEMENT_COLLISION);
 #endif
 						}
 						goto finalize;
@@ -7859,7 +7858,7 @@ void collide_collisions(void) {
 									collide_ConvertObjectToExplosion(
 										shooter, (ObjectTypeId)((GameRand() & 3) + 266), 1);
 #ifdef XWA_MODERN
-									XwaEffectRecords_SetCause(shooter, XWA_EXPLOSION_CAUSE_SHOT_HIT_SHOT);
+									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
 #endif
 								} else {
 									Mission_RecordProjectileHitStats(shooter, 1);
@@ -7873,13 +7872,13 @@ void collide_collisions(void) {
 																		 1);
 									}
 #ifdef XWA_MODERN
-									XwaEffectRecords_SetCause(shooter, XWA_EXPLOSION_CAUSE_SHOT_HIT_SHOT);
+									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
 #endif
 								}
 								collide_ConvertObjectToExplosion(candIdx,
 																 (ObjectTypeId)((GameRand() & 3) + 266), 1);
 #ifdef XWA_MODERN
-								XwaEffectRecords_SetCause(candIdx, XWA_EXPLOSION_CAUSE_SHOT_HIT_SHOT);
+								XwaEffectRecords_SetCause(candIdx, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
 #endif
 							}
 

@@ -1,7 +1,7 @@
-#ifndef XWA_REMASTER_EXPLOSION_LAYERS_H
-#define XWA_REMASTER_EXPLOSION_LAYERS_H
+#ifndef XWA_REMASTER_EFFECT_LAYERS_H
+#define XWA_REMASTER_EFFECT_LAYERS_H
 
-/* Draws the explosion effects (xwa_runtime/models/explosion_effects.h) in the HD renderer. Each frame, this
+/* Draws the effects (xwa_runtime/models/effects.h) in the HD renderer. Each frame, this
  * module works out where each layer of each effect is, how big it is and what it shows, and gives the flight
  * renderer a list of items to draw, the effects' lights, their lens flares and their volume layers.
  *
@@ -36,17 +36,17 @@ struct XwaRemasterAssets;
 
 /* Loads the six-way flipbooks and the volumes that the effects use, the first time it's called. Call it once
  * the render device exists, ideally on the loading screen. Returns the number of effects. */
-int XwaExplosionLayers_Load(void);
-void XwaExplosionLayers_Shutdown(void);
+int XwaEffectLayers_Load(void);
+void XwaEffectLayers_Shutdown(void);
 /* Drops every effect being drawn: for a new flight, or when the game's clock jumps. */
-void XwaExplosionLayers_Reset(void);
+void XwaEffectLayers_Reset(void);
 
 /* Whether `f` is an explosion, which only its effect draws: nothing draws it when no rule gives it an effect,
  * or the rule says `none`. The superlaser's glow has the genus of an explosion but isn't one: the flight
  * renderer draws it as a sprite. */
-int XwaExplosionLayers_Draws(const XwaFlightObject* f);
+int XwaEffectLayers_Draws(const XwaFlightObject* f);
 
-typedef struct XwaExplosionLayersFrame {
+typedef struct XwaEffectLayersFrame {
 	const XwaSnapshot* snap;
 	struct XwaRemasterAssets* assets;
 	/* the scene's origin in the game's world, and the main camera in the scene */
@@ -62,22 +62,22 @@ typedef struct XwaExplosionLayersFrame {
 	/* the main view's focal length in pixels: something s wide at distance d is s * focal_px / d pixels wide
 	 */
 	float focal_px;
-} XwaExplosionLayersFrame;
+} XwaEffectLayersFrame;
 
 /* Works out the frame's items, lights, lens flares and volume layers. Call it once per frame, before they're
  * read. */
-void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame);
+void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame);
 
-typedef enum XwaExplosionItemKind {
-	XWA_EXPLOSION_ITEM_SIXWAY = 0,
-	XWA_EXPLOSION_ITEM_SPRITE, /* a flat image facing the camera: a sprite layer, or a flash's image */
-	XWA_EXPLOSION_ITEM_SHOCKWAVE,
-} XwaExplosionItemKind;
+typedef enum XwaEffectItemKind {
+	XWA_EFFECT_ITEM_SIXWAY = 0,
+	XWA_EFFECT_ITEM_SPRITE, /* a flat image facing the camera: a sprite layer, or a flash's image */
+	XWA_EFFECT_ITEM_SHOCKWAVE,
+} XwaEffectItemKind;
 
 /* Something to draw this frame. Lengths are in game units, which are also the scene's units, and angles in
  * radians. */
-typedef struct XwaExplosionItem {
-	uint8_t kind; /* XwaExplosionItemKind */
+typedef struct XwaEffectItem {
+	uint8_t kind; /* XwaEffectItemKind */
 	uint32_t effect_id;
 	/* its centre in the game's world, and in the scene */
 	double world[3];
@@ -106,50 +106,50 @@ typedef struct XwaExplosionItem {
 	/* A volume's flat flipbook: its `volume_brightness`, the radiance that a texel of 1 stands for at the
 	   volume's authored look, so the flight view draws it as bright as the volume. 0 for other items. */
 	float volume_brightness;
-	/* For the fallback of a volume layer: that layer's XwaExplosionVolumeLayer.id; 0 otherwise. The flight
+	/* For the fallback of a volume layer: that layer's XwaEffectVolumeLayer.id; 0 otherwise. The flight
 	   view draws it only where the layer gets no volume (XwaVolumeExplosions_LayerDrawn). The map and the
 	   targeting computer always draw it, as they draw no volumes. */
 	uint32_t fallback_for_volume;
-} XwaExplosionItem;
+} XwaEffectItem;
 
-int XwaExplosionLayers_ItemCount(void);
-const XwaExplosionItem* XwaExplosionLayers_Item(int index);
+int XwaEffectLayers_ItemCount(void);
+const XwaEffectItem* XwaEffectLayers_Item(int index);
 
 /* A flash layer's lens flare this frame. A strength of 1 is as bright as a sun's flare. */
-typedef struct XwaExplosionFlare {
+typedef struct XwaEffectFlare {
 	double world[3];
 	float scene_pos[3];
 	float strength;
-} XwaExplosionFlare;
+} XwaEffectFlare;
 
-int XwaExplosionLayers_FlareCount(void);
-const XwaExplosionFlare* XwaExplosionLayers_Flare(int index);
+int XwaEffectLayers_FlareCount(void);
+const XwaEffectFlare* XwaEffectLayers_Flare(int index);
 
-typedef enum XwaExplosionLightKind {
+typedef enum XwaEffectPointLightKind {
 	/* rgb is the illuminance one scene unit away, from the flipbook's or the volume's light curve, already
 	   scaled by the layer's size and the light's strength. The flight renderer still applies the volume
 	   explosions' brightness and light settings. */
-	XWA_EXPLOSION_LIGHT_FLIPBOOK = 0,
+	XWA_EFFECT_POINT_LIGHT_FLIPBOOK = 0,
 	/* rgb is in watts per channel, from the effect's light curve, already scaled by its strength */
-	XWA_EXPLOSION_LIGHT_WATTS,
-} XwaExplosionLightKind;
+	XWA_EFFECT_POINT_LIGHT_WATTS,
+} XwaEffectPointLightKind;
 
 /* An effect's light, at the explosion's position. */
-typedef struct XwaExplosionLight {
-	uint8_t kind; /* XwaExplosionLightKind */
+typedef struct XwaEffectPointLight {
+	uint8_t kind; /* XwaEffectPointLightKind */
 	uint32_t effect_id;
 	double world[3];
 	float scene_pos[3];
 	float rgb[3];
 	float radius; /* the light's own size, in scene units */
-} XwaExplosionLight;
+} XwaEffectPointLight;
 
-int XwaExplosionLayers_LightCount(void);
-const XwaExplosionLight* XwaExplosionLayers_Light(int index);
+int XwaEffectLayers_LightCount(void);
+const XwaEffectPointLight* XwaEffectLayers_Light(int index);
 
 /* A volume layer this frame. Each one asks the volume explosions for one of their volumes
  * (XwaVolumeExplosions_AddLayer). Its fallback is among the items, with fallback_for_volume set to `id`. */
-typedef struct XwaExplosionVolumeLayer {
+typedef struct XwaEffectVolumeLayer {
 	uint32_t id; /* nonzero, and different from the frame's other volume layers */
 	const char* asset;
 	double world[3];
@@ -157,45 +157,45 @@ typedef struct XwaExplosionVolumeLayer {
 	float half_size;    /* half the largest box of its smoke, in scene units */
 	float volume_frame; /* the volume's frame to show, with a fraction */
 	float rotation[4];  /* from the volume's axes to the world's, as w, x, y, z */
-} XwaExplosionVolumeLayer;
+} XwaEffectVolumeLayer;
 
-int XwaExplosionLayers_VolumeCount(void);
-const XwaExplosionVolumeLayer* XwaExplosionLayers_Volume(int index);
+int XwaEffectLayers_VolumeCount(void);
+const XwaEffectVolumeLayer* XwaEffectLayers_Volume(int index);
 
 /* For the debug window: the effects being drawn, those whose explosion has ended, the items of the frame, and
  * the copies left out since the flight began because a limit was reached. */
-void XwaExplosionLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
+void XwaEffectLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
 /* For the debug window: the dying craft whose dying effect is being drawn. */
-int XwaExplosionLayers_SequenceCount(void);
+int XwaEffectLayers_SequenceCount(void);
 
 /* ---- the debug window's preview ---- */
 
 /* An effect shown in front of the camera to preview it. The game never sees it: it takes no slot. */
-typedef struct XwaExplosionPreview {
-	int effect;       /* for XwaExplosionEffects_Effect */
+typedef struct XwaEffectPreview {
+	int effect;       /* for XwaEffects_Effect */
 	int variant;      /* from 0 */
 	float source_m;   /* the length of what blew up, in metres */
 	float distance_m; /* from the camera, straight ahead */
 	int new_seed;     /* a new random seed each time it starts again */
 	float speed;      /* 1 plays it at normal speed, 0 freezes it */
-} XwaExplosionPreview;
+} XwaEffectPreview;
 
 /* Shows `preview` in front of the main camera from the next frame, in place of the current one. It runs on its
    own clock, so it plays while the game is paused, and it starts again when it ends. */
-void XwaExplosionLayers_SpawnPreview(const XwaExplosionPreview* preview);
-void XwaExplosionLayers_StopPreview(void);
-void XwaExplosionLayers_SetPreviewNewSeed(int new_seed);
-void XwaExplosionLayers_SetPreviewSpeed(float speed);
+void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview);
+void XwaEffectLayers_StopPreview(void);
+void XwaEffectLayers_SetPreviewNewSeed(int new_seed);
+void XwaEffectLayers_SetPreviewSpeed(float speed);
 /* Whether a preview is shown, or will be on the next frame. */
-int XwaExplosionLayers_PreviewShowing(void);
+int XwaEffectLayers_PreviewShowing(void);
 
 /* ---- the debug window's test particles ---- */
 
-/* Particles (aeron/scene/particles.h) of one six-way flipbook, until the effects have particle layers. They're
-   born at a point in front of the main camera and leave toward the camera's up, on the preview's clock
-   (XwaExplosionLayers_SetPreviewSpeed). Each one plays its flipbook once over its life and fades out. */
+/* Particles (aeron/scene/particles.h) of one six-way flipbook, until the effects have particle layers.
+   They're born at a point in front of the main camera and leave toward the camera's up, on the preview's
+   clock (XwaEffectLayers_SetPreviewSpeed). Each one plays its flipbook once over its life and fades out. */
 typedef struct XwaParticlePreview {
-	int flipbook;         /* for XwaExplosionEffects_SixwayAt */
+	int flipbook;         /* for XwaEffects_SixwayAt */
 	float rate_per_s;     /* births per second */
 	float lifetime_s;     /* how long each one lives */
 	float speed_m_per_s;  /* its speed at birth */
@@ -206,19 +206,19 @@ typedef struct XwaParticlePreview {
 } XwaParticlePreview;
 
 /* Emits `particles` from the next frame, in place of the ones before. */
-void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles);
-void XwaExplosionLayers_StopParticles(void);
+void XwaEffectLayers_StartParticles(const XwaParticlePreview* particles);
+void XwaEffectLayers_StopParticles(void);
 /* How many test particles may be alive, or -1 when none are emitted. */
-int XwaExplosionLayers_ParticleCount(void);
+int XwaEffectLayers_ParticleCount(void);
 /* The test particles' ring for this frame's scene (AeronScene_AddParticles), or NULL. */
-const AeronSceneParticlesDesc* XwaExplosionLayers_Particles(void);
+const AeronSceneParticlesDesc* XwaEffectLayers_Particles(void);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
-void XwaExplosionLayers_RequestReload(void);
-int XwaExplosionLayers_ReloadPending(void);
+void XwaEffectLayers_RequestReload(void);
+int XwaEffectLayers_ReloadPending(void);
 /* The last reload's problems: their count, or -1 when the mod's file couldn't be read and nothing changed.
    `message` gets the last problem, or "". */
-int XwaExplosionLayers_ReloadProblems(const char** message);
+int XwaEffectLayers_ReloadProblems(const char** message);
 
 #ifdef __cplusplus
 }

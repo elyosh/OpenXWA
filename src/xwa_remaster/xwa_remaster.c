@@ -29,9 +29,9 @@
 #include "xwa_remaster/cockpit_buttons.h"
 #include "xwa_remaster/cutscene.h"
 #include "xwa_remaster/debug_tools.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/env_capture.h"
 #include "xwa_remaster/environment.h"
-#include "xwa_remaster/explosion_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/frontend.h"
 #include "xwa_remaster/hud.h"
@@ -1126,8 +1126,8 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	}
 	/* The effects preview and its test particles run on their own clock, so a paused flight is drawn on every
 	 * frame while they show. */
-	if ((XwaExplosionLayers_PreviewShowing() || XwaExplosionLayers_ParticleCount() >= 0 ||
-		 XwaExplosionLayers_ReloadPending()) &&
+	if ((XwaEffectLayers_PreviewShowing() || XwaEffectLayers_ParticleCount() >= 0 ||
+		 XwaEffectLayers_ReloadPending()) &&
 		snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}

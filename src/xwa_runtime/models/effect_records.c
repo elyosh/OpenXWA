@@ -1,6 +1,6 @@
 #include "xwa_runtime/models/effect_records.h"
 
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type_info.h"
@@ -15,7 +15,7 @@
 
 /* Modern port module; no original counterpart. */
 
-static const char* const s_causeNames[XWA_EXPLOSION_CAUSE_COUNT] = {
+static const char* const s_causeNames[XWA_EFFECT_CAUSE_COUNT] = {
 	"unrecorded",
 	"craft_destroyed",
 	"hull_explosion",
@@ -77,8 +77,8 @@ static uint32_t s_requestStart;
 static uint32_t s_requestCount;
 static uint32_t s_dropped;
 
-const char* XwaExplosionCause_Name(int cause) {
-	return cause > 0 && cause < XWA_EXPLOSION_CAUSE_COUNT ? s_causeNames[cause] : s_causeNames[0];
+const char* XwaEffectCause_Name(int cause) {
+	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causeNames[cause] : s_causeNames[0];
 }
 
 const char* XwaParticleSite_Name(int site) {
@@ -170,11 +170,11 @@ static void EffectRecords_PickLater(uint32_t slot) {
 }
 
 void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
-	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE, 1.0f };
+	XwaEffectPick pick = { XWA_EFFECT_NONE, 0, 1, XWA_EFFECT_RULE_NONE, 1.0f };
 
-	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
+	if (record->cause != XWA_EFFECT_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
 		record->source_type != 0) {
-		pick = XwaExplosionEffects_Pick(record, explosion_id);
+		pick = XwaEffects_Pick(record, explosion_id);
 	}
 	record->effect = pick.effect;
 	record->variant = pick.variant;
@@ -186,7 +186,7 @@ void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
    as the source. */
 static void EffectRecords_PickDying(uint32_t slot) {
 	XwaDyingRecord* dying = &s_dying[slot];
-	XwaExplosionPick pick;
+	XwaEffectPick pick;
 
 	EffectRecords_Clear(&dying->record);
 	if (dying->ticks == 0 || g_objectTable == NULL || slot >= g_objectTableSlotCount ||
@@ -195,7 +195,7 @@ static void EffectRecords_PickDying(uint32_t slot) {
 	}
 	dying->record.start_tick = dying->start_tick;
 	XwaEffectRecords_SetSource(&dying->record, slot);
-	pick = XwaExplosionEffects_PickDying(dying->record.source_type, slot, dying->start_tick);
+	pick = XwaEffects_PickDying(dying->record.source_type, slot, dying->start_tick);
 	dying->record.effect = pick.effect;
 	dying->record.variant = pick.variant;
 	dying->record.scale = pick.scale;
@@ -206,7 +206,7 @@ static void EffectRecords_PickStart(uint32_t slot) {
 	XwaExplosionRecord* record = &s_explosions[slot];
 
 	XwaEffectRecords_Pick(record, slot);
-	record->lifetime_ticks = XwaExplosionEffects_LifetimeTicks(record, slot);
+	record->lifetime_ticks = XwaEffects_LifetimeTicks(record, slot);
 }
 
 /* Starts the countdown of the lifetime of the explosion in `slot`, at the end of a step of `stepTicks`. */
@@ -279,9 +279,8 @@ static void EffectRecords_FillUnrecorded(uint32_t slot) {
 	XwaExplosionRecord* record = &s_explosions[slot];
 	uint32_t steps;
 
-	if (g_objectTable == NULL || slot >= g_objectTableSlotCount ||
-		record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
-		record->source_type != 0) {
+	if (g_objectTable == NULL || slot >= g_objectTableSlotCount || record->cause != XWA_EFFECT_CAUSE_NONE ||
+		record->source_slot != XWA_EFFECT_RECORD_NO_SLOT || record->source_type != 0) {
 		return;
 	}
 	object = &g_objectTable[slot];

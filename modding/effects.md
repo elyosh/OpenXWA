@@ -1,7 +1,7 @@
-# Explosions
+# Effects
 
 A mod changes how the HD renderer draws explosions with its effect file,
-`flight/effects/explosion_effects.yaml`. It has named effects, made of
+`flight/effects/effects.yaml`. It has named effects, made of
 layers such as six-way flipbooks, volumes, flat sprites, flashes and
 shockwaves, and rules that pick an effect for each explosion from what
 caused it: a destroyed craft, a warhead hit, a hull explosion of a dying
@@ -18,15 +18,15 @@ renderer always draws the original sprites.
 
 | File | What it is |
 |-|-|
-| `flight/effects/explosion_effects.yaml` | the effects and the rules |
+| `flight/effects/effects.yaml` | the effects and the rules |
 | `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
 | `flight/effects/volumes/<name>_flipbook.yaml`, `<name>_flipbook.ktx2` | a volume's flat flipbook, drawn when the volume isn't |
 
-`flight/effects/` also holds the libraries of animated materials
-([Materials](materials.md)), so a library can't be named
-`explosion_effects`, `particle_effects`, `trail_effects`, `flipbooks` or
-`volumes`.
+`flight/effects/` also holds the libraries of animated materials and the
+hull surface effects, `surface_effects.yaml` ([Materials](materials.md)),
+so a library can't be named `effects`, `surface_effects`, `trail_effects`,
+`flipbooks` or `volumes`.
 
 `volume_bake sixway` makes a six-way flipbook from an EmberGen simulation
 ([Making a six-way flipbook](#making-a-six-way-flipbook)). `volume_bake
@@ -35,7 +35,7 @@ pack` makes a volume; this page doesn't cover it yet.
 ### Stock effects
 
 OpenXWA's stock effects are in
-`resources/remaster/effects/explosion_effects.yaml`, in the same format.
+`resources/remaster/effects/effects.yaml`, in the same format.
 They make the explosions look like the original game's: the same images,
 sizes, lights and lens flares, and the same timing. There's one
 difference: when a part that broke off a craft blows up, the original game
@@ -388,7 +388,7 @@ brightest channel is 1.
 
 ## Rules
 
-`explosion_effects.yaml` also says which effect each explosion gets, by its
+`effects.yaml` also says which effect each explosion gets, by its
 cause:
 
 ```yaml
@@ -406,7 +406,7 @@ rules:
   dying_fragment: none
 ```
 
-Each key is a cause ([Explosion causes](reference/explosion_causes.md)), or
+Each key is a cause ([Effect causes](reference/effect_causes.md)), or
 `dying` ([A craft's death](#a-crafts-death)). A rule is an effect's name,
 or a map with these keys:
 
@@ -452,7 +452,7 @@ been. They play as if they had already ended: their layers play once to
 their end, looping layers don't show, and `lifetime_ms` does nothing.
 `draw_dropped: false` turns this off for a cause. Only some explosions can
 be dropped: hull explosions, destroyed components, and hits on craft, mines,
-asteroids and parts of the Death Star ([Explosion causes](reference/explosion_causes.md)).
+asteroids and parts of the Death Star ([Effect causes](reference/effect_causes.md)).
 
 The stock rules all say `draw_dropped: false`, as the original game draws
 nothing for these explosions. A mod's rule draws them, unless it says
@@ -803,7 +803,7 @@ The command draws the volume with `scene_capture`, which must be next to
 
 ## Testing
 
-The log lists the mistakes in `explosion_effects.yaml`, with their lines,
+The log lists the mistakes in `effects.yaml`, with their lines,
 and how many effects, rules, flipbooks and volumes the game loaded.
 
 In the debug menu, the Explosions window (Effects > Explosions) lists the
@@ -822,6 +822,6 @@ In a flight, open Preview in the Explosions window, pick an effect and
 press Spawn. It plays in a loop in front of the camera, even while the
 game is paused.
 
-After you edit `explosion_effects.yaml` or bake a flipbook or a volume
+After you edit `effects.yaml` or bake a flipbook or a volume
 again, press Reload to see the new version. Changes to a model's settings
 file need a new mission.

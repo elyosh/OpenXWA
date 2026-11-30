@@ -1,11 +1,11 @@
-#ifndef XWA_RUNTIME_MODELS_EXPLOSION_EFFECTS_H
-#define XWA_RUNTIME_MODELS_EXPLOSION_EFFECTS_H
+#ifndef XWA_RUNTIME_MODELS_EFFECTS_H
+#define XWA_RUNTIME_MODELS_EFFECTS_H
 
-/* Explosion effects: named effects made of layers, and the rules that pick an effect for each explosion
- * (modding/explosions.md). OpenXWA's stock file, resources/remaster/effects/explosion_effects.yaml, is read
- * first, then the mod's flight/effects/explosion_effects.yaml. A mod's effect replaces the stock effect with
- * the same name. A mod's rule for a cause comes first; when it gives an explosion no effect, the stock rule
- * for that cause is used.
+/* Effects: named effects made of layers, and the rules that pick an effect for each explosion
+ * (modding/effects.md). OpenXWA's stock file, resources/remaster/effects/effects.yaml, is read first, then
+ * the mod's flight/effects/effects.yaml. A mod's effect replaces the stock effect with the same name. A
+ * mod's rule for a cause comes first; when it gives an explosion no effect, the stock rule for that cause is
+ * used.
  *
  * A rule picks the effect from the explosion's record (effect_records.h): its cause, the genus and object
  * type of what blew up or was hit, the weapon, and whether the target still had shields. A model's settings
@@ -31,17 +31,17 @@
 extern "C" {
 #endif
 
-#define XWA_EXPLOSION_EFFECTS_MOD_PATH "flight/effects/explosion_effects.yaml"
-#define XWA_EXPLOSION_EFFECTS_STOCK_PATH "remaster/effects/explosion_effects.yaml"
+#define XWA_EFFECTS_MOD_PATH "flight/effects/effects.yaml"
+#define XWA_EFFECTS_STOCK_PATH "remaster/effects/effects.yaml"
 /* The mod's folders of the six-way flipbooks (<name>_sixway.yaml) and the volumes (<name>.volume and
  * <name>.yaml) that the effects use. */
-#define XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR "flight/effects/flipbooks"
-#define XWA_EXPLOSION_EFFECTS_VOLUME_DIR "flight/effects/volumes"
+#define XWA_EFFECTS_FLIPBOOK_DIR "flight/effects/flipbooks"
+#define XWA_EFFECTS_VOLUME_DIR "flight/effects/volumes"
 
 /* The effect of an explosion that no rule matches. It isn't drawn. */
-#define XWA_EXPLOSION_EFFECT_NONE 0xffffu
+#define XWA_EFFECT_NONE 0xffffu
 /* The effect of an explosion whose rule says `none`. It isn't drawn. */
-#define XWA_EXPLOSION_EFFECT_HIDDEN 0xfffeu
+#define XWA_EFFECT_HIDDEN 0xfffeu
 
 /* A value from the file: a number (low == high), or a range [low, high]. Each explosion picks its own value
  * in the range and keeps it. */
@@ -174,7 +174,7 @@ typedef struct XwaEffectLayer {
 	XwaEffectRange roll_degrees, roll_rate_degrees;
 	uint8_t mirror; /* XwaEffectMirror */
 	/* volume: the effect axis that its up (+Y) turns to, or XWA_EFFECT_AXIS_RANDOM; the layer drawn where it
-	   gets no volume, an index for XwaExplosionEffects_Layer, or -1 for the volume's flat flipbook */
+	   gets no volume, an index for XwaEffects_Layer, or -1 for the volume's flat flipbook */
 	uint8_t volume_up_axis;
 	int fallback_layer;
 	/* sixway: how it changes the flipbook's look (AeronSceneSixwayEffectLook) */
@@ -233,7 +233,7 @@ typedef struct XwaEffectVariant {
  * rate and some at once. `place` holds where each one goes and how it moves: its offset, spread and motion,
  * read as a layer's are. */
 typedef struct XwaEffectDyingEntry {
-	/* the effect to start: an index for XwaExplosionEffects_Effect, or XWA_EXPLOSION_EFFECT_NONE when no
+	/* the effect to start: an index for XwaEffects_Effect, or XWA_EFFECT_NONE when no
 	   effect has that name */
 	uint16_t effect;
 	char effect_name[XWA_EFFECT_NAME_MAX];
@@ -250,10 +250,10 @@ typedef struct XwaEffectDyingEntry {
 	int line;
 } XwaEffectDyingEntry;
 
-typedef struct XwaExplosionEffect {
+typedef struct XwaEffect {
 	char name[XWA_EFFECT_NAME_MAX];
 	/* `lifetime_ms`: how long the game keeps the explosion. Without it, the explosion lasts as long as its
-	   layers play (XwaExplosionEffects_LifetimeTicks). With `lifetime_ms: images`, lifetime_images is 1: the
+	   layers play (XwaEffects_LifetimeTicks). With `lifetime_ms: images`, lifetime_images is 1: the
 	   game ends the explosion after the last image of its image group, as in the original. */
 	uint8_t has_lifetime, lifetime_images;
 	XwaEffectRange lifetime_ms;
@@ -264,87 +264,87 @@ typedef struct XwaExplosionEffect {
 	/* where it was written, for messages */
 	const char* path;
 	int line;
-} XwaExplosionEffect;
+} XwaEffect;
 
 /* The part of a rule that gave an explosion its effect, for the debug window. */
 enum {
-	XWA_EXPLOSION_RULE_NONE = 0,
-	XWA_EXPLOSION_RULE_DEFAULT,
-	XWA_EXPLOSION_RULE_GENUS,
-	XWA_EXPLOSION_RULE_TYPE,
-	XWA_EXPLOSION_RULE_WEAPON,
+	XWA_EFFECT_RULE_NONE = 0,
+	XWA_EFFECT_RULE_DEFAULT,
+	XWA_EFFECT_RULE_GENUS,
+	XWA_EFFECT_RULE_TYPE,
+	XWA_EFFECT_RULE_WEAPON,
 	/* added when the entry was in the rule's `shielded` part */
-	XWA_EXPLOSION_RULE_SHIELDED = 8,
+	XWA_EFFECT_RULE_SHIELDED = 8,
 	/* added when the rule was the model's own, from the `effects` group of its settings file */
-	XWA_EXPLOSION_RULE_MODEL = 16,
+	XWA_EFFECT_RULE_MODEL = 16,
 };
 
 /* The effect that the rules give an explosion. */
-typedef struct XwaExplosionPick {
-	uint16_t effect;  /* an index for XwaExplosionEffects_Effect, XWA_EXPLOSION_EFFECT_NONE or _HIDDEN */
+typedef struct XwaEffectPick {
+	uint16_t effect;  /* an index for XwaEffects_Effect, XWA_EFFECT_NONE or _HIDDEN */
 	uint16_t variant; /* from 0 */
 	/* for an explosion that the game dropped because it had no free slot: 0 when its rule says
 	   `draw_dropped: false` */
 	uint8_t unplaced;
-	uint8_t rule_entry; /* XWA_EXPLOSION_RULE_* */
+	uint8_t rule_entry; /* XWA_EFFECT_RULE_* */
 	/* the `scale` of the source's model settings, 1 without one: it multiplies every length of the effect */
 	float scale;
-} XwaExplosionPick;
+} XwaEffectPick;
 
 /* Reads the stock file and the mod's file, again if they were read before, and the lengths of the six-way
  * flipbooks and volumes that the effects use. */
-void XwaExplosionEffects_Init(void);
-void XwaExplosionEffects_Shutdown(void);
+void XwaEffects_Init(void);
+void XwaEffects_Shutdown(void);
 /* Counts the images of the image groups that the sprite layers use, for a mission: the mission can bring its
  * own images (mission_art.h). Call it when a mission loads, after its art is known. */
-void XwaExplosionEffects_LoadMission(void);
+void XwaEffects_LoadMission(void);
 /* Reads the effect files again during a flight (the debug window's Reload). Model rules are resolved again,
  * and living explosions and dying craft get their effects picked again. Their lifetimes don't change. If the
  * mod's file can't be read, nothing changes and it returns 0 with the reason in `error`. */
-int XwaExplosionEffects_Reload(char* error, size_t error_size);
+int XwaEffects_Reload(char* error, size_t error_size);
 
-int XwaExplosionEffects_Count(void);
-const XwaExplosionEffect* XwaExplosionEffects_Effect(int index);
-const XwaEffectVariant* XwaExplosionEffects_Variant(int index);
-const XwaEffectLayer* XwaExplosionEffects_Layer(int index);
-const XwaEffectDyingEntry* XwaExplosionEffects_DyingEntry(int index);
+int XwaEffects_Count(void);
+const XwaEffect* XwaEffects_Effect(int index);
+const XwaEffectVariant* XwaEffects_Variant(int index);
+const XwaEffectLayer* XwaEffects_Layer(int index);
+const XwaEffectDyingEntry* XwaEffects_DyingEntry(int index);
 /* Variant `variant` of effect `effect`, or NULL when either doesn't exist. */
-const XwaEffectVariant* XwaExplosionEffects_EffectVariant(int effect, int variant);
+const XwaEffectVariant* XwaEffects_EffectVariant(int effect, int variant);
 /* The index of the effect named `name`, or -1. */
-int XwaExplosionEffects_Find(const char* name);
+int XwaEffects_Find(const char* name);
 
 /* Picks the effect and variant for the explosion described by `record`. `explosion_id` and the record's start
  * tick select the variant: pass the explosion's slot, or XwaEffectHash_WorldPoint of its position when it has
  * no slot. A record without a cause takes the `unrecorded` rule, whose `type` entries match the record's
  * source type: the caller sets it to the explosion's own type. When the mod's rule for a cause gives no
  * effect, the stock rule for that cause is tried. */
-XwaExplosionPick XwaExplosionEffects_Pick(const XwaExplosionRecord* record, uint32_t explosion_id);
+XwaEffectPick XwaEffects_Pick(const XwaExplosionRecord* record, uint32_t explosion_id);
 /* Picks the effect of a craft of `object_type` that starts dying, from its model's settings and the `dying`
  * rule, and its variant from the craft's slot and the tick it started dying. */
-XwaExplosionPick XwaExplosionEffects_PickDying(int object_type, uint32_t slot, uint32_t start_tick);
+XwaEffectPick XwaEffects_PickDying(int object_type, uint32_t slot, uint32_t start_tick);
 /* The variant of effect `effect` for the explosion `explosion_id` that started at `start_tick`: each variant
  * as likely as its weight. 0 for an effect with one variant or none. */
-uint16_t XwaExplosionEffects_PickVariant(int effect, uint32_t explosion_id, uint32_t start_tick);
+uint16_t XwaEffects_PickVariant(int effect, uint32_t explosion_id, uint32_t start_tick);
 
 struct AeronConfigNode;
 /* The `effects` group of the model settings files (model_settings.h). */
-void XwaExplosionEffects_ClearModelSettings(void);
-void XwaExplosionEffects_ReadModelSettings(unsigned int objectType, const char* path,
-										   const struct AeronConfigNode* group);
+void XwaEffects_ClearModelSettings(void);
+void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
+								  const struct AeronConfigNode* group);
 
 /* How many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start: the
  * effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. 0 when the record has
  * no effect, the effect says `lifetime_ms: images`, or it has no such layer: then the explosion ends after
  * the last image of its image group, as in the original game. `explosion_id` is as for
- * XwaExplosionEffects_Pick. The game calls it when the explosion starts. */
-uint32_t XwaExplosionEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
+ * XwaEffects_Pick. The game calls it when the explosion starts. */
+uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
 
 /* The most copies of a layer. */
 #define XWA_EFFECT_MAX_LAYER_COPIES 64
 
 /* How many copies of layer `layer_index` the explosion of `record` has, from 0 to
  * XWA_EFFECT_MAX_LAYER_COPIES. `explosion_id` is the explosion's, as for XwaEffectHash. */
-int XwaExplosionEffects_CopyCount(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
+int XwaEffects_CopyCount(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
 
 /* When a copy of a layer plays. The game and the renderer both use these values, so the renderer draws
  * each copy for as long as the game counted it. */
@@ -358,23 +358,23 @@ typedef struct XwaEffectCopyTiming {
 } XwaEffectCopyTiming;
 
 /* The timing of copy `copy_index` of layer `layer_index`, for the explosion that `record` describes:
- * `explosion_id` is as for XwaExplosionEffects_Pick. */
-void XwaExplosionEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index,
-									uint32_t copy_index, XwaEffectCopyTiming* out);
+ * `explosion_id` is as for XwaEffects_Pick. */
+void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index,
+						   uint32_t copy_index, XwaEffectCopyTiming* out);
 /* The length of what blew up that `length` multiplies, in metres: the record's source length, divided by the
  * count of its series for a `shared` length. */
-float XwaExplosionEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionRecord* record);
+float XwaEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionRecord* record);
 /* What the record's lengths are multiplied by: its model's `scale`, 1 without one. */
-float XwaExplosionEffects_Scale(const XwaExplosionRecord* record);
+float XwaEffects_Scale(const XwaExplosionRecord* record);
 
 /* What the effects use, so that it can be loaded with a mission: the image groups of the sprite, flash and
  * shockwave layers, the six-way flipbooks and the volumes, each listed once. */
-int XwaExplosionEffects_ImageGroupCount(void);
-int XwaExplosionEffects_ImageGroupAt(int index);
-int XwaExplosionEffects_SixwayCount(void);
-const char* XwaExplosionEffects_SixwayAt(int index);
-int XwaExplosionEffects_VolumeCount(void);
-const char* XwaExplosionEffects_VolumeAt(int index);
+int XwaEffects_ImageGroupCount(void);
+int XwaEffects_ImageGroupAt(int index);
+int XwaEffects_SixwayCount(void);
+const char* XwaEffects_SixwayAt(int index);
+int XwaEffects_VolumeCount(void);
+const char* XwaEffects_VolumeAt(int index);
 
 /* ---- random values ---- */
 

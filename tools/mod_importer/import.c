@@ -517,9 +517,34 @@ static bool prepare(ImportContext* ctx) {
 
 /* ---- Effect libraries --------------------------------------------------- */
 
-/* Places the library sources and effects.yaml that were written into
- * <work>/effects in the authoring folder, except the ones that the user
- * changed there. */
+/* An authoring folder made before the surface effects had their own name
+ * holds them as effects/effects.yaml. The file takes its new name with its
+ * record, so a file that the user edited stays the user's. */
+static void rename_old_surface_effects(ImportAuthoring* authoring) {
+	char old_path[IMPORT_PATH_CAP], new_path[IMPORT_PATH_CAP];
+	if (!PathFormat(old_path, sizeof old_path, "%s/effects/effects.yaml", authoring->folder) ||
+		!PathFormat(new_path, sizeof new_path, "%s/effects/surface_effects.yaml", authoring->folder) ||
+		!IsFile(old_path) || IsFile(new_path))
+		return;
+	if (!Import_Rename(old_path, new_path)) {
+		ToolLog_Write(TOOL_LOG_WARNING, "Can't rename %s to surface_effects.yaml", old_path);
+		return;
+	}
+	cJSON* recorded = cJSON_DetachItemFromObjectCaseSensitive(authoring->entries, "effects/effects.yaml");
+	cJSON* file = recorded ? cJSON_DetachItemFromObjectCaseSensitive(recorded, "effects.yaml") : NULL;
+	if (file) {
+		cJSON_AddItemToObject(recorded, "surface_effects.yaml", file);
+		ImportAuthoring_Set(authoring, "effects/surface_effects.yaml", recorded);
+	} else {
+		cJSON_Delete(recorded);
+	}
+	ImportAuthoring_Save(authoring);
+	ToolLog_Write(TOOL_LOG_DETAIL, "effects/effects.yaml: renamed effects/surface_effects.yaml");
+}
+
+/* Places the library sources and surface_effects.yaml that were written
+ * into <work>/effects in the authoring folder, except the ones that the
+ * user changed there. */
 static void place_libraries(ImportContext* ctx, ImportAuthoring* authoring) {
 	char effects[IMPORT_PATH_CAP];
 	size_t count = 0;
@@ -556,6 +581,7 @@ static void build_sources(ImportContext* ctx, ImportAuthoring* authoring, const 
 	char sources[IMPORT_PATH_CAP], path[IMPORT_PATH_CAP], library[IMPORT_PATH_CAP];
 	if (!PathFormat(sources, sizeof sources, "%s/effects", options->authoring))
 		return;
+	rename_old_surface_effects(authoring);
 	/* Every model of the authoring folder is read, as it is the project that
 	 * the mod comes from. */
 	const char* const inputs[] = { options->authoring };
@@ -583,9 +609,10 @@ static void build_sources(ImportContext* ctx, ImportAuthoring* authoring, const 
 		Import_Advance(ctx, 1, -1);
 	}
 	FreeList(names, names_count);
-	if (PathFormat(path, sizeof path, "%s/effects.yaml", sources) && IsFile(path)) {
+	if (PathFormat(path, sizeof path, "%s/surface_effects.yaml", sources) && IsFile(path)) {
 		char target[IMPORT_PATH_CAP];
-		if (!PathFormat(target, sizeof target, "%s/effects.yaml", out) || !Import_CopyFile(path, target))
+		if (!PathFormat(target, sizeof target, "%s/surface_effects.yaml", out) ||
+			!Import_CopyFile(path, target))
 			Import_Failed(ctx, "%s can't be copied.", path);
 	}
 }

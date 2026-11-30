@@ -18,7 +18,7 @@
 #include "xwa_remaster/original_2d.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -498,8 +498,7 @@ static void assets_take_mission_art(XwaRemasterAssets* a, const XwaSnapshot* sna
    mission's own art, or the shared atlases. */
 static void assets_group_base(const GroupSlot* slot, char* base, size_t size) {
 	if (slot->group < 0)
-		snprintf(base, size, "%s/%s_flipbook", XWA_EXPLOSION_EFFECTS_VOLUME_DIR,
-				 XwaExplosionEffects_VolumeAt(-1 - slot->group));
+		snprintf(base, size, "%s/%s_flipbook", XWA_EFFECTS_VOLUME_DIR, XwaEffects_VolumeAt(-1 - slot->group));
 	else if (slot->art[0])
 		snprintf(base, size, "resdata/mission_art/%s/group_%d", slot->art, slot->group);
 	else
@@ -1286,14 +1285,13 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 		if (!assets_keep_flight_group(a, cmd, group, snapshot->texture_asset_generation))
 			return 0;
 	}
-	/* the image groups that the explosion effects use: the renderer can only draw images that are loaded */
-	for (int i = 0; i < XwaExplosionEffects_ImageGroupCount(); i++) {
-		if (!assets_keep_flight_group(a, cmd, XwaExplosionEffects_ImageGroupAt(i),
-									  snapshot->texture_asset_generation))
+	/* the image groups that the effects use: the renderer can only draw images that are loaded */
+	for (int i = 0; i < XwaEffects_ImageGroupCount(); i++) {
+		if (!assets_keep_flight_group(a, cmd, XwaEffects_ImageGroupAt(i), snapshot->texture_asset_generation))
 			return 0;
 	}
 	/* the flat flipbooks of the effects' volumes, drawn by a volume layer that gets no volume */
-	for (int i = 0; i < XwaExplosionEffects_VolumeCount(); i++) {
+	for (int i = 0; i < XwaEffects_VolumeCount(); i++) {
 		if (!assets_keep_flight_group(a, cmd, XwaRemasterAssets_EffectVolumeGroup(i),
 									  snapshot->texture_asset_generation))
 			return 0;

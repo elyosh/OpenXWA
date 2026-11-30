@@ -1,8 +1,8 @@
-# OpenXWA's stock explosion effects and rules. tools/xwa_stock_effects.c writes this file from the
+# OpenXWA's stock effects and rules. tools/xwa_stock_effects.c writes this file from the
 # original game's values: don't edit it, run the tool again. The format is the same as a mod's
-# flight/effects/explosion_effects.yaml (modding/explosions.md). A mod's effect replaces the stock
-# effect with the same name, and a mod's rule for a cause comes before the stock rule. This file
-# uses the stock names of object types and weapons, even when a mod renames them.
+# flight/effects/effects.yaml (modding/effects.md). A mod's effect replaces the stock effect
+# with the same name, and a mod's rule for a cause comes before the stock rule. This file uses
+# the stock names of object types and weapons, even when a mod renames them.
 #
 # Each effect draws the images of the groups that the original game picks from, one variant each,
 # at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: images).

@@ -40,7 +40,7 @@ static uint32_t mark_hash(uint32_t pool_index, uint32_t generation) {
 	return x;
 }
 
-/* A blast-pool mark whose DAT image has an effects.yaml flipbook: its frame
+/* A blast-pool mark whose DAT image has a surface_effects.yaml flipbook: its frame
  * at the flight clock, offset by a phase per mark, as an array-texture
  * overlay source. The image is sampled at tex * 0.35 + 0.3 (its crop),
  * tex being the classic frame's UV, over every face the classic pass
@@ -57,7 +57,7 @@ static int blast_mark_frame(const XwaGlowMark* mark, const XwaSnapshot* snapshot
 		!frames_mode) {
 		return 0;
 	}
-	/* In effects.yaml, image n of blast mark group 3050 is blast_mark.<n>,
+	/* In surface_effects.yaml, image n of blast mark group 3050 is blast_mark.<n>,
 	   counting from 1. */
 	char key[32];
 	if (group != 3050) {

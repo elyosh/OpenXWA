@@ -297,7 +297,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/mod_files.c
     src/xwa_runtime/models/mag_pulse.c
     src/xwa_runtime/models/effect_records.c
-    src/xwa_runtime/models/explosion_effects.c
+    src/xwa_runtime/models/effects.c
     src/xwa_runtime/models/explosions.c
     src/xwa_runtime/models/units.c
     src/xwa_runtime/models/jamming.c
@@ -383,7 +383,7 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/speed_effect.c
     src/xwa_remaster/suns.c
     src/xwa_remaster/billboard_roll.c
-    src/xwa_remaster/explosion_layers.c
+    src/xwa_remaster/effect_layers.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
     src/xwa_remaster/cockpit_buttons.c
@@ -546,7 +546,7 @@ if(APPLE)
         HEADER_FILE_ONLY TRUE
         MACOSX_PACKAGE_LOCATION Resources/resources/remaster)
 
-    set(XWA_MACOS_EFFECT_FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/effects/explosion_effects.yaml")
+    set(XWA_MACOS_EFFECT_FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/effects/effects.yaml")
     target_sources(xwa PRIVATE ${XWA_MACOS_EFFECT_FILES})
     set_source_files_properties(${XWA_MACOS_EFFECT_FILES} PROPERTIES
         HEADER_FILE_ONLY TRUE
@@ -722,8 +722,8 @@ if(XWA_BUILD_TOOLS)
     add_executable(xwa_mod_tables tools/xwa_mod_tables.c)
     target_link_libraries(xwa_mod_tables PRIVATE xwa_core xwa_remaster)
 
-    # Writes OpenXWA's stock explosion effects,
-    # resources/remaster/effects/explosion_effects.yaml, from the original
+    # Writes OpenXWA's stock effects,
+    # resources/remaster/effects/effects.yaml, from the original
     # game's values: its image groups, its light law and its lens flare.
     add_executable(xwa_stock_effects tools/xwa_stock_effects.c)
     target_link_libraries(xwa_stock_effects PRIVATE xwa_core xwa_remaster xwa_asset_bake_lib)

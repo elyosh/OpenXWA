@@ -27,35 +27,35 @@ extern "C" {
 #define XWA_EFFECT_RECORD_NO_MESH 0xffffu
 
 /* Why the game made an explosion: one value for each kind of spawn site. */
-typedef enum XwaExplosionCause {
-	XWA_EXPLOSION_CAUSE_NONE = 0, /* no record: the slot's explosion wasn't made by a site that writes one */
-	XWA_EXPLOSION_CAUSE_CRAFT_DESTROYED,
-	XWA_EXPLOSION_CAUSE_HULL_EXPLOSION,
-	XWA_EXPLOSION_CAUSE_DYING_FRAGMENT,
-	XWA_EXPLOSION_CAUSE_PART_FRAGMENT,
-	XWA_EXPLOSION_CAUSE_BREAKUP_CLOUD,
-	XWA_EXPLOSION_CAUSE_COMPONENT_DESTROYED,
-	XWA_EXPLOSION_CAUSE_PART_DESTROYED,
-	XWA_EXPLOSION_CAUSE_RUBBLE_DESTROYED,
-	XWA_EXPLOSION_CAUSE_WARHEAD_HIT,
-	XWA_EXPLOSION_CAUSE_WARHEAD_DETONATED,
-	XWA_EXPLOSION_CAUSE_SHOT_DESTROYED,
-	XWA_EXPLOSION_CAUSE_SHOT_HIT_SHOT,
-	XWA_EXPLOSION_CAUSE_LASER_SPARK,
-	XWA_EXPLOSION_CAUSE_MAG_PULSE_SPARK,
-	XWA_EXPLOSION_CAUSE_STATIC_HIT,
-	XWA_EXPLOSION_CAUSE_STATIC_DESTROYED,
-	XWA_EXPLOSION_CAUSE_EMPLACEMENT_COLLISION,
-	XWA_EXPLOSION_CAUSE_CHAFF,
-	XWA_EXPLOSION_CAUSE_DEATH_STAR_NODE,
-	XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_HIT,
-	XWA_EXPLOSION_CAUSE_DEATH_STAR_REACTOR_BLAST,
-	XWA_EXPLOSION_CAUSE_DEATH_STAR_SHOCKWAVE,
-	XWA_EXPLOSION_CAUSE_COUNT
-} XwaExplosionCause;
+typedef enum XwaEffectCause {
+	XWA_EFFECT_CAUSE_NONE = 0, /* no record: the slot's explosion wasn't made by a site that writes one */
+	XWA_EFFECT_CAUSE_CRAFT_DESTROYED,
+	XWA_EFFECT_CAUSE_HULL_EXPLOSION,
+	XWA_EFFECT_CAUSE_DYING_FRAGMENT,
+	XWA_EFFECT_CAUSE_PART_FRAGMENT,
+	XWA_EFFECT_CAUSE_BREAKUP_CLOUD,
+	XWA_EFFECT_CAUSE_COMPONENT_DESTROYED,
+	XWA_EFFECT_CAUSE_PART_DESTROYED,
+	XWA_EFFECT_CAUSE_RUBBLE_DESTROYED,
+	XWA_EFFECT_CAUSE_WARHEAD_HIT,
+	XWA_EFFECT_CAUSE_WARHEAD_DETONATED,
+	XWA_EFFECT_CAUSE_SHOT_DESTROYED,
+	XWA_EFFECT_CAUSE_SHOT_HIT_SHOT,
+	XWA_EFFECT_CAUSE_LASER_SPARK,
+	XWA_EFFECT_CAUSE_MAG_PULSE_SPARK,
+	XWA_EFFECT_CAUSE_STATIC_HIT,
+	XWA_EFFECT_CAUSE_STATIC_DESTROYED,
+	XWA_EFFECT_CAUSE_EMPLACEMENT_COLLISION,
+	XWA_EFFECT_CAUSE_CHAFF,
+	XWA_EFFECT_CAUSE_DEATH_STAR_NODE,
+	XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_HIT,
+	XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_BLAST,
+	XWA_EFFECT_CAUSE_DEATH_STAR_SHOCKWAVE,
+	XWA_EFFECT_CAUSE_COUNT
+} XwaEffectCause;
 
-/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EXPLOSION_CAUSE_NONE is "unrecorded". */
-const char* XwaExplosionCause_Name(int cause);
+/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EFFECT_CAUSE_NONE is "unrecorded". */
+const char* XwaEffectCause_Name(int cause);
 
 /* XwaExplosionRecord.flags. */
 enum {
@@ -75,7 +75,7 @@ enum {
  * y + up * z. */
 typedef struct XwaExplosionRecord {
 	uint32_t start_tick;  /* XwaEffectRecords_Tick when the explosion started */
-	uint8_t cause;        /* XwaExplosionCause */
+	uint8_t cause;        /* XwaEffectCause */
 	uint8_t flags;        /* XWA_EXPLOSION_RECORD_* */
 	uint8_t index;        /* for the breakup cloud and the Death Star's reactor: which one, from 0 */
 	uint8_t count;        /* of how many; 0 when there's no series */
@@ -90,17 +90,17 @@ typedef struct XwaExplosionRecord {
 	int16_t source_rows[9];
 	float local_position[3]; /* where the explosion is on the source */
 	float normal[3];         /* the surface's outward normal there, unit length */
-	/* The effect that the rules picked when the explosion started (explosion_effects.h): its index, or
-	   XWA_EXPLOSION_EFFECT_NONE (0xffff), and its variant. `unplaced` is 0 when the rule says that a
-	   dropped explosion isn't drawn (`draw_dropped: false`). The pick only depends on the rest of the record, so films don't save
-	   these fields: a playback picks them again. */
+	/* The effect that the rules picked when the explosion started (effects.h): its index, or
+	   XWA_EFFECT_NONE (0xffff), and its variant. `unplaced` is 0 when the rule says that a
+	   dropped explosion isn't drawn (`draw_dropped: false`). The pick only depends on the rest of the record,
+	   so films don't save these fields: a playback picks them again. */
 	uint16_t effect;
 	uint16_t variant;
 	uint8_t unplaced;
 	/* the `scale` of the source's model settings, which multiplies the effect's lengths; 0 counts as 1 */
 	float scale;
 	/* How many ticks the explosion lasts from start_tick, from its effect
-	   (XwaExplosionEffects_LifetimeTicks). 0: it ends after the last image of its image group, as in the
+	   (XwaEffects_LifetimeTicks). 0: it ends after the last image of its image group, as in the
 	   original game. It's set once, when the explosion starts, and films save it: a playback of an older film
 	   keeps the original's ends. */
 	uint32_t lifetime_ticks;
@@ -115,7 +115,7 @@ typedef struct XwaExplosionEvent {
 } XwaExplosionEvent;
 
 /* When a dying craft started dying, and how long the game gave it. Its time left is its lifetimeTimer.
- * `record` holds the effect that the `dying` rule picked (explosion_effects.h), with the craft as its source,
+ * `record` holds the effect that the `dying` rule picked (effects.h), with the craft as its source,
  * as it was when it started dying. Like an explosion's effect, it only depends on the rest, so films don't
  * save it: a playback picks it again. */
 typedef struct XwaDyingRecord {

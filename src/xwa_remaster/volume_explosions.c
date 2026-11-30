@@ -1,5 +1,5 @@
 /*
- * Volume explosions (volume_explosions.h): the volume layers of the explosion effects. Each layer gives its
+ * Volume explosions (volume_explosions.h): the volume layers of the effects. Each layer gives its
  * volume, its place, its size, its frame and its rotation, and Select keeps the nearest ones that a view
  * sees.
  */
@@ -10,7 +10,7 @@
 #include "aeron/scene/volume_effect.h"
 #include "aeron/scene/world.h"
 #include "aeron/vfs.h"
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -68,8 +68,8 @@ int XwaVolumeExplosions_LoadNamed(const char* name) {
 	VxAsset* v = &g.assets[g.asset_count];
 	memcpy(v->name, name, n + 1);
 	char yaml[160], volume[160];
-	snprintf(yaml, sizeof yaml, "%s/%s.yaml", XWA_EXPLOSION_EFFECTS_VOLUME_DIR, v->name);
-	snprintf(volume, sizeof volume, "%s/%s.volume", XWA_EXPLOSION_EFFECTS_VOLUME_DIR, v->name);
+	snprintf(yaml, sizeof yaml, "%s/%s.yaml", XWA_EFFECTS_VOLUME_DIR, v->name);
+	snprintf(volume, sizeof volume, "%s/%s.volume", XWA_EFFECTS_VOLUME_DIR, v->name);
 	v->asset = AeronVolumeEffect_Load(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml, volume);
 	if (!v->asset) {
 		Aeron_LogWarn(VX_LOG, "volume explosions: %s can't be loaded; it's skipped", volume);

@@ -18,8 +18,8 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/engine_glows.h"
-#include "xwa_runtime/models/explosion_effects.h"
 #include "xwa_runtime/models/headlights.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_profiles.h"
@@ -1678,7 +1678,7 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 		const XwaExplosionRecord* record = XwaEffectRecords_Explosion(i);
 		/* an explosion without a record has a source type after a film from before the records starts */
 		if (record != NULL &&
-			(record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
+			(record->cause != XWA_EFFECT_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
 			 record->source_type != 0)) {
 			XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];
 			*copy = *record;
@@ -1743,7 +1743,7 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 				if (dying != NULL) {
 					f->dying_start_tick = dying->start_tick;
 					f->dying_ticks = dying->ticks;
-					if (dying->ticks != 0 && dying->record.effect < XWA_EXPLOSION_EFFECT_HIDDEN &&
+					if (dying->ticks != 0 && dying->record.effect < XWA_EFFECT_HIDDEN &&
 						o->genusId != GENUS_Explosion &&
 						s->explosion_record_count < s->flight_object_capacity) {
 						XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];

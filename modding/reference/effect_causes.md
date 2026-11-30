@@ -1,7 +1,7 @@
-# Explosion causes
+# Effect causes
 
-The causes that the rules in `flight/effects/explosion_effects.yaml` use
-([Explosions](../explosions.md#rules)). For each cause, the table gives the
+The causes that the rules in `flight/effects/effects.yaml` use
+([Effects](../effects.md#rules)). For each cause, the table gives the
 source, which the `of: source` lengths and the `genus` and `type` rules
 use. It also says whether the explosion has a weapon for the `weapon`
 rules, and whether it has a surface normal for the `normal` axis. Without
@@ -41,9 +41,9 @@ side of its model, or of its component.
 (`warhead_hit`, `laser_spark`, `mag_pulse_spark`) and on objects
 (`static_hit`, `static_destroyed`, `death_star_node`) can be dropped, when
 the region already has as many explosions as the game allows. The effects
-can draw them anyway ([Dropped explosions](../explosions.md#dropped-explosions)).
+can draw them anyway ([Dropped explosions](../effects.md#dropped-explosions)).
 The game always drops the explosion of a hit in a region other than the
 player's.
 
 `dying` isn't a cause, but the rules can also give a craft an effect
-while it dies: see [A craft's death](../explosions.md#a-crafts-death).
+while it dies: see [A craft's death](../effects.md#a-crafts-death).

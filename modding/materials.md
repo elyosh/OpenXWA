@@ -324,7 +324,7 @@ tile.
 
 Energy effects play over a craft's surfaces: `shields` when its shields go
 down, `tractor` while a tractor beam holds it, and `jamming` while a
-jamming beam holds it. [effects.yaml](#effectsyaml) sets their images.
+jamming beam holds it. [surface_effects.yaml](#surface_effectsyaml) sets their images.
 
 A material lists the effects that it shows in `energy`. `[]` shows none.
 A material without `energy` uses the `energy` of the model root. Without
@@ -448,7 +448,7 @@ The importer converts the Active Cockpit files of an XWAU mod
 
 An effect library is a set of images that models share: the frames of
 flipbooks, the stages of hull damage, detail maps, and the images of
-`effects.yaml`. Models name their images by library and key.
+`surface_effects.yaml`. Models name their images by library and key.
 
 You write a library as a YAML file with its PNG images, and the cooker
 builds it into the files that the game reads.
@@ -485,8 +485,8 @@ An image has:
 | `baseColor` | `baseColor` (RGBA) | Painted over the material's base colour. The alpha is the cover. |
 | `emissive` | `emissive` (RGB), and optionally `baseColor` (RGBA) | Replaces the material's emissive. With `baseColor`, it also paints over the base colour. |
 | `damage` | `factor` (RGBA) | Hull damage. The RGB multiplies the base colour. Alpha below 1 makes the surface duller. |
-| `mark` | `baseColor` (RGBA) | A blast mark, painted over the hull. See [effects.yaml](#effectsyaml). |
-| `energy` | `emissive` (RGBA) | An energy effect, added as light. The alpha is its strength. See [effects.yaml](#effectsyaml). |
+| `mark` | `baseColor` (RGBA) | A blast mark, painted over the hull. See [surface_effects.yaml](#surface_effectsyaml). |
+| `energy` | `emissive` (RGBA) | An energy effect, added as light. The alpha is its strength. See [surface_effects.yaml](#surface_effectsyaml). |
 | `detailColor` | `baseColor` (RGBA) | A detail map that changes the base colour. The alpha is its strength. |
 | `detailNormal` | `normal` (RGB) | A detail map that bends the normal. A tangent-space normal map. |
 
@@ -523,9 +523,9 @@ checks that each image that a model names is in its library, with the
 right kind. The [tools page](tools.md) describes the cooker and how to
 build a whole project at once.
 
-## effects.yaml
+## surface_effects.yaml
 
-`flight/effects/effects.yaml` sets the images of the game's own effects:
+`flight/effects/surface_effects.yaml` sets the images of the game's own effects:
 the energy effects and the animated blast marks. Its images come from the
 libraries in the same folder.
 
@@ -562,12 +562,15 @@ Each entry has `library`, `mode` and `frames` as above, and
 starts at a random point of its frames. A blast mark without an entry shows
 the image of group 3050 as it is.
 
-Without `effects.yaml`, there are no energy effects, and blast marks show
+Without `surface_effects.yaml`, there are no energy effects, and blast marks show
 the images of group 3050. When an entry is malformed, the game writes an
 error and ignores the whole file.
 
 A project folder of the Blender add-on keeps this file as
-`effects/effects.yaml`, and the cooker copies it into the mod.
+`effects/surface_effects.yaml`, and the cooker copies it into the mod. Before
+version 9 of the mod format, the file was called `effects.yaml`. The cooker
+still copies `effects/effects.yaml` from an older project, under its new
+name.
 
 ## Textures
 

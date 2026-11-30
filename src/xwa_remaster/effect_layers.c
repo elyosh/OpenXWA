@@ -1,5 +1,5 @@
 /*
- * Draws the explosion effects (explosion_layers.h).
+ * Draws the effects (effect_layers.h).
  *
  * Each effect being drawn is an LxEffect. It keeps its explosion's record, the explosion's last position and
  * velocity, its axes, and one LxCopy for each copy of each layer of its variant, with the copy's random
@@ -10,7 +10,7 @@
  * on the craft, and the effects of its `while_dying` entries, as LxEffects without an explosion object: their
  * anchor is a point on the craft, which moves as the entry's `motion` says.
  */
-#include "xwa_remaster/explosion_layers.h"
+#include "xwa_remaster/effect_layers.h"
 
 #include "aeron/aeron.h"
 #include "aeron/asset/opt_model.h"
@@ -23,7 +23,7 @@
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/ship.h"
 #include "xwa_remaster/volume_explosions.h"
-#include "xwa_runtime/models/explosion_effects.h"
+#include "xwa_runtime/models/effects.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -45,7 +45,7 @@
 #define LX_PI 3.14159265358979323846f
 
 typedef struct LxCopy {
-	int layer_index; /* for XwaExplosionEffects_Layer */
+	int layer_index; /* for XwaEffects_Layer */
 	uint32_t copy_index;
 	uint8_t kind, mirror, motion, linger, loop;
 	/* In scene units. A six-way flipbook's or a volume's size is the largest box of its smoke; a sprite's is
@@ -149,11 +149,11 @@ typedef struct LxSequence {
 	uint32_t next[LX_SEQUENCE_ENTRIES];
 } LxSequence;
 
-/* The debug window's preview (XwaExplosionLayers_SpawnPreview). */
+/* The debug window's preview (XwaEffectLayers_SpawnPreview). */
 typedef struct LxPreview {
 	uint8_t requested, showing, new_seed;
 	float speed;
-	XwaExplosionPreview settings;
+	XwaEffectPreview settings;
 	char name[XWA_EFFECT_NAME_MAX]; /* to find the effect again after a reload */
 	LxEffect effect;
 	double world[3];
@@ -165,7 +165,7 @@ typedef struct LxPreview {
 	uint64_t last_us;
 } LxPreview;
 
-/* The debug window's test particles (XwaExplosionLayers_StartParticles). */
+/* The debug window's test particles (XwaEffectLayers_StartParticles). */
 typedef struct LxParticles {
 	uint8_t requested, emitting;
 	XwaParticlePreview settings;
@@ -190,11 +190,11 @@ typedef struct LxParticles {
 static struct {
 	int loaded;
 	struct XwaRemasterAssets* assets; /* the frame's */
-	/* the six-way flipbooks, loaded into one pool, which owns them and which their sprites and the particles draw
-	   from: in the order of XwaExplosionEffects_SixwayAt, without a flipbook for one that can't be loaded */
+	/* the six-way flipbooks, loaded into one pool, which owns them and which their sprites and the particles
+	   draw from: in the order of XwaEffects_SixwayAt, without a flipbook for one that can't be loaded */
 	AeronFlipbookPool* pool;
 	int flipbook_count;
-	/* the volume_brightness of each volume's flat flipbook, in the order of XwaExplosionEffects_VolumeAt; 0
+	/* the volume_brightness of each volume's flat flipbook, in the order of XwaEffects_VolumeAt; 0
 	   when it has none */
 	float* volume_brightness;
 	LxEffect* effects;
@@ -214,13 +214,13 @@ static struct {
 	/* A snapshot can be drawn twice, as when a headset moves before the next game step: its unplaced
 	   explosions are only taken once. */
 	uint64_t unplaced_snapshot_tick;
-	XwaExplosionItem* items;
+	XwaEffectItem* items;
 	int item_count;
-	XwaExplosionLight* lights;
+	XwaEffectPointLight* lights;
 	int light_count, light_capacity;
-	XwaExplosionFlare* flares;
+	XwaEffectFlare* flares;
 	int flare_count, flare_capacity;
-	XwaExplosionVolumeLayer* volumes;
+	XwaEffectVolumeLayer* volumes;
 	int volume_count, volume_capacity;
 	int lingering, dropped;
 	/* for `spread: hull`: for each model, the running total of its triangles' areas */
@@ -256,7 +256,7 @@ static struct {
 /* Flipbook `name`'s index in the pool, or -1. */
 static int lx_flipbook_index(const char* name) {
 	for (int i = 0; i < g.flipbook_count; ++i)
-		if (strcmp(XwaExplosionEffects_SixwayAt(i), name) == 0)
+		if (strcmp(XwaEffects_SixwayAt(i), name) == 0)
 			return i;
 	return -1;
 }
@@ -277,20 +277,20 @@ static void lx_release_flipbooks(void) {
 /* A fire ramp needs the flipbook's brightest fire, which flipbooks baked before `fire_peak` was added don't
    have. */
 static void lx_warn_about_fire_ramps(void) {
-	for (int e = 0; e < XwaExplosionEffects_Count(); ++e) {
-		const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(e);
+	for (int e = 0; e < XwaEffects_Count(); ++e) {
+		const XwaEffect* effect = XwaEffects_Effect(e);
 		for (int v = 0; v < effect->variant_count; ++v) {
-			const XwaEffectVariant* variant = XwaExplosionEffects_Variant(effect->first_variant + v);
+			const XwaEffectVariant* variant = XwaEffects_Variant(effect->first_variant + v);
 			for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
-				const XwaEffectLayer* layer = XwaExplosionEffects_Layer(k);
+				const XwaEffectLayer* layer = XwaEffects_Layer(k);
 				if (layer->kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer >= 0)
-					layer = XwaExplosionEffects_Layer(layer->fallback_layer);
+					layer = XwaEffects_Layer(layer->fallback_layer);
 				const AeronSixwayEffectAsset* flipbook =
 					layer->kind == XWA_EFFECT_LAYER_SIXWAY ? lx_find_flipbook(layer->asset) : NULL;
 				if (flipbook && layer->fire_ramp_count > 0 && !(AeronSixwayEffect_FirePeak(flipbook) > 0.0f))
 					Aeron_LogWarn(
 						LX_LOG,
-						"explosion effects: effect %s: the flipbook %s doesn't have its brightest fire "
+						"effects: effect %s: the flipbook %s doesn't have its brightest fire "
 						"(fire_peak), so fire_ramp is ignored. Bake it again with volume_bake sixway.",
 						effect->name, layer->asset);
 			}
@@ -301,7 +301,7 @@ static void lx_warn_about_fire_ramps(void) {
 /* The volume_brightness of volume `name`'s flat flipbook, or 0 when the flipbook has none. */
 static float lx_read_volume_brightness(const char* name) {
 	char path[192];
-	snprintf(path, sizeof path, "%s/%s_flipbook.yaml", XWA_EXPLOSION_EFFECTS_VOLUME_DIR, name);
+	snprintf(path, sizeof path, "%s/%s_flipbook.yaml", XWA_EFFECTS_VOLUME_DIR, name);
 	AeronConfigFile* file = NULL;
 	AeronConfigError error;
 	memset(&error, 0, sizeof error);
@@ -313,18 +313,18 @@ static float lx_read_volume_brightness(const char* name) {
 	return brightness > 0.0f ? brightness : 0.0f;
 }
 
-int XwaExplosionLayers_Load(void) {
+int XwaEffectLayers_Load(void) {
 	if (g.loaded)
-		return XwaExplosionEffects_Count();
+		return XwaEffects_Count();
 	g.loaded = 1;
 	g.next_id = 1;
 	g.region = -1;
-	const int count = XwaExplosionEffects_SixwayCount();
+	const int count = XwaEffects_SixwayCount();
 	char (*paths)[192] = calloc(count > 0 ? (size_t)count : 1, sizeof *paths);
 	AeronFlipbookPoolSource* sources = calloc(count > 0 ? (size_t)count : 1, sizeof *sources);
 	for (int i = 0; paths && sources && i < count; ++i) {
-		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EXPLOSION_EFFECTS_FLIPBOOK_DIR,
-				 XwaExplosionEffects_SixwayAt(i));
+		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR,
+				 XwaEffects_SixwayAt(i));
 		sources[i] = (AeronFlipbookPoolSource) { Aeron_GetVfs(), AERON_VFS_ROOT_MOD, paths[i] };
 	}
 	g.pool = count > 0 && paths && sources ? AeronFlipbookPool_Load(sources, count) : NULL;
@@ -334,22 +334,22 @@ int XwaExplosionLayers_Load(void) {
 		if (AeronFlipbookPool_Flipbook(g.pool, i))
 			++loaded;
 		else
-			Aeron_LogWarn(LX_LOG, "explosion effects: %s can't be loaded, so its layers aren't drawn",
-						  paths ? paths[i] : XwaExplosionEffects_SixwayAt(i));
+			Aeron_LogWarn(LX_LOG, "effects: %s can't be loaded, so its layers aren't drawn",
+						  paths ? paths[i] : XwaEffects_SixwayAt(i));
 	}
 	free(paths);
 	free(sources);
 	lx_warn_about_fire_ramps();
-	g.volume_brightness = calloc((size_t)XwaExplosionEffects_VolumeCount() + 1, sizeof *g.volume_brightness);
-	for (int i = 0; i < XwaExplosionEffects_VolumeCount(); ++i) {
-		(void)XwaVolumeExplosions_LoadNamed(XwaExplosionEffects_VolumeAt(i));
+	g.volume_brightness = calloc((size_t)XwaEffects_VolumeCount() + 1, sizeof *g.volume_brightness);
+	for (int i = 0; i < XwaEffects_VolumeCount(); ++i) {
+		(void)XwaVolumeExplosions_LoadNamed(XwaEffects_VolumeAt(i));
 		if (g.volume_brightness)
-			g.volume_brightness[i] = lx_read_volume_brightness(XwaExplosionEffects_VolumeAt(i));
+			g.volume_brightness[i] = lx_read_volume_brightness(XwaEffects_VolumeAt(i));
 	}
-	if (XwaExplosionEffects_Count())
-		Aeron_LogInfo(LX_LOG, "explosion effects: %d effects, %d of %d six-way flipbooks loaded",
-					  XwaExplosionEffects_Count(), loaded, count);
-	return XwaExplosionEffects_Count();
+	if (XwaEffects_Count())
+		Aeron_LogInfo(LX_LOG, "effects: %d effects, %d of %d six-way flipbooks loaded", XwaEffects_Count(),
+					  loaded, count);
+	return XwaEffects_Count();
 }
 
 static void lx_drop_all_effects(void) {
@@ -360,7 +360,7 @@ static void lx_drop_all_effects(void) {
 		memset(g.effect_of_slot, 0, sizeof *g.effect_of_slot * g.slot_capacity);
 }
 
-void XwaExplosionLayers_Shutdown(void) {
+void XwaEffectLayers_Shutdown(void) {
 	lx_drop_all_effects();
 	free(g.preview.effect.copies);
 	lx_release_flipbooks();
@@ -376,13 +376,13 @@ void XwaExplosionLayers_Shutdown(void) {
 	memset(&g, 0, sizeof g);
 }
 
-void XwaExplosionLayers_Reset(void) {
+void XwaEffectLayers_Reset(void) {
 	lx_drop_all_effects();
 	g.sequence_count = 0;
 	g.has_tick = 0;
 }
 
-int XwaExplosionLayers_Draws(const XwaFlightObject* f) {
+int XwaEffectLayers_Draws(const XwaFlightObject* f) {
 	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type != XWA_SNAP_TYPE_LIGHTING_1000;
 }
 
@@ -506,13 +506,13 @@ static float lx_random_value(const LxRandom* r, const XwaEffectRange* range, uin
 static float lx_random_length(const LxRandom* r, const XwaEffectLength* length, uint32_t key) {
 	float metres = lx_random_value(r, &length->value, key, 1);
 	if (length->of_source) {
-		metres *= XwaExplosionEffects_SourceLength(length, &r->effect->record);
+		metres *= XwaEffects_SourceLength(length, &r->effect->record);
 		if (length->min_m > 0.0f)
 			metres = fmaxf(metres, length->min_m);
 		if (length->max_m > 0.0f)
 			metres = fminf(metres, length->max_m);
 	}
-	return metres * XwaExplosionEffects_Scale(&r->effect->record) * AERON_OPT_UNITS_PER_METER;
+	return metres * XwaEffects_Scale(&r->effect->record) * AERON_OPT_UNITS_PER_METER;
 }
 
 /* A vector in the world in the model axes of a source whose axes are `axes` (right, forward and up): the OPT
@@ -801,13 +801,12 @@ static void lx_volume_rotation(const LxEffect* effect, const XwaEffectLayer* lay
 /* Adds the copies of layer `layer_index` to the effect, with their random values. A fallback layer gets one
    copy, which takes its random values from the volume copy `fallback_for_copy`; other layers pass -1. */
 static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_for_copy) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(layer_index);
 	if (!layer)
 		return;
 	LxRandom r = { effect, layer_index, 0xffffffffu };
-	int count = fallback_for_copy < 0
-					? XwaExplosionEffects_CopyCount(&effect->record, effect->explosion_id, layer_index)
-					: 1;
+	int count =
+		fallback_for_copy < 0 ? XwaEffects_CopyCount(&effect->record, effect->explosion_id, layer_index) : 1;
 	if (effect->copy_count + count > LX_MAX_EFFECT_COPIES) {
 		g.dropped += effect->copy_count + count - LX_MAX_EFFECT_COPIES;
 		count = LX_MAX_EFFECT_COPIES - effect->copy_count;
@@ -837,8 +836,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 		copy->loop = layer->loop;
 		/* the values that decide when it plays, as the game counted them for the explosion's lifetime */
 		XwaEffectCopyTiming timing;
-		XwaExplosionEffects_CopyTiming(&effect->record, effect->explosion_id, layer_index, r.copy_index,
-									   &timing);
+		XwaEffects_CopyTiming(&effect->record, effect->explosion_id, layer_index, r.copy_index, &timing);
 		copy->size = timing.size_m * AERON_OPT_UNITS_PER_METER;
 		copy->size_end = layer->kind == XWA_EFFECT_LAYER_SHOCKWAVE
 							 ? lx_random_length(&r, &layer->size_end, XWA_EFFECT_KEY_SIZE_END)
@@ -901,7 +899,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 
 /* When copy `copy` stops showing, in seconds since the explosion started; INFINITY for a loop. */
 static float lx_copy_end_time(const LxCopy* copy) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	switch (copy->kind) {
 		case XWA_EFFECT_LAYER_SIXWAY: {
 			const AeronSixwayEffectAsset* flipbook = lx_find_flipbook(layer->asset);
@@ -937,10 +935,10 @@ static float lx_copy_end_time(const LxCopy* copy) {
 	}
 }
 
-/* The index of volume `name` in XwaExplosionEffects_VolumeAt, or -1. */
+/* The index of volume `name` in XwaEffects_VolumeAt, or -1. */
 static int lx_volume_index(const char* name) {
-	for (int i = 0; i < XwaExplosionEffects_VolumeCount(); ++i)
-		if (strcmp(XwaExplosionEffects_VolumeAt(i), name) == 0)
+	for (int i = 0; i < XwaEffects_VolumeCount(); ++i)
+		if (strcmp(XwaEffects_VolumeAt(i), name) == 0)
 			return i;
 	return -1;
 }
@@ -948,7 +946,7 @@ static int lx_volume_index(const char* name) {
 /* Adds the fallback of volume copy `volume_copy`, in its place: its layer's `fallback`, or the volume's flat
    flipbook drawn as a sprite. */
 static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(effect->copies[volume_copy].layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(effect->copies[volume_copy].layer_index);
 	const int first = effect->copy_count;
 	if (layer->fallback_layer >= 0) {
 		lx_add_layer_copies(effect, layer->fallback_layer, volume_copy);
@@ -986,8 +984,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 
 /* Makes the effect's copies: those of its variant's layers, then each volume copy's fallback. */
 static void lx_add_copies(LxEffect* effect) {
-	const XwaEffectVariant* variant =
-		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
+	const XwaEffectVariant* variant = XwaEffects_EffectVariant(effect->effect_index, effect->variant);
 	if (!variant)
 		return;
 	for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k)
@@ -1055,9 +1052,8 @@ static void lx_setup_effect(LxEffect* effect, const XwaExplosionRecord* record, 
 	for (int k = 0; k < effect->copy_count; ++k)
 		if (effect->copies[k].motion == XWA_EFFECT_MOTION_SOURCE)
 			effect->tracks_source = 1;
-	const XwaEffectVariant* variant =
-		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
-	const XwaEffectLayer* first = variant ? XwaExplosionEffects_Layer(variant->first_layer) : NULL;
+	const XwaEffectVariant* variant = XwaEffects_EffectVariant(effect->effect_index, effect->variant);
+	const XwaEffectLayer* first = variant ? XwaEffects_Layer(variant->first_layer) : NULL;
 	effect->light_on_source = first && first->motion == XWA_EFFECT_MOTION_SOURCE;
 }
 
@@ -1108,25 +1104,25 @@ static void lx_explosion_position(const LxEffect* effect, double out[3]) {
 		out[i] = effect->explosion_world[i] + (double)(effect->velocity[i] * elapsed_s);
 }
 
-static XwaExplosionItem* lx_new_item(void) {
+static XwaEffectItem* lx_new_item(void) {
 	if (!g.items)
 		g.items = malloc(sizeof *g.items * LX_MAX_ITEMS);
 	if (!g.items || g.item_count >= LX_MAX_ITEMS) {
 		++g.dropped;
 		return NULL;
 	}
-	XwaExplosionItem* item = &g.items[g.item_count++];
+	XwaEffectItem* item = &g.items[g.item_count++];
 	memset(item, 0, sizeof *item);
 	return item;
 }
 
-static void lx_to_scene(const XwaExplosionLayersFrame* frame, const double world[3], float out[3]) {
+static void lx_to_scene(const XwaEffectLayersFrame* frame, const double world[3], float out[3]) {
 	for (int i = 0; i < 3; ++i)
 		out[i] = (float)(world[i] - (double)frame->origin_world[i]);
 }
 
 /* Whether a view sees a sphere at `scene_pos`. */
-static int lx_visible(const XwaExplosionLayersFrame* frame, const float scene_pos[3], float radius) {
+static int lx_visible(const XwaEffectLayersFrame* frame, const float scene_pos[3], float radius) {
 	for (int v = 0; v < frame->views; ++v) {
 		int inside = 1;
 		for (int k = 0; k < 5 && inside; ++k) {
@@ -1141,7 +1137,7 @@ static int lx_visible(const XwaExplosionLayersFrame* frame, const float scene_po
 }
 
 /* How many pixels wide something `width` wide at `scene_pos` is on the main view's screen. */
-static float lx_pixels_wide(const XwaExplosionLayersFrame* frame, const float scene_pos[3], float width) {
+static float lx_pixels_wide(const XwaEffectLayersFrame* frame, const float scene_pos[3], float width) {
 	const float d[3] = { scene_pos[0] - frame->camera_scene_pos[0], scene_pos[1] - frame->camera_scene_pos[1],
 						 scene_pos[2] - frame->camera_scene_pos[2] };
 	const float distance = sqrtf(lx_dot(d, d));
@@ -1290,21 +1286,21 @@ static float lx_copy_opacity(const LxCopy* copy, float t) {
 
 /* Adds a volume copy to the frame's volume layers. Returns the layer's id, or 0 when its volume isn't
    loaded. */
-static uint32_t lx_add_volume_layer(const XwaExplosionLayersFrame* frame, const LxEffect* effect,
+static uint32_t lx_add_volume_layer(const XwaEffectLayersFrame* frame, const LxEffect* effect,
 									const LxCopy* copy, int copy_index, float t, const double world[3]) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	const AeronVolumeEffectAsset* volume = XwaVolumeExplosions_NamedAsset(layer->asset);
 	const float frame_s = volume ? AeronVolumeEffect_FrameSeconds(volume) : 0.0f;
 	if (!volume || !(frame_s > 0.0f))
 		return 0;
 	if (g.volume_count >= g.volume_capacity) {
 		const int capacity = g.volume_capacity ? g.volume_capacity * 2 : 64;
-		XwaExplosionVolumeLayer* grown = realloc(g.volumes, sizeof *grown * (size_t)capacity);
+		XwaEffectVolumeLayer* grown = realloc(g.volumes, sizeof *grown * (size_t)capacity);
 		if (!grown)
 			return 0;
 		g.volumes = grown, g.volume_capacity = capacity;
 	}
-	XwaExplosionVolumeLayer* out = &g.volumes[g.volume_count++];
+	XwaEffectVolumeLayer* out = &g.volumes[g.volume_count++];
 	memset(out, 0, sizeof *out);
 	out->id = XwaEffectHash(effect->id, 0, (uint32_t)copy_index, 0, 0) | 1u;
 	out->asset = layer->asset;
@@ -1353,9 +1349,9 @@ static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out
 
 /* The image of a sprite, flash or shockwave copy at `since_start` seconds after the copy started, and its
    half width and height. Returns 0 when it has nothing to show. */
-static int lx_copy_image(const XwaExplosionLayersFrame* frame, LxCopy* copy, float since_start, int* group,
+static int lx_copy_image(const XwaEffectLayersFrame* frame, LxCopy* copy, float since_start, int* group,
 						 int* image, float* half_width, float* half_height) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	int images = 0;
 	float widest = 0.0f;
 	*group = copy->draws_volume_flipbook ? copy->image_group : layer->image_group;
@@ -1405,9 +1401,9 @@ static int lx_copy_image(const XwaExplosionLayersFrame* frame, LxCopy* copy, flo
 
 /* Adds copy `copy`'s item to the frame, if it shows at `t`. For a volume copy, adds its volume layer and its
    fallback's item, marked with the layer's id; a fallback is skipped otherwise (`fallback_for_volume` 0). */
-static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* effect, LxCopy* copy,
+static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy,
 							 int copy_index, float t, uint32_t fallback_for_volume) {
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	if (t < copy->delay_s || t >= copy->end_s ||
 		(!effect->explosion_exists && !lx_copy_outlives_explosion(effect, copy)) ||
 		(copy->fallback_for_copy >= 0 && !fallback_for_volume))
@@ -1458,7 +1454,7 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 	const float pixels = lx_pixels_wide(frame, scene_pos, 2.0f * half_width);
 	if (pixels < layer->min_screen_px || (copy->copy_index > 0 && pixels < LX_EXTRA_COPY_MIN_PX))
 		return;
-	XwaExplosionItem* item = lx_new_item();
+	XwaEffectItem* item = lx_new_item();
 	if (!item)
 		return;
 	item->effect_id = effect->id;
@@ -1481,7 +1477,7 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 	copy->previous_roll = item->roll;
 	copy->previous_frame = g.frame;
 	if (flipbook) {
-		item->kind = XWA_EXPLOSION_ITEM_SIXWAY;
+		item->kind = XWA_EFFECT_ITEM_SIXWAY;
 		item->sixway = flipbook;
 		item->sixway_time = sixway_time;
 		item->sixway_loop = lx_sixway_loop(layer, flipbook);
@@ -1500,12 +1496,12 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 		return;
 	}
 	item->kind =
-		copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE ? XWA_EXPLOSION_ITEM_SHOCKWAVE : XWA_EXPLOSION_ITEM_SPRITE;
+		copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE ? XWA_EFFECT_ITEM_SHOCKWAVE : XWA_EFFECT_ITEM_SPRITE;
 	item->image_group = group;
 	item->image = image;
 	item->mirror = copy->mirror;
 	const int volume_index = copy->draws_volume_flipbook ? -1 - copy->image_group : -1;
-	if (volume_index >= 0 && volume_index < XwaExplosionEffects_VolumeCount() && g.volume_brightness)
+	if (volume_index >= 0 && volume_index < XwaEffects_VolumeCount() && g.volume_brightness)
 		item->volume_brightness = g.volume_brightness[volume_index];
 	for (int ch = 0; ch < 3; ++ch)
 		item->color[ch] = copy->color[ch] * opacity;
@@ -1516,9 +1512,9 @@ static void lx_add_copy_item(const XwaExplosionLayersFrame* frame, LxEffect* eff
 /* Adds a flash copy's lens flare to the frame, if it shows at `t`. The strength follows the layer's curve:
    the first point's strength before it, linear between points, none after the last. Without a curve, a short
    peak at the start. */
-static void lx_add_copy_flare(const XwaExplosionLayersFrame* frame, LxEffect* effect, LxCopy* copy, float t) {
+static void lx_add_copy_flare(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy, float t) {
 	static const float default_ms[3] = { 0.0f, 50.0f, 250.0f }, default_strength[3] = { 0.0f, 0.2f, 0.0f };
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	if (copy->kind != XWA_EFFECT_LAYER_FLASH || layer->lens_flare_count < 0 || t < copy->delay_s ||
 		copy->fallback_for_copy >= 0 ||
 		(!effect->explosion_exists && !lx_copy_outlives_explosion(effect, copy)))
@@ -1536,7 +1532,7 @@ static void lx_add_copy_flare(const XwaExplosionLayersFrame* frame, LxEffect* ef
 		return;
 	if (g.flare_count >= g.flare_capacity) {
 		const int capacity = g.flare_capacity ? g.flare_capacity * 2 : 16;
-		XwaExplosionFlare* grown = realloc(g.flares, sizeof *grown * (size_t)capacity);
+		XwaEffectFlare* grown = realloc(g.flares, sizeof *grown * (size_t)capacity);
 		if (!grown)
 			return;
 		g.flares = grown, g.flare_capacity = capacity;
@@ -1553,7 +1549,7 @@ static void lx_add_copy_flare(const XwaExplosionLayersFrame* frame, LxEffect* ef
 			powf(layer->max_distance_m * AERON_OPT_UNITS_PER_METER, 2.0f))
 			return;
 	}
-	XwaExplosionFlare* flare = &g.flares[g.flare_count++];
+	XwaEffectFlare* flare = &g.flares[g.flare_count++];
 	memcpy(flare->world, world, sizeof flare->world);
 	memcpy(flare->scene_pos, scene_pos, sizeof flare->scene_pos);
 	flare->strength = strength;
@@ -1561,14 +1557,14 @@ static void lx_add_copy_flare(const XwaExplosionLayersFrame* frame, LxEffect* ef
 
 /* The light of the effect's first copy of kind `kind`, from its flipbook's or volume's light curve, at `t`.
    Returns 0 when that copy isn't showing or has no light curve. */
-static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaExplosionLight* light) {
+static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPointLight* light) {
 	const LxCopy* copy = NULL;
 	for (int k = 0; k < effect->copy_count && !copy; ++k)
 		if (effect->copies[k].kind == kind && effect->copies[k].fallback_for_copy < 0)
 			copy = &effect->copies[k];
 	if (!copy || t < copy->delay_s || t >= copy->end_s)
 		return 0;
-	const XwaEffectLayer* layer = XwaExplosionEffects_Layer(copy->layer_index);
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	const float played_s = (t - copy->delay_s) * copy->play_speed + copy->start_s;
 	float radius = 0.0f, scale = 0.0f;
 	if (kind == XWA_EFFECT_LAYER_SIXWAY) {
@@ -1591,13 +1587,13 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaExplosio
 	for (int ch = 0; ch < 3; ++ch)
 		light->rgb[ch] *= scale * scale;
 	light->radius = radius * scale;
-	light->kind = XWA_EXPLOSION_LIGHT_FLIPBOOK;
+	light->kind = XWA_EFFECT_POINT_LIGHT_FLIPBOOK;
 	return 1;
 }
 
 /* The effect's own light curve at `t`. Returns 0 when it gives no light then. */
 static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, float t,
-						  XwaExplosionLight* light) {
+						  XwaEffectPointLight* light) {
 	const float ms = t * 1000.0f;
 	float rgb[3] = { 0.0f, 0.0f, 0.0f }, power_w = 0.0f;
 	if (curve->curve_count > 0) {
@@ -1627,28 +1623,27 @@ static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, f
 	for (int ch = 0; ch < 3; ++ch)
 		light->rgb[ch] = rgb[ch] * power_w;
 	light->radius = curve->radius_m * AERON_OPT_UNITS_PER_METER;
-	light->kind = XWA_EXPLOSION_LIGHT_WATTS;
+	light->kind = XWA_EFFECT_POINT_LIGHT_WATTS;
 	return 1;
 }
 
 /* The light of the effect: its variant's own, or the effect's. NULL when it has none. */
 static const XwaEffectLight* lx_effect_light(const LxEffect* effect) {
-	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(effect->effect_index);
+	const XwaEffect* definition = XwaEffects_Effect(effect->effect_index);
 	if (!definition)
 		return NULL;
-	const XwaEffectVariant* variant =
-		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
+	const XwaEffectVariant* variant = XwaEffects_EffectVariant(effect->effect_index, effect->variant);
 	const XwaEffectLight* light = variant && variant->has_light ? &variant->light : &definition->light;
 	return light->from != XWA_EFFECT_LIGHT_NONE ? light : NULL;
 }
 
 /* Adds the effect's light at `t` to the frame, at the explosion's position, or at its point on the source
    when the first layer stays there. */
-static void lx_add_effect_light(const XwaExplosionLayersFrame* frame, LxEffect* effect, float t) {
+static void lx_add_effect_light(const XwaEffectLayersFrame* frame, LxEffect* effect, float t) {
 	const XwaEffectLight* definition = lx_effect_light(effect);
 	if (!definition)
 		return;
-	XwaExplosionLight light;
+	XwaEffectPointLight light;
 	memset(&light, 0, sizeof light);
 	light.effect_id = effect->id;
 	int lit = 0;
@@ -1669,7 +1664,7 @@ static void lx_add_effect_light(const XwaExplosionLayersFrame* frame, LxEffect* 
 	lx_to_scene(frame, light.world, light.scene_pos);
 	if (g.light_count >= g.light_capacity) {
 		const int capacity = g.light_capacity ? g.light_capacity * 2 : 64;
-		XwaExplosionLight* grown = realloc(g.lights, sizeof *grown * (size_t)capacity);
+		XwaEffectPointLight* grown = realloc(g.lights, sizeof *grown * (size_t)capacity);
 		if (!grown)
 			return;
 		g.lights = grown, g.light_capacity = capacity;
@@ -1703,7 +1698,7 @@ static const XwaExplosionRecord* lx_current_record(const XwaExplosionRecord* rec
 static void lx_track_explosion(const XwaFlightObject* f) {
 	XwaExplosionRecord fresh;
 	const XwaExplosionRecord* record = lx_current_record(f->explosion, f->slot, &fresh);
-	if (record->effect == XWA_EXPLOSION_EFFECT_HIDDEN || !XwaExplosionEffects_Effect(record->effect) ||
+	if (record->effect == XWA_EFFECT_HIDDEN || !XwaEffects_Effect(record->effect) ||
 		!lx_reserve_slots(f->slot + 1u))
 		return;
 	const int index = g.effect_of_slot[f->slot] - 1;
@@ -1743,8 +1738,7 @@ static void lx_start_unplaced_effects(const XwaSnapshot* snap) {
 		const uint32_t id = XwaEffectHash_WorldPoint(event->world_pos);
 		XwaExplosionRecord fresh;
 		const XwaExplosionRecord* record = lx_current_record(&event->record, id, &fresh);
-		if (record->effect == XWA_EXPLOSION_EFFECT_NONE || record->effect == XWA_EXPLOSION_EFFECT_HIDDEN ||
-			!record->unplaced)
+		if (record->effect == XWA_EFFECT_NONE || record->effect == XWA_EFFECT_HIDDEN || !record->unplaced)
 			continue;
 		LxEffect* effect = lx_start_effect(record, XWA_EFFECT_RECORD_NO_SLOT, id, event->world_pos, NULL);
 		if (effect) {
@@ -1806,7 +1800,7 @@ static void lx_start_on_craft(const LxSequence* seq, const XwaFlightObject* f, u
 	record.start_tick = seq->start_tick + (uint32_t)lround((double)t / XWA_SNAP_GAME_TICK_SECONDS);
 	memcpy(record.source_rows, f->rows, sizeof record.source_rows);
 	record.effect = effect_index;
-	record.variant = XwaExplosionEffects_PickVariant(effect_index, id, record.start_tick);
+	record.variant = XwaEffects_PickVariant(effect_index, id, record.start_tick);
 	record.flags = 0;
 	/* the craft as it's posed now, to place the effect */
 	LxEffect proxy;
@@ -1873,7 +1867,7 @@ static void lx_start_on_craft(const LxSequence* seq, const XwaFlightObject* f, u
 	effect->anchor_drag = thrown.drag;
 	/* the effect's lifetime_ms ends it as the game would end an explosion; without one, the craft's end does
 	 */
-	const uint32_t lifetime = XwaExplosionEffects_LifetimeTicks(&record, id);
+	const uint32_t lifetime = XwaEffects_LifetimeTicks(&record, id);
 	effect->anchor_end_tick = lifetime ? record.start_tick + lifetime : 0;
 }
 
@@ -1912,7 +1906,7 @@ static void lx_update_sequence(LxSequence* seq, const XwaFlightObject* f) {
 		seq->craft_world[i] = (double)f->world_pos[i];
 	seq->seen_tick = g.effect_tick;
 	seq->seen_frame = g.frame;
-	const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(seq->record.effect);
+	const XwaEffect* effect = XwaEffects_Effect(seq->record.effect);
 	if (!effect)
 		return;
 	const float now =
@@ -1926,8 +1920,8 @@ static void lx_update_sequence(LxSequence* seq, const XwaFlightObject* f) {
 	}
 	int starts = 0;
 	for (int i = 0; i < effect->dying_entry_count && i < LX_SEQUENCE_ENTRIES; ++i) {
-		const XwaEffectDyingEntry* entry = XwaExplosionEffects_DyingEntry(effect->first_dying_entry + i);
-		if (!entry || !XwaExplosionEffects_Effect(entry->effect))
+		const XwaEffectDyingEntry* entry = XwaEffects_DyingEntry(effect->first_dying_entry + i);
+		if (!entry || !XwaEffects_Effect(entry->effect))
 			continue;
 		const uint32_t layer = 0x10000u + (uint32_t)i;
 		const uint32_t placement =
@@ -1998,8 +1992,8 @@ static void lx_track_dying_craft(const XwaSnapshot* snap) {
 			seq->ticks = f->dying_ticks;
 			seq->record = *f->dying;
 			if (g.stale_snapshot) {
-				const XwaExplosionPick pick =
-					XwaExplosionEffects_PickDying(f->dying->source_type, f->slot, f->dying_start_tick);
+				const XwaEffectPick pick =
+					XwaEffects_PickDying(f->dying->source_type, f->slot, f->dying_start_tick);
 				seq->record.effect = pick.effect;
 				seq->record.variant = pick.variant;
 				seq->record.scale = pick.scale;
@@ -2025,8 +2019,8 @@ static void lx_preview_start(LxPreview* p) {
 	free(p->effect.copies);
 	memset(&p->effect, 0, sizeof p->effect);
 	p->t = 0.0f;
-	const int index = XwaExplosionEffects_Find(p->name);
-	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(index);
+	const int index = XwaEffects_Find(p->name);
+	const XwaEffect* definition = XwaEffects_Effect(index);
 	if (!definition || definition->variant_count < 1) {
 		p->showing = 0;
 		return;
@@ -2041,8 +2035,7 @@ static void lx_preview_start(LxPreview* p) {
 	record.variant = (uint16_t)(p->settings.variant < 0 ? 0 : p->settings.variant > last ? last : p->settings.variant);
 	record.scale = 1.0f;
 	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, NULL);
-	p->lifetime_s =
-		(float)((double)XwaExplosionEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
+	p->lifetime_s = (float)((double)XwaEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
 	p->showing = 1;
 }
 
@@ -2063,7 +2056,7 @@ static int lx_preview_explosion_exists(const LxPreview* p) {
 
 /* Places the preview in front of the main camera when it's spawned or the camera changes region, starts it
    again when it has ended, and adds what it shows to the frame. */
-static void lx_update_preview(const XwaExplosionLayersFrame* frame) {
+static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 	LxPreview* p = &g.preview;
 	const uint64_t now_us = Aeron_NowUs();
 	/* at most a tenth of a second per frame, so that a long frame doesn't skip ahead */
@@ -2097,8 +2090,8 @@ static void lx_update_preview(const XwaExplosionLayersFrame* frame) {
 	lx_add_effect_light(frame, effect, p->t);
 }
 
-void XwaExplosionLayers_SpawnPreview(const XwaExplosionPreview* preview) {
-	const XwaExplosionEffect* effect = preview ? XwaExplosionEffects_Effect(preview->effect) : NULL;
+void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview) {
+	const XwaEffect* effect = preview ? XwaEffects_Effect(preview->effect) : NULL;
 	if (!effect)
 		return;
 	g.preview.settings = *preview;
@@ -2108,18 +2101,18 @@ void XwaExplosionLayers_SpawnPreview(const XwaExplosionPreview* preview) {
 	g.preview.requested = 1;
 }
 
-void XwaExplosionLayers_StopPreview(void) {
+void XwaEffectLayers_StopPreview(void) {
 	free(g.preview.effect.copies);
 	memset(&g.preview.effect, 0, sizeof g.preview.effect);
 	g.preview.requested = 0;
 	g.preview.showing = 0;
 }
 
-void XwaExplosionLayers_SetPreviewNewSeed(int new_seed) { g.preview.new_seed = new_seed != 0; }
+void XwaEffectLayers_SetPreviewNewSeed(int new_seed) { g.preview.new_seed = new_seed != 0; }
 
-void XwaExplosionLayers_SetPreviewSpeed(float speed) { g.preview.speed = fmaxf(speed, 0.0f); }
+void XwaEffectLayers_SetPreviewSpeed(float speed) { g.preview.speed = fmaxf(speed, 0.0f); }
 
-int XwaExplosionLayers_PreviewShowing(void) { return g.preview.showing || g.preview.requested; }
+int XwaEffectLayers_PreviewShowing(void) { return g.preview.showing || g.preview.requested; }
 
 /* ---- the debug window's test particles ---- */
 
@@ -2148,7 +2141,7 @@ static void lx_particles_start(LxParticles* p) {
 
 /* Places the test particles' emitter in front of the main camera when they start or the camera changes region,
    and makes the frame's births. */
-static void lx_update_particles(const XwaExplosionLayersFrame* frame) {
+static void lx_update_particles(const XwaEffectLayersFrame* frame) {
 	LxParticles* p = &g.particles;
 	p->has_desc = 0;
 	const uint64_t now_us = Aeron_NowUs();
@@ -2207,8 +2200,8 @@ static void lx_update_particles(const XwaExplosionLayersFrame* frame) {
 	p->has_desc = 1;
 }
 
-void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles) {
-	const char* name = particles ? XwaExplosionEffects_SixwayAt(particles->flipbook) : NULL;
+void XwaEffectLayers_StartParticles(const XwaParticlePreview* particles) {
+	const char* name = particles ? XwaEffects_SixwayAt(particles->flipbook) : NULL;
 	if (!name || !(particles->rate_per_s > 0.0f) || !(particles->lifetime_s > 0.0f) ||
 		!(particles->size_start_m > 0.0f) || !(particles->size_end_m > 0.0f))
 		return;
@@ -2217,7 +2210,7 @@ void XwaExplosionLayers_StartParticles(const XwaParticlePreview* particles) {
 	g.particles.requested = 1;
 }
 
-void XwaExplosionLayers_StopParticles(void) {
+void XwaEffectLayers_StopParticles(void) {
 	AeronParticleRing_Destroy(g.particles.ring);
 	g.particles.ring = NULL;
 	g.particles.requested = 0;
@@ -2225,11 +2218,11 @@ void XwaExplosionLayers_StopParticles(void) {
 	g.particles.has_desc = 0;
 }
 
-int XwaExplosionLayers_ParticleCount(void) {
+int XwaEffectLayers_ParticleCount(void) {
 	return g.particles.emitting ? (int)AeronParticleRing_Count(g.particles.ring, g.particles.time) : -1;
 }
 
-const AeronSceneParticlesDesc* XwaExplosionLayers_Particles(void) {
+const AeronSceneParticlesDesc* XwaEffectLayers_Particles(void) {
 	return g.particles.has_desc ? &g.particles.desc : NULL;
 }
 
@@ -2272,7 +2265,7 @@ static const char* lx_split_line(const char* line, char* category, size_t size) 
 
 /* Reads the effect files again, between two frames, and loads their flipbooks and volumes. When the mod's file
    can't be read, nothing changes. */
-static void lx_reload(const XwaExplosionLayersFrame* frame) {
+static void lx_reload(const XwaEffectLayersFrame* frame) {
 	static LxReloadLog log;
 	memset(&log, 0, sizeof log);
 	AeronLogSink previous_sink = NULL;
@@ -2280,17 +2273,17 @@ static void lx_reload(const XwaExplosionLayersFrame* frame) {
 	Aeron_LogGetThreadSink(&previous_sink, &previous_user);
 	Aeron_LogSetThreadSink(lx_collect_line, &log);
 	char error[256] = "";
-	const int read = XwaExplosionEffects_Reload(error, sizeof error);
+	const int read = XwaEffects_Reload(error, sizeof error);
 	if (read) {
 		/* the effects being drawn and the flipbooks refer to the old tables by index */
-		XwaExplosionLayers_Reset();
+		XwaEffectLayers_Reset();
 		lx_release_flipbooks();
 		free(g.volume_brightness);
 		g.volume_brightness = NULL;
 		g.group_count = 0;
 		XwaVolumeExplosions_Shutdown();
 		g.loaded = 0;
-		(void)XwaExplosionLayers_Load();
+		(void)XwaEffectLayers_Load();
 		XwaRemasterAssets_ReloadEffectImages(frame->assets);
 		g.stale_snapshot = 1;
 		g.stale_tick = frame->snap->tick_index;
@@ -2308,7 +2301,7 @@ static void lx_reload(const XwaExplosionLayersFrame* frame) {
 		Aeron_LogMessage(log.levels[i], category[0] ? category : LX_LOG, "%s", text);
 	}
 	if (!read) {
-		Aeron_LogWarn(LX_LOG, "explosion effects: %s Nothing was reloaded.", error);
+		Aeron_LogWarn(LX_LOG, "effects: %s Nothing was reloaded.", error);
 		g.reload_problems = -1;
 		snprintf(g.reload_message, sizeof g.reload_message, "%s", error);
 		return;
@@ -2318,17 +2311,17 @@ static void lx_reload(const XwaExplosionLayersFrame* frame) {
 			 lx_split_line(log.last_problem, category, sizeof category));
 }
 
-void XwaExplosionLayers_RequestReload(void) { g.reload_requested = 1; }
+void XwaEffectLayers_RequestReload(void) { g.reload_requested = 1; }
 
-int XwaExplosionLayers_ReloadPending(void) { return g.reload_requested; }
+int XwaEffectLayers_ReloadPending(void) { return g.reload_requested; }
 
-int XwaExplosionLayers_ReloadProblems(const char** message) {
+int XwaEffectLayers_ReloadProblems(const char** message) {
 	if (message)
 		*message = g.reload_message;
 	return g.reload_problems;
 }
 
-void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
+void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 	g.particles.has_desc = 0;
 	g.item_count = 0;
 	g.light_count = 0;
@@ -2343,12 +2336,12 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	}
 	if (g.stale_snapshot && frame->snap->tick_index != g.stale_tick)
 		g.stale_snapshot = 0;
-	if (XwaExplosionEffects_Count() == 0)
+	if (XwaEffects_Count() == 0)
 		return;
 	const XwaSnapshot* snap = frame->snap;
 	const int region = snap->flight_camera.region;
 	if (region != g.region || (g.has_tick && snap->effect_tick < g.effect_tick))
-		XwaExplosionLayers_Reset();
+		XwaEffectLayers_Reset();
 	g.region = region;
 	g.effect_tick = snap->effect_tick;
 	g.has_tick = 1;
@@ -2359,8 +2352,8 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	++g.frame;
 	for (uint32_t i = 0; i < snap->flight_object_count; ++i) {
 		const XwaFlightObject* f = &snap->flight_objects[i];
-		if (f->render_region == region && f->slot_class != XWA_SNAP_SLOT_OTHER &&
-			XwaExplosionLayers_Draws(f) && f->explosion)
+		if (f->render_region == region && f->slot_class != XWA_SNAP_SLOT_OTHER && XwaEffectLayers_Draws(f) &&
+			f->explosion)
 			lx_track_explosion(f);
 	}
 	lx_start_unplaced_effects(snap);
@@ -2402,33 +2395,33 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 
 /* ---- the frame's results ---- */
 
-int XwaExplosionLayers_ItemCount(void) { return g.item_count; }
+int XwaEffectLayers_ItemCount(void) { return g.item_count; }
 
-const XwaExplosionItem* XwaExplosionLayers_Item(int index) {
+const XwaEffectItem* XwaEffectLayers_Item(int index) {
 	return index >= 0 && index < g.item_count ? &g.items[index] : NULL;
 }
 
-int XwaExplosionLayers_FlareCount(void) { return g.flare_count; }
+int XwaEffectLayers_FlareCount(void) { return g.flare_count; }
 
-const XwaExplosionFlare* XwaExplosionLayers_Flare(int index) {
+const XwaEffectFlare* XwaEffectLayers_Flare(int index) {
 	return index >= 0 && index < g.flare_count ? &g.flares[index] : NULL;
 }
 
-int XwaExplosionLayers_LightCount(void) { return g.light_count; }
+int XwaEffectLayers_LightCount(void) { return g.light_count; }
 
-const XwaExplosionLight* XwaExplosionLayers_Light(int index) {
+const XwaEffectPointLight* XwaEffectLayers_Light(int index) {
 	return index >= 0 && index < g.light_count ? &g.lights[index] : NULL;
 }
 
-int XwaExplosionLayers_VolumeCount(void) { return g.volume_count; }
+int XwaEffectLayers_VolumeCount(void) { return g.volume_count; }
 
-const XwaExplosionVolumeLayer* XwaExplosionLayers_Volume(int index) {
+const XwaEffectVolumeLayer* XwaEffectLayers_Volume(int index) {
 	return index >= 0 && index < g.volume_count ? &g.volumes[index] : NULL;
 }
 
-int XwaExplosionLayers_SequenceCount(void) { return g.sequence_count; }
+int XwaEffectLayers_SequenceCount(void) { return g.sequence_count; }
 
-void XwaExplosionLayers_Counts(int* effects, int* lingering, int* items, int* dropped) {
+void XwaEffectLayers_Counts(int* effects, int* lingering, int* items, int* dropped) {
 	if (effects)
 		*effects = g.effect_count;
 	if (lingering)

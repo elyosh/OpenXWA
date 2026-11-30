@@ -1263,7 +1263,7 @@ effects:
   scale: 1.5
 ```
 
-See [A model's own effects](explosions.md#a-models-own-effects).
+See [A model's own effects](effects.md#a-models-own-effects).
 
 ## Adding a new ship
 

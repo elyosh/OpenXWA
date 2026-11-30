@@ -1,19 +1,19 @@
 /*
- * Internal header of volume_bake sixway, which bakes a six-way explosion flipbook from an EmberGen export made with
- * the recipe in modding/explosions.md.
+ * Internal header of volume_bake sixway, which bakes a six-way explosion flipbook from an EmberGen export
+ * made with the recipe in modding/effects.md.
  *
- * For each frame of an explosion seen from one side, a six-way flipbook stores how the smoke responds to light from
- * six directions, the fire, the opacity, and the depth range of the smoke along the view. The game uses it to light a
- * camera-facing sprite with the scene's sun, point lights and ambient light.
+ * For each frame of an explosion seen from one side, a six-way flipbook stores how the smoke responds to
+ * light from six directions, the fire, the opacity, and the depth range of the smoke along the view. The game
+ * uses it to light a camera-facing sprite with the scene's sun, point lights and ambient light.
  *
- * The export has three cameras, all lit by a light at +X: cam_front (yaw 0, the flipbook's view, lit from the side),
- * cam_right (yaw 90, lit from the front) and cam_left (yaw -90, lit from behind). Each writes Render All, Emissive +
- * Scattering, Albedo and Six Point as 1024-pixel HDR EXR pictures. The export also has VDB files with the density and
- * the velocity, and export.json with the playback rate.
+ * The export has three cameras, all lit by a light at +X: cam_front (yaw 0, the flipbook's view, lit from the
+ * side), cam_right (yaw 90, lit from the front) and cam_left (yaw -90, lit from behind). Each writes Render
+ * All, Emissive + Scattering, Albedo and Six Point as 1024-pixel HDR EXR pictures. The export also has VDB
+ * files with the density and the velocity, and export.json with the playback rate.
  *
  * Files:
- *   - sixway_bake.c: command line, framing (the smoke's bounding box over all frames), the frame loop, and the
- *     flipbook's YAML and cells files;
+ *   - sixway_bake.c: command line, framing (the smoke's bounding box over all frames), the frame loop, and
+ * the flipbook's YAML and cells files;
  *   - sixway_calibration.c: measures the camera framing and EmberGen's sharpening on three frames;
  *   - sixway_light.c: solves each frame's light against the three cameras, and makes its maps;
  *   - sixway_motion.c: front-view velocity, its scale, which frames to keep, and the flows between them;
