@@ -100,12 +100,21 @@ typedef struct SixwayLightBuffers SixwayLightBuffers;
 /* Light weights for each angle (side-lit, front-lit, backlit), from the last frame with enough smoke in that angle's
  * camera. Zero it before use; sixway_light_free frees its buffers. */
 typedef struct SixwayLight {
-	int                 solved[3];
-	double              brightness[3][LIGHT_TERMS], colour[3][3][LIGHT_TERMS], tint[3][3];
+	int    solved[3];
+	double brightness[3][LIGHT_TERMS], colour[3][3][LIGHT_TERMS], tint[3][3];
+	/* Each camera's albedo scale (sixway_albedo_scales), which its solves divide its albedo by in every frame; 1 for a
+	 * side camera without an Albedo pass, whose solves take the albedo as 1. */
+	double              albedo_scale[CAMERAS];
+	int                 has_albedo[CAMERAS];
 	SixwayLightBuffers* buffers; /* buffers reused from one frame to the next */
 } SixwayLight;
 
 void sixway_light_free(SixwayLight* light);
+
+/* Measures each camera's albedo scale on the given frames (the calibration's): its Albedo pass over its alpha,
+ * summed over the pixels with smoke. Every frame is solved and its maps made with these scales, so each angle's
+ * weights always apply to the albedo they were solved with. Prints the scales. Returns 0 after printing an error. */
+int sixway_albedo_scales(const SixwayExport* export, const int* frames, int count, SixwayLight* light);
 
 /* Per-frame measurements for the bake's report. */
 typedef struct SixwayFrameReport {

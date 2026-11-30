@@ -12,8 +12,8 @@
  *   --look FILE: use a look from volume_bake look instead of fitting it from cam_front's SDR layer; --max-error E: keep
  *   only the frames needed to rebuild the others within error E; --threads N (all cores).
  *
- * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames; solve the first
- * frames' light weights; make every frame's maps and velocity; fit the velocity scale; with --max-error, pick the
+ * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure each
+ * camera's albedo scale on them; solve the first frames' light weights; make every frame's maps and velocity; fit the velocity scale; with --max-error, pick the
  * frames to keep; make the flows; crop and pack the pages; write the YAML and cells files. The DONE line at the end
  * gives each step's time.
  */
@@ -589,7 +589,8 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 	memcpy(bake_state->origin, framing.origin, sizeof framing.origin);
 
 	const int measured[3] = { bake_state->numbers[count * 3 / 10], bake_state->numbers[count / 2], bake_state->numbers[count * 7 / 10] };
-	if (!sixway_calibrate(&bake_state->export, measured, 3, &bake_state->calibration))
+	if (!sixway_calibrate(&bake_state->export, measured, 3, &bake_state->calibration) ||
+		!sixway_albedo_scales(&bake_state->export, measured, 3, &bake_state->light))
 		return 1;
 	step_end(steps, "calibration");
 	SixwayFrame* frames = calloc((size_t)count, sizeof(SixwayFrame));

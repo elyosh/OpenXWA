@@ -8,7 +8,10 @@
  *   - renders each camera's view of the smoke lit from +X as separate terms: 6 shadow strengths (exp(-s depth), s from
  *     1/16 to 2) and the 2 ambient terms, each weighted by what the voxel shows (its opacity times the transmittance in
  *     front of it), plus EmberGen's Six Point channel for +X. Each term is multiplied by the smoke brightness (Albedo
- *     pass divided by alpha). The term weights are solved against EmberGen's light (Render All minus Emissive +
+ *     pass divided by alpha), over the camera's albedo scale. The scale is measured once for the export, on the
+ *     calibration frames (sixway_albedo_scales), so the weights of every frame apply to the same albedo, and the
+ *     maps can give each angle's weights the albedo they were solved with. The term weights are solved against
+ *     EmberGen's light (Render All minus Emissive +
  *     Scattering) in two stages. First the brightness, over all pixels, with less weight on pixels with brighter fire,
  *     since the two passes contain slightly different fire. Then the colour per channel, over the pixels with weak
  *     fire, with each weight pulled toward the frame's overall colour, so terms these pixels don't constrain keep it;
@@ -513,7 +516,7 @@ enum {
 typedef struct AngleEquations {
 	double brightness_matrix[MAX_TERMS * MAX_TERMS], brightness_target[MAX_TERMS]; /* over all pixels */
 	double colour_matrix[MAX_TERMS * MAX_TERMS], colour_target[3][MAX_TERMS];      /* over pixels with weak fire */
-	double tint[3], albedo_mean, median_light;
+	double tint[3], albedo_scale, median_light;
 } AngleEquations;
 
 static int compare_doubles(const void* a, const void* b) {
@@ -525,19 +528,15 @@ static double luminance_of(const float* rgb) {
 	return LUMINANCE[0] * rgb[0] + LUMINANCE[1] * rgb[1] + LUMINANCE[2] * rgb[2];
 }
 
-/* Computes the median light of the pixels with smoke, and the mean albedo of the opaque ones. Returns 0 if fewer
- * than 200 pixels have smoke. */
-static int angle_scale(const float* picture, AngleEquations* equations) {
+/* Computes the median light of the pixels with smoke. Returns 0 if fewer than 200 pixels have smoke. */
+static int angle_median_light(const float* picture, AngleEquations* equations) {
 	const size_t pixels = (size_t)SOLVE_SIZE * SOLVE_SIZE;
 	double*      lights = malloc(sizeof(double) * pixels);
-	size_t       lit = 0, albedos = 0;
-	double       albedo_sum = 0;
+	size_t       lit    = 0;
 	for (size_t q = 0; q < pixels; ++q) {
 		const float* p = picture + q * SOLVE_CHANNELS;
 		if (p[SOLVE_ALPHA] > 0.05f)
 			lights[lit++] = luminance_of(p + SOLVE_LIGHT);
-		if (p[SOLVE_ALPHA] > 0.3f)
-			albedo_sum += p[SOLVE_ALBEDO], ++albedos;
 	}
 	if (lit < 200) {
 		free(lights);
@@ -545,19 +544,19 @@ static int angle_scale(const float* picture, AngleEquations* equations) {
 	}
 	qsort(lights, lit, sizeof(double), compare_doubles);
 	equations->median_light = fmax(lights[lit / 2], 1e-6);
-	equations->albedo_mean  = albedos && albedo_sum > 0 ? albedo_sum / albedos : 1;
 	free(lights);
 	return 1;
 }
 
-/* Builds one camera's equations: the brightness over all pixels, with less weight on pixels with brighter fire, and
- * the colour over pixels with weak fire (under 0.3 times the frame's median light). Returns 0 without enough smoke
- * (200 pixels at SOLVE_SIZE). */
-static int angle_equations(const float* picture, AngleEquations* equations) {
+/* Builds one camera's equations, with its albedo divided by `albedo_scale`: the brightness over all pixels, with
+ * less weight on pixels with brighter fire, and the colour over pixels with weak fire (under 0.3 times the frame's
+ * median light). Returns 0 without enough smoke (200 pixels at SOLVE_SIZE). */
+static int angle_equations(const float* picture, double albedo_scale, AngleEquations* equations) {
 	memset(equations, 0, sizeof *equations);
-	if (!angle_scale(picture, equations))
+	equations->albedo_scale = albedo_scale;
+	if (!angle_median_light(picture, equations))
 		return 0;
-	const double median = equations->median_light, albedo_mean = equations->albedo_mean;
+	const double median = equations->median_light;
 	const int    m      = LIGHT_TERMS;
 	double       row[MAX_TERMS], tint_sum[3] = { 0, 0, 0 }, tint_light = 0;
 	for (size_t q = 0; q < (size_t)SOLVE_SIZE * SOLVE_SIZE; ++q) {
@@ -566,7 +565,7 @@ static int angle_equations(const float* picture, AngleEquations* equations) {
 			continue;
 		const double fire = luminance_of(p + SOLVE_FIRE), light = luminance_of(p + SOLVE_LIGHT);
 		const double weight = 1.0 / ((0.05 * median) * (0.05 * median) + (0.02 * fire) * (0.02 * fire));
-		const double albedo = p[SOLVE_ALBEDO] / albedo_mean;
+		const double albedo = p[SOLVE_ALBEDO] / albedo_scale;
 		for (int j = 0; j < CAMERA_TERMS; ++j)
 			row[j] = p[j] * albedo;
 		row[CAMERA_TERMS] = p[SOLVE_SIX_POINT] * albedo;
@@ -596,7 +595,7 @@ static int angle_equations(const float* picture, AngleEquations* equations) {
  * weak. */
 static void angle_errors(const float* picture, const AngleEquations* equations, const double* brightness,
 						 const double (*colour)[LIGHT_TERMS], double* error, double* colour_error) {
-	const double median = equations->median_light, albedo_mean = equations->albedo_mean;
+	const double median = equations->median_light, albedo_scale = equations->albedo_scale;
 	double       missed = 0, total = 0, colour_gap = 0;
 	size_t       coloured = 0;
 	for (size_t q = 0; q < (size_t)SOLVE_SIZE * SOLVE_SIZE; ++q) {
@@ -604,7 +603,7 @@ static void angle_errors(const float* picture, const AngleEquations* equations, 
 		if (p[SOLVE_ALPHA] <= 0.05f)
 			continue;
 		const double fire = luminance_of(p + SOLVE_FIRE), light = luminance_of(p + SOLVE_LIGHT);
-		const double albedo = p[SOLVE_ALBEDO] / albedo_mean;
+		const double albedo = p[SOLVE_ALBEDO] / albedo_scale;
 		double       model = 0, model_rgb[3] = { 0, 0, 0 };
 		for (int j = 0; j < LIGHT_TERMS; ++j) {
 			const double term = (j < CAMERA_TERMS ? p[j] : p[SOLVE_SIX_POINT]) * albedo;
@@ -741,6 +740,53 @@ static void free_cameras(CameraPictures* pictures) {
 			free(pictures->channel[camera][c]);
 }
 
+int sixway_albedo_scales(const SixwayExport* export, const int* frames, int count, SixwayLight* light) {
+	double albedo_sum[CAMERAS] = { 0, 0, 0 }, alpha_sum[CAMERAS] = { 0, 0, 0 };
+	for (int i = 0; i < count; ++i) {
+		CameraPictures pictures;
+		memset(&pictures, 0, sizeof pictures);
+		pictures.export = export, pictures.frame = frames[i];
+		parallel_for(CAMERAS, read_camera, &pictures);
+		for (int camera = 0; camera < CAMERAS; ++camera) {
+			const char* problem = !pictures.ok[camera] ? pictures.err[camera]
+								: i > 0 && pictures.has_albedo[camera] != light->has_albedo[camera]
+									? "the cameras' Albedo passes differ from one calibration frame to the next"
+									: NULL;
+			if (problem) {
+				fprintf(stderr, "%s\n", problem);
+				free_cameras(&pictures);
+				return 0;
+			}
+			light->has_albedo[camera] = pictures.has_albedo[camera];
+			if (!light->has_albedo[camera])
+				continue;
+			const float *alpha = pictures.channel[camera][CHANNEL_ALPHA], *albedo = pictures.channel[camera][CHANNEL_ALBEDO];
+			for (size_t q = 0; q < (size_t)PICTURE_SIZE * PICTURE_SIZE; ++q)
+				if (alpha[q] > 0.05f)
+					albedo_sum[camera] += albedo[q], alpha_sum[camera] += alpha[q];
+		}
+		free_cameras(&pictures);
+	}
+	printf("ALBEDO scales:");
+	for (int camera = 0; camera < CAMERAS; ++camera) {
+		if (!light->has_albedo[camera]) {
+			light->albedo_scale[camera] = 1;
+			printf(" %s none (no Albedo pass)", CAMERA_FOLDERS[camera]);
+			continue;
+		}
+		if (!(albedo_sum[camera] > 0 && alpha_sum[camera] > 0)) {
+			printf("\n");
+			fprintf(stderr, "%s: the Albedo pass is empty where there is smoke on the calibration frames\n", CAMERA_FOLDERS[camera]);
+			return 0;
+		}
+		light->albedo_scale[camera] = albedo_sum[camera] / alpha_sum[camera];
+		printf(" %s %.6f", CAMERA_FOLDERS[camera], light->albedo_scale[camera]);
+	}
+	printf("\n");
+	fflush(stdout);
+	return 1;
+}
+
 /* Returns whether smoke touches the edge of any camera picture: alpha over 0.02 in its two outer rows or columns. */
 static int smoke_at_edge(const CameraPictures* pictures) {
 	for (int camera = 0; camera < CAMERAS; ++camera) {
@@ -860,30 +906,25 @@ static void camera_solve_picture(const CameraPictures* pictures, int camera, con
 	}
 }
 
-/* Solves the angle of each camera that has enough smoke. Returns the front camera's mean albedo, used to normalise
- * the albedo map (1 if the front camera wasn't solved this frame). */
-static double solve_cameras(const CameraPictures* pictures, LightMarch* march, const SixwayGrid* grid,
-							const SixwayCalibration* calibration, SixwayLightBuffers* buffers, SixwayLight* light,
-							SixwayFrameReport* report) {
-	double front_albedo = 1;
+/* Solves the angle of each camera that has enough smoke, with the camera's albedo scale. */
+static void solve_cameras(const CameraPictures* pictures, LightMarch* march, const SixwayGrid* grid,
+						  const SixwayCalibration* calibration, SixwayLightBuffers* buffers, SixwayLight* light,
+						  SixwayFrameReport* report) {
 	for (int camera = 0; camera < CAMERAS; ++camera) {
 		march->camera = camera, march->out = buffers->columns;
 		camera_solve_picture(pictures, camera, march, grid, calibration, buffers);
 		float*         picture = shrink_picture(buffers->solve_picture, SOLVE_CHANNELS, SOLVE_SIZE);
 		AngleEquations equations;
-		if (angle_equations(picture, &equations)) {
+		if (angle_equations(picture, light->albedo_scale[camera], &equations)) {
 			solve_angle(&equations, light->brightness[camera], light->colour[camera]);
 			memcpy(light->tint[camera], equations.tint, sizeof equations.tint);
 			light->solved[camera] = 1;
 			angle_errors(picture, &equations, light->brightness[camera], (const double(*)[LIGHT_TERMS])light->colour[camera],
 						 &report->error[camera], &report->colour_error[camera]);
-			if (camera == CAMERA_FRONT)
-				front_albedo = equations.albedo_mean;
 		} else
 			report->error[camera] = report->colour_error[camera] = -1;
 		free(picture);
 	}
-	return front_albedo;
 }
 
 /* Resamples the front camera's passes at the flipbook's pixels: fire (RGB), alpha, albedo and the six Six Point
@@ -916,14 +957,16 @@ static void front_view(LightMarch* march, const SixwayGrid* grid, const SixwayPi
 	parallel_for(flipbook->pixels, resample_columns_row, &resample);
 }
 
-/* Computes one pixel's maps from the front view terms and the front camera passes, using each angle's weights. */
-static void pixel_maps(const float* view, const float* passes, const SixwayLight* light, double front_albedo, double light_scale,
-					   float* maps) {
-	const double alpha = passes[3], albedo = alpha > 1e-3 ? passes[4] / alpha / front_albedo : 0.0;
+/* Computes one pixel's maps from the front view terms and the front camera passes, using each angle's weights. Each
+ * angle's weights get the front camera's albedo over the scale they were solved with: their camera's, or for a side
+ * camera without an Albedo pass, whose solves took the albedo as 1, the front camera's. */
+static void pixel_maps(const float* view, const float* passes, const SixwayLight* light, double light_scale, float* maps) {
+	const double alpha = passes[3], smoke_brightness = alpha > 1e-3 ? passes[4] / alpha : 0.0;
 	maps[MAP_FIRE] = passes[0], maps[MAP_FIRE + 1] = passes[1], maps[MAP_FIRE + 2] = passes[2];
 	for (int r = 0; r < 6; ++r) {
-		const int angle = RESPONSE_ANGLE[r];
-		double    brightness = 0, rgb[3] = { 0, 0, 0 };
+		const int    angle  = RESPONSE_ANGLE[r];
+		const double albedo = smoke_brightness / light->albedo_scale[light->has_albedo[angle] ? angle : CAMERA_FRONT];
+		double       brightness = 0, rgb[3] = { 0, 0, 0 };
 		for (int j = 0; j < LIGHT_TERMS; ++j) {
 			const double term = (j < 6 ? view[r * 6 + j] : j < CAMERA_TERMS ? view[FRONT_AROUND + j - 6] : passes[5 + r]) * albedo;
 			brightness += light->brightness[angle][j] * term;
@@ -962,12 +1005,19 @@ int sixway_light_frame(const SixwayExport* export, const SixwayCalibration* cali
 			free_cameras(&pictures);
 			return 0;
 		}
+	for (int camera = 0; camera < CAMERAS; ++camera)
+		if (pictures.has_albedo[camera] != light->has_albedo[camera]) {
+			fprintf(stderr, "frame %d: %s %s an Albedo pass, unlike on the calibration frames\n", frame, CAMERA_FOLDERS[camera],
+					pictures.has_albedo[camera] ? "has" : "has no");
+			free_cameras(&pictures);
+			return 0;
+		}
 	report->edge = smoke_at_edge(&pictures);
 	measure_extinction(grid, calibration, pictures.channel[CAMERA_FRONT][CHANNEL_ALPHA], buffers, report);
 	voxel_terms(grid->density, n, grid->voxel, report->k, &buffers->terms);
-	LightMarch   march        = { n, 0, buffers->terms, grid->origin[1], grid->voxel, NULL };
-	const double front_albedo = solve_cameras(&pictures, &march, grid, calibration, buffers, light, report);
-	const int    all_solved   = light->solved[0] && light->solved[1] && light->solved[2];
+	LightMarch march = { n, 0, buffers->terms, grid->origin[1], grid->voxel, NULL };
+	solve_cameras(&pictures, &march, grid, calibration, buffers, light, report);
+	const int all_solved = light->solved[0] && light->solved[1] && light->solved[2];
 	if (!maps || !all_solved) {
 		/* only solving the first frames' weights, or not enough smoke yet */
 		free_cameras(&pictures);
@@ -979,7 +1029,7 @@ int sixway_light_frame(const SixwayExport* export, const SixwayCalibration* cali
 	front_passes(&pictures, calibration, flipbook, buffers);
 	const double light_scale = export->light_intensity > 0 ? 100.0 / export->light_intensity : 1.0;
 	for (size_t p = 0; p < (size_t)flipbook->pixels * flipbook->pixels; ++p)
-		pixel_maps(buffers->front_view + p * FRONT_TERMS, buffers->front_resample + p * 11, light, front_albedo, light_scale,
+		pixel_maps(buffers->front_view + p * FRONT_TERMS, buffers->front_resample + p * 11, light, light_scale,
 				   maps + p * MAP_CHANNELS);
 	/* cast light: the fire summed over the front picture, times the pixel area */
 	cast[0] = cast[1] = cast[2] = 0;
