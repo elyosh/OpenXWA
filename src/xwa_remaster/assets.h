@@ -90,6 +90,9 @@ int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int fram
  * flight/effects/volumes/<name>_flipbook.yaml. It's loaded with the mission's groups. The number is negative,
  * so it can't clash with the game's image groups. */
 int XwaRemasterAssets_EffectVolumeGroup(int volume_index);
+/* Call after the effect files are reloaded: reloads the volumes' flat flipbooks, and loads any new image groups
+ * on the next frame. */
+void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a);
 /* For a group whose mod atlas has `frame_sets`, this returns the image of
  * the set that the group draws now (XwaRemasterAssets_UpdateFrameSets). */
 int XwaRemasterAssets_FlightModelFrame(XwaRemasterAssets* a, int object_type, int classic_frame_1based,

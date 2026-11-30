@@ -1,6 +1,7 @@
 /*
  * Effects menu: the hyperspace jump and tunnel, far laser bolts, and
- * explosions: why the game made them, and the volume explosions.
+ * explosions: why the game made them, the effect preview, and the volume
+ * explosions.
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
@@ -498,6 +499,79 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	}
 }
 
+/* The effect previewed in front of the camera (XwaExplosionLayers_SpawnPreview). The effect is kept by name,
+ * since a reload can change the indices. */
+static char s_preview_effect[XWA_EFFECT_NAME_MAX];
+static XwaExplosionPreview s_preview = { 0, 0, 20.0f, 150.0f, 0, 1.0f };
+static float s_preview_speed = 1.0f;
+static bool s_preview_frozen = false;
+
+static void xwa_explosion_preview(void) {
+	int index = XwaExplosionEffects_Find(s_preview_effect);
+	const XwaExplosionEffect* effect = XwaExplosionEffects_Effect(index);
+	if (ImGui::BeginCombo("Effect", effect != nullptr ? effect->name : "")) {
+		for (int i = 0; i < XwaExplosionEffects_Count(); i++) {
+			const XwaExplosionEffect* e = XwaExplosionEffects_Effect(i);
+			/* an effect with only while_dying entries has nothing of its own to show */
+			if (e->variant_count < 1) {
+				continue;
+			}
+			if (ImGui::Selectable(e->name, i == index)) {
+				snprintf(s_preview_effect, sizeof s_preview_effect, "%s", e->name);
+				s_preview.variant = 0;
+				index = i;
+				effect = e;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (effect != nullptr && effect->variant_count > 1) {
+		int variant = s_preview.variant + 1;
+		if (ImGui::SliderInt("Variant", &variant, 1, effect->variant_count)) {
+			s_preview.variant = variant - 1;
+		}
+	}
+	ImGui::SliderFloat("Source length (m)", &s_preview.source_m, 1.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SliderFloat("Distance (m)", &s_preview.distance_m, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+	bool new_seed = s_preview.new_seed != 0;
+	if (ImGui::Checkbox("New seed each time", &new_seed)) {
+		s_preview.new_seed = new_seed;
+		XwaExplosionLayers_SetPreviewNewSeed(new_seed);
+	}
+	bool speed_changed =
+		ImGui::SliderFloat("Speed", &s_preview_speed, 0.05f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	speed_changed |= ImGui::Checkbox("Freeze", &s_preview_frozen);
+	s_preview.speed = s_preview_frozen ? 0.0f : s_preview_speed;
+	if (speed_changed) {
+		XwaExplosionLayers_SetPreviewSpeed(s_preview.speed);
+	}
+	ImGui::BeginDisabled(effect == nullptr);
+	if (ImGui::Button("Spawn")) {
+		s_preview.effect = index;
+		XwaExplosionLayers_SpawnPreview(&s_preview);
+	}
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!XwaExplosionLayers_PreviewShowing());
+	if (ImGui::Button("Stop")) {
+		XwaExplosionLayers_StopPreview();
+	}
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(XwaExplosionLayers_ReloadPending() != 0);
+	if (ImGui::Button("Reload")) {
+		XwaExplosionLayers_RequestReload();
+	}
+	ImGui::EndDisabled();
+	const char* message = "";
+	const int problems = XwaExplosionLayers_ReloadProblems(&message);
+	if (problems != 0 && message[0] != '\0') {
+		ImGui::PushStyleColor(ImGuiCol_Text, problems < 0 ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+		ImGui::TextWrapped("%s", message);
+		ImGui::PopStyleColor();
+	}
+}
+
 static void xwa_window_explosions(void*) {
 	const XwaSnapshot* snap = XwaSnapshot_Current();
 	if (ImGui::CollapsingHeader("Causes", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -506,6 +580,9 @@ static void xwa_window_explosions(void*) {
 		} else {
 			ImGui::TextDisabled("Not in flight.");
 		}
+	}
+	if (snap != nullptr && snap->scene_kind == XWA_SCENE_FLIGHT && ImGui::CollapsingHeader("Preview")) {
+		xwa_explosion_preview();
 	}
 	if (!ImGui::CollapsingHeader("Volume explosions")) {
 		return;

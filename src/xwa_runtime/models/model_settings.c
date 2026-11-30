@@ -165,6 +165,36 @@ static void ModelSettings_Clear(void) {
 	}
 }
 
+void XwaModelSettings_ReadGroupAgain(const char* key) {
+	char modelKey[XWA_MODEL_SOURCE_KEY_MAX];
+	char path[XWA_MODEL_SOURCE_KEY_MAX + 32];
+	unsigned int objectType;
+	size_t index;
+
+	for (index = 0; index < sizeof s_groups / sizeof s_groups[0]; ++index) {
+		if (strcmp(s_groups[index].key, key) == 0) {
+			s_groups[index].clear();
+		}
+	}
+	for (objectType = 0; objectType < OBJ_Count; ++objectType) {
+		const AeronConfigFile* file;
+
+		if (!s_read[objectType] || !XwaModelSwaps_TypeKey(objectType, modelKey)) {
+			continue;
+		}
+		file = ModelSettings_File(modelKey);
+		if (file == NULL) {
+			continue;
+		}
+		ModelSettings_Path(modelKey, path, sizeof path);
+		for (index = 0; index < sizeof s_groups / sizeof s_groups[0]; ++index) {
+			if (strcmp(s_groups[index].key, key) == 0) {
+				s_groups[index].read(objectType, path, AeronConfigNode_MapGet(AeronConfigFile_Root(file), key));
+			}
+		}
+	}
+}
+
 void XwaModelSettings_LoadMission(const struct XwaFlightGroup* flightGroups, size_t stride, int count) {
 	int index;
 	int typeCount = 0;

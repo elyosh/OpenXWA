@@ -298,6 +298,10 @@ void XwaExplosionEffects_Shutdown(void);
 /* Counts the images of the image groups that the sprite layers use, for a mission: the mission can bring its
  * own images (mission_art.h). Call it when a mission loads, after its art is known. */
 void XwaExplosionEffects_LoadMission(void);
+/* Reads the effect files again during a flight (the debug window's Reload). Model rules are resolved again,
+ * and living explosions and dying craft get their effects picked again. Their lifetimes don't change. If the
+ * mod's file can't be read, nothing changes and it returns 0 with the reason in `error`. */
+int XwaExplosionEffects_Reload(char* error, size_t error_size);
 
 int XwaExplosionEffects_Count(void);
 const XwaExplosionEffect* XwaExplosionEffects_Effect(int index);

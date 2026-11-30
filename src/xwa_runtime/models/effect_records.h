@@ -202,8 +202,12 @@ uint32_t XwaEffectRecords_Tick(void);
    counted as already gone). The snapshot also calls it, with 0, in case a step stopped early. Unplaced
    explosions get their effect when they're added. */
 void XwaEffectRecords_PickEffects(uint16_t stepTicks);
-/* Picks the effect of every slot's explosion and dying craft, after a film has restored the records. The
-   lifetimes stay as the film saved them. */
+/* Writes into `record` the effect that the rules give it. `explosion_id` is its slot, or the hash of its
+   position for an explosion without a slot. A record with no cause, no source slot and no source type
+   belongs to an empty slot, and gets no effect. */
+void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id);
+/* Picks the effect of every slot's explosion and dying craft again: after a film restores the records, or after
+   the effect files are reloaded. Lifetimes don't change. */
 void XwaEffectRecords_PickAllEffects(void);
 /* Whether the explosion in `slot` ends by its lifetime instead of after the last image of its image group.
    The frame advance asks it, so it picks the effect at once if the slot is still waiting for the end of the

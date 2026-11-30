@@ -18,6 +18,7 @@
 #include "aeron/log.h"
 #include "aeron/scene/mesh.h"
 #include "aeron/scene/volume_effect.h"
+#include "aeron/time.h"
 #include "aeron/vfs.h"
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/ship.h"
@@ -148,6 +149,22 @@ typedef struct LxSequence {
 	uint32_t next[LX_SEQUENCE_ENTRIES];
 } LxSequence;
 
+/* The debug window's preview (XwaExplosionLayers_SpawnPreview). */
+typedef struct LxPreview {
+	uint8_t requested, showing, new_seed;
+	float speed;
+	XwaExplosionPreview settings;
+	char name[XWA_EFFECT_NAME_MAX]; /* to find the effect again after a reload */
+	LxEffect effect;
+	double world[3];
+	int region;
+	uint32_t seed;
+	/* seconds since it started, on its own clock, and how long the game would keep its explosion (0 when the
+	   effect sets no lifetime) */
+	float t, lifetime_s;
+	uint64_t last_us;
+} LxPreview;
+
 static struct {
 	int loaded;
 	struct XwaRemasterAssets* assets; /* the frame's */
@@ -198,6 +215,16 @@ static struct {
 		uint32_t generation;
 	} groups[64];
 	int group_count;
+	LxPreview preview;
+	/* A reload waiting for the next frame, and the last reload's problems: their count, or -1 when the mod's
+	   file couldn't be read. */
+	uint8_t reload_requested;
+	int reload_problems;
+	char reload_message[256];
+	/* The snapshot that was current at the last reload holds effects picked from the old files. While it's
+	   drawn, its records are picked again here. */
+	uint8_t stale_snapshot;
+	uint64_t stale_tick;
 } g;
 
 /* ---- loading ---- */
@@ -291,6 +318,7 @@ static void lx_drop_all_effects(void) {
 
 void XwaExplosionLayers_Shutdown(void) {
 	lx_drop_all_effects();
+	free(g.preview.effect.copies);
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (g.flipbooks[i])
 			AeronSixwayEffect_Release(g.flipbooks[i]);
@@ -964,6 +992,34 @@ static void lx_set_axes(LxEffect* effect, const XwaFlightObject* f) {
 	}
 }
 
+/* Sets up `effect` for an explosion: its record, its axes and its copies. `f` is the explosion object, or NULL
+   for an explosion without one. */
+static void lx_setup_effect(LxEffect* effect, const XwaExplosionRecord* record, uint16_t slot,
+							uint32_t explosion_id, const double world[3], const XwaFlightObject* f) {
+	memset(effect, 0, sizeof *effect);
+	effect->id = g.next_id++;
+	if (g.next_id == 0)
+		g.next_id = 1;
+	effect->explosion_id = explosion_id;
+	effect->start_tick = record->start_tick;
+	effect->slot = slot;
+	effect->effect_index = record->effect;
+	effect->variant = record->variant;
+	effect->record = *record;
+	effect->explosion_exists = f != NULL;
+	memcpy(effect->explosion_world, world, sizeof effect->explosion_world);
+	effect->seen_tick = g.effect_tick;
+	lx_set_axes(effect, f);
+	lx_add_copies(effect);
+	for (int k = 0; k < effect->copy_count; ++k)
+		if (effect->copies[k].motion == XWA_EFFECT_MOTION_SOURCE)
+			effect->tracks_source = 1;
+	const XwaEffectVariant* variant =
+		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
+	const XwaEffectLayer* first = variant ? XwaExplosionEffects_Layer(variant->first_layer) : NULL;
+	effect->light_on_source = first && first->motion == XWA_EFFECT_MOTION_SOURCE;
+}
+
 /* Starts drawing the effect of an explosion. `f` is the explosion object, or NULL for an explosion that the
    game couldn't place. */
 static LxEffect* lx_start_effect(const XwaExplosionRecord* record, uint16_t slot, uint32_t explosion_id,
@@ -979,29 +1035,8 @@ static LxEffect* lx_start_effect(const XwaExplosionRecord* record, uint16_t slot
 		g.effects = grown;
 	}
 	LxEffect* effect = &g.effects[g.effect_count++];
-	memset(effect, 0, sizeof *effect);
-	effect->id = g.next_id++;
-	if (g.next_id == 0)
-		g.next_id = 1;
-	effect->explosion_id = explosion_id;
-	effect->start_tick = record->start_tick;
-	effect->slot = slot;
-	effect->effect_index = record->effect;
-	effect->variant = record->variant;
-	effect->record = *record;
-	effect->explosion_exists = f != NULL;
-	for (int i = 0; i < 3; ++i)
-		effect->explosion_world[i] = (double)world[i];
-	effect->seen_tick = g.effect_tick;
-	lx_set_axes(effect, f);
-	lx_add_copies(effect);
-	for (int k = 0; k < effect->copy_count; ++k)
-		if (effect->copies[k].motion == XWA_EFFECT_MOTION_SOURCE)
-			effect->tracks_source = 1;
-	const XwaEffectVariant* variant =
-		XwaExplosionEffects_EffectVariant(effect->effect_index, effect->variant);
-	const XwaEffectLayer* first = variant ? XwaExplosionEffects_Layer(variant->first_layer) : NULL;
-	effect->light_on_source = first && first->motion == XWA_EFFECT_MOTION_SOURCE;
+	const double position[3] = { (double)world[0], (double)world[1], (double)world[2] };
+	lx_setup_effect(effect, record, slot, explosion_id, position, f);
 	return effect;
 }
 
@@ -1611,10 +1646,22 @@ static int lx_effect_still_playing(const LxEffect* effect, float t) {
 	return 0;
 }
 
+/* `record` with the effect that the current files pick for it. Only the snapshot that was current at the last
+   reload needs this: it holds the old files' picks. */
+static const XwaExplosionRecord* lx_current_record(const XwaExplosionRecord* record, uint32_t explosion_id,
+												  XwaExplosionRecord* fresh) {
+	if (!g.stale_snapshot)
+		return record;
+	*fresh = *record;
+	XwaEffectRecords_Pick(fresh, explosion_id);
+	return fresh;
+}
+
 /* Finds the effect of explosion `f`, starting it when it's new, and updates the explosion's position and
    velocity. */
 static void lx_track_explosion(const XwaFlightObject* f) {
-	const XwaExplosionRecord* record = f->explosion;
+	XwaExplosionRecord fresh;
+	const XwaExplosionRecord* record = lx_current_record(f->explosion, f->slot, &fresh);
 	if (record->effect == XWA_EXPLOSION_EFFECT_HIDDEN || !XwaExplosionEffects_Effect(record->effect) ||
 		!lx_reserve_slots(f->slot + 1u))
 		return;
@@ -1652,12 +1699,13 @@ static void lx_start_unplaced_effects(const XwaSnapshot* snap) {
 	g.unplaced_snapshot_tick = snap->tick_index;
 	for (uint32_t i = 0; i < snap->unplaced_explosion_count; ++i) {
 		const XwaExplosionEvent* event = &snap->unplaced_explosions[i];
-		if (event->record.effect == XWA_EXPLOSION_EFFECT_NONE ||
-			event->record.effect == XWA_EXPLOSION_EFFECT_HIDDEN || !event->record.unplaced)
+		const uint32_t id = XwaEffectHash_WorldPoint(event->world_pos);
+		XwaExplosionRecord fresh;
+		const XwaExplosionRecord* record = lx_current_record(&event->record, id, &fresh);
+		if (record->effect == XWA_EXPLOSION_EFFECT_NONE || record->effect == XWA_EXPLOSION_EFFECT_HIDDEN ||
+			!record->unplaced)
 			continue;
-		LxEffect* effect =
-			lx_start_effect(&event->record, XWA_EFFECT_RECORD_NO_SLOT,
-							XwaEffectHash_WorldPoint(event->world_pos), event->world_pos, NULL);
+		LxEffect* effect = lx_start_effect(record, XWA_EFFECT_RECORD_NO_SLOT, id, event->world_pos, NULL);
 		if (effect) {
 			effect->seen_frame = g.frame;
 			effect->unplaced = 1;
@@ -1908,6 +1956,13 @@ static void lx_track_dying_craft(const XwaSnapshot* snap) {
 			seq->start_tick = f->dying_start_tick;
 			seq->ticks = f->dying_ticks;
 			seq->record = *f->dying;
+			if (g.stale_snapshot) {
+				const XwaExplosionPick pick =
+					XwaExplosionEffects_PickDying(f->dying->source_type, f->slot, f->dying_start_tick);
+				seq->record.effect = pick.effect;
+				seq->record.variant = pick.variant;
+				seq->record.scale = pick.scale;
+			}
 			for (int i = 0; i < 3; ++i)
 				seq->craft_world[i] = (double)f->world_pos[i];
 			seq->seen_tick = g.effect_tick;
@@ -1921,13 +1976,222 @@ static void lx_track_dying_craft(const XwaSnapshot* snap) {
 	g.sequence_count = kept;
 }
 
+/* ---- the debug window's preview ---- */
+
+/* Starts the preview from its beginning, with the effect named p->name. It stops when there's no such effect
+   anymore. */
+static void lx_preview_start(LxPreview* p) {
+	free(p->effect.copies);
+	memset(&p->effect, 0, sizeof p->effect);
+	p->t = 0.0f;
+	const int index = XwaExplosionEffects_Find(p->name);
+	const XwaExplosionEffect* definition = XwaExplosionEffects_Effect(index);
+	if (!definition || definition->variant_count < 1) {
+		p->showing = 0;
+		return;
+	}
+	const int last = definition->variant_count - 1;
+	XwaExplosionRecord record;
+	memset(&record, 0, sizeof record);
+	record.source_slot = XWA_EFFECT_RECORD_NO_SLOT;
+	record.component = XWA_EFFECT_RECORD_NO_MESH;
+	record.source_length = (int32_t)lroundf(p->settings.source_m * AERON_OPT_UNITS_PER_METER);
+	record.effect = (uint16_t)index;
+	record.variant = (uint16_t)(p->settings.variant < 0 ? 0 : p->settings.variant > last ? last : p->settings.variant);
+	record.scale = 1.0f;
+	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, NULL);
+	p->lifetime_s =
+		(float)((double)XwaExplosionEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
+	p->showing = 1;
+}
+
+/* Whether the game would still keep the preview's explosion: until its lifetime, or else until its last copy
+   that doesn't loop ends, or for ever when it only loops. */
+static int lx_preview_explosion_exists(const LxPreview* p) {
+	if (p->lifetime_s > 0.0f)
+		return p->t < p->lifetime_s;
+	int finite = 0;
+	for (int k = 0; k < p->effect.copy_count; ++k)
+		if (isfinite(p->effect.copies[k].end_s)) {
+			finite = 1;
+			if (p->t < p->effect.copies[k].end_s)
+				return 1;
+		}
+	return !finite;
+}
+
+/* Places the preview in front of the main camera when it's spawned or the camera changes region, starts it
+   again when it has ended, and adds what it shows to the frame. */
+static void lx_update_preview(const XwaExplosionLayersFrame* frame) {
+	LxPreview* p = &g.preview;
+	const uint64_t now_us = Aeron_NowUs();
+	/* at most a tenth of a second per frame, so that a long frame doesn't skip ahead */
+	const float elapsed_s = p->last_us ? fminf((float)((double)(now_us - p->last_us) * 1e-6), 0.1f) : 0.0f;
+	p->last_us = now_us;
+	if (p->requested || (p->showing && p->region != g.region)) {
+		p->requested = 0;
+		const float distance = p->settings.distance_m * AERON_OPT_UNITS_PER_METER;
+		for (int i = 0; i < 3; ++i)
+			p->world[i] = g.camera_world[i] + (double)(frame->camera_forward[i] * distance);
+		p->region = g.region;
+		lx_preview_start(p);
+	}
+	if (!p->showing)
+		return;
+	LxEffect* effect = &p->effect;
+	p->t += elapsed_s * p->speed;
+	effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
+	if (effect->copy_count > 0 && !lx_effect_still_playing(effect, p->t)) {
+		if (p->new_seed)
+			++p->seed;
+		lx_preview_start(p);
+		if (!p->showing)
+			return;
+		effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
+	}
+	for (int k = 0; k < effect->copy_count; ++k) {
+		lx_add_copy_item(frame, effect, &effect->copies[k], k, p->t, 0);
+		lx_add_copy_flare(frame, effect, &effect->copies[k], p->t);
+	}
+	lx_add_effect_light(frame, effect, p->t);
+}
+
+void XwaExplosionLayers_SpawnPreview(const XwaExplosionPreview* preview) {
+	const XwaExplosionEffect* effect = preview ? XwaExplosionEffects_Effect(preview->effect) : NULL;
+	if (!effect)
+		return;
+	g.preview.settings = *preview;
+	snprintf(g.preview.name, sizeof g.preview.name, "%s", effect->name);
+	g.preview.new_seed = preview->new_seed != 0;
+	g.preview.speed = fmaxf(preview->speed, 0.0f);
+	g.preview.requested = 1;
+}
+
+void XwaExplosionLayers_StopPreview(void) {
+	free(g.preview.effect.copies);
+	memset(&g.preview.effect, 0, sizeof g.preview.effect);
+	g.preview.requested = 0;
+	g.preview.showing = 0;
+}
+
+void XwaExplosionLayers_SetPreviewNewSeed(int new_seed) { g.preview.new_seed = new_seed != 0; }
+
+void XwaExplosionLayers_SetPreviewSpeed(float speed) { g.preview.speed = fmaxf(speed, 0.0f); }
+
+int XwaExplosionLayers_PreviewShowing(void) { return g.preview.showing || g.preview.requested; }
+
+/* ---- reloading the effect files ---- */
+
+#define LX_RELOAD_LINES 64
+
+/* The log lines of a reload. They're collected so that the debug window can show the last problem, then put in
+   the log. */
+typedef struct LxReloadLog {
+	int count, problems;
+	AeronLogLevel levels[LX_RELOAD_LINES];
+	char lines[LX_RELOAD_LINES][256];
+	char last_problem[256];
+} LxReloadLog;
+
+static void lx_collect_line(void* user, AeronLogLevel level, const char* message) {
+	LxReloadLog* log = user;
+	if (level >= AERON_LOG_WARN) {
+		++log->problems;
+		snprintf(log->last_problem, sizeof log->last_problem, "%s", message);
+	}
+	if (log->count < LX_RELOAD_LINES) {
+		log->levels[log->count] = level;
+		snprintf(log->lines[log->count++], sizeof log->lines[0], "%s", message);
+	}
+}
+
+/* Splits a log line into its category and its text: "xwa.effects: text". Returns the text, and copies the
+   category into `category`, "" when the line has none. */
+static const char* lx_split_line(const char* line, char* category, size_t size) {
+	const char* colon = strstr(line, ": ");
+	category[0] = '\0';
+	if (!colon || (size_t)(colon - line) >= size || memchr(line, ' ', (size_t)(colon - line)))
+		return line;
+	memcpy(category, line, (size_t)(colon - line));
+	category[colon - line] = '\0';
+	return colon + 2;
+}
+
+/* Reads the effect files again, between two frames, and loads their flipbooks and volumes. When the mod's file
+   can't be read, nothing changes. */
+static void lx_reload(const XwaExplosionLayersFrame* frame) {
+	static LxReloadLog log;
+	memset(&log, 0, sizeof log);
+	AeronLogSink previous_sink = NULL;
+	void* previous_user = NULL;
+	Aeron_LogGetThreadSink(&previous_sink, &previous_user);
+	Aeron_LogSetThreadSink(lx_collect_line, &log);
+	char error[256] = "";
+	const int read = XwaExplosionEffects_Reload(error, sizeof error);
+	if (read) {
+		/* the effects being drawn and the flipbooks refer to the old tables by index */
+		XwaExplosionLayers_Reset();
+		for (int i = 0; i < g.flipbook_count; ++i)
+			if (g.flipbooks[i])
+				AeronSixwayEffect_Release(g.flipbooks[i]);
+		free(g.flipbooks);
+		free(g.volume_brightness);
+		g.flipbooks = NULL;
+		g.flipbook_count = 0;
+		g.volume_brightness = NULL;
+		g.group_count = 0;
+		XwaVolumeExplosions_Shutdown();
+		g.loaded = 0;
+		(void)XwaExplosionLayers_Load();
+		XwaRemasterAssets_ReloadEffectImages(frame->assets);
+		g.stale_snapshot = 1;
+		g.stale_tick = frame->snap->tick_index;
+		g.unplaced_snapshot_tick = 0;
+		if (g.preview.showing)
+			lx_preview_start(&g.preview);
+	}
+	Aeron_LogSetThreadSink(previous_sink, previous_user);
+	char category[64];
+	for (int i = 0; i < log.count; ++i) {
+		const char* text = lx_split_line(log.lines[i], category, sizeof category);
+		Aeron_LogMessage(log.levels[i], category[0] ? category : LX_LOG, "%s", text);
+	}
+	if (!read) {
+		Aeron_LogWarn(LX_LOG, "explosion effects: %s Nothing was reloaded.", error);
+		g.reload_problems = -1;
+		snprintf(g.reload_message, sizeof g.reload_message, "%s", error);
+		return;
+	}
+	g.reload_problems = log.problems;
+	snprintf(g.reload_message, sizeof g.reload_message, "%s",
+			 lx_split_line(log.last_problem, category, sizeof category));
+}
+
+void XwaExplosionLayers_RequestReload(void) { g.reload_requested = 1; }
+
+int XwaExplosionLayers_ReloadPending(void) { return g.reload_requested; }
+
+int XwaExplosionLayers_ReloadProblems(const char** message) {
+	if (message)
+		*message = g.reload_message;
+	return g.reload_problems;
+}
+
 void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	g.item_count = 0;
 	g.light_count = 0;
 	g.flare_count = 0;
 	g.volume_count = 0;
 	g.lingering = 0;
-	if (!frame || !frame->snap || XwaExplosionEffects_Count() == 0)
+	if (!frame || !frame->snap)
+		return;
+	if (g.reload_requested) {
+		g.reload_requested = 0;
+		lx_reload(frame);
+	}
+	if (g.stale_snapshot && frame->snap->tick_index != g.stale_tick)
+		g.stale_snapshot = 0;
+	if (XwaExplosionEffects_Count() == 0)
 		return;
 	const XwaSnapshot* snap = frame->snap;
 	const int region = snap->flight_camera.region;
@@ -1980,6 +2244,7 @@ void XwaExplosionLayers_Update(const XwaExplosionLayersFrame* frame) {
 	for (int n = 0; n < g.effect_count; ++n)
 		if (g.effects[n].explosion_exists && g.effects[n].slot < g.slot_capacity)
 			g.effect_of_slot[g.effects[n].slot] = n + 1;
+	lx_update_preview(frame);
 }
 
 /* ---- the frame's results ---- */

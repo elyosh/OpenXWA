@@ -29,10 +29,12 @@ void XwaModFiles_Fatal(const char* path, int line, const char* message) {
 	ModFiles_Fatal(text);
 }
 
-XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigFile** out) {
+/* Loads the mod file `path` into `*out`. If it can't be used, writes the reason into `message` and returns
+   XWA_MOD_FILE_FAILED, without stopping the game. */
+static XwaModFileResult ModFiles_Open(const char* path, int allowEmpty, AeronConfigFile** out, char* message,
+									  size_t messageSize) {
 	AeronConfigError error;
 	AeronConfigNodeType type;
-	char message[1024];
 
 	*out = NULL;
 	memset(&error, 0, sizeof error);
@@ -42,24 +44,40 @@ XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigF
 			return XWA_MOD_FILE_MISSING;
 		}
 		if (!error.message[0]) {
-			snprintf(message, sizeof message, "The mod's file %s can't be read.", path);
+			snprintf(message, messageSize, "The mod's file %s can't be read.", path);
 		} else if (error.line > 0) {
-			snprintf(message, sizeof message, "The mod's file %s can't be read. Line %d: %s.", path,
-					 error.line, error.message);
+			snprintf(message, messageSize, "The mod's file %s can't be read. Line %d: %s.", path, error.line,
+					 error.message);
 		} else {
-			snprintf(message, sizeof message, "The mod's file %s can't be read: %s.", path, error.message);
+			snprintf(message, messageSize, "The mod's file %s can't be read: %s.", path, error.message);
 		}
-		ModFiles_Fatal(message);
 		return XWA_MOD_FILE_FAILED;
 	}
 	type = AeronConfigNode_Type(AeronConfigFile_Root(*out));
 	if (type != AERON_CONFIG_MAP && !(allowEmpty && type == AERON_CONFIG_NULL)) {
 		AeronConfigFile_Destroy(*out);
 		*out = NULL;
-		snprintf(message, sizeof message,
-				 "The mod's file %s can't be used, because it isn't a map of settings.", path);
-		ModFiles_Fatal(message);
+		snprintf(message, messageSize, "The mod's file %s can't be used, because it isn't a map of settings.",
+				 path);
 		return XWA_MOD_FILE_FAILED;
 	}
 	return XWA_MOD_FILE_LOADED;
+}
+
+XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigFile** out) {
+	char message[1024];
+	const XwaModFileResult result = ModFiles_Open(path, allowEmpty, out, message, sizeof message);
+
+	if (result == XWA_MOD_FILE_FAILED) {
+		ModFiles_Fatal(message);
+	}
+	return result;
+}
+
+int XwaModFiles_Check(const char* path, int allowEmpty, char* message, size_t messageSize) {
+	AeronConfigFile* file = NULL;
+	const XwaModFileResult result = ModFiles_Open(path, allowEmpty, &file, message, messageSize);
+
+	AeronConfigFile_Destroy(file);
+	return result != XWA_MOD_FILE_FAILED;
 }

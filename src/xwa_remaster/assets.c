@@ -1339,6 +1339,19 @@ void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t gener
 					 (unsigned long long)a->texture_asset_generation);
 }
 
+void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a) {
+	if (!a) {
+		return;
+	}
+	for (int i = 0; i < a->group_count; i++) {
+		if (a->groups[i].group < 0) {
+			assets_release_group(a, &a->groups[i], 1);
+		}
+	}
+	/* makes the next frame load the image groups that the effects now use */
+	a->texture_asset_generation = UINT64_MAX;
+}
+
 int XwaRemasterAssets_EffectVolumeGroup(int volume_index) { return -1 - volume_index; }
 
 int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int frame_index0, XwaAssetRef* out) {

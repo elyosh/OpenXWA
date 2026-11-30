@@ -169,10 +169,7 @@ static void EffectRecords_PickLater(uint32_t slot) {
 	s_pickPending[slot] = PICK_NEEDED;
 }
 
-/* Writes into `record` the effect that the rules give it. `explosion_id` is its slot, or the hash of its
-   position for an explosion without a slot. A record with no cause, no source slot and no source type
-   belongs to an empty slot, and gets no effect. */
-static void EffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
+void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id) {
 	XwaExplosionPick pick = { XWA_EXPLOSION_EFFECT_NONE, 0, 1, XWA_EXPLOSION_RULE_NONE, 1.0f };
 
 	if (record->cause != XWA_EXPLOSION_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
@@ -208,7 +205,7 @@ static void EffectRecords_PickDying(uint32_t slot) {
 static void EffectRecords_PickStart(uint32_t slot) {
 	XwaExplosionRecord* record = &s_explosions[slot];
 
-	EffectRecords_Pick(record, slot);
+	XwaEffectRecords_Pick(record, slot);
 	record->lifetime_ticks = XwaExplosionEffects_LifetimeTicks(record, slot);
 }
 
@@ -318,7 +315,7 @@ void XwaEffectRecords_PickAllEffects(void) {
 	s_pickCount = 0;
 	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
 		EffectRecords_FillUnrecorded(slot);
-		EffectRecords_Pick(&s_explosions[slot], slot);
+		XwaEffectRecords_Pick(&s_explosions[slot], slot);
 		if (s_dying[slot].ticks != 0) {
 			EffectRecords_PickDying(slot);
 		}
@@ -472,7 +469,7 @@ void XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worl
 	event->world_pos[1] = worldY;
 	event->world_pos[2] = worldZ;
 	/* the record is complete here, so the effect can be picked at once */
-	EffectRecords_Pick(&event->record, XwaEffectHash_WorldPoint(event->world_pos));
+	XwaEffectRecords_Pick(&event->record, XwaEffectHash_WorldPoint(event->world_pos));
 	event->region = record->source_slot != XWA_EFFECT_RECORD_NO_SLOT
 						? EffectRecords_SlotRegion(record->source_slot)
 						: (uint8_t)regionIdx;

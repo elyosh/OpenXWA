@@ -9184,6 +9184,10 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		};
 		memcpy(layers.origin_world, s.origin_world, sizeof layers.origin_world);
 		memcpy(layers.camera_scene_pos, main_camera->pos, sizeof layers.camera_scene_pos);
+		/* the near plane faces into the view, and its normal is unit length */
+		if (s.view_count > 0) {
+			memcpy(layers.camera_forward, frustums[0][4], sizeof layers.camera_forward);
+		}
 		XwaExplosionLayers_Update(&layers);
 	}
 	XwaRemasterHud_PrepareFrame(cmd, snap, assets, hud_view, hud_w, hud_h);

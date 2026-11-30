@@ -1894,6 +1894,17 @@ static void ExplosionEffects_RuleEffect(const CauseRules* rules, const XwaExplos
 													&pick->rule_entry);
 }
 
+int XwaExplosionEffects_Reload(char* error, size_t error_size) {
+	if (!XwaModFiles_Check(XWA_EXPLOSION_EFFECTS_MOD_PATH, 1, error, error_size))
+		return 0;
+	XwaExplosionEffects_Init();
+	XwaExplosionEffects_LoadMission();
+	/* model rules point to effects by index, so resolve them again */
+	XwaModelSettings_ReadGroupAgain("effects");
+	XwaEffectRecords_PickAllEffects();
+	return 1;
+}
+
 /* ---- the `effects` group of the model settings files ---- */
 
 /* A model's own effects: a rule for each cause it names, and for `dying` at RULE_DYING. */

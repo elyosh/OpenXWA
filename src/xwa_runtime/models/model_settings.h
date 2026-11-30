@@ -43,6 +43,10 @@ void XwaModelSettings_LoadMission(const struct XwaFlightGroup* flightGroups, siz
    Modules call it before they look up a type's values. */
 void XwaModelSettings_Ensure(unsigned int objectType);
 
+/* Passes group `key` of this mission's model files to its module again, from memory. Used when the explosion
+   effects are reloaded, for the `effects` group. */
+void XwaModelSettings_ReadGroupAgain(const char* key);
+
 #ifdef __cplusplus
 }
 #endif

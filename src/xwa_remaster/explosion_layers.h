@@ -51,6 +51,8 @@ typedef struct XwaExplosionLayersFrame {
 	/* the scene's origin in the game's world, and the main camera in the scene */
 	int32_t origin_world[3];
 	float camera_scene_pos[3];
+	/* the main camera's view direction, unit length */
+	float camera_forward[3];
 	/* each view's planes, facing inward and normalised, to skip what no view sees; with 0 views, nothing is
 	   skipped */
 	const float (*frustums)[5][4];
@@ -163,6 +165,34 @@ const XwaExplosionVolumeLayer* XwaExplosionLayers_Volume(int index);
 void XwaExplosionLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
 /* For the debug window: the dying craft whose dying effect is being drawn. */
 int XwaExplosionLayers_SequenceCount(void);
+
+/* ---- the debug window's preview ---- */
+
+/* An effect shown in front of the camera to preview it. The game never sees it: it takes no slot. */
+typedef struct XwaExplosionPreview {
+	int effect;       /* for XwaExplosionEffects_Effect */
+	int variant;      /* from 0 */
+	float source_m;   /* the length of what blew up, in metres */
+	float distance_m; /* from the camera, straight ahead */
+	int new_seed;     /* a new random seed each time it starts again */
+	float speed;      /* 1 plays it at normal speed, 0 freezes it */
+} XwaExplosionPreview;
+
+/* Shows `preview` in front of the main camera from the next frame, in place of the current one. It runs on its
+   own clock, so it plays while the game is paused, and it starts again when it ends. */
+void XwaExplosionLayers_SpawnPreview(const XwaExplosionPreview* preview);
+void XwaExplosionLayers_StopPreview(void);
+void XwaExplosionLayers_SetPreviewNewSeed(int new_seed);
+void XwaExplosionLayers_SetPreviewSpeed(float speed);
+/* Whether a preview is shown, or will be on the next frame. */
+int XwaExplosionLayers_PreviewShowing(void);
+
+/* Reloads the effect files, flipbooks and volumes on the next frame. */
+void XwaExplosionLayers_RequestReload(void);
+int XwaExplosionLayers_ReloadPending(void);
+/* The last reload's problems: their count, or -1 when the mod's file couldn't be read and nothing changed.
+   `message` gets the last problem, or "". */
+int XwaExplosionLayers_ReloadProblems(const char** message);
 
 #ifdef __cplusplus
 }

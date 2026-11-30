@@ -31,6 +31,7 @@
 #include "xwa_remaster/debug_tools.h"
 #include "xwa_remaster/env_capture.h"
 #include "xwa_remaster/environment.h"
+#include "xwa_remaster/explosion_layers.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/frontend.h"
 #include "xwa_remaster/hud.h"
@@ -1121,6 +1122,11 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	/* While the debug overlay is open, a paused flight is drawn on every frame,
 	 * so that changes made in the overlay show at once. */
 	if (Aeron_DebugUiVisible() && snap->scene_kind == XWA_SCENE_FLIGHT) {
+		g.force_scene_render = 1;
+	}
+	/* The effects preview runs on its own clock, so a paused flight is drawn on every frame while it shows. */
+	if ((XwaExplosionLayers_PreviewShowing() || XwaExplosionLayers_ReloadPending()) &&
+		snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
 	if (g.force_scene_render && snap->scene_kind != XWA_SCENE_FLIGHT &&

@@ -815,3 +815,13 @@ reached.
 
 Turn volume explosions on in the settings (`effects.volume_explosions:
 true`), or in the debug menu under Effects > Explosions.
+
+### Previewing an effect
+
+In a flight, open Preview in the Explosions window, pick an effect and
+press Spawn. It plays in a loop in front of the camera, even while the
+game is paused.
+
+After you edit `explosion_effects.yaml` or bake a flipbook or a volume
+again, press Reload to see the new version. Changes to a model's settings
+file need a new mission.
