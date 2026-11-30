@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "volume_common.h"
+#include "numpy_files.h"
 
 #ifdef _WIN32
 #define vdb_fseek _fseeki64
@@ -89,7 +89,7 @@ static int skip(Reader* r, size_t n) {
 	return 1;
 }
 
-static uint32_t u32(Reader* r) {
+static uint32_t read_u32(Reader* r) {
 	const uint8_t* q = take(r, 4);
 	uint32_t       v = 0;
 	if (q)
@@ -97,7 +97,7 @@ static uint32_t u32(Reader* r) {
 	return v;
 }
 
-static int64_t i64(Reader* r) {
+static int64_t read_i64(Reader* r) {
 	const uint8_t* q = take(r, 8);
 	int64_t        v = 0;
 	if (q)
@@ -106,8 +106,8 @@ static int64_t i64(Reader* r) {
 }
 
 /* A string: its length, then its bytes, copied into out (cut to out_size - 1). */
-static int str(Reader* r, char* out, size_t out_size) {
-	const uint32_t n = u32(r);
+static int read_string(Reader* r, char* out, size_t out_size) {
+	const uint32_t n = read_u32(r);
 	const uint8_t* q = take(r, n);
 	if (!q)
 		return 0;
@@ -124,7 +124,7 @@ typedef struct GridRead {
 	VdbDense* dense;
 	/* the leaves' origins, in the order of the topology, for the buffers */
 	int (*leaves)[3];
-	size_t leaf_count, leaf_cap;
+	size_t leaf_count, leaf_capacity;
 } GridRead;
 
 /* Writes value v over the index box origin .. origin + extent - 1, clipped to the dense box. */
@@ -215,9 +215,9 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
 			/* a leaf's topology is its value mask; its values come with the buffers */
 			if (!take(r, 64))
 				return 0;
-			if (g->leaf_count == g->leaf_cap) {
-				g->leaf_cap = g->leaf_cap ? g->leaf_cap * 2 : 4096;
-				g->leaves   = realloc(g->leaves, g->leaf_cap * sizeof *g->leaves);
+			if (g->leaf_count == g->leaf_capacity) {
+				g->leaf_capacity = g->leaf_capacity ? g->leaf_capacity * 2 : 4096;
+				g->leaves   = realloc(g->leaves, g->leaf_capacity * sizeof *g->leaves);
 			}
 			memcpy(g->leaves[g->leaf_count++], at, sizeof at);
 		}
@@ -229,7 +229,7 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
  * translate. */
 static int transform(Reader* r, VdbDense* out) {
 	char type[64];
-	if (!str(r, type, sizeof type))
+	if (!read_string(r, type, sizeof type))
 		return 0;
 	double v[6][3];
 	int    vectors = 0, has_translation = 0, has_scale = 0;
@@ -262,15 +262,15 @@ static int transform(Reader* r, VdbDense* out) {
 
 /* One grid, after its descriptor: into g->dense if it's set. */
 static int read_grid(Reader* r, GridRead* g, uint32_t version) {
-	if (version >= FILE_VERSION_NODE_MASK_COMPRESSION && u32(r) != 0)
+	if (version >= FILE_VERSION_NODE_MASK_COMPRESSION && read_u32(r) != 0)
 		return fail(r, "a compressed grid (zip, Blosc or masked values): this reader only reads uncompressed ones");
 	/* the grid's metadata */
-	const uint32_t metas = u32(r);
+	const uint32_t metas = read_u32(r);
 	for (uint32_t i = 0; i < metas && !r->failed; ++i) {
 		char           key[128], type[64];
-		str(r, key, sizeof key);
-		str(r, type, sizeof type);
-		const uint32_t n = u32(r);
+		read_string(r, key, sizeof key);
+		read_string(r, type, sizeof type);
+		const uint32_t n = read_u32(r);
 		const uint8_t* q = take(r, n);
 		if (q && g->dense && !strcmp(key, "original_texture_resolution") && !strcmp(type, "vec3i") && n == 12 && !g->dense->size[0])
 			memcpy(g->dense->size, q, 12);
@@ -300,7 +300,7 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 		}
 	}
 	/* the topology: the buffer count, then the root */
-	if ((int32_t)u32(r) != 1)
+	if ((int32_t)read_u32(r) != 1)
 		return fail(r, "a tree with more than one buffer");
 	if (!full_value(r, g, g->background))
 		return 0;
@@ -308,12 +308,12 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 		for (size_t i = 0, n = (size_t)g->dense->size[0] * g->dense->size[1] * g->dense->size[2]; i < n; ++i)
 			for (int c = 0; c < g->channels; ++c)
 				g->dense->values[i * g->channels + c] = g->background[c];
-	const uint32_t tiles = u32(r), children = u32(r);
+	const uint32_t tiles = read_u32(r), children = read_u32(r);
 	for (uint32_t i = 0; i < tiles && !r->failed; ++i) {
 		int   at[3];
 		float v[3];
 		for (int t = 0; t < 3; ++t)
-			at[t] = (int32_t)u32(r);
+			at[t] = (int32_t)read_u32(r);
 		full_value(r, g, v);
 		take(r, 1); /* active */
 		fill_box(g, at, 4096, v);
@@ -321,7 +321,7 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 	for (uint32_t i = 0; i < children && !r->failed; ++i) {
 		int at[3];
 		for (int t = 0; t < 3; ++t)
-			at[t] = (int32_t)u32(r);
+			at[t] = (int32_t)read_u32(r);
 		if (!internal_topology(r, g, at, 2))
 			return 0;
 	}
@@ -382,31 +382,31 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 		out[k].values = values, out[k].capacity = capacity;
 	}
 	int found = 0;
-	if (i64(&r) != VDB_MAGIC)
+	if (read_i64(&r) != VDB_MAGIC)
 		fail(&r, "not a VDB file");
-	const uint32_t version = u32(&r);
+	const uint32_t version = read_u32(&r);
 	if (!r.failed && version < FILE_VERSION_NODE_MASK_COMPRESSION)
 		fail(&r, "a VDB file older than version 222");
-	u32(&r), u32(&r); /* the library's version */
+	read_u32(&r), read_u32(&r); /* the library's version */
 	const uint8_t* offsets = take(&r, 1);
 	if (offsets && *offsets)
 		fail(&r, "a VDB file with grid offsets: this reader only reads grids written one after another, as EmberGen does");
 	take(&r, 36); /* the UUID */
-	const uint32_t metas = u32(&r);
+	const uint32_t metas = read_u32(&r);
 	for (uint32_t i = 0; i < metas && !r.failed; ++i) {
 		char key[128], type[64];
-		str(&r, key, sizeof key);
-		str(&r, type, sizeof type);
-		take(&r, u32(&r));
+		read_string(&r, key, sizeof key);
+		read_string(&r, type, sizeof type);
+		take(&r, read_u32(&r));
 	}
-	const uint32_t grids = u32(&r);
+	const uint32_t grids = read_u32(&r);
 	for (uint32_t gi = 0; gi < grids && !r.failed; ++gi) {
 		char name[128], type[128], parent[128] = "";
-		str(&r, name, sizeof name);
-		str(&r, type, sizeof type);
+		read_string(&r, name, sizeof name);
+		read_string(&r, type, sizeof type);
 		if (version >= FILE_VERSION_GRID_INSTANCING)
-			str(&r, parent, sizeof parent);
-		i64(&r), i64(&r), i64(&r); /* the offsets, unused without the table */
+			read_string(&r, parent, sizeof parent);
+		read_i64(&r), read_i64(&r), read_i64(&r); /* the offsets, unused without the table */
 		if (r.failed)
 			break;
 		char* cut = strchr(name, '\x1e'); /* a repeated name's suffix */

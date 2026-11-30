@@ -1,35 +1,26 @@
 /*
- * volume_bake flipbook: the flat flipbook of an explosion volume. An effect's volume layer draws it where the
- * volume isn't drawn (modding/explosions.md).
+ * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work DIR]
+ *                      FOLDER NAME
  *
- * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work
- * DIR] FOLDER NAME FOLDER holds the pack, NAME.volume and NAME.yaml: the mod's flight/effects/volumes. Writes
- * the volume's flipbook, FOLDER/NAME_flipbook.yaml and its pages, from images N pixels wide (512 by default).
+ * The flat flipbook of an explosion volume, which an effect's volume layer draws where the volume isn't drawn
+ * (modding/explosions.md). FOLDER holds the pack, NAME.volume and NAME.yaml: the mod's flight/effects/volumes. Writes
+ * the volume's flipbook, FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by default).
  *
- * The frames are aeron's own pictures of the volume, drawn by scene_capture (beside volume_bake by default)
- * with the volume alone, seen from far away along its z axis so the view is nearly flat. One image per 64 ms,
- * at the middle of the time it shows, as long as the volume. Each image covers the volume's extent
- * (AeronVolumeEffect_Extent), centred on its origin. An effect draws the flipbook at the size of the volume's
- * largest smoke box, so the sprite and the volume match.
+ * The frames are aeron's own pictures of the volume, drawn by scene_capture (beside volume_bake by default) with the
+ * volume alone, seen from far away along its z axis so that the view is nearly flat. One picture per 64 ms, at the
+ * middle of the time it shows, for as long as the volume lasts. Each picture covers the volume's extent
+ * (AeronVolumeEffect_Extent), centred on its origin. An effect draws the flipbook at the size of the volume's largest
+ * smoke box, so the sprite and the volume match.
  *
  * Each frame is drawn twice, over black and over white: the black one is the premultiplied colour, and the
- * difference gives the alpha. The colour is stored over `peak` (by default the brightest frame's 99.9th
- * percentile of its lit pixels; brighter pixels are clipped), sRGB-encoded and premultiplied, and the
- * flipbook's volume_brightness is that peak: in flight, the game multiplies the sprites by it and by the
- * volume explosions' brightness, so they're as bright as the volume. The sun (in the camera's axes: x right,
- * y up, z away from the camera; by default from the upper left, on the camera's side) and the ambient light
- * are baked in.
+ * difference gives the alpha. The colour is stored over `peak` (by default the brightest frame's 99.9th percentile of
+ * its lit pixels; brighter pixels are clipped), sRGB-encoded and premultiplied, and the flipbook's volume_brightness
+ * is that peak: in flight, the game multiplies the sprites by it and by the volume explosions' brightness, so they're
+ * as bright as the volume. The sun (in the camera's axes: x right, y up, z away from the camera; by default from the
+ * upper left, on the camera's side) and the ambient light are baked in.
  *
- * Work files go to --work DIR, which must not exist, or to a temporary folder that's removed afterwards.
+ * The work files go to --work DIR, which must not exist, or to a temporary folder that's removed afterwards.
  */
-#include "volume_flipbook.h"
-
-#include "bake_sprites.h"
-#include "tool_log.h"
-
-#include "aeron/config_file.h"
-#include "aeron/vfs.h"
-
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,16 +31,23 @@
 #include <unistd.h>
 #endif
 
-#define FB_GAME_FRAME_SECONDS 0.064 /* the time each image of the flipbook shows */
-#define FB_DISTANCE 50.0 /* the camera's distance, in extents: the view is nearly flat (scene_capture needs a field of view of 1 degree) */
+#include "aeron/config_file.h"
+#include "aeron/vfs.h"
+#include "bake_sprites.h"
+#include "volume_bake.h"
 
-typedef struct FbPack {
+/* The time each picture of the flipbook shows. */
+#define FLIPBOOK_FRAME_SECONDS 0.064
+/* The camera's distance, in extents: the view is nearly flat (scene_capture needs a field of view of 1 degree). */
+#define CAMERA_DISTANCE 50.0
+
+typedef struct PackExtent {
 	int    frames;
 	double frame_seconds, extent, reach;
-} FbPack;
+} PackExtent;
 
 /* The absolute path of `path`. */
-static int fb_absolute(const char* path, char* out, size_t size) {
+static int absolute_path(const char* path, char* out, size_t size) {
 #ifdef _WIN32
 	return _fullpath(out, path, size) != NULL;
 #else
@@ -62,7 +60,7 @@ static int fb_absolute(const char* path, char* out, size_t size) {
 }
 
 /* A new temporary folder. */
-static int fb_temp_folder(char* path, size_t size) {
+static int make_temporary_folder(char* path, size_t size) {
 #ifdef _WIN32
 	const char* tmp = getenv("TEMP");
 	snprintf(path, size, "%s/volume_flipbook_%d", tmp && tmp[0] ? tmp : ".", (int)_getpid());
@@ -74,7 +72,7 @@ static int fb_temp_folder(char* path, size_t size) {
 #endif
 }
 
-static void fb_remove_folder(const char* path) {
+static void remove_folder(const char* path) {
 	char command[1200];
 #ifdef _WIN32
 	snprintf(command, sizeof command, "rmdir /s /q \"%s\"", path);
@@ -84,20 +82,20 @@ static void fb_remove_folder(const char* path) {
 	(void)system(command);
 }
 
-static int fb_error(const char* message, const char* detail) {
+static int flipbook_error(const char* message, const char* detail) {
 	fprintf(stderr, "flipbook: %s%s%s\n", message, detail ? ": " : "", detail ? detail : "");
 	return 0;
 }
 
 /* Says why the command stops, and returns its exit code. */
-static int fb_exit(int code, const char* message, const char* detail) {
-	fb_error(message, detail);
+static int flipbook_exit(int code, const char* message, const char* detail) {
+	flipbook_error(message, detail);
 	return code;
 }
 
 /* The pack's frame count and rate, and its extent as aeron measures it: the largest side of the frames' boxes, a voxel
  * wider each way than the voxels with smoke. `reach`: how far from the grid's centre a box goes, along any axis. */
-static int fb_read_pack(const char* folder, const char* name, FbPack* out) {
+static int read_pack_extent(const char* folder, const char* name, PackExtent* out) {
 	AeronVfs*        vfs  = AeronVfs_Create(NULL);
 	AeronConfigFile* file = NULL;
 	AeronConfigError error;
@@ -107,7 +105,7 @@ static int fb_read_pack(const char* folder, const char* name, FbPack* out) {
 	if (!vfs || !AeronVfs_SetRoot(vfs, AERON_VFS_ROOT_ASSET, folder) ||
 		!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_ASSET, path, &file, &error)) {
 		AeronVfs_Destroy(vfs);
-		return fb_error("the pack's YAML can't be read", path);
+		return flipbook_error("the pack's YAML can't be read", path);
 	}
 	const AeronConfigNode* root   = AeronConfigFile_Root(file);
 	const AeronConfigNode* frames = AeronConfigNode_MapGet(root, "frame");
@@ -137,27 +135,27 @@ static int fb_read_pack(const char* folder, const char* name, FbPack* out) {
 	}
 	AeronConfigFile_Destroy(file);
 	AeronVfs_Destroy(vfs);
-	return ok && out->extent > 0 ? 1 : fb_error("the pack's YAML has no frames with smoke, or isn't a pack's", path);
+	return ok && out->extent > 0 ? 1 : flipbook_error("the pack's YAML has no frames with smoke, or isn't a pack's", path);
 }
 
 /* Draws the frames over `background` into `dir` with scene_capture, run in `work` (it reads its YAML and writes its
  * pictures there, relative to the working folder). */
-static int fb_capture(const char* scene_capture, const char* work, const char* folder, const char* name, const FbPack* pack,
+static int capture_frames(const char* scene_capture, const char* work, const char* folder, const char* name, const PackExtent* pack,
 					  int game_frames, int pixels, const double sun[3], double ambient, double background, char* dir, size_t dir_size) {
 	char base[32], yaml[1024], log[1024], command[4096], absolute[1024];
 	snprintf(base, sizeof base, "%s_%d", background > 0 ? "white" : "black", pixels);
 	snprintf(dir, dir_size, "%s/%s", work, base);
 	snprintf(yaml, sizeof yaml, "%s.yaml", dir);
 	snprintf(log, sizeof log, "%s.log", dir);
-	if (!fb_absolute(folder, absolute, sizeof absolute))
-		return fb_error("the folder can't be found", folder);
+	if (!absolute_path(folder, absolute, sizeof absolute))
+		return flipbook_error("the folder can't be found", folder);
 	FILE* y = fopen(yaml, "w");
 	if (!y)
-		return fb_error("can't write", yaml);
-	const double distance = FB_DISTANCE * pack->extent;
+		return flipbook_error("can't write", yaml);
+	const double distance = CAMERA_DISTANCE * pack->extent;
 	const double fov      = 2.0 * atan(0.5 * pack->extent / distance) * 180.0 / 3.14159265358979;
 	/* the first image at the middle of the game's first frame, in the pack's frames */
-	const double start = 0.5 * FB_GAME_FRAME_SECONDS / pack->frame_seconds;
+	const double start = 0.5 * FLIPBOOK_FRAME_SECONDS / pack->frame_seconds;
 	fprintf(y,
 			"# volume_bake flipbook: %s alone, over a background of %g\n"
 			"width: %d\nheight: %d\nframes: %d\nfps: %.9g\n"
@@ -167,22 +165,22 @@ static int fb_capture(const char* scene_capture, const char* work, const char* f
 			"  sun: { direction: [%.9g, %.9g, %.9g], color: [1, 1, 1] }\n"
 			"  explosions:\n"
 			"    - { dir: \"%s\", name: %s, time: %.9g, position: [0, 0, %.9g], rotation: [1, 0, 0, 0], scale: 1, play: true }\n",
-			name, background, pixels, pixels, game_frames, 1.0 / FB_GAME_FRAME_SECONDS, fov, base, background, ambient, sun[0],
+			name, background, pixels, pixels, game_frames, 1.0 / FLIPBOOK_FRAME_SECONDS, fov, base, background, ambient, sun[0],
 			sun[1], sun[2], absolute, name, start, distance);
 	if (fclose(y) != 0)
-		return fb_error("can't write", yaml);
+		return flipbook_error("can't write", yaml);
 #ifdef _WIN32
 	snprintf(command, sizeof command, "cd /d \"%s\" && \"%s\" %s.yaml > %s.log 2>&1", work, scene_capture, base, base);
 #else
 	snprintf(command, sizeof command, "cd \"%s\" && \"%s\" %s.yaml > %s.log 2>&1", work, scene_capture, base, base);
 #endif
 	if (system(command) != 0)
-		return fb_error("scene_capture failed; see", log);
+		return flipbook_error("scene_capture failed; see", log);
 	return 1;
 }
 
 /* A PFM of scene_capture, top row first. */
-static float* fb_read_pfm(const char* path, int pixels) {
+static float* read_pfm(const char* path, int pixels) {
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return NULL;
@@ -204,28 +202,28 @@ static float* fb_read_pfm(const char* path, int pixels) {
 	return rgb;
 }
 
-static int fb_cmp_float(const void* a, const void* b) {
+static int compare_floats(const void* a, const void* b) {
 	const float x = *(const float*)a, y = *(const float*)b;
 	return (x > y) - (x < y);
 }
 
-static uint8_t fb_srgb(double linear) {
+static uint8_t srgb_byte(double linear) {
 	linear          = linear < 0 ? 0 : linear > 1 ? 1 : linear;
 	const double s  = linear <= 0.0031308 ? 12.92 * linear : 1.055 * pow(linear, 1.0 / 2.4) - 0.055;
 	return (uint8_t)lround(s * 255.0);
 }
 
 /* The frames of one size: premultiplied colour and alpha, linear, 4 floats a pixel. */
-static float* fb_frames(const char* black, const char* white, int game_frames, int pixels) {
+static float* combine_frames(const char* black, const char* white, int game_frames, int pixels) {
 	const size_t n   = (size_t)pixels * pixels;
 	float*       out = malloc(n * 4 * sizeof *out * (size_t)game_frames);
 	for (int i = 0; out && i < game_frames; ++i) {
 		char pb[1100], pw[1100];
 		snprintf(pb, sizeof pb, "%s/frame_%03d_sharp.pfm", black, i);
 		snprintf(pw, sizeof pw, "%s/frame_%03d_sharp.pfm", white, i);
-		float *b = fb_read_pfm(pb, pixels), *w = fb_read_pfm(pw, pixels);
+		float *b = read_pfm(pb, pixels), *w = read_pfm(pw, pixels);
 		if (!b || !w) {
-			fb_error("a frame can't be read", !b ? pb : pw);
+			flipbook_error("a frame can't be read", !b ? pb : pw);
 			free(b), free(w), free(out);
 			return NULL;
 		}
@@ -242,7 +240,7 @@ static float* fb_frames(const char* black, const char* white, int game_frames, i
 }
 
 /* The brightest frame's 99.9th percentile of its lit pixels' brightest channel. */
-static double fb_peak(const float* frames, int game_frames, int pixels) {
+static double brightness_peak(const float* frames, int game_frames, int pixels) {
 	const size_t n    = (size_t)pixels * pixels;
 	float*       lit  = malloc(n * sizeof *lit);
 	double       peak = 0;
@@ -256,7 +254,7 @@ static double fb_peak(const float* frames, int game_frames, int pixels) {
 		}
 		if (!count)
 			continue;
-		qsort(lit, count, sizeof *lit, fb_cmp_float);
+		qsort(lit, count, sizeof *lit, compare_floats);
 		peak = fmax(peak, lit[(size_t)(0.999 * (double)(count - 1))]);
 	}
 	free(lit);
@@ -265,7 +263,7 @@ static double fb_peak(const float* frames, int game_frames, int pixels) {
 
 /* Writes FOLDER/NAME_flipbook.yaml and its pages. Each frame's size is its width in pixels; an effect draws
  * it at the size of its volume layer instead. */
-static int fb_write_flipbook(const char* folder, const char* name, const float* frames, int game_frames, int pixels,
+static int write_flipbook(const char* folder, const char* name, const float* frames, int game_frames, int pixels,
 							 double peak) {
 	const size_t n   = (size_t)pixels * pixels;
 	BakeFrame*   out = calloc((size_t)game_frames, sizeof *out);
@@ -281,7 +279,7 @@ static int fb_write_flipbook(const char* folder, const char* name, const float* 
 		const float* o          = frames + (size_t)i * n * 4;
 		for (size_t p = 0; ok && p < n; ++p) {
 			for (int c = 0; c < 3; ++c)
-				f->rgba[p * 4 + c] = fb_srgb(o[p * 4 + c] / peak);
+				f->rgba[p * 4 + c] = srgb_byte(o[p * 4 + c] / peak);
 			f->rgba[p * 4 + 3] = (uint8_t)lround(fmin(fmax(o[p * 4 + 3], 0), 1) * 255.0);
 		}
 	}
@@ -301,14 +299,14 @@ static int fb_write_flipbook(const char* folder, const char* name, const float* 
 	for (int i = 0; out && i < game_frames; ++i)
 		free(out[i].rgba);
 	free(out);
-	return ok ? 1 : fb_error("the flipbook's atlas can't be written", base);
+	return ok ? 1 : flipbook_error("the flipbook's atlas can't be written", base);
 }
 
-static int fb_parse_vec3(const char* s, double v[3]) {
+static int parse_vector(const char* s, double v[3]) {
 	return sscanf(s, "%lf,%lf,%lf", &v[0], &v[1], &v[2]) == 3;
 }
 
-int VolumeFlipbook_Main(int argc, char** argv) {
+int volume_flipbook_main(int argc, char** argv) {
 	char        scene_capture[1024], work[1024] = "";
 	double      sun[3] = { -0.45, 0.55, -0.70 }, ambient = 0.0, peak = 0.0;
 	const char* pos[2];
@@ -324,8 +322,8 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 		else if (!strcmp(argv[i], "--pixels") && i + 1 < argc)
 			pixels = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--sun") && i + 1 < argc) {
-			if (!fb_parse_vec3(argv[++i], sun))
-				return fb_exit(2, "--sun is X,Y,Z", NULL);
+			if (!parse_vector(argv[++i], sun))
+				return flipbook_exit(2, "--sun is X,Y,Z", NULL);
 		} else if (!strcmp(argv[i], "--ambient") && i + 1 < argc)
 			ambient = atof(argv[++i]);
 		else if (!strcmp(argv[i], "--peak") && i + 1 < argc)
@@ -334,48 +332,48 @@ int VolumeFlipbook_Main(int argc, char** argv) {
 			snprintf(work, sizeof work, "%s", argv[++i]);
 			keep = 1;
 		} else if (argv[i][0] == '-' && argv[i][1] == '-') {
-			return fb_exit(2, "unknown option", argv[i]);
+			return flipbook_exit(2, "unknown option", argv[i]);
 		} else if (npos < 2)
 			pos[npos++] = argv[i];
 		else
-			return fb_exit(2, "give FOLDER NAME and nothing more", argv[i]);
+			return flipbook_exit(2, "give FOLDER NAME and nothing more", argv[i]);
 	}
 	if (npos < 2)
-		return fb_exit(2, "give FOLDER NAME", NULL);
+		return flipbook_exit(2, "give FOLDER NAME", NULL);
 	if (pixels < 4 || pixels > 2048)
-		return fb_exit(2, "--pixels is 4 to 2048", NULL);
+		return flipbook_exit(2, "--pixels is 4 to 2048", NULL);
 	const char* folder = pos[0];
 	const char* name   = pos[1];
 	char        program[1024];
-	if (!fb_absolute(scene_capture, program, sizeof program))
-		return fb_exit(1, "scene_capture can't be found; give --scene-capture PATH", scene_capture);
+	if (!absolute_path(scene_capture, program, sizeof program))
+		return flipbook_exit(1, "scene_capture can't be found; give --scene-capture PATH", scene_capture);
 	snprintf(scene_capture, sizeof scene_capture, "%s", program);
-	FbPack pack;
-	if (!fb_read_pack(folder, name, &pack))
+	PackExtent pack;
+	if (!read_pack_extent(folder, name, &pack))
 		return 1;
 	if (pack.reach > 0.5 * pack.extent * 1.001)
 		fprintf(stderr, "flipbook: the smoke reaches %.0f%% past the sprite's edge from the volume's centre; it's cut there\n",
 				100.0 * (pack.reach / (0.5 * pack.extent) - 1.0));
-	const int game_frames = (int)ceil(pack.frames * pack.frame_seconds / FB_GAME_FRAME_SECONDS - 1e-6);
+	const int game_frames = (int)ceil(pack.frames * pack.frame_seconds / FLIPBOOK_FRAME_SECONDS - 1e-6);
 	if (game_frames < 1 || game_frames > 1024)
-		return fb_exit(1, "the volume lasts too long: a flipbook has at most 1024 images of 64 ms", NULL);
-	if (!work[0] ? !fb_temp_folder(work, sizeof work) : !BakeSprites_MakeDirs(work))
-		return fb_exit(1, "can't make the work folder", work);
+		return flipbook_exit(1, "the volume lasts too long: a flipbook has at most 1024 images of 64 ms", NULL);
+	if (!work[0] ? !make_temporary_folder(work, sizeof work) : !BakeSprites_MakeDirs(work))
+		return flipbook_exit(1, "can't make the work folder", work);
 	char   black[1100], white[1100];
 	float* frames = NULL;
-	int    ok     = fb_capture(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 0, black, sizeof black) &&
-			 fb_capture(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 1, white, sizeof white) &&
-			 (frames = fb_frames(black, white, game_frames, pixels)) != NULL;
+	int    ok     = capture_frames(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 0, black, sizeof black) &&
+			 capture_frames(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 1, white, sizeof white) &&
+			 (frames = combine_frames(black, white, game_frames, pixels)) != NULL;
 	if (ok && !(peak > 0))
-		peak = fb_peak(frames, game_frames, pixels);
+		peak = brightness_peak(frames, game_frames, pixels);
 	if (ok && !(peak > 0))
-		ok = fb_error("the volume shows nothing", NULL);
-	ok = ok && fb_write_flipbook(folder, name, frames, game_frames, pixels, peak);
+		ok = flipbook_error("the volume shows nothing", NULL);
+	ok = ok && write_flipbook(folder, name, frames, game_frames, pixels, peak);
 	if (ok)
 		printf("%s_flipbook: %d frames of %d px, volume_brightness %.4g\n", name, game_frames, pixels, peak);
 	free(frames);
 	if (!keep)
-		fb_remove_folder(work);
+		remove_folder(work);
 	else
 		printf("work files kept in %s\n", work);
 	return ok ? 0 : 1;
