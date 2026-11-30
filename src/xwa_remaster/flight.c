@@ -6199,15 +6199,12 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 	AeronSceneSixwayEffectDesc d;
 	memset(&d, 0, sizeof d);
 	d.asset = b->sixway;
-	d.pool = XwaExplosionLayers_Pool();
-	d.flipbook = -1;
 	d.time = b->sixway_time;
 	d.smoke_lighting = 1.0f;
 	d.view_mask = target.view_mask;
 	if (b->item) {
-		/* a sprite of an explosion effect: its flipbook in the pool, its look, the light list it shares with
-		 * the effect's other sprites, and the effect's own light, which doesn't light it */
-		d.flipbook = b->item->sixway_flipbook;
+		/* a sprite of an explosion effect: its look, the light list it shares with the effect's other
+		 * sprites, and the effect's own light, which doesn't light it */
 		d.smoke_lighting = b->item->smoke_lighting;
 		d.look = &b->item->look;
 		d.loop = b->item->sixway_loop;
