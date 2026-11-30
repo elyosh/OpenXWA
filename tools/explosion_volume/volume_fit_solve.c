@@ -1,14 +1,14 @@
 /*
- * volume_fit's least squares (volume_fit.h).
+ * volume_fit's non-negative least squares (volume_fit.h).
  *
- * Each table is fitted over all the frames together: per frame, its normal equations, a smoothness term between
- * neighbouring entries and a small pull toward 0, and a cost between neighbouring frames, so that among answers that
- * match the pictures about equally well, the solve picks ones close to their neighbours and the look doesn't jump
- * between frames. The unknowns are non-negative.
+ * Each table is fitted over all frames together. Each frame has its normal equations, a smoothness term between
+ * neighbouring entries and a small ridge. A coupling term between neighbouring frames makes the solver prefer, among
+ * answers that match the pictures about equally well, ones close to their neighbours, so the look doesn't jump from
+ * frame to frame. All unknowns are non-negative.
  *
- * The frames are tied to their neighbours only, so the matrix is block tridiagonal: a chain of blocks. Block principal
- * pivoting (Kim and Park, 2011) solves it, each step one pass along the chain with a dense factorisation per block.
- * When the pivoting cycles, ADMM, which always converges, gives the set of zero entries it starts again from.
+ * Frames are coupled only to their neighbours, so the matrix is block tridiagonal: a chain of blocks. It's solved by
+ * block principal pivoting (Kim and Park, 2011), each step being one pass along the chain with a dense factorisation
+ * per block. When the pivoting cycles, ADMM, which always converges, gives a new set of zero entries to restart from.
  */
 #include <math.h>
 #include <stdint.h>
@@ -21,7 +21,7 @@
 
 /* ---- Dense matrices ---- */
 
-/* In-place Cholesky factorisation of an m x m matrix (lower). Returns 0 if it isn't positive. */
+/* Factorises an m x m matrix in place into its lower Cholesky factor. Returns 0 if it isn't positive definite. */
 static int cholesky(double* A, int m) {
 	for (int j = 0; j < m; ++j) {
 		double sum = A[(size_t)j * m + j];
@@ -41,7 +41,7 @@ static int cholesky(double* A, int m) {
 	return 1;
 }
 
-/* Solves L L^T x = b in place, L from cholesky. */
+/* Solves L L^T x = b in place, with L from cholesky. */
 static void cholesky_solve(const double* L, int m, double* b) {
 	for (int i = 0; i < m; ++i) {
 		double sum = b[i];
@@ -57,32 +57,32 @@ static void cholesky_solve(const double* L, int m, double* b) {
 	}
 }
 
-/* ---- The chain ---- */
+/* ---- Block chain ---- */
 
-/* min 1/2 x^T H x - g^T x, x >= 0, H block tridiagonal: per block i the n x n matrix matrix[i], and between blocks i
- * and i + 1, -coupling[i] times the identity. Scaled so that the diagonal is about 1: x = scale x'. */
+/* Problem min 1/2 x^T H x - g^T x with x >= 0, H block tridiagonal: block i on the diagonal is matrix[i] (n x n), and
+ * blocks i and i + 1 are coupled by -coupling[i] times the identity. Scaled so the diagonal is about 1: x = scale x'. */
 typedef struct Chain {
 	int      blocks, n;
 	double** matrix;   /* per block, n x n, scaled */
 	double** target;   /* per block, n, scaled */
 	double*  coupling; /* blocks - 1 */
 	double** scale;
-	/* the pivoting's work */
-	uint8_t* free_set;   /* blocks x n: the entries that aren't held at 0 */
-	double** factor;     /* per block: the Cholesky factor of the Schur complement on its free entries */
-	int**    free_index; /* per block: its free entries */
+	/* pivoting state */
+	uint8_t* free_set;   /* blocks x n: 1 for entries not held at 0 */
+	double** factor;     /* per block: Cholesky factor of the Schur complement on its free entries */
+	int**    free_index; /* per block: list of free entries */
 	int*     free_count;
-	int      failed_block; /* the block whose factorisation failed, -1 */
+	int      failed_block; /* block whose factorisation failed, or -1 */
 } Chain;
 
-/* The coupling between entry j of block i and of block i + 1, scaled. */
+/* Returns the scaled coupling between entry j of block i and of block i + 1. */
 static double coupling_at(const Chain* chain, int i, int j) {
 	return chain->coupling[i] * chain->scale[i][j] * chain->scale[i + 1][j];
 }
 
-/* Block i's Schur complement on its free entries: its matrix (plus `jitter` on the diagonal when `jittered`), less
- * C^T S_i-1^-1 C, C the coupling to block i - 1 on the entries free in both. `position_before`: each entry's place in
- * block i - 1's free list, -1 if it isn't free there. */
+/* Computes block i's Schur complement on its free entries: its matrix (plus `jitter` on the diagonal when `jittered`)
+ * minus C^T S_i-1^-1 C, where C is the coupling to block i - 1 on the entries free in both. `position_before` gives
+ * each entry's index in block i - 1's free list, or -1 if it isn't free there. */
 static void schur_complement(const Chain* chain, int i, double* S, int m, const int* position_before, double* column, int jittered,
 							 double jitter) {
 	const int  n     = chain->n;
@@ -112,8 +112,8 @@ static void schur_complement(const Chain* chain, int i, double* S, int m, const 
 	}
 }
 
-/* Block i's Schur complement factorised; when it's nearly singular on this free set, again with a slightly larger
- * diagonal (the matrix is scaled to a diagonal of about 1). Returns 0 if it can't be. */
+/* Builds and factorises block i's Schur complement. If it's nearly singular on this free set, retries with a slightly
+ * larger diagonal (the matrix is scaled to a diagonal of about 1). Returns 0 if it still fails. */
 static int factor_block(Chain* chain, int i, int m, const int* position_before, double* column) {
 	double* S = chain->factor[i];
 	schur_complement(chain, i, S, m, position_before, column, 0, 0.0);
@@ -128,7 +128,7 @@ static int factor_block(Chain* chain, int i, int m, const int* position_before, 
 	return 0;
 }
 
-/* Solves H_FF x_F = g_F along the chain; x is 0 off the free set. Returns 0 if a factorisation fails. */
+/* Solves H_FF x_F = g_F along the chain, with x = 0 outside the free set. Returns 0 if a factorisation fails. */
 static int chain_solve(Chain* chain, double** x) {
 	const int blocks = chain->blocks, n = chain->n;
 	double*   z               = malloc(sizeof(double) * n);
@@ -136,7 +136,7 @@ static int chain_solve(Chain* chain, double** x) {
 	double*   column          = malloc(sizeof(double) * n);
 	int*      position_before = malloc(sizeof(int) * n);
 	int*      position        = malloc(sizeof(int) * n);
-	double**  reduced         = calloc((size_t)blocks, sizeof(double*)); /* each block's target, less the coupling's share */
+	double**  reduced         = calloc((size_t)blocks, sizeof(double*)); /* each block's target minus the coupling's share */
 	int       ok              = 1;
 	for (int i = 0; i < blocks && ok; ++i) {
 		const uint8_t* free_set = chain->free_set + (size_t)i * n;
@@ -165,7 +165,7 @@ static int chain_solve(Chain* chain, double** x) {
 		ok = factor_block(chain, i, m, position_before, column);
 		memcpy(position_before, position, sizeof(int) * n);
 	}
-	/* back along the chain: x_i = S_i^-1 (z_i - C_i x_i+1) */
+	/* back substitution: x_i = S_i^-1 (z_i - C_i x_i+1) */
 	for (int i = blocks - 1; i >= 0 && ok; --i) {
 		const int m = chain->free_count[i];
 		memset(x[i], 0, sizeof(double) * n);
@@ -187,8 +187,8 @@ static int chain_solve(Chain* chain, double** x) {
 	return ok;
 }
 
-/* Block principal pivoting from the free set in chain->free_set, at most max_steps steps. Returns 1 with the solution
- * in x when no entry is on the wrong side; the steps taken in *steps, and the entries still wrong in *left. */
+/* Runs block principal pivoting for at most max_steps steps, starting from chain->free_set. Returns 1 with the solution
+ * in x once no entry is infeasible. Stores the steps taken in *steps and the number of infeasible entries in *left. */
 static int pivot(Chain* chain, double target_largest, double** x, double** gradient, uint8_t* wrong, int max_steps, int* steps, int* left) {
 	const int    blocks = chain->blocks, n = chain->n;
 	int          fewest = blocks * n + 1, tries_left = 3;
@@ -201,7 +201,7 @@ static int pivot(Chain* chain, double target_largest, double** x, double** gradi
 			for (int j = 0; j < n; ++j)
 				largest = fmax(largest, fabs(x[i][j]));
 		const double tolerance_x = 1e-10 * fmax(largest, 1e-300);
-		/* the gradient H x - g on the entries held at 0, and which entries are on the wrong side */
+		/* gradient H x - g on the entries held at 0, and the infeasible entries */
 		int wrong_count = 0, last_wrong = -1;
 		for (int i = 0; i < blocks; ++i)
 			for (int a = 0; a < n; ++a) {
@@ -221,7 +221,8 @@ static int pivot(Chain* chain, double target_largest, double** x, double** gradi
 		*left = wrong_count;
 		if (!wrong_count)
 			return 1;
-		/* swap every wrong entry while that lowers their count, three more times when it doesn't; then one at a time */
+		/* swap all infeasible entries while their count drops, allowing three more tries when it doesn't; then swap one at a
+		 * time */
 		if (wrong_count < fewest) {
 			fewest = wrong_count, tries_left = 3;
 			for (size_t f = 0; f < (size_t)blocks * n; ++f)
@@ -236,10 +237,10 @@ static int pivot(Chain* chain, double target_largest, double** x, double** gradi
 	return 0;
 }
 
-/* ---- ADMM, when the pivoting cycles ---- */
+/* ---- ADMM fallback when the pivoting cycles ---- */
 
-/* The chain's H + rho I factorised block by block, into `factor`. `coupling[i]`: per entry, block i's coupling to block
- * i + 1. Returns 0 if it fails. */
+/* Factorises the chain's H + rho I block by block into `factor`. `coupling[i]` holds, per entry, block i's coupling to
+ * block i + 1. Returns 0 on failure. */
 static int admm_factor(const Chain* chain, double rho, double** factor, double* const* coupling, double* column) {
 	const int blocks = chain->blocks, n = chain->n;
 	for (int i = 0; i < blocks; ++i) {
@@ -248,7 +249,7 @@ static int admm_factor(const Chain* chain, double rho, double** factor, double* 
 			factor[i][(size_t)j * n + j] += rho;
 		if (i > 0)
 			for (int a = 0; a < n; ++a) {
-				/* S_i -= C S_i-1^-1 C, column a of S_i-1^-1 */
+				/* S_i -= C S_i-1^-1 C, one column a of S_i-1^-1 at a time */
 				memset(column, 0, sizeof(double) * n);
 				column[a] = 1.0;
 				cholesky_solve(factor[i - 1], n, column);
@@ -261,7 +262,7 @@ static int admm_factor(const Chain* chain, double rho, double** factor, double* 
 	return 1;
 }
 
-/* One ADMM step's x = (H + rho I)^-1 (g + rho (z - u)), along the chain and back. */
+/* Computes one ADMM step's x = (H + rho I)^-1 (g + rho (z - u)), down the chain and back. */
 static void admm_solve(const Chain* chain, double rho, double* const* factor, double* const* coupling, double* const* z,
 					   double* const* u, double** right, double** x, double* scratch) {
 	const int blocks = chain->blocks, n = chain->n;
@@ -284,9 +285,9 @@ static void admm_solve(const Chain* chain, double rho, double* const* factor, do
 	}
 }
 
-/* ADMM for the chain: x = (H + rho I)^-1 (g + rho (z - u)), z = max(x + u, 0), u += x - z, with rho balanced every 25
- * steps so that the two residuals stay within a factor 10 of each other. Returns the steps taken, 0 if the
- * factorisation failed; the answer in z. */
+/* Solves the chain with ADMM: x = (H + rho I)^-1 (g + rho (z - u)), z = max(x + u, 0), u += x - z. Every 25 steps rho
+ * is rebalanced to keep the two residuals within a factor 10 of each other. Returns the number of steps with the
+ * answer in z, or 0 if the factorisation failed. */
 static int admm(Chain* chain, double** z) {
 	const int blocks = chain->blocks, n = chain->n;
 	double    rho      = 1.0;
@@ -341,10 +342,10 @@ static int admm(Chain* chain, double** z) {
 	return ok ? step + 1 : 0;
 }
 
-/* ---- The joint solve ---- */
+/* ---- Joint solve ---- */
 
-/* The chain from the blocks' matrices and targets, with the coupling added to their diagonals, scaled to a diagonal
- * of about 1. Returns the largest scaled target. */
+/* Builds the chain from the blocks' matrices and targets, adds the coupling to their diagonals, and scales it to a
+ * diagonal of about 1. Returns the largest scaled target. */
 static double build_chain(Chain* chain, double* const* matrices, double* const* targets) {
 	const int blocks = chain->blocks, n = chain->n;
 	double    trace  = 0;
@@ -356,7 +357,7 @@ static double build_chain(Chain* chain, double* const* matrices, double* const* 
 			trace += chain->matrix[i][(size_t)j * n + j];
 		}
 	}
-	/* a tiny diagonal, so that blocks without data or smoothness (the light mix's unused columns) stay solvable */
+	/* tiny diagonal so blocks without data or smoothness (the light mix's unused columns) stay solvable */
 	const double tiny    = 1e-13 * trace / ((double)blocks * n);
 	double       largest = 0;
 	for (int i = 0; i < blocks; ++i) {
@@ -375,7 +376,8 @@ static double build_chain(Chain* chain, double* const* matrices, double* const* 
 	return largest;
 }
 
-/* When the pivoting cycles: ADMM, then pivoting again from its zero entries. Returns 1 with the answer in x. */
+/* Fallback when the pivoting cycles: runs ADMM, then pivots again from ADMM's zero entries. Returns 1 with the
+ * answer in x. */
 static int pivot_after_admm(Chain* chain, double target_largest, double** x, double** gradient, uint8_t* wrong, int steps,
 							double pivot_start) {
 	const int    blocks = chain->blocks, n = chain->n;
@@ -390,16 +392,16 @@ static int pivot_after_admm(Chain* chain, double target_largest, double** x, dou
 	const double polish_start = now_s();
 	int          polish_steps = 0, left = 0;
 	int          ok           = pivot(chain, target_largest, x, gradient, wrong, 30, &polish_steps, &left);
-	printf("JOINT %d blocks of %d: pivoting cycled (%d steps, %.1f s), ADMM %d steps (%.1f s), pivoting from its answer %s in %d steps "
+	printf("JOINT %d blocks of %d: pivoting cycled (%d steps, %.1f s), ADMM %d steps (%.1f s), pivoting from ADMM's answer %s in %d steps "
 		   "(%.1f s)\n",
 		   blocks, n, steps, admm_start - pivot_start, admm_steps, polish_start - admm_start, ok ? "settled" : "didn't settle", polish_steps,
 		   now_s() - polish_start);
 	if (!ok && admm_steps > 0) {
-		/* ADMM's answer, within its tolerance */
+		/* use ADMM's answer, which is within its tolerance */
 		for (int i = 0; i < blocks; ++i)
 			memcpy(x[i], z[i], sizeof(double) * n);
 		ok = 1;
-		fprintf(stderr, "joint_nonnegative: pivoting cycled; ADMM's answer kept (%d steps; %d blocks of %d)\n", admm_steps, blocks, n);
+		fprintf(stderr, "joint_nonnegative: pivoting cycled, keeping ADMM's answer (%d steps, %d blocks of %d)\n", admm_steps, blocks, n);
 	}
 	for (int i = 0; i < blocks; ++i)
 		free(z[i]);
@@ -430,7 +432,7 @@ int joint_nonnegative(int blocks, int n, double* const* matrices, double* const*
 	const double target_largest = build_chain(&chain, matrices, targets);
 	uint8_t*     wrong          = malloc((size_t)blocks * n);
 	chain.failed_block          = -1;
-	/* block principal pivoting from every entry free: on most problems it settles in a few steps */
+	/* start with every entry free; most problems settle in a few steps */
 	memset(chain.free_set, 1, (size_t)blocks * n);
 	int          steps = 0, left = 0;
 	const double start = now_s();
@@ -452,7 +454,7 @@ int joint_nonnegative(int blocks, int n, double* const* matrices, double* const*
 	return ok;
 }
 
-/* ---- The tables ---- */
+/* ---- Tables ---- */
 
 void smoothness_matrix(double* out, int n, int nu, int nv, int tables) {
 	memset(out, 0, sizeof(double) * n * n);
@@ -460,7 +462,7 @@ void smoothness_matrix(double* out, int n, int nu, int nv, int tables) {
 		for (int i = 0; i < nu; ++i)
 			for (int j = 0; j < nv; ++j) {
 				const int a = t * nu * nv + i * nv + j;
-				/* the neighbours along u and along v */
+				/* neighbours along u and along v */
 				for (int along = 0; along < 2; ++along) {
 					const int di = along == 0, dj = along == 1;
 					if (i + di >= nu || j + dj >= nv)

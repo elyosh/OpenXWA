@@ -1,34 +1,34 @@
 /*
- * volume_fit [options] GRIDS_DIR EXPORT_DIR OUT_DIR FRAMES: an explosion volume's tables (volume_tables.h), fitted to
- * EmberGen's pictures of 18 views over all the frames together. The C version of the study's fit
- * (explosion_bakes/scripts/step0/volume_fit.py, volume_fit2.py and volume_fit_joint.py). Per frame:
- *   - k, the extinction per unit of density and metre, from the Alpha pass;
- *   - the albedo, a table over temperature and density, against the Albedo pass;
- *   - the fire: two tables over temperature and flames, the light per metre and per unit of extinction, and the glow,
- *     the flames blurred over 2, 6 and 16 m, against Emissive + Scattering;
- *   - the smoke's lighting: a mix of 6 shadow strengths and 4 phase functions shared by the colour channels, fitted on
- *     the luminance, then a tint per channel at a fixed extinction factor, against Render All minus Emissive +
- *     Scattering (the export's light from +X).
- * Each table is solved non-negative, with a smoothness term between neighbouring entries, a small pull toward 0 and a
- * cost between neighbouring frames (volume_fit_solve.c).
+ * volume_fit [options] GRIDS_DIR EXPORT_DIR OUT_DIR FRAMES
  *
- * Unlike the Python fit, every pixel of the views counts (the Python fit drew about 5000 per view at random), and each
- * frame's equations are summed into their normal matrices while the rays march.
+ * Fits an explosion volume's tables (volume_tables.h) to EmberGen renders of 18 views, over all frames together.
+ * For each frame it fits:
+ *   - k, the extinction per unit of density and metre, against the Alpha pass;
+ *   - the albedo table over temperature and density, against the Albedo pass;
+ *   - the fire: two tables over temperature and flames (light per metre and per unit of extinction) and the glow (the
+ *     flames blurred over 2, 6 and 16 m), against Emissive + Scattering;
+ *   - the smoke lighting, against Render All minus Emissive + Scattering (the export's light comes from +X). The mix of
+ *     6 shadow strengths and 4 phase functions is shared by the colour channels and fitted on the luminance; then each
+ *     channel gets a tint at a fixed extinction factor.
+ * Each table is solved non-negative, with a smoothness term between neighbouring entries, a small ridge, and a
+ * coupling between neighbouring frames (volume_fit_solve.c).
  *
- *   GRIDS_DIR: EmberGen's VDBs (the export's vdb folder, <name>_<frame>.vdb), or export_grids.py's grids
- *     (fFFF_{density,temperature,flames}.npy, float16, and meta.json);
- *   EXPORT_DIR: the export: view_VV/<name>_F.exr for the 18 views (Emissive + Scattering, Albedo, Alpha and Render All),
- *     and export.json: {"view_width": 285, "light_direction": [1, 0, 0], "light_intensity": 100, "playback_fps": 24},
- *     the views' width in metres (orthographic), the direction toward the light (only +X), its intensity, and the rate
- *     the frames play at (for volume_bake pack);
+ * Every pixel of the views is used, and the equations are summed into normal matrices while the rays march.
+ *
+ *   GRIDS_DIR: EmberGen VDBs (the export's vdb folder, <name>_<frame>.vdb), or float16 .npy grids
+ *     (fFFF_{density,temperature,flames}.npy) with a meta.json that gives their origin and voxel size;
+ *   EXPORT_DIR: view_VV/<name>_F.exr for the 18 views (Emissive + Scattering, Albedo, Alpha and Render All), and
+ *     export.json: {"view_width": 285, "light_direction": [1, 0, 0], "light_intensity": 100, "playback_fps": 24}, with
+ *     the orthographic view width in metres, the direction toward the light (only +X is supported), its intensity, and
+ *     the playback rate (for volume_bake pack);
  *   FRAMES: 0-98:2 (first-last:step) or 0,2,4.
  * Writes OUT_DIR/tables_fFFF.npz (A, k) and tables3_fFFF.npz (fire_x, light_mix, light_alphas, light_tints, k) per
- * frame, and OUT_DIR/axes.json: how a renderer reads the tables.
+ * frame, and OUT_DIR/axes.json, which tells renderers how to read the tables.
  *
- * Taken from the asset rather than fixed: the temperature and flames axes' tops (the 99.99th percentile over the
- * frames, of the voxels with smoke and of those with flames), how far the rays go (the grids' corners), the glow's
- * blurs (2, 6 and 16 m on a 208 m domain, in proportion), and the pixels counted for the fire (a share of the frame's
- * brightest).
+ * Measured from the asset instead of fixed: the tops of the temperature and flames axes (99.99th percentile, over all
+ * frames, of the voxels with smoke and of those with flames), the ray length (from the grid corners), the glow blurs
+ * (2, 6 and 16 m on a 208 m domain, scaled to the domain), and the fire threshold for fitted pixels (relative to the
+ * frame's brightest).
  */
 #include <math.h>
 #include <stdint.h>
@@ -46,26 +46,26 @@
 
 const double EXTINCTION_FACTOR[EXTINCTION_FACTORS] = { 0.8, 0.9, 1.0, 1.12, 1.25 };
 
-/* The glow's blurs, as a share of the domain's width: 2, 6 and 16 m on explosion001's 208 m. */
+/* Glow blurs as a fraction of the domain width: 2, 6 and 16 m on explosion001's 208 m. */
 static const double GLOW_SHARE[GLOW_BLURS] = { 2.0 / 208.0, 6.0 / 208.0, 16.0 / 208.0 };
 
 static const char* const USAGE =
 	"Usage: volume_fit [options] GRIDS_DIR EXPORT_DIR OUT_DIR FRAMES\n"
-	"  GRIDS_DIR   EmberGen's VDBs (<name>_<frame>.vdb), or export_grids.py's grids (fFFF_{density,temperature,flames}.npy,\n"
-	"              meta.json)\n"
-	"  EXPORT_DIR  EmberGen's export: view_VV/<name>_F.exr and export.json\n"
-	"  OUT_DIR     the tables (tables_fFFF.npz, tables3_fFFF.npz) and axes.json\n"
+	"  GRIDS_DIR   EmberGen VDBs (<name>_<frame>.vdb), or float16 .npy grids (fFFF_{density,temperature,flames}.npy\n"
+	"              and meta.json)\n"
+	"  EXPORT_DIR  EmberGen export: view_VV/<name>_F.exr and export.json\n"
+	"  OUT_DIR     output tables (tables_fFFF.npz, tables3_fFFF.npz) and axes.json\n"
 	"  FRAMES      0-98:2 (first-last:step) or 0,2,4\n"
-	"The fit (the defaults are the settings of the study's fly-by):\n"
-	"  --step M             the march's step in metres (1)\n"
-	"  --smooth X           the fire tables' smoothness (0.1)\n"
-	"  --smooth-albedo X    the albedo table's smoothness (0.5)\n"
-	"  --ridge X            the pull of every entry toward 0 (0.01)\n"
-	"  --joint X            the cost between neighbouring frames (1)\n"
-	"  --alphas A,B,C       the light's extinction factor per channel, each 0.8, 0.9, 1, 1.12 or 1.25 (0.9,1.12,1.25)\n"
-	"  --temperature-top T  the temperature axis's top (the asset's 99.99th percentile)\n"
-	"  --flames-top F       the flames axis's top (the asset's 99.99th percentile)\n"
-	"  --resolution N       the size the views are compared at (256)\n"
+	"Fit options:\n"
+	"  --step M             ray march step in metres (1)\n"
+	"  --smooth X           smoothness of the fire tables (0.1)\n"
+	"  --smooth-albedo X    smoothness of the albedo table (0.5)\n"
+	"  --ridge X            ridge pulling every entry toward 0 (0.01)\n"
+	"  --joint X            coupling between neighbouring frames (1)\n"
+	"  --alphas A,B,C       light extinction factor per channel, each 0.8, 0.9, 1, 1.12 or 1.25 (0.9,1.12,1.25)\n"
+	"  --temperature-top T  top of the temperature axis (default: the asset's 99.99th percentile)\n"
+	"  --flames-top F       top of the flames axis (default: the asset's 99.99th percentile)\n"
+	"  --resolution N       view size used for the fit, in pixels (256)\n"
 	"  --threads N          (all cores)\n";
 
 typedef struct FitOptions {
@@ -74,7 +74,7 @@ typedef struct FitOptions {
 	const char *grids_dir, *export_dir, *out_dir, *frames;
 } FitOptions;
 
-/* Reads the options into the settings. Returns 0, or the exit code. */
+/* Parses the command line into settings. Returns 0, or an exit code after printing an error. */
 static int parse_options(int argc, char** argv, FitSettings* settings, FitOptions* options) {
 	const char* positional[4];
 	int         count = 0;
@@ -101,7 +101,7 @@ static int parse_options(int argc, char** argv, FitSettings* settings, FitOption
 			settings->joint = atof(value);
 		else if (!strcmp(arg, "--alphas")) {
 			if (parse_list(value, settings->axes.alphas, 3) != 3) {
-				fprintf(stderr, "--alphas: three numbers, such as 0.9,1.12,1.25\n");
+				fprintf(stderr, "--alphas needs three numbers, such as 0.9,1.12,1.25\n");
 				return 2;
 			}
 		} else if (!strcmp(arg, "--temperature-top"))
@@ -111,7 +111,7 @@ static int parse_options(int argc, char** argv, FitSettings* settings, FitOption
 		else if (!strcmp(arg, "--resolution")) {
 			settings->pixels = atoi(value);
 			if (settings->pixels < 16 || settings->pixels > 4096) {
-				fprintf(stderr, "--resolution: 16 to 4096\n");
+				fprintf(stderr, "--resolution must be from 16 to 4096\n");
 				return 2;
 			}
 		} else if (!strcmp(arg, "--threads"))
@@ -126,7 +126,7 @@ static int parse_options(int argc, char** argv, FitSettings* settings, FitOption
 			fprintf(stderr, "too many arguments\n%s", USAGE);
 			return 2;
 		}
-		++i; /* the option's value */
+		++i; /* option value */
 	}
 	if (count != 4 || !(settings->step > 0)) {
 		fputs(USAGE, stderr);
@@ -134,7 +134,7 @@ static int parse_options(int argc, char** argv, FitSettings* settings, FitOption
 	}
 	options->grids_dir = positional[0], options->export_dir = positional[1], options->out_dir = positional[2];
 	options->frames = positional[3];
-	/* the extinction factor 1 (the light mix's), then each channel's */
+	/* extinction factor 1 (for the light mix), then each channel's */
 	for (int f = 0; f < 4; ++f) {
 		const double wanted          = f == 0 ? 1.0 : settings->axes.alphas[f - 1];
 		settings->factor_index[f] = -1;
@@ -149,9 +149,10 @@ static int parse_options(int argc, char** argv, FitSettings* settings, FitOption
 	return 0;
 }
 
-/* ---- The export and the asset ---- */
+/* ---- Export and asset ---- */
 
-/* Where the grids are: from meta.json, or from the first VDB's density grid. Returns 0 with a message on stderr. */
+/* Reads the grids' position and voxel size from meta.json, or from the first VDB's density grid. Returns 0 after
+ * printing an error. */
 static int grids_placement(const char* grids_dir, FitSettings* settings, FitGrids* grids) {
 	char  path[1024];
 	snprintf(path, sizeof path, "%s/meta.json", grids_dir);
@@ -183,7 +184,7 @@ static int grids_placement(const char* grids_dir, FitSettings* settings, FitGrid
 			}
 		}
 		SDL_free(names);
-		snprintf(path, sizeof path, "%s (no meta.json, nor VDB files)", grids_dir);
+		snprintf(path, sizeof path, "%s (no meta.json or VDB files)", grids_dir);
 	}
 	if (!isfinite(grids->origin[0]) || !isfinite(grids->origin[1]) || !isfinite(grids->origin[2]) || !(grids->voxel > 0)) {
 		fprintf(stderr, "%s: no origin or voxel\n", path);
@@ -192,13 +193,14 @@ static int grids_placement(const char* grids_dir, FitSettings* settings, FitGrid
 	return 1;
 }
 
-/* export.json's facts: the views' width and the light, which must come from +X. Returns 0 with a message on stderr. */
+/* Reads the view width and the light from export.json. The light must come from +X. Returns 0 after printing an
+ * error. */
 static int export_facts(const char* export_dir, double* view_width, double* light_intensity) {
 	char path[1024];
 	snprintf(path, sizeof path, "%s/export.json", export_dir);
 	char* json = read_file(path, NULL);
 	if (!json) {
-		fprintf(stderr, "%s: missing. It holds the export's facts, such as\n"
+		fprintf(stderr, "%s: missing. It describes the export, for example:\n"
 						"  {\"view_width\": 285, \"light_direction\": [1, 0, 0], \"light_intensity\": 100}\n",
 				path);
 		return 0;
@@ -219,7 +221,8 @@ static int export_facts(const char* export_dir, double* view_width, double* ligh
 	return 1;
 }
 
-/* The pictures' names before the frame's number: view_00's files are <prefix><frame>.exr. Returns 0 with a message. */
+/* Finds the EXR file name prefix in view_00, so that pictures are named <prefix><frame>.exr. Returns 0 after printing
+ * an error. */
 static int pictures_prefix(const char* export_dir, char* prefix, size_t size) {
 	char path[1024];
 	snprintf(path, sizeof path, "%s/view_00", export_dir);
@@ -237,7 +240,7 @@ static int pictures_prefix(const char* export_dir, char* prefix, size_t size) {
 	return prefix[0] != 0;
 }
 
-/* A histogram's value under which `share` of its samples are; bins of `width` from 0. */
+/* Returns the `share` quantile of a histogram whose bins are `width` wide, starting at 0. */
 static double histogram_quantile(const uint64_t* histogram, int bins, double width, double share) {
 	uint64_t total = 0;
 	for (int i = 0; i < bins; ++i)
@@ -251,9 +254,9 @@ static double histogram_quantile(const uint64_t* histogram, int bins, double wid
 	return bins * width;
 }
 
-/* The asset's axes from every frame's grids: its densest voxel, and the tops of its temperature and flames axes (the
- * 99.99th percentile of the voxels with smoke, and of those with flames); then how far the rays reach and the glow's
- * blurs. Returns 0 with a message on stderr. */
+/* Measures the asset's axes over all frames: the densest voxel, and the tops of the temperature and flames axes
+ * (99.99th percentile of the voxels with smoke, and of those with flames). Then sets the ray length and the glow
+ * blurs. Returns 0 after printing an error. */
 static int asset_axes(FitSettings* settings, FitGrids* grids, const FitOptions* options, const int* frames, int count) {
 	enum { TEMPERATURE_BINS = 100000, FLAMES_BINS = 100000 };
 	const double temperature_bin = 1.0, flames_bin = 0.001;
@@ -283,10 +286,10 @@ static int asset_axes(FitSettings* settings, FitGrids* grids, const FitOptions* 
 	free(temperatures);
 	free(flames);
 	if (!(axes->density_top > 0) || !(axes->temperature_top > 0) || !(axes->flames_top > 0)) {
-		fprintf(stderr, "the grids hold no smoke or no flames\n");
+		fprintf(stderr, "the grids have no smoke or no flames\n");
 		return 0;
 	}
-	/* the rays reach the grids' farthest corner from the views' centre (the origin), and a voxel more */
+	/* rays reach one voxel past the grid corner farthest from the view centre (the origin) */
 	settings->ray_reach = 0;
 	for (int corner = 0; corner < 8; ++corner) {
 		double squared = 0;
@@ -302,16 +305,16 @@ static int asset_axes(FitSettings* settings, FitGrids* grids, const FitOptions* 
 	return 1;
 }
 
-/* ---- The fit ---- */
+/* ---- Fit ---- */
 
-/* A frame's views, k and the albedo's equations. Returns 0 with a message on stderr. */
+/* Loads a frame's views, estimates k and builds the albedo equations. Returns 0 after printing an error. */
 static int prepare_frame(const FitSettings* settings, const FitOptions* options, const char* prefix, FitGrids* grids, FitSums* sums,
 						 FitFrame* frame) {
 	const double start = now_s();
 	if (!load_grids(settings, options->grids_dir, frame->number, grids) || !load_views(settings, frame, options->export_dir, prefix))
 		return 0;
 	const double loading = now_s() - start;
-	/* the pixels counted: alpha over 0.01, or fire over 1e-4 of the frame's brightest (1e-3 in the Python fit) */
+	/* fit pixels with alpha over 0.01, or fire over 1e-4 of the frame's brightest */
 	float brightest = 0;
 	for (int v = 0; v < VIEWS; ++v)
 		for (size_t p = 0; p < (size_t)settings->pixels * settings->pixels; ++p) {
@@ -329,8 +332,8 @@ static int prepare_frame(const FitSettings* settings, const FitOptions* options,
 	return 1;
 }
 
-/* The fire's tables per channel, the light's mix and its tints, over the frames with an explosion. Returns 0 with a
- * message on stderr. */
+/* Solves the fire tables per channel and the light mix over the frames that have an explosion. Returns 0 after
+ * printing an error. */
 static int solve_fire_and_light(const FitSettings* settings, FitFrame* const* frames, int count, const double* fire_smoothness) {
 	double** matrices = malloc(sizeof(double*) * count);
 	double** targets  = malloc(sizeof(double*) * count);
@@ -359,7 +362,8 @@ static int solve_fire_and_light(const FitSettings* settings, FitFrame* const* fr
 	return ok;
 }
 
-/* A tint's normal equation for a frame: |y - t p|^2 = a t^2 - 2 b t + y^T y, p the light with the frame's mix. */
+/* Scalar normal equation of a tint t for one frame: |y - t p|^2 = a t^2 - 2 b t + y^T y, where p is the light
+ * computed with the frame's mix. */
 static void tint_equation(const FitFrame* frame, int ch, double* a, double* b) {
 	*a = 0, *b = 0;
 	for (int p = 0; p < LIGHT_MIX_ENTRIES; ++p) {
@@ -369,7 +373,7 @@ static void tint_equation(const FitFrame* frame, int ch, double* a, double* b) {
 	}
 }
 
-/* The tints per channel, over the frames together. Returns 0 with a message on stderr. */
+/* Solves the tint of each channel over all frames together. Returns 0 after printing an error. */
 static int solve_tints(const FitSettings* settings, FitFrame* const* frames, int count) {
 	for (int ch = 0; ch < 3; ++ch) {
 		double** matrices = malloc(sizeof(double*) * count);
@@ -400,7 +404,7 @@ static int solve_tints(const FitSettings* settings, FitFrame* const* frames, int
 	return 1;
 }
 
-/* The mean errors on the pixels fitted, over the frames with an explosion. */
+/* Prints the mean fit errors over the frames that have an explosion. */
 static void print_results(FitFrame* const* frames, int count) {
 	double albedo = 0, fire = 0, light = 0;
 	for (int i = 0; i < count; ++i) {
@@ -423,12 +427,12 @@ static void print_results(FitFrame* const* frames, int count) {
 		}
 		light += sqrt(fmax(missed, 0.0) / fmax(total, 1e-30));
 	}
-	printf("RESULTS over %d frames, error on the fit pixels: albedo %.1f%%, fire with glow %.1f%%, light %.1f%%\n", count,
+	printf("RESULTS over %d frames, error on the fitted pixels: albedo %.1f%%, fire with glow %.1f%%, light %.1f%%\n", count,
 		   100 * albedo / count, 100 * fire / count, 100 * light / count);
 }
 
-/* tables_fFFF.npz and tables3_fFFF.npz of every frame (zeroed for a frame without an explosion), and axes.json.
- * Returns 0 with a message on stderr. */
+/* Writes tables_fFFF.npz and tables3_fFFF.npz for every frame (all zeros for frames without an explosion), and
+ * axes.json. Returns 0 after printing an error. */
 static int write_tables(const char* out_dir, const FitSettings* settings, FitFrame* const* frames, int count) {
 	char path[1024];
 	for (int i = 0; i < count; ++i) {
@@ -450,7 +454,7 @@ static int write_tables(const char* out_dir, const FitSettings* settings, FitFra
 		snprintf(path, sizeof path, "%s/tables3_f%03d.npz", out_dir, f->number);
 		ok = ok && write_npz(path, tables3, 5);
 		if (!ok) {
-			fprintf(stderr, "%s: not written\n", path);
+			fprintf(stderr, "%s: can't be written\n", path);
 			return 0;
 		}
 	}
@@ -458,7 +462,7 @@ static int write_tables(const char* out_dir, const FitSettings* settings, FitFra
 	snprintf(path, sizeof path, "%s/axes.json", out_dir);
 	FILE* file = fopen(path, "w");
 	if (!file) {
-		fprintf(stderr, "%s: not written\n", path);
+		fprintf(stderr, "%s: can't be written\n", path);
 		return 0;
 	}
 	fprintf(file,
@@ -470,14 +474,14 @@ static int write_tables(const char* out_dir, const FitSettings* settings, FitFra
 	return 1;
 }
 
-/* The fit itself, once the settings are known. Returns the exit code. */
+/* Runs the fit. Returns the exit code. */
 static int fit(FitSettings* settings, const FitOptions* options, FitGrids* grids, const char* prefix, const int* numbers, int count) {
 	FitSums*   sums   = fit_sums_create();
 	FitFrame** frames = calloc((size_t)count, sizeof(FitFrame*));
 	FitFrame*  active[MAX_FRAMES];
 	double     active_k[MAX_FRAMES];
 	int        active_count = 0;
-	/* 1. per frame: its views, k and the albedo's equations */
+	/* views, k and albedo equations of each frame */
 	for (int i = 0; i < count; ++i) {
 		frames[i]         = calloc(1, sizeof(FitFrame));
 		frames[i]->number = numbers[i];
@@ -491,12 +495,12 @@ static int fit(FitSettings* settings, const FitOptions* options, FitGrids* grids
 		fprintf(stderr, "no frame has an explosion\n");
 		return 1;
 	}
-	/* the frames without an explosion get the others' typical k (their tables are 0) */
+	/* frames without an explosion get the median k of the others; their tables stay zero */
 	const double typical_k = median(active_k, (size_t)active_count);
 	for (int i = 0; i < count; ++i)
 		if (!frames[i]->has_explosion)
 			frames[i]->k = typical_k;
-	/* 2. the albedo, over the frames with an explosion together */
+
 	double* albedo_smoothness = malloc(sizeof(double) * ALBEDO_ENTRIES * ALBEDO_ENTRIES);
 	double* fire_smoothness   = malloc(sizeof(double) * FIRE_ENTRIES * FIRE_ENTRIES);
 	smoothness_matrix(albedo_smoothness, ALBEDO_ENTRIES, TABLE_TEMPERATURES, TABLE_DENSITIES, 1);
@@ -516,7 +520,7 @@ static int fit(FitSettings* settings, const FitOptions* options, FitGrids* grids
 		return 1;
 	printf("ALBEDO solved over %d frames (%.1f s)\n", active_count, now_s() - start);
 	fflush(stdout);
-	/* 3. per frame with an explosion: the fire's and the light's equations, with that albedo */
+	/* fire and light equations depend on the fitted albedo */
 	for (int i = 0; i < active_count; ++i) {
 		start = now_s();
 		if (!load_grids(settings, options->grids_dir, active[i]->number, grids))
@@ -527,12 +531,12 @@ static int fit(FitSettings* settings, const FitOptions* options, FitGrids* grids
 		printf("FRAME %d: fire and light equations (%.1f s)\n", active[i]->number, now_s() - start);
 		fflush(stdout);
 	}
-	/* 4. the fire per channel, the light's mix and its tints */
+
 	start = now_s();
 	if (!solve_fire_and_light(settings, active, active_count, fire_smoothness) || !solve_tints(settings, active, active_count))
 		return 1;
 	printf("FIRE and LIGHT solved (%.1f s)\n", now_s() - start);
-	/* 5. the errors on the pixels fitted, and the tables */
+
 	print_results(active, active_count);
 	const int ok = write_tables(options->out_dir, settings, frames, count);
 	for (int i = 0; i < count; ++i) {
@@ -575,13 +579,13 @@ int main(int argc, char** argv) {
 	if (!asset_axes(&settings, &grids, &options, numbers, count))
 		return 1;
 	const TableAxes* axes = &settings.axes;
-	printf("ASSET densest %.3f, temperature axis to %.0f, flames axis to %.2f, rays reach %.1f m, glow blurs %.1f %.1f %.1f m, "
+	printf("ASSET densest voxel %.3f, temperature axis top %.0f, flames axis top %.2f, ray reach %.1f m, glow blurs %.1f %.1f %.1f m, "
 		   "views %.1f m wide, light intensity %g (%.1f s)\n",
 		   axes->density_top, axes->temperature_top, axes->flames_top, settings.ray_reach, axes->glow_m[0], axes->glow_m[1],
 		   axes->glow_m[2], view_width, light_intensity, now_s() - start);
 	SDL_CreateDirectory(options.out_dir);
-	printf("FIT %d frames, %d threads, step %.2f m, smoothness %.3g (fire) %.3g (albedo), ridge %.3g, joint %.3g, density axis over the %s's "
-		   "densest, glow %s the albedo\n",
+	printf("FIT %d frames, %d threads, step %.2f m, smoothness %.3g (fire) %.3g (albedo), ridge %.3g, joint %.3g, density axis relative to "
+		   "the %s's densest voxel, glow %s albedo\n",
 		   count, g_threads, settings.step, settings.smooth_fire, settings.smooth_albedo, settings.ridge, settings.joint,
 		   axes->density_over_asset ? "asset" : "frame", axes->glow_albedo ? "times" : "without");
 	fflush(stdout);

@@ -1,6 +1,4 @@
-/*
- * Maths on the explosion's grids (grid_math.h).
- */
+/* Grid maths (grid_math.h). */
 #include "grid_math.h"
 
 #include <math.h>
@@ -9,9 +7,9 @@
 
 #include "tool_threads.h"
 
-/* ---- The Gaussian blur of a cube ---- */
+/* ---- Gaussian blur of a cube ---- */
 
-/* A blur along one axis of the cube: src into dst. */
+/* Blur along one axis of the cube, from src to dst. */
 typedef struct AxisBlur {
 	const float* src;
 	float*       dst;
@@ -20,9 +18,9 @@ typedef struct AxisBlur {
 	float*       lines; /* per thread: one line with its mirrored ends, n + 2 radius floats */
 } AxisBlur;
 
-/* One line of the cube along the blur's axis; item: the line's place on the two other axes. The line is first copied
- * with its mirrored ends into the thread's buffer, so the sum reads memory in order without checking the ends. A line
- * of zeros blurs to zeros. */
+/* Blurs one line of the cube; `item` is the line's position on the two other axes. The line is first copied with its
+ * mirrored ends into the thread's buffer, so the sum reads contiguous memory without bounds checks. A line of zeros
+ * stays zero. */
 static void blur_line(void* context, int item, int thread) {
 	const AxisBlur* blur = context;
 	const int       n = blur->n, radius = blur->radius;
@@ -55,7 +53,7 @@ static void blur_line(void* context, int item, int thread) {
 	}
 }
 
-/* The blur at full resolution, one axis after another. */
+/* Blurs at full resolution, one axis after another. */
 static float* gaussian_cube_exact(const float* grid, int n, double sigma) {
 	const int radius = (int)(4.0 * sigma + 0.5);
 	float*    kernel = malloc(sizeof(float) * (2 * radius + 1));
@@ -81,14 +79,14 @@ static float* gaussian_cube_exact(const float* grid, int n, double sigma) {
 	return (float*)in;
 }
 
-/* A change of resolution by a factor of `factor` between a fine n^3 grid and a coarse one. */
+/* Resampling by `factor` between a fine n^3 grid and a coarse one. */
 typedef struct Rescale {
 	const float* src;
 	float*       dst;
 	int          n, factor;
 } Rescale;
 
-/* One slab of coarse voxels: the mean of the factor^3 fine voxels of each. */
+/* Averages each coarse voxel of one slab over its factor^3 fine voxels. */
 static void average_slab(void* context, int coarse_x, int thread) {
 	(void)thread;
 	const Rescale* r = context;
@@ -100,8 +98,8 @@ static void average_slab(void* context, int coarse_x, int thread) {
 				r->dst[((size_t)coarse_x * m + y / f) * m + z / f] += r->src[((size_t)x * n + y) * n + z] * share;
 }
 
-/* One slab of fine voxels, read trilinearly from the coarse grid: fine voxel i is at coarse coordinate
- * (i - (factor - 1) / 2) / factor, kept inside the coarse grid. */
+/* Fills one slab of fine voxels by trilinear sampling of the coarse grid. Fine voxel i is at coarse coordinate
+ * (i - (factor - 1) / 2) / factor, clamped to the coarse grid. */
 static void interpolate_slab(void* context, int x, int thread) {
 	(void)thread;
 	const Rescale* r = context;
@@ -116,11 +114,11 @@ static void interpolate_slab(void* context, int x, int thread) {
 		}
 }
 
-/* A wide blur is made on the grid averaged over f^3 voxels, f the largest power of two up to sigma / 4 that divides
- * n, then read back trilinearly. Averaging over f voxels adds a variance of (f^2 - 1) / 12 voxels^2, and reading back
- * about f^2 / 6, so the coarse blur is narrower to keep the same total. With at least 4 coarse voxels per sigma, the
- * result is within a fraction of a percent of the exact blur, for f^3 times fewer voxels and f times shorter kernels;
- * near the grid's faces, the mirrored ends differ a little. */
+/* A wide blur runs on the grid averaged over f^3 voxels, f being the largest power of two up to sigma / 4 that divides
+ * n, and is then sampled back trilinearly. Averaging over f voxels adds a variance of (f^2 - 1) / 12 voxels^2, and
+ * sampling back about f^2 / 6, so the coarse blur is narrower to keep the same total. With at least 4 coarse voxels
+ * per sigma, the result is within a fraction of a percent of the exact blur, for f^3 fewer voxels and f times shorter
+ * kernels. Near the grid's faces, the mirrored ends differ a little. */
 float* gaussian_cube(const float* grid, int n, double sigma) {
 	int factor = 1;
 	while (sigma / (2 * factor) >= 4.0 && n % (2 * factor) == 0)
@@ -141,7 +139,7 @@ float* gaussian_cube(const float* grid, int n, double sigma) {
 	return out;
 }
 
-/* ---- Numbers ---- */
+/* ---- Random numbers and median ---- */
 
 void hash3(uint32_t a, uint32_t b, uint32_t c, double out[3]) {
 	uint32_t v[3] = { a * 1664525u + 1013904223u, b * 1664525u + 1013904223u, c * 1664525u + 1013904223u };
@@ -166,7 +164,7 @@ double median(double* values, size_t n) {
 	return n % 2 ? values[n / 2] : 0.5 * (values[n / 2 - 1] + values[n / 2]);
 }
 
-/* ---- Views ---- */
+/* ---- View directions ---- */
 
 static void normalize3(double v[3]) {
 	const double length = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -179,7 +177,7 @@ static void cross3(const double a[3], const double b[3], double out[3]) {
 	out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-/* The direction of the octahedral grid's cell (i, j), of 5 x 5: the lower half of the octahedron folds out to the
+/* Direction of cell (i, j) of the 5 x 5 octahedral grid. The lower half of the octahedron folds out to the
  * corners. */
 static void octahedral_direction(int i, int j, double d[3]) {
 	const double u = -1 + 2 * i / 4.0, v = -1 + 2 * j / 4.0;
@@ -212,7 +210,7 @@ int octahedral_views(double direction[OCTAHEDRAL_VIEWS][3], double right[OCTAHED
 			if (count == OCTAHEDRAL_VIEWS)
 				return 0;
 			memcpy(direction[count], d, sizeof d);
-			/* the picture's up is toward +Z, or +Y for the views along Z */
+			/* up is +Z, or +Y for the views along Z */
 			const double toward_z[3] = { 0, 0, fabs(d[2]) < 0.999 ? 1.0 : 0.0 };
 			const double toward_y[3] = { 0, 1, 0 };
 			cross3(fabs(d[2]) < 0.999 ? toward_z : toward_y, d, right[count]);

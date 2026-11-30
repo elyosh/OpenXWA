@@ -1,8 +1,8 @@
 /*
- * Maths on the explosion's grids for the volume tools: trilinear reading, a Gaussian blur of a cube, random numbers
- * from a hash, a median, and the 18 views of EmberGen's exports with the share of the sphere each covers.
+ * Grid maths for the explosion volume tools: trilinear sampling, a Gaussian blur of a cube, hashed random numbers, a
+ * median, and the 18 view directions of EmberGen's exports with their solid angles.
  *
- * The grids are cubes of n^3 floats in numpy's order: x slowest, z fastest.
+ * Grids are cubes of n^3 floats in numpy order: x slowest, z fastest.
  */
 #ifndef GRID_MATH_H
 #define GRID_MATH_H
@@ -10,15 +10,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A point's trilinear reading of an n^3 grid: the first of its 8 voxels and their weights. Outside the grid the
- * reading is 0 (scipy's map_coordinates, order 1, constant 0). */
+/* Trilinear sample of an n^3 grid: index of the first of the 8 voxels, and their weights. Samples outside the grid
+ * read 0, like scipy's map_coordinates with order 1 and mode "constant". */
 typedef struct Trilinear {
 	size_t base;
 	float  weight[8];
 	int    inside;
 } Trilinear;
 
-/* The reading at (x, y, z), in voxels. */
+/* Sets up a sample at (x, y, z), in voxels. */
 static inline void trilinear_at(Trilinear* t, int n, double x, double y, double z) {
 	if (x < 0 || y < 0 || z < 0 || x > n - 1 || y > n - 1 || z > n - 1) {
 		t->inside = 0;
@@ -37,7 +37,7 @@ static inline void trilinear_at(Trilinear* t, int n, double x, double y, double 
 	t->inside    = 1;
 }
 
-/* The grid's value at the reading. */
+/* Returns the grid's value at the sample. */
 static inline float trilinear_read(const Trilinear* t, const float* grid, int n) {
 	if (!t->inside)
 		return 0.0f;
@@ -47,23 +47,24 @@ static inline float trilinear_read(const Trilinear* t, const float* grid, int n)
 		   t->weight[7] * grid[b + nn + n + 1];
 }
 
-/* scipy.ndimage.gaussian_filter of an n^3 cube (mode "reflect", truncate 4), sigma in voxels; malloc'd. */
+/* Returns a malloc'd Gaussian blur of an n^3 cube, sigma in voxels, like scipy.ndimage.gaussian_filter with mode
+ * "reflect" and truncate 4. */
 float* gaussian_cube(const float* grid, int n, double sigma);
 
-/* Three numbers in [0, 1) from three integers. */
+/* Hashes three integers into three numbers in [0, 1). */
 void hash3(uint32_t a, uint32_t b, uint32_t c, double out[3]);
 
-/* The median of n values, which it sorts; NAN for none. */
+/* Returns the median of n values, sorting them. Returns NAN for n = 0. */
 double median(double* values, size_t n);
 
-/* The views of EmberGen's exports for volume_fit: the 18 distinct directions of a 5 x 5 octahedral grid, in the grid's
- * order (the study's impostor_geom.Grid(5)), each toward the camera, with its picture's right and up. Returns 0 if the
- * grid doesn't give 18. */
+/* Computes the 18 view directions of volume_fit's exports: the distinct directions of a 5 x 5 octahedral grid, in grid
+ * order. Each points toward the camera and comes with the picture's right and up vectors. Returns 0 if the grid
+ * doesn't give 18 directions. */
 #define OCTAHEDRAL_VIEWS 18
 int octahedral_views(double direction[OCTAHEDRAL_VIEWS][3], double right[OCTAHEDRAL_VIEWS][3], double up[OCTAHEDRAL_VIEWS][3]);
 
-/* Each direction's share of the sphere: the share of evenly spread directions closer to it than to any other. The
- * shares add up to 1. */
+/* Computes each direction's solid angle as a fraction of the sphere: the fraction of evenly spread directions that
+ * are closer to it than to any other. The weights add up to 1. */
 void direction_weights(const double (*direction)[3], int count, double* weight);
 
 #endif

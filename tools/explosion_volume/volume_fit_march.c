@@ -1,11 +1,11 @@
 /*
- * volume_fit's march (volume_fit.h): a frame's grids and views, and the equations of its tables.
+ * volume_fit's ray march (volume_fit.h): loads a frame's grids and views, and builds the equations of its tables.
  *
- * The rays of each view's pixels march through the grids from the camera's side, in steps of settings->step metres,
- * each starting a random fraction of a step in, as the game's march does; without it, every ray samples the voxels at
- * the same points along it, and the pattern lines up across the picture. Each sample reads the grids trilinearly. The
- * pictures are linear in the tables' entries, so each table is a least-squares problem: each pixel adds a row to its
- * normal equations, which each thread sums on its own.
+ * One ray per view pixel marches through the grids from the camera side, in steps of settings->step metres. Like the
+ * game's march, each ray starts a random fraction of a step in; otherwise all rays would sample the voxels at the
+ * same depths and the pattern would line up across the picture. Samples read the grids trilinearly. The pictures are
+ * linear in the table entries, so each table is a least-squares problem: each pixel adds a row to the normal
+ * equations, which every thread sums separately.
  */
 #include <math.h>
 #include <stdio.h>
@@ -19,11 +19,11 @@
 #include "volume_fit.h"
 
 static const double LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
-/* EmberGen's passes that the views read: Emissive + Scattering, Albedo, Alpha and Render All. */
+/* EmberGen passes read from each view: Emissive + Scattering, Albedo, Alpha and Render All. */
 static const char* const VIEW_PASSES[8] = { "Emissive + Scattering.R", "Emissive + Scattering.G", "Emissive + Scattering.B", "Albedo.R",
 											"Alpha.R",                 "Render All.R",            "Render All.G",            "Render All.B" };
 
-/* ---- The grids ---- */
+/* ---- Grids ---- */
 
 static double densest_of(const float* density, int n) {
 	double densest = 0;
@@ -95,7 +95,7 @@ void light_grids(const FitSettings* settings, FitGrids* grids, double k) {
 		grids->glow[b] = gaussian_cube(grids->flames, n, settings->axes.glow_m[b] / grids->voxel);
 }
 
-/* ---- The views ---- */
+/* ---- Views ---- */
 
 typedef struct ViewLoad {
 	const FitSettings* settings;
@@ -106,7 +106,7 @@ typedef struct ViewLoad {
 	int                failed;
 } ViewLoad;
 
-/* One view: EmberGen's picture averaged down to settings->pixels, the light as Render All minus Emissive +
+/* Loads one view, box-filtered down to settings->pixels. The light channels are Render All minus Emissive +
  * Scattering. */
 static void load_view(void* context, int view, int thread) {
 	(void)thread;
@@ -122,7 +122,7 @@ static void load_view(void* context, int view, int thread) {
 		return;
 	}
 	if (width != height || width % pixels) {
-		fprintf(stderr, "%s: %d x %d, not a multiple of %d square\n", path, width, height, pixels);
+		fprintf(stderr, "%s: %d x %d pixels, not a square multiple of %d\n", path, width, height, pixels);
 		load->failed = 1;
 	} else {
 		const int step = width / pixels;
@@ -154,11 +154,11 @@ int load_views(const FitSettings* settings, FitFrame* frame, const char* export_
 	return !load.failed;
 }
 
-/* ---- The sums ---- */
+/* ---- Sums ---- */
 
-/* One thread's sums of a pass. */
+/* Sums of one pass on one thread. */
 typedef struct ThreadSums {
-	double* extinctions; /* the extinction pass: each pixel's k */
+	double* extinctions; /* extinction pass: the k estimate of each pixel */
 	size_t  extinction_count, extinction_capacity;
 	long    pixels;
 	double  albedo_matrix[ALBEDO_ENTRIES * ALBEDO_ENTRIES], albedo_target[ALBEDO_ENTRIES], albedo_energy;
@@ -210,21 +210,22 @@ static void clear_sums(FitSums* sums, int pass) {
 	}
 }
 
-/* A sparse row of a table's equations: its values in row[], their indices in index[0..count). */
+/* Sparse row of a table's equations: values in row[], at the indices index[0..count). */
 typedef struct SparseRow {
 	double row[FIRE_ENTRIES];
 	int    index[FIRE_ENTRIES], count;
 	char   used[FIRE_ENTRIES];
 } SparseRow;
 
-/* Makes an entry part of the row. The values are added where the products are made: the compiler can then fuse each
- * multiply and add, as it did when the fit was written, so the tables come out the same to the bit. */
+/* Adds `entry` to the row's index list if it isn't there yet. Callers add the values inline with `row[e] += a * b` so
+ * the compiler fuses each multiply and add as it did when the fit was written, which keeps the tables bit-identical. */
 static void sparse_use(SparseRow* sparse, int entry) {
 	if (!sparse->used[entry])
 		sparse->used[entry] = 1, sparse->index[sparse->count++] = entry;
 }
 
-/* Adds the row to the matrix (n x n) and to each channel's target, times the pixel's values y, then clears it. */
+/* Adds the row's outer product to the matrix (n x n) and the row times y to each channel's target, then clears the
+ * row. */
 static void add_sparse_row(double* matrix, int n, double* const* target, const double* y, int channels, SparseRow* sparse) {
 	for (int a = 0; a < sparse->count; ++a) {
 		const int    i     = sparse->index[a];
@@ -240,7 +241,7 @@ static void add_sparse_row(double* matrix, int n, double* const* target, const d
 	sparse->count = 0;
 }
 
-/* ---- The march ---- */
+/* ---- Ray march ---- */
 
 typedef struct March {
 	const FitSettings* settings;
@@ -250,12 +251,12 @@ typedef struct March {
 	int                pass;
 } March;
 
-/* Whether a pixel counts for the tables: alpha over 0.01, or fire over the frame's threshold. */
+/* Returns whether a pixel is fitted: alpha over 0.01, or fire over the frame's threshold. */
 static int pixel_counts(const float* pixel, float fire_threshold) {
 	return pixel[VIEW_ALPHA] > 0.01f || fmaxf(pixel[VIEW_FIRE], fmaxf(pixel[VIEW_FIRE + 1], pixel[VIEW_FIRE + 2])) > fire_threshold;
 }
 
-/* A pixel's ray: where it starts, and its step's random start. */
+/* Ray of one pixel: start point and random step offset. */
 typedef struct Ray {
 	double base[3], start_fraction;
 } Ray;
@@ -274,7 +275,7 @@ static Ray pixel_ray(const March* march, int view, int r, int c) {
 	return ray;
 }
 
-/* The trilinear reading at step s of the ray. Returns 0 outside the grids. */
+/* Sets up the trilinear sample at step s of the ray. Returns 0 outside the grids. */
 static int ray_sample(const March* march, int view, const Ray* ray, int s, Trilinear* sample, double* t) {
 	const FitSettings* settings  = march->settings;
 	const FitGrids*    grids     = march->grids;
@@ -291,8 +292,8 @@ static int ray_steps(const FitSettings* settings) {
 	return (int)ceil(2 * settings->ray_reach / settings->step - 1e-9);
 }
 
-/* The extinction pass: per pixel whose alpha is between 0.05 and 0.95, -log(1 - alpha) over the density along the
- * ray. */
+/* Extinction pass: for each pixel with alpha between 0.05 and 0.95, stores -log(1 - alpha) divided by the density
+ * integrated along the ray. */
 static void extinction_pixel(const March* march, int view, int r, int c, const float* pixel, ThreadSums* sums) {
 	const Ray ray      = pixel_ray(march, view, r, c);
 	double    integral = 0;
@@ -311,8 +312,8 @@ static void extinction_pixel(const March* march, int view, int r, int c, const f
 	sums->extinctions[sums->extinction_count++] = -log(1.0 - pixel[VIEW_ALPHA]) / integral;
 }
 
-/* What a sample adds to its pixel: the fire per metre (wl) and per unit of extinction (wd) are weighted by the
- * transmittance in front of it. Returns 0 for a sample without smoke. */
+/* Computes the weights of one sample in its pixel: the fire per metre (wl) and per unit of extinction (wd), each
+ * times the transmittance in front of the sample. Returns 0 for a sample without smoke. */
 typedef struct SampleWeights {
 	double per_metre, per_extinction, temperature, density;
 } SampleWeights;
@@ -333,7 +334,7 @@ static int sample_weights(const March* march, const Trilinear* sample, double* d
 	return 1;
 }
 
-/* The albedo pass: a pixel's row of the albedo table. */
+/* Albedo pass: adds a pixel's row of the albedo table. */
 static void albedo_pixel(const March* march, int view, int r, int c, const float* pixel, ThreadSums* sums, SparseRow* row) {
 	const Ray ray   = pixel_ray(march, view, r, c);
 	double    depth = 0;
@@ -358,12 +359,12 @@ static void albedo_pixel(const March* march, int view, int r, int c, const float
 	add_sparse_row(sums->albedo_matrix, ALBEDO_ENTRIES, target, &y, 1, row);
 }
 
-/* The light's sums along a ray: per shadow strength, at the extinction factor 1 and at each channel's. */
+/* Light integrals along a ray, per shadow strength, at extinction factor 1 and at each channel's factor. */
 typedef struct LightSums {
 	double shadow[4][SHADOW_STRENGTHS];
 } LightSums;
 
-/* The fire and light pass: one sample's part of the fire's row and of the light's sums, with the frame's albedo. */
+/* Fire and light pass: adds one sample to the fire row and to the light integrals, using the frame's albedo. */
 static void fire_and_light_sample(const March* march, const Trilinear* sample, const SampleWeights* weights, SparseRow* row,
 								  LightSums* light) {
 	const FitSettings* settings = march->settings;
@@ -396,7 +397,7 @@ static void fire_and_light_sample(const March* march, const Trilinear* sample, c
 								   exp(-SHADOW_STRENGTH[j] * EXTINCTION_FACTOR[settings->factor_index[f]] * depth_x);
 }
 
-/* Adds a mix row (the light's sums times the phase functions) to a matrix and its target, times y. */
+/* Adds a light mix row (light integrals times phase functions) to a matrix, and the row times y to its target. */
 static void add_mix_row(const double shadow[SHADOW_STRENGTHS], const double phase[PHASE_FUNCTIONS], double y, double* matrix,
 						double* target, double* energy) {
 	double mix[LIGHT_MIX_ENTRIES];
@@ -411,8 +412,8 @@ static void add_mix_row(const double shadow[SHADOW_STRENGTHS], const double phas
 	}
 }
 
-/* The fire and light pass: a pixel's row of the fire tables, and its rows of the light's mix (on the luminance, at the
- * extinction factor 1) and tints (per channel, at its own factor). */
+/* Fire and light pass for one pixel: adds its row of the fire tables, its light mix row (on the luminance, at
+ * extinction factor 1) and its tint rows (per channel, at the channel's factor). */
 static void fire_and_light_pixel(const March* march, int view, int r, int c, const float* pixel, const double phase[PHASE_FUNCTIONS],
 								 ThreadSums* sums, SparseRow* row) {
 	const Ray ray   = pixel_ray(march, view, r, c);
@@ -438,7 +439,7 @@ static void fire_and_light_pixel(const March* march, int view, int r, int c, con
 		add_mix_row(light.shadow[1 + ch], phase, pixel[VIEW_LIGHT + ch], sums->tint_matrix[ch], sums->tint_target[ch], &sums->tint_energy[ch]);
 }
 
-/* One row of one view's pixels: item / pixels is the view. */
+/* Runs a pass over one row of pixels; item / pixels is the view. */
 static void march_row(void* context, int item, int thread) {
 	const March*       march    = context;
 	const FitSettings* settings = march->settings;
@@ -446,7 +447,7 @@ static void march_row(void* context, int item, int thread) {
 	const int          view = item / pixels, r = item % pixels;
 	const float*       picture = march->frame->views[view];
 	ThreadSums*        sums    = march->sums->thread[thread];
-	/* the light's phase per function, for this view: the angle between the light's travel (-X) and the camera */
+	/* phase function values for this view, from the angle between the light direction (-X) and the camera */
 	double phase[PHASE_FUNCTIONS];
 	for (int q = 0; q < PHASE_FUNCTIONS; ++q)
 		phase[q] = henyey_greenstein(PHASE_ASYMMETRY[q], -settings->direction[view][0]);

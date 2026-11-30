@@ -1,14 +1,15 @@
 /*
- * volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES: the explosion volume's 208^3 grids by least squares (the
- * study's lsq_downsample.py), from the simulation's 416^3 grids (SRC_DIR: export_grids.py's
- * fFFF_{density,temperature,flames}.npy and meta.json). Writes OUT_DIR/fFFF_*.npy (float16) and meta.json, as
- * export_grids.py --half does, for volume_fit and volume_bake pack.
+ * volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES
  *
- * Each coarse grid is the one whose trilinear reading at the fine voxels' centres is closest to the fine grid. A fine
- * voxel's centre is a quarter of a voxel from a coarse one's: the reading along one axis takes 3/4 of the nearer coarse
- * voxel and 1/4 of the other. So every operator works a line of voxels at a time, and the normal matrix along an axis
- * is tridiagonal. The density and the flames are kept non-negative (projected gradient with momentum, FISTA, 40 steps
- * from the mean of 2 x 2 x 2 voxels); the temperature, which is smooth, is the plain solution kept within the fine
+ * Downsamples an explosion's 416^3 simulation grids to 208^3 by least squares. SRC_DIR holds the float16 grids
+ * fFFF_{density,temperature,flames}.npy and a meta.json that gives their origin and voxel size. Writes the 208^3 grids
+ * and their meta.json to OUT_DIR in the same format, for volume_fit and volume_bake pack.
+ *
+ * Each coarse grid is the one whose trilinear sampling at the fine voxel centres is closest to the fine grid. A fine
+ * voxel centre is a quarter of a voxel from a coarse one, so sampling along one axis takes 3/4 of the nearer coarse
+ * voxel and 1/4 of the other. Every operator therefore works on one line of voxels at a time, and the normal matrix
+ * along an axis is tridiagonal. Density and flames are kept non-negative (projected gradient with momentum, FISTA, 40
+ * steps starting from the 2 x 2 x 2 mean). Temperature is smooth, so it uses the plain solution, clamped to the fine
  * grid's range.
  */
 #include <math.h>
@@ -23,18 +24,18 @@
 #include "tool_threads.h"
 #include "volume_bake.h"
 
-/* ---- The reading along one axis: an n-long line from an m-long one, n = 2 m ---- */
+/* ---- Sampling along one axis: a fine line of n voxels from a coarse line of m = n / 2 ---- */
 
 typedef struct Reading {
 	int     fine, coarse;
-	int *   first, *second;                 /* per fine voxel: its two coarse voxels */
+	int *   first, *second;                 /* per fine voxel: the two coarse voxels it samples */
 	double *first_weight, *second_weight;   /* and their weights */
-	double *diagonal, *beside;              /* U^T U: its diagonal and the entries beside it (j, j + 1) */
-	double *factor_diagonal, *factor_lower; /* its LDL^T factorisation, for the plain solution */
+	double *diagonal, *beside;              /* U^T U: diagonal and off-diagonal (j, j + 1) entries */
+	double *factor_diagonal, *factor_lower; /* LDL^T factorisation of U^T U, for the plain solution */
 	double  largest_eigenvalue;
 } Reading;
 
-/* U^T U's largest eigenvalue, by power iteration. */
+/* Returns the largest eigenvalue of U^T U, by power iteration. */
 static double largest_eigenvalue(const Reading* r) {
 	const int m      = r->coarse;
 	double*   v      = malloc(sizeof(double) * m);
@@ -65,7 +66,7 @@ static Reading make_reading(int fine) {
 	r.diagonal = calloc(m, sizeof(double)), r.beside = calloc(m, sizeof(double));
 	r.factor_diagonal = malloc(sizeof(double) * m), r.factor_lower = malloc(sizeof(double) * m);
 	for (int i = 0; i < fine; ++i) {
-		const double x  = i / 2.0 - 0.25; /* the fine voxel's centre, in coarse voxels */
+		const double x  = i / 2.0 - 0.25; /* fine voxel centre, in coarse voxels */
 		const int    j0 = (int)floor(x);
 		const double w  = x - j0;
 		r.first[i]  = j0 < 0 ? 0 : j0 > m - 1 ? m - 1 : j0;
@@ -94,24 +95,24 @@ static void free_reading(Reading* r) {
 	free(r->factor_diagonal), free(r->factor_lower);
 }
 
-/* An operator on a line, from `in` to `out`. */
+/* Operator applied to one line, from `in` to `out`. */
 typedef void (*LineOperator)(const Reading* r, const double* in, double* out);
 
-/* U^T: fine to coarse. */
+/* Applies U^T: fine to coarse. */
 static void transpose_reading(const Reading* r, const double* in, double* out) {
 	memset(out, 0, sizeof(double) * r->coarse);
 	for (int i = 0; i < r->fine; ++i)
 		out[r->first[i]] += r->first_weight[i] * in[i], out[r->second[i]] += r->second_weight[i] * in[i];
 }
 
-/* U^T U: coarse to coarse. */
+/* Applies U^T U: coarse to coarse. */
 static void normal_reading(const Reading* r, const double* in, double* out) {
 	const int m = r->coarse;
 	for (int j = 0; j < m; ++j)
 		out[j] = r->diagonal[j] * in[j] + (j > 0 ? r->beside[j - 1] * in[j - 1] : 0) + (j + 1 < m ? r->beside[j] * in[j + 1] : 0);
 }
 
-/* The plain least squares, (U^T U)^-1 U^T: fine to coarse. */
+/* Applies the plain least squares (U^T U)^-1 U^T: fine to coarse. */
 static void solve_reading(const Reading* r, const double* in, double* out) {
 	const int m = r->coarse;
 	transpose_reading(r, in, out);
@@ -123,8 +124,8 @@ static void solve_reading(const Reading* r, const double* in, double* out) {
 		out[j] -= r->factor_lower[j] * out[j + 1];
 }
 
-/* An operator along one axis of a 3D array of shape `shape` (axis 0 slowest); the result's length on that axis is
- * out_length. */
+/* Operator applied along one axis of a 3D array of shape `shape` (axis 0 slowest). The result has length out_length
+ * on that axis. */
 typedef struct AxisJob {
 	const Reading* reading;
 	LineOperator   apply;
@@ -156,7 +157,7 @@ static void axis_line(void* context, int item, int thread) {
 		job->out[out_first + (size_t)i * out_stride[axis]] = out[i];
 }
 
-/* The operator along axis `axis` of `in` (shape updated to the result's); malloc'd. */
+/* Applies the operator along axis `axis` of `in`, and updates shape. Returns the malloc'd result. */
 static double* along_axis(const Reading* reading, LineOperator apply, const double* in, int shape[3], int axis, int out_length) {
 	int out_shape[3] = { shape[0], shape[1], shape[2] };
 	out_shape[axis]  = out_length;
@@ -171,7 +172,7 @@ static double* along_axis(const Reading* reading, LineOperator apply, const doub
 	return out;
 }
 
-/* The operator on every axis in turn, each changing that axis's length to out_length. */
+/* Applies the operator along each axis in turn, each changing that axis's length to out_length. */
 static double* along_every_axis(const Reading* reading, LineOperator apply, const double* in, int shape[3], int out_length) {
 	double* current = (double*)in;
 	for (int axis = 0; axis < 3; ++axis) {
@@ -183,9 +184,9 @@ static double* along_every_axis(const Reading* reading, LineOperator apply, cons
 	return current;
 }
 
-/* ---- The coarse grids ---- */
+/* ---- Coarse grids ---- */
 
-/* The mean of 2 x 2 x 2 voxels: where the non-negative solve starts. */
+/* Returns the 2 x 2 x 2 mean of a grid, the starting point of the non-negative solve. */
 static double* box_mean(const double* grid, int n) {
 	const int m   = n / 2;
 	double*   out = malloc(sizeof(double) * (size_t)m * m * m);
@@ -200,7 +201,7 @@ static double* box_mean(const double* grid, int n) {
 	return out;
 }
 
-/* The non-negative least squares, by projected gradient with momentum (FISTA), 40 steps. */
+/* Solves the non-negative least squares with 40 steps of projected gradient with momentum (FISTA). */
 static double* solve_nonnegative(const Reading* reading, const double* grid, int n) {
 	const int    m     = n / 2;
 	const size_t count = (size_t)m * m * m;
@@ -233,7 +234,7 @@ static double* solve_nonnegative(const Reading* reading, const double* grid, int
 	return x;
 }
 
-/* The plain least squares, kept within the fine grid's range. */
+/* Solves the plain least squares, clamped to the fine grid's range. */
 static double* solve_plain(const Reading* reading, const double* grid, int n) {
 	double lowest = INFINITY, highest = -INFINITY;
 	for (size_t i = 0, all = (size_t)n * n * n; i < all; ++i)
@@ -245,8 +246,8 @@ static double* solve_plain(const Reading* reading, const double* grid, int n) {
 	return x;
 }
 
-/* The fine grids' meta.json: their origin and voxel. The coarse voxel 0's centre is half a fine voxel past the fine
- * voxel 0's. Returns 0 with a message on stderr. */
+/* Writes the coarse grids' meta.json from the fine grids' one. Coarse voxel 0 is centred half a fine voxel past fine
+ * voxel 0. Returns 0 after printing an error. */
 static int write_coarse_meta(const char* src, const char* out) {
 	char path[1024];
 	snprintf(path, sizeof path, "%s/meta.json", src);
@@ -273,8 +274,8 @@ static int write_coarse_meta(const char* src, const char* out) {
 	return 1;
 }
 
-/* One grid of one frame, coarsened. The temperature is the plain solution, the others non-negative. Returns 0 with a
- * message on stderr. */
+/* Downsamples one grid of one frame: the plain solution for the temperature, the non-negative one for the others.
+ * Returns 0 after printing an error. */
 static int coarsen_grid(const char* src, const char* out, int frame, int which, Reading* reading) {
 	static const char* const names[3] = { "density", "temperature", "flames" };
 	char                     path[1024];
@@ -284,7 +285,7 @@ static int coarsen_grid(const char* src, const char* out, int frame, int which, 
 	if (!fine)
 		return 0;
 	if (n % 2 || n > 4096) {
-		fprintf(stderr, "%s: %d voxels per axis, not even\n", path, n);
+		fprintf(stderr, "%s: %d voxels per axis, which isn't even\n", path, n);
 		free(fine);
 		return 0;
 	}
@@ -307,7 +308,7 @@ static int coarsen_grid(const char* src, const char* out, int frame, int which, 
 	const int ok = write_npy_cube_f16(path, values, m);
 	free(grid), free(coarse), free(values);
 	if (!ok)
-		fprintf(stderr, "%s: not written\n", path);
+		fprintf(stderr, "%s: can't be written\n", path);
 	return ok;
 }
 

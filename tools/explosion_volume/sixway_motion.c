@@ -1,7 +1,6 @@
 /*
- * The motion of a six-way flipbook (sixway.h): the velocity seen from the front, the scale that turns the VDB's
- * velocity into the motion between frames, which frames to store with --max-error, and the flows the game moves the
- * frames along to blend them.
+ * Motion of a six-way flipbook (sixway.h): the front-view velocity, the scale that turns the VDB velocity into motion
+ * between frames, the frames to keep for --max-error, and the flows along which the game moves frames to blend them.
  */
 #include <math.h>
 #include <stdio.h>
@@ -11,16 +10,16 @@
 #include "sixway.h"
 #include "tool_threads.h"
 
-/* The pixels without smoke get the velocity of their neighbours with smoke, blurred over this many metres. */
+/* Blur radius in metres used to give pixels without smoke the velocity of nearby pixels with smoke. */
 #define FILL_M 6.68
-/* A span of frames left out with --max-error is at most this long. */
+/* Longest run of frames that --max-error can drop. */
 #define MAX_SPAN 12
 
 static const double LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
 
-/* ---- The velocity seen from the front ---- */
+/* ---- Front-view velocity ---- */
 
-/* A separable Gaussian blur of a pixels^2 picture of `channels` channels, 0 outside it. */
+/* Blurs a pixels^2 picture of `channels` channels with a separable Gaussian, treating the outside as 0. */
 typedef struct BlurRows {
 	const float*  in;
 	float*        out;
@@ -61,8 +60,9 @@ static void blur_picture(float* picture, int pixels, int channels, double sigma)
 	free(kernel);
 }
 
-/* The velocity along each column of the view (z, toward the viewer), weighted by what each voxel adds to the pixel:
- * its opacity times the transmittance in front of it. Per column: x and y weighted, and the weights' sum. */
+/* Averages the velocity along each view column (z, toward the viewer), weighting each voxel by what it adds to the
+ * pixel: its opacity times the transmittance in front of it. Stores the weighted x and y and the sum of weights per
+ * column. */
 typedef struct VelocityColumns {
 	const SixwayGrid* grid;
 	const float*      velocity;
@@ -88,7 +88,7 @@ static void velocity_plane(void* context, int x, int thread) {
 	}
 }
 
-/* The columns read bilinearly at the pictures' pixels. */
+/* Resamples the columns bilinearly at the picture pixels. */
 static void columns_at_pixels(const SixwayGrid* grid, const float* columns, const SixwayPictures* pictures, float* out) {
 	const int n = grid->n, pixels = pictures->pixels;
 	for (int r = 0; r < pixels; ++r)
@@ -122,7 +122,7 @@ void sixway_front_velocity(const SixwayGrid* view_density, const float* view_vel
 	memcpy(blurred, sharp, sizeof(float) * (size_t)pixels * pixels * 3);
 	const double pixels_per_m = pixels / (2 * pictures->half);
 	blur_picture(blurred, pixels, 3, FILL_M * pixels_per_m);
-	/* where a pixel has little smoke, its velocity comes from the blur */
+	/* pixels with little smoke take their velocity from the blur */
 	for (size_t p = 0; p < (size_t)pixels * pixels; ++p) {
 		const float* a        = sharp + p * 3;
 		const float* b        = blurred + p * 3;
@@ -140,10 +140,10 @@ void sixway_front_velocity(const SixwayGrid* view_density, const float* view_vel
 
 /* ---- Rebuilding frames from their neighbours ---- */
 
-/* The luminance of the fire and the smoke lit by a sun from the right and behind and an ambient light, and the alpha
- * (the colour aside). */
+/* Computes a test image: the luminance of the fire and of the smoke lit by a sun from the right and behind plus an
+ * ambient light, and the alpha. The colour is ignored. */
 void sixway_test_image(const float* maps, int pixels, float* out) {
-	/* the sun from (1, 0, -1): half +X, half -Z, in squares; the ambient light brighter on top */
+	/* sun from (1, 0, -1): half +X and half -Z in squared weights; ambient light brighter on top */
 	static const double sun[6] = { 0.5, 0, 0, 0, 0, 0.5 }, ambient[6] = { 0.025, 0.025, 0.045, 0.005, 0.025, 0.025 };
 	for (size_t p = 0; p < (size_t)pixels * pixels; ++p) {
 		const float* m = maps + p * MAP_CHANNELS;
@@ -158,7 +158,7 @@ void sixway_test_image(const float* maps, int pixels, float* out) {
 	}
 }
 
-/* A 2-channel picture read at each pixel p + s flow(p), bilinearly, 0 outside. */
+/* Warps a 2-channel picture: samples it bilinearly at p + s flow(p) for each pixel p, with 0 outside. */
 static void warp(const float* picture, const float* flow, double s, int pixels, float* out) {
 	for (int y = 0; y < pixels; ++y)
 		for (int x = 0; x < pixels; ++x) {
@@ -178,9 +178,9 @@ static void warp(const float* picture, const float* flow, double s, int pixels, 
 		}
 }
 
-/* How far frame b, between a and c, is from a and c moved toward it along their mean velocity times `scale`: the mean
- * of the differences of the tone-mapped luminance and of the alpha, where either has smoke. `scratch` holds pixels^2 x
- * 6 floats. */
+/* Returns the error of rebuilding frame b from its neighbours a and c, each moved toward b along their mean velocity
+ * times `scale`: the mean difference of tone-mapped luminance and alpha, over pixels where either has smoke.
+ * `scratch` holds pixels^2 x 6 floats. */
 static double rebuild_error(const SixwayFrame* a, const SixwayFrame* b, const SixwayFrame* c, double scale, int pixels, float* scratch) {
 	const size_t count = (size_t)pixels * pixels;
 	float *      flow = scratch, *from_a = scratch + count * 2, *from_c = scratch + count * 4;
@@ -202,7 +202,7 @@ static double rebuild_error(const SixwayFrame* a, const SixwayFrame* b, const Si
 	return compared ? sum / compared : 0;
 }
 
-/* The mean error of rebuilding every other frame of the first fifth from its neighbours at `scale`. */
+/* Returns the mean error of rebuilding every other frame of the first fifth from its neighbours at `scale`. */
 static double scale_error(const SixwayFrame* frames, int count, int pixels, double scale, float* scratch) {
 	const int last = 1 + (count - 2) / 5 > 2 ? 1 + (count - 2) / 5 : 2;
 	double    sum  = 0;
@@ -212,7 +212,7 @@ static double scale_error(const SixwayFrame* frames, int count, int pixels, doub
 	return sum / (tried > 0 ? tried : 1);
 }
 
-/* Powers of two from 0.5 to 128, then 0.7 to 1.4 times the best of them. */
+/* tries powers of two from 0.5 to 128, then 0.7 to 1.4 times the best one */
 double sixway_fit_velocity_scale(const SixwayFrame* frames, int count, int pixels) {
 	float* scratch    = malloc(sizeof(float) * (size_t)pixels * pixels * 6);
 	double best       = 1, best_error = INFINITY;
@@ -235,9 +235,9 @@ double sixway_fit_velocity_scale(const SixwayFrame* frames, int count, int pixel
 	return best;
 }
 
-/* ---- The frames to store ---- */
+/* ---- Frames to keep ---- */
 
-/* The largest motion over the span from frame a to frame b, in pixels along x or y. */
+/* Returns the largest motion from frame a to frame b, in pixels along x or y. */
 static double span_motion(const SixwayFrame* a, const SixwayFrame* b, double scale, int pixels) {
 	const double span   = b->time - a->time;
 	double       motion = 0;

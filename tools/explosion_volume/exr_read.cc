@@ -1,8 +1,8 @@
 /*
- * tinyexr's implementation (v1.0.13, aeron/third_party/tinyexr) and exr_read_channels.
+ * EXR channel reading (exr_read.h), and the tinyexr implementation (v1.0.13).
  *
- * tinyexr reads PIZ, RLE and ZIPS/ZIP itself; for ZIP it uses stb's zlib (stb_zlib.c), so it needs no other library.
- * Its own threads are off: the tools read several files at once.
+ * tinyexr decodes PIZ, RLE and ZIPS/ZIP itself, using stb's zlib for ZIP (stb_zlib.c), so it needs no other library.
+ * Its own threads are off because the tools already read several files at once.
  */
 #define TINYEXR_USE_MINIZ 0
 #define TINYEXR_USE_STB_ZLIB 1
@@ -30,7 +30,7 @@ extern "C" int exr_read_channels(const char* path, int count, const char* const*
 		return 0;
 	}
 	if (version.multipart || version.non_image || version.tiled) {
-		snprintf(err, err_size, "%s: only single-part scanline EXR files are read", path);
+		snprintf(err, err_size, "%s: only single-part scanline EXR files are supported", path);
 		return 0;
 	}
 	InitEXRHeader(&header);
@@ -87,7 +87,7 @@ extern "C" int exr_channel_names(const char* path, char*** names, char* err, siz
 		return -1;
 	}
 	if (version.multipart || version.non_image || version.tiled) {
-		snprintf(err, err_size, "%s: only single-part scanline EXR files are read", path);
+		snprintf(err, err_size, "%s: only single-part scanline EXR files are supported", path);
 		return -1;
 	}
 	InitEXRHeader(&header);

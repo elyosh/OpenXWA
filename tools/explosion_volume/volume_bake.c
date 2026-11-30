@@ -1,6 +1,4 @@
-/*
- * volume_bake: the explosions' data for the game, from EmberGen's exports (volume_bake.h lists the commands).
- */
+/* volume_bake: bakes explosion data for the game from EmberGen exports. Commands are listed in volume_bake.h. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +12,7 @@
 #include "tool_threads.h"
 #include "volume_bake.h"
 
-/* The most frames a volume's commands take. */
+/* Most frames the grids and pack commands accept. */
 #define MAX_FRAMES 4096
 
 static const char* const USAGE =
@@ -26,23 +24,22 @@ static const char* const USAGE =
 	"                        [--work DIR] FOLDER NAME\n"
 	"       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
 	"                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
-	"  sixway: a six-way flipbook, OUT_DIR/NAME_sixway.yaml and its textures, from an EmberGen export made\n"
-	"         to the recipe in modding/explosions.md. Its look is fitted from cam_front's Render All and\n"
-	"         its SDR layer, or read from --look FILE.\n"
-	"  look:  the look fitted from an export's cam_front pictures, written to OUT_JSON, for --look.\n"
-	"  grids: the 208^3 grids by least squares from the 416^3 ones (export_grids.py's), for volume_fit and\n"
-	"         the pack.\n"
-	"  pack:  OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables (TABLES_DIR, with\n"
-	"         its axes.json); --look adds the colour treatment's parameters to NAME.yaml. The frames' playback\n"
-	"         rate: \"playback_fps\" in EXPORT_DIR/export.json, or --playback-fps N, which wins over it.\n"
-	"         --cutoff C drops the smoke thinner than C, an optical depth per metre (the fit's k times the\n"
-	"         density); 0.0045 by default, 0 keeps all of it.\n"
-	"  flipbook: the flat flipbook of the volume FOLDER/NAME (FOLDER: the mod's flight/effects/volumes),\n"
-	"         FOLDER/NAME_flipbook.yaml, from N-pixel images (512). An effect's volume layer draws it where\n"
-	"         the volume isn't drawn.\n"
-	"  FRAMES: 0-99:1 (first-last:step) or 0,2,4.\n";
+	"  sixway:   bakes a six-way flipbook (OUT_DIR/NAME_sixway.yaml and its textures) from an EmberGen\n"
+	"            export made with the recipe in modding/explosions.md. The look is fitted from cam_front's\n"
+	"            Render All and SDR layers, or read from --look FILE.\n"
+	"  look:     fits the look to an export's cam_front pictures and writes it to OUT_JSON, for --look.\n"
+	"  grids:    downsamples 416^3 .npy grids to 208^3 by least squares, for volume_fit and pack.\n"
+	"  pack:     writes OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables\n"
+	"            (TABLES_DIR, with axes.json). --look adds the colour treatment to NAME.yaml. The playback\n"
+	"            rate is --playback-fps N, or else \"playback_fps\" in EXPORT_DIR/export.json. --cutoff C\n"
+	"            drops smoke thinner than C, an optical depth per metre (the fit's k times the density):\n"
+	"            0.0045 by default, 0 keeps everything.\n"
+	"  flipbook: bakes the flat flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME (FOLDER is the\n"
+	"            mod's flight/effects/volumes) from N-pixel pictures (512). An effect's volume layer draws it\n"
+	"            where the volume itself isn't drawn.\n"
+	"  FRAMES:   0-99:1 (first-last:step) or 0,2,4.\n";
 
-/* The options of the grids and pack commands. */
+/* Options of the grids and pack commands. */
 typedef struct VolumeOptions {
 	int         threads;
 	const char *look, *export_dir;
@@ -87,7 +84,8 @@ static int grids_main(const VolumeOptions* options) {
 	return 0;
 }
 
-/* The rate the frames play at: --playback-fps, or export.json's playback_fps. Returns 0, or the exit code. */
+/* Gets the playback rate from --playback-fps, or else from export.json's playback_fps. Returns 0, or an exit code
+ * after printing an error. */
 static int playback_rate(const VolumeOptions* options, double* playback_fps) {
 	*playback_fps = options->playback_fps;
 	if (isnan(*playback_fps) && options->export_dir) {
@@ -95,19 +93,19 @@ static int playback_rate(const VolumeOptions* options, double* playback_fps) {
 		snprintf(path, sizeof path, "%s/export.json", options->export_dir);
 		char* json = read_file(path, NULL);
 		if (!json) {
-			fprintf(stderr, "%s: can't read it\n", path);
+			fprintf(stderr, "%s: can't be read\n", path);
 			return 1;
 		}
 		*playback_fps = json_number_at(json, "playback_fps", 0);
 		free(json);
 		if (isnan(*playback_fps)) {
-			fprintf(stderr, "%s: no \"playback_fps\" (the rate the frames play at, in frames per second)\n", path);
+			fprintf(stderr, "%s: no \"playback_fps\" (playback rate in frames per second)\n", path);
 			return 1;
 		}
 	}
 	if (isnan(*playback_fps) || *playback_fps <= 0) {
-		fprintf(stderr, "pack: the playback rate is missing or not positive: give --export EXPORT_DIR (its export.json's "
-						"\"playback_fps\") or --playback-fps N\n");
+		fprintf(stderr, "pack: the playback rate is missing or not positive. Give --export EXPORT_DIR (to read \"playback_fps\" from "
+						"its export.json) or --playback-fps N\n");
 		return 2;
 	}
 	return 0;

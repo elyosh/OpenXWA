@@ -1,15 +1,14 @@
 /*
- * The look of a six-way flipbook (sixway_look.h). A port of look_match.py from the look study (explosion_bakes, step 0)
- * with its steps and numbers; where it drew random samples, this takes evenly spaced ones. From pixels whose HDR
- * values and EmberGen's display of them are both known, it fits:
+ * Look of a six-way flipbook (sixway_look.h). From pixels whose HDR values and EmberGen display are both known, it
+ * fits:
  *   1. the exposure at which the game's AgX comes closest to EmberGen's display (120 tries from 0.05 to 8);
- *   2. the brightness curve: for 39 bands of HDR luminance from 0.01 to 60 that hold 200 pixels or more, the luminance
- *      at which AgX shows the band's colours as bright as EmberGen does (their median). The renderer applies it as a
- *      ratio on the colour, so the hue stays;
- *   3. the saturation grade: for 10 bands of the luminance after the curve, and 5 ranks of saturation in each, the
- *      factor that gives AgX's display EmberGen's saturation at the same rank, so grey smoke stays grey and brown
- *      smoke stays brown. The factors are smoothed over their 3 x 3 neighbours (in log) and kept within 0.4 to 2.5.
- *      The renderer interpolates them over brightness and saturation, since steps showed as bands of colour.
+ *   2. the brightness curve: for each of 39 bands of HDR luminance from 0.01 to 60 holding at least 200 pixels, the
+ *      luminance at which AgX shows the band's colours as bright as EmberGen does (in median). The renderer applies the
+ *      curve as a ratio on the colour, so the hue doesn't change;
+ *   3. the saturation grade: for 10 bands of post-curve luminance and 5 saturation levels within each, the factor that
+ *      gives AgX's display the same saturation as EmberGen's at that level, so grey smoke stays grey and brown smoke
+ *      stays brown. The factors are smoothed over their 3 x 3 neighbours (in log) and clamped to 0.4 to 2.5. The
+ *      renderer interpolates them over brightness and saturation, because a stepped grade showed as bands of colour.
  */
 #include "sixway_look.h"
 
@@ -25,7 +24,7 @@
 #include "grid_math.h"
 #include "tool_threads.h"
 
-/* ---- The game's AgX "punchy", without its highlight ramp (aeron's present shader), then sRGB ---- */
+/* ---- The game's AgX "punchy" without its highlight ramp (aeron's present shader), then sRGB ---- */
 
 static const double AGX_INSET[3][3]  = { { 0.842479062253094, 0.0784335999999992, 0.0792237451477643 },
 										 { 0.0423282422610123, 0.878468636469772, 0.0784336 },
@@ -40,9 +39,9 @@ static const double LUMINANCE[3]     = { 0.2126, 0.7152, 0.0722 };
 #define PUNCHY_SATURATION 1.3
 #define DISPLAY_GAMMA 2.2
 
-/* The fit's opaque pixels: alpha over this. */
+/* Pixels with alpha over this are opaque and used by the fit. */
 #define OPAQUE_ALPHA 0.98f
-/* The frames the fit reads, at most. */
+/* Most frames the fit reads. */
 #define LOOK_FRAMES 20
 
 static double clamp01(double x) {
@@ -58,7 +57,7 @@ static double agx_curve(double x) {
 	return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
 }
 
-/* What the screen shows for the scene colour `in`: AgX, then sRGB, 0 to 1 per channel. */
+/* Computes the displayed colour of scene colour `in`: AgX, then sRGB, 0 to 1 per channel. */
 static void shown(const double in[3], double out[3]) {
 	double agx[3];
 	for (int r = 0; r < 3; ++r) {
@@ -80,14 +79,14 @@ static void shown(const double in[3], double out[3]) {
 	}
 }
 
-/* ---- The look on a colour, as the renderer applies it ---- */
+/* ---- Applying the look to a colour, as the renderer does ---- */
 
 static double saturation(const double rgb[3]) {
 	const double highest = fmax(rgb[0], fmax(rgb[1], rgb[2])), lowest = fmin(rgb[0], fmin(rgb[1], rgb[2]));
 	return (highest - lowest) / fmax(highest, 1e-6);
 }
 
-/* The colour with its saturation times `factor` around its luminance, less where a channel would go below 0. */
+/* Scales the colour's saturation around its luminance by `factor`, reduced where a channel would go below 0. */
 static void resaturate(const double in[3], double factor, double out[3]) {
 	const double l     = luminance(in);
 	double       limit = INFINITY;
@@ -101,7 +100,7 @@ static void resaturate(const double in[3], double factor, double out[3]) {
 			out[c] = l + fmin(factor, limit * 0.999) * (in[c] - l);
 }
 
-/* numpy's interp: x on the curve (xs increasing), the ends' values past them. */
+/* Same as numpy's interp: x on the curve (xs increasing), clamped to the end values outside it. */
 static double interpolate(double x, const double* xs, const double* ys, int n) {
 	if (x <= xs[0])
 		return ys[0];
@@ -114,7 +113,7 @@ static double interpolate(double x, const double* xs, const double* ys, int n) {
 	return ys[i] + t * (ys[i + 1] - ys[i]);
 }
 
-/* The look's brightness curve on a colour, with a slope of 1 (in log) past its ends. */
+/* Applies the brightness curve to a colour, with a slope of 1 (in log) past its ends. */
 static void apply_curve(const SixwayLook* look, const double in[3], double out[3]) {
 	const double l = fmax(luminance(in), 1e-6), x = log(l);
 	const int    n = look->curve_points;
@@ -130,7 +129,7 @@ static void apply_curve(const SixwayLook* look, const double in[3], double out[3
 		out[c] = in[c] * scale;
 }
 
-/* The saturation factor of a colour after the brightness curve. */
+/* Returns the saturation factor of a colour after the brightness curve. */
 static double saturation_factor(const SixwayLook* look, const double curved[3]) {
 	const double log_luminance = log(fmax(luminance(curved), 1e-6)), s = saturation(curved);
 	double       band_index[LOOK_BANDS];
@@ -143,7 +142,7 @@ static double saturation_factor(const SixwayLook* look, const double curved[3]) 
 		   t * interpolate(s, look->band_saturation[upper], look->band_factor[upper], LOOK_RANKS);
 }
 
-/* ---- The fit ---- */
+/* ---- Fit ---- */
 
 typedef struct LookPixel {
 	double hdr[3], sdr[3];
@@ -154,14 +153,14 @@ static int compare_doubles(const void* a, const void* b) {
 	return x < y ? -1 : x > y;
 }
 
-/* numpy's quantile (linear) of sorted values. */
+/* Same as numpy's quantile (linear) on sorted values. */
 static double quantile(const double* sorted, size_t n, double q) {
 	const double at = q * (double)(n - 1);
 	const size_t i  = (size_t)floor(at);
 	return i + 1 < n ? sorted[i] + (at - (double)i) * (sorted[i + 1] - sorted[i]) : sorted[n - 1];
 }
 
-/* 1. The exposure at which AgX's display is closest to EmberGen's, on up to 60000 pixels. */
+/* Step 1: finds the exposure at which AgX's display is closest to EmberGen's, on up to 60000 pixels. */
 static double fit_exposure(const LookPixel* pixels, size_t count) {
 	const size_t samples  = count < 60000 ? count : 60000;
 	double       best_gap = INFINITY, exposure = 0;
@@ -185,7 +184,7 @@ static double fit_exposure(const LookPixel* pixels, size_t count) {
 
 #define CURVE_BANDS 39
 
-/* The luminance at which AgX shows these pixels' colours (`picked`, n of them) as bright as EmberGen does, in median.
+/* Returns the luminance at which AgX shows the colours of the n `picked` pixels as bright as EmberGen does, in median.
  * `work` holds n doubles. */
 static double band_luminance_out(const LookPixel* pixels, const size_t* picked, size_t n, double exposure, double* work) {
 	for (size_t i = 0; i < n; ++i)
@@ -211,7 +210,7 @@ static double band_luminance_out(const LookPixel* pixels, const size_t* picked, 
 	return sqrt(low * high);
 }
 
-/* 2. The brightness curve, over 39 bands of HDR luminance. Returns 0 with fewer than 2 bands of 200 pixels. */
+/* Step 2: fits the brightness curve over 39 bands of HDR luminance. Returns 0 if fewer than 2 bands have 200 pixels. */
 static int fit_curve(const LookPixel* pixels, size_t count, SixwayLook* look, double* work) {
 	const double low = log(0.01), width = (log(60.0) - log(0.01)) / CURVE_BANDS;
 	size_t*      band_of = malloc(sizeof(size_t) * count);
@@ -233,7 +232,7 @@ static int fit_curve(const LookPixel* pixels, size_t count, SixwayLook* look, do
 		for (size_t p = 0; p < count; ++p)
 			if (band_of[p] == (size_t)band)
 				picked[m++] = p;
-		/* at most 3000, evenly spaced */
+		/* at most 3000 pixels, evenly spaced */
 		const size_t n = m < 3000 ? m : 3000;
 		for (size_t i = 0; i < n; ++i)
 			picked[i] = picked[i * m / n];
@@ -246,10 +245,10 @@ static int fit_curve(const LookPixel* pixels, size_t count, SixwayLook* look, do
 	free(picked), free(band_of);
 	if (points < 2)
 		return 0;
-	/* the curve never goes down */
+	/* make the curve non-decreasing */
 	for (int i = 1; i < points; ++i)
 		curve_out[i] = fmax(curve_out[i], curve_out[i - 1]);
-	/* at most LOOK_CURVE_MAX points, spread over the curve, its ends kept */
+	/* keep at most LOOK_CURVE_MAX points, spread over the curve, including both ends */
 	const int kept = points < LOOK_CURVE_MAX ? points : LOOK_CURVE_MAX;
 	for (int i = 0; i < kept; ++i) {
 		const int from     = kept > 1 ? (int)((long)i * (points - 1) / (kept - 1)) : 0;
@@ -260,15 +259,15 @@ static int fit_curve(const LookPixel* pixels, size_t count, SixwayLook* look, do
 	return 1;
 }
 
-/* The pixels after the brightness curve, which the saturation grade is fitted on. */
+/* Pixels after the brightness curve, used to fit the saturation grade. */
 typedef struct CurvedPixels {
 	double* rgb;           /* 3 per pixel */
-	double* log_luminance; /* the luminance's log */
+	double* log_luminance; /* log luminance */
 	double* saturation;
-	double* sdr_saturation; /* EmberGen's display's */
+	double* sdr_saturation; /* saturation of EmberGen's display */
 } CurvedPixels;
 
-/* The factor that gives AgX's display of the pixels `picked` (n of them) EmberGen's saturation `target`, in median.
+/* Returns the factor that gives AgX's display of the n `picked` pixels EmberGen's saturation `target`, in median.
  * `work` holds n doubles. */
 static double rank_factor(const CurvedPixels* curved, const size_t* picked, size_t n, double target, double exposure, double* work) {
 	double low = 0.3, high = 4.0;
@@ -290,8 +289,8 @@ static double rank_factor(const CurvedPixels* curved, const size_t* picked, size
 	return sqrt(low * high);
 }
 
-/* One band of the saturation grade: its luminance, and its ranks' saturations and factors (1 for a rank of fewer than
- * 50 pixels). `in_band`: its m pixels. */
+/* Fits one band of the saturation grade: its luminance, and the saturation and factor of each level (factor 1 for
+ * levels with fewer than 50 pixels). `in_band` lists the band's m pixels. */
 static void fit_band(const CurvedPixels* curved, const size_t* in_band, size_t m, double exposure, SixwayLook* look, int band,
 					 double factors[LOOK_RANKS], double* work, double* sorted_in, double* sorted_out) {
 	for (size_t a = 0; a < m; ++a)
@@ -320,13 +319,13 @@ static void fit_band(const CurvedPixels* curved, const size_t* in_band, size_t m
 		for (size_t a = 0; a < n; ++a)
 			work[a] = curved->saturation[picked[a]];
 		look->band_saturation[band][rank] = median(work, n);
-		/* EmberGen's saturation at the same rank, in the same band */
+		/* EmberGen's saturation at the same level, in the same band */
 		const double target = quantile(sorted_out, m, (rank + 0.5) / LOOK_RANKS);
 		factors[rank]       = rank_factor(curved, picked, n, target, exposure, work);
 	}
 }
 
-/* The factors smoothed: the mean of their 3 x 3 neighbours' logs (the edges repeated), each kept within 0.4 to 2.5. */
+/* Smooths the factors: the mean log over each 3 x 3 neighbourhood (edges repeated), clamped to 0.4 to 2.5. */
 static void smooth_factors(const double factors[LOOK_BANDS][LOOK_RANKS], SixwayLook* look) {
 	for (int i = 0; i < LOOK_BANDS; ++i)
 		for (int j = 0; j < LOOK_RANKS; ++j) {
@@ -341,7 +340,7 @@ static void smooth_factors(const double factors[LOOK_BANDS][LOOK_RANKS], SixwayL
 		}
 }
 
-/* 3. The saturation grade, over 10 bands of the luminance after the curve and 5 ranks of saturation. */
+/* Step 3: fits the saturation grade over 10 bands of post-curve luminance and 5 saturation levels. */
 static void fit_saturation(const LookPixel* pixels, size_t count, SixwayLook* look, double* work) {
 	CurvedPixels curved = { malloc(sizeof(double) * 3 * count), malloc(sizeof(double) * count), malloc(sizeof(double) * count),
 							malloc(sizeof(double) * count) };
@@ -351,7 +350,7 @@ static void fit_saturation(const LookPixel* pixels, size_t count, SixwayLook* lo
 		curved.saturation[p]     = saturation(&curved.rgb[p * 3]);
 		curved.sdr_saturation[p] = saturation(pixels[p].sdr);
 	}
-	/* the bands: quantiles of the luminance */
+	/* band edges are luminance quantiles */
 	double* sorted = malloc(sizeof(double) * count);
 	memcpy(sorted, curved.log_luminance, sizeof(double) * count);
 	qsort(sorted, count, sizeof(double), compare_doubles);
@@ -370,7 +369,7 @@ static void fit_saturation(const LookPixel* pixels, size_t count, SixwayLook* lo
 		fit_band(&curved, in_band, m, look->exposure, look, band, factors[band], work, sorted_in, sorted_out);
 	}
 	smooth_factors((const double(*)[LOOK_RANKS])factors, look);
-	/* each band's saturations increase, for the interpolation */
+	/* make each band's saturations increasing, for the interpolation */
 	for (int band = 0; band < LOOK_BANDS; ++band) {
 		double highest = 0;
 		for (int rank = 0; rank < LOOK_RANKS; ++rank) {
@@ -382,7 +381,7 @@ static void fit_saturation(const LookPixel* pixels, size_t count, SixwayLook* lo
 	free(sorted), free(in_band), free(sorted_in), free(sorted_out);
 }
 
-/* How close the display gets to EmberGen's over every pixel, with AgX alone and with the look. */
+/* Measures the mean error against EmberGen's display over all pixels, with AgX alone and with the look. */
 static void measure_gaps(const LookPixel* pixels, size_t count, SixwayLook* look) {
 	double gap_agx = 0, gap_look = 0;
 	for (size_t p = 0; p < count; ++p) {
@@ -407,7 +406,7 @@ static void measure_gaps(const LookPixel* pixels, size_t count, SixwayLook* look
 int sixway_look_fit(const float* hdr, const float* sdr, size_t count, SixwayLook* look, char* err, size_t err_size) {
 	memset(look, 0, sizeof *look);
 	if (count < 1000) {
-		snprintf(err, err_size, "only %zu opaque pixels to fit the look on", count);
+		snprintf(err, err_size, "only %zu opaque pixels, too few to fit the look", count);
 		return 0;
 	}
 	LookPixel* pixels = malloc(sizeof(LookPixel) * count);
@@ -418,7 +417,7 @@ int sixway_look_fit(const float* hdr, const float* sdr, size_t count, SixwayLook
 	look->exposure = fit_exposure(pixels, count);
 	const int ok   = fit_curve(pixels, count, look, work);
 	if (!ok)
-		snprintf(err, err_size, "too few pixels in each band of brightness to fit the look");
+		snprintf(err, err_size, "too few pixels per brightness band to fit the look");
 	else {
 		fit_saturation(pixels, count, look, work);
 		measure_gaps(pixels, count, look);
@@ -427,9 +426,9 @@ int sixway_look_fit(const float* hdr, const float* sdr, size_t count, SixwayLook
 	return ok;
 }
 
-/* ---- From an export ---- */
+/* ---- Reading an export ---- */
 
-/* The frame numbers of a folder's EXR files (NAME_<frame>.exr), sorted, and the name before them. */
+/* Lists the frame numbers of a folder's EXR files (NAME_<frame>.exr), sorted, and writes the name prefix. */
 static int list_frames(const char* dir, char* prefix, size_t prefix_size, int** numbers) {
 	int    count = 0;
 	char** names = SDL_GlobDirectory(dir, "*.exr", 0, &count);
@@ -454,7 +453,7 @@ static int list_frames(const char* dir, char* prefix, size_t prefix_size, int** 
 	return found;
 }
 
-/* Whether `text` holds `part`, in any case. */
+/* Returns whether `text` contains `part`, ignoring case. */
 static int has_part(const char* text, const char* part) {
 	const size_t length = strlen(part);
 	for (; *text; ++text)
@@ -463,7 +462,7 @@ static int has_part(const char* text, const char* part) {
 	return 0;
 }
 
-/* Whether the channels hold `layer`.G and `layer`.B. */
+/* Returns whether the channels include `layer`.G and `layer`.B. */
 static int has_green_and_blue(char* const* channels, int count, const char* layer) {
 	const size_t length = strlen(layer);
 	int          green = 0, blue = 0;
@@ -473,9 +472,9 @@ static int has_green_and_blue(char* const* channels, int count, const char* laye
 	return green && blue;
 }
 
-/* The reason for no SDR layer: the picture's layers, each named once. */
+/* Writes the error for a missing SDR layer, listing each layer of the picture once. */
 static void list_layers(const char* path, char* const* channels, int count, char* err, size_t err_size) {
-	size_t      at          = (size_t)snprintf(err, err_size, "%s: no SDR layer (EmberGen's display of Render All); its layers:", path);
+	size_t      at          = (size_t)snprintf(err, err_size, "%s: no SDR layer (Render All as EmberGen displays it). Layers found:", path);
 	const char* last        = NULL;
 	int         last_length = 0;
 	for (int c = 0; c < count && at < err_size; ++c) {
@@ -487,9 +486,9 @@ static void list_layers(const char* path, char* const* channels, int count, char
 	}
 }
 
-/* The layer of cam_front's picture that holds EmberGen's display (its SDR output): one with "SDR" in its name and R,
- * G and B channels, preferring one named after Render All. Returns 1 and its name, or 0 with the layers found in err.
- */
+/* Finds the layer of cam_front's picture that holds EmberGen's display (its SDR output): a layer with "SDR" in its
+ * name and R, G and B channels, preferably one named after Render All. Returns 1 with its name, or 0 with the layers
+ * found in err. */
 static int find_sdr_layer(const char* path, char* layer, size_t layer_size, char* err, size_t err_size) {
 	char**    channels = NULL;
 	const int count    = exr_channel_names(path, &channels, err, err_size);
@@ -516,11 +515,11 @@ static int find_sdr_layer(const char* path, char* layer, size_t layer_size, char
 	return found;
 }
 
-/* The pictures of the fit's frames, read at the same time. */
+/* Pictures of the fit's frames, read in parallel. */
 typedef struct LookFrames {
 	const char*        export_dir;
 	const char*        prefix;
-	const char* const* channels; /* Render All's R, G, B and A, then the SDR layer's R, G and B */
+	const char* const* channels; /* Render All R, G, B and A, then the SDR layer's R, G and B */
 	const int*         numbers;
 	float**            hdr; /* per frame: RGBA per pixel, row by row */
 	float**            sdr; /* RGB per pixel */
@@ -554,7 +553,7 @@ static void read_look_frame(void* context, int i, int thread) {
 		free(planes[c]);
 }
 
-/* The opaque pixels of every frame, one frame after another, as the fit takes them; returns their count. */
+/* Collects the opaque pixels of every frame, in frame order. Returns their count. */
 static size_t opaque_pixels(const LookFrames* frames, int count, float** hdr, float** sdr) {
 	size_t opaque = 0;
 	for (int i = 0; i < count; ++i)
@@ -580,11 +579,11 @@ int sixway_look_from_export(const char* export_dir, SixwayLook* look, char* err,
 	snprintf(dir, sizeof dir, "%s/cam_front", export_dir);
 	const int all = list_frames(dir, prefix, sizeof prefix, &numbers);
 	if (all < 1) {
-		snprintf(err, err_size, "%s: no pictures to fit the look on", dir);
+		snprintf(err, err_size, "%s: no pictures to fit the look", dir);
 		free(numbers);
 		return 0;
 	}
-	/* up to LOOK_FRAMES frames, spread evenly */
+	/* up to LOOK_FRAMES frames, evenly spread */
 	const int count = all < LOOK_FRAMES ? all : LOOK_FRAMES;
 	int       picked[LOOK_FRAMES];
 	for (int i = 0; i < count; ++i)
@@ -619,7 +618,7 @@ int sixway_look_from_export(const char* export_dir, SixwayLook* look, char* err,
 	return ok;
 }
 
-/* ---- The JSON file ---- */
+/* ---- JSON file ---- */
 
 static void write_list(FILE* file, const double* values, int count) {
 	fputc('[', file);
@@ -676,8 +675,8 @@ int sixway_look_main(int argc, char** argv) {
 	}
 	sixway_look_write(file, &look, "");
 	fclose(file);
-	printf("LOOK fitted on %d frames, from the layer \"%s\": exposure %.4f; the mean gap to EmberGen's display is %.4f "
-		   "with the look, %.4f without it (%.1f s)\n",
+	printf("LOOK fitted on %d frames from layer \"%s\": exposure %.4f, mean error against EmberGen's display %.4f "
+		   "with the look and %.4f without (%.1f s)\n",
 		   look.frames, look.sdr_layer, look.exposure, look.gap_look, look.gap_agx, now_s() - start);
 	return 0;
 }

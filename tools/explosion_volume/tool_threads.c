@@ -1,6 +1,4 @@
-/*
- * Threads and time for the explosion tools (tool_threads.h).
- */
+/* Thread pool and timer (tool_threads.h). */
 #include "tool_threads.h"
 
 #include <SDL3/SDL.h>
@@ -15,7 +13,7 @@ typedef struct ItemPool {
 	ItemFunc      func;
 	void*         context;
 	int           count, chunk;
-	SDL_AtomicInt next; /* the first item not handed out yet */
+	SDL_AtomicInt next; /* next item to hand out */
 } ItemPool;
 
 typedef struct PoolThread {
@@ -23,7 +21,8 @@ typedef struct PoolThread {
 	int       index;
 } PoolThread;
 
-/* Takes chunks of items until none are left. One item at a time, the shared counter cost more than small items. */
+/* Worker loop: takes chunks of items until none are left. Taking one item at a time, the shared counter cost more than
+ * the small items themselves. */
 static int SDLCALL run_items(void* user) {
 	const PoolThread* thread = user;
 	ItemPool*         pool   = thread->pool;
@@ -45,7 +44,7 @@ void parallel_for(int count, ItemFunc func, void* context) {
 void parallel_for_threads(int count, int max_threads, ItemFunc func, void* context) {
 	max_threads           = max_threads < 1 ? 1 : max_threads > MAX_THREADS ? MAX_THREADS : max_threads;
 	const int threads     = max_threads < count ? max_threads : count;
-	/* about 8 chunks per thread, so that the threads still finish at about the same time */
+	/* about 8 chunks per thread, so the threads finish at about the same time */
 	const int chunk       = threads > 0 && count / (8 * threads) > 1 ? count / (8 * threads) : 1;
 	ItemPool  pool        = { func, context, count, chunk };
 	SDL_SetAtomicInt(&pool.next, 0);
@@ -55,7 +54,7 @@ void parallel_for_threads(int count, int max_threads, ItemFunc func, void* conte
 		args[i]    = (PoolThread) { &pool, i };
 		handles[i] = SDL_CreateThread(run_items, "items", &args[i]);
 	}
-	/* this thread works too */
+	/* the calling thread works too */
 	args[0] = (PoolThread) { &pool, 0 };
 	run_items(&args[0]);
 	for (int i = 1; i < threads; ++i)

@@ -1,8 +1,8 @@
 /*
- * numpy's file formats (numpy_files.h).
+ * numpy file formats (numpy_files.h).
  *
- * An .npy file is a magic string, a version, the length of a text header, the header (a Python dict with the type, the
- * order and the shape, padded with spaces so that the data starts at a multiple of 64 bytes) and the data. An .npz
+ * An .npy file holds a magic string, a version, the length of a text header, the header (a Python dict with the type,
+ * the order and the shape, padded with spaces so the data starts at a multiple of 64 bytes), then the data. An .npz
  * archive is a zip file of .npy files.
  */
 #include "numpy_files.h"
@@ -13,7 +13,7 @@
 
 #include "tool_text.h"
 
-/* At most this many arrays in an .npz archive that write_npz writes. */
+/* Most arrays write_npz writes to one archive. */
 #define NPZ_MAX_ARRAYS 8
 
 uint16_t float_to_half(float value) {
@@ -40,7 +40,7 @@ uint16_t float_to_half(float value) {
 	}
 	uint32_t       half      = (uint32_t)exponent << 10 | mantissa >> 13;
 	const uint32_t remainder = mantissa & 0x1fff;
-	/* rounded to the nearest, ties to even; a carry into the exponent is the right rounding */
+	/* round to nearest, ties to even; a carry into the exponent is correct */
 	if (remainder > 0x1000 || (remainder == 0x1000 && (half & 1)))
 		++half;
 	return (uint16_t)(sign | half);
@@ -52,7 +52,7 @@ float half_to_float(uint16_t half) {
 	if (exponent == 0 && !mantissa)
 		bits = sign;
 	else if (exponent == 0) {
-		/* a subnormal half is a normal float: shift the mantissa until its leading 1 is out */
+		/* a subnormal half is a normal float: shift the mantissa until its leading 1 drops out */
 		int      shifts = -1;
 		uint32_t m      = mantissa;
 		do {
@@ -69,8 +69,8 @@ float half_to_float(uint16_t half) {
 	return value;
 }
 
-/* The text header of an .npy file of type `type` (such as '<f2') and shape `shape` (such as "(3, 3, 3)"), padded so
- * that the data starts at a multiple of 64 bytes, newline included. Returns its length. */
+/* Writes the text header of an .npy file of type `type` (such as '<f2') and shape `shape` (such as "(3, 3, 3)"),
+ * padded so the data starts at a multiple of 64 bytes. Returns its length. */
 static int npy_header(char* out, size_t size, const char* type, const char* shape) {
 	int length = snprintf(out, size, "{'descr': '%s', 'fortran_order': False, 'shape': %s, }", type, shape);
 	while ((10 + length + 1) % 64)
@@ -79,7 +79,7 @@ static int npy_header(char* out, size_t size, const char* type, const char* shap
 	return length;
 }
 
-/* An .npy file's first bytes: the magic string, version 1.0, and the header's length. */
+/* Writes the first 10 bytes of an .npy file: magic string, version 1.0 and header length. */
 static void npy_prefix(uint8_t out[10], int header_length) {
 	memcpy(out, "\x93NUMPY\x01\x00", 8);
 	out[8] = (uint8_t)(header_length & 0xff);
@@ -114,19 +114,6 @@ int write_npy_cube_f16(const char* path, const float* values, int n) {
 	return ok;
 }
 
-int write_npy_f32(const char* path, const float* values, int dimensions, const int* shape) {
-	char   text[128] = "(";
-	size_t count     = 1;
-	for (int i = 0; i < dimensions; ++i) {
-		char size[24];
-		snprintf(size, sizeof size, i ? ", %d" : "%d", shape[i]);
-		strcat(text, size);
-		count *= (size_t)shape[i];
-	}
-	strcat(text, ")");
-	return write_npy(path, "<f4", text, values, count * sizeof(float));
-}
-
 float* load_npy_cube(const char* path, int* n) {
 	size_t size = 0;
 	char*  data = read_file(path, &size);
@@ -156,7 +143,7 @@ float* load_npy_cube(const char* path, int* n) {
 		}
 	}
 	if (!out)
-		fprintf(stderr, "%s: not a float16 cube .npy\n", path);
+		fprintf(stderr, "%s: not a float16 .npy cube\n", path);
 	free(data);
 	return out;
 }
@@ -191,7 +178,7 @@ static void put32(FILE* file, uint32_t value) {
 	put16(file, value >> 16);
 }
 
-/* One array as a whole .npy file in memory, malloc'd; its size in *size. */
+/* Builds the complete .npy file of one array in a malloc'd buffer, and stores its size in *size. */
 static uint8_t* npz_member(const NpyArray* array, size_t* size) {
 	char shape[64], header[256];
 	if (array->dimensions == 0)
@@ -212,8 +199,8 @@ static uint8_t* npz_member(const NpyArray* array, size_t* size) {
 	return member;
 }
 
-/* A zip entry's fields from the version needed to the name's length, shared by its local header and its entry in the
- * central directory: stored (no compression), dated 1 January 1980. */
+/* Writes the fields that a zip entry's local header and central directory entry share, from the version needed to
+ * the name's length: stored without compression, dated 1 January 1980. */
 static void put_entry_fields(FILE* file, uint32_t crc, uint32_t size, const char* name) {
 	put16(file, 20); /* version 2.0 */
 	put16(file, 0);  /* flags */
@@ -242,7 +229,7 @@ int write_npz(const char* path, const NpyArray* arrays, int count) {
 		sizes[a]   = (uint32_t)size;
 		crcs[a]    = crc32_of(member, size);
 		offsets[a] = (uint32_t)ftell(file);
-		put32(file, 0x04034b50); /* a local file header */
+		put32(file, 0x04034b50); /* local file header */
 		put_entry_fields(file, crcs[a], sizes[a], names[a]);
 		fwrite(names[a], 1, strlen(names[a]), file);
 		fwrite(member, 1, size, file);
@@ -250,7 +237,7 @@ int write_npz(const char* path, const NpyArray* arrays, int count) {
 	}
 	const uint32_t directory = (uint32_t)ftell(file);
 	for (int a = 0; a < count; ++a) {
-		put32(file, 0x02014b50); /* a central directory entry */
+		put32(file, 0x02014b50); /* central directory entry */
 		put16(file, 20);         /* made by version 2.0 */
 		put_entry_fields(file, crcs[a], sizes[a], names[a]);
 		put16(file, 0); /* comment */
@@ -261,7 +248,7 @@ int write_npz(const char* path, const NpyArray* arrays, int count) {
 		fwrite(names[a], 1, strlen(names[a]), file);
 	}
 	const uint32_t directory_size = (uint32_t)ftell(file) - directory;
-	put32(file, 0x06054b50); /* the end of the central directory */
+	put32(file, 0x06054b50); /* end of the central directory */
 	put16(file, 0);
 	put16(file, 0);
 	put16(file, (unsigned)count);
@@ -272,8 +259,8 @@ int write_npz(const char* path, const NpyArray* arrays, int count) {
 	return !fclose(file);
 }
 
-/* A zip entry's compressed size from its ZIP64 extra field (id 1: the uncompressed size, then the compressed one, 8
- * bytes each), which numpy writes. Returns `fallback` without it. */
+/* Returns a zip entry's compressed size from its ZIP64 extra field (id 1: uncompressed size, then compressed size, 8
+ * bytes each), which numpy writes. Returns `fallback` if there's no such field. */
 static uint64_t zip64_compressed_size(const uint8_t* extra, size_t length, uint64_t fallback) {
 	for (size_t at = 0; at + 4 <= length;) {
 		const uint8_t* field = extra + at;
@@ -289,8 +276,8 @@ static uint64_t zip64_compressed_size(const uint8_t* extra, size_t length, uint6
 	return fallback;
 }
 
-/* Reads the float64 or float32 values of the .npy file at `npy` into out; returns their count, or -1 for another
- * type or more than max. */
+/* Reads the float64 or float32 values of the .npy data at `npy` into out. Returns their count, or -1 for another
+ * type or more than max values. */
 static int read_npy_values(const char* npy, uint64_t size, double* out, int max) {
 	const size_t header_length = (unsigned char)npy[8] | (unsigned char)npy[9] << 8;
 	const char*  header        = npy + 10;
@@ -324,7 +311,7 @@ int read_npz_array(const char* path, const char* name, double* out, int max) {
 	snprintf(wanted, sizeof wanted, "%s.npy", name);
 	int    result = -1;
 	size_t at     = 0;
-	/* the local file headers, one after another */
+	/* walk the local file headers in order */
 	while (at + 30 <= size && !memcmp(data + at, "PK\x03\x04", 4)) {
 		const uint8_t* header       = (const uint8_t*)data + at;
 		const unsigned method       = header[8] | header[9] << 8;

@@ -1,14 +1,14 @@
 /*
- * The calibration of a six-way export (sixway.h): what the cameras see and how EmberGen draws the smoke, measured from
- * the front and right cameras' alpha on three frames.
+ * Calibration of a six-way export (sixway.h): measures the camera framing and how EmberGen renders the smoke, from the
+ * front and right cameras' alpha on three frames.
  *
- *   - The framing: the width of the cameras' pictures and their centres. The VDB's density, summed along each
- *     camera's view, gives an opacity 1 - exp(-k sum); a golden-section search finds the width and centre at which it
- *     matches the alpha best, k fitted at each try.
- *   - The sharpening: EmberGen's raymarch sharpens the density. The amount of an unsharp mask (over half a voxel) that
- *     gives the front view's opacity the alpha's fine detail, found by bisection.
+ *   - Framing: the picture width and centre. The VDB density summed along each camera's view gives an opacity
+ *     1 - exp(-k sum). A golden-section search finds the width and centre where it best matches the alpha, fitting k
+ *     at each try.
+ *   - Sharpening: EmberGen's raymarch sharpens the density. Bisection finds the strength of an unsharp mask (radius
+ *     half a voxel) that gives the front view's opacity the same fine detail as the alpha.
  *
- * The three frames are measured at the same time, each on its own thread. The bake uses their means.
+ * The three frames are measured in parallel, one per thread, and the bake uses the means.
  */
 #include <math.h>
 #include <stdio.h>
@@ -20,26 +20,26 @@
 #include "tool_threads.h"
 #include "vdb_read.h"
 
-/* The calibration compares pictures of this size: EmberGen's, halved. */
+/* Picture size used for the calibration: EmberGen's, halved. */
 #define CALIBRATION_SIZE 512
 
-/* ---- Pictures of the density summed along a camera's view ---- */
+/* ---- Density columns along a camera's view ---- */
 
-/* The density of a frame summed along a camera's view: a picture of n x n columns, [right][up], in voxels of the grid,
- * with the grid's origin along the picture's right and up axes. */
+/* Density of a frame summed along a camera's view: n x n columns indexed [right][up] in grid voxels, with the grid's
+ * origin along the picture's right and up axes. */
 typedef struct ColumnPicture {
 	const float* columns;
 	int          n;
 	double       voxel, origin_right, origin_up;
 } ColumnPicture;
 
-/* Where a camera's picture is: its width in metres and its centre along its right and up axes. */
+/* Framing of a camera's picture: width in metres, and centre along the picture's right and up axes. */
 typedef struct Framing {
 	double width, centre_right, centre_up;
 } Framing;
 
-/* The columns read at the centres of CALIBRATION_SIZE^2 pixels of a picture framed as `framing`: bilinearly, or with
- * Catmull-Rom at twice the size and then averaged over 2 x 2 (`cubic`). */
+/* Samples the columns at the centres of CALIBRATION_SIZE^2 pixels of a picture framed as `framing`. Samples
+ * bilinearly, or with `cubic`, with Catmull-Rom at twice the size and then a 2 x 2 average. */
 static void sample_columns(const ColumnPicture* picture, const Framing* framing, int cubic, float* out) {
 	const int scale = cubic ? 2 : 1, size = CALIBRATION_SIZE * scale, n = picture->n;
 	for (size_t q = 0; q < (size_t)CALIBRATION_SIZE * CALIBRATION_SIZE; ++q)
@@ -77,15 +77,15 @@ static void sample_columns(const ColumnPicture* picture, const Framing* framing,
 	}
 }
 
-/* The values where both the column and the alpha are 0 add exactly 0 to the errors, so they're left out, and
- * exp(-k 0) is 1: most of a picture has no smoke. */
+/* Pixels where both the column and the alpha are 0 add exactly 0 to the error (exp(-k 0) is 1), so they're skipped.
+ * Most of a picture has no smoke. */
 double sixway_fit_extinction(const float* column, const float* alpha, size_t count, double* k) {
 	float* pairs = malloc(sizeof(float) * 2 * (count ? count : 1));
 	size_t kept  = 0;
 	for (size_t q = 0; q < count; ++q)
 		if (column[q] != 0.0f || alpha[q] != 0.0f)
 			pairs[2 * kept] = column[q], pairs[2 * kept + 1] = alpha[q], ++kept;
-	/* a golden-section search over k from 0.3 to 20 */
+	/* golden-section search over k from 0.3 to 20 */
 	double low = 0.3, high = 20, error1 = 0, error2 = 0;
 	for (int step = 0; step < 30; ++step) {
 		const double k1 = low + (high - low) * 0.382, k2 = low + (high - low) * 0.618;
@@ -106,7 +106,7 @@ double sixway_fit_extinction(const float* column, const float* alpha, size_t cou
 	return fmin(error1, error2);
 }
 
-/* A Gaussian blur of a picture in place, over `sigma` pixels, 0 outside it. */
+/* Blurs a picture in place with a Gaussian of `sigma` pixels, treating the outside as 0. */
 static void blur_picture(float* picture, int width, int height, double sigma) {
 	const int radius = (int)ceil(3 * sigma);
 	double    kernel[64], sum = 0;
@@ -134,7 +134,7 @@ static void blur_picture(float* picture, int width, int height, double sigma) {
 	free(along_x);
 }
 
-/* The picture's fine detail: the mean of |picture - its blur over 1.5 pixels| where the alpha is over 0.3. */
+/* Measures fine detail: the mean of |picture - picture blurred over 1.5 pixels| where the alpha is over 0.3. */
 static double fine_detail(const float* picture, const float* alpha) {
 	float* blurred = malloc(sizeof(float) * CALIBRATION_SIZE * CALIBRATION_SIZE);
 	memcpy(blurred, picture, sizeof(float) * CALIBRATION_SIZE * CALIBRATION_SIZE);
@@ -148,9 +148,9 @@ static double fine_detail(const float* picture, const float* alpha) {
 	return count ? sum / count : 0;
 }
 
-/* ---- The framing ---- */
+/* ---- Framing ---- */
 
-/* A camera's framing being searched: its columns against its alpha. */
+/* Framing search state for one camera: its columns and its alpha. */
 typedef struct FramingSearch {
 	const ColumnPicture* picture;
 	const float*         alpha;
@@ -158,14 +158,14 @@ typedef struct FramingSearch {
 	float*               sampled; /* CALIBRATION_SIZE^2 */
 } FramingSearch;
 
-/* How far the opacity of the columns framed so is from the alpha, k fitted. */
+/* Returns the error between the alpha and the opacity of the columns with this framing, fitting k. */
 static double framing_error(FramingSearch* search) {
 	double k;
 	sample_columns(search->picture, &search->framing, 0, search->sampled);
 	return sixway_fit_extinction(search->sampled, search->alpha, (size_t)CALIBRATION_SIZE * CALIBRATION_SIZE, &k);
 }
 
-/* A golden-section search of one of the framing's values (`value`, in search->framing) from low to high. */
+/* Golden-section search of one framing value (`value`, inside search->framing) from low to high. */
 static void golden_search(double* value, double low, double high, FramingSearch* search) {
 	for (int step = 0; step < 18; ++step) {
 		const double try1 = low + (high - low) * 0.382, try2 = low + (high - low) * 0.618;
@@ -181,8 +181,8 @@ static void golden_search(double* value, double low, double high, FramingSearch*
 	*value = 0.5 * (low + high);
 }
 
-/* The first guess of the front camera's framing, from the extents: the alpha's box in pixels against the VDB's
- * opacity box in metres. Returns 0 without smoke in either. */
+/* Guesses the front camera's framing by matching the alpha's bounding box in pixels to the VDB opacity's bounding
+ * box in metres. Returns 0 if either has no smoke. */
 static int first_framing(const ColumnPicture* picture, const float* alpha, Framing* framing) {
 	const int n   = picture->n;
 	int       px0 = CALIBRATION_SIZE, px1 = -1, py0 = CALIBRATION_SIZE, py1 = -1, x0 = n, x1 = -1, z0 = n, z1 = -1;
@@ -205,7 +205,7 @@ static int first_framing(const ColumnPicture* picture, const float* alpha, Frami
 	return 1;
 }
 
-/* The front camera's width and centre: 4 rounds of searches, each over a narrower span. */
+/* Searches the front camera's width and centre in 4 rounds, each over a narrower range. */
 static void search_front(FramingSearch* search) {
 	double width_span = 0.1 * search->framing.width, centre_span = 0.05 * search->framing.width;
 	for (int round = 0; round < 4; ++round, width_span *= 0.3, centre_span *= 0.3) {
@@ -216,7 +216,7 @@ static void search_front(FramingSearch* search) {
 	}
 }
 
-/* The right camera's centre along y (its right is +y), with the front camera's width and height. */
+/* Searches the right camera's centre along y (its right axis is +y), keeping the front camera's width and height. */
 static void search_right(FramingSearch* search) {
 	double span = 0.05 * search->framing.width;
 	for (int round = 0; round < 4; ++round, span *= 0.3) {
@@ -225,7 +225,7 @@ static void search_right(FramingSearch* search) {
 	}
 }
 
-/* The correlation of the opacity, k fitted, with the alpha, where either has smoke. */
+/* Returns the correlation between the opacity (with k fitted) and the alpha, over pixels where either has smoke. */
 static double alpha_correlation(const ColumnPicture* picture, const Framing* framing, const float* alpha, float* sampled) {
 	double k;
 	sample_columns(picture, framing, 0, sampled);
@@ -241,8 +241,8 @@ static double alpha_correlation(const ColumnPicture* picture, const Framing* fra
 	return count > 1 && variance_o > 0 && variance_a > 0 ? (sum_oa - sum_o * sum_a / count) / sqrt(variance_o * variance_a) : 0;
 }
 
-/* The sharpening that gives the front view's opacity the alpha's fine detail: the unsharp mask's amount, from 0 to
- * 4, by bisection; 0 when the view is as sharp as EmberGen's already. */
+/* Finds by bisection the unsharp mask strength, from 0 to 4, that gives the front view's opacity the same fine detail
+ * as the alpha. Returns 0 if the view is already as sharp as EmberGen's. */
 static double find_sharpening(const ColumnPicture* picture, const Framing* framing, const float* alpha, float* sampled) {
 	const int    n         = picture->n;
 	const size_t count     = (size_t)n * n;
@@ -278,9 +278,9 @@ static double find_sharpening(const ColumnPicture* picture, const Framing* frami
 	return amount;
 }
 
-/* ---- One frame ---- */
+/* ---- Per-frame measurement ---- */
 
-/* A camera's alpha at CALIBRATION_SIZE, averaged over 2 x 2 of EmberGen's pixels. */
+/* Reads a camera's alpha at CALIBRATION_SIZE, averaging 2 x 2 EmberGen pixels. */
 static int read_alpha(const SixwayExport* export, int camera, int frame, float* alpha, char* err, size_t err_size) {
 	char        path[1200];
 	const char* channel[1] = { "Render All.A" };
@@ -303,7 +303,7 @@ static int read_alpha(const SixwayExport* export, int camera, int frame, float* 
 	return 1;
 }
 
-/* One frame's measurements. */
+/* Measurements of one frame. */
 typedef struct CalibrationFrame {
 	const SixwayExport* export;
 	int                 frame, ok;
@@ -311,8 +311,8 @@ typedef struct CalibrationFrame {
 	char                err[1024];
 } CalibrationFrame;
 
-/* The density summed along the front camera's view (y: front[x][z]) and the right camera's (x: right[y][z]), in
- * metres of density. */
+/* Sums the density along the front camera's view (along y: front[x][z]) and the right camera's (along x:
+ * right[y][z]), in density times metres. */
 static void sum_columns(const VdbDense* density, float* front, float* right) {
 	const int    n     = density->size[0];
 	const double voxel = density->voxel[0];
@@ -324,7 +324,7 @@ static void sum_columns(const VdbDense* density, float* front, float* right) {
 			}
 }
 
-/* The frame's measurements, from its VDB's density and the front and right cameras' alpha. */
+/* Measures one frame from its VDB density and the front and right cameras' alpha. */
 static void measure_frame(CalibrationFrame* result, const VdbDense* density, const float* front_alpha, const float* right_alpha,
 						  float* sampled) {
 	const int    n            = density->size[0];
@@ -335,7 +335,7 @@ static void measure_frame(CalibrationFrame* result, const VdbDense* density, con
 	const ColumnPicture right = { right_sums, n, density->voxel[0], density->translation[1], density->translation[2] };
 	FramingSearch       front_search = { &front, front_alpha, { 0, 0, 0 }, sampled };
 	if (!first_framing(&front, front_alpha, &front_search.framing)) {
-		snprintf(result->err, sizeof result->err, "frame %d: no smoke to measure the framing on", result->frame);
+		snprintf(result->err, sizeof result->err, "frame %d: no smoke to measure the framing", result->frame);
 		free(front_sums), free(right_sums);
 		return;
 	}
@@ -344,12 +344,12 @@ static void measure_frame(CalibrationFrame* result, const VdbDense* density, con
 	FramingSearch  right_search = { &right, right_alpha, { framing->width, 0, framing->centre_up }, sampled };
 	search_right(&right_search);
 	const double front_error = framing_error(&front_search);
-	/* how well the VDB's opacity matches the alpha there: the bake stops below 0.98 */
+	/* how well the VDB's opacity matches the alpha; the bake stops below 0.98 */
 	const double correlation = alpha_correlation(&front, framing, front_alpha, sampled);
 	if (correlation < 0.98) {
 		snprintf(result->err, sizeof result->err,
-				 "frame %d: the VDB's opacity matches the front camera's alpha poorly (correlation %.3f, under 0.98): check that "
-				 "the cameras are level, at yaw 0, 90 and -90, and that the VDB and the pictures come from one export",
+				 "frame %d: the VDB's opacity matches the front camera's alpha poorly (correlation %.3f, under 0.98). Check that "
+				 "the cameras are level, at yaw 0, 90 and -90, and that the VDB and the pictures come from the same export",
 				 result->frame, correlation);
 		free(front_sums), free(right_sums);
 		return;
@@ -409,11 +409,11 @@ int sixway_calibrate(const SixwayExport* export, const int* frames, int count, S
 	calibration->width = sum_width / count, calibration->sharpening = sum_sharpening / count;
 	for (int a = 0; a < 3; ++a)
 		calibration->centre[a] = sum_centre[a] / count;
-	printf("CALIBRATION: width %.3f m (frames within %.3f%%), centre %.3f %.3f %.3f m, sharpening %.3f\n", calibration->width,
+	printf("CALIBRATION: width %.3f m (frames agree within %.3f%%), centre %.3f %.3f %.3f m, sharpening %.3f\n", calibration->width,
 		   100 * (widest - narrowest) / calibration->width, calibration->centre[0], calibration->centre[1], calibration->centre[2],
 		   calibration->sharpening);
 	if ((widest - narrowest) / calibration->width > 0.01) {
-		fprintf(stderr, "the frames disagree on the cameras' width by more than 1%%: the VDB doesn't line up with the pictures\n");
+		fprintf(stderr, "the frames disagree on the cameras' width by more than 1%%, so the VDB doesn't line up with the pictures\n");
 		return 0;
 	}
 	fflush(stdout);

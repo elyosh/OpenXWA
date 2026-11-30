@@ -1,6 +1,4 @@
-/*
- * Files and text for the explosion tools (tool_text.h).
- */
+/* File, JSON and command-line parsing helpers (tool_text.h). */
 #include "tool_text.h"
 
 #include <math.h>

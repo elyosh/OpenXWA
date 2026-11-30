@@ -1,22 +1,21 @@
 /*
- * A six-way frame's light and maps (sixway.h).
+ * Light and maps of a six-way frame (sixway.h).
  *
- * Per frame:
- *   - the density is sharpened by the calibration's amount, and k, the extinction, is measured from the front
- *     camera's alpha;
- *   - each voxel's optical depth toward each of the six axes, and the light from all around: exp(-m depth) averaged
+ * For each frame:
+ *   - sharpens the density by the calibrated amount, and measures k, the extinction, from the front camera's alpha;
+ *   - computes each voxel's optical depth toward each of the six axes, and the ambient light: exp(-m depth) averaged
  *     over the six axes, for m = 0.25 and 1;
- *   - for each camera, its view of the smoke lit from +X: 6 shadow strengths (exp(-s depth), s from 1/16 to 2) and the
- *     2 terms of the light from all around, each weighted by what the voxel shows (its opacity times the transmittance
- *     in front of it), and EmberGen's Six Point channel for +X; each term is multiplied by the smoke's brightness (the
- *     Albedo pass over the alpha). Their weights are solved against EmberGen's light (Render All minus Emissive +
- *     Scattering): the brightness over all the pixels, each counting less the brighter its fire (the two passes hold
- *     slightly different fire); then the colour per channel over the pixels whose fire is weak, each weight pulled
- *     toward the frame's single colour, so that a term those pixels don't constrain keeps it;
- *   - the front view, lit from each of the six-way's axes with the weights of its angle: the four side lights use the
- *     front camera's, the light from the viewer's side the right camera's, and the light from behind the left
- *     camera's.
- * The views march along the grid's lines, one sample per voxel, and are read at the pictures' pixels with Catmull-Rom
+ *   - renders each camera's view of the smoke lit from +X as separate terms: 6 shadow strengths (exp(-s depth), s from
+ *     1/16 to 2) and the 2 ambient terms, each weighted by what the voxel shows (its opacity times the transmittance in
+ *     front of it), plus EmberGen's Six Point channel for +X. Each term is multiplied by the smoke brightness (Albedo
+ *     pass divided by alpha). The term weights are solved against EmberGen's light (Render All minus Emissive +
+ *     Scattering) in two stages. First the brightness, over all pixels, with less weight on pixels with brighter fire,
+ *     since the two passes contain slightly different fire. Then the colour per channel, over the pixels with weak
+ *     fire, with each weight pulled toward the frame's overall colour, so terms these pixels don't constrain keep it;
+ *   - renders the front view lit from each of the six-way axes, using the weights of the matching angle: the front
+ *     camera's for the four side lights, the right camera's for light from the viewer's side, and the left camera's
+ *     for light from behind.
+ * Views march along grid lines, one sample per voxel, and are resampled at the picture pixels with Catmull-Rom
  * interpolation.
  */
 #include <math.h>
@@ -28,40 +27,40 @@
 #include "sixway.h"
 #include "tool_threads.h"
 
-/* The solves compare pictures of this size: EmberGen's, averaged over 4 x 4 pixels. */
+/* Picture size for the solves: EmberGen's pictures averaged over 4 x 4 pixels. */
 #define SOLVE_SIZE 256
-/* A camera's terms: the 6 shadow strengths and the 2 terms of the light from all around. */
+/* Terms of a camera view: 6 shadow strengths and 2 ambient terms. */
 #define CAMERA_TERMS 8
-/* The front view's terms: 6 lights times 6 shadow strengths, the 2 terms of the light from all around, and the 3
- * moments of the optical depth along the view. */
+/* Terms of the front view: 6 lights times 6 shadow strengths, 2 ambient terms, and 3 moments of the optical depth
+ * along the view. */
 #define FRONT_TERMS (6 * 6 + 2 + 3)
 #define FRONT_AROUND 36
 #define FRONT_MOMENTS 38
 #define MAX_TERMS 12
-/* How strongly each colour weight is pulled toward the frame's single colour, against the term's weight over all the
- * pixels (measured on game_explosion_1-AM and aerial_explosion_1_002). */
+/* Strength of the pull of each colour weight toward the frame's overall colour, relative to the term's weight over
+ * all pixels (tuned on game_explosion_1-AM and aerial_explosion_1_002). */
 #define COLOUR_PULL 0.01
-/* The weakest shadow strength; each next one is twice as strong, up to 2. */
+/* Weakest shadow strength; each next one is twice as strong, up to 2. */
 #define WEAKEST_SHADOW 0.0625
-/* A view stops when its transmittance falls under this, and the depth's moments when the optical depth reaches
- * DEPTH_OPAQUE (2% left). */
+/* A view ray stops when its transmittance falls below VIEW_OPAQUE. The depth moments stop when the optical depth
+ * reaches DEPTH_OPAQUE (2% transmittance). */
 #define VIEW_OPAQUE 1e-6
 #define DEPTH_OPAQUE 3.912
 
 const char* const CAMERA_FOLDERS[CAMERAS] = { "cam_front", "cam_right", "cam_left" };
 
-/* The light from all around: exp(-m depth) averaged over the six axes, for these m. */
+/* Values of m for the ambient terms, exp(-m depth) averaged over the six axes. */
 static const double AROUND_STRENGTHS[2] = { 0.25, 1.0 };
-/* Each camera's picture's right: the grid's axis and its sign. */
+/* Grid axis and sign of each camera picture's right. */
 static const int CAMERA_RIGHT_AXIS[CAMERAS] = { 0, 1, 1 }, CAMERA_RIGHT_SIGN[CAMERAS] = { 1, 1, -1 };
-/* The six-way's responses (+X, -X, +Y, -Y, +Z, -Z): the world axis the light comes from (0 +x, 1 -x, 2 +y, 3 -y, 4 +z,
- * 5 -z), the angle whose weights they use (0 side, 1 front-lit, 2 backlit), and the front picture's Six Point channel
- * (in CAMERA_CHANNELS' order). */
+/* For each six-way response (+X, -X, +Y, -Y, +Z, -Z): the world axis the light comes from (0 +x, 1 -x, 2 +y, 3 -y,
+ * 4 +z, 5 -z), the angle whose weights it uses (0 side, 1 front-lit, 2 backlit), and the front picture's Six Point
+ * channel (index into CAMERA_CHANNELS). */
 static const int RESPONSE_LIGHT_AXIS[6] = { 0, 1, 4, 5, 3, 2 }, RESPONSE_ANGLE[6] = { 0, 0, 0, 0, 1, 2 };
 static const int RESPONSE_SIX_POINT[6] = { 7, 10, 9, 11, 13, 12 };
 static const double LUMINANCE[3]       = { 0.2126, 0.7152, 0.0722 };
 
-/* The cameras' channels. The front camera reads all 14; the side cameras the first 9, or 8 without Albedo. */
+/* Camera channels. The front camera reads all 14; the side cameras read the first 9, or 8 without Albedo. */
 enum { CHANNEL_EMISSIVE = 0, CHANNEL_RENDER_ALL = 3, CHANNEL_ALPHA = 6, CHANNEL_SIX_POINT_X = 7, CHANNEL_ALBEDO = 8 };
 static const char* const CAMERA_CHANNELS[14] = { "Emissive + Scattering.R", "Emissive + Scattering.G", "Emissive + Scattering.B",
 												 "Render All.R",            "Render All.G",            "Render All.B",
@@ -69,23 +68,23 @@ static const char* const CAMERA_CHANNELS[14] = { "Emissive + Scattering.R", "Emi
 												 "Six Point 1 (TLR).R",     "Six Point 1 (TLR).G",     "Six Point 2 (BBF).R",
 												 "Six Point 2 (BBF).G",     "Six Point 2 (BBF).B" };
 
-/* ---- The grid's passes ----
+/* ---- Grid passes ----
  *
- * The passes go through memory in order: each item is a plane of the grid (x, or y for the lines along x), and the
- * lines along the slow axes are handled a row of z at a time, with a running value per z. Along each line, the
- * arithmetic and its order are the line's own. */
+ * The passes read memory in order. Each item is one plane of the grid (an x plane, or a y plane for lines along x).
+ * Lines along the slow axes are processed one row of z at a time, with a running value per z. Each line's arithmetic
+ * and order of operations are the same as when processed alone. */
 
 typedef struct GridPass {
 	int          n, axis, toward_end; /* toward_end: 1 toward the axis's end, -1 toward its start */
 	const float* kernel;
 	int          radius;
 	double       amount;
-	float *      in, *out;  /* the blur: in, out; the depths: the extinction, the depths */
-	float*       around[2]; /* the light from all around */
-	int          first;     /* the first axis's depths write the light from all around instead of adding to it */
+	float *      in, *out;  /* blur: input and output; depths: extinction and depths */
+	float*       around[2]; /* ambient light */
+	int          first;     /* 1 for the first axis, whose depths write the ambient light instead of adding to it */
 } GridPass;
 
-/* The blur along pass->axis of plane x (all y and z): the taps from -radius to radius inside the grid. */
+/* Blurs plane x (all y and z) along pass->axis, with taps from -radius to radius clipped to the grid. */
 static void blur_plane(void* context, int x, int thread) {
 	(void)thread;
 	const GridPass* pass = context;
@@ -120,7 +119,8 @@ static void blur_plane(void* context, int x, int thread) {
 	}
 }
 
-/* The sharpening's last step on plane x: density (pass->out) + amount (density - blurred, pass->in), at least 0. */
+/* Last sharpening step on plane x: density (pass->out) + amount (density - blurred density in pass->in), clamped at
+ * 0. */
 static void sharpen_plane(void* context, int x, int thread) {
 	(void)thread;
 	const GridPass* pass    = context;
@@ -131,8 +131,8 @@ static void sharpen_plane(void* context, int x, int thread) {
 		density[q] = fmaxf(0.0f, (float)(density[q] + pass->amount * (density[q] - blurred[q])));
 }
 
-/* Sharpens the density in place: density + amount (density - its Gaussian blur over sigma voxels), at least 0, as
- * EmberGen's raymarch sharpening was measured. a and b: two grids of scratch. */
+/* Sharpens the density in place: density + amount (density - Gaussian blur over sigma voxels), clamped at 0, which
+ * matches the sharpening measured in EmberGen's raymarch. a and b are scratch grids. */
 static void sharpen_grid(float* density, int n, double amount, double sigma, float* a, float* b) {
 	if (!(amount > 0))
 		return;
@@ -143,7 +143,7 @@ static void sharpen_grid(float* density, int n, double amount, double sigma, flo
 		sum += kernel[k + radius] = (float)exp(-0.5 * k * k / (sigma * sigma));
 	for (int k = 0; k <= 2 * radius; ++k)
 		kernel[k] = (float)(kernel[k] / sum);
-	/* the density into b along x, b into a along y, a into b along z */
+	/* blur density into b along x, b into a along y, a into b along z */
 	GridPass pass = { n, 0, 0, kernel, radius, amount, density, b, { NULL, NULL }, 0 };
 	parallel_for(n, blur_plane, &pass);
 	pass.axis = 1, pass.in = b, pass.out = a;
@@ -154,8 +154,9 @@ static void sharpen_grid(float* density, int n, double amount, double sigma, flo
 	parallel_for(n, sharpen_plane, &pass);
 }
 
-/* The light from all around at voxel q, once its depth toward one more axis is known. exp(-m 0) is 1. The first axis
- * writes it: the buffers are kept from frame to frame, and 0 + v is v. */
+/* Adds one axis's share of the ambient light at voxel q, once its depth toward that axis is known. exp(-m 0) is 1.
+ * The first axis writes instead of adding, since the buffers are reused from frame to frame (and 0 + v is v, so the
+ * result is the same). */
 static void add_around(const GridPass* pass, size_t q) {
 	const float depth = pass->out[q];
 	for (int m = 0; m < 2; ++m) {
@@ -164,8 +165,8 @@ static void add_around(const GridPass* pass, size_t q) {
 	}
 }
 
-/* The optical depth toward pass->axis's end (pass->toward_end) of every voxel in plane `item` (x for the axes y and
- * z, y for the axis x), half of the voxel's own included, then the light from all around. */
+/* Computes the optical depth toward pass->axis's end (pass->toward_end) of every voxel in plane `item` (an x plane
+ * for axes y and z, a y plane for axis x), including half of the voxel's own, then its ambient light share. */
 static void depth_plane(void* context, int item, int thread) {
 	(void)thread;
 	const GridPass* pass = context;
@@ -197,8 +198,8 @@ static void depth_plane(void* context, int item, int thread) {
 	}
 }
 
-/* Per voxel: the extinction (k density voxel), the optical depths toward the six axes (+x, -x, +y, -y, +z, -z) and the
- * light from all around. */
+/* Computes per voxel the extinction (k density voxel), the optical depths toward the six axes (+x, -x, +y, -y, +z,
+ * -z) and the ambient light. */
 typedef struct VoxelTerms {
 	float *extinction, *depth[6], *around[2];
 } VoxelTerms;
@@ -227,7 +228,7 @@ static void voxel_terms(const float* density, int n, double voxel, double k, Vox
 	}
 }
 
-/* ---- The views: marches along the grid's lines ---- */
+/* ---- Views: marches along grid lines ---- */
 
 typedef struct LightMarch {
 	int          n, camera;
@@ -236,7 +237,7 @@ typedef struct LightMarch {
 	float*       out;
 } LightMarch;
 
-/* One column of a camera's view lit from +X: its CAMERA_TERMS terms, indexed [the picture's right axis][z]. */
+/* Marches one column of a camera's view lit from +X, giving its CAMERA_TERMS terms, indexed [picture right axis][z]. */
 static void camera_column(void* context, int item, int thread) {
 	(void)thread;
 	const LightMarch* march = context;
@@ -248,7 +249,7 @@ static void camera_column(void* context, int item, int thread) {
 															   : grid_index(n, s, right, z);
 		const double opacity = 1.0 - exp(-march->terms.extinction[q]), shown = through * opacity;
 		if (shown > 0) {
-			/* the shadow strengths: one exp, squared for each stronger one */
+			/* shadow strengths: one exp, squared for each stronger one */
 			double shadow = exp(-WEAKEST_SHADOW * march->terms.depth[0][q]);
 			for (int k = 0; k < 6; ++k, shadow *= shadow)
 				sums[k] += shown * shadow;
@@ -263,8 +264,8 @@ static void camera_column(void* context, int item, int thread) {
 		out[b] = (float)sums[b];
 }
 
-/* One column of the front view (from -y), lit from each of the six-way's axes, with the depth's moments: the optical
- * depth's weight, mean and spread along the view (toward the viewer, world -y), while the ray isn't opaque. */
+/* Marches one column of the front view (from -y), lit from each of the six-way axes. Also sums the depth moments
+ * along the view (toward the viewer, world -y) while the ray isn't opaque: weight, mean and spread. */
 static void front_column(void* context, int item, int thread) {
 	(void)thread;
 	const LightMarch* march = context;
@@ -298,8 +299,8 @@ static void front_column(void* context, int item, int thread) {
 
 /* ---- Pictures ---- */
 
-/* A view's columns (n x n x channels, [right][z]) read at a picture's pixels, with Catmull-Rom, `samples`^2 per
- * pixel: a picture of `size` pixels over `width` metres, centred at (centre_right, centre_up). */
+/* Resamples a view's columns (n x n x channels, [right][z]) with Catmull-Rom into a picture of `size` pixels over
+ * `width` metres, centred at (centre_right, centre_up), with `samples`^2 samples per pixel. */
 typedef struct ColumnResample {
 	const float* columns;
 	int          n, channels, right_sign, size, samples;
@@ -345,8 +346,9 @@ static void resample_columns_row(void* context, int py, int thread) {
 	}
 }
 
-/* A camera's picture (PICTURE_SIZE^2 x channels, `width` metres wide, centred at (centre_x, centre_z)) read
- * bilinearly at the flipbook's pixels: `size` pixels over 2 half metres centred on the origin, `samples`^2 per pixel. */
+/* Resamples a camera picture (PICTURE_SIZE^2 x channels, `width` metres wide, centred at (centre_x, centre_z))
+ * bilinearly at the flipbook's pixels: `size` pixels over 2 half metres, centred on the origin, with `samples`^2
+ * samples per pixel. */
 typedef struct PictureResample {
 	const float* picture;
 	int          channels, size, samples;
@@ -386,7 +388,7 @@ static void resample_picture_row(void* context, int py, int thread) {
 	}
 }
 
-/* A PICTURE_SIZE^2 x channels picture averaged down to size x size; malloc'd. */
+/* Box-filters a PICTURE_SIZE^2 x channels picture down to size x size. Returns the malloc'd result. */
 static float* shrink_picture(const float* picture, int channels, int size) {
 	const int step = PICTURE_SIZE / size;
 	float*    out  = calloc((size_t)size * size * channels, sizeof(float));
@@ -401,8 +403,8 @@ static float* shrink_picture(const float* picture, int channels, int size) {
 
 /* ---- Non-negative least squares on the normal equations G x = h (Lawson-Hanson), m <= MAX_TERMS ---- */
 
-/* Solves G_PP x_P = h_P on the passive set P, by Gaussian elimination with partial pivoting; the result in z, 0 off
- * the set. Returns how many are passive, and their indices in passive_index. */
+/* Solves G_PP z_P = h_P on the passive set P by Gaussian elimination with partial pivoting, with z = 0 outside P.
+ * Returns the size of P, and its indices in passive_index. */
 static int solve_passive(const double* G, const double* h, int m, const int* passive, double* z, int* passive_index) {
 	double A[MAX_TERMS * MAX_TERMS], b[MAX_TERMS];
 	int    k = 0;
@@ -451,7 +453,7 @@ static void solve_nonnegative(const double* G, const double* h, int m, double* x
 	for (int i = 0; i < m; ++i)
 		x[i] = 0;
 	for (int outer = 0; outer < 3 * m + 10; ++outer) {
-		/* the term whose gradient is largest joins the passive set */
+		/* the term with the largest gradient joins the passive set */
 		int best = -1;
 		for (int i = 0; i < m; ++i) {
 			gradient[i] = h[i];
@@ -475,7 +477,7 @@ static void solve_nonnegative(const double* G, const double* h, int m, double* x
 					x[i] = z[i];
 				break;
 			}
-			/* step toward z as far as every passive term stays positive, and drop those that reach 0 */
+			/* step toward z as far as all passive terms stay positive, and drop those that reach 0 */
 			double alpha = 1;
 			for (int i = 0; i < k; ++i) {
 				const int j = passive_index[i];
@@ -494,10 +496,10 @@ static void solve_nonnegative(const double* G, const double* h, int m, double* x
 	}
 }
 
-/* ---- The solve of one camera's angle ---- */
+/* ---- Solve of one camera angle ---- */
 
-/* A solve's picture at SOLVE_SIZE, per pixel: the camera's terms, then the fire (RGB), the light (RGB), the alpha,
- * Six Point for +X, and the albedo over the alpha. */
+/* Channels per pixel of a solve picture at SOLVE_SIZE: the camera terms, then fire (RGB), light (RGB), alpha, Six
+ * Point for +X, and albedo divided by alpha. */
 enum {
 	SOLVE_FIRE      = CAMERA_TERMS,
 	SOLVE_LIGHT     = CAMERA_TERMS + 3,
@@ -507,10 +509,10 @@ enum {
 	SOLVE_CHANNELS  = CAMERA_TERMS + 9
 };
 
-/* One angle's normal equations. */
+/* Normal equations of one angle. */
 typedef struct AngleEquations {
-	double brightness_matrix[MAX_TERMS * MAX_TERMS], brightness_target[MAX_TERMS]; /* over all the pixels */
-	double colour_matrix[MAX_TERMS * MAX_TERMS], colour_target[3][MAX_TERMS];      /* where the fire is weak */
+	double brightness_matrix[MAX_TERMS * MAX_TERMS], brightness_target[MAX_TERMS]; /* over all pixels */
+	double colour_matrix[MAX_TERMS * MAX_TERMS], colour_target[3][MAX_TERMS];      /* over pixels with weak fire */
 	double tint[3], albedo_mean, median_light;
 } AngleEquations;
 
@@ -523,8 +525,8 @@ static double luminance_of(const float* rgb) {
 	return LUMINANCE[0] * rgb[0] + LUMINANCE[1] * rgb[1] + LUMINANCE[2] * rgb[2];
 }
 
-/* The median light of the pixels with smoke, and the mean albedo of the opaque ones. Returns 0 under 200 pixels with
- * smoke. */
+/* Computes the median light of the pixels with smoke, and the mean albedo of the opaque ones. Returns 0 if fewer
+ * than 200 pixels have smoke. */
 static int angle_scale(const float* picture, AngleEquations* equations) {
 	const size_t pixels = (size_t)SOLVE_SIZE * SOLVE_SIZE;
 	double*      lights = malloc(sizeof(double) * pixels);
@@ -548,9 +550,9 @@ static int angle_scale(const float* picture, AngleEquations* equations) {
 	return 1;
 }
 
-/* One camera's equations: the brightness over all the pixels, each counting less the brighter its fire; the colour
- * over the pixels whose fire is weak (under 0.3 times the frame's median light). Returns 0 without enough smoke (200
- * pixels at SOLVE_SIZE). */
+/* Builds one camera's equations: the brightness over all pixels, with less weight on pixels with brighter fire, and
+ * the colour over pixels with weak fire (under 0.3 times the frame's median light). Returns 0 without enough smoke
+ * (200 pixels at SOLVE_SIZE). */
 static int angle_equations(const float* picture, AngleEquations* equations) {
 	memset(equations, 0, sizeof *equations);
 	if (!angle_scale(picture, equations))
@@ -590,7 +592,8 @@ static int angle_equations(const float* picture, AngleEquations* equations) {
 	return 1;
 }
 
-/* An angle's errors with these weights: sum |L - light| / sum L, and the colour's mean gap where the fire is weak. */
+/* Computes an angle's errors with these weights: sum |L - light| / sum L, and the mean colour error where the fire is
+ * weak. */
 static void angle_errors(const float* picture, const AngleEquations* equations, const double* brightness,
 						 const double (*colour)[LIGHT_TERMS], double* error, double* colour_error) {
 	const double median = equations->median_light, albedo_mean = equations->albedo_mean;
@@ -620,9 +623,9 @@ static void angle_errors(const float* picture, const AngleEquations* equations, 
 	*colour_error = coloured ? colour_gap / coloured : 0;
 }
 
-/* An angle's weights: the brightness, then the colour per channel, each colour weight pulled toward the frame's single
- * colour (the brightness weight times the tint where the fire is weak) by COLOUR_PULL times the term's weight over all
- * the pixels. */
+/* Solves an angle's weights: first the brightness, then the colour per channel. Each colour weight is pulled toward
+ * the frame's overall colour (the brightness weight times the tint where the fire is weak), with a strength of
+ * COLOUR_PULL times the term's weight over all pixels. */
 static void solve_angle(const AngleEquations* equations, double brightness[LIGHT_TERMS], double colour[3][LIGHT_TERMS]) {
 	const int m = LIGHT_TERMS;
 	solve_nonnegative(equations->brightness_matrix, equations->brightness_target, m, brightness);
@@ -639,20 +642,20 @@ static void solve_angle(const AngleEquations* equations, double brightness[LIGHT
 	}
 }
 
-/* ---- The buffers of a frame ---- */
+/* ---- Frame buffers ---- */
 
-/* Kept from one frame to the next: 11 grids of n^3 floats (3.2 GB at 416^3) and the pictures. Freed and allocated
- * again for every frame, they cost the time to give the memory back and to clear it again. */
+/* Buffers reused from one frame to the next: 11 grids of n^3 floats (3.2 GB at 416^3) and the pictures. Allocating
+ * them for every frame costs the time to release the memory and clear it again. */
 struct SixwayLightBuffers {
 	int        n, pixels;
-	float*     scratch[2]; /* the sharpening's */
+	float*     scratch[2]; /* sharpening scratch grids */
 	VoxelTerms terms;
-	float*     columns;        /* n^2 x FRONT_TERMS: a view's columns */
-	float*     front_sums;     /* n^2: the density summed along the front view */
-	float*     front_columns;  /* PICTURE_SIZE^2: those sums at the front camera's pixels */
+	float*     columns;        /* n^2 x FRONT_TERMS: view columns */
+	float*     front_sums;     /* n^2: density summed along the front view */
+	float*     front_columns;  /* PICTURE_SIZE^2: those sums resampled at the front camera's pixels */
 	float*     solve_picture;  /* PICTURE_SIZE^2 x SOLVE_CHANNELS */
 	float*     camera_terms;   /* PICTURE_SIZE^2 x CAMERA_TERMS */
-	float*     front_passes;   /* PICTURE_SIZE^2 x 11: the front camera's fire, alpha, albedo and Six Point */
+	float*     front_passes;   /* PICTURE_SIZE^2 x 11: front camera fire, alpha, albedo and Six Point */
 	float*     front_view;     /* pixels^2 x FRONT_TERMS */
 	float*     front_resample; /* pixels^2 x 11 */
 };
@@ -697,7 +700,7 @@ void sixway_light_free(SixwayLight* light) {
 	light->buffers = NULL;
 }
 
-/* ---- The cameras' pictures ---- */
+/* ---- Camera pictures ---- */
 
 typedef struct CameraPictures {
 	const SixwayExport* export;
@@ -719,7 +722,7 @@ static void read_camera(void* context, int camera, int thread) {
 	char*     err    = pictures->err[camera];
 	int       ok     = exr_read_channels(path, wanted, CAMERA_CHANNELS, &width, &height, out, err, sizeof pictures->err[camera]);
 	pictures->has_albedo[camera] = ok;
-	if (!ok && camera != CAMERA_FRONT) /* a side camera without Albedo */
+	if (!ok && camera != CAMERA_FRONT) /* side camera without Albedo */
 		ok = exr_read_channels(path, 8, CAMERA_CHANNELS, &width, &height, out, err, sizeof pictures->err[camera]);
 	if (ok && (width != PICTURE_SIZE || height != PICTURE_SIZE)) {
 		snprintf(err, sizeof pictures->err[camera], "%s: the pictures must be %d x %d pixels", path, PICTURE_SIZE, PICTURE_SIZE);
@@ -738,7 +741,7 @@ static void free_cameras(CameraPictures* pictures) {
 			free(pictures->channel[camera][c]);
 }
 
-/* Whether smoke touches the edge of any camera's picture: alpha over 0.02 in its two outer rows or columns. */
+/* Returns whether smoke touches the edge of any camera picture: alpha over 0.02 in its two outer rows or columns. */
 static int smoke_at_edge(const CameraPictures* pictures) {
 	for (int camera = 0; camera < CAMERAS; ++camera) {
 		const float* alpha = pictures->channel[camera][CHANNEL_ALPHA];
@@ -751,15 +754,15 @@ static int smoke_at_edge(const CameraPictures* pictures) {
 	return 0;
 }
 
-/* ---- The extinction, from the front camera's alpha ---- */
+/* ---- Extinction, from the front camera's alpha ---- */
 
-/* The density summed along the front view (sums[x][z]), read bilinearly at the front camera's pixels (out). */
+/* Resamples the density summed along the front view (sums[x][z]) bilinearly at the front camera's pixels (out). */
 typedef struct FrontColumns {
 	const float* density;
 	int          n;
 	double       voxel;
 	float*       sums;
-	double       width, centre[2], origin[2]; /* the picture's width and centre, and the grid's origin: x and z */
+	double       width, centre[2], origin[2]; /* picture width and centre, and grid origin, along x and z */
 	float*       out;
 } FrontColumns;
 
@@ -793,8 +796,8 @@ static void front_columns_row(void* context, int py, int thread) {
 	}
 }
 
-/* k from the front camera's alpha, and how well the opacity then matches it (the correlation where either has smoke).
- */
+/* Fits k to the front camera's alpha, and reports how well the opacity then matches it (the correlation over pixels
+ * where either has smoke). */
 static void measure_extinction(const SixwayGrid* grid, const SixwayCalibration* calibration, const float* alpha,
 							   SixwayLightBuffers* buffers, SixwayFrameReport* report) {
 	const int n = grid->n;
@@ -819,9 +822,9 @@ static void measure_extinction(const SixwayGrid* grid, const SixwayCalibration* 
 	}
 }
 
-/* ---- The frame ---- */
+/* ---- Frame ---- */
 
-/* One camera's solve picture: its view's terms at its pixels, beside its passes. */
+/* Builds a camera's solve picture: the view terms resampled at its pixels, next to its passes. */
 static void camera_solve_picture(const CameraPictures* pictures, int camera, const LightMarch* march, const SixwayGrid* grid,
 								 const SixwayCalibration* calibration, SixwayLightBuffers* buffers) {
 	const int      n          = grid->n;
@@ -857,8 +860,8 @@ static void camera_solve_picture(const CameraPictures* pictures, int camera, con
 	}
 }
 
-/* Solves each camera's angle, where it has enough smoke. Returns the front camera's mean albedo, which the maps'
- * albedo is over (1 if it wasn't solved this frame). */
+/* Solves the angle of each camera that has enough smoke. Returns the front camera's mean albedo, used to normalise
+ * the albedo map (1 if the front camera wasn't solved this frame). */
 static double solve_cameras(const CameraPictures* pictures, LightMarch* march, const SixwayGrid* grid,
 							const SixwayCalibration* calibration, SixwayLightBuffers* buffers, SixwayLight* light,
 							SixwayFrameReport* report) {
@@ -883,7 +886,7 @@ static double solve_cameras(const CameraPictures* pictures, LightMarch* march, c
 	return front_albedo;
 }
 
-/* The front camera's passes at the flipbook's pixels: the fire (RGB), the alpha, the albedo and the six Six Point
+/* Resamples the front camera's passes at the flipbook's pixels: fire (RGB), alpha, albedo and the six Six Point
  * channels. */
 static void front_passes(const CameraPictures* pictures, const SixwayCalibration* calibration, const SixwayPictures* flipbook,
 						 SixwayLightBuffers* buffers) {
@@ -902,7 +905,7 @@ static void front_passes(const CameraPictures* pictures, const SixwayCalibration
 	parallel_for(flipbook->pixels, resample_picture_row, &resample);
 }
 
-/* The front view's columns at the flipbook's pixels. */
+/* Renders the front view and resamples it at the flipbook's pixels. */
 static void front_view(LightMarch* march, const SixwayGrid* grid, const SixwayPictures* flipbook, SixwayLightBuffers* buffers) {
 	march->out = buffers->columns;
 	parallel_for(grid->n * grid->n, front_column, march);
@@ -913,7 +916,7 @@ static void front_view(LightMarch* march, const SixwayGrid* grid, const SixwayPi
 	parallel_for(flipbook->pixels, resample_columns_row, &resample);
 }
 
-/* One pixel's maps from the front view's terms and the front camera's passes, with each angle's weights. */
+/* Computes one pixel's maps from the front view terms and the front camera passes, using each angle's weights. */
 static void pixel_maps(const float* view, const float* passes, const SixwayLight* light, double front_albedo, double light_scale,
 					   float* maps) {
 	const double alpha = passes[3], albedo = alpha > 1e-3 ? passes[4] / alpha / front_albedo : 0.0;
@@ -935,7 +938,7 @@ static void pixel_maps(const float* view, const float* passes, const SixwayLight
 	maps[MAP_DEPTH_START] = maps[MAP_DEPTH_END] = 0.0f;
 	const double weight = view[FRONT_MOMENTS];
 	if (weight > 1e-4) {
-		/* a uniform slab with the optical depth's mean and spread, as the volume's march */
+		/* depth range of a uniform slab with the same mean and spread of optical depth, as in the volume march */
 		const double mean = view[FRONT_MOMENTS + 1] / weight;
 		const double half = sqrt(fmax(view[FRONT_MOMENTS + 2] / weight - mean * mean, 0.0)) * 1.7320508;
 		maps[MAP_DEPTH_START] = (float)(mean + half), maps[MAP_DEPTH_END] = (float)(mean - half);
@@ -966,10 +969,10 @@ int sixway_light_frame(const SixwayExport* export, const SixwayCalibration* cali
 	const double front_albedo = solve_cameras(&pictures, &march, grid, calibration, buffers, light, report);
 	const int    all_solved   = light->solved[0] && light->solved[1] && light->solved[2];
 	if (!maps || !all_solved) {
-		/* only solving (the first frames' weights), or not enough smoke yet */
+		/* only solving the first frames' weights, or not enough smoke yet */
 		free_cameras(&pictures);
 		if (!all_solved && maps)
-			fprintf(stderr, "frame %d: too little smoke to solve its light, and no frame before it was solved\n", frame);
+			fprintf(stderr, "frame %d: too little smoke to solve the light, and no earlier frame was solved\n", frame);
 		return all_solved ? 1 : maps ? 0 : 2;
 	}
 	front_view(&march, grid, flipbook, buffers);
@@ -978,7 +981,7 @@ int sixway_light_frame(const SixwayExport* export, const SixwayCalibration* cali
 	for (size_t p = 0; p < (size_t)flipbook->pixels * flipbook->pixels; ++p)
 		pixel_maps(buffers->front_view + p * FRONT_TERMS, buffers->front_resample + p * 11, light, front_albedo, light_scale,
 				   maps + p * MAP_CHANNELS);
-	/* the light the explosion casts: the fire over the front picture, times each pixel's area */
+	/* cast light: the fire summed over the front picture, times the pixel area */
 	cast[0] = cast[1] = cast[2] = 0;
 	const double area = (calibration->width / PICTURE_SIZE) * (calibration->width / PICTURE_SIZE);
 	for (size_t q = 0; q < (size_t)PICTURE_SIZE * PICTURE_SIZE; ++q)
@@ -988,7 +991,7 @@ int sixway_light_frame(const SixwayExport* export, const SixwayCalibration* cali
 	return 1;
 }
 
-/* ---- The grid in the six-way's axes ---- */
+/* ---- Rotation to six-way axes ---- */
 
 typedef struct ViewTurn {
 	const float* in;
@@ -996,7 +999,7 @@ typedef struct ViewTurn {
 	float*       out;
 } ViewTurn;
 
-/* Plane x, in tiles of 32 x 32 (y, z): the reads and the writes then both stay in the cache. */
+/* Rotates plane x in 32 x 32 tiles (y, z), so both reads and writes stay in the cache. */
 static void turn_plane(void* context, int x, int thread) {
 	(void)thread;
 	const ViewTurn* turn = context;

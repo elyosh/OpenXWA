@@ -1,6 +1,4 @@
-/*
- * An explosion volume's fitted tables (volume_tables.h).
- */
+/* Fitted tables of an explosion volume (volume_tables.h). */
 #include "volume_tables.h"
 
 #include <math.h>

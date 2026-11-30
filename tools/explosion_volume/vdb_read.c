@@ -1,14 +1,14 @@
 /*
- * A small reader of OpenVDB files, for EmberGen's exports (vdb_read.h).
+ * Minimal OpenVDB reader (vdb_read.h).
  *
- * The layout follows OpenVDB's io (Archive::readGrid, Tree, RootNode, InternalNode and LeafNode's readTopology and
+ * The layout follows OpenVDB's io code (Archive::readGrid, Tree, RootNode, InternalNode and LeafNode's readTopology and
  * readBuffers, io::readCompressedValues), for file version 222 and later:
- *   header: magic, file version, library version, whether grid offsets follow, UUID, file metadata, grid count;
- *   each grid: its descriptor (name, type, instance parent, three offsets), its compression flags, metadata,
- *   transform, then its tree's topology (root, internal nodes with their masks and tile values, leaves' masks), then
- *   its buffers (each leaf's values), in the same order.
- * Every node's values start with one byte that says how they're stored; without compression, it's always "all the
- * values, no mask" (6), and then the values follow, as halves when the type ends in _HalfFloat.
+ *   header: magic, file version, library version, grid offsets flag, UUID, file metadata, grid count;
+ *   each grid: descriptor (name, type, instance parent, three offsets), compression flags, metadata, transform, tree
+ *   topology (root, internal nodes with their masks and tile values, leaf masks), then the buffers (each leaf's
+ *   values), in the same order.
+ * Each node's values start with a byte saying how they're stored. Without compression it's always 6 ("all values, no
+ * mask"), followed by the values, as halves when the type ends in _HalfFloat.
  */
 #include "vdb_read.h"
 
@@ -31,17 +31,17 @@
 #define FILE_VERSION_NODE_MASK_COMPRESSION 222
 #define FILE_VERSION_GRID_INSTANCING 216
 #define NO_MASK_AND_ALL_VALS 6
-/* the file is read in pieces of this size, in order */
+/* the file is read forward in pieces of this size */
 #define READ_PIECE ((size_t)8 << 20)
 
-/* The file, read as the parse goes: p holds the whole file's size, each byte at its offset, but only the parts the
- * parse takes are read into it. skip() passes over bytes without reading them (the values of the grids that aren't
- * asked for), so their memory is never touched either. */
+/* Parser state. p is a buffer the size of the whole file, each byte at its file offset, but only the parts the
+ * parser takes are read into it. skip() moves past bytes without reading them (the values of grids that weren't
+ * requested), so that memory is never touched either. */
 typedef struct Reader {
 	uint8_t* p;
 	size_t   size, at;
 	FILE*    file;
-	size_t   loaded, file_at; /* p holds the file up to loaded (but for what was skipped); the file's position */
+	size_t   loaded, file_at; /* p holds the file up to `loaded` (except skipped parts); file_at: the file position */
 	char*    err;
 	size_t   err_size;
 	int      failed;
@@ -54,7 +54,7 @@ static int fail(Reader* r, const char* what) {
 	return 0;
 }
 
-/* Reads the file up to end at least, from where the parse is when it skipped past what was read. */
+/* Reads the file at least up to `end`. After a skip, reading resumes at the parser's position. */
 static int load(Reader* r, size_t end) {
 	if (end <= r->loaded)
 		return 1;
@@ -81,7 +81,7 @@ static const uint8_t* take(Reader* r, size_t n) {
 	return q;
 }
 
-/* Passes over n bytes without reading them. */
+/* Moves past n bytes without reading them. */
 static int skip(Reader* r, size_t n) {
 	if (r->failed || r->size - r->at < n)
 		return fail(r, "the file ends too early");
@@ -105,7 +105,7 @@ static int64_t read_i64(Reader* r) {
 	return v;
 }
 
-/* A string: its length, then its bytes, copied into out (cut to out_size - 1). */
+/* Reads a string (its length, then its bytes) into out, cut to out_size - 1 characters. */
 static int read_string(Reader* r, char* out, size_t out_size) {
 	const uint32_t n = read_u32(r);
 	const uint8_t* q = take(r, n);
@@ -117,17 +117,17 @@ static int read_string(Reader* r, char* out, size_t out_size) {
 	return 1;
 }
 
-/* One grid being read: its value layout, and where its dense copy goes (NULL to only read past it). */
+/* Grid being read: its value layout, and its dense output (NULL to only skip past it). */
 typedef struct GridRead {
 	int       channels, half;
 	float     background[3];
 	VdbDense* dense;
-	/* the leaves' origins, in the order of the topology, for the buffers */
+	/* leaf origins in topology order, for the buffers */
 	int (*leaves)[3];
 	size_t leaf_count, leaf_capacity;
 } GridRead;
 
-/* Writes value v over the index box origin .. origin + extent - 1, clipped to the dense box. */
+/* Fills the index box origin .. origin + extent - 1 with value v, clipped to the dense box. */
 static void fill_box(GridRead* g, const int origin[3], int extent, const float* v) {
 	VdbDense* d = g->dense;
 	if (!d)
@@ -148,7 +148,7 @@ static void fill_box(GridRead* g, const int origin[3], int extent, const float* 
 			}
 }
 
-/* A value in full precision (the root's background and tiles). */
+/* Reads a full-precision value (the root's background and tiles). */
 static int full_value(Reader* r, const GridRead* g, float* v) {
 	const uint8_t* q = take(r, (size_t)g->channels * 4);
 	if (!q)
@@ -157,14 +157,14 @@ static int full_value(Reader* r, const GridRead* g, float* v) {
 	return 1;
 }
 
-/* A node's values (io::readCompressedValues without compression): the storage byte, then count values. */
+/* Reads a node's values (io::readCompressedValues without compression): the storage byte, then count values. */
 static const uint8_t* node_values(Reader* r, const GridRead* g, size_t count) {
 	const uint8_t* m = take(r, 1);
 	if (!m)
 		return NULL;
 	if (*m != NO_MASK_AND_ALL_VALS) {
 		char what[96];
-		snprintf(what, sizeof what, "a node's values are stored in a way this reader doesn't handle (%d)", *m);
+		snprintf(what, sizeof what, "unsupported storage mode for node values (%d)", *m);
 		fail(r, what);
 		return NULL;
 	}
@@ -183,7 +183,7 @@ static void value_at(const GridRead* g, const uint8_t* values, size_t i, float* 
 	}
 }
 
-/* An internal node's topology: level 2 (32^3 children of 128^3) or 1 (16^3 children of 8^3, leaves). */
+/* Reads an internal node's topology: level 2 (32^3 children of 128^3 voxels) or level 1 (16^3 leaves of 8^3). */
 static int internal_topology(Reader* r, GridRead* g, const int origin[3], int level) {
 	const int    log2 = level == 2 ? 5 : 4, child_log2 = level == 2 ? 7 : 3;
 	const size_t n = (size_t)1 << (3 * log2), mask_bytes = n / 8;
@@ -193,7 +193,7 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
 	const uint8_t* values = node_values(r, g, n);
 	if (!values)
 		return 0;
-	/* the tiles: every value without a child (a grid that isn't read only needs the structure) */
+	/* tiles: values without a child; skipped grids only need the structure */
 	for (size_t i = 0; i < n && g->dense; ++i) {
 		if (child_mask[i >> 3] >> (i & 7) & 1)
 			continue;
@@ -212,7 +212,7 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
 			if (!internal_topology(r, g, at, 1))
 				return 0;
 		} else {
-			/* a leaf's topology is its value mask; its values come with the buffers */
+			/* a leaf's topology is its value mask; its values come later, with the buffers */
 			if (!take(r, 64))
 				return 0;
 			if (g->leaf_count == g->leaf_capacity) {
@@ -225,8 +225,8 @@ static int internal_topology(Reader* r, GridRead* g, const int origin[3], int le
 	return 1;
 }
 
-/* The grid's transform: the voxel's size and the world position of index 0, for the maps that only scale and
- * translate. */
+/* Reads the grid's transform: the voxel size and the world position of index 0. Only maps that scale and translate are
+ * supported. */
 static int transform(Reader* r, VdbDense* out) {
 	char type[64];
 	if (!read_string(r, type, sizeof type))
@@ -241,7 +241,7 @@ static int transform(Reader* r, VdbDense* out) {
 		vectors = 1, has_translation = 1;
 	else {
 		char what[128];
-		snprintf(what, sizeof what, "a transform this reader doesn't handle (%s)", type);
+		snprintf(what, sizeof what, "unsupported transform (%s)", type);
 		return fail(r, what);
 	}
 	for (int i = 0; i < vectors; ++i) {
@@ -260,11 +260,11 @@ static int transform(Reader* r, VdbDense* out) {
 	return 1;
 }
 
-/* One grid, after its descriptor: into g->dense if it's set. */
+/* Reads one grid after its descriptor, into g->dense if it's set. */
 static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 	if (version >= FILE_VERSION_NODE_MASK_COMPRESSION && read_u32(r) != 0)
-		return fail(r, "a compressed grid (zip, Blosc or masked values): this reader only reads uncompressed ones");
-	/* the grid's metadata */
+		return fail(r, "compressed grid (zip, Blosc or masked values); only uncompressed grids are supported");
+	/* metadata */
 	const uint32_t metas = read_u32(r);
 	for (uint32_t i = 0; i < metas && !r->failed; ++i) {
 		char           key[128], type[64];
@@ -289,7 +289,7 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 		VdbDense*  d = g->dense;
 		const int* s = d->size;
 		if (s[0] <= 0 || s[1] <= 0 || s[2] <= 0)
-			return fail(r, "no box to read: none given, and no original_texture_resolution in the grid's metadata");
+			return fail(r, "no box to read: none was given, and the grid's metadata has no original_texture_resolution");
 		const size_t need = (size_t)s[0] * s[1] * s[2] * g->channels;
 		if (d->capacity < need) {
 			free(d->values);
@@ -299,9 +299,9 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 				return fail(r, "out of memory");
 		}
 	}
-	/* the topology: the buffer count, then the root */
+	/* topology: the buffer count, then the root */
 	if ((int32_t)read_u32(r) != 1)
-		return fail(r, "a tree with more than one buffer");
+		return fail(r, "trees with more than one buffer aren't supported");
 	if (!full_value(r, g, g->background))
 		return 0;
 	if (g->dense)
@@ -325,9 +325,8 @@ static int read_grid(Reader* r, GridRead* g, uint32_t version) {
 		if (!internal_topology(r, g, at, 2))
 			return 0;
 	}
-	/* the buffers: each leaf's value mask again, then its values. A grid that isn't read is passed over whole, without
-	 * touching its bytes, so the mapped file doesn't read them from the disk: each leaf's buffer has the same size
-	 * without compression. */
+	/* buffers: each leaf's value mask again, then its values. Without compression every leaf buffer has the same size,
+	 * so a skipped grid's buffers are passed over in one step and never read from disk. */
 	if (!g->dense) {
 		const size_t leaf_bytes = 64 + 1 + (size_t)512 * g->channels * (g->half ? 2 : 4);
 		return skip(r, leaf_bytes * g->leaf_count);
@@ -372,9 +371,9 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 		snprintf(err, err_size, "%s: can't be read", path);
 		return 0;
 	}
-	setvbuf(file, NULL, _IONBF, 0); /* the pieces are large: read straight into data */
+	setvbuf(file, NULL, _IONBF, 0); /* the pieces are large: read them straight into data */
 	Reader r = { data, (size_t)file_size, 0, file, 0, 0, err, err_size, 0 };
-	/* everything but the values, kept for this read */
+	/* clear everything but the reused values */
 	for (int k = 0; k < count; ++k) {
 		float* const values   = out[k].values;
 		const size_t capacity = out[k].capacity;
@@ -386,12 +385,12 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 		fail(&r, "not a VDB file");
 	const uint32_t version = read_u32(&r);
 	if (!r.failed && version < FILE_VERSION_NODE_MASK_COMPRESSION)
-		fail(&r, "a VDB file older than version 222");
-	read_u32(&r), read_u32(&r); /* the library's version */
+		fail(&r, "VDB file version older than 222");
+	read_u32(&r), read_u32(&r); /* library version */
 	const uint8_t* offsets = take(&r, 1);
 	if (offsets && *offsets)
-		fail(&r, "a VDB file with grid offsets: this reader only reads grids written one after another, as EmberGen does");
-	take(&r, 36); /* the UUID */
+		fail(&r, "VDB file with grid offsets; only grids written one after another, as EmberGen does, are supported");
+	take(&r, 36); /* UUID */
 	const uint32_t metas = read_u32(&r);
 	for (uint32_t i = 0; i < metas && !r.failed; ++i) {
 		char key[128], type[64];
@@ -406,10 +405,10 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 		read_string(&r, type, sizeof type);
 		if (version >= FILE_VERSION_GRID_INSTANCING)
 			read_string(&r, parent, sizeof parent);
-		read_i64(&r), read_i64(&r), read_i64(&r); /* the offsets, unused without the table */
+		read_i64(&r), read_i64(&r), read_i64(&r); /* grid offsets, unused without the offset table */
 		if (r.failed)
 			break;
-		char* cut = strchr(name, '\x1e'); /* a repeated name's suffix */
+		char* cut = strchr(name, '\x1e'); /* suffix of a repeated name */
 		if (cut)
 			*cut = 0;
 		GridRead g = { 0 };
@@ -419,7 +418,7 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 			g.channels = 3;
 		else {
 			char what[192];
-			snprintf(what, sizeof what, "grid %s is a %s: this reader only reads float and vec3s grids of the 5_4_3 layout", name, type);
+			snprintf(what, sizeof what, "grid %s is a %s; only float and vec3s grids with the 5_4_3 layout are supported", name, type);
 			fail(&r, what);
 			break;
 		}
@@ -432,12 +431,12 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 				d->simulation_time = -1.0;
 				memcpy(d->lo, lo, sizeof d->lo);
 				memcpy(d->size, size, sizeof d->size);
-				g.dense = d; /* its values once its size is known (read_grid) */
+				g.dense = d; /* read_grid allocates the values once the size is known */
 				++found;
 				break;
 			}
 		if (parent[0] && version >= FILE_VERSION_GRID_INSTANCING) {
-			fail(&r, "an instanced grid: this reader only reads grids that hold their own tree");
+			fail(&r, "instanced grid; only grids with their own tree are supported");
 			break;
 		}
 		read_grid(&r, &g, version);
@@ -448,7 +447,7 @@ int vdb_read_dense_reuse(const char* path, const char* const* names, int count, 
 	if (!r.failed && found < count)
 		for (int k = 0; k < count; ++k)
 			if (!out[k].name[0]) {
-				snprintf(err, err_size, "%s: no grid called %s", path, names[k]);
+				snprintf(err, err_size, "%s: no grid named %s", path, names[k]);
 				r.failed = 1;
 				break;
 			}

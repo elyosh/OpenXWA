@@ -740,7 +740,7 @@ flipbooks don't waste memory.
 
 | Line | What it tells you |
 |-|-|
-| `LOOK` | The SDR layer the look was made from, and how close the game's display gets to EmberGen's viewport: the mean gap, from 0 to 1, with the look and without it. Around 0.01 is a close match. |
+| `LOOK` | The SDR layer the look was made from, and how close the game's display gets to EmberGen's viewport: the mean error, from 0 to 1, with the look and without it. Around 0.01 is a close match. |
 | `CALIBRATION` | The width of the cameras' pictures and the sharpening that the bake measured. |
 | `FRAME` | For each frame, how far the flipbook's light is from EmberGen's, lit from the side, from the front and from behind. Most frames are under 15%, and some reach 25%. The first frames, which have little smoke, can be further off. "not solved" means the frame has too little smoke to measure: it uses the light of a nearby frame that has enough. |
 | `WARNING` | Smoke touches the edge of a camera's picture, so it's cut off there. Make the cameras wider and export again. |
