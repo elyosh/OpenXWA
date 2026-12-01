@@ -39,7 +39,7 @@ typedef struct CmdBillboard {
 	float depth_bias;
 	XwaAssetRef ref;
 	/* a six-way sprite of an effect: its flipbook and the moment shown; NULL for a sprite */
-	const AeronSixwayEffectAsset* sixway;
+	const AeronSixwayFlipbook* sixway;
 	float sixway_time;
 	/* an item of an effect (effect_layers.h), or NULL */
 	const XwaEffectItem* item;
@@ -441,7 +441,7 @@ static void cmd_submit_billboards(void) {
 			continue;
 		}
 		if (b->sixway) {
-			AeronSceneSixwayEffectDesc six;
+			AeronSceneSixwaySpriteDesc six;
 			memset(&six, 0, sizeof six);
 			six.asset = b->sixway;
 			six.time = b->sixway_time;
@@ -453,7 +453,7 @@ static void cmd_submit_billboards(void) {
 				six.group = b->item->effect_id;
 			}
 			cmd_sprite_corners(b, right, up, six.corners);
-			AeronScene_AddSixwayEffect(s_cmd.scene, &six);
+			AeronScene_AddSixwaySprite(s_cmd.scene, &six);
 			continue;
 		}
 		AeronSceneBillboardDesc desc;
@@ -627,7 +627,7 @@ static int cmd_ensure_targets(int width, int height) {
 	AeronScene_SetClearColor(s_cmd.scene, (const float[4]) { 0, 0, 0, 0 });
 	AeronScene_SetEffectAtlas(s_cmd.scene, XwaRemasterShip_EffectAtlas());
 	/* with the scene, rather than at the first explosion that the targeting computer shows */
-	if (XwaEffectLayers_DrawsSixway() && !AeronScene_PrepareSixwayEffects(s_cmd.scene))
+	if (XwaEffectLayers_DrawsSixway() && !AeronScene_PrepareSprites(s_cmd.scene))
 		Aeron_LogWarn("xwa.hud", "CMD PiP: the six-way sprites' pipelines couldn't be created");
 	s_cmd.rt_w = width;
 	s_cmd.rt_h = height;

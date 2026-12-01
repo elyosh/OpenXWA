@@ -20,8 +20,8 @@
  * effects of its `while_dying` entries, which this module starts. They need no slot and change nothing in the
  * game.
  *
- * Each effect gets a nonzero id. Its six-way sprites share one light list (AeronSceneSixwayEffectDesc.group)
- * and its own light doesn't light them (AeronSceneSixwayEffectDesc.own_light).
+ * Each effect gets a nonzero id. Its six-way sprites share one light list (AeronSceneSixwaySpriteDesc.group)
+ * and its own light doesn't light them (AeronSceneSixwaySpriteDesc.own_light).
  *
  * A particles layer's emitters write each particle once, when it's born, into a ring of particles
  * (aeron/scene/particles.h), which moves and draws them on the GPU: one ring for the game's effects, on the
@@ -31,7 +31,7 @@
 #include <stdint.h>
 
 #include "aeron/scene/particles.h"
-#include "aeron/scene/sixway_effect.h"
+#include "aeron/scene/sprites.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #ifdef __cplusplus
@@ -51,7 +51,7 @@ int XwaEffectLayers_Load(struct XwaRemasterAssets* assets);
 void XwaEffectLayers_PrepareMission(struct XwaRemasterAssets* assets);
 void XwaEffectLayers_Shutdown(void);
 /* Whether the loaded effects draw six-way or flat sprites, and particles. The flight view then makes their
- * pipelines before the first frame that draws them (AeronScene_PrepareSixwayEffects,
+ * pipelines before the first frame that draws them (AeronScene_PrepareSprites,
  * AeronScene_PrepareParticles). */
 int XwaEffectLayers_DrawsSixway(void);
 int XwaEffectLayers_DrawsParticles(void);
@@ -112,11 +112,11 @@ typedef struct XwaEffectItem {
 	float previous_half_width, previous_half_height, previous_roll;
 	/* six-way: the flipbook, the moment it shows in seconds, the stretch that loops, and how the sprite
 	   changes its look. With a loop, sixway_time isn't wrapped: the renderer wraps it. */
-	const AeronSixwayEffectAsset* sixway;
+	const AeronSixwayFlipbook* sixway;
 	float sixway_time;
-	AeronSixwayEffectLoop sixway_loop;
+	AeronSixwayFlipbookLoop sixway_loop;
 	float smoke_lighting;
-	AeronSceneSixwayEffectLook look;
+	AeronSceneSixwaySpriteLook look;
 	/* sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool) and its picture `image`, from 0, drawn
 	   with the six-way sprites (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity,
 	   and the opacity */

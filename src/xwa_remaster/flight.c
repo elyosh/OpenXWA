@@ -131,7 +131,7 @@ typedef struct FlBillboard {
 	uint8_t build;
 	/* A six-way sprite of an effect: its flipbook and the moment shown; NULL for a textured sprite.
 	 */
-	const AeronSixwayEffectAsset* sixway;
+	const AeronSixwayFlipbook* sixway;
 	float sixway_time;
 	/* An item of an effect (effect_layers.h), or NULL. Its sprite is coloured by `tint`
 	 * (linear and premultiplied) instead of argb, and a shockwave builds its own corners from the item. */
@@ -6196,7 +6196,7 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 	float local[4][3];
 	fl_view_corners_to_local(&target, corners, local);
 	float prev[4][3];
-	AeronSceneSixwayEffectDesc d;
+	AeronSceneSixwaySpriteDesc d;
 	memset(&d, 0, sizeof d);
 	d.asset = b->sixway;
 	d.time = b->sixway_time;
@@ -6217,7 +6217,7 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 	}
 	if (b->has_prev)
 		d.prev_corners = prev;
-	AeronScene_AddSixwayEffect(s.scene, &d);
+	AeronScene_AddSixwaySprite(s.scene, &d);
 }
 
 /* A flat picture of an effect, from a flat flipbook of the effects' pool,
@@ -6539,7 +6539,7 @@ static void fl_prepare_meshes(void) {
 	/* So do the effects' six-way sprites and particles. Made at the first
 	 * explosion instead, they held up its frame, by 185 ms when the shaders
 	 * weren't in the system's cache yet. */
-	const int sixway = !XwaEffectLayers_DrawsSixway() || AeronScene_PrepareSixwayEffects(s.scene);
+	const int sixway = !XwaEffectLayers_DrawsSixway() || AeronScene_PrepareSprites(s.scene);
 	const int particles = !XwaEffectLayers_DrawsParticles() || AeronScene_PrepareParticles(s.scene);
 	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s), the glow marks and the effects prepared in %.1f ms",
 				  models, (double)(Aeron_NowUs() - start_us) / 1000.0);

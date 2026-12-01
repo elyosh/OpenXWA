@@ -363,7 +363,7 @@ static int lx_flipbook_index(const char* name) {
 	return -1;
 }
 
-static const AeronSixwayEffectAsset* lx_find_flipbook(const char* name) {
+static const AeronSixwayFlipbook* lx_find_flipbook(const char* name) {
 	return AeronFlipbookPool_Flipbook(g.pool, lx_flipbook_index(name));
 }
 
@@ -782,7 +782,7 @@ static void lx_make_looks(void) {
 		AeronParticleLook look;
 		memset(&look, 0, sizeof look);
 		look.flipbook = flipbook;
-		AeronSceneSixwayEffectLook_Default(&look.look);
+		AeronSceneSixwaySpriteLook_Default(&look.look);
 		look.look.mirror = emitter->mirror == XWA_EFFECT_MIRROR_YES;
 		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
 			look.flow = 1;
@@ -847,9 +847,9 @@ static void lx_warn_about_fire_ramps(void) {
 				const XwaEffectLayer* layer = XwaEffects_Layer(k);
 				if (layer->kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer >= 0)
 					layer = XwaEffects_Layer(layer->fallback_layer);
-				const AeronSixwayEffectAsset* flipbook =
+				const AeronSixwayFlipbook* flipbook =
 					layer->kind == XWA_EFFECT_LAYER_SIXWAY ? lx_find_flipbook(layer->asset) : NULL;
-				if (flipbook && layer->fire_ramp_count > 0 && !(AeronSixwayEffect_FirePeak(flipbook) > 0.0f))
+				if (flipbook && layer->fire_ramp_count > 0 && !(AeronSixwayFlipbook_FirePeak(flipbook) > 0.0f))
 					Aeron_LogWarn(
 						LX_LOG,
 						"effects: effect %s: the flipbook %s doesn't have its brightest fire "
@@ -1560,10 +1560,10 @@ static float lx_copy_end_time(const LxCopy* copy) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	switch (copy->kind) {
 		case XWA_EFFECT_LAYER_SIXWAY: {
-			const AeronSixwayEffectAsset* flipbook = lx_find_flipbook(layer->asset);
+			const AeronSixwayFlipbook* flipbook = lx_find_flipbook(layer->asset);
 			if (copy->loop)
 				return INFINITY;
-			const float length = flipbook ? AeronSixwayEffect_Duration(flipbook) : 0.0f;
+			const float length = flipbook ? AeronSixwayFlipbook_Duration(flipbook) : 0.0f;
 			return copy->delay_s + fmaxf(length - copy->start_s, 0.0f) / copy->play_speed;
 		}
 		case XWA_EFFECT_LAYER_VOLUME: {
@@ -1994,13 +1994,13 @@ static uint32_t lx_add_volume_layer(const XwaEffectLayersFrame* frame, const LxE
 
 /* The stretch of `flipbook` that six-way layer `layer` loops over, in seconds of the flipbook; all zero when
    it doesn't loop. */
-static AeronSixwayEffectLoop lx_sixway_loop(const XwaEffectLayer* layer,
-											const AeronSixwayEffectAsset* flipbook) {
-	AeronSixwayEffectLoop loop = { 0.0f, 0.0f, 0.0f };
+static AeronSixwayFlipbookLoop lx_sixway_loop(const XwaEffectLayer* layer,
+											const AeronSixwayFlipbook* flipbook) {
+	AeronSixwayFlipbookLoop loop = { 0.0f, 0.0f, 0.0f };
 	if (!layer->loop || !flipbook)
 		return loop;
 	loop.from = 0.001f * layer->loop_from_ms;
-	loop.to = layer->loop_to_ms > 0.0f ? 0.001f * layer->loop_to_ms : AeronSixwayEffect_Duration(flipbook);
+	loop.to = layer->loop_to_ms > 0.0f ? 0.001f * layer->loop_to_ms : AeronSixwayFlipbook_Duration(flipbook);
 	loop.blend = 0.001f * layer->loop_blend_ms;
 	return loop;
 }
@@ -2103,17 +2103,17 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	float scene_pos[3];
 	lx_to_scene(frame, world, scene_pos);
 	float half_width = 0.5f * copy->size, half_height = half_width;
-	const AeronSixwayEffectAsset* flipbook = NULL;
+	const AeronSixwayFlipbook* flipbook = NULL;
 	float sixway_time = 0.0f;
 	int flat = -1, image = 0;
 	if (copy->kind == XWA_EFFECT_LAYER_SIXWAY) {
 		flipbook = lx_find_flipbook(layer->asset);
-		if (!flipbook || !(AeronSixwayEffect_BoxSize(flipbook) > 0.0f))
+		if (!flipbook || !(AeronSixwayFlipbook_BoxSize(flipbook) > 0.0f))
 			return;
 		sixway_time = since_start * copy->play_speed + copy->start_s;
 		/* the picture is wider than the smoke's box */
 		half_width = half_height =
-			0.5f * copy->size * AeronSixwayEffect_PictureSize(flipbook) / AeronSixwayEffect_BoxSize(flipbook);
+			0.5f * copy->size * AeronSixwayFlipbook_PictureSize(flipbook) / AeronSixwayFlipbook_BoxSize(flipbook);
 	} else if (!lx_copy_image(copy, since_start, &flat, &image, &half_width, &half_height)) {
 		return;
 	}
@@ -2161,7 +2161,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 		item->sixway_time = sixway_time;
 		item->sixway_loop = lx_sixway_loop(layer, flipbook);
 		item->smoke_lighting = copy->smoke_lighting;
-		AeronSceneSixwayEffectLook_Default(&item->look);
+		AeronSceneSixwaySpriteLook_Default(&item->look);
 		for (int ch = 0; ch < 3; ++ch) {
 			item->look.smoke_tint[ch] = copy->smoke_tint[ch];
 			item->look.fire_tint[ch] = copy->fire_tint[ch];
@@ -2247,10 +2247,10 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPo
 	const float played_s = (t - copy->delay_s) * copy->play_speed + copy->start_s;
 	float radius = 0.0f, scale = 0.0f;
 	if (kind == XWA_EFFECT_LAYER_SIXWAY) {
-		const AeronSixwayEffectAsset* flipbook = lx_find_flipbook(layer->asset);
-		const float box = flipbook ? AeronSixwayEffect_BoxSize(flipbook) : 0.0f;
-		const AeronSixwayEffectLoop loop = lx_sixway_loop(layer, flipbook);
-		if (!(box > 0.0f) || !AeronSixwayEffect_Light(flipbook, played_s, &loop, light->rgb, &radius))
+		const AeronSixwayFlipbook* flipbook = lx_find_flipbook(layer->asset);
+		const float box = flipbook ? AeronSixwayFlipbook_BoxSize(flipbook) : 0.0f;
+		const AeronSixwayFlipbookLoop loop = lx_sixway_loop(layer, flipbook);
+		if (!(box > 0.0f) || !AeronSixwayFlipbook_Light(flipbook, played_s, &loop, light->rgb, &radius))
 			return 0;
 		scale = copy->size / box;
 	} else {

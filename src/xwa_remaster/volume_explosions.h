@@ -51,7 +51,7 @@ typedef struct XwaVolumeExplosionLight {
 	float sun, point_lights, ambient, smoke_lighting, brightness;
 } XwaVolumeExplosionLight;
 
-/* Lights the volumes and the six-way explosions (aeron/scene/sixway_effect.h) of the frame (after
+/* Lights the volumes and the six-way sprites (aeron/scene/sprites.h) of the frame (after
  * AeronScene_Begin) by the key light: `to_sun` toward it, `sun` its illuminance per channel (NULL: no sun), with
  * `light`'s scales. The fitted illuminance and the last key light are kept for a debug display
  * (XwaVolumeExplosions_Lighting). */

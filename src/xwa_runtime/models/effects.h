@@ -182,7 +182,7 @@ typedef struct XwaEffectLayer {
 	float speed_reference_m, speed_follows_size;
 	XwaEffectRange start_ms, frames_per_s, duration_ms, fade_in_ms, fade_out_ms, opacity;
 	uint8_t has_frames_per_s, has_duration, loop, linger;
-	/* sixway, with `loop`: the stretch of the flipbook that loops (AeronSixwayEffectLoop), in flipbook time
+	/* sixway, with `loop`: the stretch of the flipbook that loops (AeronSixwayFlipbookLoop), in flipbook time
 	   like start_ms; loop_to_ms 0 means the flipbook's end */
 	float loop_from_ms, loop_to_ms, loop_blend_ms;
 	uint8_t random_roll; /* 1: a random starting roll; 0: roll_degrees */
@@ -192,7 +192,7 @@ typedef struct XwaEffectLayer {
 	   gets no volume, an index for XwaEffects_Layer, or -1 for the volume's flat flipbook */
 	uint8_t volume_up_axis;
 	int fallback_layer;
-	/* sixway: how it changes the flipbook's look (AeronSceneSixwayEffectLook) */
+	/* sixway: how it changes the flipbook's look (AeronSceneSixwaySpriteLook) */
 	XwaEffectRange smoke_tint[3], fire_tint[3], fire_brightness, smoke_lighting;
 	int fire_ramp_count;
 	float fire_ramp_at[XWA_EFFECT_RAMP_MAX], fire_ramp_color[XWA_EFFECT_RAMP_MAX][3];
