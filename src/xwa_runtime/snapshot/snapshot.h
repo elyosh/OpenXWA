@@ -803,28 +803,6 @@ typedef struct XwaSunSettings {
 	float core_brightness;
 } XwaSunSettings;
 
-/* The groups of the particle lights (particle_lights.h). */
-typedef enum XwaParticleLightGroup {
-	XWA_PARTICLE_LIGHT_COCKPIT_SPARKS, /* effect 4 */
-	XWA_PARTICLE_LIGHT_COCKPIT_SMOKE,  /* effect 2 */
-	XWA_PARTICLE_LIGHT_CRAFT_DAMAGE,   /* the other effects on objects */
-	/* The other effects on the local player's craft. */
-	XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE,
-	XWA_PARTICLE_LIGHT_GROUP_COUNT
-} XwaParticleLightGroup;
-
-/* The values that the mod's particle_lights section sets for a group
- * (particle_lights.h). The HD renderer uses its defaults for the values
- * without a `has_*` flag. `color` is linear. */
-typedef struct XwaParticleLight {
-	uint8_t has_color;
-	uint8_t has_power;
-	uint8_t has_fade;
-	uint8_t fade;
-	float color[3];
-	float power_w;
-} XwaParticleLight;
-
 /* Snapshot capacity for coordinate strips after the engine aligns the
  * segment count to the texture frame count. The original 32-frame
  * WrapBack group builds 128 segments and therefore needs 129 coords. */
@@ -1428,7 +1406,6 @@ typedef struct XwaSnapshot {
 	uint8_t cockpit_lights_active;
 	XwaHeadlight headlight;
 	XwaSunSettings suns;
-	XwaParticleLight particle_lights[XWA_PARTICLE_LIGHT_GROUP_COUNT];
 	XwaBackdrop backdrops[XWA_SNAP_MAX_BACKDROPS];
 	uint32_t backdrop_count;
 	XwaGlowMark glow_marks[XWA_SNAP_MAX_GLOW_MARKS];

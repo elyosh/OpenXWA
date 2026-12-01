@@ -7,7 +7,21 @@
 # Each effect draws the images of the groups that the original game picks from, one variant each,
 # at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: images).
 # The emitters are the original's particle types, with the original's values, and the effects
-# draw them where the original makes them, with the same odds.
+# draw them where the original makes them, with the same odds. The lights are the original's
+# lights of the particle effects.
+lights:
+  craft_damage:
+    # the original's light of a particle effect on an object
+    color: [1, 0, 0.0]
+    power_w: 158192
+  cockpit_sparks:
+    # the sparks in the cockpit after a hit through the shields
+    color: [1, 1, 0.522522]
+    power_w: 30
+  cockpit_smoke:
+    # the smoke in the cockpit after a hit through the shields: no light
+    color: [1, 1, 0.522522]
+    power_w: 0
 emitters:
   debris_chips:
     # type 0: 7 to 16 debris chips thrown out at once

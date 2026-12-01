@@ -262,7 +262,6 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/headlights.c
     src/xwa_runtime/models/cockpit_lights.c
     src/xwa_runtime/models/vr_hands.c
-    src/xwa_runtime/models/particle_lights.c
     src/xwa_runtime/models/mission_backdrops.c
     src/xwa_runtime/models/mission_file.c
     src/xwa_runtime/models/mission_tie.c

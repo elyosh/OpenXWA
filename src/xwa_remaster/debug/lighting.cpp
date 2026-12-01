@@ -161,9 +161,10 @@ static void xwa_window_point_lights(void*) {
 								  "%.3f", ImGuiSliderFlags_Logarithmic);
 	changed |= ImGui::SliderFloat("Cockpit explosion distance", &p.cockpit_explosion_distance_m, 0.0f, 20.0f,
 								  "%.1f m");
-	ImGui::SetItemTooltip("In the cockpit, the scale multiplies the light of the explosions this\n"
-						  "close to the eye, such as hits on the player's craft. It goes back to 1\n"
-						  "at twice the distance.");
+	ImGui::SetItemTooltip("In the cockpit, the scale multiplies the lights of the effects this close\n"
+						  "to the eye, such as an explosion and its sparks on the player's craft. It\n"
+						  "goes back to 1 at twice the distance. The sparks and smoke in the cockpit\n"
+						  "aren't dimmed.");
 	changed |= XwaDebug_Checkbox("Model lights", &p.model_lights);
 	ImGui::SetItemTooltip("The lights in the models, in candela, and the headlight.");
 	changed |= ImGui::SliderFloat("Model light scale", &p.model_light_scale, 0.1f, 100.0f, "x%.2f",

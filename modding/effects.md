@@ -19,7 +19,7 @@ renderer always draws the original sprites.
 
 | File | What it is |
 |-|-|
-| `flight/effects/effects.yaml` | the effects, the emitters of their particles, and the rules |
+| `flight/effects/effects.yaml` | the effects, the emitters of their particles, the lights, and the rules |
 | `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
 | `flight/effects/flipbooks/<name>_flat.yaml` and its pages | the flat flipbooks of the sprite layers and of the particles ([Looks](#looks)) |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
@@ -378,22 +378,25 @@ it, so the ramp is ignored, with a warning in the log.
 ### The light
 
 `light` gives the effect one light, at the explosion. A variant's own
-`light` takes the same keys:
+`light` takes the same values:
 
-| Key | Meaning |
+| Value | Meaning |
 |-|-|
-| `from: sixway` | the light that the flipbook of the effect's first six-way layer gives at that layer's time, scaled up with the layer's size. The default when the effect has a six-way layer |
-| `from: volume` | the same from the effect's first volume layer. The default when it has a volume layer and no six-way layer |
-| `from: curve` | `curve: [[ms, [r, g, b], power_w], ...]`: the linear colour and the power in watts at times after the explosion's start, interpolated in between, with no light after the last point. `radius_m` is the light's size, so a hull next to it gets soft light. `power_w_per_m` adds that many watts for each metre of the first layer's size, between the curve's first and last points |
+| a light's name | a light of the `lights` section ([Lights](#lights)) |
 | `none` | no light. The default without a six-way or volume layer |
-| `strength` | multiplies the light. Random |
+| `{from: sixway}` | the light that the flipbook of the effect's first six-way layer gives at that layer's time, scaled up with the layer's size. The default when the effect has a six-way layer |
+| `{from: volume}` | the same from the effect's first volume layer. The default when it has a volume layer and no six-way layer |
+| `{from: curve, ...}` | a light of its own from a curve, with the keys `curve`, `power_w_per_m` and `radius_m` of a light ([Lights](#lights)) |
+| `{from: NAME}` | the light of the `lights` section named `NAME` |
+
+`strength` multiplies the light, and can be random:
+`light: {from: hull_fire, strength: [0.8, 1.2]}`. Without `from`, as in
+`light: {strength: 2}`, it changes the default light.
 
 Light from a flipbook or a volume follows the volume explosions'
 brightness and light settings (`effects.volume_explosion_authored_ev100`
-and `effects.volume_explosion_light`). Near the cockpit, an explosion's
-light is dimmed (`point_lights.cockpit_explosion_light_scale`). An
-effect's light doesn't light its own six-way layers: the fire's glow
-already does.
+and `effects.volume_explosion_light`). An effect's light doesn't light its
+own six-way layers: the fire's glow already does.
 
 ### Volume layers
 
@@ -538,7 +541,7 @@ gives each copy of the layer its own value.
 | `emit_ms` | how long it emits: a time, or `whole_life`, for as long as its effect lasts: until the game ends its explosion, until a dying craft blows up, while a craft drops chaff, or for an event without an explosion, while its source is there ([Effect causes](reference/effect_causes.md)) | `whole_life` |
 | `max_alive` | at most this many of its particles alive at once; none are born while it's full | 100 |
 | `inherit_velocity` | the share of the emitter's velocity that a particle starts with, 0 to 1 | 1 |
-| `light` | a light at the emitter until its last particle dies: a group of the particle lights of `flight.yaml` (`craft_damage`, which is `player_craft_damage` on the player's craft, `cockpit_sparks` or `cockpit_smoke`), with its colour, power and fade, or `{color, power_w, fade}` of its own: a linear colour, the power in watts, and with `fade: true`, dimming to its last particle's death | none |
+| `light` | a light at the emitter until its last particle dies: the name of a light of the `lights` section ([Lights](#lights)), such as `craft_damage`, or a light of its own with the same keys, such as `{power_w: 400, fade: true}` | none |
 
 ### Particle keys
 
@@ -622,6 +625,69 @@ shows them.
 - The particles of an explosion that the game dropped ([Dropped
   explosions](#dropped-explosions)) come from emitters with an `emit_ms`,
   and the bursts of those that emit for their explosion's whole life.
+
+## Lights
+
+The `lights` section of `effects.yaml`, next to `effects`, `emitters` and
+`rules`, gives lights a name. Effects and emitters use a light by its name,
+so they can share one. A mod's light replaces the stock light with the same
+name, for the stock effects too.
+
+```yaml
+lights:
+  hull_fire:
+    color: [1, 0.5, 0.2]
+    power_w: 20000
+    radius_m: 0.5
+    fade: true
+  craft_damage:          # the stock light of sparks and fire on a hull: off
+    power_w: 0
+
+effects:
+  big_hit:
+    light: {from: hull_fire, strength: [0.8, 1.2]}
+    layers:
+      - sixway: core_blast
+        size: {metres: 12}
+
+emitters:
+  embers:
+    light: hull_fire
+    look: {sixway: ember}
+    lifetime_ms: [500, 900]
+```
+
+A light has `power_w` or `curve`, not both:
+
+| Key | Meaning | Default |
+|-|-|-|
+| `power_w` | the power in watts, as for a Blender point light. 0 gives no light | |
+| `color` | with `power_w`: the linear colour | `[1, 1, 0.522522]`, the original game's colour for these lights |
+| `fade` | with `power_w`: `true` dims the light to nothing by the time it ends | `false` |
+| `curve` | `[[ms, [r, g, b], power_w], ...]`: the linear colour and the power in watts at times after the light starts, interpolated in between, with no light after the last point | |
+| `power_w_per_m` | with `curve`: adds that many watts for each metre of the effect's first layer's size | 0 |
+| `radius_m` | the light's size: a hull next to a larger light gets softer light | 0 |
+
+An effect's light starts with the effect. Without a curve, it ends when the
+effect's last layer ends. An emitter's light starts with the emitter, and
+ends when the emitter's last particle dies.
+
+While the cockpit is shown, the lights near the eye are dimmed, so that a
+hit on the player's own hull doesn't wash out the cockpit
+(`point_lights.cockpit_explosion_light_scale` and
+`point_lights.cockpit_explosion_distance_m` in `config.yaml`). The lights
+of the sparks and smoke inside the cockpit aren't dimmed.
+
+Light names are lower-case letters, digits and `_`. A light can't be named
+`none`, `sixway`, `volume` or `curve`.
+
+The stock lights are the original game's lights of its particles:
+
+| Light | What uses it |
+|-|-|
+| `craft_damage` | the stock emitters on objects, such as sparks, debris chips, fire, burning fragments, chaff and flares: the original game's light, 158,192 W |
+| `cockpit_sparks` | the sparks in the cockpit after a hit through the shields: 30 W, as the original's light would wash out the cockpit |
+| `cockpit_smoke` | the smoke in the cockpit after a hit through the shields: 0 W |
 
 ## Rules
 

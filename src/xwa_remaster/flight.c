@@ -45,7 +45,6 @@
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
 #include "xwa_runtime/models/model_source.h"
-#include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/runtime/presentation.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -1268,77 +1267,6 @@ static int fl_load_headlight_config(const AeronConfigFile* cf, const char* path)
 	return 1;
 }
 
-/* Every group needs power_w. Logs an error and returns 0 when the section
-   is wrong. */
-static int fl_load_particle_lights_config(const AeronConfigFile* cf, const char* path) {
-	const AeronConfigNode* section = AeronConfigFile_GetNode(cf, "point_lights.particle_lights");
-	uint32_t found = 0;
-	memset(s.plight.particle_lights, 0, sizeof s.plight.particle_lights);
-	if (AeronConfigNode_Type(section) != AERON_CONFIG_MAP) {
-		Aeron_LogError("xwa.remaster", "%s: point_lights.particle_lights must be a map of the four groups",
-					   path);
-		return 0;
-	}
-	for (size_t i = 0; i < AeronConfigNode_MapCount(section); i++) {
-		const char* name = AeronConfigNode_MapKeyAt(section, i);
-		const AeronConfigNode* entry = AeronConfigNode_MapValueAt(section, i);
-		const int group = XwaParticleLights_Find(name);
-		if (group < 0) {
-			Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights: unknown group %s", path,
-						   AeronConfigNode_Line(entry), name ? name : "");
-			return 0;
-		}
-		if (AeronConfigNode_Type(entry) != AERON_CONFIG_MAP) {
-			Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights.%s must be a map", path,
-						   AeronConfigNode_Line(entry), name);
-			return 0;
-		}
-		for (size_t k = 0; k < AeronConfigNode_MapCount(entry); k++) {
-			const char* key = AeronConfigNode_MapKeyAt(entry, k);
-			if (!key ||
-				(strcmp(key, "color") != 0 && strcmp(key, "power_w") != 0 && strcmp(key, "fade") != 0)) {
-				Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights.%s: unknown key %s", path,
-							   AeronConfigNode_Line(AeronConfigNode_MapValueAt(entry, k)), name,
-							   key ? key : "");
-				return 0;
-			}
-		}
-		XwaFlightParticleLight* light = &s.plight.particle_lights[group];
-		const AeronConfigNode* power = AeronConfigNode_MapGet(entry, "power_w");
-		const AeronConfigNodeType power_type = AeronConfigNode_Type(power);
-		light->power_w = (float)AeronConfigNode_Float(power, -1.0);
-		if ((power_type != AERON_CONFIG_INT && power_type != AERON_CONFIG_FLOAT) ||
-			!isfinite(light->power_w) || light->power_w < 0.0f) {
-			Aeron_LogError(
-				"xwa.remaster",
-				"%s:%d: point_lights.particle_lights.%s.power_w must be a number of watts, 0 or more", path,
-				AeronConfigNode_Line(power ? power : entry), name);
-			return 0;
-		}
-		const AeronConfigNode* fade = AeronConfigNode_MapGet(entry, "fade");
-		if (fade && AeronConfigNode_Type(fade) != AERON_CONFIG_BOOL) {
-			Aeron_LogError("xwa.remaster",
-						   "%s:%d: point_lights.particle_lights.%s.fade must be true or false", path,
-						   AeronConfigNode_Line(fade), name);
-			return 0;
-		}
-		light->fade = AeronConfigNode_Bool(fade, 0);
-		if (!fl_read_light_vector(entry, path, "particle_lights", name, "color", 1, light->color,
-								  &light->has_color)) {
-			return 0;
-		}
-		found |= 1u << (uint32_t)group;
-	}
-	for (int group = 0; group < XWA_PARTICLE_LIGHT_GROUP_COUNT; group++) {
-		if (!(found & (1u << (uint32_t)group))) {
-			Aeron_LogError("xwa.remaster", "%s: point_lights.particle_lights.%s is missing", path,
-						   XwaParticleLights_Name(group));
-			return 0;
-		}
-	}
-	return 1;
-}
-
 static int fl_sky_config_valid(void) {
 	return isfinite(s.sky_exposure) && s.sky_exposure >= 0.0f && isfinite(s.star_brightness) &&
 		   s.star_brightness >= 0.0f && isfinite(s.star_density) && s.star_density >= 0.0f &&
@@ -1957,8 +1885,7 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
-	if (!fl_load_cockpit_lights_config(cf, path) || !fl_load_particle_lights_config(cf, path) ||
-		!fl_load_headlight_config(cf, path)) {
+	if (!fl_load_cockpit_lights_config(cf, path) || !fl_load_headlight_config(cf, path)) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
@@ -2648,10 +2575,6 @@ void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in) {
 		for (int p = 0; p < XWA_SNAP_COCKPIT_LIGHT_COUNT; p++) {
 			const float power = in->cockpit_lights[p].power_w;
 			s.plight.cockpit_lights[p].power_w = isfinite(power) ? fminf(fmaxf(power, 0.0f), 1.0e7f) : 0.0f;
-		}
-		for (int g = 0; g < XWA_PARTICLE_LIGHT_GROUP_COUNT; g++) {
-			const float power = in->particle_lights[g].power_w;
-			s.plight.particle_lights[g].power_w = isfinite(power) ? fminf(fmaxf(power, 0.0f), 1.0e7f) : 0.0f;
 		}
 		const float headlight_power = in->headlight.power_w;
 		s.plight.headlight.power_w =
@@ -5519,32 +5442,13 @@ static int fl_is_player_craft(const XwaSnapshot* snap, uint16_t slot, uint16_t s
 		   signature == snap->hud.player_signature;
 }
 
-/* A group's light is a Blender point light: P watts give P * 683 / (4 pi)
- * candela, which the scene takes at 683 lm/W (AERON_SCENE_LUMENS_PER_WATT). */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, int group, const float watts[3], int fades,
-									float life_left, const float pos[3], float exposure, AeronSceneLight* out) {
-	if (!s.plight.model_lights) {
-		return -1;
-	}
-	float color[3], power_w;
-	if (group >= 0 && group < XWA_PARTICLE_LIGHT_GROUP_COUNT) {
-		const XwaParticleLight* mod = &snapshot->particle_lights[group];
-		const XwaFlightParticleLight* d = &s.plight.particle_lights[group];
-		power_w = mod->has_power ? mod->power_w : d->power_w;
-		fades = mod->has_fade ? mod->fade : d->fade;
-		for (int c = 0; c < 3; c++) {
-			color[c] = mod->has_color ? mod->color[c]
-					   : d->has_color ? d->color[c]
-									  : XwaRemaster_SrgbToLinear(c < 2 ? 1.0f : 0.75f);
-		}
-	} else {
-		power_w = fmaxf(fmaxf(watts[0], watts[1]), watts[2]);
-		for (int c = 0; c < 3; c++) {
-			color[c] = power_w > 0.0f ? watts[c] / power_w : 0.0f;
-		}
-	}
-	const float fade = fades ? fminf(fmaxf(life_left, 0.0f), 1.0f) : 1.0f;
-	if (!(power_w > 0.0f) || !(fade > 0.0f)) {
+/* A light of `watts` per channel times `scale`, at `pos` in scene units, with a radius of `radius` scene units:
+ * a Blender point light, where P watts give P * 683 / (4 pi) candela, which the scene takes at 683 lm/W
+ * (AERON_SCENE_LUMENS_PER_WATT). Returns 0 when it gives no light. */
+static int fl_watts_light(const float watts[3], float radius, float scale, const float pos[3], float exposure,
+						  AeronSceneLight* out) {
+	const float peak = fmaxf(fmaxf(watts[0], watts[1]), watts[2]) * scale;
+	if (!(peak > 0.0f)) {
 		return 0;
 	}
 	const float u = AERON_OPT_UNITS_PER_METER;
@@ -5554,22 +5458,23 @@ int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, int group, cons
 		transform[r * 4 + 3] = pos[r];
 	}
 	transform[15] = 1.0f;
-	AeronFlightLight light;
-	memset(&light, 0, sizeof light);
-	memcpy(light.color, color, sizeof light.color);
-	light.intensity = power_w * 683.0f / (4.0f * 3.14159265f) * fade;
-	light.shape = AERON_FLIGHT_LIGHT_POINT;
-	const float scale = 1.0f / AERON_SCENE_LUMENS_PER_WATT;
-	return AeronScene_FlightLight(&light, transform, u, scale, exposure, out) ? 1 : 0;
+	AeronFlightLight source;
+	memset(&source, 0, sizeof source);
+	for (int c = 0; c < 3; c++) {
+		source.color[c] = watts[c] * scale / peak;
+	}
+	source.intensity = peak * 683.0f / (4.0f * 3.14159265f);
+	source.source_radius = radius / u;
+	source.shape = AERON_FLIGHT_LIGHT_POINT;
+	return AeronScene_FlightLight(&source, transform, u, 1.0f / AERON_SCENE_LUMENS_PER_WATT, exposure, out) ? 1 : 0;
 }
 
-/* The particle light group of an emitter's light: craft_damage is player_craft_damage on the player's craft. */
-static int fl_emitter_light_group(const XwaSnapshot* snap, const XwaEffectPointLight* l) {
-	if (l->group == XWA_PARTICLE_LIGHT_CRAFT_DAMAGE && snap->hud.player_slot != 0xffffu &&
-		l->source_slot == snap->hud.player_slot) {
-		return XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE;
+int XwaRemasterFlight_EmitterLight(const XwaEffectPointLight* light, const float pos[3], float scale, float exposure,
+								   AeronSceneLight* out) {
+	if (!s.plight.model_lights) {
+		return -1;
 	}
-	return l->group;
+	return fl_watts_light(light->rgb, light->radius, scale, pos, exposure, out);
 }
 
 /* The scale of the light of an explosion at `local`. While the cockpit is
@@ -5601,34 +5506,20 @@ static float fl_cockpit_explosion_light_scale(int cockpit_drawn, const float loc
  * explosions' brightness and light settings (effects.volume_explosion_*). A
  * light from a curve is in watts, like a particle light. Both are dimmed
  * near the cockpit. */
-static void fl_add_effect_lights(const XwaSnapshot* snap, int cockpit_drawn) {
+/* The effects' lights. An emitter's light in a cockpit's effect lights the cockpit: it's there only while the
+ * cockpit is drawn, it isn't dimmed near the eye, and the pool always keeps it. The other lights are dimmed near
+ * the eye while the cockpit is drawn (fl_cockpit_explosion_light_scale). */
+static void fl_add_effect_lights(int cockpit_drawn) {
 	const float exposure = XwaRemasterFlight_Exposure();
 	const float flipbook_strength = fl_volume_explosion_brightness() * s.volume_explosions.light;
 	for (int i = 0; i < XwaEffectLayers_LightCount(); i++) {
 		const XwaEffectPointLight* l = XwaEffectLayers_Light(i);
-		const float near_scale = fl_cockpit_explosion_light_scale(cockpit_drawn, l->scene_pos);
-		AeronSceneLight light;
-		memset(&light, 0, sizeof light);
-		if (l->kind == XWA_EFFECT_POINT_LIGHT_PARTICLES) {
-			/* an emitter's light, as the classic particle effects' lights were; the cockpit's only while the
-			   cockpit is drawn, and kept by the pool, as they were */
-			if (l->cockpit && !cockpit_drawn) {
-				continue;
-			}
-			const int group = fl_emitter_light_group(snap, l);
-			const int lit =
-				XwaRemasterFlight_ParticleLight(snap, group, l->rgb, l->fades, l->fade, l->scene_pos, exposure, &light);
-			if (lit > 0) {
-				light.effect = l->effect_id;
-				fl_pool_add(&light, 0,
-							group == XWA_PARTICLE_LIGHT_COCKPIT_SPARKS || group == XWA_PARTICLE_LIGHT_COCKPIT_SMOKE);
-			} else if (lit < 0) {
-				const float intensity = 125.0f;
-				const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
-				fl_pl_push(l->scene_pos, cxi);
-			}
+		if (l->cockpit && !cockpit_drawn) {
 			continue;
 		}
+		const float near_scale = l->cockpit ? 1.0f : fl_cockpit_explosion_light_scale(cockpit_drawn, l->scene_pos);
+		AeronSceneLight light;
+		memset(&light, 0, sizeof light);
 		if (l->kind == XWA_EFFECT_POINT_LIGHT_FLIPBOOK) {
 			float peak = 0.0f;
 			for (int c = 0; c < 3; c++) {
@@ -5644,34 +5535,22 @@ static void fl_add_effect_lights(const XwaSnapshot* snap, int cockpit_drawn) {
 			if (!(light.radius > light.source_radius)) {
 				continue;
 			}
-		} else {
-			/* P watts give P * 683 / (4 pi) candela, as in XwaRemasterFlight_ParticleLight */
-			const float peak = fmaxf(fmaxf(l->rgb[0], l->rgb[1]), l->rgb[2]) * near_scale;
-			if (!(peak > 0.0f)) {
+		} else if (l->kind == XWA_EFFECT_POINT_LIGHT_PARTICLES) {
+			const int lit = XwaRemasterFlight_EmitterLight(l, l->scene_pos, near_scale, exposure, &light);
+			if (lit < 0) {
+				/* without model lights, the original game's light of a particle effect */
+				const float intensity = 125.0f;
+				const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
+				fl_pl_push(l->scene_pos, cxi);
+			}
+			if (lit <= 0) {
 				continue;
 			}
-			const float u = AERON_OPT_UNITS_PER_METER;
-			float transform[16] = { 0 };
-			for (int r = 0; r < 3; r++) {
-				transform[r * 4 + r] = u;
-				transform[r * 4 + 3] = l->scene_pos[r];
-			}
-			transform[15] = 1.0f;
-			AeronFlightLight source;
-			memset(&source, 0, sizeof source);
-			for (int c = 0; c < 3; c++) {
-				source.color[c] = l->rgb[c] * near_scale / peak;
-			}
-			source.intensity = peak * 683.0f / (4.0f * 3.14159265f);
-			source.source_radius = l->radius / u;
-			source.shape = AERON_FLIGHT_LIGHT_POINT;
-			if (!AeronScene_FlightLight(&source, transform, u, 1.0f / AERON_SCENE_LUMENS_PER_WATT, exposure,
-										&light)) {
-				continue;
-			}
+		} else if (!fl_watts_light(l->rgb, l->radius, near_scale, l->scene_pos, exposure, &light)) {
+			continue;
 		}
 		light.effect = l->effect_id;
-		fl_pool_add(&light, 0, 0);
+		fl_pool_add(&light, 0, l->cockpit);
 	}
 }
 
@@ -5764,7 +5643,7 @@ static void fl_derive_point_lights(const XwaSnapshot* snap) {
 			}
 		}
 	}
-	fl_add_effect_lights(snap, cockpit_drawn);
+	fl_add_effect_lights(cockpit_drawn);
 }
 
 /* Metres from the eye of the player's seat, along the craft's right, up

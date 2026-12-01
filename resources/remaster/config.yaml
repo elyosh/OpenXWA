@@ -858,12 +858,13 @@ point_lights:
   # Multiplies the distance where a light falls under 1/250 of a unit of
   # illuminance after the exposure, and ends.
   range_scale: 1.0
-  # A hit on the player's craft puts an explosion on the hull, a metre or
-  # two from the eye, and its light washes out the cockpit. While the
-  # cockpit is shown, the light of an explosion up to
+  # A hit on the player's craft puts an explosion and its sparks and fire
+  # on the hull, a metre or two from the eye, and their light washes out
+  # the cockpit. While the cockpit is shown, an effect's light up to
   # cockpit_explosion_distance_m from the eye is multiplied by
   # cockpit_explosion_light_scale (0 to 1). From there to twice that
   # distance, the scale goes back up to 1. A distance of 0 turns this off.
+  # The lights of the cockpit's own sparks and smoke aren't dimmed.
   cockpit_explosion_light_scale: 0.02
   cockpit_explosion_distance_m: 10.0
   # Turns on the lights that are set in candela: the lights in models (such
@@ -887,25 +888,6 @@ point_lights:
     warhead_lock:
       power_w: 400
     beam_warning:
-      power_w: 400
-  # The lights of the particle effects on craft. cockpit_sparks and
-  # cockpit_smoke are the sparks and smoke in the cockpit when a hit gets
-  # through the shields. player_craft_damage is every other effect on the
-  # player's craft, and craft_damage is every other effect on the other
-  # objects. power_w and color work as above. fade: true dims the light
-  # over the effect's life. A mod can change them in the particle_lights
-  # section of its flight/flight.yaml. 158,000 W matches the game's light
-  # with the default match_distance_m and classic_lighting.illuminance.
-  # On the player's craft, the light is about a metre from the eye in the
-  # cockpit, so that power would wash out the screen.
-  particle_lights:
-    cockpit_sparks:
-      power_w: 30
-    cockpit_smoke:
-      power_w: 0
-    craft_damage:
-      power_w: 158000
-    player_craft_damage:
       power_w: 400
   # The headlights of the player's craft. They are a Blender area light of
   # power_w watts (0 turns them off), at position_m from the pilot's eye

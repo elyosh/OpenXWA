@@ -23,7 +23,6 @@
 #include "xwa_runtime/models/headlights.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_profiles.h"
-#include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/surfaces.h"
 #include "xwa_runtime/snapshot/snapshot_camera.h"
@@ -1815,7 +1814,6 @@ void XwaSnapshot_CaptureFlight(void) {
 		s->suns.brightness = sun_options.brightness;
 		s->suns.core_brightness = sun_options.core_brightness;
 	}
-	XwaParticleLights_Capture(s);
 
 	/* The player's cockpit (see XwaCockpit). The model comes from the
 	 * loaded model handles: seat 0 uses g_cockpitModel, which includes the

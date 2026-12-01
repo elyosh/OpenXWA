@@ -2368,40 +2368,67 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPo
 	return 1;
 }
 
-/* The effect's own light curve at `t`. Returns 0 when it gives no light then. */
-static int lx_curve_light(const LxEffect* effect, const XwaEffectLight* curve, float t,
-						  XwaEffectPointLight* light) {
-	const float ms = t * 1000.0f;
+/* When the light of copy `copy`'s emitter goes out, in seconds since the effect started: when its last particle
+   dies. INFINITY while it may still emit without an end. */
+static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e) {
+	const LxEmitter* s = copy->emitter;
+	const float emit_end =
+		s->stopped ? fminf(s->end_s, s->has_last ? s->last_t : copy->delay_s) : s->end_s;
+	return emit_end + e->lifetime_ms.high * 0.001f;
+}
+
+/* When the effect's last layer ends, in seconds since the effect started: for a particles layer, when its last
+   particle dies. INFINITY when one has no end yet. */
+static float lx_effect_end(const LxEffect* effect) {
+	float end = 0.0f;
+	for (int k = 0; k < effect->copy_count; ++k) {
+		const LxCopy* copy = &effect->copies[k];
+		const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
+		end = fmaxf(end, e ? lx_emitter_light_end(copy, e) : copy->end_s);
+	}
+	return end;
+}
+
+/* The light of `definition` at `t`, in seconds since the effect started, for a light that started at `start` and
+   ends at `end` (INFINITY when its end isn't known): with a curve, its colour and power then, plus the watts per
+   metre of the effect's first layer's size; without one, its colour and power, which with `fade` drop to 0 at
+   the end. Sets the light's rgb in watts per channel and its radius. Returns 0 when it gives no light then. */
+static int lx_defined_light(const LxEffect* effect, const XwaEffectLightDefinition* definition, float t, float start,
+							float end, XwaEffectPointLight* light) {
+	const float ms = (t - start) * 1000.0f;
 	float rgb[3] = { 0.0f, 0.0f, 0.0f }, power_w = 0.0f;
-	if (curve->curve_count > 0) {
+	if (definition->curve_count > 0) {
 		/* the points before and after `ms` */
-		int after = curve->curve_count - 1;
-		for (int p = 0; p < curve->curve_count; ++p)
-			if (ms < curve->curve_ms[p]) {
+		const int count = definition->curve_count;
+		int after = count - 1;
+		for (int p = 0; p < count; ++p)
+			if (ms < definition->curve_ms[p]) {
 				after = p;
 				break;
 			}
 		const int before = after > 0 ? after - 1 : 0;
-		const float span = curve->curve_ms[after] - curve->curve_ms[before];
-		const float s = span > 0.0f ? fminf(fmaxf((ms - curve->curve_ms[before]) / span, 0.0f), 1.0f) : 1.0f;
+		const float span = definition->curve_ms[after] - definition->curve_ms[before];
+		const float s = span > 0.0f ? fminf(fmaxf((ms - definition->curve_ms[before]) / span, 0.0f), 1.0f) : 1.0f;
 		for (int ch = 0; ch < 3; ++ch)
-			rgb[ch] = curve->curve_rgb[before][ch] +
-					  (curve->curve_rgb[after][ch] - curve->curve_rgb[before][ch]) * s;
+			rgb[ch] = definition->curve_rgb[before][ch] +
+					  (definition->curve_rgb[after][ch] - definition->curve_rgb[before][ch]) * s;
 		/* no light outside the curve; within it, plus the watts per metre of the first layer's size */
-		if (ms >= curve->curve_ms[0] && ms <= curve->curve_ms[curve->curve_count - 1]) {
-			power_w = curve->curve_power_w[before] +
-					  (curve->curve_power_w[after] - curve->curve_power_w[before]) * s;
+		if (ms >= definition->curve_ms[0] && ms <= definition->curve_ms[count - 1]) {
+			power_w = definition->curve_power_w[before] +
+					  (definition->curve_power_w[after] - definition->curve_power_w[before]) * s;
 			if (effect->copy_count > 0)
-				power_w += curve->power_w_per_m * effect->copies[0].size / AERON_OPT_UNITS_PER_METER;
+				power_w += definition->power_w_per_m * effect->copies[0].size / AERON_OPT_UNITS_PER_METER;
 		}
+	} else if (t < end) {
+		memcpy(rgb, definition->color, sizeof rgb);
+		power_w = definition->power_w;
+		if (definition->fade && isfinite(end) && end > start)
+			power_w *= (end - t) / (end - start);
 	}
-	if (!(power_w > 0.0f))
-		return 0;
 	for (int ch = 0; ch < 3; ++ch)
 		light->rgb[ch] = rgb[ch] * power_w;
-	light->radius = curve->radius_m * AERON_OPT_UNITS_PER_METER;
-	light->kind = XWA_EFFECT_POINT_LIGHT_WATTS;
-	return 1;
+	light->radius = definition->radius_m * AERON_OPT_UNITS_PER_METER;
+	return power_w > 0.0f;
 }
 
 /* The light of the effect: its variant's own, or the effect's. NULL when it has none. */
@@ -2424,12 +2451,16 @@ static void lx_add_effect_light(const XwaEffectLayersFrame* frame, LxEffect* eff
 	memset(&light, 0, sizeof light);
 	light.effect_id = effect->id;
 	int lit = 0;
-	if (definition->from == XWA_EFFECT_LIGHT_SIXWAY)
+	if (definition->from == XWA_EFFECT_LIGHT_SIXWAY) {
 		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_SIXWAY, t, &light);
-	else if (definition->from == XWA_EFFECT_LIGHT_VOLUME)
+	} else if (definition->from == XWA_EFFECT_LIGHT_VOLUME) {
 		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_VOLUME, t, &light);
-	else
-		lit = lx_curve_light(effect, definition, t, &light);
+	} else {
+		/* a light with a curve ends after its last point, and one without at the end of the effect's last layer */
+		const XwaEffectLightDefinition* own = &definition->definition;
+		lit = lx_defined_light(effect, own, t, 0.0f, own->curve_count > 0 ? INFINITY : lx_effect_end(effect), &light);
+		light.kind = XWA_EFFECT_POINT_LIGHT_WATTS;
+	}
 	if (!lit)
 		return;
 	const LxRandom r = { effect, 0xffff, 0 };
@@ -2449,17 +2480,10 @@ static void lx_add_effect_light(const XwaEffectLayersFrame* frame, LxEffect* eff
 	g.lights[g.light_count++] = light;
 }
 
-/* When the light of copy `copy`'s emitter goes out, in seconds since the effect started: when its last particle
-   dies. INFINITY while it may still emit without an end. */
-static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e) {
-	const LxEmitter* s = copy->emitter;
-	const float emit_end =
-		s->stopped ? fminf(s->end_s, s->has_last ? s->last_t : copy->delay_s) : s->end_s;
-	return emit_end + e->lifetime_ms.high * 0.001f;
-}
-
 /* Adds the light of copy `copy`'s emitter at `t`, at the emitter, until its last particle dies. A cockpit's
-   effect is in the cockpit's space, which its source's position and axes turn into the world. */
+   effect is in the cockpit's space, which its source's position and axes turn into the world. The light is added
+   even when it gives no light then: without model lights, the flight renderer draws the original game's light
+   in its place. */
 static void lx_add_emitter_light(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy, float t) {
 	const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
 	if (!e || !e->has_light || t < copy->delay_s)
@@ -2469,15 +2493,11 @@ static void lx_add_emitter_light(const XwaEffectLayersFrame* frame, LxEffect* ef
 		return;
 	XwaEffectPointLight light;
 	memset(&light, 0, sizeof light);
+	lx_defined_light(effect, &e->light, t, copy->delay_s, end, &light);
 	light.kind = XWA_EFFECT_POINT_LIGHT_PARTICLES;
 	light.effect_id = effect->id;
-	light.group = e->light_group;
-	light.fades = e->light_fade;
-	light.fade = isfinite(end) && end > copy->delay_s ? (end - t) / (end - copy->delay_s) : 1.0f;
 	light.source_slot = effect->record.source_slot;
 	light.cockpit = effect->cockpit;
-	for (int ch = 0; ch < 3; ++ch)
-		light.rgb[ch] = e->light_color[ch] * e->light_power_w;
 	double world[3];
 	lx_copy_position(effect, copy, t, world);
 	if (effect->cockpit) {

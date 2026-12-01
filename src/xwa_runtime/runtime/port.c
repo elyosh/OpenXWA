@@ -70,7 +70,6 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/object_limits.h"
-#include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/models/projectiles.h"
 #include "xwa_runtime/models/shield_recharge.h"
 #include "xwa_runtime/models/turret_ignore.h"
@@ -207,7 +206,6 @@ int XwaPort_Init(void) {
 	XwaOptionSection_ReadMod(XwaModernCameraShakeOptions_Section(), XwaFlightConfig_Root());
 	XwaCockpitLights_Init();
 	XwaVrHands_Init();
-	XwaParticleLights_Init();
 	XwaModelSource_Init();
 	XwaHangars_Init();
 	XwaHangarCrafts_Init();

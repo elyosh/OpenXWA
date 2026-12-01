@@ -523,14 +523,8 @@ static void cmd_add_particle_lights(const XwaSnapshot* snapshot, const float row
 		for (int r = 0; r < 3; r++)
 			pos[r] = rows[r * 3] * delta[0] + rows[r * 3 + 1] * delta[1] + rows[r * 3 + 2] * delta[2];
 		pos[2] += cmd_camera_distance(&snapshot->hud.crt);
-		/* craft_damage is player_craft_damage on the player's craft */
-		const int group = l->group == XWA_PARTICLE_LIGHT_CRAFT_DAMAGE && snapshot->hud.player_slot != 0xffffu &&
-								  l->source_slot == snapshot->hud.player_slot
-							  ? XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE
-							  : l->group;
 		AeronSceneLight mod_light;
-		const int mod =
-			XwaRemasterFlight_ParticleLight(snapshot, group, l->rgb, l->fades, l->fade, pos, s_cmd.exposure, &mod_light);
+		const int mod = XwaRemasterFlight_EmitterLight(l, pos, 1.0f, s_cmd.exposure, &mod_light);
 		if (mod > 0 && s_cmd.particle_scene_count < CMD_MAX_POINT_CANDIDATES)
 			s_cmd.particle_scene[s_cmd.particle_scene_count++] = mod_light;
 		if (mod >= 0)

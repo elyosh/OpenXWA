@@ -235,6 +235,25 @@ typedef struct XwaEffectLayer {
 	uint8_t when[XWA_EFFECT_FACT_COUNT];
 } XwaEffectLayer;
 
+/* A light's colour, power and size: a light of the `lights` section, or one written in an effect's or an
+ * emitter's `light`. Its time starts when the effect starts, or for an emitter's light, when the emitter starts.
+ * An emitter's light ends when the emitter's last particle dies. An effect's light without a curve ends when the
+ * effect's last layer ends. */
+typedef struct XwaEffectLightDefinition {
+	/* Without a curve (curve_count 0): power_w watts of the linear colour `color`, until the light ends. With
+	   `fade`, the power drops to 0 at the end. With a curve: the linear colour and the power in watts at
+	   curve_ms, linear in between, and no light after the last point. */
+	float color[3], power_w;
+	uint8_t fade;
+	int curve_count;
+	float curve_ms[XWA_EFFECT_CURVE_MAX], curve_rgb[XWA_EFFECT_CURVE_MAX][3],
+		curve_power_w[XWA_EFFECT_CURVE_MAX];
+	/* with a curve: the watts added for each metre of the effect's first layer's size */
+	float power_w_per_m;
+	/* the light's radius: a hull next to a larger light gets softer light */
+	float radius_m;
+} XwaEffectLightDefinition;
+
 /* What an emitter's particles look like. */
 typedef enum XwaEffectLookKind {
 	XWA_EFFECT_LOOK_NONE = 0, /* nothing: its particles only carry their trails */
@@ -294,12 +313,11 @@ typedef struct XwaEffectEmitter {
 	uint8_t even;
 	XwaEffectRange jitter_degrees, rate_per_s, rate_per_m, emit_ms, max_alive, inherit_velocity;
 	uint8_t emit_whole_life, has_emit_ms;
-	/* `light`: a light at the emitter until its last particle dies. With has_light, light_group is a group of
-	   the particle lights (XwaParticleLightGroup, particle_lights.h), or -1 for the emitter's own colour (linear),
-	   power in watts and fade, which dims it from its start to the death of its last particle. */
-	uint8_t has_light, light_fade;
-	int8_t light_group;
-	float light_color[3], light_power_w;
+	/* `light`: a light at the emitter, its own or one of the `lights` section. light_name is the name until
+	   both files are read and the named light is copied into `light`. */
+	uint8_t has_light;
+	XwaEffectLightDefinition light;
+	char light_name[XWA_EFFECT_NAME_MAX];
 	/* each particle */
 	XwaEffectRange lifetime_ms, birth_age_ms, speed_m_per_s, birth_distance_m, drag_per_s;
 	float acceleration_m_per_s2[3];
@@ -323,21 +341,17 @@ typedef enum XwaEffectLightFrom {
 	XWA_EFFECT_LIGHT_NONE = 0,
 	XWA_EFFECT_LIGHT_SIXWAY, /* the light curve of the effect's first six-way flipbook */
 	XWA_EFFECT_LIGHT_VOLUME, /* the light curve of the effect's first volume */
-	XWA_EFFECT_LIGHT_CURVE,  /* the effect's own curve */
+	XWA_EFFECT_LIGHT_DEFINED, /* `definition`: the effect's own curve, or a light of the `lights` section */
 } XwaEffectLightFrom;
 
 /* The light of an effect, placed at the explosion. */
 typedef struct XwaEffectLight {
 	uint8_t from; /* XwaEffectLightFrom */
 	XwaEffectRange strength;
-	/* from a curve: the linear colour and the power in watts at curve_ms after the explosion starts, linear
-	   in between and none after the last point */
-	int curve_count;
-	float curve_ms[XWA_EFFECT_CURVE_MAX], curve_rgb[XWA_EFFECT_CURVE_MAX][3],
-		curve_power_w[XWA_EFFECT_CURVE_MAX];
-	/* the light's radius, and the watts added for each metre of the first layer's size while the curve
-	   lasts */
-	float radius_m, power_w_per_m;
+	/* from: curve, or a light of the `lights` section, which is copied here once both files are read.
+	   light_name is its name until then. */
+	XwaEffectLightDefinition definition;
+	char light_name[XWA_EFFECT_NAME_MAX];
 } XwaEffectLight;
 
 /* A variant of an effect: layers first_layer to first_layer + layer_count - 1. An effect with `layers`

@@ -641,7 +641,7 @@ typedef struct ParticleType {
 	double inherit;         /* the share of the emitter's velocity that a particle starts with */
 	double disc;            /* the radius of the disc it's born in, in game units; 0 for none */
 	double stretch_ms, width;
-	const char* light; /* the group of the particle lights, or NULL */
+	const char* light; /* a light of the `lights` section (WriteLights), or NULL */
 	const char* trail;
 } ParticleType;
 
@@ -832,6 +832,31 @@ static void WriteEmitter(const ParticleType* t) {
 		fprintf(s_out, "    light: %s\n", t->light);
 	if (t->trail)
 		fprintf(s_out, "    trail: %s\n", t->trail);
+}
+
+/* The lights of the emitters. The original gives every particle effect on an object, except type 1, a light of
+   intensity 125 and colour (1, 1, 0.75) in sRGB at its emitter (Particle_AppendObjectEffectPointLights):
+   craft_damage is that light, in watts as the HD renderer turns the game's lights into watts. The sparks and the
+   smoke in the cockpit are a metre from the eye, where that light would wash out the cockpit: they get much less
+   light, and the smoke none. */
+static void WriteLights(void) {
+	static const struct {
+		const char* name;
+		const char* comment;
+		double power_w; /* < 0: the original's light */
+	} kLights[] = {
+		{ "craft_damage", "the original's light of a particle effect on an object", -1.0 },
+		{ "cockpit_sparks", "the sparks in the cockpit after a hit through the shields", 30.0 },
+		{ "cockpit_smoke", "the smoke in the cockpit after a hit through the shields: no light", 0.0 },
+	};
+	fputs("lights:\n", s_out);
+	for (size_t i = 0; i < sizeof kLights / sizeof kLights[0]; ++i) {
+		fprintf(s_out, "  %s:\n    # %s\n    color: [1, 1, ", kLights[i].name, kLights[i].comment);
+		WriteNumber(XwaRemaster_SrgbToLinear(0.75f));
+		fputs("]\n    power_w: ", s_out);
+		WriteNumber(kLights[i].power_w < 0.0 ? 125.0 * s_watts_per_intensity : kLights[i].power_w);
+		fputc('\n', s_out);
+	}
 }
 
 static void WriteEmitters(void) {
@@ -1249,8 +1274,10 @@ int main(int argc, char** argv) {
 		"# at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: "
 		"images).\n"
 		"# The emitters are the original's particle types, with the original's values, and the effects\n"
-		"# draw them where the original makes them, with the same odds.\n",
+		"# draw them where the original makes them, with the same odds. The lights are the original's\n"
+		"# lights of the particle effects.\n",
 		s_out);
+	WriteLights();
 	WriteEmitters();
 	fputs("effects:\n", s_out);
 	for (size_t i = 0; i < sizeof kEffects / sizeof kEffects[0]; ++i)

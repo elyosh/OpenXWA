@@ -10,10 +10,10 @@
 #include "xwa/assets/object_type_info.h"
 #include "xwa/assets/sprite_resource.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
+#include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/models/model_settings.h"
 #include "xwa_runtime/models/names.h"
-#include "xwa_runtime/models/particle_lights.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -107,6 +107,15 @@ static struct {
 	/* the emitters: the named ones of both files, then the layers' own */
 	XwaEffectEmitter* emitters;
 	int emitter_count, emitter_capacity;
+	/* the lights of the `lights` sections of both files */
+	struct {
+		char name[XWA_EFFECT_NAME_MAX];
+		XwaEffectLightDefinition definition;
+		/* where it was written, for messages */
+		const char* path;
+		int line;
+	}* lights;
+	int light_count, light_capacity;
 	/* the flat flipbooks of the sprite layers, of the volume layers without a fallback and of the emitters' looks:
 	   their kind (XwaEffectFlatKind), their image group or their name, and for a mission, how many pictures they
 	   have (XwaEffects_LoadMission; 0 when it isn't known) */
@@ -681,6 +690,7 @@ static int Effects_ReadWhen(const SourceFile* file, const AeronConfigNode* node,
 
 static int Effects_AddVariant(const XwaEffectVariant* variant);
 static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectLight* light);
+static int Effects_LightSaysFrom(const AeronConfigNode* node);
 static uint8_t Effects_LayersLight(int first, int count);
 
 /* Reads a list of variants, {weight, layers} and, with `allow_light`, `light`, and adds the ones without
@@ -728,7 +738,7 @@ static int Effects_ReadVariants(const SourceFile* file, const AeronConfigNode* n
 		if (allow_light && light) {
 			/* without `from`, the default of the variant's own layers */
 			variant.has_light = 1;
-			if (!Effects_IsName(light, "none") && !AeronConfigNode_MapGet(light, "from"))
+			if (!Effects_LightSaysFrom(light))
 				variant.light.from = Effects_LayersLight(variant.first_layer, variant.layer_count);
 		}
 		read[kept++] = variant;
@@ -1198,35 +1208,49 @@ static int Effects_ReadLayers(const SourceFile* file, const AeronConfigNode* lis
 	return 1;
 }
 
-static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectLight* light) {
-	static const char* const keys[] = { "from", "strength", "curve", "radius_m", "power_w_per_m" };
-	if (Effects_IsName(node, "none")) {
-		light->from = XWA_EFFECT_LIGHT_NONE;
-		return 1;
-	}
-	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
-		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light must be none or a map", file->path, Effects_Line(node));
+/* The names that an effect's light.from takes besides the name of a light, in the order of XwaEffectLightFrom
+   (`curve` is XWA_EFFECT_LIGHT_DEFINED). No light can have one of these names. */
+static const char* const kLightFromNames[] = { "none", "sixway", "volume", "curve" };
+
+static int Effects_IsLightFromName(const char* name) {
+	for (size_t i = 0; i < sizeof kLightFromNames / sizeof kLightFromNames[0]; ++i)
+		if (strcmp(name, kLightFromNames[i]) == 0)
+			return (int)i;
+	return -1;
+}
+
+/* Reads the name of a light of the `lights` section into `out`. */
+static int Effects_ReadLightName(const SourceFile* file, const AeronConfigNode* node, char out[XWA_EFFECT_NAME_MAX]) {
+	const char* name = AeronConfigNode_String(node, "");
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_STRING || !XwaNames_ValidName(name) ||
+		strlen(name) >= XWA_EFFECT_NAME_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a light's name is lower-case letters, digits and '_'", file->path,
+					  Effects_Line(node));
 		return 0;
 	}
-	Effects_WarnUnknownKeys(file, node, "light", keys, sizeof keys / sizeof keys[0]);
-	const AeronConfigNode* from = AeronConfigNode_MapGet(node, "from");
+	snprintf(out, XWA_EFFECT_NAME_MAX, "%s", name);
+	return 1;
+}
+
+/* Reads a light's colour, power and size: `curve`, or `power_w` with `color` and `fade`, and `radius_m` and
+   `power_w_per_m`. With `curve_only`, as for an effect's `from: curve`, it needs a curve, and `power_w`, `color`
+   and `fade` aren't read. The caller warns about unknown keys. */
+static int Effects_ReadLightDefinition(const SourceFile* file, const AeronConfigNode* node, int curve_only,
+									   XwaEffectLightDefinition* light) {
+	const AeronConfigNode* curve = AeronConfigNode_MapGet(node, "curve");
+	const AeronConfigNode* power = curve_only ? NULL : AeronConfigNode_MapGet(node, "power_w");
+	const AeronConfigNode* color = curve_only ? NULL : AeronConfigNode_MapGet(node, "color");
+	const AeronConfigNode* fade = curve_only ? NULL : AeronConfigNode_MapGet(node, "fade");
 	const AeronConfigNode* value;
-	if (from) {
-		static const char* const names[] = { "none", "sixway", "volume", "curve" };
-		int found = -1;
-		for (int i = 0; i < 4; ++i)
-			if (Effects_IsName(from, names[i]))
-				found = i;
-		if (found < 0) {
-			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.from must be sixway, volume, curve or none", file->path,
-						  Effects_Line(from));
-			return 0;
-		}
-		light->from = (uint8_t)found;
-	}
-	if ((value = AeronConfigNode_MapGet(node, "strength")) &&
-		!Effects_ReadRangeFrom(file, value, "light.strength", 0.0f, &light->strength))
+	memset(light, 0, sizeof *light);
+	/* without a colour, the colour of the original game's particle lights: (1, 1, 0.75) in sRGB */
+	light->color[0] = light->color[1] = 1.0f;
+	light->color[2] = 0.522522f;
+	if (!curve_only && (curve != NULL) == (power != NULL)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a light needs power_w or curve, but not both", file->path,
+					  Effects_Line(node));
 		return 0;
+	}
 	if ((value = AeronConfigNode_MapGet(node, "radius_m"))) {
 		XwaEffectRange read;
 		if (!Effects_ReadRangeFrom(file, value, "light.radius_m", 0.0f, &read))
@@ -1235,43 +1259,118 @@ static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node
 	}
 	if ((value = AeronConfigNode_MapGet(node, "power_w_per_m"))) {
 		XwaEffectRange read;
-		if (!Effects_ReadRangeFrom(file, value, "light.power_w_per_m", 0.0f, &read))
+		if (!curve)
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.power_w_per_m needs a curve; it's ignored", file->path,
+						  Effects_Line(value));
+		else if (!Effects_ReadRangeFrom(file, value, "light.power_w_per_m", 0.0f, &read))
 			return 0;
-		light->power_w_per_m = read.low;
+		else
+			light->power_w_per_m = read.low;
 	}
-	const AeronConfigNode* curve = AeronConfigNode_MapGet(node, "curve");
-	if (light->from == XWA_EFFECT_LIGHT_CURVE) {
-		const size_t count = AeronConfigNode_SequenceCount(curve);
-		if (!curve || AeronConfigNode_Type(curve) != AERON_CONFIG_SEQUENCE || count < 1 ||
-			count > XWA_EFFECT_CURVE_MAX) {
-			Aeron_LogWarn(
-				EFFECTS_LOG,
-				"%s:%d: a light from a curve needs curve: a list of 1 to %d [ms, [r, g, b], power_w]",
-				file->path, Effects_Line(curve ? curve : node), XWA_EFFECT_CURVE_MAX);
+	if (!curve) {
+		XwaEffectRange watts;
+		if (!Effects_ReadRangeFrom(file, power, "light.power_w", 0.0f, &watts))
+			return 0;
+		light->power_w = watts.low;
+		if (color && !Effects_ReadVector(file, color, "light.color", light->color))
+			return 0;
+		if (fade && !Effects_ReadBool(file, fade, "light.fade", &light->fade))
+			return 0;
+		return 1;
+	}
+	if (color || fade)
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a light with a curve takes its colour from the curve, and has no fade: "
+								   "light.color and light.fade are ignored",
+					  file->path, Effects_Line(node));
+	const size_t count = AeronConfigNode_SequenceCount(curve);
+	if (AeronConfigNode_Type(curve) != AERON_CONFIG_SEQUENCE || count < 1 || count > XWA_EFFECT_CURVE_MAX) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a light's curve is a list of 1 to %d [ms, [r, g, b], power_w]",
+					  file->path, Effects_Line(curve), XWA_EFFECT_CURVE_MAX);
+		return 0;
+	}
+	for (size_t i = 0; i < count; ++i) {
+		const AeronConfigNode* point = AeronConfigNode_SequenceGet(curve, i);
+		const AeronConfigNode* ms = AeronConfigNode_SequenceGet(point, 0);
+		const AeronConfigNode* watts = AeronConfigNode_SequenceGet(point, 2);
+		light->curve_ms[i] = (float)AeronConfigNode_Float(ms, -1.0);
+		light->curve_power_w[i] = (float)AeronConfigNode_Float(watts, -1.0);
+		if (AeronConfigNode_SequenceCount(point) != 3 || !Effects_IsNumber(ms) || !Effects_IsNumber(watts) ||
+			light->curve_ms[i] < 0.0f || light->curve_power_w[i] < 0.0f ||
+			(i > 0 && light->curve_ms[i] < light->curve_ms[i - 1]) ||
+			!Effects_ReadVector(file, AeronConfigNode_SequenceGet(point, 1), "light.curve's colour",
+								light->curve_rgb[i])) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.curve's points are [ms, [r, g, b], power_w], in order of time",
+						  file->path, Effects_Line(point));
 			return 0;
 		}
-		for (size_t i = 0; i < count; ++i) {
-			const AeronConfigNode* point = AeronConfigNode_SequenceGet(curve, i);
-			const AeronConfigNode* ms = AeronConfigNode_SequenceGet(point, 0);
-			const AeronConfigNode* power = AeronConfigNode_SequenceGet(point, 2);
-			light->curve_ms[i] = (float)AeronConfigNode_Float(ms, -1.0);
-			light->curve_power_w[i] = (float)AeronConfigNode_Float(power, -1.0);
-			if (AeronConfigNode_SequenceCount(point) != 3 || !Effects_IsNumber(ms) ||
-				!Effects_IsNumber(power) || light->curve_ms[i] < 0.0f || light->curve_power_w[i] < 0.0f ||
-				(i > 0 && light->curve_ms[i] < light->curve_ms[i - 1]) ||
-				!Effects_ReadVector(file, AeronConfigNode_SequenceGet(point, 1), "light.curve's colour",
-									light->curve_rgb[i])) {
-				Aeron_LogWarn(EFFECTS_LOG,
-							  "%s:%d: light.curve's points are [ms, [r, g, b], power_w], in order of time",
-							  file->path, Effects_Line(point));
-				return 0;
-			}
-		}
-		light->curve_count = (int)count;
-	} else if (curve) {
-		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.curve needs from: curve; it's ignored", file->path,
-					  Effects_Line(curve));
 	}
+	light->curve_count = (int)count;
+	return 1;
+}
+
+/* Whether an effect's or a variant's `light` says where the light comes from: none, a light's name, or `from`.
+   Without that, the light comes from the layers (Effects_LayersLight). */
+static int Effects_LightSaysFrom(const AeronConfigNode* node) {
+	return AeronConfigNode_Type(node) == AERON_CONFIG_STRING || AeronConfigNode_MapGet(node, "from") != NULL;
+}
+
+/* An effect's or a variant's `light`: none, the name of a light of the `lights` section, or a map of `from` and
+   `strength`, with the curve's keys for `from: curve`. */
+static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectLight* light) {
+	static const char* const keys[] = { "from", "strength", "curve", "radius_m", "power_w_per_m" };
+	if (Effects_IsName(node, "none")) {
+		light->from = XWA_EFFECT_LIGHT_NONE;
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) == AERON_CONFIG_STRING) {
+		if (!Effects_ReadLightName(file, node, light->light_name))
+			return 0;
+		light->from = XWA_EFFECT_LIGHT_DEFINED;
+		return 1;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light must be none, the name of a light, or a map", file->path,
+					  Effects_Line(node));
+		return 0;
+	}
+	Effects_WarnUnknownKeys(file, node, "light", keys, sizeof keys / sizeof keys[0]);
+	const AeronConfigNode* from = AeronConfigNode_MapGet(node, "from");
+	const AeronConfigNode* value;
+	int curve = 0;
+	if (from) {
+		const char* text = AeronConfigNode_String(from, "");
+		const int is_string = AeronConfigNode_Type(from) == AERON_CONFIG_STRING;
+		const int found = is_string ? Effects_IsLightFromName(text) : -1;
+		if (found == XWA_EFFECT_LIGHT_DEFINED) {
+			light->from = XWA_EFFECT_LIGHT_DEFINED;
+			curve = 1;
+		} else if (found >= 0) {
+			light->from = (uint8_t)found;
+		} else if (is_string && XwaNames_ValidName(text) && strlen(text) < XWA_EFFECT_NAME_MAX) {
+			snprintf(light->light_name, sizeof light->light_name, "%s", text);
+			light->from = XWA_EFFECT_LIGHT_DEFINED;
+		} else {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.from must be sixway, volume, curve, none or the name of a light",
+						  file->path, Effects_Line(from));
+			return 0;
+		}
+	}
+	if ((value = AeronConfigNode_MapGet(node, "strength")) &&
+		!Effects_ReadRangeFrom(file, value, "light.strength", 0.0f, &light->strength))
+		return 0;
+	if (curve) {
+		if (!AeronConfigNode_MapGet(node, "curve")) {
+			Aeron_LogWarn(EFFECTS_LOG,
+						  "%s:%d: a light from a curve needs curve: a list of 1 to %d [ms, [r, g, b], power_w]",
+						  file->path, Effects_Line(node), XWA_EFFECT_CURVE_MAX);
+			return 0;
+		}
+		return Effects_ReadLightDefinition(file, node, 1, &light->definition);
+	}
+	for (int k = 2; k < (int)(sizeof keys / sizeof keys[0]); ++k)
+		if ((value = AeronConfigNode_MapGet(node, keys[k])))
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light.%s needs from: curve; it's ignored", file->path,
+						  Effects_Line(value), keys[k]);
 	return 1;
 }
 
@@ -1496,9 +1595,7 @@ static void Effects_ReadEffect(const SourceFile* file, const char* name, const A
 	}
 	effect.path = file->path;
 	effect.line = Effects_Line(node);
-	const int light_source_given =
-		light && (Effects_IsName(light, "none") || AeronConfigNode_MapGet(light, "from") != NULL);
-	if (!light_source_given)
+	if (!light || !Effects_LightSaysFrom(light))
 		effect.light.from = Effects_DefaultLight(&effect);
 	/* The replaced effect's variants and layers stay in their lists, unused. */
 	const int replaced = XwaEffects_Find(name);
@@ -1932,51 +2029,27 @@ static int Effects_ReadStartEnd(const SourceFile* file, const AeronConfigNode* n
 }
 
 /* A flat look's `color`: [r, g, b], or {start: [r, g, b], end: [r, g, b]}. */
-/* An emitter's `light`: the name of a group of the particle lights (particle_lights.h), or its own
-   `{color, power_w, fade}`, as a group of the particle lights takes them. */
+/* The keys of a light of the `lights` section, and of an emitter's own light. */
+static const char* const kLightKeys[] = { "color", "power_w", "fade", "curve", "power_w_per_m", "radius_m" };
+
+/* An emitter's `light`: the name of a light of the `lights` section, or a light of its own. */
 static int Effects_ReadEmitterLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
-	static const char* const keys[] = { "color", "power_w", "fade" };
 	if (AeronConfigNode_Type(node) == AERON_CONFIG_STRING) {
-		const char* name = AeronConfigNode_String(node, "");
-		const int group = XwaParticleLights_Find(name);
-		if (group < 0) {
-			Aeron_LogWarn(EFFECTS_LOG,
-						  "%s:%d: light must be a group of the particle lights (craft_damage, player_craft_damage, "
-						  "cockpit_sparks or cockpit_smoke) or {color, power_w, fade}",
-						  file->path, Effects_Line(node));
+		if (!Effects_ReadLightName(file, node, emitter->light_name))
 			return 0;
-		}
 		emitter->has_light = 1;
-		emitter->light_group = (int8_t)group;
 		return 1;
 	}
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
-		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light must be a group of the particle lights or {color, power_w, fade}",
-					  file->path, Effects_Line(node));
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light must be the name of a light, or a light of its own", file->path,
+					  Effects_Line(node));
 		return 0;
 	}
-	Effects_WarnUnknownKeys(file, node, "light", keys, sizeof keys / sizeof keys[0]);
-	const AeronConfigNode* power = AeronConfigNode_MapGet(node, "power_w");
-	const AeronConfigNode* color = AeronConfigNode_MapGet(node, "color");
-	const AeronConfigNode* fade = AeronConfigNode_MapGet(node, "fade");
-	XwaEffectRange watts;
-	if (!power) {
-		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: an emitter's own light needs power_w", file->path, Effects_Line(node));
+	Effects_WarnUnknownKeys(file, node, "light", kLightKeys, sizeof kLightKeys / sizeof kLightKeys[0]);
+	if (!Effects_ReadLightDefinition(file, node, 0, &emitter->light))
 		return 0;
-	}
-	if (!Effects_ReadRangeFrom(file, power, "light.power_w", 0.0f, &watts))
-		return 0;
-	/* the particle lights' colour without one: (1, 1, 0.75) in sRGB */
-	emitter->light_color[0] = emitter->light_color[1] = 1.0f;
-	emitter->light_color[2] = 0.522522f;
-	if (color && !Effects_ReadVector(file, color, "light.color", emitter->light_color))
-		return 0;
-	emitter->light_fade = 0;
-	if (fade && !Effects_ReadBool(file, fade, "light.fade", &emitter->light_fade))
-		return 0;
+	emitter->light_name[0] = '\0';
 	emitter->has_light = 1;
-	emitter->light_group = -1;
-	emitter->light_power_w = watts.low;
 	return 1;
 }
 
@@ -2221,6 +2294,92 @@ static void Effects_AddLook(int index) {
 	}
 }
 
+/* The index of light `name` of the `lights` sections, or -1. */
+static int Effects_FindLight(const char* name) {
+	for (int i = 0; name && name[0] && i < s_effects.light_count; ++i)
+		if (strcmp(s_effects.lights[i].name, name) == 0)
+			return i;
+	return -1;
+}
+
+/* Reads light `name` of the `lights` section. It replaces a light of the same name that was read before, from the
+   stock file. */
+static void Effects_ReadNamedLight(const SourceFile* file, const char* name, const AeronConfigNode* node) {
+	if (!XwaNames_ValidName(name) || strlen(name) >= XWA_EFFECT_NAME_MAX || Effects_IsLightFromName(name) >= 0) {
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "%s:%d: the light name %s must be lower-case letters, digits and '_', and not none, sixway, "
+					  "volume or curve; it's skipped",
+					  file->path, Effects_Line(node), name);
+		return;
+	}
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light %s must be a map; it's skipped", file->path, Effects_Line(node),
+					  name);
+		return;
+	}
+	Effects_WarnUnknownKeys(file, node, "a light", kLightKeys, sizeof kLightKeys / sizeof kLightKeys[0]);
+	XwaEffectLightDefinition definition;
+	if (!Effects_ReadLightDefinition(file, node, 0, &definition)) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: light %s is skipped", file->path, Effects_Line(node), name);
+		return;
+	}
+	int index = Effects_FindLight(name);
+	if (index < 0) {
+		if (!Effects_Reserve((void**)&s_effects.lights, &s_effects.light_capacity, s_effects.light_count + 1,
+							 sizeof *s_effects.lights))
+			return;
+		index = s_effects.light_count++;
+	}
+	snprintf(s_effects.lights[index].name, sizeof s_effects.lights[index].name, "%s", name);
+	s_effects.lights[index].definition = definition;
+	s_effects.lights[index].path = file->path;
+	s_effects.lights[index].line = Effects_Line(node);
+}
+
+/* An emitter's light that names a light of the `lights` section gets a copy of it. */
+static void Effects_ResolveEmitterLight(XwaEffectEmitter* emitter, const char* path, int line) {
+	if (!emitter->has_light || !emitter->light_name[0])
+		return;
+	const int index = Effects_FindLight(emitter->light_name);
+	if (index >= 0) {
+		emitter->light = s_effects.lights[index].definition;
+	} else {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: there's no light named %s, so the emitter has no light", path, line,
+					  emitter->light_name);
+		emitter->has_light = 0;
+	}
+	emitter->light_name[0] = '\0';
+}
+
+/* An effect's or a variant's light that names a light of the `lights` section gets a copy of it. */
+static void Effects_ResolveEffectLight(XwaEffectLight* light, const char* path, int line) {
+	if (light->from != XWA_EFFECT_LIGHT_DEFINED || !light->light_name[0])
+		return;
+	const int index = Effects_FindLight(light->light_name);
+	if (index >= 0) {
+		light->definition = s_effects.lights[index].definition;
+	} else {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: there's no light named %s, so the effect has no light", path, line,
+					  light->light_name);
+		light->from = XWA_EFFECT_LIGHT_NONE;
+	}
+	light->light_name[0] = '\0';
+}
+
+/* Once both files are read: the lights that the effects, their variants and the named emitters name. A mod's light
+   replaces the stock light of the same name for the stock effects too. */
+static void Effects_ResolveLights(void) {
+	for (int i = 0; i < s_effects.effect_count; ++i) {
+		XwaEffect* effect = &s_effects.effects[i];
+		Effects_ResolveEffectLight(&effect->light, effect->path, effect->line);
+		for (int v = effect->first_variant; v < effect->first_variant + effect->variant_count; ++v)
+			if (s_effects.variants[v].has_light)
+				Effects_ResolveEffectLight(&s_effects.variants[v].light, effect->path, effect->line);
+	}
+	for (int i = 0; i < s_effects.emitter_count; ++i)
+		Effects_ResolveEmitterLight(&s_effects.emitters[i], s_effects.emitters[i].path, s_effects.emitters[i].line);
+}
+
 /* Once both files are read: each emitter's trail, each particles layer's emitter, with the layer's own keys on top
    of it, and what they draw. */
 static void Effects_ResolveEmitters(void) {
@@ -2255,6 +2414,7 @@ static void Effects_ResolveEmitters(void) {
 			layer->emitter = -1;
 			continue;
 		}
+		Effects_ResolveEmitterLight(&emitter, file.path, emitter.line);
 		if (AeronConfigNode_MapGet(keys, "trail")) {
 			emitter.trail = Effects_FindEmitter(emitter.trail_name);
 			if (emitter.trail_name[0] && emitter.trail < 0)
@@ -2298,10 +2458,18 @@ static void Effects_ResolveEmitters(void) {
 }
 
 static void Effects_ReadFile(const SourceFile* file, const AeronConfigNode* root) {
-	static const char* const keys[] = { "effects", "emitters", "rules" };
+	static const char* const keys[] = { "effects", "emitters", "lights", "rules" };
 	if (!root || AeronConfigNode_Type(root) != AERON_CONFIG_MAP)
 		return;
-	Effects_WarnUnknownKeys(file, root, "the file", keys, 3);
+	Effects_WarnUnknownKeys(file, root, "the file", keys, sizeof keys / sizeof keys[0]);
+	const AeronConfigNode* lights = AeronConfigNode_MapGet(root, "lights");
+	if (lights && AeronConfigNode_Type(lights) != AERON_CONFIG_MAP) {
+		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: lights must be a map of names to lights", file->path,
+					  Effects_Line(lights));
+	} else {
+		for (size_t i = 0; lights && i < AeronConfigNode_MapCount(lights); ++i)
+			Effects_ReadNamedLight(file, AeronConfigNode_MapKeyAt(lights, i), AeronConfigNode_MapValueAt(lights, i));
+	}
 	const AeronConfigNode* effects = AeronConfigNode_MapGet(root, "effects");
 	const AeronConfigNode* emitters = AeronConfigNode_MapGet(root, "emitters");
 	const AeronConfigNode* rules = AeronConfigNode_MapGet(root, "rules");
@@ -2434,6 +2602,7 @@ void XwaEffects_Shutdown(void) {
 	free(s_effects.sixway_seconds);
 	free(s_effects.volume_seconds);
 	free(s_effects.emitters);
+	free(s_effects.lights);
 	free(s_effects.flats);
 	free(s_effects.own_emitters);
 	memset(&s_effects, 0, sizeof s_effects);
@@ -2463,7 +2632,14 @@ void XwaEffects_Init(void) {
 		const SourceFile file = { XWA_EFFECTS_MOD_PATH, 0 };
 		Effects_ReadFile(&file, AeronConfigFile_Root(mod));
 	}
+	Effects_ResolveLights();
 	Effects_ResolveEmitters();
+	/* the particle lights of flight/flight.yaml are now this file's lights */
+	const AeronConfigNode* old_lights = AeronConfigNode_MapGet(XwaFlightConfig_Root(), "particle_lights");
+	if (old_lights)
+		Aeron_LogWarn(EFFECTS_LOG,
+					  "%s:%d: particle_lights is ignored: the lights of the effects are in the lights section of %s",
+					  XWA_FLIGHT_CONFIG_PATH, Effects_Line(old_lights), XWA_EFFECTS_MOD_PATH);
 	free(s_effects.own_emitters);
 	s_effects.own_emitters = NULL;
 	s_effects.own_emitter_count = s_effects.own_emitter_capacity = 0;
@@ -2512,9 +2688,10 @@ void XwaEffects_Init(void) {
 	Effects_ReadAssetLengths();
 	if (s_effects.effect_count || rule_count)
 		Aeron_LogInfo(EFFECTS_LOG,
-					  "effects: %d effects, %d emitters, rules for %d causes, %d six-way flipbooks, %d flat "
+					  "effects: %d effects, %d emitters, %d lights, rules for %d causes, %d six-way flipbooks, %d flat "
 					  "flipbooks, %d volumes",
-					  s_effects.effect_count, s_effects.emitter_count, rule_count, s_effects.sixway_count,
+					  s_effects.effect_count, s_effects.emitter_count, s_effects.light_count, rule_count,
+					  s_effects.sixway_count,
 					  s_effects.flat_count, s_effects.volume_count);
 }
 

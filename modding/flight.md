@@ -50,7 +50,6 @@ sections:
 | `camera_shake` | the camera's shake and jolt in the player's hyperspace jumps |
 | `cockpit_lights` | the lights that blink in the cockpit |
 | `vr_hands` | the models of the player's hands in VR |
-| `particle_lights` | the lights of sparks, smoke and other effects on craft |
 | `backdrops` | extra planet backdrops for missions |
 | `suns` | the procedural suns and their lens flare |
 | `speed_effect` | streaks of dust that show the player's speed |
@@ -1026,44 +1025,6 @@ all the keys of that hand and writes an error in the log.
 
 The player can hide the hands with **Show Hands**, or keep OpenXWA's own
 hands by turning **Use the Mod's Hands** off, in the VR & Tracking options.
-
-### particle_lights
-
-The game gives the particle effects on objects, such as sparks and smoke,
-a yellow-white light at their emitter. Modern graphics replace those lights
-by group. OpenXWA has default values for each group, and this section
-changes them.
-
-```yaml
-particle_lights:
-  cockpit_sparks:
-    color: [1, 1, 0.522]
-    power_w: 40
-    fade: true
-  craft_damage:
-    power_w: 0
-```
-
-The groups are:
-
-| Group | What it lights |
-|-|-|
-| `cockpit_sparks` | Sparks from a hit through the shields. |
-| `cockpit_smoke` | Smoke from a hit through the shields. |
-| `player_craft_damage` | The other effects on the player's craft, such as sparks and fire where a hit lands on the hull. |
-| `craft_damage` | The other effects on all other objects. |
-
-Each group has these keys:
-
-| Key | Meaning |
-|-|-|
-| `color` | The light's colour, as three linear values of 0 or more. |
-| `power_w` | The light's power in watts, 0 or more, as for a Blender point light. 0 turns the light off. |
-| `fade` | `true` makes the light dim to nothing over the effect's life. `false` keeps it at full strength until the effect ends, as in the original game. |
-
-All the keys are optional. When you leave a key out, the light uses
-OpenXWA's default value for it. If a group has a wrong value, the game
-ignores all the keys of that group and writes an error in the log.
 
 ### backdrops
 

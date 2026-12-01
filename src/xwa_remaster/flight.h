@@ -179,16 +179,6 @@ typedef struct XwaFlightCockpitLight {
 	float power_w; /* 0 turns the light off */
 } XwaFlightCockpitLight;
 
-/* The default light of a particle effect group, from
- * point_lights.particle_lights. The mod's values replace these
- * (XwaParticleLight). Without `has_color`, the light has the game's colour. */
-typedef struct XwaFlightParticleLight {
-	int has_color;
-	float color[3];
-	float power_w; /* 0 turns the light off */
-	int fade;
-} XwaFlightParticleLight;
-
 /* The default headlight, from point_lights.headlights. It is a Blender
  * area light of `power_w` watts, at `position_m` from the seat's eye along
  * the craft's axes (X right, Y up, Z forward), pointing along the nose.
@@ -230,8 +220,6 @@ typedef struct XwaFlightPointLightParams {
 	/* The cockpit lights, by slot. They are only used when
 	 * model_lights is on. When it is off, the game's own lights are used. */
 	XwaFlightCockpitLight cockpit_lights[XWA_SNAP_COCKPIT_LIGHT_COUNT];
-	/* By XwaParticleLightGroup. Only used when model_lights is on. */
-	XwaFlightParticleLight particle_lights[XWA_PARTICLE_LIGHT_GROUP_COUNT];
 	/* Only used when model_lights is on. */
 	XwaFlightHeadlight headlight;
 } XwaFlightPointLightParams;
@@ -251,13 +239,12 @@ typedef struct XwaFlightPointLightStats {
 } XwaFlightPointLightStats;
 
 /* The light of an emitter of particles (XWA_EFFECT_POINT_LIGHT_PARTICLES) at
- * `pos`, in scene units: `group`'s, from the particle_lights settings, or
- * with group -1, `watts` per channel, which fades when `fades` is set. A
- * light that fades is multiplied by `life_left`, from 1 to 0. Returns -1 when
- * model lights are off and the game's light must be used, 0 when the light
- * is off, and 1 when `out` holds it. */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, int group, const float watts[3], int fades,
-									float life_left, const float pos[3], float exposure, AeronSceneLight* out);
+ * `pos`, in scene units, times `scale`. Returns -1 when model lights are off
+ * and the original game's light must be drawn instead, 0 when it gives no
+ * light, and 1 when `out` holds it. */
+struct XwaEffectPointLight;
+int XwaRemasterFlight_EmitterLight(const struct XwaEffectPointLight* light, const float pos[3], float scale,
+								   float exposure, AeronSceneLight* out);
 
 void XwaRemasterFlight_GetPointLights(XwaFlightPointLightParams* out);
 void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in);
