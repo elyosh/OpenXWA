@@ -86,13 +86,6 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 void XwaRemasterAssets_CommitFrontendAssets(XwaRemasterAssets* a, uint64_t generation);
 void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t generation);
 int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int frame_index0, XwaAssetRef* out);
-/* The image group number used for the flat flipbook of volume `volume_index` (XwaEffects_VolumeAt),
- * flight/effects/volumes/<name>_flipbook.yaml. It's loaded with the mission's groups. The number is negative,
- * so it can't clash with the game's image groups. */
-int XwaRemasterAssets_EffectVolumeGroup(int volume_index);
-/* Call after the effect files are reloaded: reloads the volumes' flat flipbooks, and loads any new image groups
- * on the next frame. */
-void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a);
 /* For the effects' flat flipbooks, which draw image groups as the flight view does: the mission's own art that
  * group `group` comes from now, or "" for the shared atlases; whether the player prefers the original game's 2D
  * art (assets.prefer_original_2d); and the original game's pictures of a group, decoded. The last returns 0 when

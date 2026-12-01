@@ -50,10 +50,14 @@ int XwaEffectLayers_Load(struct XwaRemasterAssets* assets);
  * come from elsewhere now, such as a mission's own art. */
 void XwaEffectLayers_PrepareMission(struct XwaRemasterAssets* assets);
 void XwaEffectLayers_Shutdown(void);
-/* Whether the loaded effects draw six-way sprites, and particles. The flight view then makes their pipelines
- * before the first frame that draws them (AeronScene_PrepareSixwayEffects, AeronScene_PrepareParticles). */
+/* Whether the loaded effects draw six-way or flat sprites, and particles. The flight view then makes their
+ * pipelines before the first frame that draws them (AeronScene_PrepareSixwayEffects,
+ * AeronScene_PrepareParticles). */
 int XwaEffectLayers_DrawsSixway(void);
 int XwaEffectLayers_DrawsParticles(void);
+/* The pool of flipbooks that the effects draw from: the six-way sprites' (XwaEffectItem.sixway), the flat
+ * sprites' (XwaEffectItem.flat) and the particles'. NULL when none is loaded. */
+const AeronFlipbookPool* XwaEffectLayers_Pool(void);
 /* Drops every effect being drawn: for a new flight, or when the game's clock jumps. */
 void XwaEffectLayers_Reset(void);
 
@@ -86,7 +90,9 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame);
 
 typedef enum XwaEffectItemKind {
 	XWA_EFFECT_ITEM_SIXWAY = 0,
-	XWA_EFFECT_ITEM_SPRITE, /* a flat image facing the camera: a sprite layer, or a flash's image */
+	/* a flat picture facing the camera: a sprite layer, a flash's image or a volume's flat flipbook */
+	XWA_EFFECT_ITEM_SPRITE,
+	/* a flat picture in a plane fixed in the world */
 	XWA_EFFECT_ITEM_SHOCKWAVE,
 } XwaEffectItemKind;
 
@@ -111,9 +117,10 @@ typedef struct XwaEffectItem {
 	AeronSixwayEffectLoop sixway_loop;
 	float smoke_lighting;
 	AeronSceneSixwayEffectLook look;
-	/* sprite and shockwave: the image group and the image in it (from 0); the linear colour, already
-	   multiplied by the opacity, and the opacity */
-	int image_group, image;
+	/* sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool) and its picture `image`, from 0, drawn
+	   with the six-way sprites (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity,
+	   and the opacity */
+	int flat, image;
 	float color[3], opacity;
 	/* shockwave: two unit axes of its plane; its corners are scene_pos ± half_width * (plane_u ± plane_v) */
 	float plane_u[3], plane_v[3];

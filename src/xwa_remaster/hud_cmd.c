@@ -349,11 +349,10 @@ static void cmd_add_billboard(const XwaFlightObject* object, const float center[
 
 /* Adds the sprites of the effects (effect_layers.h), moved into the CMD's eye space, at the same
  * size as in flight. Like the map, the CMD draws no shockwaves and no effect lights. */
-static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target,
-								 XwaRemasterAssets* assets) {
+static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target) {
 	for (int i = 0; i < XwaEffectLayers_ItemCount() && s_cmd.billboard_count < CMD_MAX_BILLBOARDS; i++) {
 		const XwaEffectItem* item = XwaEffectLayers_Item(i);
-		if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE)
+		if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE || (item->kind == XWA_EFFECT_ITEM_SPRITE && item->flat < 0))
 			continue;
 		const double relative[3] = { item->world[0] - (double)target->world_pos[0],
 									 item->world[1] - (double)target->world_pos[1],
@@ -365,18 +364,12 @@ static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], cons
 		eye[2] += cmd_camera_distance(crt);
 		if (eye[2] < 1.0f)
 			continue;
-		XwaAssetRef ref;
-		memset(&ref, 0, sizeof ref);
-		if (item->kind == XWA_EFFECT_ITEM_SPRITE &&
-			!XwaRemasterAssets_FlightAtlasFrame(assets, item->image_group, item->image, &ref))
-			continue;
 		CmdBillboard* b = &s_cmd.billboards[s_cmd.billboard_count++];
 		memset(b, 0, sizeof *b);
 		memcpy(b->center, eye, sizeof b->center);
 		b->half_w = item->half_width;
 		b->half_h = item->half_height;
 		b->rotation = item->roll;
-		b->ref = ref;
 		b->sixway = item->sixway;
 		b->sixway_time = item->sixway_time;
 		b->item = item;
@@ -401,6 +394,30 @@ static int cmd_billboard_compare(const void* lhs, const void* rhs) {
 	return a < b ? 1 : (a > b ? -1 : 0);
 }
 
+/* The corners of a sprite of an effect, from its billboard: its picture's top left, top right, bottom right and
+   bottom left. The default uvs put the picture's top left at the billboard's corner 2, its top right at 3, its
+   bottom right at 0. */
+static void cmd_sprite_corners(const CmdBillboard* b, const float right[2], const float up[2], float corners[4][3]) {
+	static const int order[4] = { 2, 3, 0, 1 };
+	for (int corner = 0; corner < 4; corner++) {
+		const int k = order[corner];
+		const float sx = (k == 0 || k == 3) ? 1.0f : -1.0f;
+		const float sy = k <= 1 ? 1.0f : -1.0f;
+		corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
+		corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
+		corners[corner][2] = b->center[2];
+	}
+}
+
+/* An effect's colour without bloom: a colour above 1 is scaled down until its brightest channel is 1, which keeps
+   its hue. The item's colour already includes its opacity. */
+static void cmd_effect_color(const XwaEffectItem* item, float out[3]) {
+	const float brightest = fmaxf(fmaxf(item->color[0], item->color[1]), item->color[2]);
+	const float scale = brightest > item->opacity && brightest > 0.0f ? item->opacity / brightest : 1.0f;
+	for (int c = 0; c < 3; c++)
+		out[c] = item->color[c] * scale;
+}
+
 static void cmd_submit_billboards(void) {
 	static const float uv[4][2] = { { 1, 1 }, { 0, 1 }, { 0, 0 }, { 1, 0 } };
 	qsort(s_cmd.billboards, s_cmd.billboard_count, sizeof s_cmd.billboards[0], cmd_billboard_compare);
@@ -409,9 +426,21 @@ static void cmd_submit_billboards(void) {
 		const float c = cosf(b->rotation), sn = sinf(b->rotation);
 		const float right[2] = { b->half_w * c, -b->half_w * sn };
 		const float up[2] = { b->half_h * sn, b->half_h * c };
+		if (b->item && b->item->flat >= 0) {
+			/* a flat sprite of an effect, from the effects' pool, drawn with the six-way sprites */
+			AeronSceneFlatSpriteDesc flat;
+			memset(&flat, 0, sizeof flat);
+			flat.pool = XwaEffectLayers_Pool();
+			flat.flipbook = b->item->flat;
+			flat.picture = b->item->image;
+			flat.mirror = b->item->mirror;
+			cmd_effect_color(b->item, flat.color);
+			flat.color[3] = b->item->opacity;
+			cmd_sprite_corners(b, right, up, flat.corners);
+			AeronScene_AddFlatSprite(s_cmd.scene, &flat);
+			continue;
+		}
 		if (b->sixway) {
-			/* the default uvs put the picture's top left at corner 2, its top right at 3, its bottom right at 0 */
-			static const int order[4] = { 2, 3, 0, 1 };
 			AeronSceneSixwayEffectDesc six;
 			memset(&six, 0, sizeof six);
 			six.asset = b->sixway;
@@ -423,14 +452,7 @@ static void cmd_submit_billboards(void) {
 				six.loop = b->item->sixway_loop;
 				six.group = b->item->effect_id;
 			}
-			for (int corner = 0; corner < 4; corner++) {
-				const int k = order[corner];
-				const float sx = (k == 0 || k == 3) ? 1.0f : -1.0f;
-				const float sy = k <= 1 ? 1.0f : -1.0f;
-				six.corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
-				six.corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
-				six.corners[corner][2] = b->center[2];
-			}
+			cmd_sprite_corners(b, right, up, six.corners);
 			AeronScene_AddSixwayEffect(s_cmd.scene, &six);
 			continue;
 		}
@@ -446,23 +468,10 @@ static void cmd_submit_billboards(void) {
 			desc.corners[corner][0] = b->center[0] + sx * right[0] + sy * up[0];
 			desc.corners[corner][1] = b->center[1] + sx * right[1] + sy * up[1];
 			desc.corners[corner][2] = b->center[2];
-			/* a sprite of an effect: mirrored if it says so, and in its colour */
-			const int u_corner = b->item && b->item->mirror ? (corner ^ 1) : corner;
-			desc.uv[corner][0] = b->ref.u0 + uv[u_corner][0] * (b->ref.u1 - b->ref.u0);
+			desc.uv[corner][0] = b->ref.u0 + uv[corner][0] * (b->ref.u1 - b->ref.u0);
 			desc.uv[corner][1] = b->ref.v0 + uv[corner][1] * (b->ref.v1 - b->ref.v0);
 			desc.colors[corner][0] = desc.colors[corner][1] = desc.colors[corner][2] =
 				desc.colors[corner][3] = 1.0f;
-			if (b->item) {
-				/* No bloom here, so a colour above 1 is scaled down until its brightest channel is 1, which
-				 * keeps its hue. The item's colour already includes its opacity. */
-				const float* color = b->item->color;
-				const float brightest = fmaxf(fmaxf(color[0], color[1]), color[2]);
-				const float scale =
-					brightest > b->item->opacity && brightest > 0.0f ? b->item->opacity / brightest : 1.0f;
-				for (int c = 0; c < 3; c++)
-					desc.colors[corner][c] = color[c] * scale;
-				desc.colors[corner][3] = b->item->opacity;
-			}
 		}
 		AeronScene_AddBillboard(s_cmd.scene, &desc);
 	}
@@ -901,7 +910,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, target->slot, target->signature);
 	XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, target->slot, target->signature);
 	cmd_add_particle_lights(snapshot, rows, target, target->slot, target->signature);
-	cmd_add_effect_items(crt, rows, target, assets);
+	cmd_add_effect_items(crt, rows, target);
 	cmd_submit_billboards();
 	AeronScene_SetExposure(s_cmd.scene, s_cmd.exposure);
 	cmd_submit_point_lights(cmd_finalize_point_lights());

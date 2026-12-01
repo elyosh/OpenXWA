@@ -21,7 +21,7 @@ renderer always draws the original sprites.
 |-|-|
 | `flight/effects/effects.yaml` | the effects, the emitters of their particles, and the rules |
 | `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
-| `flight/effects/flipbooks/<name>_flat.yaml` and its pages | the flat flipbooks of the particles ([Looks](#looks)) |
+| `flight/effects/flipbooks/<name>_flat.yaml` and its pages | the flat flipbooks of the sprite layers and of the particles ([Looks](#looks)) |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
 | `flight/effects/volumes/<name>_flipbook.yaml`, `<name>_flipbook.ktx2` | a volume's flat flipbook, drawn when the volume isn't |
 
@@ -110,13 +110,19 @@ Each layer has one of these keys, which says what it draws:
 |-|-|-|
 | `sixway: NAME` | the six-way flipbook `flipbooks/NAME_sixway.yaml`, lit by the scene | the largest box of its smoke over its life |
 | `volume: NAME` | the volume `volumes/NAME.volume`, lit by the scene, with a fallback for when it isn't drawn ([Volume layers](#volume-layers)) | the largest box of its smoke over its life |
-| `sprite: GROUP` | the images of an image group, unlit, glowing | the width of the group's widest image. The other images keep their width relative to it |
+| `sprite: NAME` | the flat flipbook `flipbooks/NAME_flat.yaml` ([Looks](#looks)), unlit, glowing | the width of its widest picture. The other pictures keep their width relative to it |
+| `sprite: GROUP` | the images of an image group, unlit, glowing, from the mod's atlas, a mission's own art, or the original game | the width of the group's widest image. The other images keep their width relative to it |
 | `flash` | a lens flare at the explosion, and an image if it has `image_group` | its image's width |
 | `shockwave` | a flat ring fixed in the world, in a plane, growing from `size.start` to `size.end` | its width |
 | `particles: NAME` | the particles of the emitter `NAME` of the file's `emitters` ([Particles](#particles)) | it has no `size`: the emitter gives its particles theirs |
 
 A flash or a shockwave can have its other keys in its own map, as in the
 example, or next to it in the layer.
+
+Six-way and sprite layers, flashes' images, shockwaves and volumes' flat
+flipbooks are drawn together, from the nearest to the farthest, so they
+hide each other. A flat picture's opacity hides what's behind it, as
+smoke does, and anything in front of its plane hides it.
 
 A layer can also be a list of variants, of which each explosion draws one
 ([Randomness](#randomness)).
@@ -400,8 +406,8 @@ settings of six-way layers (tints, fire, mirror) don't change a volume.
 The player's `effects.volume_explosion_size` makes the volumes larger or
 smaller.
 
-A volume's smoke hides a six-way layer behind it. A six-way layer in front
-of a volume is drawn over it.
+A volume's smoke hides a six-way or sprite layer behind it. A six-way or
+sprite layer in front of a volume is drawn over it.
 
 ### In the map and the targeting computer
 
@@ -487,13 +493,12 @@ A flat flipbook is an atlas with its KTX2 pages, in the format of image
 groups ([Images](images.md)): `flipbooks/NAME_flat.yaml`, with
 `NAME_flat.ktx2`, `NAME_flat_p1.ktx2` and so on. Make it with
 `xwa_image_cook`. Its pages must be BC7 in sRGB, which `xwa_image_cook`
-writes; so must a mod's atlas of an image group that particles show. A
-picture that isn't square keeps its shape.
+writes; so must a mod's atlas of an image group that the effects show. A picture that isn't square keeps its shape.
 
-The game loads the flipbooks of the emitters on the first loading screen,
-and checks on each mission's loading screen whether a mission's own art
-replaces an image group. It never loads them in flight. The original
-game's images are encoded once for the run.
+The game loads the flat flipbooks on the first loading screen, and checks
+on each mission's loading screen whether a mission's own art replaces an
+image group. It never loads them in flight. The original game's images
+are encoded once for the run.
 
 Six-way and flat particles are sorted together and hide each other. Each
 pixel of a particle is faded by the fog and by the smoke of the six-way

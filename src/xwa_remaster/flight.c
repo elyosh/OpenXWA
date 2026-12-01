@@ -4959,8 +4959,10 @@ static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapsh
 
 /* Adds the items of the effects (effect_layers.h) for build
  * view `build`: six-way sprites, flat sprites and shockwaves. They're sorted
- * by depth with the other billboards. `history_cam` is as for
- * fl_derive_billboards. */
+ * by depth with the other billboards. The six-way sprites, and the flat
+ * sprites that come from the pool, are drawn in that order into the
+ * six-way sprites' off-screen buffer (fl_submit_sixway, fl_submit_flat_sprite). `history_cam`
+ * is as for fl_derive_billboards. */
 static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* assets,
 								   const XwaFlightCamera* history_cam) {
 	const XwaFlightCamera* cam = &s.snap->flight_camera;
@@ -4993,12 +4995,11 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		geometry.half_w = item->half_width;
 		geometry.half_h = item->half_height;
 		geometry.rot = item->roll;
-		XwaAssetRef ref;
-		memset(&ref, 0, sizeof ref);
-		if (item->kind != XWA_EFFECT_ITEM_SIXWAY &&
-			!XwaRemasterAssets_FlightAtlasFrame(assets, item->image_group, item->image, &ref)) {
+		if (item->kind != XWA_EFFECT_ITEM_SIXWAY && item->flat < 0) {
 			continue;
 		}
+		XwaAssetRef ref;
+		memset(&ref, 0, sizeof ref);
 		/* for motion blur: its corners on the frame before, facing that frame's camera */
 		float previous_corners[4][3];
 		const float (*previous)[3] = NULL;
@@ -6219,43 +6220,45 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 	AeronScene_AddSixwayEffect(s.scene, &d);
 }
 
-/* Draws a flat sprite of an effect from its view-space `corners`,
- * mirrored if the item says so, or a shockwave from the corners of its
- * plane. */
-static void fl_submit_effect_quad(const FlBillboard* b, const float corners[4][3]) {
-	static const float mirrored_uvs[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+/* A flat picture of an effect, from a flat flipbook of the effects' pool,
+ * drawn with the six-way sprites into their off-screen buffer. A sprite faces the
+ * camera: its corners are its billboard's view-space `corners`, in the order
+ * fl_submit_sixway takes them. A shockwave lies in its plane, fixed in the
+ * world, with no motion vectors. The billboard's tint is its colour and
+ * opacity. */
+static void fl_submit_flat_sprite(const FlBillboard* b, const float corners[4][3]) {
+	static const int order[4] = { 2, 3, 0, 1 };
 	const XwaEffectItem* item = b->item;
 	const FlQuadTarget target = fl_build_target(&s.build[b->build]);
-	AeronSceneBillboardDesc d;
+	AeronSceneFlatSpriteDesc d;
 	memset(&d, 0, sizeof d);
-	d.texture = b->ref.texture;
-	d.blend = AERON_SCENE_BILLBOARD_BLEND_PMA;
-	d.stage = AERON_SCENE_BILLBOARD_STAGE_OVERLAY;
+	d.pool = XwaEffectLayers_Pool();
+	d.flipbook = item->flat;
+	d.picture = item->image;
+	d.mirror = item->mirror;
 	d.view_mask = target.view_mask;
-	const float (*uvs)[2] = item->mirror ? mirrored_uvs : fl_default_uvs;
+	memcpy(d.color, b->tint, sizeof d.color);
+	float prev[4][3];
 	if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE) {
+		/* its top left, top right, bottom right and bottom left along its plane's axes */
+		static const float su[4] = { -1.0f, 1.0f, 1.0f, -1.0f }, sv[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
 		for (int c = 0; c < 4; c++) {
-			const float su = (c == 0 || c == 3) ? 1.0f : -1.0f;
-			const float sv = c <= 1 ? 1.0f : -1.0f;
 			for (int j = 0; j < 3; j++) {
 				d.corners[c][j] =
-					item->scene_pos[j] + (su * item->plane_u[j] + sv * item->plane_v[j]) * item->half_width;
+					item->scene_pos[j] + (su[c] * item->plane_u[j] + sv[c] * item->plane_v[j]) * item->half_width;
 			}
 		}
 	} else {
-		fl_view_corners_to_local(&target, corners, d.corners);
-		if (b->has_prev) {
-			d.prev_corners = b->prev_corners;
+		float local[4][3];
+		fl_view_corners_to_local(&target, corners, local);
+		for (int c = 0; c < 4; c++) {
+			memcpy(d.corners[c], local[order[c]], sizeof d.corners[c]);
+			memcpy(prev[c], b->prev_corners[order[c]], sizeof prev[c]);
 		}
+		if (b->has_prev)
+			d.prev_corners = prev;
 	}
-	const float du = b->ref.u1 - b->ref.u0;
-	const float dv = b->ref.v1 - b->ref.v0;
-	for (int v = 0; v < 4; v++) {
-		d.uv[v][0] = b->ref.u0 + uvs[v][0] * du;
-		d.uv[v][1] = b->ref.v0 + uvs[v][1] * dv;
-		memcpy(d.colors[v], b->tint, sizeof b->tint);
-	}
-	AeronScene_AddBillboard(s.scene, &d);
+	AeronScene_AddFlatSprite(s.scene, &d);
 }
 
 /* Submit the derived set as OVERLAY billboards (corner build shared
@@ -6281,7 +6284,7 @@ static void fl_submit_billboards(void) {
 			continue;
 		}
 		if (b->item) {
-			fl_submit_effect_quad(b, corners);
+			fl_submit_flat_sprite(b, corners);
 			continue;
 		}
 		fl_submit_view_quad_ex(&s.build[b->build], AERON_SCENE_BILLBOARD_STAGE_OVERLAY, corners,

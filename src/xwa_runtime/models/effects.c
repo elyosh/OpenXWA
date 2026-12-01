@@ -92,8 +92,6 @@ static struct {
 	CauseRules stock_causes[RULE_COUNT];
 	XwaEffectDyingEntry* dying_entries;
 	int dying_entry_count, dying_entry_capacity;
-	int* image_groups;
-	int image_group_count, image_group_capacity;
 	char (*sixways)[XWA_EFFECT_NAME_MAX];
 	int sixway_count, sixway_capacity;
 	char (*volumes)[XWA_EFFECT_NAME_MAX];
@@ -101,10 +99,14 @@ static struct {
 	/* the emitters: the named ones of both files, then the layers' own */
 	XwaEffectEmitter* emitters;
 	int emitter_count, emitter_capacity;
-	/* the flat flipbooks of the emitters' looks: an image group, or 0 and a name */
+	/* the flat flipbooks of the sprite layers, of the volume layers without a fallback and of the emitters' looks:
+	   their kind (XwaEffectFlatKind), their image group or their name, and for a mission, how many pictures they
+	   have (XwaEffects_LoadMission; 0 when it isn't known) */
 	struct {
+		uint8_t kind;
 		int group;
 		char name[XWA_EFFECT_NAME_MAX];
+		int images;
 	}* flats;
 	int flat_count, flat_capacity;
 	/* While the files are read: the particles layers with `emitter` keys of their own, which are read once both
@@ -116,11 +118,9 @@ static struct {
 	}* own_emitters;
 	int own_emitter_count, own_emitter_capacity;
 	/* How long each six-way flipbook and volume plays at speed 1, in seconds, in the order of `sixways` and
-	   `volumes`, and how many images each image group has, in the order of `image_groups`. 0 when it isn't
-	   known. */
+	   `volumes`. 0 when it isn't known. */
 	float* sixway_seconds;
 	float* volume_seconds;
-	int* image_counts;
 } s_effects;
 
 /* the rules of the mod's file, and of the stock file */
@@ -160,28 +160,24 @@ static void Effects_AddName(char (**list)[XWA_EFFECT_NAME_MAX], int* count, int*
 	++*count;
 }
 
-/* Adds a flat flipbook to the list, once: image group `group`, or with 0, the file named `name`. */
-static void Effects_AddFlat(int group, const char* name) {
+/* Adds a flat flipbook to the list, once: image group `group` (XWA_EFFECT_FLAT_GROUP), or the one named `name`.
+   Returns its index, or -1 when there's no memory. */
+static int Effects_AddFlat(XwaEffectFlatKind kind, int group, const char* name) {
+	if (kind != XWA_EFFECT_FLAT_GROUP)
+		group = 0;
 	for (int i = 0; i < s_effects.flat_count; ++i)
-		if (s_effects.flats[i].group == group && (group != 0 || strcmp(s_effects.flats[i].name, name) == 0))
-			return;
+		if (s_effects.flats[i].kind == kind && s_effects.flats[i].group == group &&
+			(kind == XWA_EFFECT_FLAT_GROUP || strcmp(s_effects.flats[i].name, name) == 0))
+			return i;
 	if (!Effects_Reserve((void**)&s_effects.flats, &s_effects.flat_capacity, s_effects.flat_count + 1,
 						 sizeof *s_effects.flats))
-		return;
+		return -1;
+	memset(&s_effects.flats[s_effects.flat_count], 0, sizeof s_effects.flats[0]);
+	s_effects.flats[s_effects.flat_count].kind = (uint8_t)kind;
 	s_effects.flats[s_effects.flat_count].group = group;
-	snprintf(s_effects.flats[s_effects.flat_count].name, XWA_EFFECT_NAME_MAX, "%s", group != 0 ? "" : name);
-	++s_effects.flat_count;
-}
-
-static void Effects_AddImageGroup(int group) {
-	if (group <= 0)
-		return;
-	for (int i = 0; i < s_effects.image_group_count; ++i)
-		if (s_effects.image_groups[i] == group)
-			return;
-	if (Effects_Reserve((void**)&s_effects.image_groups, &s_effects.image_group_capacity,
-						s_effects.image_group_count + 1, sizeof *s_effects.image_groups))
-		s_effects.image_groups[s_effects.image_group_count++] = group;
+	snprintf(s_effects.flats[s_effects.flat_count].name, XWA_EFFECT_NAME_MAX, "%s",
+			 kind == XWA_EFFECT_FLAT_GROUP ? "" : name);
+	return s_effects.flat_count++;
 }
 
 /* ---- values ---- */
@@ -781,6 +777,7 @@ static void Effects_SetLayerDefaults(XwaEffectLayer* layer) {
 	layer->plane_normal = XWA_EFFECT_AXIS_RANDOM;
 	layer->fallback_layer = -1;
 	layer->emitter = -1;
+	layer->flat = -1;
 }
 
 /* Reads a layer from its map. A volume's fallback can't be a volume (`allow_volume` 0), particles or variants
@@ -846,13 +843,21 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		}
 		snprintf(layer->asset, sizeof layer->asset, "%s", name);
 	} else if (kind == XWA_EFFECT_LAYER_SPRITE) {
+		/* an image group, or a flat flipbook file */
+		const char* name = AeronConfigNode_Type(kind_value) == AERON_CONFIG_STRING
+							   ? AeronConfigNode_String(kind_value, NULL)
+							   : NULL;
 		layer->image_group = Effects_IsNumber(kind_value) ? (int)AeronConfigNode_Int(kind_value, 0) : 0;
-		if (layer->image_group <= 0) {
+		if (layer->image_group <= 0 &&
+			(Effects_IsNumber(kind_value) || !name || !XwaNames_ValidName(name) || strlen(name) >= sizeof layer->asset)) {
 			Aeron_LogWarn(EFFECTS_LOG,
-						  "%s:%d: sprite must be the number of an image group; the layer is skipped",
+						  "%s:%d: sprite must be the number of an image group, or a file name of lower-case letters, "
+						  "digits and '_'; the layer is skipped",
 						  file->path, Effects_Line(kind_value));
 			return 0;
 		}
+		if (layer->image_group <= 0)
+			snprintf(layer->asset, sizeof layer->asset, "%s", name);
 	} else if (AeronConfigNode_Type(kind_value) == AERON_CONFIG_MAP) {
 		maps.kind = kind_value;
 		for (size_t i = 0; i < AeronConfigNode_MapCount(kind_value); ++i)
@@ -1131,7 +1136,13 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	else if (kind == XWA_EFFECT_LAYER_VOLUME)
 		Effects_AddName(&s_effects.volumes, &s_effects.volume_count, &s_effects.volume_capacity,
 						layer->asset);
-	Effects_AddImageGroup(layer->image_group);
+	if (kind == XWA_EFFECT_LAYER_SPRITE)
+		layer->flat = Effects_AddFlat(layer->image_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE,
+									  layer->image_group, layer->asset);
+	else if (kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer < 0)
+		layer->flat = Effects_AddFlat(XWA_EFFECT_FLAT_VOLUME, 0, layer->asset);
+	else if ((kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) && layer->image_group > 0)
+		layer->flat = Effects_AddFlat(XWA_EFFECT_FLAT_GROUP, layer->image_group, "");
 	return 1;
 }
 
@@ -2116,7 +2127,8 @@ static void Effects_AddLook(int index) {
 	if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY)
 		Effects_AddName(&s_effects.sixways, &s_effects.sixway_count, &s_effects.sixway_capacity, emitter->look_asset);
 	else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT)
-		Effects_AddFlat(emitter->look_group, emitter->look_asset);
+		Effects_AddFlat(emitter->look_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE, emitter->look_group,
+						emitter->look_asset);
 }
 
 /* Once both files are read: each emitter's trail, each particles layer's emitter, with the layer's own keys on top
@@ -2267,24 +2279,40 @@ static void Effects_ReadAssetLengths(void) {
 	}
 }
 
+/* How many pictures the flat flipbook file `name` has: its atlas's frames. 0 when it can't be read. */
+static int Effects_FlatFileImages(const char* name) {
+	char path[192];
+	snprintf(path, sizeof path, "%s/%s_flat.yaml", XWA_EFFECTS_FLIPBOOK_DIR, name);
+	AeronConfigFile* file = NULL;
+	AeronConfigError error;
+	memset(&error, 0, sizeof error);
+	if (!AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, path, &file, &error))
+		return 0;
+	const AeronConfigNode* frames = AeronConfigNode_MapGet(AeronConfigFile_Root(file), "frames");
+	const int images = AeronConfigNode_Type(frames) == AERON_CONFIG_SEQUENCE ? (int)AeronConfigNode_SequenceCount(frames) : 0;
+	AeronConfigFile_Destroy(file);
+	return images;
+}
+
 void XwaEffects_LoadMission(void) {
-	free(s_effects.image_counts);
-	s_effects.image_counts =
-		calloc(s_effects.image_group_count ? (size_t)s_effects.image_group_count : 1, sizeof(int));
-	for (int i = 0; s_effects.image_counts && i < s_effects.image_group_count; ++i) {
-		/* the group's images, as SpriteResource_LoadGroup would find them, without loading it: the atlas of
-		   the mod or of the mission's art, or else the original group's images in the catalog */
-		const int group = s_effects.image_groups[i];
-		const XwaGeometryAtlas* atlas = XwaFrontendGeometry_FindGroup(group);
+	for (int i = 0; i < s_effects.flat_count; ++i) {
+		const int group = s_effects.flats[i].group;
 		int images = 0;
-		if (atlas != NULL) {
-			images = atlas->frame_count;
-		} else {
-			for (int k = 0; k < SPRITE_RESOURCE_MAX_CATALOG; ++k)
-				if (g_spriteCatalog[k].groupId == (uint16_t)group)
-					images += g_spriteCatalog[k].spriteCount;
+		if (s_effects.flats[i].kind == XWA_EFFECT_FLAT_FILE) {
+			images = Effects_FlatFileImages(s_effects.flats[i].name);
+		} else if (s_effects.flats[i].kind == XWA_EFFECT_FLAT_GROUP) {
+			/* the group's images, as SpriteResource_LoadGroup would find them, without loading it: the atlas of
+			   the mod or of the mission's art, or else the original group's images in the catalog */
+			const XwaGeometryAtlas* atlas = XwaFrontendGeometry_FindGroup(group);
+			if (atlas != NULL) {
+				images = atlas->frame_count;
+			} else {
+				for (int k = 0; k < SPRITE_RESOURCE_MAX_CATALOG; ++k)
+					if (g_spriteCatalog[k].groupId == (uint16_t)group)
+						images += g_spriteCatalog[k].spriteCount;
+			}
 		}
-		s_effects.image_counts[i] = images;
+		s_effects.flats[i].images = images;
 	}
 }
 
@@ -2310,13 +2338,11 @@ void XwaEffects_Shutdown(void) {
 	free(s_effects.effects);
 	free(s_effects.variants);
 	free(s_effects.layers);
-	free(s_effects.image_groups);
 	free(s_effects.dying_entries);
 	free(s_effects.sixways);
 	free(s_effects.volumes);
 	free(s_effects.sixway_seconds);
 	free(s_effects.volume_seconds);
-	free(s_effects.image_counts);
 	free(s_effects.emitters);
 	free(s_effects.flats);
 	free(s_effects.own_emitters);
@@ -2394,9 +2420,9 @@ void XwaEffects_Init(void) {
 	if (s_effects.effect_count || rule_count)
 		Aeron_LogInfo(EFFECTS_LOG,
 					  "effects: %d effects, %d emitters, rules for %d causes, %d six-way flipbooks, %d flat "
-					  "flipbooks, %d volumes, %d image groups",
+					  "flipbooks, %d volumes",
 					  s_effects.effect_count, s_effects.emitter_count, rule_count, s_effects.sixway_count,
-					  s_effects.flat_count, s_effects.volume_count, s_effects.image_group_count);
+					  s_effects.flat_count, s_effects.volume_count);
 }
 
 /* ---- lookups ---- */
@@ -2433,12 +2459,6 @@ int XwaEffects_Find(const char* name) {
 	return -1;
 }
 
-int XwaEffects_ImageGroupCount(void) { return s_effects.image_group_count; }
-
-int XwaEffects_ImageGroupAt(int index) {
-	return index >= 0 && index < s_effects.image_group_count ? s_effects.image_groups[index] : 0;
-}
-
 int XwaEffects_EmitterCount(void) { return s_effects.emitter_count; }
 
 const XwaEffectEmitter* XwaEffects_Emitter(int index) {
@@ -2447,15 +2467,13 @@ const XwaEffectEmitter* XwaEffects_Emitter(int index) {
 
 int XwaEffects_FlatCount(void) { return s_effects.flat_count; }
 
-int XwaEffects_FlatAt(int index, const char** name) {
-	if (index < 0 || index >= s_effects.flat_count) {
-		if (name)
-			*name = "";
-		return 0;
-	}
+int XwaEffects_FlatAt(int index, int* group, const char** name) {
+	const int known = index >= 0 && index < s_effects.flat_count;
+	if (group)
+		*group = known ? s_effects.flats[index].group : 0;
 	if (name)
-		*name = s_effects.flats[index].name;
-	return s_effects.flats[index].group;
+		*name = known ? s_effects.flats[index].name : "";
+	return known ? s_effects.flats[index].kind : XWA_EFFECT_FLAT_GROUP;
 }
 
 int XwaEffects_SixwayCount(void) { return s_effects.sixway_count; }
@@ -2824,12 +2842,8 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 			if (!(timing->frames_per_s > 0.0f) || !(timing->play_speed > 0.0f))
 				return timing->delay_s;
 			/* each image once */
-			for (index = 0; index < s_effects.image_group_count; ++index)
-				if (s_effects.image_groups[index] == layer->image_group)
-					break;
-			length = index < s_effects.image_group_count && s_effects.image_counts
-						 ? (double)s_effects.image_counts[index]
-						 : 0.0;
+			length = layer->flat >= 0 && layer->flat < s_effects.flat_count ? (double)s_effects.flats[layer->flat].images
+																			: 0.0;
 			return timing->delay_s + length / (timing->frames_per_s * timing->play_speed);
 		case XWA_EFFECT_LAYER_PARTICLES: {
 			/* when its last particle can die: after it stops emitting, as long as its particles and their trails'

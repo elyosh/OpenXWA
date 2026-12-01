@@ -18,7 +18,6 @@
 #include "xwa_remaster/original_2d.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
-#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/mod_files.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -494,12 +493,9 @@ static void assets_take_mission_art(XwaRemasterAssets* a, const XwaSnapshot* sna
 	a->mission_art_generation = snapshot->mission_art_generation;
 }
 
-/* A slot's atlas under the mod folder, without its extension: the flat flipbook of an effect's volume, a
-   mission's own art, or the shared atlases. */
+/* A slot's atlas under the mod folder, without its extension: a mission's own art, or the shared atlases. */
 static void assets_group_base(const GroupSlot* slot, char* base, size_t size) {
-	if (slot->group < 0)
-		snprintf(base, size, "%s/%s_flipbook", XWA_EFFECTS_VOLUME_DIR, XwaEffects_VolumeAt(-1 - slot->group));
-	else if (slot->art[0])
+	if (slot->art[0])
 		snprintf(base, size, "resdata/mission_art/%s/group_%d", slot->art, slot->group);
 	else
 		snprintf(base, size, "resdata/atlas/group_%d", slot->group);
@@ -526,7 +522,7 @@ static GroupSlot* assets_group_slot(XwaRemasterAssets* a, int group) {
 	const AssetLoadStatus status = assets_probe_mod_file(a, probe);
 	if (status == ASSET_LOAD_SUCCESS) {
 		s->mod_status = Aeron_SpriteAtlasLoad(&s->atlas, probe) ? ASSET_LOAD_SUCCESS : ASSET_LOAD_FAILED;
-		/* A mission's own art and a volume's flat flipbook have no alternative frame sets. */
+		/* A mission's own art has no alternative frame sets. */
 		if (s->mod_status == ASSET_LOAD_SUCCESS && !s->art[0] && group > 0)
 			s->frame_sets = assets_read_frame_sets(a, group);
 	} else {
@@ -931,14 +927,6 @@ static AssetLoadStatus assets_choose_group(XwaRemasterAssets* a, AeronCommandBuf
 						   flight ? "flight" : "frontend", slot->group);
 		return status == ASSET_LOAD_MISSING ? ASSET_LOAD_SUCCESS : status;
 	}
-	/* the flat flipbook of an effect's volume (XwaRemasterAssets_EffectVolumeGroup) only exists in the mod */
-	if (slot->group < 0) {
-		const AssetLoadStatus status =
-			assets_load_mod_group(a, flight ? a->flight_images : a->frontend_images, cmd, slot);
-		if (status == ASSET_LOAD_SUCCESS)
-			*out_source = ASSET_SOURCE_MOD;
-		return status;
-	}
 	const int first = a->prefer_original_2d ? ASSET_SOURCE_ORIGINAL : ASSET_SOURCE_MOD;
 	for (int attempt = 0; attempt < 2; attempt++) {
 		const int source = attempt == 0
@@ -1285,17 +1273,7 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 		if (!assets_keep_flight_group(a, cmd, group, snapshot->texture_asset_generation))
 			return 0;
 	}
-	/* the image groups that the effects use: the renderer can only draw images that are loaded */
-	for (int i = 0; i < XwaEffects_ImageGroupCount(); i++) {
-		if (!assets_keep_flight_group(a, cmd, XwaEffects_ImageGroupAt(i), snapshot->texture_asset_generation))
-			return 0;
-	}
-	/* the flat flipbooks of the effects' volumes, drawn by a volume layer that gets no volume */
-	for (int i = 0; i < XwaEffects_VolumeCount(); i++) {
-		if (!assets_keep_flight_group(a, cmd, XwaRemasterAssets_EffectVolumeGroup(i),
-									  snapshot->texture_asset_generation))
-			return 0;
-	}
+	/* The effects' pictures aren't here: they're in the effects' pool of flipbooks (effect_layers.c). */
 
 	uint32_t page_count = 0;
 	for (int i = 0; i < a->group_count; i++) {
@@ -1337,20 +1315,6 @@ void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t gener
 					 (unsigned long long)a->texture_asset_generation);
 }
 
-void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a) {
-	if (!a) {
-		return;
-	}
-	for (int i = 0; i < a->group_count; i++) {
-		if (a->groups[i].group < 0) {
-			assets_release_group(a, &a->groups[i], 1);
-		}
-	}
-	/* makes the next frame load the image groups that the effects now use */
-	a->texture_asset_generation = UINT64_MAX;
-}
-
-int XwaRemasterAssets_EffectVolumeGroup(int volume_index) { return -1 - volume_index; }
 
 const char* XwaRemasterAssets_GroupArt(const XwaRemasterAssets* a, int group) {
 	return a ? assets_group_source(a, group) : "";

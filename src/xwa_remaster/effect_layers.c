@@ -21,10 +21,12 @@
 #include "aeron/aeron.h"
 #include "aeron/asset/opt_model.h"
 #include "aeron/config_file.h"
+#include "aeron/image.h"
 #include "aeron/log.h"
 #include "aeron/scene/mesh.h"
 #include "aeron/scene/sprite_atlas.h"
 #include "aeron/scene/volume_effect.h"
+#include "aeron/sync.h"
 #include "aeron/time.h"
 #include "aeron/vfs.h"
 #include "bc7_codec.h"
@@ -115,11 +117,11 @@ typedef struct LxCopy {
 	float previous_half_width, previous_half_height, previous_roll;
 	uint32_t previous_frame;
 	/* A volume copy's fallback is drawn only where the volume isn't: fallback_for_copy is that copy's index,
-	   -1 otherwise. A fallback without its own layer draws the volume's flat flipbook, image group
-	   `image_group`. */
+	   -1 otherwise. A fallback without its own layer draws the flat flipbook of volume `volume_index`
+	   (XwaEffects_VolumeAt), the volume layer's `flat`. */
 	int fallback_for_copy;
 	uint8_t draws_volume_flipbook;
-	int image_group;
+	int volume_index;
 	/* a copy of a particles layer: its emitter's state */
 	struct LxEmitter* emitter;
 } LxCopy;
@@ -257,10 +259,11 @@ typedef struct LxRing {
    its levels. */
 typedef struct LxOriginal {
 	int group;
-	uint8_t missing; /* the game has no such group */
+	uint8_t missing; /* the game has no such group, or its pictures couldn't be encoded */
 	AeronFlatPage* pages;
 	AeronFlatFrame* frames;
 	int count;
+	volatile int failed; /* set by the threads that encode it when they run out of memory */
 } LxOriginal;
 
 /* A flat flipbook of the pool, in the order of XwaEffects_FlatAt: where its pictures come from now (`source`: the
@@ -272,6 +275,10 @@ typedef struct LxFlat {
 	AeronFlatFrame* frames;
 	char (*paths)[208];
 	uint8_t owns; /* pages and frames are its own, not an LxOriginal's */
+	/* each picture's width and height in the game's units, as the flight view sizes an image group's images
+	   (classic_w and classic_h), and the widest one's width */
+	float* sizes;
+	float widest;
 } LxFlat;
 
 static struct {
@@ -334,13 +341,6 @@ static struct {
 		uint32_t triangles;
 	} hulls[32];
 	int hull_count, next_hull_slot;
-	/* how many images each image group has, and the width of its widest one */
-	struct {
-		int group, images;
-		float widest;
-		uint32_t generation;
-	} groups[64];
-	int group_count;
 	LxPreview preview;
 	/* A reload waiting for the next frame, and the last reload's problems: their count, or -1 when the mod's
 	   file couldn't be read. */
@@ -389,6 +389,7 @@ static void lx_free_flat(LxFlat* flat) {
 		free(flat->frames);
 	}
 	free(flat->paths);
+	free(flat->sizes);
 	memset(flat, 0, sizeof *flat);
 }
 
@@ -416,101 +417,154 @@ static void lx_release_flipbooks(void) {
 
 /* ---- flat flipbooks ---- */
 
-static float s_srgb_to_linear[256];
-
-/* `rgba` (w x h, sRGB with its alpha as the flight view draws it) made half as big, averaged in linear light. */
-static void lx_half_size(const uint8_t* rgba, int w, int h, uint8_t* out) {
-	const int hw = w / 2 > 0 ? w / 2 : 1, hh = h / 2 > 0 ? h / 2 : 1;
-	for (int y = 0; y < hh; ++y)
-		for (int x = 0; x < hw; ++x) {
-			float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-			for (int k = 0; k < 4; ++k) {
-				const int sx = x * 2 + (k & 1) < w ? x * 2 + (k & 1) : w - 1;
-				const int sy = y * 2 + (k >> 1) < h ? y * 2 + (k >> 1) : h - 1;
-				const uint8_t* texel = &rgba[((size_t)sy * (size_t)w + (size_t)sx) * 4];
-				for (int c = 0; c < 3; ++c)
-					sum[c] += s_srgb_to_linear[texel[c]];
-				sum[3] += (float)texel[3];
-			}
-			uint8_t* to = &out[((size_t)y * (size_t)hw + (size_t)x) * 4];
-			for (int c = 0; c < 3; ++c)
-				to[c] = (uint8_t)lroundf(fminf(fmaxf(XwaRemaster_LinearToSrgb(0.25f * sum[c]), 0.0f), 1.0f) * 255.0f);
-			to[3] = (uint8_t)lroundf(0.25f * sum[3]);
-		}
-}
-
 /* Encodes the original game's picture `frame` as a page of its own: the picture with clear texels around it,
-   BC7 in sRGB, with AERON_FLAT_PAGE_LEVELS levels. Returns 0 when it runs out of memory. */
+   BC7 in sRGB, with AERON_FLAT_PAGE_LEVELS levels. As the image system uploads it (aeron/scene/runtime_atlas.h),
+   its colour is premultiplied by its opacity and its levels are averaged in linear light, so the flight view
+   draws it the same. Returns 0 when it runs out of memory. */
 static int lx_encode_original_page(const Xwa2dFrame* frame, AeronFlatPage* page, AeronFlatFrame* where) {
 	const int w = ((frame->width + 2 * LX_ORIGINAL_PAD + LX_ORIGINAL_STEP - 1) / LX_ORIGINAL_STEP) * LX_ORIGINAL_STEP;
 	const int h = ((frame->height + 2 * LX_ORIGINAL_PAD + LX_ORIGINAL_STEP - 1) / LX_ORIGINAL_STEP) * LX_ORIGINAL_STEP;
-	uint8_t* levels[2] = { calloc((size_t)w * (size_t)h, 4), calloc((size_t)w * (size_t)h, 4) };
-	int ok = levels[0] && levels[1];
+	uint8_t* pixels = calloc((size_t)w * (size_t)h, 4);
+	int ok = pixels != NULL;
 	for (int y = 0; ok && y < frame->height; ++y)
-		memcpy(&levels[0][(((size_t)(y + LX_ORIGINAL_PAD) * (size_t)w) + LX_ORIGINAL_PAD) * 4],
+		memcpy(&pixels[(((size_t)(y + LX_ORIGINAL_PAD) * (size_t)w) + LX_ORIGINAL_PAD) * 4],
 			   &frame->rgba[(size_t)y * (size_t)frame->width * 4], (size_t)frame->width * 4);
+	if (ok)
+		Aeron_ImagePremultiplyRgba8(pixels, (size_t)w * (size_t)h);
 	memset(page, 0, sizeof *page);
 	page->width = w, page->height = h;
 	int lw = w, lh = h;
 	for (int level = 0; ok && level < AERON_FLAT_PAGE_LEVELS; ++level) {
 		const size_t bytes = bc7_codec_image_size(lw, lh);
 		uint8_t* blocks = malloc(bytes);
-		ok = blocks != NULL && bc7_codec_encode_image(blocks, bytes, levels[level & 1], lw, lh, BC7_QUALITY_MED) == bytes;
+		ok = blocks != NULL && bc7_codec_encode_image(blocks, bytes, pixels, lw, lh, BC7_QUALITY_MED) == bytes;
 		page->level_data[level] = blocks;
 		page->level_size[level] = (uint32_t)bytes;
 		page->levels = level + 1;
 		if (ok && level + 1 < AERON_FLAT_PAGE_LEVELS) {
-			lx_half_size(levels[level & 1], lw, lh, levels[(level + 1) & 1]);
-			lw = lw / 2 > 0 ? lw / 2 : 1, lh = lh / 2 > 0 ? lh / 2 : 1;
+			uint8_t* smaller = Aeron_ImageDownsampleSrgbRgba8(pixels, lw, lh, &lw, &lh);
+			free(pixels);
+			pixels = smaller;
+			ok = pixels != NULL;
 		}
 	}
-	free(levels[0]);
-	free(levels[1]);
+	free(pixels);
 	*where = (AeronFlatFrame) { 0, LX_ORIGINAL_PAD, LX_ORIGINAL_PAD, frame->width, frame->height };
 	return ok;
 }
 
-/* The original game's pictures of image group `group`, encoded the first time it's asked for and kept for the
-   run: the game's own pictures never change. NULL when the game has no such group. */
-static const LxOriginal* lx_original(XwaRemasterAssets* assets, int group) {
-	for (int i = 0; i < g.original_count; ++i)
-		if (g.originals[i].group == group)
-			return g.originals[i].missing ? NULL : &g.originals[i];
-	LxOriginal* grown = realloc(g.originals, sizeof *grown * (size_t)(g.original_count + 1));
+/* The pictures to encode, shared by the threads that encode them: each takes the next. */
+typedef struct LxEncodeJob {
+	LxOriginal* original;
+	int index;
+	const Xwa2dFrame* frame;
+} LxEncodeJob;
+
+typedef struct LxEncodeWork {
+	LxEncodeJob* jobs;
+	int count;
+	volatile int next;
+} LxEncodeWork;
+
+/* The largest pictures first, so that no thread is left with a large one at the end. */
+static int lx_larger_picture_first(const void* x, const void* y) {
+	const LxEncodeJob *a = x, *b = y;
+	const long area_a = (long)a->frame->width * a->frame->height, area_b = (long)b->frame->width * b->frame->height;
+	return area_a != area_b ? (area_a > area_b ? -1 : 1) : 0;
+}
+
+static int lx_encode_worker(void* user) {
+	LxEncodeWork* work = user;
+	for (int i = Aeron_AtomicAdd(&work->next, 1); i < work->count; i = Aeron_AtomicAdd(&work->next, 1)) {
+		LxEncodeJob* job = &work->jobs[i];
+		if (!lx_encode_original_page(job->frame, &job->original->pages[job->index], &job->original->frames[job->index]))
+			Aeron_AtomicStore(&job->original->failed, 1);
+		job->original->frames[job->index].page = job->index;
+	}
+	/* the encoder keeps each thread's encoded blocks until this */
+	bc7_codec_clear_cache();
+	return 0;
+}
+
+/* Encodes the original game's pictures of image groups `groups` (`count` of them, none encoded yet) and keeps
+   them for the run: the game's own pictures never change. The pictures are spread over the CPU's threads, a
+   picture each at a time. */
+static void lx_encode_originals(XwaRemasterAssets* assets, const int* groups, int count) {
+	LxOriginal* grown = count > 0 ? realloc(g.originals, sizeof *grown * (size_t)(g.original_count + count)) : NULL;
 	if (!grown)
-		return NULL;
+		return;
 	g.originals = grown;
-	LxOriginal* original = &g.originals[g.original_count++];
-	memset(original, 0, sizeof *original);
-	original->group = group;
-	Xwa2dFrameSet frames;
-	if (!XwaRemasterAssets_LoadOriginalGroup(assets, group, &frames)) {
-		original->missing = 1;
-		return NULL;
+	const int first = g.original_count;
+	Xwa2dFrameSet* sets = calloc((size_t)count, sizeof *sets);
+	int pictures = 0;
+	for (int i = 0; i < count; ++i) {
+		LxOriginal* original = &g.originals[g.original_count++];
+		memset(original, 0, sizeof *original);
+		original->group = groups[i];
+		if (!sets || !XwaRemasterAssets_LoadOriginalGroup(assets, groups[i], &sets[i])) {
+			original->missing = 1;
+			continue;
+		}
+		original->pages = calloc((size_t)(sets[i].count > 0 ? sets[i].count : 1), sizeof *original->pages);
+		original->frames = calloc((size_t)(sets[i].count > 0 ? sets[i].count : 1), sizeof *original->frames);
+		original->count = sets[i].count;
+		if (!original->pages || !original->frames)
+			original->failed = 1;
+		else
+			pictures += sets[i].count;
 	}
-	if (!s_srgb_to_linear[255]) {
-		for (int i = 0; i < 256; ++i)
-			s_srgb_to_linear[i] = XwaRemaster_SrgbToLinear((float)i / 255.0f);
+	LxEncodeWork work = { calloc((size_t)(pictures > 0 ? pictures : 1), sizeof(LxEncodeJob)), 0, 0 };
+	for (int i = 0; work.jobs && i < count; ++i) {
+		LxOriginal* original = &g.originals[first + i];
+		for (int k = 0; !original->missing && !original->failed && k < original->count; ++k)
+			work.jobs[work.count++] = (LxEncodeJob) { original, k, &sets[i].frames[k] };
+	}
+	if (work.count > 0) {
+		qsort(work.jobs, (size_t)work.count, sizeof *work.jobs, lx_larger_picture_first);
 		bc7_codec_init();
+		const uint64_t start_us = Aeron_NowUs();
+		AeronThread* threads[64];
+		int started = 0;
+		const int wanted = Aeron_CpuThreadCount() < work.count ? Aeron_CpuThreadCount() : work.count;
+		for (int t = 1; t < wanted && started < (int)(sizeof threads / sizeof threads[0]); ++t)
+			if ((threads[started] = Aeron_ThreadCreate("effect pictures", lx_encode_worker, &work)))
+				++started;
+		lx_encode_worker(&work);
+		for (int t = 0; t < started; ++t)
+			Aeron_ThreadJoin(threads[t]);
+		Aeron_LogInfo(LX_LOG, "effects: %d original pictures of %d image groups encoded in %.1f ms on %d threads",
+					  work.count, count, (double)(Aeron_NowUs() - start_us) / 1000.0, started + 1);
 	}
-	const uint64_t start_us = Aeron_NowUs();
-	original->pages = calloc((size_t)frames.count, sizeof *original->pages);
-	original->frames = calloc((size_t)frames.count, sizeof *original->frames);
-	int ok = original->pages && original->frames;
-	for (int i = 0; ok && i < frames.count; ++i) {
-		ok = lx_encode_original_page(&frames.frames[i], &original->pages[i], &original->frames[i]);
-		original->frames[i].page = i;
-		original->count = i + 1;
+	for (int i = 0; i < count; ++i) {
+		LxOriginal* original = &g.originals[first + i];
+		if (!original->missing && Aeron_AtomicLoad(&original->failed)) {
+			Aeron_LogWarn(LX_LOG, "effects: the original pictures of image group %d can't be encoded", original->group);
+			for (int p = 0; original->pages && p < original->count; ++p)
+				for (int level = 0; level < AERON_FLAT_PAGE_LEVELS; ++level)
+					free((void*)original->pages[p].level_data[level]);
+			free(original->pages);
+			free(original->frames);
+			original->pages = NULL, original->frames = NULL, original->count = 0;
+			original->missing = 1;
+		}
+		if (sets)
+			Xwa2dFrameSet_Free(&sets[i]);
 	}
-	Xwa2dFrameSet_Free(&frames);
-	if (!ok) {
-		Aeron_LogWarn(LX_LOG, "effects: the original pictures of image group %d can't be encoded", group);
-		original->missing = 1;
-		return NULL;
+	free(work.jobs);
+	free(sets);
+}
+
+/* The original game's pictures of image group `group`, encoded for the run. NULL when the game has no such
+   group. */
+static const LxOriginal* lx_original(XwaRemasterAssets* assets, int group) {
+	for (int pass = 0; pass < 2; ++pass) {
+		for (int i = 0; i < g.original_count; ++i)
+			if (g.originals[i].group == group)
+				return g.originals[i].missing ? NULL : &g.originals[i];
+		if (pass == 0)
+			lx_encode_originals(assets, &group, 1);
 	}
-	Aeron_LogInfo(LX_LOG, "effects: image group %d: %d original pictures encoded in %.1f ms", group, original->count,
-				  (double)(Aeron_NowUs() - start_us) / 1000.0);
-	return original;
+	return NULL;
 }
 
 static void lx_free_originals(void) {
@@ -530,73 +584,119 @@ static void lx_free_originals(void) {
    mod folder, the mission's own art or the shared atlases, or the original game's pictures. `source` gets the
    atlas's path without its extension, "original", or "" when the group has no pictures. An atlas that sets the
    group's geometry is the only source; otherwise the player's preference picks which comes first. */
-static void lx_group_source(XwaRemasterAssets* assets, int group, char* source, size_t size) {
+/* Whether image group `group` takes the original game's pictures, if the game has the group (see
+   lx_group_source); `base` gets its atlas's path without its extension, and *has_atlas whether the mod has it. */
+static int lx_group_wants_original(XwaRemasterAssets* assets, int group, char* base, size_t size, int* has_atlas) {
 	const char* art = XwaRemasterAssets_GroupArt(assets, group);
-	char base[160], yaml[176];
+	char yaml[208];
 	if (art[0])
-		snprintf(base, sizeof base, "resdata/mission_art/%s/group_%d", art, group);
+		snprintf(base, size, "resdata/mission_art/%s/group_%d", art, group);
 	else
-		snprintf(base, sizeof base, "resdata/atlas/group_%d", group);
+		snprintf(base, size, "resdata/atlas/group_%d", group);
 	snprintf(yaml, sizeof yaml, "%s.yaml", base);
-	const int has_atlas = AeronVfs_Exists(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml);
+	*has_atlas = AeronVfs_Exists(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml);
 	const int atlas_only = XwaFrontendGeometry_FindGroup(group) != NULL;
-	const int original_first = XwaRemasterAssets_PreferOriginal2d(assets);
-	if (has_atlas && (atlas_only || !original_first))
-		snprintf(source, size, "%s", base);
-	else if (!atlas_only && lx_original(assets, group))
+	return !atlas_only && (!*has_atlas || XwaRemasterAssets_PreferOriginal2d(assets));
+}
+
+static void lx_group_source(XwaRemasterAssets* assets, int group, char* source, size_t size) {
+	char base[160];
+	int has_atlas = 0;
+	if (lx_group_wants_original(assets, group, base, sizeof base, &has_atlas) && lx_original(assets, group))
 		snprintf(source, size, "original");
 	else
 		snprintf(source, size, "%s", has_atlas ? base : "");
 }
 
-/* The source of flat flipbook `index`, without loading it: see lx_group_source. A flipbook file has one source. */
+/* Encodes, on the CPU's threads together, the original pictures of the image groups among the flat flipbooks
+   that take them and that aren't encoded yet. */
+static void lx_encode_flat_originals(XwaRemasterAssets* assets) {
+	int* groups = calloc((size_t)(XwaEffects_FlatCount() > 0 ? XwaEffects_FlatCount() : 1), sizeof *groups);
+	int count = 0;
+	for (int i = 0; groups && i < XwaEffects_FlatCount(); ++i) {
+		int group = 0, has_atlas = 0, known = 0;
+		char base[160];
+		if (XwaEffects_FlatAt(i, &group, NULL) != XWA_EFFECT_FLAT_GROUP ||
+			!lx_group_wants_original(assets, group, base, sizeof base, &has_atlas))
+			continue;
+		for (int k = 0; k < g.original_count && !known; ++k)
+			known = g.originals[k].group == group;
+		for (int k = 0; k < count && !known; ++k)
+			known = groups[k] == group;
+		if (!known)
+			groups[count++] = group;
+	}
+	lx_encode_originals(assets, groups, count);
+	free(groups);
+}
+
+/* The source of flat flipbook `index`, without loading it: see lx_group_source. A flipbook file and a volume's
+   flat flipbook have one source. */
 static void lx_flat_source(XwaRemasterAssets* assets, int index, char* source, size_t size) {
 	const char* name = "";
-	const int group = XwaEffects_FlatAt(index, &name);
-	if (group > 0)
+	int group = 0;
+	const int kind = XwaEffects_FlatAt(index, &group, &name);
+	if (kind == XWA_EFFECT_FLAT_GROUP)
 		lx_group_source(assets, group, source, size);
+	else if (kind == XWA_EFFECT_FLAT_VOLUME)
+		snprintf(source, size, "%s/%s_flipbook", XWA_EFFECTS_VOLUME_DIR, name);
 	else
 		snprintf(source, size, "%s/%s_flat", XWA_EFFECTS_FLIPBOOK_DIR, name);
 }
 
 /* Sets up flat flipbook `flat` from its source: an atlas and its KTX2 pages in the mod folder, or the original
-   game's pictures. Returns 0, after a warning, when it can't be read. */
+   game's pictures, with each picture's size in the game's units. Returns 0, after a warning, when it can't be
+   read. */
 static int lx_make_flat(XwaRemasterAssets* assets, int index, LxFlat* flat) {
 	const char* name = "";
-	const int group = XwaEffects_FlatAt(index, &name);
+	int group = 0;
+	const int kind = XwaEffects_FlatAt(index, &group, &name);
 	memset(flat, 0, sizeof *flat);
 	lx_flat_source(assets, index, flat->source, sizeof flat->source);
-	char label[64];
-	if (group > 0)
+	char label[96];
+	if (kind == XWA_EFFECT_FLAT_GROUP)
 		snprintf(label, sizeof label, "image group %d", group);
+	else if (kind == XWA_EFFECT_FLAT_VOLUME)
+		snprintf(label, sizeof label, "the flat flipbook of volume %s", name);
 	else
 		snprintf(label, sizeof label, "%s", name);
-	flat->flat.name = group > 0 ? "an image group" : name;
+	flat->flat.name = kind == XWA_EFFECT_FLAT_GROUP ? "an image group" : name;
 	if (strcmp(flat->source, "original") == 0) {
 		const LxOriginal* original = lx_original(assets, group);
-		if (!original)
+		flat->sizes = original ? malloc(sizeof *flat->sizes * 2 * (size_t)(original->count > 0 ? original->count : 1)) : NULL;
+		if (!flat->sizes)
 			return 0;
 		flat->flat = (AeronFlatFlipbook) { "an original image group", original->pages, original->count,
 										   original->frames, original->count };
+		/* the original pictures' own size is the game's */
+		for (int f = 0; f < original->count; ++f) {
+			flat->sizes[2 * f] = (float)original->frames[f].width;
+			flat->sizes[2 * f + 1] = (float)original->frames[f].height;
+			flat->widest = fmaxf(flat->widest, flat->sizes[2 * f]);
+		}
 		return 1;
 	}
 	if (!flat->source[0]) {
-		Aeron_LogWarn(LX_LOG, "effects: %s has no pictures, so the particles that show it aren't drawn", label);
+		Aeron_LogWarn(LX_LOG, "effects: %s has no pictures, so the layers and particles that show it aren't drawn",
+					  label);
 		return 0;
 	}
 	char yaml[208];
 	snprintf(yaml, sizeof yaml, "%s.yaml", flat->source);
 	AeronSpriteAtlas atlas;
 	if (!Aeron_SpriteAtlasLoadVfs(&atlas, Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml)) {
-		Aeron_LogWarn(LX_LOG, "effects: %s can't be read, so the particles that show %s aren't drawn", yaml, label);
+		Aeron_LogWarn(LX_LOG, "effects: %s can't be read, so the layers and particles that show %s aren't drawn",
+					  yaml, label);
 		return 0;
 	}
 	const int pages = atlas.page_count > 0 ? atlas.page_count : 1;
+	const int frames = atlas.frame_count > 0 ? atlas.frame_count : 1;
 	flat->owns = 1;
 	flat->pages = calloc((size_t)pages, sizeof *flat->pages);
 	flat->paths = calloc((size_t)pages, sizeof *flat->paths);
-	flat->frames = calloc((size_t)(atlas.frame_count > 0 ? atlas.frame_count : 1), sizeof *flat->frames);
-	const int ok = flat->pages && flat->paths && flat->frames && atlas.frame_count > 0;
+	flat->frames = calloc((size_t)frames, sizeof *flat->frames);
+	flat->sizes = calloc((size_t)frames * 2, sizeof *flat->sizes);
+	const int ok = flat->pages && flat->paths && flat->frames && flat->sizes && atlas.frame_count > 0;
 	for (int p = 0; ok && p < pages; ++p) {
 		if (p == 0)
 			snprintf(flat->paths[p], sizeof flat->paths[p], "%s.ktx2", flat->source);
@@ -608,6 +708,14 @@ static int lx_make_flat(XwaRemasterAssets* assets, int index, LxFlat* flat) {
 		const AeronSpriteRect* rect = &atlas.frames[f];
 		flat->frames[f] = (AeronFlatFrame) { atlas.pages ? atlas.pages[f] : 0, (int)rect->x, (int)rect->y,
 											 (int)rect->w, (int)rect->h };
+		/* the game's size is the frame's `size`, in the game's units or the frontend's, else its size in the page
+		   (assets.c) */
+		const float* size = atlas.size && atlas.size[2 * f] > 0.0f ? &atlas.size[2 * f] : NULL;
+		flat->sizes[2 * f] = size ? (atlas.game_units ? (float)lroundf(size[0]) : (float)XwaFrontendGeometry_UnitX(size[0]))
+								  : (float)(int)(rect->w + 0.5f);
+		flat->sizes[2 * f + 1] = size ? (atlas.game_units ? (float)lroundf(size[1]) : (float)XwaFrontendGeometry_UnitY(size[1]))
+									  : (float)(int)(rect->h + 0.5f);
+		flat->widest = fmaxf(flat->widest, flat->sizes[2 * f]);
 	}
 	flat->flat = (AeronFlatFlipbook) { flat->flat.name, flat->pages, pages, flat->frames, atlas.frame_count };
 	Aeron_SpriteAtlasFree(&atlas);
@@ -628,6 +736,7 @@ static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char 
 		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR, XwaEffects_SixwayAt(i));
 		sources[i] = (AeronFlipbookPoolSource) { Aeron_GetVfs(), AERON_VFS_ROOT_MOD, paths[i], NULL };
 	}
+	lx_encode_flat_originals(assets);
 	for (int i = 0; sources && i < g.flat_count; ++i)
 		if (lx_make_flat(assets, i, &g.flats[i]))
 			sources[sixways + i].flat = &g.flats[i].flat;
@@ -656,10 +765,12 @@ static void lx_make_looks(void) {
 			if (!AeronFlipbookPool_Flipbook(g.pool, flipbook))
 				flipbook = -1;
 		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
+			const int wanted = emitter->look_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE;
 			for (int k = 0; k < XwaEffects_FlatCount() && flipbook < 0; ++k) {
 				const char* name = "";
-				const int group = XwaEffects_FlatAt(k, &name);
-				if (group == emitter->look_group && (group != 0 || strcmp(name, emitter->look_asset) == 0))
+				int group = 0;
+				if (XwaEffects_FlatAt(k, &group, &name) == wanted && group == emitter->look_group &&
+					(wanted == XWA_EFFECT_FLAT_GROUP || strcmp(name, emitter->look_asset) == 0))
 					flipbook = g.flipbook_count + k;
 			}
 			if (!AeronFlipbookPool_IsFlat(g.pool, flipbook))
@@ -806,15 +917,23 @@ int XwaEffectLayers_DrawsSixway(void) {
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (AeronFlipbookPool_Flipbook(g.pool, i))
 			return 1;
+	/* the flat sprites are drawn with them */
+	for (int i = 0; i < g.flat_count; ++i)
+		if (AeronFlipbookPool_IsFlat(g.pool, g.flipbook_count + i))
+			return 1;
 	return 0;
 }
 
 int XwaEffectLayers_DrawsParticles(void) { return g.rings[LX_RING_GAME].ring != NULL; }
 
+const AeronFlipbookPool* XwaEffectLayers_Pool(void) { return g.pool; }
+
 void XwaEffectLayers_PrepareMission(XwaRemasterAssets* assets) {
 	if (!g.loaded || !g.pool || XwaEffects_FlatCount() == 0)
 		return;
-	/* the flat flipbooks whose pictures come from elsewhere now, such as a mission's own art */
+	/* the flat flipbooks whose pictures come from elsewhere now, such as a mission's own art; the original
+	   pictures that a group takes now are encoded first, together */
+	lx_encode_flat_originals(assets);
 	int changed = 0;
 	for (int i = 0; i < g.flat_count && !changed; ++i) {
 		char source[192];
@@ -827,7 +946,8 @@ void XwaEffectLayers_PrepareMission(XwaRemasterAssets* assets) {
 	char (*paths)[192] = calloc(count > 0 ? (size_t)count : 1, sizeof *paths);
 	AeronFlipbookPoolSource* sources = lx_pool_sources(assets, paths);
 	if (paths && sources && !AeronFlipbookPool_LoadFlat(g.pool, sources, count + flats))
-		Aeron_LogWarn(LX_LOG, "effects: the flat flipbooks can't be loaded again, so flat particles aren't drawn");
+		Aeron_LogWarn(LX_LOG, "effects: the flat flipbooks can't be loaded again, so flat layers and particles aren't "
+							  "drawn");
 	free(paths);
 	free(sources);
 	/* a flat flipbook that can't be loaded now draws nothing */
@@ -888,34 +1008,14 @@ int XwaEffectLayers_Draws(const XwaFlightObject* f) {
 	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type != XWA_SNAP_TYPE_LIGHTING_1000;
 }
 
-/* How many images image group `group` has, and the width of its widest one (its images' own size, classic_w).
-   0 when the group isn't loaded. */
-static int lx_image_group_size(XwaRemasterAssets* assets, int group, int* images, float* widest) {
-	const uint32_t generation = assets ? XwaRemasterAssets_Generation(assets) : 0;
-	int k = 0;
-	while (k < g.group_count && g.groups[k].group != group)
-		++k;
-	if (k < g.group_count && g.groups[k].generation == generation && g.groups[k].images > 0) {
-		*images = g.groups[k].images, *widest = g.groups[k].widest;
-		return 1;
-	}
-	int count = 0;
-	float width = 0.0f;
-	XwaAssetRef ref;
-	while (assets && count < 1024 && XwaRemasterAssets_FlightAtlasFrame(assets, group, count, &ref)) {
-		width = fmaxf(width, (float)(ref.classic_w > 0 ? ref.classic_w : ref.w));
-		++count;
-	}
-	if (count == 0 || !(width > 0.0f))
+/* How many pictures flat flipbook `flat` (in the order of XwaEffects_FlatAt) has, and the width of its widest one
+   in the game's units. 0 when the pool doesn't have it. */
+static int lx_flat_size(int flat, int* images, float* widest) {
+	if (flat < 0 || flat >= g.flat_count || !AeronFlipbookPool_IsFlat(g.pool, g.flipbook_count + flat) ||
+		!g.flats[flat].sizes || !(g.flats[flat].widest > 0.0f))
 		return 0;
-	if (k == g.group_count && g.group_count < (int)(sizeof g.groups / sizeof g.groups[0]))
-		++g.group_count;
-	if (k < g.group_count) {
-		g.groups[k].group = group, g.groups[k].images = count, g.groups[k].widest = width;
-		g.groups[k].generation = generation;
-	}
-	*images = count, *widest = width;
-	return 1;
+	*images = g.flats[flat].flat.frame_count, *widest = g.flats[flat].widest;
+	return *images > 0;
 }
 
 /* ---- vectors ---- */
@@ -1480,12 +1580,11 @@ static float lx_copy_end_time(const LxCopy* copy) {
 				return INFINITY;
 			if (!(copy->frames_per_s > 0.0f))
 				return copy->delay_s;
-			/* each image once, at frames_per_s. If the group isn't loaded yet, a minute, until
-			   lx_add_copy_item knows its images. */
+			/* each image once, at frames_per_s; nothing when its flat flipbook isn't loaded */
 			int images = 0;
 			float widest = 0.0f;
-			if (!lx_image_group_size(g.assets, layer->image_group, &images, &widest))
-				return copy->delay_s + 60.0f;
+			if (!lx_flat_size(layer->flat, &images, &widest))
+				return copy->delay_s;
 			return copy->delay_s + (float)images / (copy->frames_per_s * copy->play_speed);
 		}
 		case XWA_EFFECT_LAYER_PARTICLES:
@@ -1536,7 +1635,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 	*fallback = effect->copies[volume_copy];
 	fallback->kind = XWA_EFFECT_LAYER_SPRITE;
 	fallback->draws_volume_flipbook = 1;
-	fallback->image_group = XwaRemasterAssets_EffectVolumeGroup(volume_index);
+	fallback->volume_index = volume_index;
 	fallback->fallback_for_copy = volume_copy;
 	fallback->mirror = 0;
 	for (int ch = 0; ch < 3; ++ch)
@@ -1693,6 +1792,7 @@ static XwaEffectItem* lx_new_item(void) {
 	}
 	XwaEffectItem* item = &g.items[g.item_count++];
 	memset(item, 0, sizeof *item);
+	item->flat = -1;
 	return item;
 }
 
@@ -1927,15 +2027,17 @@ static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out
 		out[i] += d[i] / distance * moved;
 }
 
-/* The image of a sprite, flash or shockwave copy at `since_start` seconds after the copy started, and its
-   half width and height. Returns 0 when it has nothing to show. */
-static int lx_copy_image(const XwaEffectLayersFrame* frame, LxCopy* copy, float since_start, int* group,
-						 int* image, float* half_width, float* half_height) {
+/* The picture of a sprite, flash or shockwave copy at `since_start` seconds after the copy started, and its
+   half width and height: picture *image of flat flipbook *flat (in the order of XwaEffects_FlatAt), its layer's
+   `flat`. A volume's flat flipbook is its volume layer's. Returns 0 when it has nothing to show, as a flash without
+   an image. */
+static int lx_copy_image(LxCopy* copy, float since_start, int* flat, int* image, float* half_width,
+						 float* half_height) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	int images = 0;
 	float widest = 0.0f;
-	*group = copy->draws_volume_flipbook ? copy->image_group : layer->image_group;
-	if (*group == 0 || !lx_image_group_size(frame->assets, *group, &images, &widest))
+	*flat = layer->flat;
+	if (!lx_flat_size(*flat, &images, &widest))
 		return 0;
 	if (copy->draws_volume_flipbook) {
 		/* the flipbook's image for the volume's frame */
@@ -1961,11 +2063,7 @@ static int lx_copy_image(const XwaEffectLayersFrame* frame, LxCopy* copy, float 
 		*image = layer->frame - 1;
 	}
 	*image = *image < 0 ? 0 : *image >= images ? images - 1 : *image;
-	XwaAssetRef ref;
-	if (!XwaRemasterAssets_FlightAtlasFrame(frame->assets, *group, *image, &ref))
-		return 0;
-	const float w = (float)(ref.classic_w > 0 ? ref.classic_w : ref.w);
-	const float h = (float)(ref.classic_h > 0 ? ref.classic_h : ref.h);
+	const float w = g.flats[*flat].sizes[2 * *image], h = g.flats[*flat].sizes[2 * *image + 1];
 	float width = copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE
 					  ? copy->size + (copy->size_end - copy->size) *
 										 fminf(fmaxf(since_start / copy->duration_s, 0.0f), 1.0f)
@@ -2007,7 +2105,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	float half_width = 0.5f * copy->size, half_height = half_width;
 	const AeronSixwayEffectAsset* flipbook = NULL;
 	float sixway_time = 0.0f;
-	int group = 0, image = 0;
+	int flat = -1, image = 0;
 	if (copy->kind == XWA_EFFECT_LAYER_SIXWAY) {
 		flipbook = lx_find_flipbook(layer->asset);
 		if (!flipbook || !(AeronSixwayEffect_BoxSize(flipbook) > 0.0f))
@@ -2016,7 +2114,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 		/* the picture is wider than the smoke's box */
 		half_width = half_height =
 			0.5f * copy->size * AeronSixwayEffect_PictureSize(flipbook) / AeronSixwayEffect_BoxSize(flipbook);
-	} else if (!lx_copy_image(frame, copy, since_start, &group, &image, &half_width, &half_height)) {
+	} else if (!lx_copy_image(copy, since_start, &flat, &image, &half_width, &half_height)) {
 		return;
 	}
 	if (copy->min_distance > 0.0f) {
@@ -2078,10 +2176,10 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	}
 	item->kind =
 		copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE ? XWA_EFFECT_ITEM_SHOCKWAVE : XWA_EFFECT_ITEM_SPRITE;
-	item->image_group = group;
+	item->flat = g.flipbook_count + flat;
 	item->image = image;
 	item->mirror = copy->mirror;
-	const int volume_index = copy->draws_volume_flipbook ? -1 - copy->image_group : -1;
+	const int volume_index = copy->draws_volume_flipbook ? copy->volume_index : -1;
 	if (volume_index >= 0 && volume_index < XwaEffects_VolumeCount() && g.volume_brightness)
 		item->volume_brightness = g.volume_brightness[volume_index];
 	for (int ch = 0; ch < 3; ++ch)
@@ -3299,11 +3397,9 @@ static void lx_reload(const XwaEffectLayersFrame* frame) {
 		lx_release_flipbooks();
 		free(g.volume_brightness);
 		g.volume_brightness = NULL;
-		g.group_count = 0;
 		XwaVolumeExplosions_Shutdown();
 		g.loaded = 0;
 		(void)XwaEffectLayers_Load(frame->assets);
-		XwaRemasterAssets_ReloadEffectImages(frame->assets);
 		g.stale_snapshot = 1;
 		g.stale_tick = frame->snap->tick_index;
 		g.unplaced_snapshot_tick = 0;

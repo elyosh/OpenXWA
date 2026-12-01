@@ -143,11 +143,15 @@ typedef enum XwaEffectMirror {
 typedef struct XwaEffectLayer {
 	uint8_t kind; /* XwaEffectLayerKind */
 	/* sixway: the flipbook flight/effects/flipbooks/<asset>_sixway.yaml; volume: the volume
-	   flight/effects/volumes/<asset>.volume */
+	   flight/effects/volumes/<asset>.volume; sprite with image_group 0: the flat flipbook
+	   flight/effects/flipbooks/<asset>_flat.yaml */
 	char asset[XWA_EFFECT_NAME_MAX];
-	/* sprite: the image group; flash and shockwave: the image group (0 for none) and the image in it, from 1
-	 */
+	/* sprite: the image group, or 0 for a flat flipbook file; flash and shockwave: the image group (0 for none)
+	   and the image in it, from 1 */
 	int image_group, frame;
+	/* sprite, and flash or shockwave with an image: the flat flipbook it shows; volume without a `fallback`: its
+	   flat flipbook, which it draws where it gets no volume. An index for XwaEffects_FlatAt, or -1. */
+	int flat;
 	XwaEffectRange count; /* how many copies, whole numbers */
 	/* -1, or a mesh type (AERON_FLIGHT_MESH_TYPES): then the layer has one copy per mesh of that type in its
 	   source's model, instead of `count` */
@@ -388,8 +392,8 @@ typedef struct XwaEffectPick {
  * flipbooks and volumes that the effects use. */
 void XwaEffects_Init(void);
 void XwaEffects_Shutdown(void);
-/* Counts the images of the image groups that the sprite layers use, for a mission: the mission can bring its
- * own images (mission_art.h). Call it when a mission loads, after its art is known. */
+/* Counts the images of the flat flipbooks that the sprite layers show, for a mission: the mission can bring its
+ * own images for an image group (mission_art.h). Call it when a mission loads, after its art is known. */
 void XwaEffects_LoadMission(void);
 /* Reads the effect files again during a flight (the debug window's Reload). Model rules are resolved again,
  * and living explosions and dying craft get their effects picked again. Their lifetimes don't change. If the
@@ -470,17 +474,22 @@ int XwaEffects_LayerVariant(const XwaExplosionRecord* record, uint32_t explosion
  * `when`. */
 int XwaEffects_LayerWhen(int layer_index, int has_object);
 
-/* What the effects use, so that it can be loaded with a mission: the image groups of the sprite, flash and
- * shockwave layers, the six-way flipbooks of the six-way layers and of the emitters' looks, the flat flipbooks of
- * the emitters' looks (an image group, or a name for flipbooks/<name>_flat.yaml) and the volumes, each listed
- * once. */
-int XwaEffects_ImageGroupCount(void);
-int XwaEffects_ImageGroupAt(int index);
+/* What the effects use, so that it can be loaded with a mission, each listed once: the six-way flipbooks of the
+ * six-way layers and of the emitters' looks; the flat flipbooks of the sprite layers, of the flash and shockwave
+ * layers' images, of the volume layers without a `fallback` and of the emitters' looks; and the volumes. */
 int XwaEffects_SixwayCount(void);
 const char* XwaEffects_SixwayAt(int index);
+
+/* Where a flat flipbook's pictures are. */
+typedef enum XwaEffectFlatKind {
+	XWA_EFFECT_FLAT_GROUP = 0, /* an image group */
+	XWA_EFFECT_FLAT_FILE,      /* the file flight/effects/flipbooks/<name>_flat.yaml */
+	XWA_EFFECT_FLAT_VOLUME,    /* volume <name>'s flat flipbook, flight/effects/volumes/<name>_flipbook.yaml */
+} XwaEffectFlatKind;
+
 int XwaEffects_FlatCount(void);
-/* Flat flipbook `index`: its image group, or 0 with its name in `name`. */
-int XwaEffects_FlatAt(int index, const char** name);
+/* Flat flipbook `index`: its kind (XwaEffectFlatKind), and its image group or its name. */
+int XwaEffects_FlatAt(int index, int* group, const char** name);
 int XwaEffects_VolumeCount(void);
 const char* XwaEffects_VolumeAt(int index);
 
