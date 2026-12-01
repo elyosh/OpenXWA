@@ -24,6 +24,11 @@
  * The original's particles are stock emitters, and the stock effects draw them where the original makes them,
  * with the same odds: see "the classic particles" below.
  *
+ * The warheads' trails are ribbon layers of the effects that the `launched` rule gives the warheads: see "the
+ * warheads' trails" below. Left out: the original draws a trail's whole width at the distance of its newest point,
+ * turns each joint along the newer of its two segments, and adds a point each frame, so its points follow the frame
+ * rate.
+ *
  * Where the values come from:
  *   - how many images each group has, and how wide they are, from the game's DAT files;
  *   - the game's light law (XwaSnapshotExport_PointLightForObject), sampled image by image and turned into
@@ -982,6 +987,69 @@ static void WriteEventEffects(void) {
 		  s_out);
 }
 
+/* ---- the warheads' trails ---- */
+
+/* The trails that the original gives warheads (ObjectTrail_CreateEmitter, 0x4CB8F0), with the values of their
+   ObjectTrail_Init*Emitter functions (0x4CBC60 to 0x4CC080): how long a point lives, in ticks (lifetimeTicks); the
+   ribbon's width (ribbonWidth) and its change over a point's life, the width being times 1 + change * age
+   (startAlphaBias); the image; and how many times it repeats over a point's life (texVRate times the point life).
+   Every trail starts 300 game units behind its warhead (forwardOffset), is white (argbColor), and fades out from a
+   fifth of a point's life to its end (alphaFadeStart 0.2, alphaFadeRate 1.25). The original draws half the
+   ribbon's width as 256 * width / distance pixels of the classic projection, at the distance of its newest point,
+   so it's 2 * 256 * width / XWA_FLIGHT_SCREEN_PROJ_SCALE game units wide. The stock ribbon has that width at every
+   point's own distance. */
+typedef struct ClassicTrail {
+	int weapon, life_ticks;
+	double width, change;
+	int image_type, repeat;
+} ClassicTrail;
+
+static const ClassicTrail kTrails[] = {
+	{ OBJ_WarheadTorpedo, 125, 35.0, -0.75, OBJ_TrailTextureGroup21000_Sprite000, 5 },
+	{ OBJ_WarheadAdvancedTorpedo, 125, 35.0, 1.0, OBJ_TrailTextureGroup21015, 1 },
+	{ OBJ_WarheadMissile, 75, 35.0, 0.0, OBJ_TrailTextureGroup21020, 1 },
+	{ OBJ_WarheadAdvancedMissile, 75, 35.0, 1.0, OBJ_TrailTextureGroup21025, 1 },
+	{ OBJ_WarheadRocket, 175, 100.0, 0.75, OBJ_TrailTextureGroup21020, 1 },
+	{ OBJ_WarheadMagPulse, 125, 36.0, -0.5, OBJ_TrailTextureGroup21005, 5 },
+	{ OBJ_WarheadIonPulse, 100, 35.0, -0.5, OBJ_TrailTextureGroup21010, 5 },
+};
+#define TRAIL_FADE_FROM 0.2
+#define TRAIL_BEHIND 300.0
+
+static void WriteTrailEffects(void) {
+	for (size_t i = 0; i < sizeof kTrails / sizeof kTrails[0]; ++i) {
+		const ClassicTrail* t = &kTrails[i];
+		const char* weapon = XwaNames_StockName(&g_xwaWeaponTypeNames, t->weapon);
+		const int group = g_objectTypes[t->image_type].textureGroup;
+		const double life_ms = t->life_ticks * 4.0;
+		const double width_m =
+			2.0 * 256.0 * t->width / (double)XWA_FLIGHT_SCREEN_PROJ_SCALE / (double)AERON_OPT_UNITS_PER_METER;
+		fprintf(s_out, "  %s_launched:\n    # the original's trail of the %s: a ribbon of group %d while it flies\n",
+				weapon, weapon, group);
+		fprintf(s_out, "    layers:\n      - ribbon: {image_group: %d, lifetime_ms: ", group);
+		WriteNumber(life_ms);
+		if (t->repeat != 1)
+			fprintf(s_out, ", repeat: %d", t->repeat);
+		fputs(",\n                 size: ", s_out);
+		if (t->change != 0.0) {
+			fputs("{start: {metres: ", s_out);
+			WriteNumber(width_m);
+			fputs("}, end: {metres: ", s_out);
+			WriteNumber(width_m * (1.0 + t->change));
+			fputs("}}", s_out);
+		} else {
+			fputs("{metres: ", s_out);
+			WriteNumber(width_m);
+			fputs("}", s_out);
+		}
+		fputs(", fade_out_ms: ", s_out);
+		WriteNumber(life_ms * (1.0 - TRAIL_FADE_FROM));
+		fputs("}\n        motion: source\n        offset_m: [0, 0, ", s_out);
+		WriteNumber(-TRAIL_BEHIND / (double)AERON_OPT_UNITS_PER_METER);
+		fputs("]\n", s_out);
+	}
+}
+
 /* Writes a variant. With `needs_object`, its sprite and flash are drawn only when the game made an explosion
    object, so a hit without one shows only its particles; `particles` adds those (PARTICLES_*). */
 static void WriteVariant(const Pick* pick, int transient, double toward_camera, int needs_object, int particles) {
@@ -1206,6 +1274,10 @@ static void WriteRules(void) {
 	/* the events without an explosion */
 	fprintf(s_out, "  launched:\n    weapon:\n      %s: flare_launched\n",
 			XwaNames_StockName(&g_xwaWeaponTypeNames, OBJ_WarheadFlare));
+	for (size_t i = 0; i < sizeof kTrails / sizeof kTrails[0]; ++i) {
+		const char* weapon = XwaNames_StockName(&g_xwaWeaponTypeNames, kTrails[i].weapon);
+		fprintf(s_out, "      %s: %s_launched\n", weapon, weapon);
+	}
 	fputs("  part_detached:\n    default: part_detached\n", s_out);
 	fputs("  scrape:\n    default: scrape\n", s_out);
 	fputs("  cockpit_hit:\n    default: cockpit_hit\n", s_out);
@@ -1275,7 +1347,7 @@ int main(int argc, char** argv) {
 		"images).\n"
 		"# The emitters are the original's particle types, with the original's values, and the effects\n"
 		"# draw them where the original makes them, with the same odds. The lights are the original's\n"
-		"# lights of the particle effects.\n",
+		"# lights of the particle effects. The warheads' trails are the original's, as ribbon layers.\n",
 		s_out);
 	WriteLights();
 	WriteEmitters();
@@ -1293,6 +1365,7 @@ int main(int argc, char** argv) {
 	WriteHitEffect("warhead_hit", "_smelting", "a warhead that hits the Smelting Room, with its own odds",
 				   PARTICLES_HIT_WARHEAD_SMELTING);
 	WriteEventEffects();
+	WriteTrailEffects();
 	for (size_t i = 0; i < sizeof kUnrecordedTypes / sizeof kUnrecordedTypes[0]; ++i) {
 		const int type = kUnrecordedTypes[i];
 		char name[64], comment[128];

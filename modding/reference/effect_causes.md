@@ -37,7 +37,7 @@ or until its `lifetime_ms`. They need no slot and change nothing in the game:
 
 | Cause | When | Source | Weapon | Normal |
 |-|-|-|-|-|
-| `launched` | A flare is launched | the flare | the flare | |
+| `launched` | A flare or a warhead is launched, whatever the game's Missile Trails option, which only hides ribbon layers | the flare or the warhead; a warhead's effect starts at its centre | the flare or the warhead | |
 | `part_detached` | A part breaks off a craft. The effect starts at a vertex of the part's mesh, and `spread: {shape: hull}` uses that mesh. The `genus` and `type` rules match the craft that lost it | the part; its length is the mesh's | | |
 | `scrape` | A craft scrapes a surface fast enough | what it scrapes, at the point | | yes |
 | `cockpit_hit` | A hit gets through the player's shields, seen from the cockpit. The effect starts at one of the cockpit's spark hardpoints, in the cockpit's space, and only the cockpit view shows it | the player's craft | | up |

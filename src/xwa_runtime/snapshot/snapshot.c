@@ -172,8 +172,6 @@ void XwaSnapshot_BeginTick(void) {
 	s->surface_event_count = 0;
 	s->backdrop_count = 0;
 	s->glow_mark_count = 0;
-	s->trail_emitter_count = 0;
-	s->trail_point_count = 0;
 	s->hyperspace_streak_count = 0;
 	s->cockpit_valid = 0;
 	s->flight_object_count = 0;
@@ -215,13 +213,12 @@ static void snapshot_debug_dump(const XwaSnapshot* s) {
 	fprintf(fp,
 			"tick %llu scene %d draws %u paints %u glyphs %u previews %u "
 			"frontend %u+%u/%llu opts %u/%llu textures %u/%llu "
-			"flights %u trails %u/%u dropped %u\n",
+			"flights %u dropped %u\n",
 			(unsigned long long)s->tick_index, (int)s->scene_kind, s->draw_2d_count, s->paint_cmd_count,
 			s->glyph_count, s->model_preview_count, s->frontend_file_count, s->frontend_group_count,
 			(unsigned long long)s->frontend_asset_generation, s->opt_asset_count,
 			(unsigned long long)s->opt_asset_generation, s->texture_asset_count,
-			(unsigned long long)s->texture_asset_generation, s->flight_object_count, s->trail_emitter_count,
-			s->trail_point_count, s->dropped_records);
+			(unsigned long long)s->texture_asset_generation, s->flight_object_count, s->dropped_records);
 	fprintf(fp, "cursor vis %u pos %d,%d sprite '%s'\n", s->cursor_visible, s->cursor_x, s->cursor_y,
 			s->cursor_sprite);
 	fprintf(fp, "restore_enabled %u events %u\n", s->offscreen_restore_enabled, s->surface_event_count);
@@ -264,21 +261,6 @@ static void snapshot_debug_dump(const XwaSnapshot* s) {
 				f->signature, f->slot, f->object_type, f->genus, f->fg_idx, f->region, f->render_region,
 				f->slot_class, f->iff, f->world_pos[0], f->world_pos[1], f->world_pos[2], f->yaw, f->pitch,
 				f->roll, f->speed);
-	}
-	for (uint32_t i = 0; i < s->trail_emitter_count; i++) {
-		const XwaTrailEmitter* e = &s->trail_emitters[i];
-		fprintf(fp,
-				"trail owner %u:%u kind %u tex %u:%u points %u+%u width %.2f bias %.3f "
-				"fade %.3f,%.3f color %08x\n",
-				e->owner_slot, e->owner_signature, e->trail_kind, e->texture_object_type, e->texture_frame,
-				e->first_point, e->point_count, (double)e->ribbon_width, (double)e->start_alpha_bias,
-				(double)e->alpha_fade_start, (double)e->alpha_fade_rate, e->argb_color);
-		for (uint32_t j = 0; j < e->point_count; j++) {
-			const XwaTrailPoint* p = &s->trail_points[e->first_point + j];
-			fprintf(fp, "trailpt %u:%u p%u %d,%d,%d spawn %d age %.5f tv %.5f\n", e->owner_slot,
-					e->owner_signature, j, p->world_pos[0], p->world_pos[1], p->world_pos[2],
-					p->spawn_time_ms, (double)p->age_fade, (double)p->tex_v);
-		}
 	}
 	if (s->flight_camera_valid) {
 		const XwaFlightCamera* c = &s->flight_camera;
@@ -1508,6 +1490,7 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->explosion_record_count = 0;
 	s->effect_event_count = 0;
 	s->effect_tick = XwaEffectRecords_Tick();
+	s->trails_enabled = g_trailsEnabled;
 	/* a flight step that stops early, when the mission ends, doesn't pick its explosions' effects */
 	XwaEffectRecords_PickEffects(0);
 	/* Mission_FreeObjectStorageHandles zeroes the storage handles but leaves
@@ -1571,11 +1554,6 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->flight_slot_count = g_objectTableSlotCount;
 	memset(s->flight_slot_index, 0xff, (size_t)g_objectTableSlotCount * sizeof *s->flight_slot_index);
 	const SnapshotCaptureRanges ranges = snapshot_capture_ranges();
-	/* Render state exists for the regions' slots only. */
-	const uint32_t render_start =
-		ranges.region_start < render_state_slot_count ? ranges.region_start : render_state_slot_count;
-	const uint32_t render_end =
-		ranges.region_end < render_state_slot_count ? ranges.region_end : render_state_slot_count;
 	if (!snapshot_reserve_objects(s, (ranges.region_end - ranges.region_start) +
 										 (ranges.local_end - ranges.local_start))) {
 		s->flight_slot_count = 0;
@@ -1605,61 +1583,6 @@ void XwaSnapshot_CaptureFlight(void) {
 		XwaSnapshotFlightMap_CaptureObject(s, slot, index >= 0 ? (uint16_t)index : UINT16_MAX);
 	}
 	XwaSnapshotFlightMap_End(s);
-	/* Object trails are persistent renderer STATE. ObjectTrail_Update has
-	 * already advanced these lists during the classic effects pass; capture
-	 * the linked state here without invoking it again and without trusting
-	 * ObjectTrailEmitter.pointCount (the list is the geometry authority). */
-	if (g_objRenderState != NULL) {
-		for (uint32_t slot = render_start; slot < render_end; slot++) {
-			const ObjectRecord* owner = &g_objectTable[slot];
-			if (owner->objectType == OBJ_None) {
-				continue;
-			}
-			for (const ObjectTrailEmitter* src = g_objRenderState[slot].trailHead; src != NULL;
-				 src = src->next) {
-				if (s->trail_emitter_count >= XWA_SNAP_MAX_TRAIL_EMITTERS) {
-					s->dropped_records++;
-					break;
-				}
-				XwaTrailEmitter* dst = &s->trail_emitters[s->trail_emitter_count++];
-				memset(dst, 0, sizeof *dst);
-				dst->owner_slot = (uint16_t)slot;
-				dst->owner_signature = owner->objectSignature;
-				dst->trail_kind = (uint8_t)src->trailKind;
-				dst->texture_object_type = (uint16_t)src->textureObjectType;
-				/* Every recovered trail initializer uses the non-animated path.
-				 * Keep the resolved field in the POD contract so animated emitters
-				 * have an explicit frame value. */
-				dst->texture_frame = 1;
-				dst->argb_color = src->argbColor;
-				dst->ribbon_width = src->ribbonWidth;
-				dst->start_alpha_bias = src->startAlphaBias;
-				dst->alpha_fade_start = src->alphaFadeStart;
-				dst->alpha_fade_rate = src->alphaFadeRate;
-				dst->forward_offset = src->forwardOffset;
-				dst->first_point = s->trail_point_count;
-
-				const ObjectTrailPoint* point = src->pointHead;
-				while (point != NULL && dst->point_count < XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER &&
-					   s->trail_point_count < XWA_SNAP_MAX_TRAIL_POINTS) {
-					XwaTrailPoint* out = &s->trail_points[s->trail_point_count++];
-					memcpy(out->world_pos, point->preciseWorld, sizeof out->world_pos);
-					out->spawn_time_ms = point->spawnTime;
-					out->age_fade = point->ageFade;
-					out->tex_v = point->texV;
-					dst->point_count++;
-					point = point->next;
-				}
-				if (point != NULL) {
-					/* Retain the newest, most visible contiguous prefix. One
-					 * truncation record is sufficient even if a corrupt/cyclic list
-					 * follows the cap. */
-					s->dropped_records++;
-				}
-			}
-		}
-	}
-
 	/* The events since the last capture, in the camera's region; the other
 	 * regions aren't drawn. */
 	{

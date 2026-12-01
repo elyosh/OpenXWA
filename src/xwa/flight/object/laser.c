@@ -2157,6 +2157,20 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 		guidance->targetComponentIdx = 0xffffu;
 		guidance->sourcePlayerIdx = -1;
 
+#ifdef XWA_MODERN
+		/* A warhead's `launched` event, for its effect, such as its trail: before the classic trail's tests, so
+		   the trail option and the region decide only the classic trail. Its point is the warhead's centre. A
+		   flare has its own event, where countermeasures are launched. */
+		if (g_projectileWarheadClassByType[projectileTypeIdx] && projectileType != OBJ_WarheadFlare) {
+			XwaExplosionRecord launched;
+
+			XwaEffectRecords_InitEvent(&launched, XWA_EFFECT_CAUSE_LAUNCHED, projectileObjIdx);
+			launched.weapon_type = (uint16_t)projectileType;
+			launched.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+			launched.local_position[0] = launched.local_position[1] = launched.local_position[2] = 0.0f;
+			XwaEffectRecords_AddEvent(&launched);
+		}
+#endif
 		if (g_useHardware3D && g_projectileWarheadClassByType[projectileTypeIdx] &&
 			g_players[g_localPlayer].regionIndex == g_objectTable[projectileObjIdx].regionIdx) {
 			ObjectTrail_CreateEmitter(projectileObjIdx, projectileType);

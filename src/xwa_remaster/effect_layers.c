@@ -18,6 +18,10 @@
  * particle whose emitter has a `trail` gets an LxCarrier, which moves it on the CPU with the closed form of its
  * motion and writes its trail's births. Both rings draw from the pool of flipbooks, which holds the six-way
  * flipbooks and the flat flipbooks that the effects use.
+ *
+ * A copy of a ribbon layer has an LxRibbon: the points it kept along the copy's path, on the effect's clock, so it
+ * keeps the same points at any frame rate and stops with the game's clock. Each frame, its points that are still
+ * alive and its head, where the copy is now, give the frame's ribbon (XwaEffectLayers_Ribbon).
  */
 #include "xwa_remaster/effect_layers.h"
 
@@ -27,6 +31,7 @@
 #include "aeron/image.h"
 #include "aeron/log.h"
 #include "aeron/scene/mesh.h"
+#include "aeron/scene/ribbons.h"
 #include "aeron/scene/sprite_atlas.h"
 #include "aeron/scene/volume_effect.h"
 #include "aeron/sync.h"
@@ -79,6 +84,14 @@
    colour from outside it, and the step of its page's size, whole blocks at each kept level */
 #define LX_ORIGINAL_PAD 8
 #define LX_ORIGINAL_STEP 32
+/* A ribbon keeps a point every LX_RIBBON_STEP_S of its effect's clock, or less often when its points live so long
+   that it would keep more than LX_RIBBON_MAX_KEPT of them. The frame's ribbons have at most LX_MAX_RIBBON_POINTS
+   points in all. */
+#define LX_RIBBON_STEP_S 0.008f
+#define LX_RIBBON_MAX_KEPT (AERON_SCENE_RIBBON_MAX_POINTS - 4)
+#define LX_MAX_RIBBON_POINTS 65536
+
+struct LxRibbon;
 
 struct LxEmitter;
 
@@ -128,6 +141,8 @@ typedef struct LxCopy {
 	int volume_index;
 	/* a copy of a particles layer: its emitter's state */
 	struct LxEmitter* emitter;
+	/* a copy of a ribbon layer: its points */
+	struct LxRibbon* ribbon;
 } LxCopy;
 
 typedef struct LxEffect {
@@ -237,6 +252,22 @@ typedef struct LxEmitter {
 	double* deaths;
 	int alive, death_capacity;
 } LxEmitter;
+
+/* The points of a copy of a ribbon layer: a ring of where the copy was at each step of its effect's clock, the
+   oldest first, with their times in seconds since the effect started. */
+typedef struct LxRibbon {
+	double (*world)[3];
+	float* t;
+	int first, count, capacity;
+	/* how long a point lives, and the step between kept points, in seconds */
+	float lifetime_s, step_s;
+	/* where the copy was when it was last placed, and when: the ribbon's head */
+	double head[3];
+	float head_t;
+	uint8_t has_head;
+	/* it grows no more: its effect has ended, or its source for `motion: source` */
+	uint8_t stopped;
+} LxRibbon;
 
 /* A particle that carries a trail: it moves with the closed form of its motion, from its birth. */
 typedef struct LxCarrier {
@@ -351,6 +382,12 @@ static struct {
 	int flare_count, flare_capacity;
 	XwaEffectVolumeLayer* volumes;
 	int volume_count, volume_capacity;
+	/* the frame's ribbons and their points, and the ribbons that the trail option hides */
+	XwaEffectRibbon* ribbons;
+	int ribbon_count, ribbon_capacity;
+	XwaEffectRibbonPoint* ribbon_points;
+	int ribbon_point_count, ribbon_point_capacity;
+	int ribbons_hidden;
 	int lingering, dropped;
 	/* for `spread: hull`: for each model, the running total of its triangles' areas */
 	struct {
@@ -389,6 +426,32 @@ static const AeronSixwayFlipbook* lx_find_flipbook(const char* name) {
 static void lx_free_emitter(LxEmitter* emitter) {
 	if (emitter)
 		free(emitter->deaths);
+}
+
+static void lx_free_ribbon(LxRibbon* ribbon) {
+	if (ribbon) {
+		free(ribbon->world);
+		free(ribbon->t);
+		free(ribbon);
+	}
+}
+
+/* An empty ribbon, whose points live `lifetime_s`; NULL when there's no memory for it. */
+static LxRibbon* lx_new_ribbon(float lifetime_s) {
+	LxRibbon* r = calloc(1, sizeof *r);
+	if (!r)
+		return NULL;
+	r->lifetime_s = fmaxf(lifetime_s, 1e-3f);
+	r->step_s = fmaxf(LX_RIBBON_STEP_S, r->lifetime_s / (float)(LX_RIBBON_MAX_KEPT - 2));
+	/* its points alive, and one more, where its tail is cut */
+	r->capacity = (int)ceilf(r->lifetime_s / r->step_s) + 2;
+	r->world = malloc(sizeof *r->world * (size_t)r->capacity);
+	r->t = malloc(sizeof *r->t * (size_t)r->capacity);
+	if (!r->world || !r->t) {
+		lx_free_ribbon(r);
+		return NULL;
+	}
+	return r;
 }
 
 static void lx_drop_carriers(int ring) {
@@ -982,11 +1045,13 @@ void XwaEffectLayers_PrepareMission(XwaRemasterAssets* assets) {
 
 /* Frees an effect's copies, and their emitters. */
 static void lx_free_copies(LxEffect* effect) {
-	for (int k = 0; effect->copies && k < effect->copy_count; ++k)
+	for (int k = 0; effect->copies && k < effect->copy_count; ++k) {
 		if (effect->copies[k].emitter) {
 			lx_free_emitter(effect->copies[k].emitter);
 			free(effect->copies[k].emitter);
 		}
+		lx_free_ribbon(effect->copies[k].ribbon);
+	}
 	free(effect->copies);
 	effect->copies = NULL;
 	effect->copy_count = 0;
@@ -1015,6 +1080,8 @@ void XwaEffectLayers_Shutdown(void) {
 	free(g.lights);
 	free(g.flares);
 	free(g.volumes);
+	free(g.ribbons);
+	free(g.ribbon_points);
 	for (int i = 0; i < g.hull_count; ++i)
 		free(g.hulls[i].area_totals);
 	memset(&g, 0, sizeof g);
@@ -1587,7 +1654,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 		XwaEffectCopyTiming timing;
 		XwaEffects_CopyTiming(&effect->record, effect->explosion_id, layer_index, r.copy_index, &timing);
 		copy->size = timing.size_m * AERON_OPT_UNITS_PER_METER;
-		copy->size_end = layer->kind == XWA_EFFECT_LAYER_SHOCKWAVE
+		copy->size_end = layer->kind == XWA_EFFECT_LAYER_SHOCKWAVE || layer->has_size_end
 							 ? lx_random_length(&r, &layer->size_end, XWA_EFFECT_KEY_SIZE_END)
 							 : copy->size;
 		copy->delay_s = timing.delay_s;
@@ -1648,6 +1715,9 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 							XwaEffectHash(effect->explosion_id, effect->start_tick, (uint32_t)layer_index,
 										  r.copy_index, XWA_EFFECT_KEY_EMITTER_SEED),
 							copy->delay_s, 0.0f, &effect->record);
+		if (layer->kind == XWA_EFFECT_LAYER_RIBBON)
+			copy->ribbon = lx_new_ribbon(
+				lx_random_value(&r, &layer->lifetime_ms, XWA_EFFECT_KEY_POINT_LIFETIME, 0) * 0.001f);
 		++effect->copy_count;
 	}
 }
@@ -1687,6 +1757,9 @@ static float lx_copy_end_time(const LxCopy* copy) {
 		case XWA_EFFECT_LAYER_PARTICLES:
 			/* when it stops emitting: its particles live on in their ring */
 			return copy->emitter ? copy->emitter->end_s : copy->delay_s;
+		case XWA_EFFECT_LAYER_RIBBON:
+			/* it grows for as long as its effect lasts (lx_ribbon_end) */
+			return INFINITY;
 		default:
 			return copy->delay_s + copy->duration_s;
 	}
@@ -2180,8 +2253,9 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, int* image,
 static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy,
 							 int copy_index, float t, uint32_t fallback_for_volume) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
-	/* a particles layer draws its particles (lx_update_emitter) */
-	if (copy->kind == XWA_EFFECT_LAYER_PARTICLES || t < copy->delay_s || t >= copy->end_s ||
+	/* a particles layer draws its particles (lx_update_emitter), and a ribbon its ribbon (lx_add_ribbon) */
+	if (copy->kind == XWA_EFFECT_LAYER_PARTICLES || copy->kind == XWA_EFFECT_LAYER_RIBBON || t < copy->delay_s ||
+		t >= copy->end_s ||
 		(!effect->explosion_exists && !lx_copy_outlives_explosion(effect, copy)) ||
 		(copy->fallback_for_copy >= 0 && !fallback_for_volume))
 		return;
@@ -2332,6 +2406,176 @@ static void lx_add_copy_flare(const XwaEffectLayersFrame* frame, LxEffect* effec
 	flare->strength = strength;
 }
 
+/* ---- ribbons ---- */
+
+/* Whether copy `copy`'s ribbon still grows: while its effect lasts, and while its source is there for `motion:
+   source`. It doesn't outlive its explosion, as an emitter that emits for its effect's whole life doesn't. */
+static int lx_ribbon_grows(const LxEffect* effect, const LxCopy* copy) {
+	return effect->explosion_exists && !(copy->motion == XWA_EFFECT_MOTION_SOURCE && effect->source_gone);
+}
+
+/* When copy `copy`'s ribbon's last point dies, in seconds since its effect started: INFINITY while it grows. */
+static float lx_ribbon_end(const LxEffect* effect, const LxCopy* copy) {
+	const LxRibbon* r = copy->ribbon;
+	if (!r)
+		return copy->delay_s;
+	if (!r->stopped && lx_ribbon_grows(effect, copy))
+		return INFINITY;
+	/* one that never started has nothing to show */
+	return r->has_head ? r->head_t + r->lifetime_s : copy->delay_s;
+}
+
+/* Keeps a point at `world`, made at `t`, as the ribbon's newest; when the ribbon is full, its oldest goes. */
+static void lx_ribbon_keep(LxRibbon* r, const double world[3], float t) {
+	if (r->count == r->capacity) {
+		r->first = (r->first + 1) % r->capacity;
+		--r->count;
+	}
+	const int at = (r->first + r->count) % r->capacity;
+	memcpy(r->world[at], world, sizeof r->world[at]);
+	r->t[at] = t;
+	++r->count;
+}
+
+/* Places copy `copy`'s ribbon at `t` seconds since its effect started. While it grows, it keeps a point at each step
+   of the effect's clock since it was last placed, on the line from where it was then to where it is now, as a
+   moving emitter spreads its births (lx_emit), and its head moves to where the copy is now. Then it drops its points
+   that have lived their life, but the newest of them, where its tail is cut. Its clock is the game's, so it stops
+   when the game does, as when a film is frozen. */
+static void lx_update_ribbon(LxEffect* effect, LxCopy* copy, float t) {
+	LxRibbon* r = copy->ribbon;
+	if (!r || t < copy->delay_s)
+		return;
+	if (!r->stopped && !lx_ribbon_grows(effect, copy))
+		r->stopped = 1;
+	if (!r->stopped) {
+		double world[3];
+		lx_copy_position(effect, copy, t, world);
+		if (!r->has_head) {
+			/* it starts where the copy is the first time it's placed */
+			lx_ribbon_keep(r, world, t);
+			r->has_head = 1;
+		} else if (t > r->head_t) {
+			/* the steps after the head's, but none that would already be dead */
+			const double span = (double)(t - r->head_t);
+			const double first = fmax(floor((double)r->head_t / r->step_s) + 1.0,
+									  floor((double)(t - r->lifetime_s) / r->step_s));
+			for (double k = first; k * r->step_s <= (double)t; k += 1.0) {
+				const double at_t = k * r->step_s, f = (at_t - (double)r->head_t) / span;
+				double at[3];
+				for (int i = 0; i < 3; ++i)
+					at[i] = r->head[i] + (world[i] - r->head[i]) * f;
+				lx_ribbon_keep(r, at, (float)at_t);
+			}
+		}
+		memcpy(r->head, world, sizeof r->head);
+		r->head_t = t;
+	}
+	while (r->count >= 2 && t - r->t[(r->first + 1) % r->capacity] >= r->lifetime_s) {
+		r->first = (r->first + 1) % r->capacity;
+		--r->count;
+	}
+}
+
+/* Grows the frame's lists of ribbons and of their points to hold `ribbons` and `points` more. */
+static int lx_reserve_ribbons(int ribbons, int points) {
+	if (g.ribbon_count + ribbons > g.ribbon_capacity) {
+		const int capacity = g.ribbon_capacity ? g.ribbon_capacity * 2 : 64;
+		XwaEffectRibbon* grown = realloc(g.ribbons, sizeof *grown * (size_t)capacity);
+		if (!grown)
+			return 0;
+		g.ribbons = grown, g.ribbon_capacity = capacity;
+	}
+	if (g.ribbon_point_count + points > g.ribbon_point_capacity) {
+		int capacity = g.ribbon_point_capacity ? g.ribbon_point_capacity : 1024;
+		while (capacity < g.ribbon_point_count + points)
+			capacity *= 2;
+		XwaEffectRibbonPoint* grown = realloc(g.ribbon_points, sizeof *grown * (size_t)capacity);
+		if (!grown)
+			return 0;
+		g.ribbon_points = grown, g.ribbon_point_capacity = capacity;
+	}
+	return 1;
+}
+
+/* Adds copy `copy`'s ribbon to the frame at `t` seconds since its effect started: its points still alive, the
+   oldest first, its tail cut where a point's age reaches its life, then its head; each with its width, its place
+   along the picture and its colour at its age. */
+static void lx_add_ribbon(const XwaEffectLayersFrame* frame, const LxEffect* effect, const LxCopy* copy, float t) {
+	const LxRibbon* r = copy->ribbon;
+	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
+	int images = 0;
+	float widest = 0.0f;
+	if (!r || !r->has_head || r->count < 1 || t < copy->delay_s || !layer ||
+		!lx_flat_size(layer->flat, &images, &widest))
+		return;
+	if (!frame->snap->trails_enabled) {
+		++g.ribbons_hidden;
+		return;
+	}
+	const float life = r->lifetime_s;
+	const float newest_t = r->t[(r->first + r->count - 1) % r->capacity];
+	const int with_head = r->head_t > newest_t + 1e-4f;
+	const int n = r->count + with_head;
+	if (n < 2 || t - fmaxf(newest_t, r->head_t) >= life)
+		return;
+	if (g.ribbon_point_count + n > LX_MAX_RIBBON_POINTS) {
+		++g.dropped;
+		return;
+	}
+	if (!lx_reserve_ribbons(1, n))
+		return;
+	XwaEffectRibbonPoint* out = &g.ribbon_points[g.ribbon_point_count];
+	float ages[AERON_SCENE_RIBBON_MAX_POINTS];
+	for (int i = 0; i < n; ++i) {
+		const int at = (r->first + i) % r->capacity;
+		memcpy(out[i].world, i < r->count ? r->world[at] : r->head, sizeof out[i].world);
+		ages[i] = t - (i < r->count ? r->t[at] : r->head_t);
+	}
+	if (ages[0] > life && ages[0] > ages[1]) {
+		/* the tail ends where a point's age reaches its life */
+		const double f = (double)((ages[0] - life) / (ages[0] - ages[1]));
+		for (int i = 0; i < 3; ++i)
+			out[0].world[i] += (out[1].world[i] - out[0].world[i]) * f;
+		ages[0] = life;
+	}
+	float low[3] = { INFINITY, INFINITY, INFINITY }, high[3] = { -INFINITY, -INFINITY, -INFINITY }, widest_half = 0.0f;
+	for (int i = 0; i < n; ++i) {
+		XwaEffectRibbonPoint* p = &out[i];
+		lx_to_scene(frame, p->world, p->scene_pos);
+		const float f = fminf(fmaxf(ages[i] / life, 0.0f), 1.0f);
+		p->half_width = 0.5f * (copy->size + (copy->size_end - copy->size) * f);
+		p->v = f * layer->repeat;
+		float opacity = copy->opacity;
+		if (copy->fade_in_s > 0.0f)
+			opacity *= fminf(fmaxf(ages[i] / copy->fade_in_s, 0.0f), 1.0f);
+		if (copy->fade_out_s > 0.0f)
+			opacity *= fminf(fmaxf((life - ages[i]) / copy->fade_out_s, 0.0f), 1.0f);
+		for (int ch = 0; ch < 3; ++ch)
+			p->color[ch] = copy->color[ch] * opacity;
+		p->color[3] = opacity;
+		for (int a = 0; a < 3; ++a)
+			low[a] = fminf(low[a], p->scene_pos[a]), high[a] = fmaxf(high[a], p->scene_pos[a]);
+		widest_half = fmaxf(widest_half, p->half_width);
+	}
+	const float centre[3] = { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]), 0.5f * (low[2] + high[2]) };
+	const float half[3] = { 0.5f * (high[0] - low[0]), 0.5f * (high[1] - low[1]), 0.5f * (high[2] - low[2]) };
+	if (!lx_visible(frame, centre, sqrtf(lx_dot(half, half)) + widest_half))
+		return;
+	const XwaEffectRibbonPoint* head = &out[n - 1];
+	if (layer->min_screen_px > 0.0f &&
+		lx_pixels_wide(frame, head->scene_pos, 2.0f * head->half_width) < layer->min_screen_px)
+		return;
+	XwaEffectRibbon* ribbon = &g.ribbons[g.ribbon_count++];
+	ribbon->effect_id = effect->id;
+	ribbon->source_slot = effect->source_gone ? XWA_EFFECT_RECORD_NO_SLOT : effect->record.source_slot;
+	ribbon->flat = g.flipbook_count + layer->flat;
+	ribbon->image = layer->frame - 1 < 0 ? 0 : layer->frame - 1 >= images ? images - 1 : layer->frame - 1;
+	ribbon->first_point = g.ribbon_point_count;
+	ribbon->point_count = n;
+	g.ribbon_point_count += n;
+}
+
 /* The light of the effect's first copy of kind `kind`, from its flipbook's or volume's light curve, at `t`.
    Returns 0 when that copy isn't showing or has no light curve. */
 static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPointLight* light) {
@@ -2378,13 +2622,16 @@ static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e)
 }
 
 /* When the effect's last layer ends, in seconds since the effect started: for a particles layer, when its last
-   particle dies. INFINITY when one has no end yet. */
+   particle dies, and for a ribbon, when its last point dies. INFINITY when one has no end yet. */
 static float lx_effect_end(const LxEffect* effect) {
 	float end = 0.0f;
 	for (int k = 0; k < effect->copy_count; ++k) {
 		const LxCopy* copy = &effect->copies[k];
 		const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
-		end = fmaxf(end, e ? lx_emitter_light_end(copy, e) : copy->end_s);
+		if (e)
+			end = fmaxf(end, lx_emitter_light_end(copy, e));
+		else
+			end = fmaxf(end, copy->ribbon ? lx_ribbon_end(effect, copy) : copy->end_s);
 	}
 	return end;
 }
@@ -2523,13 +2770,15 @@ static void lx_add_emitter_light(const XwaEffectLayersFrame* frame, LxEffect* ef
 	g.lights[g.light_count++] = light;
 }
 
-/* Whether the effect has a copy that still shows at `t` or later, an emitter that hasn't made its burst yet, or
-   an emitter whose light is still on. */
+/* Whether the effect has a copy that still shows at `t` or later, an emitter that hasn't made its burst yet, an
+   emitter whose light is still on, or a ribbon with points alive. */
 static int lx_effect_still_playing(const LxEffect* effect, float t) {
 	for (int k = 0; k < effect->copy_count; ++k) {
 		const LxCopy* copy = &effect->copies[k];
 		const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
 		if (e && e->has_light && t < lx_emitter_light_end(copy, e))
+			return 1;
+		if (copy->ribbon && t < lx_ribbon_end(effect, copy))
 			return 1;
 		if (t < copy->end_s && (effect->explosion_exists || lx_copy_outlives_explosion(effect, copy)))
 			return 1;
@@ -3586,6 +3835,8 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 		lx_add_copy_item(frame, effect, &effect->copies[k], k, p->t, 0);
 		lx_add_copy_flare(frame, effect, &effect->copies[k], p->t);
 		lx_update_emitter(frame, effect, &effect->copies[k], p->t, LX_RING_PREVIEW, p->clock - (double)p->t);
+		lx_update_ribbon(effect, &effect->copies[k], p->t);
+		lx_add_ribbon(frame, effect, &effect->copies[k], p->t);
 	}
 	lx_add_effect_light(frame, effect, p->t);
 }
@@ -3755,6 +4006,9 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 	g.light_count = 0;
 	g.flare_count = 0;
 	g.volume_count = 0;
+	g.ribbon_count = 0;
+	g.ribbon_point_count = 0;
+	g.ribbons_hidden = 0;
 	g.lingering = 0;
 	if (!frame || !frame->snap)
 		return;
@@ -3817,6 +4071,9 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 			lx_update_emitter(frame, effect, &effect->copies[k], t,
 							  effect->cockpit ? LX_RING_COCKPIT : LX_RING_GAME, clock0);
 			lx_add_emitter_light(frame, effect, &effect->copies[k], t);
+			lx_update_ribbon(effect, &effect->copies[k], t);
+			if (!effect->cockpit)
+				lx_add_ribbon(frame, effect, &effect->copies[k], t);
 		}
 		if (!effect->cockpit)
 			lx_add_effect_light(frame, effect, t);
@@ -3861,6 +4118,23 @@ const XwaEffectVolumeLayer* XwaEffectLayers_Volume(int index) {
 }
 
 int XwaEffectLayers_SequenceCount(void) { return g.sequence_count; }
+
+int XwaEffectLayers_RibbonCount(void) { return g.ribbon_count; }
+
+const XwaEffectRibbon* XwaEffectLayers_Ribbon(int index) {
+	return index >= 0 && index < g.ribbon_count ? &g.ribbons[index] : NULL;
+}
+
+const XwaEffectRibbonPoint* XwaEffectLayers_RibbonPoints(void) { return g.ribbon_points; }
+
+void XwaEffectLayers_RibbonCounts(int* ribbons, int* points, int* hidden) {
+	if (ribbons)
+		*ribbons = g.ribbon_count;
+	if (points)
+		*points = g.ribbon_point_count;
+	if (hidden)
+		*hidden = g.ribbons_hidden;
+}
 
 void XwaEffectLayers_Counts(int* effects, int* lingering, int* items, int* dropped) {
 	if (effects)

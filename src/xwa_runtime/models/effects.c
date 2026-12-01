@@ -368,9 +368,9 @@ static int Effects_ReadLength(const SourceFile* file, const AeronConfigNode* map
 
 /* ---- layers ---- */
 
-#define KIND_COUNT 6
-static const char* const KIND_NAMES[KIND_COUNT] = { "sixway", "volume",    "sprite",
-													"flash",  "shockwave", "particles" };
+#define KIND_COUNT 7
+static const char* const KIND_NAMES[KIND_COUNT] = { "sixway",    "volume",    "sprite", "flash",
+													"shockwave", "particles", "ribbon" };
 
 /* The layer kinds that take each key, one bit per XwaEffectLayerKind. */
 enum {
@@ -380,7 +380,8 @@ enum {
 	FOR_FLASH = 1u << XWA_EFFECT_LAYER_FLASH,
 	FOR_SHOCKWAVE = 1u << XWA_EFFECT_LAYER_SHOCKWAVE,
 	FOR_PARTICLES = 1u << XWA_EFFECT_LAYER_PARTICLES,
-	/* the kinds that draw pictures of their own */
+	FOR_RIBBON = 1u << XWA_EFFECT_LAYER_RIBBON,
+	/* the kinds that draw pictures of their own, but not along a path */
 	FOR_ALL = FOR_SIXWAY | FOR_VOLUME | FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE,
 };
 
@@ -390,21 +391,23 @@ typedef struct LayerKey {
 } LayerKey;
 
 static const LayerKey LAYER_KEYS[] = {
-	{ "size", FOR_ALL },
-	{ "count", FOR_ALL | FOR_PARTICLES },
-	{ "offset", FOR_ALL | FOR_PARTICLES },
-	{ "offset_m", FOR_ALL | FOR_PARTICLES },
-	{ "spread", FOR_ALL | FOR_PARTICLES },
-	{ "motion", FOR_ALL | FOR_PARTICLES },
-	{ "delay_ms", FOR_ALL | FOR_PARTICLES },
+	{ "size", FOR_ALL | FOR_RIBBON },
+	{ "count", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "offset", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "offset_m", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "spread", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "motion", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "delay_ms", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
 	{ "speed", FOR_SIXWAY | FOR_SPRITE | FOR_VOLUME },
 	{ "start_ms", FOR_SIXWAY | FOR_VOLUME },
 	{ "frames_per_s", FOR_SPRITE },
 	{ "loop", FOR_SIXWAY | FOR_SPRITE },
 	{ "duration_ms", FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE },
-	{ "fade_in_ms", FOR_ALL | FOR_PARTICLES },
-	{ "fade_out_ms", FOR_ALL | FOR_PARTICLES },
-	{ "opacity", FOR_ALL | FOR_PARTICLES },
+	{ "lifetime_ms", FOR_RIBBON },
+	{ "repeat", FOR_RIBBON },
+	{ "fade_in_ms", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "fade_out_ms", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
+	{ "opacity", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
 	{ "roll", FOR_SIXWAY | FOR_SPRITE | FOR_FLASH },
 	{ "roll_rate_degrees", FOR_SIXWAY | FOR_SPRITE | FOR_FLASH },
 	{ "mirror", FOR_SIXWAY | FOR_SPRITE },
@@ -415,21 +418,21 @@ static const LayerKey LAYER_KEYS[] = {
 	{ "fire_brightness", FOR_SIXWAY },
 	{ "fire_ramp", FOR_SIXWAY },
 	{ "smoke_lighting", FOR_SIXWAY },
-	{ "color", FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE },
+	{ "color", FOR_SPRITE | FOR_FLASH | FOR_SHOCKWAVE | FOR_RIBBON },
 	{ "lens_flare", FOR_FLASH },
-	{ "image_group", FOR_FLASH | FOR_SHOCKWAVE },
-	{ "frame", FOR_FLASH | FOR_SHOCKWAVE },
+	{ "image_group", FOR_FLASH | FOR_SHOCKWAVE | FOR_RIBBON },
+	{ "frame", FOR_FLASH | FOR_SHOCKWAVE | FOR_RIBBON },
 	{ "plane", FOR_SHOCKWAVE },
 	{ "linger", FOR_ALL | FOR_PARTICLES },
-	{ "min_screen_px", FOR_ALL },
+	{ "min_screen_px", FOR_ALL | FOR_RIBBON },
 	{ "min_distance", FOR_SIXWAY | FOR_SPRITE | FOR_FLASH },
 	{ "max_distance_m", FOR_FLASH },
 	{ "emitter", FOR_PARTICLES },
-	{ "when", FOR_ALL | FOR_PARTICLES },
+	{ "when", FOR_ALL | FOR_PARTICLES | FOR_RIBBON },
 };
 
-/* Where a layer's keys are: its own map, and for a flash or a shockwave written as `flash: {...}`, that map
- * too. */
+/* Where a layer's keys are: its own map, and for a flash, a shockwave or a ribbon written as `flash: {...}`,
+ * that map too. */
 typedef struct LayerMaps {
 	const AeronConfigNode* layer;
 	const AeronConfigNode* kind;
@@ -803,8 +806,8 @@ static void Effects_SetLayerDefaults(XwaEffectLayer* layer) {
 	layer->flat = -1;
 }
 
-/* Reads a layer from its map. A volume's fallback can't be a volume (`allow_volume` 0), particles or variants
-   (`emitter_keys` NULL). A particles layer's own `emitter` keys go to *emitter_keys, NULL without them. Returns 0,
+/* Reads a layer from its map. A volume's fallback can't be a volume (`allow_volume` 0), particles, a ribbon or
+   variants (`emitter_keys` NULL). A particles layer's own `emitter` keys go to *emitter_keys, NULL without them. Returns 0,
    after a warning, when the layer is skipped. */
 static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map, int allow_volume,
 							 XwaEffectLayer* layer, const AeronConfigNode** emitter_keys) {
@@ -840,12 +843,13 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	}
 	if (kind < 0) {
 		Aeron_LogWarn(EFFECTS_LOG,
-					  "%s:%d: a layer needs one of sixway, volume, sprite, flash, shockwave, particles or variants; "
-					  "it's skipped",
+					  "%s:%d: a layer needs one of sixway, volume, sprite, flash, shockwave, particles, ribbon or "
+					  "variants; it's skipped",
 					  file->path, Effects_Line(map));
 		return 0;
 	}
-	if ((kind == XWA_EFFECT_LAYER_VOLUME && !allow_volume) || (kind == XWA_EFFECT_LAYER_PARTICLES && !emitter_keys)) {
+	if ((kind == XWA_EFFECT_LAYER_VOLUME && !allow_volume) ||
+		((kind == XWA_EFFECT_LAYER_PARTICLES || kind == XWA_EFFECT_LAYER_RIBBON) && !emitter_keys)) {
 		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a volume's fallback can't be a %s layer; it's skipped", file->path,
 					  Effects_Line(map), KIND_NAMES[kind]);
 		return 0;
@@ -918,7 +922,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 							  line, kind_name, key);
 		}
 	const AeronConfigNode* value;
-	if (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) {
+	if (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) {
 		const AeronConfigNode* group = Effects_LayerKey(&maps, "image_group");
 		const AeronConfigNode* frame = Effects_LayerKey(&maps, "frame");
 		layer->image_group = group && Effects_IsNumber(group) ? (int)AeronConfigNode_Int(group, 0) : 0;
@@ -929,14 +933,31 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 						  file->path, Effects_Line(group ? group : frame));
 			return 0;
 		}
-		if (kind == XWA_EFFECT_LAYER_SHOCKWAVE && layer->image_group == 0) {
-			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a shockwave needs image_group; the layer is skipped",
-						  file->path, Effects_Line(map));
+		if ((kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) && layer->image_group == 0) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a %s needs image_group; the layer is skipped", file->path,
+						  Effects_Line(map), kind_name);
 			return 0;
 		}
 	}
 	const AeronConfigNode* size = Effects_LayerKey(&maps, "size");
-	if (kind == XWA_EFFECT_LAYER_SHOCKWAVE) {
+	if (kind == XWA_EFFECT_LAYER_RIBBON && size &&
+		(AeronConfigNode_MapGet(size, "start") || AeronConfigNode_MapGet(size, "end"))) {
+		/* its width at a point's birth and at its death */
+		static const char* const keys[] = { "start", "end" };
+		const AeronConfigNode* start = AeronConfigNode_MapGet(size, "start");
+		const AeronConfigNode* end = AeronConfigNode_MapGet(size, "end");
+		if (!start || !end) {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a ribbon's size is a length or {start: LENGTH, end: LENGTH}; the "
+						  "layer is skipped",
+						  file->path, Effects_Line(size));
+			return 0;
+		}
+		Effects_WarnUnknownKeys(file, size, "size", keys, 2);
+		if (!Effects_ReadLength(file, start, "size.start", 1, &layer->size) ||
+			!Effects_ReadLength(file, end, "size.end", 1, &layer->size_end))
+			return 0;
+		layer->has_size_end = 1;
+	} else if (kind == XWA_EFFECT_LAYER_SHOCKWAVE) {
 		static const char* const keys[] = { "start", "end" };
 		const AeronConfigNode* start = AeronConfigNode_MapGet(size, "start");
 		const AeronConfigNode* end = AeronConfigNode_MapGet(size, "end");
@@ -950,6 +971,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		if (!Effects_ReadLength(file, start, "size.start", 1, &layer->size) ||
 			!Effects_ReadLength(file, end, "size.end", 1, &layer->size_end))
 			return 0;
+		layer->has_size_end = 1;
 	} else if (size) {
 		static const char* const keys[] = {
 			"of", "scale", "min_m", "max_m", "metres", "shared", "per_pixel"
@@ -1042,7 +1064,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		ok = Effects_ReadLoop(file, value, layer);
 	else if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = Effects_LayerKey(&maps, "loop")))
 		ok = Effects_ReadBool(file, value, "loop", &layer->loop);
-	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME &&
+	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_RIBBON &&
 		(value = Effects_LayerKey(&maps, "duration_ms"))) {
 		ok = Effects_ReadRangeFrom(file, value, "duration_ms", 1.0f, &layer->duration_ms);
 		layer->has_duration = 1;
@@ -1052,6 +1074,24 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a %s layer needs duration_ms; it's skipped", file->path,
 					  Effects_Line(map), kind_name);
 		ok = 0;
+	}
+	if (ok && kind == XWA_EFFECT_LAYER_RIBBON) {
+		if ((value = Effects_LayerKey(&maps, "lifetime_ms")))
+			ok = Effects_ReadRangeFrom(file, value, "lifetime_ms", 1.0f, &layer->lifetime_ms);
+		else {
+			Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a ribbon layer needs lifetime_ms; it's skipped", file->path,
+						  Effects_Line(map));
+			ok = 0;
+		}
+		layer->repeat = 1.0f;
+		if (ok && (value = Effects_LayerKey(&maps, "repeat"))) {
+			XwaEffectRange repeat;
+			ok = Effects_ReadRangeFrom(file, value, "repeat", 0.0f, &repeat);
+			layer->repeat = repeat.low;
+			if (ok && repeat.high != repeat.low)
+				Aeron_LogWarn(EFFECTS_LOG, "%s:%d: repeat takes one number; %g is used", file->path,
+							  Effects_Line(value), (double)repeat.low);
+		}
 	}
 	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && !layer->has_duration && !layer->has_frames_per_s) {
 		Aeron_LogWarn(EFFECTS_LOG, "%s:%d: a sprite layer needs duration_ms or frames_per_s; it's skipped",
@@ -1065,7 +1105,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	if (ok && (value = Effects_LayerKey(&maps, "opacity")))
 		ok = Effects_ReadRangeFrom(file, value, "opacity", 0.0f, &layer->opacity);
 	if (ok && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_SHOCKWAVE &&
-		kind != XWA_EFFECT_LAYER_PARTICLES) {
+		kind != XWA_EFFECT_LAYER_PARTICLES && kind != XWA_EFFECT_LAYER_RIBBON) {
 		if ((value = Effects_LayerKey(&maps, "roll")) && !Effects_IsName(value, "random")) {
 			ok = Effects_ReadRange(file, value, "roll", &layer->roll_degrees);
 			layer->random_roll = 0;
@@ -1102,7 +1142,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	}
 	if (ok &&
 		(kind == XWA_EFFECT_LAYER_SPRITE || kind == XWA_EFFECT_LAYER_FLASH ||
-		 kind == XWA_EFFECT_LAYER_SHOCKWAVE) &&
+		 kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) &&
 		(value = Effects_LayerKey(&maps, "color")))
 		ok = Effects_ReadColor(file, value, "color", layer->color);
 	if (ok && kind == XWA_EFFECT_LAYER_FLASH && (value = Effects_LayerKey(&maps, "lens_flare")))
@@ -1164,7 +1204,9 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 									  layer->image_group, layer->asset);
 	else if (kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer < 0)
 		layer->flat = Effects_AddFlat(XWA_EFFECT_FLAT_VOLUME, 0, layer->asset);
-	else if ((kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) && layer->image_group > 0)
+	else if ((kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE ||
+			  kind == XWA_EFFECT_LAYER_RIBBON) &&
+			 layer->image_group > 0)
 		layer->flat = Effects_AddFlat(XWA_EFFECT_FLAT_GROUP, layer->image_group, "");
 	return 1;
 }
@@ -1517,6 +1559,9 @@ static int Effects_OnlyLoops(const XwaEffectVariant* variant) {
 				return 0;
 			continue;
 		}
+		/* a ribbon grows for as long as its effect lasts */
+		if (layer->kind == XWA_EFFECT_LAYER_RIBBON)
+			continue;
 		if (!layer->loop || (layer->kind == XWA_EFFECT_LAYER_SPRITE && layer->has_duration))
 			return 0;
 	}
@@ -3114,8 +3159,8 @@ static int Effects_NameIndex(char (*list)[XWA_EFFECT_NAME_MAX], int count, const
 	return -1;
 }
 
-/* When a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it loops and so
-   never ends. */
+/* When a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it never ends by
+   itself: it loops, or it plays for as long as its effect lasts. */
 static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTiming* timing) {
 	double length = 0.0;
 	int index;
@@ -3158,6 +3203,9 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 				   0.001 * ((double)emitter->emit_ms.high + (double)emitter->lifetime_ms.high +
 							(trail ? (double)trail->lifetime_ms.high : 0.0));
 		}
+		case XWA_EFFECT_LAYER_RIBBON:
+			/* it grows for as long as its effect lasts */
+			return -1.0;
 		default:
 			return timing->delay_s + timing->duration_s;
 	}

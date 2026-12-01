@@ -86,6 +86,8 @@ typedef enum XwaEffectLayerKind {
 	XWA_EFFECT_LAYER_FLASH,
 	XWA_EFFECT_LAYER_SHOCKWAVE,
 	XWA_EFFECT_LAYER_PARTICLES, /* an emitter of particles */
+	/* a strip of an image along the path of the layer as it moves, such as a warhead's trail */
+	XWA_EFFECT_LAYER_RIBBON,
 	/* a list of variants, one of which is drawn for each explosion: first_variant and variant_count */
 	XWA_EFFECT_LAYER_VARIANTS,
 } XwaEffectLayerKind;
@@ -161,18 +163,21 @@ typedef struct XwaEffectLayer {
 	   flight/effects/volumes/<asset>.volume; sprite with image_group 0: the flat flipbook
 	   flight/effects/flipbooks/<asset>_flat.yaml */
 	char asset[XWA_EFFECT_NAME_MAX];
-	/* sprite: the image group, or 0 for a flat flipbook file; flash and shockwave: the image group (0 for none)
-	   and the image in it, from 1 */
+	/* sprite: the image group, or 0 for a flat flipbook file; flash, shockwave and ribbon: the image group (0 for
+	   none) and the image in it, from 1 */
 	int image_group, frame;
-	/* sprite, and flash or shockwave with an image: the flat flipbook it shows; volume without a `fallback`: its
-	   flat flipbook, which it draws where it gets no volume. An index for XwaEffects_FlatAt, or -1. */
+	/* sprite, and flash, shockwave or ribbon with an image: the flat flipbook it shows; volume without a
+	   `fallback`: its flat flipbook, which it draws where it gets no volume. An index for XwaEffects_FlatAt, or
+	   -1. */
 	int flat;
 	XwaEffectRange count; /* how many copies, whole numbers */
 	/* -1, or a mesh type (AERON_FLIGHT_MESH_TYPES): then the layer has one copy per mesh of that type in its
 	   source's model, instead of `count` */
 	int8_t count_per_mesh;
-	/* the size; for a shockwave, its width at the start and at the end */
+	/* the size; for a shockwave, its width at the start and at the end; for a ribbon, its width at a point's
+	   birth and at its death, when has_size_end is set (else it keeps `size`) */
 	XwaEffectLength size, size_end;
+	uint8_t has_size_end;
 	uint8_t offset_kind; /* XwaEffectOffsetKind */
 	uint8_t offset_axis; /* XwaEffectAxis */
 	XwaEffectLength offset;
@@ -195,8 +200,12 @@ typedef struct XwaEffectLayer {
 	   speed_reference_m metres plays at k^(-speed_follows_size) times `speed`. */
 	XwaEffectRange speed;
 	float speed_reference_m, speed_follows_size;
+	/* A ribbon's fades are those of each of its points, at the start and at the end of the point's life. */
 	XwaEffectRange start_ms, frames_per_s, duration_ms, fade_in_ms, fade_out_ms, opacity;
 	uint8_t has_frames_per_s, has_duration, loop, linger;
+	/* ribbon: how long each point lives, and how many times the image repeats over a point's life */
+	XwaEffectRange lifetime_ms;
+	float repeat;
 	/* sixway, with `loop`: the stretch of the flipbook that loops (AeronSixwayFlipbookLoop), in flipbook time
 	   like start_ms; loop_to_ms 0 means the flipbook's end */
 	float loop_from_ms, loop_to_ms, loop_blend_ms;
@@ -211,7 +220,7 @@ typedef struct XwaEffectLayer {
 	XwaEffectRange smoke_tint[3], fire_tint[3], fire_brightness, smoke_lighting;
 	int fire_ramp_count;
 	float fire_ramp_at[XWA_EFFECT_RAMP_MAX], fire_ramp_color[XWA_EFFECT_RAMP_MAX][3];
-	/* sprite, flash and shockwave: the linear RGB that multiplies the image */
+	/* sprite, flash, shockwave and ribbon: the linear RGB that multiplies the image */
 	XwaEffectRange color[3];
 	/* flash: the lens flare's strength at lens_flare_ms after the flash starts, linear in between.
 	   lens_flare_count is 0 for the default curve (a short peak at the start) and -1 for no lens flare. */
@@ -516,8 +525,8 @@ int XwaEffects_LayerVariant(const XwaExplosionRecord* record, uint32_t explosion
 int XwaEffects_LayerWhen(int layer_index, const XwaExplosionRecord* record, int has_object);
 
 /* What the effects use, so that it can be loaded with a mission, each listed once: the six-way flipbooks of the
- * six-way layers and of the emitters' looks; the flat flipbooks of the sprite layers, of the flash and shockwave
- * layers' images, of the volume layers without a `fallback` and of the emitters' looks; and the volumes. */
+ * six-way layers and of the emitters' looks; the flat flipbooks of the sprite layers, of the flash, shockwave and
+ * ribbon layers' images, of the volume layers without a `fallback` and of the emitters' looks; and the volumes. */
 int XwaEffects_SixwayCount(void);
 const char* XwaEffects_SixwayAt(int index);
 
@@ -602,6 +611,8 @@ typedef enum XwaEffectKey {
 	XWA_EFFECT_KEY_VERTEX,
 	/* an emitter whose look has several flipbooks: the one it shows */
 	XWA_EFFECT_KEY_LOOK,
+	/* a ribbon: how long its points live */
+	XWA_EFFECT_KEY_POINT_LIFETIME,
 } XwaEffectKey;
 
 /* A hash of an explosion (its id and start tick), a layer, a copy of the layer and a key. */

@@ -8,11 +8,11 @@
 # at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: images).
 # The emitters are the original's particle types, with the original's values, and the effects
 # draw them where the original makes them, with the same odds. The lights are the original's
-# lights of the particle effects.
+# lights of the particle effects. The warheads' trails are the original's, as ribbon layers.
 lights:
   craft_damage:
     # the original's light of a particle effect on an object
-    color: [1, 0, 0.0]
+    color: [1, 1, 0.522522]
     power_w: 158192
   cockpit_sparks:
     # the sparks in the cockpit after a hit through the shields
@@ -2546,6 +2546,55 @@ effects:
       - particles: chaff
         motion: source
         emitter: {offset_m: [0, 0, -6], spread: {shape: disc, along: forward, metres: 4}}
+  torpedo_launched:
+    # the original's trail of the torpedo: a ribbon of group 21000 while it flies
+    layers:
+      - ribbon: {image_group: 21000, lifetime_ms: 500, repeat: 5,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.0949436}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  advanced_torpedo_launched:
+    # the original's trail of the advanced_torpedo: a ribbon of group 21015 while it flies
+    layers:
+      - ribbon: {image_group: 21015, lifetime_ms: 500,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.759549}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  missile_launched:
+    # the original's trail of the missile: a ribbon of group 21020 while it flies
+    layers:
+      - ribbon: {image_group: 21020, lifetime_ms: 300,
+                 size: {metres: 0.379774}, fade_out_ms: 240}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  advanced_missile_launched:
+    # the original's trail of the advanced_missile: a ribbon of group 21025 while it flies
+    layers:
+      - ribbon: {image_group: 21025, lifetime_ms: 300,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.759549}}, fade_out_ms: 240}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  heavy_rocket_launched:
+    # the original's trail of the heavy_rocket: a ribbon of group 21020 while it flies
+    layers:
+      - ribbon: {image_group: 21020, lifetime_ms: 700,
+                 size: {start: {metres: 1.08507}, end: {metres: 1.89887}}, fade_out_ms: 560}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  mag_pulse_launched:
+    # the original's trail of the mag_pulse: a ribbon of group 21005 while it flies
+    layers:
+      - ribbon: {image_group: 21005, lifetime_ms: 500, repeat: 5,
+                 size: {start: {metres: 0.390625}, end: {metres: 0.195313}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  ion_pulse_launched:
+    # the original's trail of the ion_pulse: a ribbon of group 21010 while it flies
+    layers:
+      - ribbon: {image_group: 21010, lifetime_ms: 400, repeat: 5,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.189887}}, fade_out_ms: 320}
+        motion: source
+        offset_m: [0, 0, -7.32422]
   unrecorded_2000:
     # an explosion of group 2000 that was playing when a film from an older OpenXWA starts
     lifetime_ms: images
@@ -3106,6 +3155,13 @@ rules:
   launched:
     weapon:
       flare: flare_launched
+      torpedo: torpedo_launched
+      advanced_torpedo: advanced_torpedo_launched
+      missile: missile_launched
+      advanced_missile: advanced_missile_launched
+      heavy_rocket: heavy_rocket_launched
+      mag_pulse: mag_pulse_launched
+      ion_pulse: ion_pulse_launched
   part_detached:
     default: part_detached
   scrape:

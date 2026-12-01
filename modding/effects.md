@@ -27,8 +27,8 @@ renderer always draws the original sprites.
 
 `flight/effects/` also holds the libraries of animated materials and the
 hull surface effects, `surface_effects.yaml` ([Materials](materials.md)),
-so a library can't be named `effects`, `surface_effects`, `trail_effects`,
-`flipbooks` or `volumes`.
+so a library can't be named `effects`, `surface_effects`, `flipbooks` or
+`volumes`.
 
 `volume_bake sixway` makes a six-way flipbook from an EmberGen simulation
 ([Making a six-way flipbook](#making-a-six-way-flipbook)). `volume_bake
@@ -55,6 +55,9 @@ debris, smoke and burning fragments, with the original's values and odds
 ([Stock emitters](#stock-emitters)). A mod's effect that replaces a stock
 effect replaces its particles too: copy the stock effect's `particles`
 layers into it to keep them.
+
+The warheads' trails are ribbon layers of the stock effects that the
+`launched` rule gives the warheads ([Ribbons](#ribbons)).
 
 The stock effects are a good place to start: copy an effect into the mod's
 file under the same name, and the mod's effect replaces the stock one.
@@ -122,9 +125,10 @@ Each layer has one of these keys, which says what it draws:
 | `flash` | a lens flare at the explosion, and an image if it has `image_group` | its image's width |
 | `shockwave` | a flat ring fixed in the world, in a plane, growing from `size.start` to `size.end` | its width |
 | `particles: NAME` | the particles of the emitter `NAME` of the file's `emitters` ([Particles](#particles)) | it has no `size`: the emitter gives its particles theirs |
+| `ribbon` | a strip of an image along the layer's path as it moves, such as a warhead's trail ([Ribbons](#ribbons)) | its width: a length, or `{start, end}`, its width when a point is made and when it dies |
 
-A flash or a shockwave can have its other keys in its own map, as in the
-example, or next to it in the layer.
+A flash, a shockwave or a ribbon can have its other keys in its own map, as
+in the example, or next to it in the layer.
 
 Six-way and sprite layers, flashes' images, shockwaves and volumes' flat
 flipbooks are drawn together, from the nearest to the farthest, so they
@@ -142,7 +146,7 @@ picks its own value, and keeps it for its whole life
 
 | Key | Kinds | Meaning | Default | Random |
 |-|-|-|-|-|
-| `size` | all but `particles` | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths | needed, except for a flash without an image | yes |
+| `size` | all but `particles` | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths; for a ribbon, a length or `{start, end}` | needed, except for a flash without an image | yes |
 | `count` | all | how many copies of the layer, or `{per_mesh: TYPE}`: one copy for each mesh of that type in the source's model, such as `fuselage` or `engine` ([mesh types](reference/model_values.md#mesh-types)). The copies aren't placed on those meshes: `spread` places them | 1 | yes, as a number |
 | `offset` | all | moves the layer along an axis, or toward the camera: `{along: AXIS, metres: M}`, or a length `of: source` ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `offset_m` | all | moves the layer by `[x, y, z]` metres in the effect's axes: +X right, +Y up, +Z forward | none | no |
@@ -154,7 +158,9 @@ picks its own value, and keeps it for its whole life
 | `frames_per_s` | `sprite` | how fast its images play. Without it, its images play once over `duration_ms` | none | yes |
 | `loop` | `sixway`, `sprite` | `true` starts it again when it ends. A six-way layer can also loop over a stretch of its flipbook: `{from_ms, to_ms, blend_ms}` ([Looping six-way layers](#looping-six-way-layers)) | `false` | no |
 | `duration_ms` | `sprite`, `flash`, `shockwave` | how long it shows. A sprite needs it or `frames_per_s` | needed for a flash and a shockwave | yes |
-| `fade_in_ms`, `fade_out_ms` | all | how long the opacity takes to rise from 0 at the start, and to fall to 0 at the end | 0 | yes |
+| `lifetime_ms` | `ribbon` | how long each point of the ribbon lives | needed | yes |
+| `repeat` | `ribbon` | how many times the image repeats over a point's life | 1 | no |
+| `fade_in_ms`, `fade_out_ms` | all | how long the opacity takes to rise from 0 at the start, and to fall to 0 at the end. For a ribbon, the start and the end of each point's life | 0 | yes |
 | `opacity` | all | multiplies the opacity | 1 | yes |
 | `roll` | `sixway`, `sprite`, `flash` | the starting roll on screen, in degrees, or `random` | `random` | yes |
 | `roll_rate_degrees` | `sixway`, `sprite`, `flash` | turns it on screen, in degrees per second | 0 | yes |
@@ -166,9 +172,9 @@ picks its own value, and keeps it for its whole life
 | `fire_brightness` | `sixway` | multiplies the fire | 1 | yes |
 | `fire_ramp` | `sixway` | recolours the fire, for blue or green explosions: `[[place, [r, g, b]], ...]`, places from 0 to 1 ([Recolouring the fire](#recolouring-the-fire)) | none | no |
 | `smoke_lighting` | `sixway` | multiplies the light that the scene gives the smoke | 1 | yes |
-| `color` | `sprite`, `flash`, `shockwave` | linear `[r, g, b]` that multiplies the image. Above 1 makes it glow brighter | `[1, 1, 1]` | each channel |
+| `color` | `sprite`, `flash`, `shockwave`, `ribbon` | linear `[r, g, b]` that multiplies the image. Above 1 makes it glow brighter | `[1, 1, 1]` | each channel |
 | `lens_flare` | `flash` | the flare's strength over time, `[[ms, strength], ...]`, or `false` for none. 1 is as bright as a sun's flare | a short peak at the start | the strengths |
-| `image_group`, `frame` | `flash`, `shockwave` | the image to draw: its group and its number in the group, from 1 | none, frame 1 | no |
+| `image_group`, `frame` | `flash`, `shockwave`, `ribbon` | the image to draw: its group and its number in the group, from 1. A shockwave and a ribbon need it | none, frame 1 | no |
 | `plane` | `shockwave` | `random`, or across an axis: `normal`, `forward`, `up` or `right` | `random` | |
 | `linger` | all | keeps playing after the game ends the explosion ([Lingering](#lingering)) | `true` | no |
 | `min_screen_px` | all | isn't drawn while it's narrower than this on screen, in pixels | 0 | no |
@@ -423,7 +429,9 @@ sprite layer in front of a volume is drawn over it.
 
 The map and the targeting computer draw the six-way, sprite and flash
 layers, the volume layers' fallbacks and the particles, with a fixed light
-from the upper left. They don't draw shockwaves. The effects' lights don't
+from the upper left, and the ribbons. They don't draw shockwaves. The
+targeting computer draws the ribbons on its target and on the warheads it
+shows. The effects' lights don't
 light them, except in the targeting computer the lights of the emitters on
 its target. They have no glow, so a `color` above 1 is scaled down until
 its brightest channel is 1.
@@ -625,6 +633,74 @@ shows them.
 - The particles of an explosion that the game dropped ([Dropped
   explosions](#dropped-explosions)) come from emitters with an `emit_ms`,
   and the bursts of those that emit for their explosion's whole life.
+
+## Ribbons
+
+A `ribbon` layer draws a strip of an image along the path of the layer as
+it moves, such as the trail behind a warhead. The image's width goes across
+the ribbon and its height along it. The ribbon faces the camera, and it
+glows: the scene doesn't light it.
+
+```yaml
+effects:
+  torpedo_launched:
+    layers:
+      - ribbon: {image_group: 21000, lifetime_ms: 500, repeat: 5,
+                 size: {start: {metres: 0.38}, end: {metres: 0.095}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32]           # starts 7.32 m behind the warhead
+
+rules:
+  launched:
+    weapon:
+      torpedo: torpedo_launched
+```
+
+How a ribbon grows:
+
+- It keeps a point every 8 ms where its layer is then. It keeps the same
+  points at any frame rate, and it stops when the game's clock stops, as
+  when a film is paused.
+- It follows its layer, whatever its `motion`: on its source, with the
+  explosion, or thrown, so a thrown ribbon draws its path. A `still` ribbon
+  doesn't move, so it draws nothing.
+- It grows for as long as its effect lasts, and with `motion: source`,
+  while its source is there. Then it stops growing, and its points live to
+  the end of their `lifetime_ms`. A warhead's trail stays behind its
+  explosion and fades.
+- Each point gets narrower or wider from `size.start` to `size.end` over its
+  life, and its opacity rises over `fade_in_ms` and falls over the last
+  `fade_out_ms`. The ribbon is cut where its oldest point dies.
+- The image's height covers `lifetime_ms / repeat` of the ribbon, so the
+  image moves with the ribbon's head, not with the world.
+- The game's Missile Trails option hides the ribbons. The rest of an
+  effect still draws.
+
+The `launched` rule picks an effect for each warhead that's fired, by its
+`weapon` ([Effect causes](reference/effect_causes.md)). A warhead's effect
+can have any layers, such as particle smoke with `rate_per_m`, which looks
+better than a ribbon for smoke because particles are lit by the scene.
+
+The stock effects draw the original game's trails as ribbons: the same
+images, lengths, widths and fades. They differ from the original's in three
+ways: each point's width follows its own distance from the camera, so a
+trail that points away from the camera gets narrower with the distance;
+the ribbon doesn't get thinner at sharp turns; and its points don't depend
+on the frame rate.
+
+| Effect | Image group | `lifetime_ms` | Width, in metres | `repeat` |
+|-|-|-|-|-|
+| `torpedo_launched` | 21000 | 500 | 0.38 to 0.095 | 5 |
+| `advanced_torpedo_launched` | 21015 | 500 | 0.38 to 0.76 | 1 |
+| `missile_launched` | 21020 | 300 | 0.38 | 1 |
+| `advanced_missile_launched` | 21025 | 300 | 0.38 to 0.76 | 1 |
+| `heavy_rocket_launched` | 21020 | 700 | 1.09 to 1.90 | 1 |
+| `mag_pulse_launched` | 21005 | 500 | 0.39 to 0.195 | 5 |
+| `ion_pulse_launched` | 21010 | 400 | 0.38 to 0.19 | 5 |
+
+Each starts 7.32 m behind its warhead, is white, and fades out over the
+last 80% of a point's life. Space bombs have no stock trail, as in the
+original game.
 
 ## Lights
 

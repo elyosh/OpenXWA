@@ -26,7 +26,12 @@
  * A particles layer's emitters write each particle once, when it's born, into a ring of particles
  * (aeron/scene/particles.h), which moves and draws them on the GPU: one ring for the game's effects, on the
  * game's clock, and one for the debug window's preview, on its clock. The births are worked out once per frame
- * for every view. An emitter keeps emitting while no view sees it; one far away emits less. */
+ * for every view. An emitter keeps emitting while no view sees it; one far away emits less.
+ *
+ * A ribbon layer keeps a point every 8 ms of its effect's clock, where its copy was then, for as long as its
+ * effect lasts, and while its source is there for `motion: source`. Its points live their life after that. Each
+ * frame gives the flight renderer its points and their looks (XwaEffectLayers_Ribbon), drawn with
+ * aeron/scene/ribbons.h. The game's trail option hides them. */
 
 #include <stdint.h>
 
@@ -191,11 +196,41 @@ typedef struct XwaEffectVolumeLayer {
 int XwaEffectLayers_VolumeCount(void);
 const XwaEffectVolumeLayer* XwaEffectLayers_Volume(int index);
 
+/* A ribbon layer's strip this frame (aeron/scene/ribbons.h): its points, from the oldest to its head. */
+typedef struct XwaEffectRibbonPoint {
+	double world[3];
+	/* in the scene (XwaEffectLayersFrame.origin_world) */
+	float scene_pos[3];
+	/* half its width, in scene units */
+	float half_width;
+	/* where it is along the picture: its age times the layer's `repeat`, divided by its life */
+	float v;
+	/* rgb the linear colour times the opacity, a the opacity */
+	float color[4];
+} XwaEffectRibbonPoint;
+
+typedef struct XwaEffectRibbon {
+	uint32_t effect_id;
+	/* what the effect is on, while it's there; XWA_EFFECT_RECORD_NO_SLOT for nothing. The targeting computer
+	   draws the ribbons of what it shows. */
+	uint16_t source_slot;
+	/* the pool's flat flipbook (XwaEffectLayers_Pool) and its picture, from 0 */
+	int flat, image;
+	/* its points in XwaEffectLayers_RibbonPoints, at least 2 */
+	int first_point, point_count;
+} XwaEffectRibbon;
+
+int XwaEffectLayers_RibbonCount(void);
+const XwaEffectRibbon* XwaEffectLayers_Ribbon(int index);
+const XwaEffectRibbonPoint* XwaEffectLayers_RibbonPoints(void);
+
 /* For the debug window: the effects being drawn, those whose explosion has ended, the items of the frame, and
  * the copies left out since the flight began because a limit was reached. */
 void XwaEffectLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
 /* For the debug window: the dying craft whose dying effect is being drawn. */
 int XwaEffectLayers_SequenceCount(void);
+/* For the debug window: the frame's ribbons and their points, and the ribbons that the trail option hides. */
+void XwaEffectLayers_RibbonCounts(int* ribbons, int* points, int* hidden);
 
 /* ---- the debug window's preview ---- */
 

@@ -5,13 +5,13 @@
 #include "aeron/scene/billboard.h"
 #include "aeron/scene/draw_list2d.h"
 #include "aeron/scene/present.h"
+#include "aeron/scene/ribbons.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/world.h"
 #include "xwa_remaster/billboard_roll.h"
 #include "xwa_remaster/color.h"
 #include "xwa_remaster/dynamic_cockpit.h"
 #include "xwa_remaster/effect_layers.h"
-#include "xwa_remaster/effects.h"
 #include "xwa_remaster/flight.h"
 #include "xwa_remaster/glow_marks.h"
 #include "xwa_remaster/hud_cmd_math.h"
@@ -47,7 +47,6 @@ typedef struct CmdBillboard {
 
 static struct {
 	AeronScene3D* scene;
-	XwaRemasterTrails* trails;
 	AeronScenePresentChain* present;
 	AeronRenderTarget* present_rt;
 	/* The display's edges (target_display style `edges`). */
@@ -561,6 +560,36 @@ static void cmd_add_particle_rings(const XwaSnapshot* snapshot, const float rows
 	}
 }
 
+/* The effects' ribbons on the object in slot `slot`, such as a warhead's trail, moved into the CMD's eye space as
+   cmd_add_particle_rings moves the particles. */
+static void cmd_add_ribbons(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target, uint16_t slot) {
+	static AeronSceneRibbonPoint points[AERON_SCENE_RIBBON_MAX_POINTS];
+	const XwaEffectRibbonPoint* from = XwaEffectLayers_RibbonPoints();
+	const float distance = cmd_camera_distance(crt);
+	for (int i = 0; i < XwaEffectLayers_RibbonCount(); i++) {
+		const XwaEffectRibbon* r = XwaEffectLayers_Ribbon(i);
+		if (r->source_slot != slot)
+			continue;
+		const int n = r->point_count < AERON_SCENE_RIBBON_MAX_POINTS ? r->point_count : AERON_SCENE_RIBBON_MAX_POINTS;
+		for (int k = 0; k < n; k++) {
+			const XwaEffectRibbonPoint* p = &from[r->first_point + k];
+			const float delta[3] = { (float)(p->world[0] - (double)target->world_pos[0]),
+									 (float)(p->world[1] - (double)target->world_pos[1]),
+									 (float)(p->world[2] - (double)target->world_pos[2]) };
+			for (int a = 0; a < 3; a++)
+				points[k].pos[a] = rows[a * 3] * delta[0] + rows[a * 3 + 1] * delta[1] + rows[a * 3 + 2] * delta[2];
+			points[k].pos[2] += distance;
+			points[k].half_width = p->half_width;
+			points[k].v = p->v;
+			memcpy(points[k].color, p->color, sizeof points[k].color);
+		}
+		const AeronSceneRibbonDesc d = {
+			.pool = XwaEffectLayers_Pool(), .flipbook = r->flat, .picture = r->image, .points = points, .point_count = n
+		};
+		AeronScene_AddRibbon(s_cmd.scene, &d);
+	}
+}
+
 /* Convert the candidates to scene lights as the flight scene does,
  * discarding invalid records without changing order. */
 static uint32_t cmd_finalize_point_lights(void) {
@@ -649,6 +678,8 @@ static int cmd_ensure_targets(int width, int height) {
 	/* with the scene, rather than at the first explosion that the targeting computer shows */
 	if (XwaEffectLayers_DrawsSixway() && !AeronScene_PrepareSprites(s_cmd.scene))
 		Aeron_LogWarn("xwa.hud", "CMD PiP: the six-way sprites' pipelines couldn't be created");
+	if (!AeronScene_PrepareRibbons(s_cmd.scene))
+		Aeron_LogWarn("xwa.hud", "CMD PiP: the ribbons' pipelines couldn't be created");
 	s_cmd.rt_w = width;
 	s_cmd.rt_h = height;
 	s_cmd.scene_requested_samples = requested_samples;
@@ -739,9 +770,7 @@ static int cmd_draw_edges(AeronCommandBuffer* cmd, const XwaTargetDisplay* displ
 int XwaRemasterHudCmd_Init(void) {
 	if (!s_cmd.draw_list)
 		s_cmd.draw_list = AeronDrawList_Create(32); /* + erase-clipped pieces */
-	if (!s_cmd.trails)
-		s_cmd.trails = XwaRemasterTrails_Create();
-	return s_cmd.draw_list != NULL && s_cmd.trails != NULL;
+	return s_cmd.draw_list != NULL;
 }
 
 void XwaRemasterHudCmd_Shutdown(void) {
@@ -753,8 +782,6 @@ void XwaRemasterHudCmd_Shutdown(void) {
 		Aeron_DestroyShader(s_cmd.edge_fs);
 	if (s_cmd.edge_vs)
 		Aeron_DestroyShader(s_cmd.edge_vs);
-	XwaRemasterTrails_Destroy(s_cmd.trails);
-	s_cmd.trails = NULL;
 	if (s_cmd.draw_list)
 		AeronDrawList_Destroy(s_cmd.draw_list);
 	if (s_cmd.sampler)
@@ -811,12 +838,6 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	camera.v_half_rad = atanf(half_h / (proj_scale * aspect_y));
 	camera.near_z = CMD_NEAR_Z;
 	camera.viewport = (AeronRectI) { 0, 0, width, height };
-	const float effect_origin_eye[3] = { 0.0f, 0.0f, cmd_camera_distance(crt) };
-	XwaRemasterEffectView effect_view;
-	XwaRemasterEffectView_EyeLocal(&effect_view, target->world_pos, effect_origin_eye, rows, &camera,
-								   (float)height /
-									   (crt->classic_viewport_h ? (float)crt->classic_viewport_h : 144.0f));
-	XwaRemasterTrails_Prepare(s_cmd.trails, cmd, snapshot, assets, &effect_view);
 	AeronScene_SetAnimationTime(s_cmd.scene, (double)snapshot->game_time_ticks * XWA_SNAP_GAME_TICK_SECONDS);
 	AeronScene_SetImageRadiance(s_cmd.scene, XwaRemaster_ClassicRadiance());
 	if (!AeronScene_Begin(s_cmd.scene, &camera)) {
@@ -899,7 +920,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 			/* The classic map-view branch draws the projectile model and
 			 * continues before its particle/trail effects. */
 			if (!crt->map_view && effects) {
-				XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, object->slot, object->signature);
+				cmd_add_ribbons(crt, rows, target, object->slot);
 				cmd_add_particle_lights(snapshot, rows, target, object->slot);
 			}
 		} else if (object->genus == XWA_SNAP_GENUS_EXPLOSION &&
@@ -921,7 +942,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	 * explosion scan. This can intentionally submit it a second time when a
 	 * projectile target also passed the scan, matching the classic ordering. */
 	if (effects) {
-		XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, target->slot, target->signature);
+		cmd_add_ribbons(crt, rows, target, target->slot);
 		cmd_add_particle_lights(snapshot, rows, target, target->slot);
 		cmd_add_effect_items(crt, rows, target);
 		cmd_add_particle_rings(snapshot, rows, target);

@@ -879,35 +879,6 @@ typedef struct XwaGlowMark {
 	uint64_t mesh_mask[XWA_SNAP_GLOW_MARK_MESH_WORDS];
 } XwaGlowMark;
 
-/* ---- object trails -------------------------------------------------
- * Persistent renderer state captured after the classic flight frame has
- * advanced it. The HD renderer rebuilds the camera-facing ribbon for each
- * view; no projected coordinates or classic draw vertices cross this
- * boundary. Points are stored newest-to-oldest in one flat pool, with each
- * emitter owning a contiguous range. */
-typedef struct XwaTrailPoint {
-	int32_t world_pos[3];
-	int32_t spawn_time_ms;
-	float age_fade; /* classic normalized age accumulator */
-	float tex_v;    /* unwrapped texture V */
-} XwaTrailPoint;
-
-typedef struct XwaTrailEmitter {
-	uint16_t owner_slot;
-	uint16_t owner_signature;
-	uint8_t trail_kind;
-	uint16_t texture_object_type;
-	uint16_t texture_frame;
-	uint32_t argb_color;
-	float ribbon_width;
-	float start_alpha_bias;
-	float alpha_fade_start;
-	float alpha_fade_rate;
-	int32_t forward_offset;
-	uint32_t first_point;
-	uint16_t point_count;
-} XwaTrailEmitter;
-
 /* ---- HUD channel --------------------------------------------------- */
 
 /* Both radar scopes, with HUD_RADAR_MAX_BLIPS blips each. */
@@ -1198,11 +1169,6 @@ typedef struct XwaHudState {
 #define XWA_SNAP_MAX_SURFACE_EVENTS 64
 #define XWA_SNAP_MAX_BACKDROPS 32  /* engine: 32 records per region */
 #define XWA_SNAP_MAX_GLOW_MARKS 56 /* exact: 24 animated + 32 blast */
-/* Warheads have trails, and a mod's larger projectile counts can have
- * hundreds of warheads alive in a region. */
-#define XWA_SNAP_MAX_TRAIL_EMITTERS 2048
-#define XWA_SNAP_MAX_TRAIL_POINTS 16384
-#define XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER 256
 #define XWA_SNAP_MAX_EFFECT_EVENTS XWA_EFFECT_RECORDS_MAX_EVENTS
 #define XWA_SNAP_MAX_OPT_ASSETS 1024
 #define XWA_SNAP_OPT_NAME_MAX 64        /* XWA_MODEL_SOURCE_KEY_MAX */
@@ -1386,6 +1352,9 @@ typedef struct XwaSnapshot {
 	 * explosion. */
 	XwaExplosionEvent effect_events[XWA_SNAP_MAX_EFFECT_EVENTS];
 	uint32_t effect_event_count;
+	/* The game's Missile Trails option (g_trailsEnabled): without it, the effects'
+	 * ribbon layers aren't drawn, as the classic trails aren't made. */
+	uint8_t trails_enabled;
 	XwaFlightMapState flight_map;
 	XwaFlightCamera flight_camera;
 	uint8_t flight_camera_valid;
@@ -1410,10 +1379,6 @@ typedef struct XwaSnapshot {
 	uint32_t backdrop_count;
 	XwaGlowMark glow_marks[XWA_SNAP_MAX_GLOW_MARKS];
 	uint32_t glow_mark_count;
-	XwaTrailEmitter trail_emitters[XWA_SNAP_MAX_TRAIL_EMITTERS];
-	uint32_t trail_emitter_count;
-	XwaTrailPoint trail_points[XWA_SNAP_MAX_TRAIL_POINTS];
-	uint32_t trail_point_count;
 	XwaHudState hud;
 	uint32_t dropped_records; /* emits lost to the caps this tick */
 

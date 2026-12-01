@@ -1,9 +1,10 @@
 #ifndef XWA_REMASTER_EFFECTS_H
 #define XWA_REMASTER_EFFECTS_H
 
-/* The warheads' trails, drawn from the snapshot as depth-tested PMA quads,
- * and the view conversion they use. The particles are the effects' own
- * (effect_layers.h). */
+/* The conversion from the game's world to a view's eye space and scene, for
+ * what the flight view and the targeting computer build on the CPU for a
+ * camera, such as the speed effect's streaks. The effects themselves are
+ * effect_layers.h's. */
 
 #include "aeron/render.h"
 #include "aeron/scene/scene3d.h"
@@ -38,22 +39,6 @@ void XwaRemasterEffectView_Main(XwaRemasterEffectView* out, const XwaRemasterFli
 void XwaRemasterEffectView_EyeLocal(XwaRemasterEffectView* out, const int32_t origin_world[3],
 									const float origin_eye[3], const float world_to_eye[9],
 									const AeronSceneCamera* camera, float classic_pixel_scale);
-
-typedef struct XwaRemasterTrails XwaRemasterTrails;
-
-XwaRemasterTrails* XwaRemasterTrails_Create(void);
-void XwaRemasterTrails_Destroy(XwaRemasterTrails* trails);
-
-/* Resolve assets and build all ribbon quads before any render pass opens. */
-void XwaRemasterTrails_Prepare(XwaRemasterTrails* trails, AeronCommandBuffer* cmd,
-							   const XwaSnapshot* snapshot, XwaRemasterAssets* assets,
-							   const XwaRemasterEffectView* view);
-
-/* Main flight submits every validated owner in the active region. CMD uses
- * the owner-specific form after its existing visibility/source gates. */
-void XwaRemasterTrails_SubmitRegion(const XwaRemasterTrails* trails, AeronScene3D* scene, uint8_t region);
-void XwaRemasterTrails_SubmitOwner(const XwaRemasterTrails* trails, AeronScene3D* scene, uint16_t owner_slot,
-								   uint16_t owner_signature);
 
 #ifdef __cplusplus
 }

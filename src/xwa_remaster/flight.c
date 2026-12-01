@@ -14,6 +14,7 @@
 #include "aeron/scene/image_cache.h"
 #include "aeron/scene/mesh_overlay.h"
 #include "aeron/scene/present.h"
+#include "aeron/scene/ribbons.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
 #include "aeron/scene/view_rig.h"
@@ -245,8 +246,6 @@ static struct {
 	uint64_t scene_serial;
 	uint64_t prepared_scene_serial;
 	uint64_t prepared_mesh_generation;
-	/* One set of trails for each build view. */
-	XwaRemasterTrails* trails[AERON_MAX_VIEWS];
 	XwaRemasterHyperspace* hyperspace;
 	XwaRemasterSkyStars* sky_stars;
 	XwaRemasterSpeedEffect* speed_effect;
@@ -3197,17 +3196,6 @@ static int fl_ensure(int target_w, int target_h) {
 	if (target_w <= 0 || target_h <= 0) {
 		return 0;
 	}
-	/* A rig without shared sprites builds them for each view. */
-	const int build_views = s.rig_active && !s.rig.shared_sprites ? s.rig.count : 1;
-	for (int i = 0; i < build_views; i++) {
-		if (!s.trails[i]) {
-			s.trails[i] = XwaRemasterTrails_Create();
-		}
-		if (!s.trails[i]) {
-			Aeron_LogError("xwa.remaster", "flight: trail renderer create failed");
-			return 0;
-		}
-	}
 	if (!s.hyperspace) {
 		s.hyperspace = XwaRemasterHyperspace_Create(&s.hyperspace_params, &s.hyperspace_jump);
 		if (!s.hyperspace) {
@@ -6080,6 +6068,28 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 	AeronScene_AddSixwaySprite(s.scene, &d);
 }
 
+/* The effects' ribbons (XwaEffectLayers_Ribbon), in the flight scene's own space, as its particles are: every view
+ * draws them, each turned toward its own camera. */
+static void fl_submit_ribbons(void) {
+	static AeronSceneRibbonPoint points[AERON_SCENE_RIBBON_MAX_POINTS];
+	const XwaEffectRibbonPoint* from = XwaEffectLayers_RibbonPoints();
+	for (int i = 0; i < XwaEffectLayers_RibbonCount(); i++) {
+		const XwaEffectRibbon* r = XwaEffectLayers_Ribbon(i);
+		const int n = r->point_count < AERON_SCENE_RIBBON_MAX_POINTS ? r->point_count : AERON_SCENE_RIBBON_MAX_POINTS;
+		for (int k = 0; k < n; k++) {
+			const XwaEffectRibbonPoint* p = &from[r->first_point + k];
+			memcpy(points[k].pos, p->scene_pos, sizeof points[k].pos);
+			points[k].half_width = p->half_width;
+			points[k].v = p->v;
+			memcpy(points[k].color, p->color, sizeof points[k].color);
+		}
+		const AeronSceneRibbonDesc d = {
+			.pool = XwaEffectLayers_Pool(), .flipbook = r->flat, .picture = r->image, .points = points, .point_count = n
+		};
+		AeronScene_AddRibbon(s.scene, &d);
+	}
+}
+
 /* A flat picture of an effect, from a flat flipbook of the effects' pool,
  * drawn with the six-way sprites into their off-screen buffer. A sprite faces the
  * camera: its corners are its billboard's view-space `corners`, in the order
@@ -6396,11 +6406,12 @@ static void fl_prepare_meshes(void) {
 	/* The glow marks' overlays (glow_marks.c) depend on the scene too. Made
 	 * at the first mark instead, they held up its frame by 3 to 8 ms. */
 	const int overlays = AeronScene_PrepareMeshOverlays(s.scene);
-	/* So do the effects' six-way sprites and particles. Made at the first
-	 * explosion instead, they held up its frame, by 185 ms when the shaders
-	 * weren't in the system's cache yet. */
+	/* So do the effects' six-way sprites, particles and ribbons. Made at the
+	 * first explosion instead, they held up its frame, by 185 ms when the
+	 * shaders weren't in the system's cache yet. */
 	const int sixway = !XwaEffectLayers_DrawsSixway() || AeronScene_PrepareSprites(s.scene);
 	const int particles = !XwaEffectLayers_DrawsParticles() || AeronScene_PrepareParticles(s.scene);
+	const int ribbons = AeronScene_PrepareRibbons(s.scene);
 	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s), the glow marks and the effects prepared in %.1f ms",
 				  models, (double)(Aeron_NowUs() - start_us) / 1000.0);
 	if (failed) {
@@ -6409,9 +6420,14 @@ static void fl_prepare_meshes(void) {
 	if (!overlays) {
 		Aeron_LogWarn("xwa.remaster", "flight: the glow marks' pipelines couldn't be created");
 	}
-	if (!sixway || !particles) {
-		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' %s couldn't be created",
-					  !sixway && !particles ? "six-way sprites and particles" : !sixway ? "six-way sprites" : "particles");
+	if (!sixway) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' six-way sprites couldn't be created");
+	}
+	if (!particles) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' particles couldn't be created");
+	}
+	if (!ribbons) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' ribbons couldn't be created");
 	}
 }
 
@@ -8585,9 +8601,6 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 	s.glow_ok = XwaRemasterAssets_FlightAtlasFrame(assets, 1000, 0, &s.glow_ref);
 	fl_set_temporal(host_time_us, 0);
 
-	const XwaRemasterEffectView* effect_view = &s.build[0].effect_view;
-	XwaRemasterTrails_Prepare(s.trails[0], cmd, snap, assets, effect_view);
-
 	fl_set_animation_time(snap);
 	if (!fl_begin_scene(&view->camera)) {
 		s.snap = NULL;
@@ -8619,7 +8632,7 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 	for (int i = 0; i < XwaEffectLayers_ParticleRingCount(); i++) {
 		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
 	}
-	XwaRemasterTrails_SubmitRegion(s.trails[0], s.scene, snap->flight_camera.region);
+	fl_submit_ribbons();
 	/* the effects' sprites, sorted back to front with the other sprites (on the map,
 	 * fl_derive_effect_items skips the shockwaves) */
 	fl_derive_effect_items(&s.build[0], assets, NULL);
@@ -9258,10 +9271,6 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	fl_derive_lens_flares(snap, assets, lens_flares, replacing_sky);
 	fl_begin_point_lights();
 	fl_derive_point_lights(snap);
-	for (uint32_t b = 0; b < s.build_count; b++) {
-		const FlBuildView* build = &s.build[b];
-		XwaRemasterTrails_Prepare(s.trails[b], cmd, snap, assets, &build->effect_view);
-	}
 	/* Engine glows sample LightingEffects group 1000 frame 1 (classic
 	 * FeDiskIo_SelectTextureFrame(1000, 1, 256)) — frame index 0 in the
 	 * baked atlas. */
@@ -9825,10 +9834,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	/* Every light is in the pool once the cockpit's are. */
 	fl_submit_point_lights();
 
-	/* Classic effects order: persistent warhead trails, then queued scene
-	 * billboards. The particles are the effects' rings. */
-	for (uint32_t b = 0; b < s.build_count; b++) {
-		XwaRemasterTrails_SubmitRegion(s.trails[b], s.scene, cam->region);
+	/* The effects' ribbons, such as the warheads' trails; the particles are the effects' rings. */
+	if (!cam->map_mode) {
+		fl_submit_ribbons();
 	}
 
 	/* State-derived explosion/debris/spark sprites and the effects' items
@@ -9912,9 +9920,6 @@ void XwaRemasterFlight_Shutdown(void) {
 	s.sky_stars = NULL;
 	XwaRemasterSpeedEffect_Destroy(s.speed_effect);
 	s.speed_effect = NULL;
-	for (int i = 0; i < AERON_MAX_VIEWS; i++) {
-		XwaRemasterTrails_Destroy(s.trails[i]);
-	}
 	AeronDrawList_Destroy(s.hud_composite);
 	XwaRemasterGlowMarks_Shutdown();
 	if (s.present_sampler) {

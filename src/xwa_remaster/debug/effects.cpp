@@ -382,6 +382,16 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		ImGui::SetItemTooltip(
 			"Craft whose dying rule gives them an effect: its layers on the craft, and the\n"
 			"effects of its while_dying entries.");
+		int ribbons = 0, ribbon_points = 0, ribbons_hidden = 0;
+		XwaEffectLayers_RibbonCounts(&ribbons, &ribbon_points, &ribbons_hidden);
+		if (ribbons_hidden > 0)
+			ImGui::Text("%d ribbons with %d points; %d hidden by the Missile Trails option", ribbons, ribbon_points,
+						ribbons_hidden);
+		else
+			ImGui::Text("%d ribbons with %d points", ribbons, ribbon_points);
+		ImGui::SetItemTooltip(
+			"Ribbons: the ribbon layers drawn this frame, such as the warheads' trails, and their\n"
+			"points. The game's Missile Trails option hides them.");
 		XwaEffectParticleCounts particles;
 		XwaEffectLayers_ParticleCounts(&particles);
 		if (particles.rings) {
