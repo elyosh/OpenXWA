@@ -26,16 +26,32 @@ a normal, `normal` is the effect's `up`.
 | `static_hit` | A shot hits a mine, an asteroid or a Death Star segment without destroying it | the object | the shot | |
 | `static_destroyed` | A shot destroys a mine or an asteroid | the object | the shot | |
 | `emplacement_collision` | An emplacement hits a craft | the emplacement | | |
-| `chaff` | A craft drops chaff, when the game doesn't draw it as particles | the craft | | |
+| `chaff` | A craft drops chaff, when the game doesn't draw it as particles. No rule draws these: the `chaff` rule is for a craft while it drops chaff ([Chaff](../effects.md#chaff)) | the craft | | |
 | `death_star_node` | A Death Star power node or power source is destroyed | the node | the shot | |
 | `death_star_reactor_hit` | A shot hits the Death Star's reactor | the reactor | the shot | |
 | `death_star_reactor_blast` | The Death Star's reactor blows up: 36 explosions over about 10 seconds | the reactor | | |
 | `death_star_shockwave` | The 5 rings of the reactor's shockwave | the reactor | | |
 
+These causes have no explosion. Their effect lasts while its source is there,
+or until its `lifetime_ms`. They need no slot and change nothing in the game:
+
+| Cause | When | Source | Weapon | Normal |
+|-|-|-|-|-|
+| `launched` | A flare is launched | the flare | the flare | |
+| `part_detached` | A part breaks off a craft. The effect starts at a vertex of the part's mesh, and `spread: {shape: hull}` uses that mesh. The `genus` and `type` rules match the craft that lost it | the part; its length is the mesh's | | |
+| `scrape` | A craft scrapes a surface fast enough | what it scrapes, at the point | | yes |
+| `cockpit_hit` | A hit gets through the player's shields, seen from the cockpit. The effect starts at one of the cockpit's spark hardpoints, in the cockpit's space, and only the cockpit view shows it | the player's craft | | up |
+
 The effect's `forward`, `up` and `right` axes come from the source's
 orientation: a destroyed craft's explosion keeps the craft's heading and
 pitch, and a hit takes the target's. The source's length is the longest
 side of its model, or of its component.
+
+A hit on a fighter is nearly always on its model's box rather than on a
+face, so it has no normal (`when: {surface: false}`). Its point is then on
+the box, off the hull: the layers that stay on the source
+(`motion: source`) start at a vertex of the mesh nearest it instead, as
+the original game's particles do.
 
 `hull_explosion`, `component_destroyed`, and the hits on craft
 (`warhead_hit`, `laser_spark`, `mag_pulse_spark`) and on objects

@@ -2249,21 +2249,8 @@ void FlightObject_UpdateSpecialBehavior(void) {
 			if (g_curCraft->craftState == CRAFT_STATE_NORMAL && g_curCraft->cmTypeId == 1 &&
 				g_curCraft->chaffActiveTimer) {
 #ifdef XWA_MODERN
-				/* The streaks behind the craft, before the classic code tests whether it was drawn. The
-				   classic code places them at a random point across the craft's width and height. */
-				if ((g_gameTime & 0xFFF) != 0) {
-					XwaParticleRequest* request =
-						XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_CHAFF, (uint16_t)objIdx);
-
-					if (request != NULL) {
-						request->offset[1] = (float)((double)-ModelBounds_GetMinY(objectTypeIndex) * 1.25);
-						request->spread[0] = (float)ModelBounds_GetSizeX(objectTypeIndex);
-						request->spread[2] = (float)ModelBounds_GetSizeZ(objectTypeIndex);
-						request->direction[1] = 1.0f;
-						request->flags |=
-							XWA_PARTICLE_REQUEST_HAS_OFFSET | XWA_PARTICLE_REQUEST_HAS_DIRECTION;
-					}
-				}
+				/* The craft's chaff state, before the classic code tests whether it was drawn. */
+				XwaEffectRecords_DropChaff((uint16_t)objIdx);
 #endif
 				if (g_useHardware3D && g_objRenderState[(uint16_t)objIdx].drawnThisFrame) {
 					if ((g_gameTime & 0xFFF) != 0) {

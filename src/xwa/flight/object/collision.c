@@ -2929,26 +2929,8 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 
 #ifdef XWA_MODERN
 	/* The record of the explosion, with the object as its source, before it changes. The caller sets the
-	   cause. A destroyed fighter's cloud of puffs is requested before the classic code tests whether it was
-	   drawn. */
+	   cause. */
 	XwaEffectRecords_SetSource(XwaEffectRecords_StartExplosion(objIdx, XWA_EFFECT_CAUSE_NONE), objIdx);
-	if (g_objectTable[objIdx].genusId == GENUS_Fighter) {
-		XwaParticleRequest* request = XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_FIGHTER_DESTROYED,
-																		  XWA_EFFECT_RECORD_NO_SLOT);
-
-		if (request != NULL) {
-			const MobileObject* mobj = g_objectTable[objIdx].mobj;
-
-			request->owner_type = g_objectTable[objIdx].objectType;
-			request->model_type = request->owner_type;
-			request->world_pos[0] = g_objectTable[objIdx].world_x;
-			request->world_pos[1] = g_objectTable[objIdx].world_y;
-			request->world_pos[2] = g_objectTable[objIdx].world_z;
-			request->velocity[0] = (float)Xwa_Q15MulReuseFirstSlot(mobj->moveX, mobj->speed);
-			request->velocity[1] = (float)Xwa_Q15MulReuseFirstSlot(mobj->moveY, mobj->speed);
-			request->velocity[2] = (float)Xwa_Q15MulReuseFirstSlot(mobj->moveZ, mobj->speed);
-		}
-	}
 #endif
 	if (g_useHardware3D && g_flightSideEffectsEnabled) {
 		if (g_objRenderState[objIdx].particleEffects) {
@@ -4516,17 +4498,6 @@ static __inline void collide_HandleCraftDestruction(unsigned int targetObjIdx, C
 				g_objectTable[targetObjIdx].mobj->lifetimeTimer = (uint16_t)GameRand() % 944 + 118;
 #ifdef XWA_MODERN
 			XwaEffectRecords_StartDying(targetObjIdx, g_objectTable[targetObjIdx].mobj->lifetimeTimer);
-			{
-				/* The smoke behind the wreck, or the sprites of group 2008: the classic code picks one below,
-				   only for a craft that it drew. */
-				XwaParticleRequest* request =
-					XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_CRAFT_DYING, targetObjIdx);
-
-				if (request != NULL) {
-					request->direction[1] = 1.0f;
-					request->flags |= XWA_PARTICLE_REQUEST_HAS_DIRECTION;
-				}
-			}
 #endif
 			if (g_useHardware3D && g_flightSideEffectsEnabled &&
 				g_objRenderState[targetObjIdx].drawnThisFrame) {
@@ -5793,21 +5764,6 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 			effectClass = (projType == OBJ_WarheadMagPulse) ? 2 : 0;
 		}
 
-#ifdef XWA_MODERN
-		/* The hit's particles, before the classic code's tests below. */
-		{
-			XwaParticleRequest* request =
-				XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_HULL_HIT, targetObjIdx);
-
-			if (request != NULL) {
-				request->weapon_type = (uint16_t)projType;
-				if (shieldTotal != 0) {
-					request->flags |= XWA_PARTICLE_REQUEST_SHIELDED;
-				}
-				XwaEffectRecords_SetRequestFromHit(request);
-			}
-		}
-#endif
 		// Hull impact particle marks: only when shields are depleted, hardware 3D + side
 		// effects are on, the projectile is not an ion weapon, and the target drew this frame.
 		if (shieldTotal == 0 && g_useHardware3D && g_flightSideEffectsEnabled && !ionFlag &&
@@ -5985,7 +5941,9 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 #ifdef XWA_MODERN
 		/* The record of the spark or the warhead's explosion. A transient slot can stay empty: with the hit
 		   effects option, ion shots, mag pulses and hits on shields make no object. Without a free transient
-		   slot, the spark that the game would have made is an unplaced explosion. */
+		   slot, the spark that the game would have made is an unplaced explosion. A hit on a hull without
+		   shields, not with an ion weapon, always gets a record, as an event without an object when there's
+		   none: the classic code makes its particles even when it makes no spark. */
 		{
 			const int cause = effectClass == 0   ? XWA_EFFECT_CAUSE_WARHEAD_HIT
 							  : effectClass == 1 ? XWA_EFFECT_CAUSE_LASER_SPARK
@@ -5993,8 +5951,9 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 			const int madeObject = effectSlot != 0xFFFF && g_objectTable[effectSlot].objectType != OBJ_None;
 			const int wouldMake = effectClass == 0 || !(g_useHardware3D && g_hitEffectsEnabled) ||
 								  (shieldTotal == 0 && effectClass == 1 && !ionFlag);
+			const int onHull = shieldTotal == 0 && !ionFlag;
 
-			if (madeObject || (effectSlot == 0xFFFF && wouldMake)) {
+			if (madeObject || (effectSlot == 0xFFFF && wouldMake) || onHull) {
 				XwaExplosionRecord unplaced;
 				XwaExplosionRecord* record =
 					madeObject ? XwaEffectRecords_StartExplosion(effectSlot, cause) : NULL;
@@ -6010,11 +5969,12 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 				}
 				XwaEffectRecords_SetPointFromHit(record);
 				if (record == &unplaced) {
-					XwaEffectRecords_AddUnplaced(record,
-												 g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-												 g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-												 g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+					record = XwaEffectRecords_AddUnplaced(record,
+														  g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+														  g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+														  g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
 				}
+				XwaEffectRecords_NoteHit(targetObjIdx, record);
 			}
 		}
 #endif
@@ -6711,20 +6671,25 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 					   g_objectTable[objectObjIdx].playerOwnerIdx);
 
 #ifdef XWA_MODERN
-	/* The fire of the scrape, before the classic code's tests of the view below. */
+	/* The scrape's event, on what was scraped, before the classic code's tests of the view below. */
 	if (g_objectTable[objectObjIdx].mobj->speed > 0x32u) {
-		XwaParticleRequest* request =
-			XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_SCRAPE, (uint16_t)hitAgainstObjIdx);
+		XwaExplosionRecord scrape;
+		const double length = sqrt((double)g_collisionImpactEffectNormal.x * g_collisionImpactEffectNormal.x +
+								   (double)g_collisionImpactEffectNormal.y * g_collisionImpactEffectNormal.y +
+								   (double)g_collisionImpactEffectNormal.z * g_collisionImpactEffectNormal.z);
 
-		if (request != NULL) {
-			request->offset[0] = g_collisionImpactEffectCenter.x;
-			request->offset[1] = g_collisionImpactEffectCenter.y;
-			request->offset[2] = g_collisionImpactEffectCenter.z;
-			request->direction[0] = g_collisionImpactEffectNormal.x;
-			request->direction[1] = g_collisionImpactEffectNormal.y;
-			request->direction[2] = g_collisionImpactEffectNormal.z;
-			request->flags |= XWA_PARTICLE_REQUEST_HAS_OFFSET | XWA_PARTICLE_REQUEST_HAS_DIRECTION;
+		XwaEffectRecords_InitEvent(&scrape, XWA_EFFECT_CAUSE_SCRAPE, hitAgainstObjIdx);
+		scrape.local_position[0] = g_collisionImpactEffectCenter.x;
+		scrape.local_position[1] = g_collisionImpactEffectCenter.y;
+		scrape.local_position[2] = g_collisionImpactEffectCenter.z;
+		scrape.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+		if (length > 0.0) {
+			scrape.normal[0] = (float)(g_collisionImpactEffectNormal.x / length);
+			scrape.normal[1] = (float)(g_collisionImpactEffectNormal.y / length);
+			scrape.normal[2] = (float)(g_collisionImpactEffectNormal.z / length);
+			scrape.flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
 		}
+		XwaEffectRecords_AddEvent(&scrape);
 	}
 #endif
 	if (g_useHardware3D && (g_players[g_localPlayer].viewState.externalCameraActive ||
@@ -7901,25 +7866,6 @@ void collide_collisions(void) {
 								}
 							}
 
-#ifdef XWA_MODERN
-							/* The particles that come with a hull mark, before the classic code's tests
-							   below. The target can also be a shot that the hit turned into its explosion. */
-							{
-								XwaParticleRequest* request =
-									XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_HIT_MARK, candIdx);
-
-								if (request != NULL) {
-									const CraftData* hitCraft = cand->mobj->pCraft;
-
-									request->weapon_type = (uint16_t)projType;
-									request->mesh = (uint16_t)((uint16_t)hitComponent - 1u);
-									if (hitCraft != NULL && (hitCraft->shieldFront || hitCraft->shieldRear)) {
-										request->flags |= XWA_PARTICLE_REQUEST_SHIELDED;
-									}
-									XwaEffectRecords_SetRequestFromHit(request);
-								}
-							}
-#endif
 							if (!g_useHardware3D || !g_flightSideEffectsEnabled) {
 								goto finalize;
 							}
@@ -7987,6 +7933,11 @@ void collide_collisions(void) {
 																  -1.0f);
 #endif
 										}
+#ifdef XWA_MODERN
+										/* the hit's chips come with the mark, as the classic code makes them
+										   here */
+										XwaEffectRecords_SetHullMark(candIdx);
+#endif
 										if (g_glowMarkWorldSegmentMode) {
 											Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
 										} else {

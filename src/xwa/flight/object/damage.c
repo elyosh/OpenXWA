@@ -692,6 +692,7 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 			XwaEffectRecords_SetSource(&modernRecord, relatedObjIdx);
 			modernRecord.weapon_type = XwaEffectRecords_DamageWeapon();
 			modernRecord.component = componentIdx;
+			modernRecord.model_type = g_objectTable[relatedObjIdx].objectType;
 			modernRecord.source_length =
 				ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
 			modernRecord.local_position[0] =
@@ -837,19 +838,9 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 						}
 
 #ifdef XWA_MODERN
-						/* The swept test found the component's surface: the explosion's point and normal, and
-						   the particles, before the classic code tests whether the craft was drawn. */
+						/* The swept test found the component's surface: the explosion's point and normal, before
+						   the classic code tests whether the craft was drawn. */
 						XwaEffectRecords_SetPointFromHit(record);
-						{
-							XwaParticleRequest* request = XwaEffectRecords_AddParticleRequest(
-								XWA_PARTICLE_SITE_COMPONENT_DESTROYED, objIdx);
-
-							if (request != NULL) {
-								request->mesh = componentIdx;
-								request->weapon_type = modernRecord.weapon_type;
-								XwaEffectRecords_SetRequestFromHit(request);
-							}
-						}
 #endif
 						if (g_objRenderState[relatedObjIdx].drawnThisFrame) {
 							ParticleEffect* effect;
@@ -1000,16 +991,13 @@ void Craft_DetachDamageableComponent(uint16_t sourceObjIdx, int detachAll, uint1
 				}
 
 #ifdef XWA_MODERN
-				/* The sparks of the broken-off part, from a random vertex of its mesh, before the classic
-				   code tests whether the craft was drawn. */
+				/* The broken-off part's event, before the classic code tests whether the craft was drawn. Its
+				   record has the part's mesh and its craft's model. */
 				{
-					XwaParticleRequest* request =
-						XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_PART_DETACHED, detachedObjIdx);
+					XwaExplosionRecord detached;
 
-					if (request != NULL) {
-						request->model_type = g_objectTable[sourceObjIdx].objectType;
-						request->mesh = (uint16_t)meshIdx;
-					}
+					XwaEffectRecords_InitEvent(&detached, XWA_EFFECT_CAUSE_PART_DETACHED, detachedObjIdx);
+					XwaEffectRecords_AddEvent(&detached);
 				}
 #endif
 				if (g_useHardware3D && g_flightSideEffectsEnabled &&
@@ -1152,12 +1140,11 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	/* The hull explosion's record: the vertex, or the mesh's centre, and the vertex's normal, which draws no
 	   random number. localX is overwritten below. */
 	XwaExplosionRecord modernRecord;
-	Vec3f modernNormal;
-	int modernHasNormal = 0;
 
 	XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_HULL_EXPLOSION);
 	XwaEffectRecords_SetSource(&modernRecord, sourceObjIdx);
 	modernRecord.component = meshIdx;
+	modernRecord.model_type = modernRecord.source_type;
 	modernRecord.local_position[0] = (float)localX;
 	modernRecord.local_position[1] = (float)localY;
 	modernRecord.local_position[2] = (float)localZ;
@@ -1174,14 +1161,10 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 			const double length = sqrt((double)n->x * n->x + (double)n->y * n->y + (double)n->z * n->z);
 
 			if (length > 0.0) {
-				modernNormal.x = (float)(n->x / length);
-				modernNormal.y = (float)(n->y / length);
-				modernNormal.z = (float)(n->z / length);
-				modernRecord.normal[0] = modernNormal.x;
-				modernRecord.normal[1] = modernNormal.y;
-				modernRecord.normal[2] = modernNormal.z;
+				modernRecord.normal[0] = (float)(n->x / length);
+				modernRecord.normal[1] = (float)(n->y / length);
+				modernRecord.normal[2] = (float)(n->z / length);
 				modernRecord.flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
-				modernHasNormal = 1;
 			}
 		}
 	}
@@ -1224,29 +1207,7 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	g_objectTable[localX].mobj->orientMatrixDirty = 1;
 	g_objectTable[localX].mobj->moveVectorDirty = 1;
 #ifdef XWA_MODERN
-	{
-		XwaParticleRequest* request;
-
-		(void)XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
-		/* The hull explosion's particles, before the classic code's tests. On the forced explosion, the
-		   classic code picks a random vertex of the mesh. */
-		request = XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_HULL_EXPLOSION, sourceObjIdx);
-		if (request != NULL) {
-			request->mesh = meshIdx;
-			if (useRandomVertex) {
-				request->offset[0] = modernRecord.local_position[0];
-				request->offset[1] = modernRecord.local_position[1];
-				request->offset[2] = modernRecord.local_position[2];
-				request->flags |= XWA_PARTICLE_REQUEST_HAS_OFFSET;
-				if (modernHasNormal) {
-					request->direction[0] = modernNormal.x;
-					request->direction[1] = modernNormal.y;
-					request->direction[2] = modernNormal.z;
-					request->flags |= XWA_PARTICLE_REQUEST_HAS_DIRECTION;
-				}
-			}
-		}
-	}
+	(void)XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
 #endif
 
 	if (g_useHardware3D && g_flightSideEffectsEnabled && g_objRenderState[localX].drawnThisFrame) {

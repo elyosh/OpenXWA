@@ -250,11 +250,14 @@ typedef struct XwaFlightPointLightStats {
 	AeronSceneClusteredLightStats scene;
 } XwaFlightPointLightStats;
 
-/* The light of particle effect `effect` at `pos`, in scene units. Returns
- * -1 when model lights are off and the game's light must be used, 0 when
- * the light is off, and 1 when `out` holds it. */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaParticleEffect* effect,
-									const float pos[3], float exposure, AeronSceneLight* out);
+/* The light of an emitter of particles (XWA_EFFECT_POINT_LIGHT_PARTICLES) at
+ * `pos`, in scene units: `group`'s, from the particle_lights settings, or
+ * with group -1, `watts` per channel, which fades when `fades` is set. A
+ * light that fades is multiplied by `life_left`, from 1 to 0. Returns -1 when
+ * model lights are off and the game's light must be used, 0 when the light
+ * is off, and 1 when `out` holds it. */
+int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, int group, const float watts[3], int fades,
+									float life_left, const float pos[3], float exposure, AeronSceneLight* out);
 
 void XwaRemasterFlight_GetPointLights(XwaFlightPointLightParams* out);
 void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in);

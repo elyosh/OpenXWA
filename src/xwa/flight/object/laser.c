@@ -3542,7 +3542,13 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			int flareTargetingThisProjectileCount;
 
 #ifdef XWA_MODERN
-			XwaEffectRecords_AddParticleRequest(XWA_PARTICLE_SITE_FLARE, projectileObjIdx);
+			{
+				XwaExplosionRecord launched;
+
+				XwaEffectRecords_InitEvent(&launched, XWA_EFFECT_CAUSE_LAUNCHED, projectileObjIdx);
+				launched.weapon_type = (uint16_t)projectileObjectType;
+				XwaEffectRecords_AddEvent(&launched);
+			}
 #endif
 			if (g_useHardware3D) {
 				Particle_AttachEffectToObject(12, projectileObjIdx, NULL, NULL);

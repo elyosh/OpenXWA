@@ -7,6 +7,7 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
 
 #include <math.h>
@@ -39,19 +40,8 @@ static const char* const s_causeNames[XWA_EFFECT_CAUSE_COUNT] = {
 	"death_star_reactor_hit",
 	"death_star_reactor_blast",
 	"death_star_shockwave",
-};
-
-static const char* const s_siteNames[XWA_PARTICLE_SITE_COUNT] = {
-	"none",
-	"chaff",
-	"flare",
-	"component_destroyed",
+	"launched",
 	"part_detached",
-	"hull_explosion",
-	"fighter_destroyed",
-	"craft_dying",
-	"hull_hit",
-	"hit_mark",
 	"scrape",
 	"cockpit_hit",
 };
@@ -66,39 +56,49 @@ static uint16_t s_pickSlots[XWA_MAX_OBJECTS];
 static uint8_t s_pickPending[XWA_MAX_OBJECTS];
 static uint32_t s_pickCount;
 static XwaDyingRecord s_dying[XWA_MAX_OBJECTS];
+static XwaChaffRecord s_chaff[XWA_MAX_OBJECTS];
+/* The slots whose chaff state is active. */
+static uint16_t s_chaffSlots[XWA_MAX_OBJECTS];
+static uint32_t s_chaffCount;
 static uint16_t s_damageWeapon;
 
 /* The pending lists are rings: `start` is the oldest entry. */
 static XwaExplosionEvent s_events[XWA_EFFECT_RECORDS_MAX_EVENTS];
 static uint32_t s_eventStart;
 static uint32_t s_eventCount;
-static XwaParticleRequest s_requests[XWA_EFFECT_RECORDS_MAX_REQUESTS];
-static uint32_t s_requestStart;
-static uint32_t s_requestCount;
 static uint32_t s_dropped;
+/* The hit that collide_laserhitcraft recorded last, for XwaEffectRecords_SetHullMark: its target, its tick,
+   and its record, a slot's or an event's. */
+static uint16_t s_lastHitTarget = XWA_EFFECT_RECORD_NO_SLOT;
+static uint32_t s_lastHitTick;
+static XwaExplosionRecord* s_lastHitRecord;
 
 const char* XwaEffectCause_Name(int cause) {
 	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causeNames[cause] : s_causeNames[0];
 }
 
-const char* XwaParticleSite_Name(int site) {
-	return site > 0 && site < XWA_PARTICLE_SITE_COUNT ? s_siteNames[site] : s_siteNames[0];
-}
+int XwaEffectCause_HasExplosion(int cause) { return cause < XWA_EFFECT_CAUSE_LAUNCHED; }
 
 static void EffectRecords_Clear(XwaExplosionRecord* record);
 
 static void EffectRecords_ClearPending(void) {
 	s_eventStart = 0;
 	s_eventCount = 0;
-	s_requestStart = 0;
-	s_requestCount = 0;
 	s_dropped = 0;
+	/* a hit's event that the list held is gone */
+	if (s_lastHitRecord != NULL && s_lastHitRecord >= &s_events[0].record &&
+		s_lastHitRecord <= &s_events[XWA_EFFECT_RECORDS_MAX_EVENTS - 1].record) {
+		s_lastHitRecord = NULL;
+	}
 }
 
 void XwaEffectRecords_ClearAll(void) {
 	uint32_t slot;
 
 	memset(s_dying, 0, sizeof s_dying);
+	memset(s_chaff, 0, sizeof s_chaff);
+	s_chaffCount = 0;
+	s_lastHitRecord = NULL;
 	memset(s_pickPending, 0, sizeof s_pickPending);
 	s_pickCount = 0;
 	for (slot = 0; slot < XWA_MAX_OBJECTS; ++slot) {
@@ -113,7 +113,23 @@ void XwaEffectRecords_LoadMission(void) {
 	EffectRecords_ClearPending();
 }
 
-void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks) { s_tick += elapsedTicks; }
+void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks) {
+	uint32_t kept = 0;
+	uint32_t i;
+
+	/* the chaff states that this step didn't continue have ended */
+	for (i = 0; i < s_chaffCount; ++i) {
+		XwaChaffRecord* chaff = &s_chaff[s_chaffSlots[i]];
+
+		if (chaff->seen_tick == s_tick) {
+			s_chaffSlots[kept++] = s_chaffSlots[i];
+		} else {
+			chaff->active = 0;
+		}
+	}
+	s_chaffCount = kept;
+	s_tick += elapsedTicks;
+}
 
 uint32_t XwaEffectRecords_Tick(void) { return s_tick; }
 
@@ -140,6 +156,11 @@ static void EffectRecords_Clear(XwaExplosionRecord* record) {
 	record->source_slot = XWA_EFFECT_RECORD_NO_SLOT;
 	record->component = XWA_EFFECT_RECORD_NO_MESH;
 	record->effect = 0xffffu;
+}
+
+static void EffectRecords_SetComponent(XwaExplosionRecord* record, uint16_t component, uint16_t modelType) {
+	record->component = component;
+	record->model_type = component == XWA_EFFECT_RECORD_NO_MESH ? 0 : modelType;
 }
 
 void XwaEffectRecords_ClearExplosion(uint32_t slot) {
@@ -366,7 +387,7 @@ void XwaEffectRecords_SetSource(XwaExplosionRecord* record, uint32_t sourceSlot)
 	if (source->objectType == OBJ_NoAsset_222 && mobj != NULL) {
 		/* A broken-off part draws a mesh of its craft (typeSpecificByte[0] is twice the mesh), and its own
 		   type has no length. */
-		record->component = (uint16_t)(source->typeSpecificByte[0] >> 1);
+		EffectRecords_SetComponent(record, (uint16_t)(source->typeSpecificByte[0] >> 1), mobj->sourceObjectType);
 		record->source_length = ModelMesh_GetComponentMaxExtent(mobj->sourceObjectType, record->component);
 	}
 	if (mobj != NULL) {
@@ -443,18 +464,39 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 			record->flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
 		}
 	} else {
-		XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-										   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-										   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+		/* a box hit: the mesh nearest the point, as the classic code finds it for the hit's particles */
+		const ObjectRecord* source = &g_objectTable[record->source_slot];
+		const MobileObject* mobj = source->mobj;
+		const int worldX = g_collisionSegmentStartWorldX + g_collisionHitOffsetX;
+		const int worldY = g_collisionSegmentStartWorldY + g_collisionHitOffsetY;
+		const int worldZ = g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ;
+
+		XwaEffectRecords_SetPointFromWorld(record, worldX, worldY, worldZ);
+		record->flags |= XWA_EXPLOSION_RECORD_BOX_HIT;
+		if (mobj != NULL) {
+			const int relX = worldX - source->world_x;
+			const int relY = worldY - source->world_y;
+			const int relZ = worldZ - source->world_z;
+			const int side =
+				Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
+			const int fwd =
+				Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
+			const int up = Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+
+			EffectRecords_SetComponent(
+				record, (uint16_t)ModelMesh_FindNearestByBounds((uint16_t)source->objectType, side, -fwd, up),
+				(uint16_t)source->objectType);
+		}
 	}
 }
 
-void XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worldX, int32_t worldY,
-								  int32_t worldZ) {
+/* Adds `record` to the events, at the world point, and picks its effect. Returns the event's record. */
+static XwaExplosionRecord* EffectRecords_AddEventAt(const XwaExplosionRecord* record, int32_t worldX,
+													int32_t worldY, int32_t worldZ) {
 	XwaExplosionEvent* event;
 
 	if (record == NULL) {
-		return;
+		return NULL;
 	}
 	if (s_eventCount == XWA_EFFECT_RECORDS_MAX_EVENTS) {
 		s_eventStart = (s_eventStart + 1) % XWA_EFFECT_RECORDS_MAX_EVENTS;
@@ -472,6 +514,12 @@ void XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worl
 	event->region = record->source_slot != XWA_EFFECT_RECORD_NO_SLOT
 						? EffectRecords_SlotRegion(record->source_slot)
 						: (uint8_t)regionIdx;
+	return &event->record;
+}
+
+XwaExplosionRecord* XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worldX,
+												 int32_t worldY, int32_t worldZ) {
+	return EffectRecords_AddEventAt(record, worldX, worldY, worldZ);
 }
 
 void XwaEffectRecords_AddUnplacedOnSource(const XwaExplosionRecord* record) {
@@ -520,6 +568,63 @@ void XwaEffectRecords_EndDamage(void) { s_damageWeapon = 0; }
 
 uint16_t XwaEffectRecords_DamageWeapon(void) { return s_damageWeapon; }
 
+void XwaEffectRecords_NoteHit(uint32_t targetSlot, XwaExplosionRecord* record) {
+	s_lastHitTarget = (uint16_t)targetSlot;
+	s_lastHitTick = s_tick;
+	s_lastHitRecord = record;
+}
+
+void XwaEffectRecords_SetHullMark(uint32_t targetSlot) {
+	if (s_lastHitRecord != NULL && s_lastHitTarget == targetSlot && s_lastHitTick == s_tick &&
+		s_lastHitRecord->source_slot == targetSlot) {
+		s_lastHitRecord->flags |= XWA_EXPLOSION_RECORD_HULL_MARK;
+	}
+}
+
+void XwaEffectRecords_InitEvent(XwaExplosionRecord* record, int cause, uint32_t sourceSlot) {
+	XwaEffectRecords_InitRecord(record, cause);
+	XwaEffectRecords_SetSource(record, sourceSlot);
+}
+
+void XwaEffectRecords_AddEvent(const XwaExplosionRecord* record) {
+	if (record == NULL || record->source_slot >= g_objectTableSlotCount) {
+		return;
+	}
+	if (record->cause == XWA_EFFECT_CAUSE_COCKPIT_HIT) {
+		/* its point is in the cockpit's space, not on the craft's model */
+		const ObjectRecord* source = &g_objectTable[record->source_slot];
+
+		(void)EffectRecords_AddEventAt(record, source->world_x, source->world_y, source->world_z);
+		return;
+	}
+	XwaEffectRecords_AddUnplacedOnSource(record);
+}
+
+void XwaEffectRecords_DropChaff(uint32_t slot) {
+	XwaChaffRecord* chaff = XwaEffectRecords_Chaff(slot);
+
+	if (chaff == NULL || slot >= g_objectTableSlotCount) {
+		return;
+	}
+	if (!chaff->active) {
+		XwaEffectPick pick;
+
+		chaff->active = 1;
+		chaff->start_tick = s_tick;
+		s_chaffSlots[s_chaffCount++] = (uint16_t)slot;
+		EffectRecords_Clear(&chaff->record);
+		chaff->record.start_tick = s_tick;
+		XwaEffectRecords_SetSource(&chaff->record, slot);
+		pick = XwaEffects_PickChaff(chaff->record.source_type, slot, s_tick);
+		chaff->record.effect = pick.effect;
+		chaff->record.variant = pick.variant;
+		chaff->record.scale = pick.scale;
+	}
+	chaff->seen_tick = s_tick;
+}
+
+XwaChaffRecord* XwaEffectRecords_Chaff(uint32_t slot) { return slot < XWA_MAX_OBJECTS ? &s_chaff[slot] : NULL; }
+
 void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks) {
 	XwaDyingRecord* record = XwaEffectRecords_Dying(slot);
 
@@ -534,71 +639,10 @@ XwaDyingRecord* XwaEffectRecords_Dying(uint32_t slot) {
 	return slot < XWA_MAX_OBJECTS ? &s_dying[slot] : NULL;
 }
 
-XwaParticleRequest* XwaEffectRecords_AddParticleRequest(int site, uint32_t ownerSlot) {
-	XwaParticleRequest* request;
+uint32_t XwaEffectRecords_EventCount(void) { return s_eventCount; }
 
-	if (ownerSlot != XWA_EFFECT_RECORD_NO_SLOT && ownerSlot >= g_objectTableSlotCount) {
-		return NULL;
-	}
-	if (s_requestCount == XWA_EFFECT_RECORDS_MAX_REQUESTS) {
-		s_requestStart = (s_requestStart + 1) % XWA_EFFECT_RECORDS_MAX_REQUESTS;
-		--s_requestCount;
-		++s_dropped;
-	}
-	request = &s_requests[(s_requestStart + s_requestCount) % XWA_EFFECT_RECORDS_MAX_REQUESTS];
-	++s_requestCount;
-	memset(request, 0, sizeof *request);
-	request->tick = s_tick;
-	request->site = (uint8_t)site;
-	request->owner_slot = (uint16_t)ownerSlot;
-	request->mesh = XWA_EFFECT_RECORD_NO_MESH;
-	if (ownerSlot == XWA_EFFECT_RECORD_NO_SLOT) {
-		request->region = (uint8_t)regionIdx;
-	} else {
-		const ObjectRecord* owner = &g_objectTable[ownerSlot];
-
-		request->region = EffectRecords_SlotRegion(ownerSlot);
-		request->owner_signature = owner->objectSignature;
-		request->owner_type = owner->objectType;
-		request->model_type = owner->objectType;
-		request->world_pos[0] = owner->world_x;
-		request->world_pos[1] = owner->world_y;
-		request->world_pos[2] = owner->world_z;
-	}
-	return request;
-}
-
-void XwaEffectRecords_SetRequestFromHit(XwaParticleRequest* request) {
-	if (request == NULL || request->owner_slot == XWA_EFFECT_RECORD_NO_SLOT) {
-		return;
-	}
-	if (!g_glowMarkWorldSegmentMode) {
-		request->offset[0] = g_glowMarkPlaneScratch.center.x;
-		request->offset[1] = g_glowMarkPlaneScratch.center.y;
-		request->offset[2] = g_glowMarkPlaneScratch.center.z;
-		request->flags |= XWA_PARTICLE_REQUEST_HAS_OFFSET | XWA_PARTICLE_REQUEST_FACE_HIT;
-		if (EffectRecords_Normalize(g_glowMarkScratchNormalVec, request->direction)) {
-			request->flags |= XWA_PARTICLE_REQUEST_HAS_DIRECTION;
-		}
-	} else if (EffectRecords_WorldToModel(
-				   request->owner_slot, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-				   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-				   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ, request->offset)) {
-		request->flags |= XWA_PARTICLE_REQUEST_HAS_OFFSET | XWA_PARTICLE_REQUEST_BOX_HIT;
-	}
-}
-
-uint32_t XwaEffectRecords_UnplacedCount(void) { return s_eventCount; }
-
-const XwaExplosionEvent* XwaEffectRecords_UnplacedAt(uint32_t index) {
+const XwaExplosionEvent* XwaEffectRecords_EventAt(uint32_t index) {
 	return index < s_eventCount ? &s_events[(s_eventStart + index) % XWA_EFFECT_RECORDS_MAX_EVENTS] : NULL;
-}
-
-uint32_t XwaEffectRecords_RequestCount(void) { return s_requestCount; }
-
-const XwaParticleRequest* XwaEffectRecords_RequestAt(uint32_t index) {
-	return index < s_requestCount ? &s_requests[(s_requestStart + index) % XWA_EFFECT_RECORDS_MAX_REQUESTS]
-								  : NULL;
 }
 
 uint32_t XwaEffectRecords_TakePending(void) {

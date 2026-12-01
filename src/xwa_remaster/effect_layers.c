@@ -8,7 +8,10 @@
  *
  * A dying craft whose `dying` rule gives it an effect gets an LxSequence. It starts the effect's own layers
  * on the craft, and the effects of its `while_dying` entries, as LxEffects without an explosion object: their
- * anchor is a point on the craft, which moves as the entry's `motion` says.
+ * anchor is a point on the craft, which moves as the entry's `motion` says. The events without an explosion
+ * (a flare launched, a part breaking off, a scrape) and the chaff state are anchored effects too, at their
+ * point on their source, while it exists. A hit seen from the cockpit is anchored in the cockpit's space, and
+ * its particles go to the cockpit's ring, which only the cockpit view draws.
  *
  * A copy of a particles layer has an LxEmitter, which writes the births of each frame into a ring of particles
  * (aeron/scene/particles.h): the game's ring, on the game's clock, or the preview's ring, on the preview's. A
@@ -56,9 +59,10 @@
  * a far effect doesn't need its extra fireballs. */
 #define LX_EXTRA_COPY_MIN_PX 3.0f
 #define LX_PI 3.14159265358979323846f
-/* The particles each ring holds: the game's, and the preview's */
+/* The particles each ring holds: the game's, the preview's and the cockpit's */
 #define LX_GAME_RING_PARTICLES 65536u
 #define LX_PREVIEW_RING_PARTICLES 16384u
+#define LX_COCKPIT_RING_PARTICLES 4096u
 /* The most births a ring takes in one frame, the most particles that carry a trail at once, and the most
    particles alive that an emitter keeps count of for its max_alive */
 #define LX_MAX_FRAME_BIRTHS 8192u
@@ -157,12 +161,16 @@ typedef struct LxEffect {
 	float source_axes[3][3];
 	float source_velocity[3];
 	uint32_t source_seen_tick;
-	/* An effect that a dying craft's sequence started has no explosion object. Its anchor moves as
-	   anchor_motion says, from its place on the craft (the record's source): with the craft's centre
-	   (`object`, anchor_offset away in the world), at the record's point on it (`source`), from where it
-	   started (`still`), or thrown from there. It counts as existing while the craft dies, until
-	   anchor_end_tick when it's nonzero. */
-	uint8_t on_dying_craft, anchor_motion;
+	/* An anchored effect has no explosion object: one that a dying craft's sequence started, an event's
+	   without an explosion, or a state's. Its anchor moves as anchor_motion says, from its place on the record's
+	   source: with the source's centre (`object`, anchor_offset away in the world), at the record's point on it
+	   (`source`), from where it started (`still`), or thrown from there. It counts as existing while the source
+	   is there, until anchor_end_tick when it's nonzero. A chaff state's effect also ends when the craft stops
+	   dropping chaff: chaff_seen_frame is the last frame whose snapshot had the state. A cockpit's effect is in
+	   the cockpit's space (its world is the craft's model axes, around the craft's origin) and draws only its
+	   particles, into the cockpit's ring. */
+	uint8_t anchored, anchor_motion, chaff, cockpit;
+	uint32_t chaff_seen_frame;
 	float anchor_offset[3];
 	double anchor_start[3];
 	float anchor_velocity[3], anchor_drag, anchor_acceleration[3];
@@ -218,6 +226,8 @@ typedef struct LxEmitter {
 	int burst, max_alive;
 	float pattern[4], pattern_angle;
 	uint8_t burst_done, has_last, stopped;
+	/* the flipbook of its look that it shows, of its emitter's look_count */
+	uint8_t look_choice;
 	/* where it was on the frame before, when, and how fast it moved, in scene units per second */
 	double last_world[3];
 	float last_t, velocity[3];
@@ -239,13 +249,21 @@ typedef struct LxCarrier {
 	LxEmitter trail;
 } LxCarrier;
 
-enum { LX_RING_GAME = 0, LX_RING_PREVIEW, LX_RING_COUNT };
+enum { LX_RING_GAME = 0, LX_RING_PREVIEW, LX_RING_COCKPIT, LX_RING_COUNT };
 
-/* A ring of particles: the game's effects', on the game's clock, or the preview's, on its own. */
+/* A ring of particles: the game's effects', on the game's clock, the preview's, on its own, or the cockpit's,
+   on the game's clock, in the cockpit's space. */
 typedef struct LxRing {
 	AeronParticleRing* ring;
-	/* where its origin is in the game's world: the camera when a birth finds it empty */
+	/* where its origin is in the game's world: the camera when a birth finds it empty. The cockpit's ring keeps
+	   its origin at 0: its births are in the craft's model axes, around the craft's origin. */
 	double origin[3];
+	/* the cockpit's ring: the craft its space belongs to, and where the craft was on the frame before, in the
+	   game's world, with its axes (right, forward and up) */
+	uint16_t craft_slot;
+	uint8_t has_craft_before;
+	double craft_before[3];
+	float craft_axes_before[3][3];
 	/* its clock, now and on the frame before, in seconds */
 	double now, prev;
 	/* this frame's births, and the births left out since the flight began because the frame had too many */
@@ -293,7 +311,8 @@ static struct {
 	int flat_count;
 	LxOriginal* originals;
 	int original_count;
-	/* the rings of particles, the look of each emitter in them (-1: it draws nothing) and its flipbook */
+	/* the rings of particles, and the look in them (-1: it draws nothing) and the flipbook of each choice of each
+	   emitter's look: index emitter * XWA_EFFECT_LOOK_CHOICES + choice */
 	LxRing rings[LX_RING_COUNT];
 	int* emitter_look;
 	int* emitter_flipbook;
@@ -751,32 +770,38 @@ static void lx_make_looks(void) {
 	free(g.emitter_look);
 	free(g.emitter_flipbook);
 	g.emitter_count = XwaEffects_EmitterCount();
-	g.emitter_look = malloc(sizeof *g.emitter_look * (size_t)(g.emitter_count > 0 ? g.emitter_count : 1));
-	g.emitter_flipbook = malloc(sizeof *g.emitter_flipbook * (size_t)(g.emitter_count > 0 ? g.emitter_count : 1));
+	const size_t entries = (size_t)(g.emitter_count > 0 ? g.emitter_count : 1) * XWA_EFFECT_LOOK_CHOICES;
+	g.emitter_look = malloc(sizeof *g.emitter_look * entries);
+	g.emitter_flipbook = malloc(sizeof *g.emitter_flipbook * entries);
 	static AeronParticleLook looks[AERON_PARTICLE_LOOKS_MAX];
 	uint32_t count = 0;
 	int left_out = 0;
-	for (int i = 0; g.emitter_look && g.emitter_flipbook && i < g.emitter_count; ++i) {
-		const XwaEffectEmitter* emitter = XwaEffects_Emitter(i);
-		g.emitter_look[i] = g.emitter_flipbook[i] = -1;
+	for (int entry = 0; g.emitter_look && g.emitter_flipbook && entry < g.emitter_count * XWA_EFFECT_LOOK_CHOICES;
+		 ++entry) {
+		const XwaEffectEmitter* emitter = XwaEffects_Emitter(entry / XWA_EFFECT_LOOK_CHOICES);
+		const int choice = entry % XWA_EFFECT_LOOK_CHOICES;
+		g.emitter_look[entry] = g.emitter_flipbook[entry] = -1;
+		if (choice >= emitter->look_count)
+			continue;
 		int flipbook = -1;
 		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
-			flipbook = lx_flipbook_index(emitter->look_asset);
+			flipbook = lx_flipbook_index(emitter->look_assets[choice]);
 			if (!AeronFlipbookPool_Flipbook(g.pool, flipbook))
 				flipbook = -1;
 		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
-			const int wanted = emitter->look_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE;
+			const int wanted_group = emitter->look_groups[choice];
+			const int wanted = wanted_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE;
 			for (int k = 0; k < XwaEffects_FlatCount() && flipbook < 0; ++k) {
 				const char* name = "";
 				int group = 0;
-				if (XwaEffects_FlatAt(k, &group, &name) == wanted && group == emitter->look_group &&
-					(wanted == XWA_EFFECT_FLAT_GROUP || strcmp(name, emitter->look_asset) == 0))
+				if (XwaEffects_FlatAt(k, &group, &name) == wanted && group == wanted_group &&
+					(wanted == XWA_EFFECT_FLAT_GROUP || strcmp(name, emitter->look_assets[choice]) == 0))
 					flipbook = g.flipbook_count + k;
 			}
 			if (!AeronFlipbookPool_IsFlat(g.pool, flipbook))
 				flipbook = -1;
 		}
-		g.emitter_flipbook[i] = flipbook;
+		g.emitter_flipbook[entry] = flipbook;
 		if (flipbook < 0)
 			continue;
 		AeronParticleLook look;
@@ -810,7 +835,7 @@ static void lx_make_looks(void) {
 			}
 			looks[count++] = look;
 		}
-		g.emitter_look[i] = (int)index;
+		g.emitter_look[entry] = (int)index;
 	}
 	if (left_out)
 		Aeron_LogWarn(LX_LOG, "effects: the emitters have more than %d looks; %d emitters' particles aren't drawn",
@@ -827,7 +852,8 @@ static void lx_make_rings(void) {
 		draws = XwaEffects_Emitter(i)->look_kind != XWA_EFFECT_LOOK_NONE;
 	if (!g.pool || !draws)
 		return;
-	static const uint32_t capacity[LX_RING_COUNT] = { LX_GAME_RING_PARTICLES, LX_PREVIEW_RING_PARTICLES };
+	static const uint32_t capacity[LX_RING_COUNT] = { LX_GAME_RING_PARTICLES, LX_PREVIEW_RING_PARTICLES,
+													  LX_COCKPIT_RING_PARTICLES };
 	for (int r = 0; r < LX_RING_COUNT; ++r) {
 		g.rings[r].ring = AeronParticleRing_Create(g.pool, capacity[r]);
 		g.rings[r].now = g.rings[r].prev = 0.0;
@@ -1002,6 +1028,9 @@ void XwaEffectLayers_Reset(void) {
 	lx_drop_carriers(LX_RING_GAME);
 	AeronParticleRing_Clear(g.rings[LX_RING_GAME].ring);
 	g.rings[LX_RING_GAME].birth_count = 0;
+	AeronParticleRing_Clear(g.rings[LX_RING_COCKPIT].ring);
+	g.rings[LX_RING_COCKPIT].birth_count = 0;
+	g.rings[LX_RING_COCKPIT].has_craft_before = 0;
 }
 
 int XwaEffectLayers_Draws(const XwaFlightObject* f) {
@@ -1190,21 +1219,45 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 								   float normal[3]) {
 	if (effect->record.source_slot == XWA_EFFECT_RECORD_NO_SLOT || effect->record.source_type == 0)
 		return 0;
-	const char* name = XwaSnapshotExport_ModelName(effect->record.source_type);
+	/* a part that broke off is a mesh of its craft's model */
+	const int part = effect->record.model_type != 0 && effect->record.model_type != effect->record.source_type &&
+					 effect->record.component != XWA_EFFECT_RECORD_NO_MESH;
+	const char* name = XwaSnapshotExport_ModelName(part ? effect->record.model_type : effect->record.source_type);
 	const AeronSceneMesh* mesh = name ? XwaRemasterShip_MeshForName(name) : NULL;
 	uint32_t triangles = 0;
 	const float* totals = mesh ? lx_triangle_area_totals(mesh, &triangles) : NULL;
 	if (!totals)
 		return 0;
 	/* a triangle, each as likely as its area, then a point evenly over it */
-	const float at = a * totals[triangles - 1];
-	uint32_t lo = 0, hi = triangles - 1;
-	while (lo < hi) {
-		const uint32_t mid = (lo + hi) / 2;
-		if (totals[mid] < at)
-			lo = mid + 1;
-		else
-			hi = mid;
+	uint32_t lo = 0;
+	if (part) {
+		/* only the part's triangles: their areas are the steps of the running total */
+		float total = 0.0f;
+		for (uint32_t t = 0; t < triangles; ++t)
+			if ((uint32_t)mesh->cpu_vertices[mesh->cpu_indices[3 * t]].component == effect->record.component)
+				total += totals[t] - (t > 0 ? totals[t - 1] : 0.0f);
+		if (!(total > 0.0f))
+			return 0;
+		float at = a * total;
+		uint32_t t = 0;
+		for (; t < triangles; ++t) {
+			if ((uint32_t)mesh->cpu_vertices[mesh->cpu_indices[3 * t]].component != effect->record.component)
+				continue;
+			lo = t;
+			at -= totals[t] - (t > 0 ? totals[t - 1] : 0.0f);
+			if (at <= 0.0f)
+				break;
+		}
+	} else {
+		const float at = a * totals[triangles - 1];
+		uint32_t hi = triangles - 1;
+		while (lo < hi) {
+			const uint32_t mid = (lo + hi) / 2;
+			if (totals[mid] < at)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
 	}
 	const float* p0 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo]].pos;
 	const float* p1 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 1]].pos;
@@ -1230,6 +1283,47 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 		out[i] = effect->axes[XWA_EFFECT_AXIS_RIGHT][i] * p[0] -
 				 effect->axes[XWA_EFFECT_AXIS_FORWARD][i] * p[1] + effect->axes[XWA_EFFECT_AXIS_UP][i] * p[2];
 	return 1;
+}
+
+/* A vertex of mesh `component` (the game's mesh index) of the model of object type `model_type`, picked from
+ * `fraction` among the corners of the mesh's triangles, in the model's OPT axes and game units, as a record's
+ * point. Returns 0 when the model isn't loaded or the mesh has no triangle. */
+static int lx_mesh_vertex(uint16_t model_type, uint16_t component, float fraction, float out[3]) {
+	const char* name = model_type ? XwaSnapshotExport_ModelName(model_type) : NULL;
+	const AeronSceneMesh* mesh = name ? XwaRemasterShip_MeshForName(name) : NULL;
+	if (!mesh || !mesh->cpu_vertices || !mesh->cpu_indices)
+		return 0;
+	uint32_t corners = 0;
+	for (uint32_t i = 0; i < mesh->index_count; ++i)
+		corners += (uint32_t)mesh->cpu_vertices[mesh->cpu_indices[i]].component == component;
+	if (corners == 0)
+		return 0;
+	uint32_t pick = (uint32_t)(fraction * (float)corners);
+	pick = pick < corners ? pick : corners - 1;
+	for (uint32_t i = 0; i < mesh->index_count; ++i) {
+		const AeronSceneMeshCpuVertex* v = &mesh->cpu_vertices[mesh->cpu_indices[i]];
+		if ((uint32_t)v->component != component || pick-- != 0)
+			continue;
+		for (int k = 0; k < 3; ++k)
+			out[k] = v->pos[k] * AERON_OPT_UNITS_PER_METER;
+		return 1;
+	}
+	return 0;
+}
+
+/* Moves the record's point to a vertex of its mesh, picked by the hash, where the classic code starts the
+ * particles at a random vertex: a hit on the model's box, whose point is off the hull; a broken-off part, which
+ * has no point; and a ship's last hull explosion, at its mesh's centre. */
+static void lx_place_on_mesh(XwaExplosionRecord* record, uint32_t explosion_id) {
+	const uint8_t flags = record->flags;
+	if (record->component == XWA_EFFECT_RECORD_NO_MESH || record->model_type == 0 ||
+		!((flags & (XWA_EXPLOSION_RECORD_BOX_HIT | XWA_EXPLOSION_RECORD_FINAL)) ||
+		  (record->cause == XWA_EFFECT_CAUSE_PART_DETACHED && !(flags & XWA_EXPLOSION_RECORD_HAS_POINT))))
+		return;
+	const float fraction =
+		XwaEffectHash_Fraction(XwaEffectHash(explosion_id, record->start_tick, 0, 0, XWA_EFFECT_KEY_VERTEX));
+	if (lx_mesh_vertex(record->model_type, record->component, fraction, record->local_position))
+		record->flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
 }
 
 /* ---- making the copies ---- */
@@ -1421,6 +1515,9 @@ static void lx_init_emitter(LxEmitter* state, int emitter, uint32_t seed, float 
 		state->stopped = 1;
 		return;
 	}
+	if (e->look_count > 1)
+		state->look_choice = (uint8_t)(XwaEffectHash(seed, 0xffffffffu, 0xfffffffeu, 0, XWA_EFFECT_KEY_LOOK) %
+									   (uint32_t)e->look_count);
 	state->burst = (int)lx_emitter_value(seed, &e->burst, XWA_EFFECT_KEY_BURST, 0);
 	state->rate_per_s = lx_emitter_value(seed, &e->rate_per_s, XWA_EFFECT_KEY_RATE_PER_S, 0);
 	state->rate_per_m = lx_emitter_value(seed, &e->rate_per_m, XWA_EFFECT_KEY_RATE_PER_M, 0);
@@ -1647,7 +1744,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 static void lx_add_layers(LxEffect* effect, int first, int count, int depth) {
 	for (int k = first; k < first + count; ++k) {
 		const XwaEffectLayer* layer = XwaEffects_Layer(k);
-		if (!layer || !XwaEffects_LayerWhen(k, effect->has_object))
+		if (!layer || !XwaEffects_LayerWhen(k, &effect->record, effect->has_object))
 			continue;
 		if (layer->kind == XWA_EFFECT_LAYER_VARIANTS) {
 			const XwaEffectVariant* variant =
@@ -1722,6 +1819,7 @@ static void lx_setup_effect(LxEffect* effect, const XwaExplosionRecord* record, 
 	effect->effect_index = record->effect;
 	effect->variant = record->variant;
 	effect->record = *record;
+	lx_place_on_mesh(&effect->record, explosion_id);
 	effect->explosion_exists = f != NULL;
 	effect->has_object = (uint8_t)(has_object != 0);
 	memcpy(effect->explosion_world, world, sizeof effect->explosion_world);
@@ -2351,10 +2449,68 @@ static void lx_add_effect_light(const XwaEffectLayersFrame* frame, LxEffect* eff
 	g.lights[g.light_count++] = light;
 }
 
-/* Whether the effect has a copy that still shows at `t` or later, or an emitter that hasn't made its burst yet. */
+/* When the light of copy `copy`'s emitter goes out, in seconds since the effect started: when its last particle
+   dies. INFINITY while it may still emit without an end. */
+static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e) {
+	const LxEmitter* s = copy->emitter;
+	const float emit_end =
+		s->stopped ? fminf(s->end_s, s->has_last ? s->last_t : copy->delay_s) : s->end_s;
+	return emit_end + e->lifetime_ms.high * 0.001f;
+}
+
+/* Adds the light of copy `copy`'s emitter at `t`, at the emitter, until its last particle dies. A cockpit's
+   effect is in the cockpit's space, which its source's position and axes turn into the world. */
+static void lx_add_emitter_light(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy, float t) {
+	const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
+	if (!e || !e->has_light || t < copy->delay_s)
+		return;
+	const float end = lx_emitter_light_end(copy, e);
+	if (!(t < end))
+		return;
+	XwaEffectPointLight light;
+	memset(&light, 0, sizeof light);
+	light.kind = XWA_EFFECT_POINT_LIGHT_PARTICLES;
+	light.effect_id = effect->id;
+	light.group = e->light_group;
+	light.fades = e->light_fade;
+	light.fade = isfinite(end) && end > copy->delay_s ? (end - t) / (end - copy->delay_s) : 1.0f;
+	light.source_slot = effect->record.source_slot;
+	light.cockpit = effect->cockpit;
+	for (int ch = 0; ch < 3; ++ch)
+		light.rgb[ch] = e->light_color[ch] * e->light_power_w;
+	double world[3];
+	lx_copy_position(effect, copy, t, world);
+	if (effect->cockpit) {
+		/* from the cockpit's space, around the craft */
+		double craft[3];
+		float axes[3][3];
+		if (!lx_source_now(effect, craft, axes))
+			return;
+		for (int i = 0; i < 3; ++i)
+			light.world[i] = craft[i] + (double)axes[0][i] * world[0] + (double)axes[1][i] * world[1] +
+							 (double)axes[2][i] * world[2];
+	} else {
+		memcpy(light.world, world, sizeof light.world);
+	}
+	lx_to_scene(frame, light.world, light.scene_pos);
+	if (g.light_count >= g.light_capacity) {
+		const int capacity = g.light_capacity ? g.light_capacity * 2 : 64;
+		XwaEffectPointLight* grown = realloc(g.lights, sizeof *grown * (size_t)capacity);
+		if (!grown)
+			return;
+		g.lights = grown, g.light_capacity = capacity;
+	}
+	g.lights[g.light_count++] = light;
+}
+
+/* Whether the effect has a copy that still shows at `t` or later, an emitter that hasn't made its burst yet, or
+   an emitter whose light is still on. */
 static int lx_effect_still_playing(const LxEffect* effect, float t) {
 	for (int k = 0; k < effect->copy_count; ++k) {
 		const LxCopy* copy = &effect->copies[k];
+		const XwaEffectEmitter* e = copy->emitter ? XwaEffects_Emitter(copy->emitter->emitter) : NULL;
+		if (e && e->has_light && t < lx_emitter_light_end(copy, e))
+			return 1;
 		if (t < copy->end_s && (effect->explosion_exists || lx_copy_outlives_explosion(effect, copy)))
 			return 1;
 		if (copy->emitter && !copy->emitter->burst_done && !copy->emitter->stopped && copy->emitter->burst > 0)
@@ -2408,14 +2564,59 @@ static void lx_track_explosion(const XwaFlightObject* f) {
 	effect->seen_frame = g.frame;
 }
 
-/* Starts the effects of the explosions that the game couldn't place since the last snapshot. They have no
-   object: they play once, where they would have been. */
+/* Starts the effect of an event without an explosion (effect_records.h): anchored at its point on its source,
+   while the source is there. A hit seen from the cockpit is anchored in the cockpit's space instead: its world is
+   the craft's model axes, around the craft's origin, and its particles go to the cockpit's ring. */
+static void lx_start_event(const XwaExplosionEvent* event) {
+	const uint32_t id = XwaEffectHash_WorldPoint(event->world_pos);
+	XwaExplosionRecord fresh;
+	const XwaExplosionRecord* picked = lx_current_record(&event->record, id, &fresh);
+	if (picked->effect == XWA_EFFECT_NONE || picked->effect == XWA_EFFECT_HIDDEN ||
+		picked->source_slot == XWA_EFFECT_RECORD_NO_SLOT)
+		return;
+	XwaExplosionRecord record = *picked;
+	const int cockpit = record.cause == XWA_EFFECT_CAUSE_COCKPIT_HIT;
+	int32_t world[3] = { event->world_pos[0], event->world_pos[1], event->world_pos[2] };
+	if (cockpit) {
+		/* the model axes are the cockpit's world: right is x, forward y and up z */
+		static const int16_t identity[9] = { 32767, 0, 0, 0, 32767, 0, 0, 0, 32767 };
+		memcpy(record.source_rows, identity, sizeof identity);
+		world[0] = (int32_t)lroundf(record.local_position[0]);
+		world[1] = (int32_t)lroundf(-record.local_position[1]);
+		world[2] = (int32_t)lroundf(record.local_position[2]);
+		g.rings[LX_RING_COCKPIT].craft_slot = record.source_slot;
+	}
+	LxEffect* effect = lx_start_effect(&record, XWA_EFFECT_RECORD_NO_SLOT, id, world, NULL);
+	if (!effect)
+		return;
+	effect->anchored = 1;
+	effect->tracks_source = 1;
+	effect->cockpit = (uint8_t)cockpit;
+	effect->anchor_motion = cockpit ? XWA_EFFECT_MOTION_STILL : XWA_EFFECT_MOTION_SOURCE;
+	for (int i = 0; i < 3; ++i)
+		effect->anchor_start[i] = (double)world[i];
+	if (cockpit)
+		for (int k = 0; k < effect->copy_count; ++k)
+			if (effect->copies[k].motion == XWA_EFFECT_MOTION_SOURCE)
+				effect->copies[k].motion = XWA_EFFECT_MOTION_OBJECT;
+	/* the effect's lifetime_ms ends it sooner than its source does */
+	const uint32_t lifetime = XwaEffects_LifetimeTicks(&record, id);
+	effect->anchor_end_tick = lifetime ? record.start_tick + lifetime : 0;
+	effect->seen_frame = g.frame;
+}
+
+/* Starts the effects of the events since the last snapshot: the explosions that the game couldn't place, which
+   have no object and play once, where they would have been, and the events without an explosion. */
 static void lx_start_unplaced_effects(const XwaSnapshot* snap) {
 	if (g.unplaced_snapshot_tick && snap->tick_index == g.unplaced_snapshot_tick)
 		return;
 	g.unplaced_snapshot_tick = snap->tick_index;
-	for (uint32_t i = 0; i < snap->unplaced_explosion_count; ++i) {
-		const XwaExplosionEvent* event = &snap->unplaced_explosions[i];
+	for (uint32_t i = 0; i < snap->effect_event_count; ++i) {
+		const XwaExplosionEvent* event = &snap->effect_events[i];
+		if (!XwaEffectCause_HasExplosion(event->record.cause)) {
+			lx_start_event(event);
+			continue;
+		}
 		const uint32_t id = XwaEffectHash_WorldPoint(event->world_pos);
 		XwaExplosionRecord fresh;
 		const XwaExplosionRecord* record = lx_current_record(&event->record, id, &fresh);
@@ -2472,7 +2673,8 @@ static void lx_update_anchor(LxEffect* effect, float t) {
 	effect->seen_tick = g.effect_tick;
 	effect->explosion_exists =
 		known && !effect->source_gone &&
-		(!effect->anchor_end_tick || (int32_t)(g.effect_tick - effect->anchor_end_tick) < 0);
+		(!effect->anchor_end_tick || (int32_t)(g.effect_tick - effect->anchor_end_tick) < 0) &&
+		(!effect->chaff || effect->chaff_seen_frame == g.frame);
 	if (effect->explosion_exists)
 		effect->seen_frame = g.frame;
 }
@@ -2542,7 +2744,7 @@ static void lx_start_on_craft(const LxSequence* seq, const XwaFlightObject* f, u
 	LxEffect* effect = lx_start_effect(&record, XWA_EFFECT_RECORD_NO_SLOT, id, world, NULL);
 	if (!effect)
 		return;
-	effect->on_dying_craft = 1;
+	effect->anchored = 1;
 	effect->tracks_source = 1;
 	effect->anchor_motion = place ? place->motion : XWA_EFFECT_MOTION_OBJECT;
 	memcpy(effect->anchor_offset, offset, sizeof offset);
@@ -2697,6 +2899,46 @@ static void lx_track_dying_craft(const XwaSnapshot* snap) {
 		if (g.sequences[i].seen_frame == g.frame)
 			g.sequences[kept++] = g.sequences[i];
 	g.sequence_count = kept;
+}
+
+/* ---- the chaff state ---- */
+
+/* Starts the effect of each craft of the camera's region that starts dropping chaff, anchored on the craft, and
+   keeps the effects of those that still do. An effect whose craft has stopped ends: its emitters stop. */
+static void lx_track_chaff(const XwaSnapshot* snap) {
+	for (uint32_t n = 0; n < snap->flight_object_count; ++n) {
+		const XwaFlightObject* f = &snap->flight_objects[n];
+		if (!f->chaff || f->render_region != g.region)
+			continue;
+		LxEffect* effect = NULL;
+		for (int i = 0; i < g.effect_count && !effect; ++i)
+			if (g.effects[i].chaff && g.effects[i].record.source_slot == f->slot &&
+				g.effects[i].start_tick == f->chaff_start_tick)
+				effect = &g.effects[i];
+		if (!effect) {
+			XwaExplosionRecord record = *f->chaff;
+			if (g.stale_snapshot) {
+				const XwaEffectPick pick = XwaEffects_PickChaff(record.source_type, f->slot, f->chaff_start_tick);
+				record.effect = pick.effect;
+				record.variant = pick.variant;
+				record.scale = pick.scale;
+			}
+			if (!XwaEffects_Effect(record.effect))
+				continue;
+			effect = lx_start_effect(&record, XWA_EFFECT_RECORD_NO_SLOT, f->slot, f->world_pos, NULL);
+			if (!effect)
+				continue;
+			effect->anchored = 1;
+			effect->tracks_source = 1;
+			effect->chaff = 1;
+			effect->anchor_motion = XWA_EFFECT_MOTION_SOURCE;
+			for (int i = 0; i < 3; ++i)
+				effect->anchor_start[i] = (double)f->world_pos[i];
+			const uint32_t lifetime = XwaEffects_LifetimeTicks(&record, f->slot);
+			effect->anchor_end_tick = lifetime ? record.start_tick + lifetime : 0;
+		}
+		effect->chaff_seen_frame = g.frame;
+	}
 }
 
 /* ---- particles ---- */
@@ -2957,7 +3199,9 @@ static void lx_birth(const LxEmitFrame* f, float t, const double world[3], const
 	const double born = clock - (double)age;
 	if (f->carries_trails && e->trail >= 0)
 		lx_start_carrier(f, birth, born, start, velocity, acceleration, drag, lifetime);
-	const int look = s->emitter >= 0 && s->emitter < g.emitter_count ? g.emitter_look[s->emitter] : -1;
+	const int look = s->emitter >= 0 && s->emitter < g.emitter_count
+						 ? g.emitter_look[s->emitter * XWA_EFFECT_LOOK_CHOICES + s->look_choice]
+						 : -1;
 	if (look < 0 || !ring->ring || !ring->births)
 		return;
 	if (ring->birth_count >= LX_MAX_FRAME_BIRTHS) {
@@ -2998,13 +3242,13 @@ static void lx_birth(const LxEmitFrame* f, float t, const double world[3], const
 							 : lx_particle_value(seed, birth, &e->roll_degrees, LX_P_ROLL, 0) * LX_PI / 180.0f;
 	b->roll_rate = lx_particle_value(seed, birth, &e->roll_rate_degrees, LX_P_ROLL_RATE, 0) * LX_PI / 180.0f;
 	b->stretch = 0.001f * lx_particle_value(seed, birth, &e->stretch_ms, LX_P_STRETCH, 0);
-	/* how its look plays: once over its life, or at a speed or a rate of its own */
-	const int flipbook = g.emitter_flipbook[s->emitter];
+	/* how its look plays: a share of it over its life, once with 1, or at a speed or a rate of its own */
+	const int flipbook = g.emitter_flipbook[s->emitter * XWA_EFFECT_LOOK_CHOICES + s->look_choice];
 	if (e->play == XWA_EFFECT_PLAY_LIFE) {
 		const float length = e->look_kind == XWA_EFFECT_LOOK_SIXWAY
 								 ? AeronFlipbookPool_Duration(g.pool, flipbook)
 								 : (float)AeronFlipbookPool_FrameCount(g.pool, flipbook);
-		b->flipbook_speed = length / lifetime;
+		b->flipbook_speed = length * lx_particle_value(seed, birth, &e->play_rate, LX_P_PLAY, 0) / lifetime;
 	} else {
 		b->flipbook_speed = lx_particle_value(seed, birth, &e->play_rate, LX_P_PLAY, 0);
 	}
@@ -3131,7 +3375,8 @@ static void lx_update_emitter(const XwaEffectLayersFrame* frame, LxEffect* effec
 	f.clock0 = clock0;
 	f.scale = XwaEffects_Scale(&effect->record);
 	f.opacity = lx_copy_opacity(copy, t);
-	f.rate_share = lx_rate_share(frame, e, world, f.scale);
+	/* the cockpit's particles are right in front of the eye */
+	f.rate_share = effect->cockpit ? 1.0f : lx_rate_share(frame, e, world, f.scale);
 	f.carries_trails = 1;
 	lx_emit(&f, copy->delay_s, s->last_t, s->last_world, t, world);
 	s->last_t = t;
@@ -3185,7 +3430,7 @@ static void lx_ring_begin(int r, double now) {
 	ring->now = now;
 	ring->birth_count = 0;
 	ring->has_desc = 0;
-	if (ring->ring && AeronParticleRing_Count(ring->ring, now) == 0)
+	if (r != LX_RING_COCKPIT && ring->ring && AeronParticleRing_Count(ring->ring, now) == 0)
 		memcpy(ring->origin, g.camera_world, sizeof ring->origin);
 }
 
@@ -3203,6 +3448,41 @@ static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
 	if (AeronParticleRing_Count(ring->ring, ring->now) == 0)
 		return;
 	ring->desc = (AeronSceneParticlesDesc) { .ring = ring->ring, .time = ring->now, .prev_time = ring->prev };
+	if (r == LX_RING_COCKPIT) {
+		/* the cockpit's space: the craft's model axes, around its origin, where the craft is now */
+		const XwaFlightObject* craft = XwaSnapshot_FlightObjectAtSlot(g.snap, ring->craft_slot);
+		if (!craft || !craft->has_mobj) {
+			ring->has_craft_before = 0;
+			return;
+		}
+		double world[3];
+		float axes[3][3];
+		for (int i = 0; i < 3; ++i) {
+			world[i] = (double)craft->world_pos[i];
+			for (int a = 0; a < 3; ++a)
+				axes[a][i] = (float)craft->rows[3 * a + i] / 32768.0f;
+		}
+		for (int a = 0; a < 3; ++a)
+			lx_normalize(axes[a]);
+		if (!ring->has_craft_before) {
+			memcpy(ring->craft_before, world, sizeof world);
+			memcpy(ring->craft_axes_before, axes, sizeof axes);
+		}
+		ring->desc.moves = 1;
+		for (int i = 0; i < 3; ++i) {
+			ring->desc.origin[i] = (float)(world[i] - (double)frame->origin_world[i]);
+			ring->desc.prev_origin[i] = (float)(ring->craft_before[i] - (double)frame->origin_world[i]);
+			for (int a = 0; a < 3; ++a) {
+				ring->desc.axes[a][i] = axes[a][i];
+				ring->desc.prev_axes[a][i] = ring->craft_axes_before[a][i];
+			}
+		}
+		memcpy(ring->craft_before, world, sizeof world);
+		memcpy(ring->craft_axes_before, axes, sizeof axes);
+		ring->has_craft_before = 1;
+		ring->has_desc = 1;
+		return;
+	}
 	for (int i = 0; i < 3; ++i)
 		ring->desc.origin[i] = (float)(ring->origin[i] - (double)frame->origin_world[i]);
 	ring->has_desc = 1;
@@ -3331,16 +3611,29 @@ void XwaEffectLayers_ParticleCounts(XwaEffectParticleCounts* out) {
 
 int XwaEffectLayers_ParticleRingCount(void) {
 	int count = 0;
-	for (int r = 0; r < LX_RING_COUNT; ++r)
+	for (int r = 0; r < LX_RING_COCKPIT; ++r)
 		count += g.rings[r].has_desc;
 	return count;
 }
 
 const AeronSceneParticlesDesc* XwaEffectLayers_ParticleRing(int index) {
-	for (int r = 0; r < LX_RING_COUNT; ++r)
+	for (int r = 0; r < LX_RING_COCKPIT; ++r)
 		if (g.rings[r].has_desc && index-- == 0)
 			return &g.rings[r].desc;
 	return NULL;
+}
+
+int XwaEffectLayers_ParticleRingOrigin(int index, double world[3]) {
+	for (int r = 0; r < LX_RING_COCKPIT; ++r)
+		if (g.rings[r].has_desc && index-- == 0) {
+			memcpy(world, g.rings[r].origin, sizeof g.rings[r].origin);
+			return 1;
+		}
+	return 0;
+}
+
+const AeronSceneParticlesDesc* XwaEffectLayers_CockpitRing(void) {
+	return g.rings[LX_RING_COCKPIT].has_desc ? &g.rings[LX_RING_COCKPIT].desc : NULL;
 }
 
 /* ---- reloading the effect files ---- */
@@ -3466,6 +3759,7 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 		g.camera_world[i] = (double)frame->origin_world[i] + (double)frame->camera_scene_pos[i];
 	++g.frame;
 	lx_ring_begin(LX_RING_GAME, (double)g.effect_tick * XWA_SNAP_GAME_TICK_SECONDS);
+	lx_ring_begin(LX_RING_COCKPIT, (double)g.effect_tick * XWA_SNAP_GAME_TICK_SECONDS);
 	for (uint32_t i = 0; i < snap->flight_object_count; ++i) {
 		const XwaFlightObject* f = &snap->flight_objects[i];
 		if (f->render_region == region && f->slot_class != XWA_SNAP_SLOT_OTHER && XwaEffectLayers_Draws(f) &&
@@ -3474,13 +3768,14 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 	}
 	lx_start_unplaced_effects(snap);
 	lx_track_dying_craft(snap);
+	lx_track_chaff(snap);
 	/* the frame's items, and dropping the effects that have finished */
 	int kept = 0;
 	for (int n = 0; n < g.effect_count; ++n) {
 		LxEffect* effect = &g.effects[n];
 		const float t =
 			(float)((double)(int32_t)(g.effect_tick - effect->start_tick) * XWA_SNAP_GAME_TICK_SECONDS);
-		if (effect->on_dying_craft)
+		if (effect->anchored)
 			lx_update_anchor(effect, t);
 		else
 			lx_track_source(effect);
@@ -3494,11 +3789,17 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 			++g.lingering;
 		const double clock0 = (double)effect->start_tick * XWA_SNAP_GAME_TICK_SECONDS;
 		for (int k = 0; k < effect->copy_count; ++k) {
-			lx_add_copy_item(frame, effect, &effect->copies[k], k, t, 0);
-			lx_add_copy_flare(frame, effect, &effect->copies[k], t);
-			lx_update_emitter(frame, effect, &effect->copies[k], t, LX_RING_GAME, clock0);
+			/* a cockpit's effect draws only its particles, in the cockpit's ring */
+			if (!effect->cockpit) {
+				lx_add_copy_item(frame, effect, &effect->copies[k], k, t, 0);
+				lx_add_copy_flare(frame, effect, &effect->copies[k], t);
+			}
+			lx_update_emitter(frame, effect, &effect->copies[k], t,
+							  effect->cockpit ? LX_RING_COCKPIT : LX_RING_GAME, clock0);
+			lx_add_emitter_light(frame, effect, &effect->copies[k], t);
 		}
-		lx_add_effect_light(frame, effect, t);
+		if (!effect->cockpit)
+			lx_add_effect_light(frame, effect, t);
 		g.effects[kept++] = *effect;
 	}
 	g.effect_count = kept;

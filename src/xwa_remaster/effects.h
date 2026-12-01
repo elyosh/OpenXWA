@@ -1,9 +1,9 @@
 #ifndef XWA_REMASTER_EFFECTS_H
 #define XWA_REMASTER_EFFECTS_H
 
-/* Shared modern transient-effect geometry. Object trails use it now;
- * particles will reuse the same view conversion, texture resolution and
- * depth-tested PMA quad submission without sharing trail-specific state. */
+/* The warheads' trails, drawn from the snapshot as depth-tested PMA quads,
+ * and the view conversion they use. The particles are the effects' own
+ * (effect_layers.h). */
 
 #include "aeron/render.h"
 #include "aeron/scene/scene3d.h"
@@ -40,19 +40,6 @@ void XwaRemasterEffectView_EyeLocal(XwaRemasterEffectView* out, const int32_t or
 									const AeronSceneCamera* camera, float classic_pixel_scale);
 
 typedef struct XwaRemasterTrails XwaRemasterTrails;
-typedef struct XwaRemasterParticles XwaRemasterParticles;
-
-XwaRemasterParticles* XwaRemasterParticles_Create(void);
-void XwaRemasterParticles_Destroy(XwaRemasterParticles* particles);
-void XwaRemasterParticles_Prepare(XwaRemasterParticles* particles, AeronCommandBuffer* cmd,
-								  const XwaSnapshot* snapshot, const XwaSnapshot* previous_snapshot,
-								  XwaRemasterAssets* assets, const XwaRemasterEffectView* view,
-								  const XwaRemasterEffectView* history_view);
-void XwaRemasterParticles_SubmitRegion(const XwaRemasterParticles* particles, AeronScene3D* scene,
-									   const XwaSnapshot* snapshot, uint8_t region);
-void XwaRemasterParticles_SubmitOwner(const XwaRemasterParticles* particles, AeronScene3D* scene,
-									  const XwaSnapshot* snapshot, uint16_t owner_slot,
-									  uint16_t owner_signature);
 
 XwaRemasterTrails* XwaRemasterTrails_Create(void);
 void XwaRemasterTrails_Destroy(XwaRemasterTrails* trails);

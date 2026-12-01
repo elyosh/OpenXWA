@@ -231,7 +231,6 @@ typedef struct FlBuildView {
 	 * vectors. Without camera blur it is the current camera. */
 	float history_crows[9];
 	float history_offset[3];
-	XwaRemasterEffectView history_effect_view;
 } FlBuildView;
 
 /* The scene owns the pass topology (prepass / SSAO / forward color /
@@ -247,9 +246,8 @@ static struct {
 	uint64_t scene_serial;
 	uint64_t prepared_scene_serial;
 	uint64_t prepared_mesh_generation;
-	/* One set of trails and particles for each build view. */
+	/* One set of trails for each build view. */
 	XwaRemasterTrails* trails[AERON_MAX_VIEWS];
-	XwaRemasterParticles* particles[AERON_MAX_VIEWS];
 	XwaRemasterHyperspace* hyperspace;
 	XwaRemasterSkyStars* sky_stars;
 	XwaRemasterSpeedEffect* speed_effect;
@@ -3282,11 +3280,8 @@ static int fl_ensure(int target_w, int target_h) {
 		if (!s.trails[i]) {
 			s.trails[i] = XwaRemasterTrails_Create();
 		}
-		if (!s.particles[i]) {
-			s.particles[i] = XwaRemasterParticles_Create();
-		}
-		if (!s.trails[i] || !s.particles[i]) {
-			Aeron_LogError("xwa.remaster", "flight: trail or particle renderer create failed");
+		if (!s.trails[i]) {
+			Aeron_LogError("xwa.remaster", "flight: trail renderer create failed");
 			return 0;
 		}
 	}
@@ -3727,7 +3722,6 @@ static void fl_set_build_view(FlBuildView* build, const XwaRemasterFlightView* v
 	}
 	memcpy(build->history_crows, build->crows, sizeof build->history_crows);
 	memcpy(build->history_offset, build->offset, sizeof build->history_offset);
-	build->history_effect_view = build->effect_view;
 }
 
 /* Sets the frame's cameras from the game camera's view `seat`. With `rig`,
@@ -3823,10 +3817,6 @@ static void fl_set_frame_history(const XwaFlightCamera* previous_cam,
 		for (int axis = 0; axis < 3; axis++) {
 			build->history_offset[axis] = previous.camera.pos[axis] - previous_seat->camera.pos[axis];
 		}
-		XwaRemasterEffectView_Main(&build->history_effect_view, &previous, build->history_crows);
-		build->history_effect_view.view_mask = build->view_mask;
-		build->history_effect_view.focal_x_px =
-			rig ? build->history_effect_view.focal_y_px : build->history_effect_view.focal_x_px;
 	}
 }
 
@@ -5529,39 +5519,31 @@ static int fl_is_player_craft(const XwaSnapshot* snap, uint16_t slot, uint16_t s
 		   signature == snap->hud.player_signature;
 }
 
-/* The group of a particle effect's light (XwaParticleLightGroup): only
- * the cockpit hits create effects 4 and 2. */
-static XwaParticleLightGroup fl_particle_light_group(const XwaSnapshot* snap,
-													 const XwaParticleEffect* effect) {
-	if (effect->effect_type == 4) {
-		return XWA_PARTICLE_LIGHT_COCKPIT_SPARKS;
-	}
-	if (effect->effect_type == 2) {
-		return XWA_PARTICLE_LIGHT_COCKPIT_SMOKE;
-	}
-	return effect->source_kind == XWA_PARTICLE_SOURCE_OBJECT &&
-				   fl_is_player_craft(snap, effect->owner_slot, effect->owner_signature)
-			   ? XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE
-			   : XWA_PARTICLE_LIGHT_CRAFT_DAMAGE;
-}
-
 /* A group's light is a Blender point light: P watts give P * 683 / (4 pi)
- * candela, which the scene takes at 683 lm/W (AERON_SCENE_LUMENS_PER_WATT).
- * With fade, it dims linearly over the effect's life. */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaParticleEffect* effect,
-									const float pos[3], float exposure, AeronSceneLight* out) {
+ * candela, which the scene takes at 683 lm/W (AERON_SCENE_LUMENS_PER_WATT). */
+int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, int group, const float watts[3], int fades,
+									float life_left, const float pos[3], float exposure, AeronSceneLight* out) {
 	if (!s.plight.model_lights) {
 		return -1;
 	}
-	const XwaParticleLightGroup index = fl_particle_light_group(snapshot, effect);
-	const XwaParticleLight* mod = &snapshot->particle_lights[index];
-	const XwaFlightParticleLight* d = &s.plight.particle_lights[index];
-	const float power_w = mod->has_power ? mod->power_w : d->power_w;
-	float fade = 1.0f;
-	if ((mod->has_fade ? mod->fade : d->fade) && effect->lifetime_ticks > 0) {
-		fade = 1.0f - (float)effect->age_ticks / (float)effect->lifetime_ticks;
-		fade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
+	float color[3], power_w;
+	if (group >= 0 && group < XWA_PARTICLE_LIGHT_GROUP_COUNT) {
+		const XwaParticleLight* mod = &snapshot->particle_lights[group];
+		const XwaFlightParticleLight* d = &s.plight.particle_lights[group];
+		power_w = mod->has_power ? mod->power_w : d->power_w;
+		fades = mod->has_fade ? mod->fade : d->fade;
+		for (int c = 0; c < 3; c++) {
+			color[c] = mod->has_color ? mod->color[c]
+					   : d->has_color ? d->color[c]
+									  : XwaRemaster_SrgbToLinear(c < 2 ? 1.0f : 0.75f);
+		}
+	} else {
+		power_w = fmaxf(fmaxf(watts[0], watts[1]), watts[2]);
+		for (int c = 0; c < 3; c++) {
+			color[c] = power_w > 0.0f ? watts[c] / power_w : 0.0f;
+		}
 	}
+	const float fade = fades ? fminf(fmaxf(life_left, 0.0f), 1.0f) : 1.0f;
 	if (!(power_w > 0.0f) || !(fade > 0.0f)) {
 		return 0;
 	}
@@ -5574,15 +5556,20 @@ int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaPartic
 	transform[15] = 1.0f;
 	AeronFlightLight light;
 	memset(&light, 0, sizeof light);
-	for (int c = 0; c < 3; c++) {
-		light.color[c] = mod->has_color ? mod->color[c]
-						 : d->has_color ? d->color[c]
-										: XwaRemaster_SrgbToLinear(c < 2 ? 1.0f : 0.75f);
-	}
+	memcpy(light.color, color, sizeof light.color);
 	light.intensity = power_w * 683.0f / (4.0f * 3.14159265f) * fade;
 	light.shape = AERON_FLIGHT_LIGHT_POINT;
 	const float scale = 1.0f / AERON_SCENE_LUMENS_PER_WATT;
 	return AeronScene_FlightLight(&light, transform, u, scale, exposure, out) ? 1 : 0;
+}
+
+/* The particle light group of an emitter's light: craft_damage is player_craft_damage on the player's craft. */
+static int fl_emitter_light_group(const XwaSnapshot* snap, const XwaEffectPointLight* l) {
+	if (l->group == XWA_PARTICLE_LIGHT_CRAFT_DAMAGE && snap->hud.player_slot != 0xffffu &&
+		l->source_slot == snap->hud.player_slot) {
+		return XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE;
+	}
+	return l->group;
 }
 
 /* The scale of the light of an explosion at `local`. While the cockpit is
@@ -5614,7 +5601,7 @@ static float fl_cockpit_explosion_light_scale(int cockpit_drawn, const float loc
  * explosions' brightness and light settings (effects.volume_explosion_*). A
  * light from a curve is in watts, like a particle light. Both are dimmed
  * near the cockpit. */
-static void fl_add_effect_lights(int cockpit_drawn) {
+static void fl_add_effect_lights(const XwaSnapshot* snap, int cockpit_drawn) {
 	const float exposure = XwaRemasterFlight_Exposure();
 	const float flipbook_strength = fl_volume_explosion_brightness() * s.volume_explosions.light;
 	for (int i = 0; i < XwaEffectLayers_LightCount(); i++) {
@@ -5622,6 +5609,26 @@ static void fl_add_effect_lights(int cockpit_drawn) {
 		const float near_scale = fl_cockpit_explosion_light_scale(cockpit_drawn, l->scene_pos);
 		AeronSceneLight light;
 		memset(&light, 0, sizeof light);
+		if (l->kind == XWA_EFFECT_POINT_LIGHT_PARTICLES) {
+			/* an emitter's light, as the classic particle effects' lights were; the cockpit's only while the
+			   cockpit is drawn, and kept by the pool, as they were */
+			if (l->cockpit && !cockpit_drawn) {
+				continue;
+			}
+			const int group = fl_emitter_light_group(snap, l);
+			const int lit =
+				XwaRemasterFlight_ParticleLight(snap, group, l->rgb, l->fades, l->fade, l->scene_pos, exposure, &light);
+			if (lit > 0) {
+				light.effect = l->effect_id;
+				fl_pool_add(&light, 0,
+							group == XWA_PARTICLE_LIGHT_COCKPIT_SPARKS || group == XWA_PARTICLE_LIGHT_COCKPIT_SMOKE);
+			} else if (lit < 0) {
+				const float intensity = 125.0f;
+				const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
+				fl_pl_push(l->scene_pos, cxi);
+			}
+			continue;
+		}
 		if (l->kind == XWA_EFFECT_POINT_LIGHT_FLIPBOOK) {
 			float peak = 0.0f;
 			for (int c = 0; c < 3; c++) {
@@ -5757,33 +5764,7 @@ static void fl_derive_point_lights(const XwaSnapshot* snap) {
 			}
 		}
 	}
-	fl_add_effect_lights(cockpit_drawn);
-	/* The lights of the particle effects on objects
-	 * (Particle_AppendObjectEffectPointLights). The pool always keeps the
-	 * cockpit sparks and smoke. */
-	const float exposure = XwaRemasterFlight_Exposure();
-	for (uint32_t i = 0; i < snap->particle_effect_count; i++) {
-		const XwaParticleEffect* effect = &snap->particle_effects[i];
-		if (!effect->point_light || effect->source_kind != XWA_PARTICLE_SOURCE_OBJECT ||
-			effect->render_region != cam->region) {
-			continue;
-		}
-		float local[3];
-		AeronWorld_LocalPointI32F32(s.origin_world, effect->emitter_world_pos.base,
-									effect->emitter_world_pos.offset, local);
-		AeronSceneLight light;
-		const int mod_light = XwaRemasterFlight_ParticleLight(snap, effect, local, exposure, &light);
-		if (mod_light > 0) {
-			const XwaParticleLightGroup group = fl_particle_light_group(snap, effect);
-			fl_pool_add(&light, 0,
-						group == XWA_PARTICLE_LIGHT_COCKPIT_SPARKS ||
-							group == XWA_PARTICLE_LIGHT_COCKPIT_SMOKE);
-		} else if (mod_light < 0) {
-			const float intensity = 125.0f;
-			const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
-			fl_pl_push(local, cxi);
-		}
-	}
+	fl_add_effect_lights(snap, cockpit_drawn);
 }
 
 /* Metres from the eye of the player's seat, along the craft's right, up
@@ -8726,7 +8707,6 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 	fl_set_temporal(host_time_us, 0);
 
 	const XwaRemasterEffectView* effect_view = &s.build[0].effect_view;
-	XwaRemasterParticles_Prepare(s.particles[0], cmd, snap, NULL, assets, effect_view, NULL);
 	XwaRemasterTrails_Prepare(s.trails[0], cmd, snap, assets, effect_view);
 
 	fl_set_animation_time(snap);
@@ -8756,7 +8736,10 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 		s.snap = NULL;
 		return NULL;
 	}
-	XwaRemasterParticles_SubmitRegion(s.particles[0], s.scene, snap, snap->flight_camera.region);
+	/* the effects' particles, in the flight scene's own space */
+	for (int i = 0; i < XwaEffectLayers_ParticleRingCount(); i++) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
+	}
 	XwaRemasterTrails_SubmitRegion(s.trails[0], s.scene, snap->flight_camera.region);
 	/* the effects' sprites, sorted back to front with the other sprites (on the map,
 	 * fl_derive_effect_items skips the shockwaves) */
@@ -9398,11 +9381,6 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	fl_derive_point_lights(snap);
 	for (uint32_t b = 0; b < s.build_count; b++) {
 		const FlBuildView* build = &s.build[b];
-		/* With camera blur the history is the previous camera's. Without it,
-		 * it is the current camera, which leaves only the particles' own
-		 * motion in the velocity stamp. */
-		XwaRemasterParticles_Prepare(s.particles[b], cmd, snap, s.mb_prev_snap, assets, &build->effect_view,
-									 s.mb_enabled ? &build->history_effect_view : NULL);
 		XwaRemasterTrails_Prepare(s.trails[b], cmd, snap, assets, &build->effect_view);
 	}
 	/* Engine glows sample LightingEffects group 1000 frame 1 (classic
@@ -9469,9 +9447,12 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		XwaVolumeExplosions_SetLighting(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL, &light);
 		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
 	}
-	/* the effects' particles */
+	/* the effects' particles, and the cockpit's while the cockpit is drawn */
 	for (int i = 0; !cam->map_mode && i < XwaEffectLayers_ParticleRingCount(); i++) {
 		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
+	}
+	if (!cam->map_mode && XwaEffectLayers_CockpitRing() && fl_cockpit_drawn(snap, cam)) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_CockpitRing());
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {
@@ -9965,10 +9946,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	/* Every light is in the pool once the cockpit's are. */
 	fl_submit_point_lights();
 
-	/* Classic effects order: particles, persistent warhead trails, then
-	 * queued scene billboards. */
+	/* Classic effects order: persistent warhead trails, then queued scene
+	 * billboards. The particles are the effects' rings. */
 	for (uint32_t b = 0; b < s.build_count; b++) {
-		XwaRemasterParticles_SubmitRegion(s.particles[b], s.scene, snap, cam->region);
 		XwaRemasterTrails_SubmitRegion(s.trails[b], s.scene, cam->region);
 	}
 
@@ -10054,7 +10034,6 @@ void XwaRemasterFlight_Shutdown(void) {
 	XwaRemasterSpeedEffect_Destroy(s.speed_effect);
 	s.speed_effect = NULL;
 	for (int i = 0; i < AERON_MAX_VIEWS; i++) {
-		XwaRemasterParticles_Destroy(s.particles[i]);
 		XwaRemasterTrails_Destroy(s.trails[i]);
 	}
 	AeronDrawList_Destroy(s.hud_composite);

@@ -47,7 +47,14 @@ draws nothing, because it gives the explosion a size of 0. The stock
 A dying craft gets the stock `wreck_flames` effect, from the stock `dying`
 rule: the original's flames (group 2008) at the craft's centre, one sprite
 for each fuselage mesh, on 3 dying craft in 8. A model without a fuselage
-mesh gets none ([A craft's death](#a-crafts-death)).
+mesh gets no flames. The other 5 dying craft in 8 trail the original's
+smoke ([A craft's death](#a-crafts-death)).
+
+The stock effects also draw the original game's particles, such as sparks,
+debris, smoke and burning fragments, with the original's values and odds
+([Stock emitters](#stock-emitters)). A mod's effect that replaces a stock
+effect replaces its particles too: copy the stock effect's `particles`
+layers into it to keep them.
 
 The stock effects are a good place to start: copy an effect into the mod's
 file under the same name, and the mod's effect replaces the stock one.
@@ -168,7 +175,7 @@ picks its own value, and keeps it for its whole life
 | `min_distance` | `sixway`, `sprite`, `flash` | a length. When the camera is closer than this, the layer stops getting bigger on screen, so it doesn't fill the screen | none | yes |
 | `max_distance_m` | `flash` | no lens flare when the flash is farther from the camera than this | none | no |
 | `emitter` | `particles` | emitter and particle keys that replace the emitter's for this layer only ([Particles](#particles)) | none | as those keys |
-| `when` | all | draws the layer only when a fact about the explosion holds: `{object: true}` only when the game made an explosion object, `{object: false}` only when it didn't ([Dropped explosions](#dropped-explosions)). The effects that a dying craft starts have no object | none | no |
+| `when` | all | draws the layer only when facts about the explosion hold, each `true` or `false`: `object`, the game made an explosion object ([Dropped explosions](#dropped-explosions)); `surface`, the game found the face of the model where it happened, with its normal (false for a hit on the model's box, which is nearly every hit on a fighter); `hull_mark`, the hit left a new mark on the hull. `{object: true, surface: false}` needs both. The effects that a dying craft starts, and the events without an explosion, have no object | none | no |
 
 A key that a kind doesn't take is ignored, with a warning in the log.
 `min_screen_px`, `roll`, `roll_rate_degrees` and `min_distance` don't apply
@@ -412,10 +419,11 @@ sprite layer in front of a volume is drawn over it.
 ### In the map and the targeting computer
 
 The map and the targeting computer draw the six-way, sprite and flash
-layers, and the volume layers' fallbacks, with a fixed light from the upper
-left. They don't draw shockwaves or particles, and the effects' lights
-don't light them. They have no glow, so a `color` above 1 is scaled down
-until its brightest channel is 1.
+layers, the volume layers' fallbacks and the particles, with a fixed light
+from the upper left. They don't draw shockwaves. The effects' lights don't
+light them, except in the targeting computer the lights of the emitters on
+its target. They have no glow, so a `color` above 1 is scaled down until
+its brightest channel is 1.
 
 ## Particles
 
@@ -482,6 +490,10 @@ digits and `_`.
 | `{sprite: GROUP}` | the images of an image group, unlit, from the mod's atlas, a mission's own art, or the original game, as the flight view draws them |
 | `none` | nothing: the particles only carry their trails |
 
+A list of up to 8 names or groups, such as `{sprite: [4000, 4001, 4002, 4003]}`,
+gives each copy of the layer one of them, picked at random. All the copies'
+particles share the emitter's other keys.
+
 A six-way look also takes `loop` (`true`, or `{from_ms, to_ms}`, without a
 blend: [Looping six-way layers](#looping-six-way-layers)), `smoke_tint`,
 `fire_tint`, `fire_ramp`, `smoke_lighting` and `mirror`, as a six-way
@@ -523,11 +535,10 @@ gives each copy of the layer its own value.
 | `even` | `true`: the burst leaves in directions spread evenly over the cone, as far apart as they can be, turned at random for each copy. `jitter_degrees` moves each off its place | `false` |
 | `rate_per_s` | particles born each second while it emits | 0 |
 | `rate_per_m` | particles born for each metre the emitter travels, on top of `rate_per_s`. A trail then has no gaps at any speed | 0 |
-| `emit_ms` | how long it emits: a time, or `whole_life`, for as long as its effect lasts: until the game ends its explosion, or until a dying craft blows up | `whole_life` |
+| `emit_ms` | how long it emits: a time, or `whole_life`, for as long as its effect lasts: until the game ends its explosion, until a dying craft blows up, while a craft drops chaff, or for an event without an explosion, while its source is there ([Effect causes](reference/effect_causes.md)) | `whole_life` |
 | `max_alive` | at most this many of its particles alive at once; none are born while it's full | 100 |
 | `inherit_velocity` | the share of the emitter's velocity that a particle starts with, 0 to 1 | 1 |
-
-An emitter's `light` isn't drawn yet.
+| `light` | a light at the emitter until its last particle dies: a group of the particle lights of `flight.yaml` (`craft_damage`, which is `player_craft_damage` on the player's craft, `cockpit_sparks` or `cockpit_smoke`), with its colour, power and fade, or `{color, power_w, fade}` of its own: a linear colour, the power in watts, and with `fade: true`, dimming to its last particle's death | none |
 
 ### Particle keys
 
@@ -548,7 +559,7 @@ A range gives each particle its own value.
 | `roll` | its starting roll in degrees, or `random` | `random` |
 | `roll_rate_degrees` | turns it, in degrees per second | 0 |
 | `stretch_ms` | stretches it along its motion: its tail is where it was this long ago | 0 |
-| `play` | how it plays its look: `life`, once over its life; `{speed: S}`, a six-way flipbook at that speed; `{frames_per_s: F}`, a flat flipbook's pictures at that rate | `life` |
+| `play` | how it plays its look: `life`, once over its life; `{life: S}`, that share of its look over its life, such as half of its pictures with 0.5; `{speed: S}`, a six-way flipbook at that speed; `{frames_per_s: F}`, a flat flipbook's pictures at that rate | `life` |
 | `trail` | an emitter that each particle carries: it starts with the particle, moves with it and stops when the particle dies, or after its own `emit_ms` | none |
 
 A particle moves on its own once it's born, with its speed, drag and
@@ -571,6 +582,33 @@ emitters:
     lifetime_ms: 1200
     trail: smoke_trail
 ```
+
+### Stock emitters
+
+The stock emitters are the original game's particle types. The stock
+effects draw them where the original game makes them:
+
+| Emitter | What it is | Where the stock effects draw it |
+|-|-|-|
+| `debris_chips` | 7 to 16 debris chips thrown out at once | hull explosions, hits on a hull, hull marks |
+| `wreck_smoke` | grey smoke streaming behind a dying craft | `wreck_flames`, on the dying craft that have no flames |
+| `cockpit_smoke` | faint smoke rising in the cockpit | `cockpit_hit` |
+| `part_sparks` | sparks from a part that broke off, while it lasts | `part_detached` |
+| `cockpit_sparks` | stretched sparks falling in the cockpit | `cockpit_hit` |
+| `breach_fire` | a narrow jet of fire turning to smoke | hull explosions, hits on a hull, scrapes |
+| `fighter_cloud` | a cloud of large puffs where a fighter blew up | `craft_fighter` |
+| `hit_sparks` | large sparks at a hit point | hits on a model's box |
+| `burning_fragment` | one burning fragment, yellow to black, with a trail | hull explosions, destroyed components, hits on a hull |
+| `fragment_trail` | the trail of fire of a burning fragment | the trail of `burning_fragment` |
+| `chaff` | cyan streaks behind a craft that drops chaff | `chaff` |
+| `flare_glow` | a magenta glow trail behind a flare | `flare_launched` |
+
+A mod's emitter with the same name replaces it everywhere: a new
+`wreck_smoke`, for example, changes the smoke of every dying craft.
+
+A hit seen from the cockpit (`cockpit_hit`) draws its particles in the
+cockpit's space: they move with the cockpit, and only the cockpit view
+shows them.
 
 ### Limits
 
@@ -605,9 +643,9 @@ rules:
   dying_fragment: none
 ```
 
-Each key is a cause ([Effect causes](reference/effect_causes.md)), or
-`dying` ([A craft's death](#a-crafts-death)). A rule is an effect's name,
-or a map with these keys:
+Each key is a cause ([Effect causes](reference/effect_causes.md)),
+`dying` ([A craft's death](#a-crafts-death)) or `chaff` ([Chaff](#chaff)).
+A rule is an effect's name, or a map with these keys:
 
 | Key | Meaning |
 |-|-|
@@ -653,9 +691,15 @@ their end, looping layers don't show, and `lifetime_ms` does nothing.
 be dropped: hull explosions, destroyed components, and hits on craft, mines,
 asteroids and parts of the Death Star ([Effect causes](reference/effect_causes.md)).
 
-The stock rules all say `draw_dropped: false`, as the original game draws
-nothing for these explosions. A mod's rule draws them, unless it says
-`draw_dropped: false` too.
+The stock rules say `draw_dropped: false`, as the original game draws
+nothing for these explosions, except the rules of the hits on craft
+(`laser_spark`, `mag_pulse_spark`, `warhead_hit`). The original game still
+makes a hit's particles when it drops its spark, or makes none because of
+the hit effects option, so the game records a hit on a hull without
+shields even without an explosion object. Their stock effects draw their
+sparks with `when: {object: true}`, and their particles always. A mod's
+rule draws the dropped explosions, unless it says `draw_dropped: false`
+too.
 
 ### A model's own effects
 
@@ -677,9 +721,9 @@ effects:
   scale: 1.5
 ```
 
-Each key is a cause or `dying`. Its value is an effect's name or `none`,
+Each key is a cause, `dying` or `chaff`. Its value is an effect's name or `none`,
 or for a cause a map with `default`, `weapon` and `shielded`, as in a rule
-of the effect file. `dying` takes an effect's name or `none`.
+of the effect file. `dying` and `chaff` take an effect's name or `none`.
 
 The model's rule for a cause comes first. When it gives an explosion no
 effect, the mod's rule for the cause is used, then the stock rule. So a
@@ -691,6 +735,15 @@ stock rule.
 rule gives its effect: it multiplies the sizes, offsets and spreads of the
 effect's layers. A `speed` that follows the size then plays more slowly,
 so a bigger explosion can last longer in the game.
+
+### Chaff
+
+The `chaff` rule gives a craft an effect while it drops chaff, from the
+first moment it drops it to the last, or until it stops flying normally.
+It takes `default`, `genus` and `type`, as `dying` does. The effect's
+`whole_life` emitters emit for that time; its `lifetime_ms` ends it
+sooner. The stock `chaff` effect draws the original's cyan streaks behind
+the craft.
 
 ## A craft's death
 

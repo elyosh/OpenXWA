@@ -5,8 +5,11 @@
  *   - for each explosion object, by slot: why the game made it, what blew up, and where on it;
  *   - the explosions that the game tried to make but couldn't, because no slot was free;
  *   - when each dying craft started dying, and how long it has to die;
- *   - the particle effects that the game's call sites would make. They're recorded before the sites test
- *     whether the classic view walk drew the object, so they don't depend on the classic camera.
+ *   - when each craft started dropping chaff, while it does;
+ *   - the events that have an effect but no explosion: a flare launched, a part breaking off, a craft
+ *     scraping a surface, a hit seen from the cockpit.
+ * The particle call sites of the classic code write their explosion's record or their event before they
+ * test whether the classic view walk drew the object, so the records don't depend on the classic camera.
  * Times are in flight ticks (4 ms) from this module's own counter. It starts at 0 when a mission loads and
  * never goes back, unlike g_gameTime, which goes back to 0 when the player enters a hangar.
  *
@@ -51,11 +54,20 @@ typedef enum XwaEffectCause {
 	XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_HIT,
 	XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_BLAST,
 	XWA_EFFECT_CAUSE_DEATH_STAR_SHOCKWAVE,
+	/* Events without an explosion: they take no slot, have no object and change nothing in the game. */
+	XWA_EFFECT_CAUSE_LAUNCHED,      /* a flare is launched; its source is the flare */
+	XWA_EFFECT_CAUSE_PART_DETACHED, /* a part breaks off a craft; its source is the part */
+	XWA_EFFECT_CAUSE_SCRAPE,        /* a craft scrapes a surface; its source is what it scrapes */
+	XWA_EFFECT_CAUSE_COCKPIT_HIT,   /* a hit through the player's shields, seen from the cockpit */
 	XWA_EFFECT_CAUSE_COUNT
 } XwaEffectCause;
 
-/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EFFECT_CAUSE_NONE is "unrecorded". */
+/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EFFECT_CAUSE_NONE is "unrecorded". The
+ * chaff objects' cause is named "chaff", but the `chaff` rule is the state's (XwaChaffRecord): no rule reads the
+ * cause. */
 const char* XwaEffectCause_Name(int cause);
+/* Whether the cause is an explosion's, rather than an event's without one. */
+int XwaEffectCause_HasExplosion(int cause);
 
 /* XwaExplosionRecord.flags. */
 enum {
@@ -68,6 +80,11 @@ enum {
 	/* The hull explosion that the game forces at the end of a dying ship, at the centre of its first main
 	   hull mesh. */
 	XWA_EXPLOSION_RECORD_FINAL = 1u << 3,
+	/* A hit on the model's bounding box instead of one of its faces: the point is on the box, off the hull,
+	   there's no normal, and `component` is the mesh nearest the point. */
+	XWA_EXPLOSION_RECORD_BOX_HIT = 1u << 4,
+	/* The hit left a new mark on the hull. */
+	XWA_EXPLOSION_RECORD_HULL_MARK = 1u << 5,
 };
 
 /* Why an explosion was made, and what blew up. Lengths and points are in game units. Points and normals are
@@ -83,7 +100,11 @@ typedef struct XwaExplosionRecord {
 							 target. XWA_EFFECT_RECORD_NO_SLOT when there's none */
 	uint16_t source_type; /* its object type when the explosion started, 0 when there's no source */
 	uint16_t weapon_type; /* the projectile's type, for hits and detonations; 0 otherwise */
-	uint16_t component; /* the mesh, for component and hull explosions; XWA_EFFECT_RECORD_NO_MESH otherwise */
+	uint16_t component; /* the mesh, for component and hull explosions, broken-off parts and box hits;
+						   XWA_EFFECT_RECORD_NO_MESH otherwise */
+	/* The model that `component` is a mesh of: the source's type, or for a broken-off part, its craft's. 0
+	   without a component. A part_detached event's rules match this type. */
+	uint16_t model_type;
 	int32_t source_length; /* the length of what blew up, before the genus rules divide it */
 	/* The source's orientation when the explosion started, as XwaFlightObject.rows: side, forward and up
 	   (Q15). A craft that becomes its explosion keeps its heading and pitch, but not its roll. */
@@ -106,8 +127,9 @@ typedef struct XwaExplosionRecord {
 	uint32_t lifetime_ticks;
 } XwaExplosionRecord;
 
-/* An explosion that the game tried to make and couldn't, because no slot was free. The record has no object,
- * so no group: start_tick is when the game tried. */
+/* An event that has an effect but no explosion object: an explosion that the game tried to make and couldn't,
+ * because no slot was free, or an event without an explosion (XwaEffectCause_HasExplosion is 0 for its cause).
+ * start_tick is when it happened. */
 typedef struct XwaExplosionEvent {
 	XwaExplosionRecord record;
 	int32_t world_pos[3];
@@ -124,75 +146,25 @@ typedef struct XwaDyingRecord {
 	XwaExplosionRecord record;
 } XwaDyingRecord;
 
-/* The call sites of the classic particle effects. A site makes one particle effect type, or picks one of
- * several types. */
-typedef enum XwaParticleSite {
-	XWA_PARTICLE_SITE_NONE = 0,
-	XWA_PARTICLE_SITE_CHAFF,               /* a craft drops chaff: type 10 */
-	XWA_PARTICLE_SITE_FLARE,               /* a flare is launched: type 12 */
-	XWA_PARTICLE_SITE_COMPONENT_DESTROYED, /* types 11 and 8 */
-	XWA_PARTICLE_SITE_PART_DETACHED,       /* a part breaks off: type 3 */
-	XWA_PARTICLE_SITE_HULL_EXPLOSION,      /* a dying ship's hull explosion: type 8, 5 or 0 */
-	XWA_PARTICLE_SITE_FIGHTER_DESTROYED,   /* type 6, in the world */
-	XWA_PARTICLE_SITE_CRAFT_DYING,         /* type 1, or the sprites of group 2008 */
-	XWA_PARTICLE_SITE_HULL_HIT,    /* a shot hits a hull (collide_laserhitcraft): 7, 0, 8, 11, 5 or 1 */
-	XWA_PARTICLE_SITE_HIT_MARK,    /* a shot hits a craft and may leave a hull mark: 0 and 11 */
-	XWA_PARTICLE_SITE_SCRAPE,      /* a craft scrapes a surface: type 5 */
-	XWA_PARTICLE_SITE_COCKPIT_HIT, /* a hit through the player's shields, in the cockpit: 2 or 4 */
-	XWA_PARTICLE_SITE_COUNT
-} XwaParticleSite;
+/* When a craft started dropping chaff. The `chaff` rule picked `record`'s effect then, with the craft as its
+ * source. The state lasts while the game makes the chaff's particles: from the first step that the craft drops
+ * chaff to the last one, or until it stops flying normally. */
+typedef struct XwaChaffRecord {
+	uint32_t start_tick;
+	uint32_t seen_tick; /* the last step's tick that dropped chaff */
+	uint8_t active;
+	XwaExplosionRecord record;
+} XwaChaffRecord;
 
-/* The site's name ("hull_hit"), or "none". */
-const char* XwaParticleSite_Name(int site);
-
-/* XwaParticleRequest.flags. */
-enum {
-	/* offset is set. Without it, the classic code picks the place at random: a vertex of `mesh`, a cockpit
-	   hardpoint, or the owner's centre. */
-	XWA_PARTICLE_REQUEST_HAS_OFFSET = 1u << 0,
-	/* direction is set. */
-	XWA_PARTICLE_REQUEST_HAS_DIRECTION = 1u << 1,
-	/* A hit on a face of the model: offset and direction are the face's point and normal. */
-	XWA_PARTICLE_REQUEST_FACE_HIT = 1u << 2,
-	/* A hit on the model's bounding box: offset is the hit point, and there's no normal. */
-	XWA_PARTICLE_REQUEST_BOX_HIT = 1u << 3,
-	/* The target still had shields. */
-	XWA_PARTICLE_REQUEST_SHIELDED = 1u << 4,
-};
-
-/* A particle effect that a call site would make. Offsets and directions are in the model axes of the owner,
- * as for XwaExplosionRecord, in game units. */
-typedef struct XwaParticleRequest {
-	uint32_t tick;
-	uint8_t site;  /* XwaParticleSite */
-	uint8_t flags; /* XWA_PARTICLE_REQUEST_* */
-	uint8_t region;
-	uint8_t reserved;
-	uint16_t owner_slot; /* the object it's attached to, or XWA_EFFECT_RECORD_NO_SLOT in the world */
-	uint16_t owner_signature;
-	uint16_t owner_type;
-	uint16_t
-		model_type; /* the model that `mesh` belongs to: the owner's, or for a broken-off part, its craft's */
-	uint16_t mesh;  /* XWA_EFFECT_RECORD_NO_MESH when there's none */
-	uint16_t weapon_type; /* the projectile's type, for hits; 0 otherwise */
-	int32_t world_pos[3]; /* the owner's position, or the effect's place in the world */
-	float offset[3];
-	float direction[3];
-	float velocity[3]; /* an effect in the world: the velocity that the classic code gives it, the object's
-						  move direction (Q15) times its speed */
-	float spread[3];   /* half sizes, around offset, of the box in which the classic code picks the place */
-} XwaParticleRequest;
-
-/* At most this many unplaced explosions and particle requests are kept between two snapshots; past it, the
- * oldest are dropped. */
-#define XWA_EFFECT_RECORDS_MAX_EVENTS 512
-#define XWA_EFFECT_RECORDS_MAX_REQUESTS 512
+/* At most this many events are kept between two snapshots; past it, the oldest are dropped. */
+#define XWA_EFFECT_RECORDS_MAX_EVENTS 1024
 
 /* ---- the game's side ----------------------------------------------- */
 
 /* Clears every record and starts the counter at 0. Called when a mission loads. */
 void XwaEffectRecords_LoadMission(void);
-/* Advances the counter by a step's ticks. */
+/* Advances the counter by a step's ticks, at the end of the step. A craft that didn't drop chaff in the step
+   stops its chaff state. */
 void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks);
 uint32_t XwaEffectRecords_Tick(void);
 
@@ -242,11 +214,13 @@ void XwaEffectRecords_SetSource(XwaExplosionRecord* record, uint32_t sourceSlot)
 void XwaEffectRecords_SetPointFromWorld(XwaExplosionRecord* record, int32_t worldX, int32_t worldY,
 										int32_t worldZ);
 /* Sets the record's point from the last collision test, which hit its source: the face's point and normal
-   when it hit a face of the model, or the hit point when it hit the model's box. Needs the source. */
+   when it hit a face of the model, or the hit point and the mesh nearest it when it hit the model's box
+   (XWA_EXPLOSION_RECORD_BOX_HIT). Needs the source. */
 void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record);
-/* Adds the explosion that `record` describes to the unplaced explosions, at the world point. */
-void XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worldX, int32_t worldY,
-								  int32_t worldZ);
+/* Adds the explosion that `record` describes to the events, at the world point, as an explosion without a
+   slot. Returns the event's record, which can change until the end of the step. */
+XwaExplosionRecord* XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worldX,
+												 int32_t worldY, int32_t worldZ);
 /* The same, at the record's point on its source, or at the source's position without a point. The world point
    comes from the source's cached orientation, so the call changes nothing in the game. */
 void XwaEffectRecords_AddUnplacedOnSource(const XwaExplosionRecord* record);
@@ -258,37 +232,45 @@ void XwaEffectRecords_BeginDamage(uint32_t damageSourceSlot);
 void XwaEffectRecords_EndDamage(void);
 uint16_t XwaEffectRecords_DamageWeapon(void);
 
+/* collide_laserhitcraft recorded a hit on `targetSlot` in `record`: the record of its explosion's slot, or of
+   its event when it had no object. */
+void XwaEffectRecords_NoteHit(uint32_t targetSlot, XwaExplosionRecord* record);
+/* The hit that collide_laserhitcraft just recorded, on `targetSlot`, left a new hull mark: sets
+   XWA_EXPLOSION_RECORD_HULL_MARK on its record, or on its event when it had no object. The record is still open
+   until the end of the step. */
+void XwaEffectRecords_SetHullMark(uint32_t targetSlot);
+
+/* Starts the record of an event without an explosion (XwaEffectCause_HasExplosion is 0 for `cause`), with the
+   object in `sourceSlot` as its source. The caller fills in the rest, then adds it with
+   XwaEffectRecords_AddEvent. */
+void XwaEffectRecords_InitEvent(XwaExplosionRecord* record, int cause, uint32_t sourceSlot);
+/* Adds the event that `record` describes, at its source's position, and picks its effect. */
+void XwaEffectRecords_AddEvent(const XwaExplosionRecord* record);
+
+/* The craft in `slot` drops chaff in this step: the first step starts its chaff state and picks its effect. */
+void XwaEffectRecords_DropChaff(uint32_t slot);
+/* The chaff record of `slot`, or NULL when the slot is out of range. */
+XwaChaffRecord* XwaEffectRecords_Chaff(uint32_t slot);
+
 /* The craft in `slot` starts dying, with `ticks` to live. Picks its dying effect. */
 void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks);
 /* The dying record of `slot`, or NULL when the slot is out of range. */
 XwaDyingRecord* XwaEffectRecords_Dying(uint32_t slot);
 
-/* Adds a request for `site`, attached to the object in `ownerSlot` (XWA_EFFECT_RECORD_NO_SLOT: in the world,
-   at the world point that the caller sets). Sets the tick, the region, the owner's signature, type and
-   position, and the model type; the caller sets the rest. Returns the request, or NULL when the owner is out
-   of range. */
-XwaParticleRequest* XwaEffectRecords_AddParticleRequest(int site, uint32_t ownerSlot);
-/* Sets the request's place from the last collision test, which hit its owner, as
-   XwaEffectRecords_SetPointFromHit does. */
-void XwaEffectRecords_SetRequestFromHit(XwaParticleRequest* request);
-
 /* ---- the snapshot's side ------------------------------------------- */
 
-/* The unplaced explosions and the particle requests since the last XwaEffectRecords_TakePending, oldest
- * first. */
-uint32_t XwaEffectRecords_UnplacedCount(void);
-const XwaExplosionEvent* XwaEffectRecords_UnplacedAt(uint32_t index);
-uint32_t XwaEffectRecords_RequestCount(void);
-const XwaParticleRequest* XwaEffectRecords_RequestAt(uint32_t index);
+/* The events since the last XwaEffectRecords_TakePending, oldest first. */
+uint32_t XwaEffectRecords_EventCount(void);
+const XwaExplosionEvent* XwaEffectRecords_EventAt(uint32_t index);
 /* Forgets them, once the snapshot has them. Returns how many were dropped since the last call because the
-   lists were full. */
+   list was full. */
 uint32_t XwaEffectRecords_TakePending(void);
 
 /* ---- films --------------------------------------------------------- */
 
 /* Sets the counter: a film's playback starts from the value that its recording had. */
 void XwaEffectRecords_SetTick(uint32_t tick);
-/* Clears the explosion and dying records of every slot, before a film's playback restores its own. */
+/* Clears the explosion, dying and chaff records of every slot, before a film's playback restores its own. */
 void XwaEffectRecords_ClearAll(void);
 
 #ifdef __cplusplus

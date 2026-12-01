@@ -339,29 +339,22 @@ static void xwa_window_laser_bolts(void*) {
 
 /* ---- Explosions ------------------------------------------------------------- */
 
-/* The game's records of its explosions and particle effects (effect_records.h): the explosions of the
- * camera's region with their cause, and the counts of the unplaced explosions and the particle requests since
- * the window opened. */
-static uint32_t s_unplaced_seen[XWA_EFFECT_CAUSE_COUNT];
-static uint32_t s_requests_seen[XWA_PARTICLE_SITE_COUNT];
+/* The game's records of its explosions and events (effect_records.h): the explosions of the camera's region
+ * with their cause, and the counts of the events since the window opened. */
+static uint32_t s_events_seen[XWA_EFFECT_CAUSE_COUNT];
 static const XwaSnapshot* s_last_counted;
 
 static void xwa_explosions_closed(void*) {
-	memset(s_unplaced_seen, 0, sizeof s_unplaced_seen);
-	memset(s_requests_seen, 0, sizeof s_requests_seen);
+	memset(s_events_seen, 0, sizeof s_events_seen);
 	s_last_counted = nullptr;
 }
 
 static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	if (snap != s_last_counted) {
 		s_last_counted = snap;
-		for (uint32_t i = 0; i < snap->unplaced_explosion_count; i++) {
-			const uint8_t cause = snap->unplaced_explosions[i].record.cause;
-			s_unplaced_seen[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
-		}
-		for (uint32_t i = 0; i < snap->particle_request_count; i++) {
-			const uint8_t site = snap->particle_requests[i].site;
-			s_requests_seen[site < XWA_PARTICLE_SITE_COUNT ? site : 0]++;
+		for (uint32_t i = 0; i < snap->effect_event_count; i++) {
+			const uint8_t cause = snap->effect_events[i].record.cause;
+			s_events_seen[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
 		}
 	}
 	uint32_t by_cause[XWA_EFFECT_CAUSE_COUNT] = {};
@@ -392,11 +385,13 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		XwaEffectParticleCounts particles;
 		XwaEffectLayers_ParticleCounts(&particles);
 		if (particles.rings) {
-			ImGui::Text("Particles: %d alive, %d in the preview; %d born by %d emitters; %d carry a trail",
-						particles.alive[0], particles.alive[1], particles.births, particles.emitters,
-						particles.carriers);
+			ImGui::Text("Particles: %d alive, %d in the preview, %d in the cockpit; %d born by %d emitters; %d carry "
+						"a trail",
+						particles.alive[0], particles.alive[1], particles.alive[2], particles.births,
+						particles.emitters, particles.carriers);
 			ImGui::SetItemTooltip(
-				"Alive: the particles of the game's ring that may still be alive, and of the preview's.\n"
+				"Alive: the particles of the game's ring that may still be alive, of the preview's and of the\n"
+				"cockpit's.\n"
 				"Born: this frame's births, and the emitters that made them.\n"
 				"Carry a trail: the particles whose trail is being made, moved on the CPU.");
 			if (particles.births_dropped != 0 || particles.carriers_dropped != 0) {
@@ -414,10 +409,10 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	if (ImGui::BeginTable("explosion_causes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
 		ImGui::TableSetupColumn("Cause");
 		ImGui::TableSetupColumn("Now");
-		ImGui::TableSetupColumn("Dropped");
+		ImGui::TableSetupColumn("Events");
 		ImGui::TableHeadersRow();
 		for (int c = 1; c < XWA_EFFECT_CAUSE_COUNT; c++) {
-			if (by_cause[c] == 0 && s_unplaced_seen[c] == 0) {
+			if (by_cause[c] == 0 && s_events_seen[c] == 0) {
 				continue;
 			}
 			ImGui::TableNextRow();
@@ -426,20 +421,12 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 			ImGui::TableNextColumn();
 			ImGui::Text("%u", by_cause[c]);
 			ImGui::TableNextColumn();
-			ImGui::Text("%u", s_unplaced_seen[c]);
+			ImGui::Text("%u", s_events_seen[c]);
 		}
 		ImGui::EndTable();
 	}
-	ImGui::SetItemTooltip("Dropped: explosions that the game didn't make because it had no free slot, since this\n"
-						  "window opened.");
-	if (ImGui::TreeNode("Particle requests since the window opened")) {
-		for (int site = 1; site < XWA_PARTICLE_SITE_COUNT; site++) {
-			if (s_requests_seen[site] != 0) {
-				ImGui::BulletText("%s: %u", XwaParticleSite_Name(site), s_requests_seen[site]);
-			}
-		}
-		ImGui::TreePop();
-	}
+	ImGui::SetItemTooltip("Events, since this window opened: the explosions that the game didn't make because it\n"
+						  "had no free slot, and for the causes without an explosion, the events.");
 	if (ImGui::TreeNode("Explosions")) {
 		if (ImGui::BeginTable("explosion_list", 10,
 							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |

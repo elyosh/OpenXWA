@@ -155,11 +155,22 @@ typedef enum XwaEffectPointLightKind {
 	XWA_EFFECT_POINT_LIGHT_FLIPBOOK = 0,
 	/* rgb is in watts per channel, from the effect's light curve, already scaled by its strength */
 	XWA_EFFECT_POINT_LIGHT_WATTS,
+	/* an emitter's light (XwaEffectEmitter.light_group): with a group of the particle lights (group >= 0), the
+	   flight renderer takes its colour, power and fade from the particle_lights settings, and the group
+	   craft_damage is player_craft_damage on the player's craft (source_slot); with group -1, rgb is in watts
+	   per channel and `fades` says whether it fades. `fade` is how much of its life is left, 1 to 0: a light
+	   that fades is multiplied by it. */
+	XWA_EFFECT_POINT_LIGHT_PARTICLES,
 } XwaEffectPointLightKind;
 
 /* An effect's light, at the explosion's position. */
 typedef struct XwaEffectPointLight {
 	uint8_t kind; /* XwaEffectPointLightKind */
+	int8_t group; /* XWA_EFFECT_POINT_LIGHT_PARTICLES */
+	uint8_t fades;
+	float fade;
+	uint16_t source_slot;  /* what the effect is on, XWA_EFFECT_RECORD_NO_SLOT for nothing */
+	uint8_t cockpit;       /* in the cockpit, from a hit seen from the cockpit */
 	uint32_t effect_id;
 	double world[3];
 	float scene_pos[3];
@@ -218,11 +229,17 @@ int XwaEffectLayers_PreviewShowing(void);
  * that have particles. */
 int XwaEffectLayers_ParticleRingCount(void);
 const AeronSceneParticlesDesc* XwaEffectLayers_ParticleRing(int index);
+/* Where ring `index` of XwaEffectLayers_ParticleRing has its origin in the game's world, for a view in a space of
+ * its own, such as the targeting computer's. Returns 0 when there's no such ring. */
+int XwaEffectLayers_ParticleRingOrigin(int index, double world[3]);
+/* The cockpit's ring, when it has particles: the hits seen from the cockpit, in the cockpit's space. Only the
+ * cockpit view draws it. NULL otherwise. */
+const AeronSceneParticlesDesc* XwaEffectLayers_CockpitRing(void);
 
 /* For the debug window. */
 typedef struct XwaEffectParticleCounts {
 	int rings;            /* 1 when an emitter draws something, so the rings exist */
-	int alive[2];         /* the particles that may be alive in the game's ring and in the preview's */
+	int alive[3]; /* the particles that may be alive in the game's ring, the preview's and the cockpit's */
 	int births, emitters; /* this frame: the particles born, and the emitters that made them */
 	int carriers;         /* the particles that carry a trail */
 	/* since the flight began: the births left out because a frame had too many, and the trails left out

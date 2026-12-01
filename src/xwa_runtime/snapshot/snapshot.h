@@ -474,6 +474,12 @@ typedef struct XwaFlightObject {
 	 * explosion_records (XwaDyingRecord.record): its source is the craft.
 	 * NULL when the rule gives none, or the rule says `none`. */
 	const XwaExplosionRecord* dying;
+	/* A craft that drops chaff: the tick it started (XwaChaffRecord), and the
+	 * effect that the `chaff` rule gave it, in the snapshot's
+	 * explosion_records, with the craft as its source. NULL when it doesn't
+	 * drop chaff, or the rule gives it none. */
+	uint32_t chaff_start_tick;
+	const XwaExplosionRecord* chaff;
 	uint8_t eg_working;         /* CraftData.workingSubsystems != 0 */
 	uint8_t eg_shield_redirect; /* CraftData.shieldRedirect */
 	uint8_t eg_laser_redirect;  /* CraftData.laserRedirect */
@@ -924,72 +930,6 @@ typedef struct XwaTrailEmitter {
 	uint16_t point_count;
 } XwaTrailEmitter;
 
-/* ---- particles -----------------------------------------------------
- * Persistent particle-system state flattened after the classic effects pass.
- * Local/object-attached coordinates are normalized to world-space points at
- * capture; the HD driver still owns camera-facing geometry and projection. */
-
-typedef enum XwaParticleSourceKind {
-	XWA_PARTICLE_SOURCE_WORLD = 0,
-	XWA_PARTICLE_SOURCE_OBJECT = 1,
-} XwaParticleSourceKind;
-
-typedef enum XwaParticleBillboardMode {
-	XWA_PARTICLE_BILLBOARD_FACING = 0,
-	XWA_PARTICLE_BILLBOARD_STRETCHED = 1,
-	/* Object-local stretched path: tail factor 0.1, 4x width and the
-	 * classic per-axis minimum-width behavior. */
-	XWA_PARTICLE_BILLBOARD_STRETCHED_LOCAL = 2,
-} XwaParticleBillboardMode;
-
-/* Exact large-scale world anchor plus a small float displacement. The HD
- * renderer subtracts its integer origin before converting the sum to float. */
-typedef struct XwaPreciseWorldPoint {
-	int32_t base[3];
-	float offset[3];
-} XwaPreciseWorldPoint;
-
-typedef struct XwaParticle {
-	uint32_t stable_id; /* modern allocation generation; never an engine pointer */
-	XwaPreciseWorldPoint world_pos;
-	XwaPreciseWorldPoint tail_world_pos; /* stretched modes only */
-	uint32_t argb_color;                 /* packed legacy D3D AARRGGBB */
-	float size_scale;                    /* particle.size * template.billboardScale */
-	uint16_t texture_frame;              /* resolved classic frame, 1-based */
-} XwaParticle;
-
-typedef struct XwaParticleEffect {
-	uint32_t stable_id;
-	uint16_t owner_slot;      /* 0xffff for world-list effects */
-	uint16_t owner_signature; /* 0 for world-list effects */
-	uint8_t source_kind;      /* XwaParticleSourceKind */
-	uint8_t render_region;    /* slot-derived for object effects; local for world effects */
-	uint8_t effect_type;
-	uint8_t billboard_mode; /* XwaParticleBillboardMode */
-	/* The classic dispatcher suppresses only the top-level object-local
-	 * path for the local player in external/film views. Child effects are
-	 * camera-facing and do not inherit this gate. */
-	uint8_t hide_owner_external;
-	uint8_t hide_owner_film;
-	uint8_t point_light; /* intended effect-origin light; object effects only */
-	/* The effect's age, and its life in game ticks (-1: no end). */
-	int32_t age_ticks;
-	int32_t lifetime_ticks;
-	uint16_t texture_object_type;
-	uint32_t render_flags; /* legacy material/filter state */
-	XwaPreciseWorldPoint emitter_world_pos;
-	/* The direction that the emitter's cone is around, at unit length, in
-	 * the owner's model axes (from the effect's base yaw and pitch), and the
-	 * owner's orientation that turns it into the world:
-	 * world = x * owner_rows[0..2] + y * owner_rows[3..5] + z * owner_rows[6..8].
-	 * The identity for an effect in the world, whose particles leave in
-	 * every direction. */
-	float direction[3];
-	float owner_rows[9];
-	uint32_t first_particle;
-	uint16_t particle_count;
-} XwaParticleEffect;
-
 /* ---- HUD channel --------------------------------------------------- */
 
 /* Both radar scopes, with HUD_RADAR_MAX_BLIPS blips each. */
@@ -1285,10 +1225,7 @@ typedef struct XwaHudState {
 #define XWA_SNAP_MAX_TRAIL_EMITTERS 2048
 #define XWA_SNAP_MAX_TRAIL_POINTS 16384
 #define XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER 256
-#define XWA_SNAP_MAX_PARTICLE_EFFECTS 36
-#define XWA_SNAP_MAX_PARTICLES 3600
-#define XWA_SNAP_MAX_UNPLACED_EXPLOSIONS XWA_EFFECT_RECORDS_MAX_EVENTS
-#define XWA_SNAP_MAX_PARTICLE_REQUESTS XWA_EFFECT_RECORDS_MAX_REQUESTS
+#define XWA_SNAP_MAX_EFFECT_EVENTS XWA_EFFECT_RECORDS_MAX_EVENTS
 #define XWA_SNAP_MAX_OPT_ASSETS 1024
 #define XWA_SNAP_OPT_NAME_MAX 64        /* XWA_MODEL_SOURCE_KEY_MAX */
 #define XWA_SNAP_MAX_TEXTURE_ASSETS 720 /* at least OBJ_Count, 709 */
@@ -1465,14 +1402,12 @@ typedef struct XwaSnapshot {
 	/* The counter of effect_records.h when the flight was captured: the
 	 * ticks since the mission loaded, which the records' times count. */
 	uint32_t effect_tick;
-	/* The explosions that the game tried to make in the camera's region since
-	 * the last snapshot and couldn't place, for lack of a slot, and the
-	 * particle effects that its call sites asked for there, oldest first
-	 * (effect_records.h). */
-	XwaExplosionEvent unplaced_explosions[XWA_SNAP_MAX_UNPLACED_EXPLOSIONS];
-	uint32_t unplaced_explosion_count;
-	XwaParticleRequest particle_requests[XWA_SNAP_MAX_PARTICLE_REQUESTS];
-	uint32_t particle_request_count;
+	/* The events of the camera's region since the last snapshot, oldest first
+	 * (effect_records.h): the explosions that the game tried to make and
+	 * couldn't place, for lack of a slot, and the events without an
+	 * explosion. */
+	XwaExplosionEvent effect_events[XWA_SNAP_MAX_EFFECT_EVENTS];
+	uint32_t effect_event_count;
 	XwaFlightMapState flight_map;
 	XwaFlightCamera flight_camera;
 	uint8_t flight_camera_valid;
@@ -1502,10 +1437,6 @@ typedef struct XwaSnapshot {
 	uint32_t trail_emitter_count;
 	XwaTrailPoint trail_points[XWA_SNAP_MAX_TRAIL_POINTS];
 	uint32_t trail_point_count;
-	XwaParticleEffect particle_effects[XWA_SNAP_MAX_PARTICLE_EFFECTS];
-	uint32_t particle_effect_count;
-	XwaParticle particles[XWA_SNAP_MAX_PARTICLES];
-	uint32_t particle_count;
 	XwaHudState hud;
 	uint32_t dropped_records; /* emits lost to the caps this tick */
 
