@@ -1124,10 +1124,11 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	if (Aeron_DebugUiVisible() && snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
-	/* The effects preview and its test particles run on their own clock, so a paused flight is drawn on every
-	 * frame while they show. */
-	if ((XwaEffectLayers_PreviewShowing() || XwaEffectLayers_ParticleCount() >= 0 ||
-		 XwaEffectLayers_ReloadPending()) &&
+	/* The effects preview and its particles run on their own clock, so a paused flight is drawn on every frame
+	 * while they show. */
+	XwaEffectParticleCounts particles;
+	XwaEffectLayers_ParticleCounts(&particles);
+	if ((XwaEffectLayers_PreviewShowing() || particles.alive[1] > 0 || XwaEffectLayers_ReloadPending()) &&
 		snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
@@ -1257,6 +1258,11 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 			}
 			if (ship_sync == XWA_REMASTER_SHIP_SYNC_COMPLETE && environment_needs_prepare) {
 				XwaRemasterEnvironment_Prepare(upload_cmd, snap);
+			}
+			/* the effects' flat flipbooks whose pictures come from the new mission's art */
+			if (ship_sync == XWA_REMASTER_SHIP_SYNC_COMPLETE && texture_assets_prepared &&
+				!process_assets_need_prepare) {
+				XwaEffectLayers_PrepareMission(g.assets);
 			}
 		}
 		Aeron_GpuDebugPop(upload_cmd);

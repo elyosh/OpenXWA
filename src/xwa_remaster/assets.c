@@ -1352,6 +1352,28 @@ void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a) {
 
 int XwaRemasterAssets_EffectVolumeGroup(int volume_index) { return -1 - volume_index; }
 
+const char* XwaRemasterAssets_GroupArt(const XwaRemasterAssets* a, int group) {
+	return a ? assets_group_source(a, group) : "";
+}
+
+int XwaRemasterAssets_PreferOriginal2d(const XwaRemasterAssets* a) { return a && a->prefer_original_2d; }
+
+int XwaRemasterAssets_LoadOriginalGroup(XwaRemasterAssets* a, int group, Xwa2dFrameSet* out) {
+	char error[256] = { 0 };
+	memset(out, 0, sizeof *out);
+	if (!a || !a->original_reader || group <= 0)
+		return 0;
+	const XwaRemasterOriginal2dLoadStatus status =
+		XwaRemasterOriginal2d_LoadDatGroup(a->original_reader, group, out, error, sizeof error);
+	if (status == XWA_REMASTER_ORIGINAL_2D_LOAD_FAILED)
+		Aeron_LogWarn("xwa.remaster", "2D group %d: original load failed: %s", group, error);
+	if (status != XWA_REMASTER_ORIGINAL_2D_LOAD_SUCCESS || out->count <= 0) {
+		Xwa2dFrameSet_Free(out);
+		return 0;
+	}
+	return 1;
+}
+
 int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int frame_index0, XwaAssetRef* out) {
 	if (!a || !out || frame_index0 < 0) {
 		return 0;

@@ -389,6 +389,23 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		ImGui::SetItemTooltip(
 			"Craft whose dying rule gives them an effect: its layers on the craft, and the\n"
 			"effects of its while_dying entries.");
+		XwaEffectParticleCounts particles;
+		XwaEffectLayers_ParticleCounts(&particles);
+		if (particles.rings) {
+			ImGui::Text("Particles: %d alive, %d in the preview; %d born by %d emitters; %d carry a trail",
+						particles.alive[0], particles.alive[1], particles.births, particles.emitters,
+						particles.carriers);
+			ImGui::SetItemTooltip(
+				"Alive: the particles of the game's ring that may still be alive, and of the preview's.\n"
+				"Born: this frame's births, and the emitters that made them.\n"
+				"Carry a trail: the particles whose trail is being made, moved on the CPU.");
+			if (particles.births_dropped != 0 || particles.carriers_dropped != 0) {
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%d births and %d trails left out",
+								   particles.births_dropped, particles.carriers_dropped);
+				ImGui::SetItemTooltip("Since the flight started: births beyond a frame's limit, and trails\n"
+									  "beyond the limit of particles that carry one.");
+			}
+		}
 	}
 	if (by_cause[0] != 0) {
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%u without a cause", by_cause[0]);
@@ -572,58 +589,6 @@ static void xwa_explosion_preview(void) {
 	}
 }
 
-/* The test particles (XwaEffectLayers_StartParticles), at the preview's distance and on its clock. The
- * flipbook is kept by name, since a reload can change the indices. */
-static char s_particle_flipbook[XWA_EFFECT_NAME_MAX];
-static XwaParticlePreview s_particles = { 0, 40.0f, 3.0f, 5.0f, 30.0f, 5.0f, 20.0f, 150.0f };
-
-static void xwa_particle_preview(void) {
-	int index = -1;
-	for (int i = 0; i < XwaEffects_SixwayCount(); i++) {
-		if (strcmp(XwaEffects_SixwayAt(i), s_particle_flipbook) == 0) {
-			index = i;
-		}
-	}
-	if (ImGui::BeginCombo("Flipbook", index >= 0 ? s_particle_flipbook : "")) {
-		for (int i = 0; i < XwaEffects_SixwayCount(); i++) {
-			const char* name = XwaEffects_SixwayAt(i);
-			if (ImGui::Selectable(name, i == index)) {
-				snprintf(s_particle_flipbook, sizeof s_particle_flipbook, "%s", name);
-				index = i;
-			}
-		}
-		ImGui::EndCombo();
-	}
-	ImGui::SliderFloat("Rate (per s)", &s_particles.rate_per_s, 1.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("Lifetime (s)", &s_particles.lifetime_s, 0.2f, 20.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("Launch speed (m/s)", &s_particles.speed_m_per_s, 0.0f, 200.0f, "%.1f");
-	ImGui::SliderFloat("Cone (degrees)", &s_particles.cone_degrees, 0.0f, 180.0f, "%.0f");
-	float size[2] = { s_particles.size_start_m, s_particles.size_end_m };
-	if (ImGui::SliderFloat2("Size at birth, at death (m)", size, 0.1f, 500.0f, "%.1f", ImGuiSliderFlags_Logarithmic)) {
-		s_particles.size_start_m = size[0];
-		s_particles.size_end_m = size[1];
-	}
-	ImGui::BeginDisabled(index < 0);
-	if (ImGui::Button("Emit")) {
-		s_particles.flipbook = index;
-		s_particles.distance_m = s_preview.distance_m;
-		XwaEffectLayers_SetPreviewSpeed(s_preview.speed);
-		XwaEffectLayers_StartParticles(&s_particles);
-	}
-	ImGui::EndDisabled();
-	ImGui::SameLine();
-	const int alive = XwaEffectLayers_ParticleCount();
-	ImGui::BeginDisabled(alive < 0);
-	if (ImGui::Button("Stop##particles")) {
-		XwaEffectLayers_StopParticles();
-	}
-	ImGui::EndDisabled();
-	if (alive >= 0) {
-		ImGui::SameLine();
-		ImGui::Text("%d alive", alive);
-	}
-}
-
 static void xwa_window_explosions(void*) {
 	const XwaSnapshot* snap = XwaSnapshot_Current();
 	if (ImGui::CollapsingHeader("Causes", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -635,8 +600,6 @@ static void xwa_window_explosions(void*) {
 	}
 	if (snap != nullptr && snap->scene_kind == XWA_SCENE_FLIGHT && ImGui::CollapsingHeader("Preview")) {
 		xwa_explosion_preview();
-		ImGui::SeparatorText("Particles");
-		xwa_particle_preview();
 	}
 	if (!ImGui::CollapsingHeader("Volume explosions")) {
 		return;

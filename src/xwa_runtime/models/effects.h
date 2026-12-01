@@ -1,11 +1,11 @@
 #ifndef XWA_RUNTIME_MODELS_EFFECTS_H
 #define XWA_RUNTIME_MODELS_EFFECTS_H
 
-/* Effects: named effects made of layers, and the rules that pick an effect for each explosion
- * (modding/effects.md). OpenXWA's stock file, resources/remaster/effects/effects.yaml, is read first, then
- * the mod's flight/effects/effects.yaml. A mod's effect replaces the stock effect with the same name. A
- * mod's rule for a cause comes first; when it gives an explosion no effect, the stock rule for that cause is
- * used.
+/* Effects: named effects made of layers, the emitters of their particles, and the rules that pick an effect
+ * for each explosion (modding/effects.md). OpenXWA's stock file, resources/remaster/effects/effects.yaml, is
+ * read first, then the mod's flight/effects/effects.yaml. A mod's effect or emitter replaces the stock one
+ * with the same name. A mod's rule for a cause comes first; when it gives an explosion no effect, the stock
+ * rule for that cause is used.
  *
  * A rule picks the effect from the explosion's record (effect_records.h): its cause, the genus and object
  * type of what blew up or was hit, the weapon, and whether the target still had shields. A model's settings
@@ -33,8 +33,8 @@ extern "C" {
 
 #define XWA_EFFECTS_MOD_PATH "flight/effects/effects.yaml"
 #define XWA_EFFECTS_STOCK_PATH "remaster/effects/effects.yaml"
-/* The mod's folders of the six-way flipbooks (<name>_sixway.yaml) and the volumes (<name>.volume and
- * <name>.yaml) that the effects use. */
+/* The mod's folders of the six-way flipbooks (<name>_sixway.yaml), the flat flipbooks (<name>_flat.yaml)
+ * and the volumes (<name>.volume and <name>.yaml) that the effects use. */
 #define XWA_EFFECTS_FLIPBOOK_DIR "flight/effects/flipbooks"
 #define XWA_EFFECTS_VOLUME_DIR "flight/effects/volumes"
 
@@ -82,7 +82,18 @@ typedef enum XwaEffectLayerKind {
 	XWA_EFFECT_LAYER_SPRITE,
 	XWA_EFFECT_LAYER_FLASH,
 	XWA_EFFECT_LAYER_SHOCKWAVE,
+	XWA_EFFECT_LAYER_PARTICLES, /* an emitter of particles */
+	/* a list of variants, one of which is drawn for each explosion: first_variant and variant_count */
+	XWA_EFFECT_LAYER_VARIANTS,
 } XwaEffectLayerKind;
+
+/* A layer's `when: {object: ...}`: whether it's drawn only when the game placed an explosion object for the
+ * event, or only when it didn't. */
+typedef enum XwaEffectWhen {
+	XWA_EFFECT_WHEN_ALWAYS = 0,
+	XWA_EFFECT_WHEN_OBJECT,
+	XWA_EFFECT_WHEN_NO_OBJECT,
+} XwaEffectWhen;
 
 typedef enum XwaEffectOffsetKind {
 	XWA_EFFECT_OFFSET_NONE = 0,
@@ -196,7 +207,89 @@ typedef struct XwaEffectLayer {
 	XwaEffectLength min_distance;
 	/* flash: no lens flare farther than this from the camera, in metres; 0 for no limit */
 	float max_distance_m;
+	/* particles: the emitter, an index for XwaEffects_Emitter, or -1 when there's none of its name. With its
+	   own `emitter` keys, the layer has an emitter of its own, without a name. */
+	int emitter;
+	/* variants: the layer's variants, an index for XwaEffects_Variant, and their count */
+	int first_variant, variant_count;
+	uint8_t when; /* XwaEffectWhen */
 } XwaEffectLayer;
+
+/* What an emitter's particles look like. */
+typedef enum XwaEffectLookKind {
+	XWA_EFFECT_LOOK_NONE = 0, /* nothing: its particles only carry their trails */
+	XWA_EFFECT_LOOK_SIXWAY,   /* the six-way flipbook `look_asset` */
+	/* a flat flipbook: image group `look_group`, or when it's 0, the file flipbooks/<look_asset>_flat.yaml */
+	XWA_EFFECT_LOOK_FLAT,
+} XwaEffectLookKind;
+
+/* The direction an emitter's particles leave in. */
+typedef enum XwaEffectEmitDirection {
+	XWA_EFFECT_EMIT_RANDOM = 0,
+	XWA_EFFECT_EMIT_NORMAL, /* the effect's normal */
+	XWA_EFFECT_EMIT_VECTOR, /* direction_vector, in the effect's axes */
+} XwaEffectEmitDirection;
+
+/* How a particle plays its look. */
+typedef enum XwaEffectPlay {
+	XWA_EFFECT_PLAY_LIFE = 0,     /* the flipbook or the pictures once over its life */
+	XWA_EFFECT_PLAY_SPEED,        /* a six-way flipbook at play_rate times its speed */
+	XWA_EFFECT_PLAY_FRAMES_PER_S, /* a flat flipbook's pictures at play_rate a second */
+} XwaEffectPlay;
+
+/* An emitter of particles, as the file gives it (15.3 and 15.4 of the effects' keys). Times are in
+ * milliseconds and angles in degrees. Vectors are in the effect's axes: x right, y up, z forward. Each range is
+ * drawn for each copy of its layer (the emitter's own values) or for each particle (the particles' values). */
+typedef struct XwaEffectEmitter {
+	char name[XWA_EFFECT_NAME_MAX]; /* "" for a layer's own emitter */
+	/* the look: its kind, its flipbook, whether it loops (six-way: from loop_from_ms to loop_to_ms, 0 for the
+	   end; flat: its pictures play again), and the six-way settings of 13.1 */
+	uint8_t look_kind; /* XwaEffectLookKind */
+	char look_asset[XWA_EFFECT_NAME_MAX];
+	int look_group;
+	uint8_t look_loop;
+	float loop_from_ms, loop_to_ms;
+	float smoke_tint[3], fire_tint[3], smoke_lighting;
+	int fire_ramp_count;
+	float fire_ramp_at[XWA_EFFECT_RAMP_MAX], fire_ramp_color[XWA_EFFECT_RAMP_MAX][3];
+	uint8_t mirror; /* XwaEffectMirror */
+	/* where particles are born: offset_m from the layer's copy, plus a point in `spread` (a sphere or a disc
+	   across spread_axis), and in which direction they leave: within cone_degrees of `direction`, or with
+	   cone_pair, up to cone_pair_degrees[0] up or down and then cone_pair_degrees[1] sideways */
+	float offset_m[3];
+	uint8_t direction; /* XwaEffectEmitDirection */
+	float direction_vector[3];
+	XwaEffectRange cone_degrees;
+	uint8_t cone_pair;
+	float cone_pair_degrees[2];
+	uint8_t spread;      /* XWA_EFFECT_SPREAD_NONE, _SPHERE or _DISC */
+	uint8_t spread_axis; /* XwaEffectAxis */
+	XwaEffectLength spread_length;
+	/* how many: a burst when it starts, with its directions spread evenly over the cone (even, moved by up to
+	   jitter_degrees), then rate_per_s a second and rate_per_m a metre that it travels, for emit_ms or, with
+	   emit_whole_life, as long as its effect is alive; at most max_alive alive at once */
+	XwaEffectRange burst;
+	uint8_t even;
+	XwaEffectRange jitter_degrees, rate_per_s, rate_per_m, emit_ms, max_alive, inherit_velocity;
+	uint8_t emit_whole_life, has_emit_ms;
+	/* each particle */
+	XwaEffectRange lifetime_ms, birth_age_ms, speed_m_per_s, birth_distance_m, drag_per_s;
+	float acceleration_m_per_s2[3];
+	XwaEffectRange size_start_m, size_end_m, size_power, opacity_start, opacity_end;
+	XwaEffectRange color_start[3], color_end[3], fire_start, fire_end;
+	/* a single value instead of {start, end}: one draw for both */
+	uint8_t size_same, opacity_same, color_same, fire_same;
+	uint8_t random_roll; /* 1: a random roll; 0: roll_degrees */
+	XwaEffectRange roll_degrees, roll_rate_degrees, stretch_ms;
+	uint8_t play; /* XwaEffectPlay */
+	XwaEffectRange play_rate;
+	/* the emitter that each particle carries, an index for XwaEffects_Emitter, or -1 */
+	int trail;
+	char trail_name[XWA_EFFECT_NAME_MAX];
+	/* where it was written, for messages */
+	const char* path;
+	int line;
+} XwaEffectEmitter;
 
 typedef enum XwaEffectLightFrom {
 	XWA_EFFECT_LIGHT_NONE = 0,
@@ -308,6 +401,8 @@ const XwaEffect* XwaEffects_Effect(int index);
 const XwaEffectVariant* XwaEffects_Variant(int index);
 const XwaEffectLayer* XwaEffects_Layer(int index);
 const XwaEffectDyingEntry* XwaEffects_DyingEntry(int index);
+int XwaEffects_EmitterCount(void);
+const XwaEffectEmitter* XwaEffects_Emitter(int index);
 /* Variant `variant` of effect `effect`, or NULL when either doesn't exist. */
 const XwaEffectVariant* XwaEffects_EffectVariant(int effect, int variant);
 /* The index of the effect named `name`, or -1. */
@@ -367,12 +462,25 @@ float XwaEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionR
 /* What the record's lengths are multiplied by: its model's `scale`, 1 without one. */
 float XwaEffects_Scale(const XwaExplosionRecord* record);
 
+/* The variant of layer of variants `layer_index` for the explosion of `record`: each as likely as its weight,
+ * picked apart from the effect's variant and from the other such layers. An index for XwaEffects_Variant, or -1
+ * when it has none. */
+int XwaEffects_LayerVariant(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
+/* Whether layer `layer_index` is drawn for an event that has an explosion object (`has_object`) or not: its
+ * `when`. */
+int XwaEffects_LayerWhen(int layer_index, int has_object);
+
 /* What the effects use, so that it can be loaded with a mission: the image groups of the sprite, flash and
- * shockwave layers, the six-way flipbooks and the volumes, each listed once. */
+ * shockwave layers, the six-way flipbooks of the six-way layers and of the emitters' looks, the flat flipbooks of
+ * the emitters' looks (an image group, or a name for flipbooks/<name>_flat.yaml) and the volumes, each listed
+ * once. */
 int XwaEffects_ImageGroupCount(void);
 int XwaEffects_ImageGroupAt(int index);
 int XwaEffects_SixwayCount(void);
 const char* XwaEffects_SixwayAt(int index);
+int XwaEffects_FlatCount(void);
+/* Flat flipbook `index`: its image group, or 0 with its name in `name`. */
+int XwaEffects_FlatAt(int index, const char** name);
 int XwaEffects_VolumeCount(void);
 const char* XwaEffects_VolumeAt(int index);
 
@@ -428,6 +536,16 @@ typedef enum XwaEffectKey {
 	XWA_EFFECT_KEY_DYING_TIME,
 	XWA_EFFECT_KEY_DYING_COUNT,
 	XWA_EFFECT_KEY_DYING_DELAY,
+	/* a layer of variants: the one it draws */
+	XWA_EFFECT_KEY_LAYER_VARIANT,
+	/* the values of the emitter of a copy of a particles layer: the seed of its particles' values, and its
+	   own */
+	XWA_EFFECT_KEY_EMITTER_SEED,
+	XWA_EFFECT_KEY_BURST,
+	XWA_EFFECT_KEY_RATE_PER_S,
+	XWA_EFFECT_KEY_RATE_PER_M,
+	XWA_EFFECT_KEY_EMIT,
+	XWA_EFFECT_KEY_MAX_ALIVE,
 } XwaEffectKey;
 
 /* A hash of an explosion (its id and start tick), a layer, a copy of the layer and a key. */

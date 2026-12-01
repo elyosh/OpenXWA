@@ -617,6 +617,9 @@ static int cmd_ensure_targets(int width, int height) {
 	}
 	AeronScene_SetClearColor(s_cmd.scene, (const float[4]) { 0, 0, 0, 0 });
 	AeronScene_SetEffectAtlas(s_cmd.scene, XwaRemasterShip_EffectAtlas());
+	/* with the scene, rather than at the first explosion that the targeting computer shows */
+	if (XwaEffectLayers_DrawsSixway() && !AeronScene_PrepareSixwayEffects(s_cmd.scene))
+		Aeron_LogWarn("xwa.hud", "CMD PiP: the six-way sprites' pipelines couldn't be created");
 	s_cmd.rt_w = width;
 	s_cmd.rt_h = height;
 	s_cmd.scene_requested_samples = requested_samples;

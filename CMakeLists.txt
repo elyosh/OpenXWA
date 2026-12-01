@@ -415,6 +415,9 @@ target_link_libraries(xwa_remaster
         aeron_scene
         aeron_asset
         xwa_2d_formats
+    PRIVATE
+        # the BC7 encoder, for the original game's pictures in the effects' flat flipbooks
+        imgbake
 )
 
 # OpenXWA-owned scene shaders use Aeron's cross-platform shader pipeline and

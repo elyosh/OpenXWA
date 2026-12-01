@@ -2310,7 +2310,7 @@ int XwaRemasterFlight_PrepareProcessAssets(AeronCommandBuffer* cmd, XwaRemasterA
 	/* The volume explosions' assets, shaders and streaming pool, so that the
 	 * first explosion doesn't wait for them. They're optional: a failure
 	 * leaves the classic explosions. */
-	(void)XwaEffectLayers_Load();
+	(void)XwaEffectLayers_Load(assets);
 	if (s.volume_explosions.enabled && XwaVolumeExplosions_AssetCount() > 0) {
 		(void)AeronVolumeEffect_PrepareGpu();
 	}
@@ -6533,13 +6533,22 @@ static void fl_prepare_meshes(void) {
 	/* The glow marks' overlays (glow_marks.c) depend on the scene too. Made
 	 * at the first mark instead, they held up its frame by 3 to 8 ms. */
 	const int overlays = AeronScene_PrepareMeshOverlays(s.scene);
-	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s) and the glow marks prepared in %.1f ms", models,
-				  (double)(Aeron_NowUs() - start_us) / 1000.0);
+	/* So do the effects' six-way sprites and particles. Made at the first
+	 * explosion instead, they held up its frame, by 185 ms when the shaders
+	 * weren't in the system's cache yet. */
+	const int sixway = !XwaEffectLayers_DrawsSixway() || AeronScene_PrepareSixwayEffects(s.scene);
+	const int particles = !XwaEffectLayers_DrawsParticles() || AeronScene_PrepareParticles(s.scene);
+	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s), the glow marks and the effects prepared in %.1f ms",
+				  models, (double)(Aeron_NowUs() - start_us) / 1000.0);
 	if (failed) {
 		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of %u model(s) couldn't all be created", failed);
 	}
 	if (!overlays) {
 		Aeron_LogWarn("xwa.remaster", "flight: the glow marks' pipelines couldn't be created");
+	}
+	if (!sixway || !particles) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' %s couldn't be created",
+					  !sixway && !particles ? "six-way sprites and particles" : !sixway ? "six-way sprites" : "particles");
 	}
 }
 
@@ -9169,7 +9178,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 								 : NULL,
 							 hud_w, hud_h);
 	/* Update the effects before the targeting computer draws them. */
-	if (XwaEffectLayers_Load()) {
+	if (XwaEffectLayers_Load(assets)) {
 		float frustums[AERON_MAX_VIEWS][5][4];
 		fl_view_frustums(frustums);
 		const AeronSceneCamera* main_camera = &s.views[0].camera;
@@ -9457,10 +9466,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		XwaVolumeExplosions_SetLighting(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL, &light);
 		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
 	}
-	/* the debug window's test particles */
-	const AeronSceneParticlesDesc* test_particles = XwaEffectLayers_Particles();
-	if (test_particles && !cam->map_mode) {
-		AeronScene_AddParticles(s.scene, test_particles);
+	/* the effects' particles */
+	for (int i = 0; !cam->map_mode && i < XwaEffectLayers_ParticleRingCount(); i++) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {

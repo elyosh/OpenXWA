@@ -2,13 +2,14 @@
 
 A mod changes how the HD renderer draws explosions with its effect file,
 `flight/effects/effects.yaml`. It has named effects, made of
-layers such as six-way flipbooks, volumes, flat sprites, flashes and
-shockwaves, and rules that pick an effect for each explosion from what
-caused it: a destroyed craft, a warhead hit, a hull explosion of a dying
-ship, and so on. An effect also decides how long the game keeps its
+layers such as six-way flipbooks, volumes, flat sprites, flashes,
+shockwaves and particles, and rules that pick an effect for each explosion
+from what caused it: a destroyed craft, a warhead hit, a hull explosion of
+a dying ship, and so on. An effect also decides how long the game keeps its
 explosion. See [Effects](#effects), [Rules](#rules) and [How long an
 explosion lasts](#how-long-an-explosion-lasts). A craft can also get an
-effect while it dies ([A craft's death](#a-crafts-death)).
+effect while it dies ([A craft's death](#a-crafts-death)). The particles'
+emitters are in the same file ([Particles](#particles)).
 
 The HD renderer draws every explosion with an effect: the mod's, or one of
 OpenXWA's stock effects ([Stock effects](#stock-effects)). The classic
@@ -18,8 +19,9 @@ renderer always draws the original sprites.
 
 | File | What it is |
 |-|-|
-| `flight/effects/effects.yaml` | the effects and the rules |
+| `flight/effects/effects.yaml` | the effects, the emitters of their particles, and the rules |
 | `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
+| `flight/effects/flipbooks/<name>_flat.yaml` and its pages | the flat flipbooks of the particles ([Looks](#looks)) |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
 | `flight/effects/volumes/<name>_flipbook.yaml`, `<name>_flipbook.ktx2` | a volume's flat flipbook, drawn when the volume isn't |
 
@@ -111,9 +113,13 @@ Each layer has one of these keys, which says what it draws:
 | `sprite: GROUP` | the images of an image group, unlit, glowing | the width of the group's widest image. The other images keep their width relative to it |
 | `flash` | a lens flare at the explosion, and an image if it has `image_group` | its image's width |
 | `shockwave` | a flat ring fixed in the world, in a plane, growing from `size.start` to `size.end` | its width |
+| `particles: NAME` | the particles of the emitter `NAME` of the file's `emitters` ([Particles](#particles)) | it has no `size`: the emitter gives its particles theirs |
 
 A flash or a shockwave can have its other keys in its own map, as in the
 example, or next to it in the layer.
+
+A layer can also be a list of variants, of which each explosion draws one
+([Randomness](#randomness)).
 
 ### Layer keys
 
@@ -123,7 +129,7 @@ picks its own value, and keeps it for its whole life
 
 | Key | Kinds | Meaning | Default | Random |
 |-|-|-|-|-|
-| `size` | all | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths | needed, except for a flash without an image | yes |
+| `size` | all but `particles` | a length ([Lengths](#lengths)); for a shockwave, `{start, end}`, two lengths | needed, except for a flash without an image | yes |
 | `count` | all | how many copies of the layer, or `{per_mesh: TYPE}`: one copy for each mesh of that type in the source's model, such as `fuselage` or `engine` ([mesh types](reference/model_values.md#mesh-types)). The copies aren't placed on those meshes: `spread` places them | 1 | yes, as a number |
 | `offset` | all | moves the layer along an axis, or toward the camera: `{along: AXIS, metres: M}`, or a length `of: source` ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `offset_m` | all | moves the layer by `[x, y, z]` metres in the effect's axes: +X right, +Y up, +Z forward | none | no |
@@ -155,8 +161,12 @@ picks its own value, and keeps it for its whole life
 | `min_screen_px` | all | isn't drawn while it's narrower than this on screen, in pixels | 0 | no |
 | `min_distance` | `sixway`, `sprite`, `flash` | a length. When the camera is closer than this, the layer stops getting bigger on screen, so it doesn't fill the screen | none | yes |
 | `max_distance_m` | `flash` | no lens flare when the flash is farther from the camera than this | none | no |
+| `emitter` | `particles` | emitter and particle keys that replace the emitter's for this layer only ([Particles](#particles)) | none | as those keys |
+| `when` | all | draws the layer only when a fact about the explosion holds: `{object: true}` only when the game made an explosion object, `{object: false}` only when it didn't ([Dropped explosions](#dropped-explosions)). The effects that a dying craft starts have no object | none | no |
 
 A key that a kind doesn't take is ignored, with a warning in the log.
+`min_screen_px`, `roll`, `roll_rate_degrees` and `min_distance` don't apply
+to a `particles` layer: its emitter has keys of its own.
 
 ### Lengths
 
@@ -308,6 +318,21 @@ speeds are picked on a log scale, so `[0.5, 2]` is as likely to halve as to
 double. A range for `count` gives a whole number. Each copy of a layer with
 `count` picks its own values.
 
+A layer can be a list of variants too. Each explosion draws one of them,
+picked by weight, apart from the effect's variant and from the other such
+layers. So an effect can pick its fireball and, on its own, its particles:
+
+```yaml
+      - when: {object: true}
+        variants:
+          - {weight: 1, layers: [{particles: burning_fragment, motion: source}]}
+          - {weight: 10, layers: [{particles: embers, motion: source}]}
+          - {weight: 5, layers: [{particles: breach_fire, motion: source}]}
+```
+
+Such a layer takes `variants` and `when`. Its variants take `weight` and
+`layers`, and their layers can be lists of variants in turn.
+
 A bigger explosion should also play more slowly: a fireball 50 times wider
 than a fighter's, played at the same speed, looks like a small one seen
 close. `speed` can follow the size:
@@ -382,9 +407,178 @@ of a volume is drawn over it.
 
 The map and the targeting computer draw the six-way, sprite and flash
 layers, and the volume layers' fallbacks, with a fixed light from the upper
-left. They don't draw shockwaves, and the effects' lights don't light
-them. They have no glow, so a `color` above 1 is scaled down until its
-brightest channel is 1.
+left. They don't draw shockwaves or particles, and the effects' lights
+don't light them. They have no glow, so a `color` above 1 is scaled down
+until its brightest channel is 1.
+
+## Particles
+
+A `particles` layer places an emitter. The emitter makes particles: small
+pictures that are born, fly on their own and fade, such as puffs of smoke,
+sparks and embers. Emitters are defined in the `emitters` section of
+`effects.yaml`, next to `effects` and `rules`:
+
+```yaml
+effects:
+  burst_with_trails:
+    lifetime_ms: 1500                    # the game's explosion; the smoke lingers after it
+    layers:
+      - sixway: core_blast
+        size: {of: source, scale: 2.5}
+      - particles: smoke_trail
+        count: 4
+        spread: {shape: shell, metres: 2, even: true, jitter_degrees: 25}
+        motion: {direction: outward, speed_m_per_s: [40, 70], drag_per_s: 1.2}
+        delay_ms: [0, 60]
+
+emitters:
+  smoke_trail:
+    look: {sixway: smoke_puff}
+    rate_per_m: 0.5                      # a puff every 2 m it travels
+    emit_ms: 1200
+    inherit_velocity: 0.1
+    lifetime_ms: [1500, 2500]
+    size_m: {start: 1.5, end: 6}
+    opacity: {start: 0.7, end: 0}
+    drag_per_s: 0.5
+```
+
+The effect throws four emitters out from the explosion, as far apart as
+they can be. Each one leaves a puff of smoke every 2 m for 1.2 s, and the
+puffs grow and fade. The drag slows the emitters down, so the trails curve
+to a stop.
+
+A `particles` layer takes the layer keys `count`, `offset`, `offset_m`,
+`spread`, `motion`, `delay_ms`, `fade_in_ms`, `fade_out_ms`, `opacity`,
+`linger` and `when`. A thrown layer's emitter flies, and leaves its
+particles along its path. `opacity` and the fades multiply the opacity of
+the particles born then. `emitter` changes the emitter for this layer only,
+with any of its keys:
+
+```yaml
+      - particles: breach_fire
+        emitter: {lifetime_ms: 800, emit_ms: 300}
+```
+
+A mod's emitter replaces the stock emitter with the same name, as an
+effect does. A layer's `emitter` keys apply on top of the emitter that has
+the name once both files are read. Emitter names are lower-case letters,
+digits and `_`.
+
+### Looks
+
+`look` is what each particle shows:
+
+| Look | What it shows |
+|-|-|
+| `{sixway: NAME}` | the six-way flipbook `flipbooks/NAME_sixway.yaml`, lit by the scene |
+| `{sprite: NAME}` | the flat flipbook `flipbooks/NAME_flat.yaml`, unlit |
+| `{sprite: GROUP}` | the images of an image group, unlit, from the mod's atlas, a mission's own art, or the original game, as the flight view draws them |
+| `none` | nothing: the particles only carry their trails |
+
+A six-way look also takes `loop` (`true`, or `{from_ms, to_ms}`, without a
+blend: [Looping six-way layers](#looping-six-way-layers)), `smoke_tint`,
+`fire_tint`, `fire_ramp`, `smoke_lighting` and `mirror`, as a six-way
+layer does. A flat look takes `loop` (`true` plays its pictures again after
+the last) and `mirror`. These are the same for all the emitter's
+particles; they aren't random.
+
+A flat flipbook is an atlas with its KTX2 pages, in the format of image
+groups ([Images](images.md)): `flipbooks/NAME_flat.yaml`, with
+`NAME_flat.ktx2`, `NAME_flat_p1.ktx2` and so on. Make it with
+`xwa_image_cook`. Its pages must be BC7 in sRGB, which `xwa_image_cook`
+writes; so must a mod's atlas of an image group that particles show. A
+picture that isn't square keeps its shape.
+
+The game loads the flipbooks of the emitters on the first loading screen,
+and checks on each mission's loading screen whether a mission's own art
+replaces an image group. It never loads them in flight. The original
+game's images are encoded once for the run.
+
+Six-way and flat particles are sorted together and hide each other. Each
+pixel of a particle is faded by the fog and by the smoke of the six-way
+and volume layers in front of it. The emitters have at most 256 different
+looks between them. Past that, the other emitters' particles aren't
+drawn, with a warning in the log.
+
+### Emitter keys
+
+Directions and offsets are in the effect's axes ([Where a layer
+is](#where-a-layer-is)), as model axes are: +Y up, +Z forward. A range
+gives each copy of the layer its own value.
+
+| Key | Meaning | Default |
+|-|-|-|
+| `look` | what each particle shows ([Looks](#looks)) | needed |
+| `offset_m` | `[x, y, z]`, moves the emitter | `[0, 0, 0]` |
+| `direction` | which way the particles leave: `[x, y, z]`, `normal`, or `random` | `random` |
+| `cone_degrees` | the half angle of the cone around `direction` that they leave in; 180 is every direction. A pair `[a, b]` turns each one up to `a` up or down, then up to `b` sideways, as the original game's particles do | 180 |
+| `spread` | where the particles are born around the emitter: `{shape: sphere or disc, ...a length}`, as a layer's `spread` | none |
+| `burst` | particles born at once when the emitter starts | 0 |
+| `even` | `true`: the burst leaves in directions spread evenly over the cone, as far apart as they can be, turned at random for each copy. `jitter_degrees` moves each off its place | `false` |
+| `rate_per_s` | particles born each second while it emits | 0 |
+| `rate_per_m` | particles born for each metre the emitter travels, on top of `rate_per_s`. A trail then has no gaps at any speed | 0 |
+| `emit_ms` | how long it emits: a time, or `whole_life`, for as long as its effect lasts: until the game ends its explosion, or until a dying craft blows up | `whole_life` |
+| `max_alive` | at most this many of its particles alive at once; none are born while it's full | 100 |
+| `inherit_velocity` | the share of the emitter's velocity that a particle starts with, 0 to 1 | 1 |
+
+An emitter's `light` isn't drawn yet.
+
+### Particle keys
+
+A range gives each particle its own value.
+
+| Key | Meaning | Default |
+|-|-|-|
+| `lifetime_ms` | how long a particle lives | 1000 |
+| `birth_age_ms` | a particle is born this old, so that they don't all start their life together | 0 |
+| `speed_m_per_s` | its starting speed along its direction | 0 |
+| `birth_distance_m` | how far from the emitter it's born, along its direction | 0 |
+| `drag_per_s` | slows it down: after `t` seconds, its speed is `e^(−drag_per_s·t)` of its starting speed, without the acceleration | 0 |
+| `acceleration_m_per_s2` | `[x, y, z]`, a constant acceleration in the effect's axes, such as gravity | `[0, 0, 0]` |
+| `size_m` | its width: one number, or `{start, end, power}`, `start + (end − start) × f^power` with `f` from 0 at its birth to 1 at its death | 1 |
+| `opacity` | one number, or `{start, end}`, linear over its life | 1 |
+| `color` | flat looks: linear `[r, g, b]`, or `{start, end}`, that multiplies the picture. Above 1 makes it glow | `[1, 1, 1]` |
+| `fire_brightness` | six-way looks: one number, or `{start, end}` | 1 |
+| `roll` | its starting roll in degrees, or `random` | `random` |
+| `roll_rate_degrees` | turns it, in degrees per second | 0 |
+| `stretch_ms` | stretches it along its motion: its tail is where it was this long ago | 0 |
+| `play` | how it plays its look: `life`, once over its life; `{speed: S}`, a six-way flipbook at that speed; `{frames_per_s: F}`, a flat flipbook's pictures at that rate | `life` |
+| `trail` | an emitter that each particle carries: it starts with the particle, moves with it and stops when the particle dies, or after its own `emit_ms` | none |
+
+A particle moves on its own once it's born, with its speed, drag and
+acceleration. Its path is the same at any frame rate. An emitter that
+moves leaves its particles along its path, each where the emitter was
+when it was born.
+
+A trail's particles don't carry trails of their own. A particle with a
+`trail` and `look: none` only carries its trail, for debris that leaves
+smoke:
+
+```yaml
+emitters:
+  trail_carriers:
+    look: none
+    burst: 4
+    even: true
+    speed_m_per_s: [40, 70]
+    drag_per_s: 1.2
+    lifetime_ms: 1200
+    trail: smoke_trail
+```
+
+### Limits
+
+- The game's particles are at most 65,536 alive at once. When there are
+  more, a new particle takes the place of the oldest.
+- A frame makes at most 8,192 particles, and at most 4,096 particles carry
+  a trail at once. The Explosions window counts the ones left out.
+- Emitters keep emitting while no view sees them, so the smoke is there
+  when the camera turns. An emitter whose particles are born less than 2
+  pixels wide on screen makes fewer of them, down to a tenth.
+- The particles of an explosion that the game dropped ([Dropped
+  explosions](#dropped-explosions)) come from emitters with an `emit_ms`,
+  and the bursts of those that emit for their explosion's whole life.
 
 ## Rules
 
@@ -576,8 +770,12 @@ says:
   image group;
 - without it, until its last layer ends. A layer ends after its delay and
   its `duration_ms`, or once its flipbook, volume or images have played at
-  its speed, from `start_ms`. Looping layers don't count, so an effect
-  whose layers all loop needs `lifetime_ms`. The log warns about it.
+  its speed, from `start_ms`. A `particles` layer ends when its last
+  particle can die: after its delay, its `emit_ms` and its particles'
+  longest `lifetime_ms`, and its trail's. Looping layers and emitters that
+  emit for their explosion's whole life don't count, so an effect made only
+  of them needs `lifetime_ms`. The log warns about it. For a layer of
+  variants, the explosion's own variant counts.
 
 The game ends the explosion on its first 4 ms step after that time. Until
 then, the classic renderer shows the last image of its image group.
@@ -811,7 +1009,9 @@ explosions of the camera's region with their cause, their effect and
 variant, how long the effect makes them last, and the part of the rule
 that picked the effect. It also counts the effects drawn, those lingering,
 the sprites of the frame, and the copies left out because a limit was
-reached.
+reached. For the particles, it counts those that may be alive, the births
+of the frame and the emitters that made them, the particles that carry a
+trail, and the births and trails left out because a limit was reached.
 
 Turn volume explosions on in the settings (`effects.volume_explosions:
 true`), or in the debug menu under Effects > Explosions.
@@ -820,7 +1020,7 @@ true`), or in the debug menu under Effects > Explosions.
 
 In a flight, open Preview in the Explosions window, pick an effect and
 press Spawn. It plays in a loop in front of the camera, even while the
-game is paused.
+game is paused, with its particles.
 
 After you edit `effects.yaml` or bake a flipbook or a volume
 again, press Reload to see the new version. Changes to a model's settings

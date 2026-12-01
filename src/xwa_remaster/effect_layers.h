@@ -3,7 +3,8 @@
 
 /* Draws the effects (xwa_runtime/models/effects.h) in the HD renderer. Each frame, this
  * module works out where each layer of each effect is, how big it is and what it shows, and gives the flight
- * renderer a list of items to draw, the effects' lights, their lens flares and their volume layers.
+ * renderer a list of items to draw, the effects' lights, their lens flares, their volume layers and their rings
+ * of particles.
  *
  * An effect starts when its explosion first appears in a snapshot. Its layers' copies and their random values
  * are made then, once, from a hash of the explosion's slot and start tick, so a film always looks the same.
@@ -20,7 +21,12 @@
  * game.
  *
  * Each effect gets a nonzero id. Its six-way sprites share one light list (AeronSceneSixwayEffectDesc.group)
- * and its own light doesn't light them (AeronSceneSixwayEffectDesc.own_light). */
+ * and its own light doesn't light them (AeronSceneSixwayEffectDesc.own_light).
+ *
+ * A particles layer's emitters write each particle once, when it's born, into a ring of particles
+ * (aeron/scene/particles.h), which moves and draws them on the GPU: one ring for the game's effects, on the
+ * game's clock, and one for the debug window's preview, on its clock. The births are worked out once per frame
+ * for every view. An emitter keeps emitting while no view sees it; one far away emits less. */
 
 #include <stdint.h>
 
@@ -34,10 +40,20 @@ extern "C" {
 
 struct XwaRemasterAssets;
 
-/* Loads the six-way flipbooks and the volumes that the effects use, the first time it's called. Call it once
- * the render device exists, ideally on the loading screen. Returns the number of effects. */
-int XwaEffectLayers_Load(void);
+/* Loads the flipbooks and the volumes that the effects use, the first time it's called: the six-way flipbooks,
+ * and the flat flipbooks of the emitters' looks into the same pool. An image group's pictures come from where the
+ * flight view takes them (`assets`): a mod's atlas, a mission's own art, or the original game's pictures, which
+ * are encoded to BC7 once for the run. Call it once the render device exists, on the loading screen: nothing is
+ * loaded in flight. Returns the number of effects. */
+int XwaEffectLayers_Load(struct XwaRemasterAssets* assets);
+/* Call on each mission's loading screen, once its art is known: loads again the flat flipbooks whose pictures
+ * come from elsewhere now, such as a mission's own art. */
+void XwaEffectLayers_PrepareMission(struct XwaRemasterAssets* assets);
 void XwaEffectLayers_Shutdown(void);
+/* Whether the loaded effects draw six-way sprites, and particles. The flight view then makes their pipelines
+ * before the first frame that draws them (AeronScene_PrepareSixwayEffects, AeronScene_PrepareParticles). */
+int XwaEffectLayers_DrawsSixway(void);
+int XwaEffectLayers_DrawsParticles(void);
 /* Drops every effect being drawn: for a new flight, or when the game's clock jumps. */
 void XwaEffectLayers_Reset(void);
 
@@ -189,29 +205,24 @@ void XwaEffectLayers_SetPreviewSpeed(float speed);
 /* Whether a preview is shown, or will be on the next frame. */
 int XwaEffectLayers_PreviewShowing(void);
 
-/* ---- the debug window's test particles ---- */
+/* ---- particles ---- */
 
-/* Particles (aeron/scene/particles.h) of one six-way flipbook, until the effects have particle layers.
-   They're born at a point in front of the main camera and leave toward the camera's up, on the preview's
-   clock (XwaEffectLayers_SetPreviewSpeed). Each one plays its flipbook once over its life and fades out. */
-typedef struct XwaParticlePreview {
-	int flipbook;         /* for XwaEffects_SixwayAt */
-	float rate_per_s;     /* births per second */
-	float lifetime_s;     /* how long each one lives */
-	float speed_m_per_s;  /* its speed at birth */
-	float cone_degrees;   /* the half angle of the cone around the camera's up that they leave in */
-	float size_start_m;   /* its width at birth and at its death */
-	float size_end_m;
-	float distance_m;     /* from the camera, straight ahead */
-} XwaParticlePreview;
+/* The rings of particles to draw this frame (AeronScene_AddParticles): the game's, then the preview's, those
+ * that have particles. */
+int XwaEffectLayers_ParticleRingCount(void);
+const AeronSceneParticlesDesc* XwaEffectLayers_ParticleRing(int index);
 
-/* Emits `particles` from the next frame, in place of the ones before. */
-void XwaEffectLayers_StartParticles(const XwaParticlePreview* particles);
-void XwaEffectLayers_StopParticles(void);
-/* How many test particles may be alive, or -1 when none are emitted. */
-int XwaEffectLayers_ParticleCount(void);
-/* The test particles' ring for this frame's scene (AeronScene_AddParticles), or NULL. */
-const AeronSceneParticlesDesc* XwaEffectLayers_Particles(void);
+/* For the debug window. */
+typedef struct XwaEffectParticleCounts {
+	int rings;            /* 1 when an emitter draws something, so the rings exist */
+	int alive[2];         /* the particles that may be alive in the game's ring and in the preview's */
+	int births, emitters; /* this frame: the particles born, and the emitters that made them */
+	int carriers;         /* the particles that carry a trail */
+	/* since the flight began: the births left out because a frame had too many, and the trails left out
+	   because too many particles carried one */
+	int births_dropped, carriers_dropped;
+} XwaEffectParticleCounts;
+void XwaEffectLayers_ParticleCounts(XwaEffectParticleCounts* out);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
 void XwaEffectLayers_RequestReload(void);

@@ -93,6 +93,14 @@ int XwaRemasterAssets_EffectVolumeGroup(int volume_index);
 /* Call after the effect files are reloaded: reloads the volumes' flat flipbooks, and loads any new image groups
  * on the next frame. */
 void XwaRemasterAssets_ReloadEffectImages(XwaRemasterAssets* a);
+/* For the effects' flat flipbooks, which draw image groups as the flight view does: the mission's own art that
+ * group `group` comes from now, or "" for the shared atlases; whether the player prefers the original game's 2D
+ * art (assets.prefer_original_2d); and the original game's pictures of a group, decoded. The last returns 0 when
+ * the game has no such group. */
+const char* XwaRemasterAssets_GroupArt(const XwaRemasterAssets* a, int group);
+int XwaRemasterAssets_PreferOriginal2d(const XwaRemasterAssets* a);
+struct Xwa2dFrameSet;
+int XwaRemasterAssets_LoadOriginalGroup(XwaRemasterAssets* a, int group, struct Xwa2dFrameSet* out);
 /* For a group whose mod atlas has `frame_sets`, this returns the image of
  * the set that the group draws now (XwaRemasterAssets_UpdateFrameSets). */
 int XwaRemasterAssets_FlightModelFrame(XwaRemasterAssets* a, int object_type, int classic_frame_1based,
