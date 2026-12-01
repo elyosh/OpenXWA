@@ -491,7 +491,7 @@ static int write_look(FILE* yaml, const FlipbookFacts* facts) {
  * printing an error. */
 static int write_yaml(const char* out_dir, const FlipbookFacts* facts, const SixwayFrame* frames, const Crop* crops, const Crop* flows,
 					  const Crop* fires, const double* smoke_side, int count) {
-	static const char* const map_names[MAPS + 1] = { "responses_a", "responses_b", "fire", "colour", "depth", "flow" };
+	static const char* const map_names[MAPS + 1] = { "light", "shares", "fire", "shape", "flow" };
 	const double             playback = facts->spacing > 0 ? 1.0 / (facts->playback_fps * facts->spacing) : 1.0;
 	const double             duration = (frames[count - 1].time - frames[0].time) * playback + 1.0 / facts->playback_fps;
 	const char*              name     = facts->name;

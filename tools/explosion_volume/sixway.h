@@ -194,8 +194,8 @@ void sixway_make_flows(SixwayFrame* frames, int count, double scale, int pixels)
 
 /* Textures: MAPS maps with LEVELS mip levels each, and the flows with one level. */
 #define LEVELS 4
-#define MAPS 5
-enum { MAP_RESPONSES_A, MAP_RESPONSES_B, MAP_FIRE_PAGES, MAP_COLOUR, MAP_DEPTH };
+#define MAPS 4
+enum { MAP_LIGHT_SUM, MAP_SHARES, MAP_FIRE_PAGES, MAP_SHAPE };
 /* Crops start and end on multiples of this, so every mip level starts and ends on 4 x 4 blocks. */
 #define CROP_ALIGN 32
 /* Flows are a quarter of the maps' size. */

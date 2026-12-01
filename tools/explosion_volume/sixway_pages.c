@@ -6,13 +6,16 @@
  * its own mip levels, so crops never bleed into each other, and its blocks are then copied into pages: texture arrays
  * with square layers. The page size is the power of two, from the picture width to PAGE_MAX, that uses the least GPU
  * memory, so a small flipbook doesn't leave most of a large page empty. The maps are:
- *   responses_a, responses_b: BC6H, luminance of the light from +X, -X and +Y, then from -Y, +Z and -Z;
+ *   light: BC6H, the light of the six responses added up, RGB: the smoke's colour and brightness;
+ *   shares: BC7, how much of that light each response gives, from +X, -X, +Y and -Y: its luminance over the
+ *     luminance of their sum;
+ *   shape: BC7, the share of +Z (-Z has the rest, so the six add up to 1), the opacity, and where the smoke starts and
+ *     ends (toward the viewer, divided by half the picture width, -1 to 1 stored as 0 to 1), extended into pixels
+ *     without smoke from their neighbours;
  *   fire: BC6H, in separate crops and pages, around the pixels whose fire is brighter than FIRE_VISIBLE times the
- *     explosion's brightest. Frames without such fire have no fire crop;
- *   colour: BC7, the pixel's colour (red and blue divided by the luminance, 0 to 2 stored as 0 to 1; green follows from
- *     the luminance being 1) and the opacity;
- *   depth: BC5, where the smoke starts and ends (toward the viewer, divided by half the picture width, -1 to 1 stored
- *     as 0 to 1), extended into pixels without smoke from their neighbours.
+ *     explosion's brightest. Frames without such fire have no fire crop.
+ * A pixel's light from a set of lights is then the light map times the six shares, each weighted by the light from its
+ * side: three reads per frame for the smoke.
  * Each frame's flow to the next kept frame covers both frames' crops at a quarter of the size, in pages a quarter of
  * the size: BC5, the motion divided by FLOW_RANGE times the picture width, -1 to 1 stored as 0 to 1, without mip
  * levels.
@@ -171,33 +174,34 @@ static uint8_t to_byte(double value) {
 /* Compresses one mip level of a crop's maps. `half` is half the picture width, in metres. */
 static void compress_level(const float* sources, int width, int height, double half, Crop* crop, int level) {
 	const size_t count     = (size_t)width * height;
-	float*       first     = malloc(sizeof(float) * count * 3);
-	float*       second    = malloc(sizeof(float) * count * 3);
-	uint8_t*     colour    = malloc(count * 4);
-	uint8_t*     depth     = malloc(count * 4);
+	float*       light     = malloc(sizeof(float) * count * 3);
+	uint8_t*     shares    = malloc(count * 4);
+	uint8_t*     shape     = malloc(count * 4);
 	for (size_t p = 0; p < count; ++p) {
 		const float* s = sources + p * CROP_CHANNELS;
+		double       share[6], sum = 0.0;
+		for (int d = 0; d < 6; ++d)
+			sum += share[d] = fmax(s[CROP_RESPONSES + d], 0.0);
+		for (int d = 0; d < 6; ++d)
+			share[d] = sum > 0.0 ? share[d] / sum : 1.0 / 6.0;
 		for (int c = 0; c < 3; ++c)
-			first[p * 3 + c] = s[CROP_RESPONSES + c], second[p * 3 + c] = s[CROP_RESPONSES + 3 + c];
-		const double l    = luminance_of(s + CROP_LIGHT_SUM);
-		colour[p * 4 + 0] = to_byte(l > 0 ? s[CROP_LIGHT_SUM] / l / 2 : 0.5);
-		colour[p * 4 + 1] = to_byte(l > 0 ? s[CROP_LIGHT_SUM + 2] / l / 2 : 0.5);
-		colour[p * 4 + 2] = (uint8_t)lrint(fmin(fmax(s[CROP_ALPHA], 0.0f), 1.0f) * 255);
-		colour[p * 4 + 3] = 255;
-		depth[p * 4 + 0]  = to_byte(s[CROP_START] / half * 0.5 + 0.5);
-		depth[p * 4 + 1]  = to_byte(s[CROP_END] / half * 0.5 + 0.5);
-		depth[p * 4 + 2] = 0, depth[p * 4 + 3] = 255;
+			light[p * 3 + c] = fmaxf(s[CROP_LIGHT_SUM + c], 0.0f);
+		for (int d = 0; d < 4; ++d)
+			shares[p * 4 + d] = to_byte(share[d]);
+		shape[p * 4 + 0] = to_byte(share[4]);
+		shape[p * 4 + 1] = to_byte(s[CROP_ALPHA]);
+		shape[p * 4 + 2] = to_byte(s[CROP_START] / half * 0.5 + 0.5);
+		shape[p * 4 + 3] = to_byte(s[CROP_END] / half * 0.5 + 0.5);
 	}
 	/* every format here uses one byte per pixel */
 	const size_t bytes = bc7_codec_image_size(width, height);
 	for (int map = 0; map < MAPS; ++map)
 		if (map != MAP_FIRE_PAGES) /* fire has separate crops */
 			crop->blocks[map][level] = malloc(bytes);
-	bc6h_codec_encode_image(crop->blocks[MAP_RESPONSES_A][level], bytes, first, width, height, BC6H_QUALITY_MED);
-	bc6h_codec_encode_image(crop->blocks[MAP_RESPONSES_B][level], bytes, second, width, height, BC6H_QUALITY_MED);
-	bc7_codec_encode_image(crop->blocks[MAP_COLOUR][level], bytes, colour, width, height, BC7_QUALITY_MED);
-	bc5_codec_encode_image_from_rgba(crop->blocks[MAP_DEPTH][level], bytes, depth, width, height);
-	free(first), free(second), free(colour), free(depth);
+	bc6h_codec_encode_image(crop->blocks[MAP_LIGHT_SUM][level], bytes, light, width, height, BC6H_QUALITY_MED);
+	bc7_codec_encode_image(crop->blocks[MAP_SHARES][level], bytes, shares, width, height, BC7_QUALITY_MED);
+	bc7_codec_encode_image(crop->blocks[MAP_SHAPE][level], bytes, shape, width, height, BC7_QUALITY_MED);
+	free(light), free(shares), free(shape);
 }
 
 int sixway_crop_frame(const float* maps, int pixels, double half, Crop* crop) {
@@ -539,20 +543,23 @@ Pages sixway_place_pages(Crop* crops, Crop* fires, Crop* flows, int count, int p
 }
 
 double sixway_pages_padded_bytes(const Pages* pages) {
-	return (4.0 * pages->maps + pages->fire) * page_bytes(pages->size, LEVELS) + pages->flows * page_bytes(pages->size / FLOW_DIVISOR, 1);
+	return (3.0 * pages->maps + pages->fire) * page_bytes(pages->size, LEVELS) + pages->flows * page_bytes(pages->size / FLOW_DIVISOR, 1);
 }
 
-/* Empty block of each map and of the flows: no light, no fire, white colour, no opacity, depth start and end at the
+/* Empty block of each map and of the flows: no light and no fire, even shares, no opacity, depth start and end at the
  * centre, and no motion. */
 static void empty_blocks(uint8_t empty[MAPS + 1][16]) {
 	float   zero[48] = { 0 };
-	uint8_t middle[64];
-	for (int p = 0; p < 16; ++p)
+	uint8_t shares[64], shape[64], middle[64];
+	for (int p = 0; p < 16; ++p) {
+		shares[p * 4 + 0] = shares[p * 4 + 1] = shares[p * 4 + 2] = shares[p * 4 + 3] = to_byte(1.0 / 6.0);
+		shape[p * 4 + 0] = to_byte(1.0 / 6.0), shape[p * 4 + 1] = 0, shape[p * 4 + 2] = shape[p * 4 + 3] = 128;
 		middle[p * 4 + 0] = middle[p * 4 + 1] = 128, middle[p * 4 + 2] = 0, middle[p * 4 + 3] = 255;
-	for (int map = 0; map < 3; ++map)
-		bc6h_codec_encode_block(empty[map], zero, BC6H_QUALITY_MED);
-	bc7_codec_encode_block(empty[MAP_COLOUR], middle, BC7_QUALITY_MED);
-	bc5_codec_encode_block_from_rgba(empty[MAP_DEPTH], middle);
+	}
+	bc6h_codec_encode_block(empty[MAP_LIGHT_SUM], zero, BC6H_QUALITY_MED);
+	bc6h_codec_encode_block(empty[MAP_FIRE_PAGES], zero, BC6H_QUALITY_MED);
+	bc7_codec_encode_block(empty[MAP_SHARES], shares, BC7_QUALITY_MED);
+	bc7_codec_encode_block(empty[MAP_SHAPE], shape, BC7_QUALITY_MED);
 	bc5_codec_encode_block_from_rgba(empty[MAPS], middle);
 }
 
@@ -582,7 +589,7 @@ static uint8_t* page_level(const Crop* crops, int count, int map_blocks, int pag
 
 int sixway_write_pages(const char* out_dir, const char* name, const Pages* pages, const Crop* crops, const Crop* fires,
 					   const Crop* flows, int count, size_t* gpu_bytes, size_t* file_bytes) {
-	static const char* const names[MAPS + 1] = { "responses_a", "responses_b", "fire", "colour", "depth", "flow" };
+	static const char* const names[MAPS + 1] = { "light", "shares", "fire", "shape", "flow" };
 	uint8_t                  empty[MAPS + 1][16];
 	empty_blocks(empty);
 	for (int map = 0; map <= MAPS; ++map) {
@@ -602,10 +609,9 @@ int sixway_write_pages(const char* out_dir, const char* name, const Pages* pages
 		}
 		char path[1200];
 		snprintf(path, sizeof path, "%s/%s_%s.ktx2", out_dir, name, names[map]);
-		const int ok = map < 3 ? write_ktx2_bc6h_levels(path, 1, layers, written, levels, true)
-					   : map == MAP_COLOUR
-						   ? write_ktx2_bc7_levels(path, 1, layers, written, levels, KTX2_TF_LINEAR, true, KTX2_ALPHA_INDEPENDENT)
-						   : write_ktx2_bc5_levels(path, 1, layers, written, levels, true);
+		const int ok = map == MAP_LIGHT_SUM || map == MAP_FIRE_PAGES ? write_ktx2_bc6h_levels(path, 1, layers, written, levels, true)
+					   : is_flow ? write_ktx2_bc5_levels(path, 1, layers, written, levels, true)
+								 : write_ktx2_bc7_levels(path, 1, layers, written, levels, KTX2_TF_LINEAR, true, KTX2_ALPHA_INDEPENDENT);
 		for (int level = 0; level < levels; ++level)
 			free(data[level]);
 		if (!ok) {
