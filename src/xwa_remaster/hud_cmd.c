@@ -826,6 +826,9 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	uint32_t light_count =
 		XwaRemaster_ReadGameDirLights(snapshot->dir_lights, snapshot->dir_light_count, lights);
 	const XwaTargetDisplay* display = XwaCraftHud_TargetDisplay();
+	/* With edges, the display is empty while the target is dying (cmd_draw_edges): no effects are drawn then. */
+	const int dying = target->has_craft && target->craft_state == XWA_SNAP_CRAFT_STATE_DYING;
+	const int effects = !(display->style == XWA_TARGET_DISPLAY_EDGES && dying);
 	if (display->style == XWA_TARGET_DISPLAY_EDGES) {
 		/* The edges come from the target's shape and textures, so it is lit
 		   from the camera instead of by the game's lights. Its visible side
@@ -881,7 +884,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 			cmd_add_point_light(snapshot, object, eye);
 			/* The classic map-view branch draws the projectile model and
 			 * continues before its particle/trail effects. */
-			if (!crt->map_view) {
+			if (!crt->map_view && effects) {
 				XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, object->slot,
 												 object->signature);
 				XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, object->slot, object->signature);
@@ -892,12 +895,13 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 					object->slot_class == XWA_SNAP_SLOT_TRANSIENT)) {
 			/* an explosion with an effect is drawn by cmd_add_effect_items */
 			if (!XwaEffectLayers_Draws(object)) {
-				cmd_add_object_billboard(object, crt, rows, target, assets);
+				if (effects)
+					cmd_add_object_billboard(object, crt, rows, target, assets);
 				float eye[3];
 				cmd_world_delta_to_eye(rows, crt, target, object, eye);
 				cmd_add_point_light(snapshot, object, eye);
 			}
-			if (object->slot_class == XWA_SNAP_SLOT_MAIN) {
+			if (object->slot_class == XWA_SNAP_SLOT_MAIN && effects) {
 				XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, object->slot,
 												 object->signature);
 				cmd_add_particle_lights(snapshot, rows, target, object->slot, object->signature);
@@ -907,10 +911,12 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	/* Hud_Update3DCrt draws the target's own effects after its projectile /
 	 * explosion scan. This can intentionally submit it a second time when a
 	 * projectile target also passed the scan, matching the classic ordering. */
-	XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, target->slot, target->signature);
-	XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, target->slot, target->signature);
-	cmd_add_particle_lights(snapshot, rows, target, target->slot, target->signature);
-	cmd_add_effect_items(crt, rows, target);
+	if (effects) {
+		XwaRemasterParticles_SubmitOwner(s_cmd.particles, s_cmd.scene, snapshot, target->slot, target->signature);
+		XwaRemasterTrails_SubmitOwner(s_cmd.trails, s_cmd.scene, target->slot, target->signature);
+		cmd_add_particle_lights(snapshot, rows, target, target->slot, target->signature);
+		cmd_add_effect_items(crt, rows, target);
+	}
 	cmd_submit_billboards();
 	AeronScene_SetExposure(s_cmd.scene, s_cmd.exposure);
 	cmd_submit_point_lights(cmd_finalize_point_lights());
@@ -943,7 +949,7 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	s_cmd.output = Aeron_RenderTargetGetTexture(s_cmd.present_rt);
 	/* With edges, the display shows the edges of the shaded image, and it is
 	   empty while the target is dying. */
-	const int blank = target->has_craft && target->craft_state == XWA_SNAP_CRAFT_STATE_DYING;
+	const int blank = dying;
 	if (display->style == XWA_TARGET_DISPLAY_EDGES) {
 		if (!cmd_draw_edges(cmd, display, crt, target, blank, width, height)) {
 			Aeron_CommandBufferSetFailure(cmd, "HUD CMD edge pass failed");
