@@ -242,16 +242,51 @@ typedef struct XwaEffectPreview {
 	float distance_m; /* from the camera, straight ahead */
 	int new_seed;     /* a new random seed each time it starts again */
 	float speed;      /* 1 plays it at normal speed, 0 freezes it */
+	/* with has_world, it's at `world`, in the game's world units, instead of distance_m ahead of the camera
+	 */
+	int has_world;
+	double world[3];
 } XwaEffectPreview;
 
-/* Shows `preview` in front of the main camera from the next frame, in place of the current one. It runs on its
-   own clock, so it plays while the game is paused, and it starts again when it ends. */
+/* Shows `preview` from the next frame, in place of the current one. It runs on its own clock, so it plays
+   while the game is paused, and it starts again when it ends, without the particles of the run before. */
 void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview);
 void XwaEffectLayers_StopPreview(void);
 void XwaEffectLayers_SetPreviewNewSeed(int new_seed);
 void XwaEffectLayers_SetPreviewSpeed(float speed);
+/* The seed of the preview's random values. Setting it starts the preview again. */
+void XwaEffectLayers_SetPreviewSeed(uint32_t seed);
+uint32_t XwaEffectLayers_PreviewSeed(void);
 /* Whether a preview is shown, or will be on the next frame. */
 int XwaEffectLayers_PreviewShowing(void);
+
+/* The preview as it is this frame, for the effect editor. */
+typedef struct XwaEffectPreviewState {
+	float t;               /* seconds since it started, on its own clock */
+	float explosion_end_s; /* when the game would end its explosion; INFINITY when it only loops */
+	uint32_t seed;
+	double world[3];  /* where it started, in the game's world units */
+	float axes[4][3]; /* its axes, indexed by XwaEffectAxis */
+} XwaEffectPreviewState;
+/* Returns 0 when no preview is shown. */
+int XwaEffectLayers_PreviewState(XwaEffectPreviewState* out);
+
+/* A copy of a layer of the preview, this frame. Times are in seconds since the preview started. */
+typedef struct XwaEffectPreviewCopy {
+	int layer;    /* for XwaEffects_Layer */
+	uint8_t kind; /* XwaEffectLayerKind */
+	uint8_t loop, linger;
+	double world[3]; /* where it is, in the game's world units */
+	float size_m, size_end_m;
+	float delay_s,
+		end_s; /* end_s is INFINITY while it loops, or emits or grows for its effect's whole life */
+	float fade_in_s, fade_out_s;
+	float emit_end_s,
+		particle_life_s; /* a particles layer: when it stops emitting, its particles' longest life */
+	float point_life_s;  /* a ribbon: how long its points live */
+} XwaEffectPreviewCopy;
+/* Writes up to `max` of the preview's copies to `out`. Returns how many. */
+int XwaEffectLayers_PreviewCopies(XwaEffectPreviewCopy* out, int max);
 
 /* ---- particles ---- */
 
@@ -280,6 +315,11 @@ void XwaEffectLayers_ParticleCounts(XwaEffectParticleCounts* out);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
 void XwaEffectLayers_RequestReload(void);
+/* After XwaEffects_Rebuild: on the next frame, before anything else, drops what was made from the old tables.
+   While the effects' assets are the ones loaded, the flipbooks, the rings and the volumes stay; otherwise
+   they're loaded again. The explosions of the snapshot then start again with their new effects, at their age.
+ */
+void XwaEffectLayers_RequestRebuild(void);
 int XwaEffectLayers_ReloadPending(void);
 /* The last reload's problems: their count, or -1 when the mod's file couldn't be read and nothing changed.
    `message` gets the last problem, or "". */

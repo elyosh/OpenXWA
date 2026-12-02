@@ -340,6 +340,19 @@ void XwaEffectRecords_PickAllEffects(void) {
 			EffectRecords_PickDying(slot);
 		}
 	}
+	/* the craft that drop chaff, from the tick they started */
+	for (slot = 0; slot < s_chaffCount; ++slot) {
+		XwaChaffRecord* chaff = &s_chaff[s_chaffSlots[slot]];
+		XwaEffectPick pick;
+
+		if (!chaff->active) {
+			continue;
+		}
+		pick = XwaEffects_PickChaff(chaff->record.source_type, s_chaffSlots[slot], chaff->start_tick);
+		chaff->record.effect = pick.effect;
+		chaff->record.variant = pick.variant;
+		chaff->record.scale = pick.scale;
+	}
 }
 
 XwaExplosionRecord* XwaEffectRecords_StartExplosion(uint32_t slot, int cause) {

@@ -52,6 +52,11 @@ int XwaPort_OptionsWindowOpen(void);
  * network session. The host then runs XwaPort_PausedFrame instead of
  * XwaPort_Tick, as for its own pause, and pauses the audio. */
 int XwaPort_OptionsWindowPausesGame(void);
+/* The debug overlay's pause, such as the effect editor's, which pauses the game like the options window:
+ * except in a network session, the host runs XwaPort_PausedFrame instead of XwaPort_Tick and pauses the
+ * audio. It changes nothing in the game, so clearing it gives the game back as it was. */
+void XwaPort_SetDebugPause(int pause);
+int XwaPort_DebugPausesGame(void);
 /* Whether the game is in a network session, where the other players don't
  * wait. */
 int XwaPort_InNetworkSession(void);

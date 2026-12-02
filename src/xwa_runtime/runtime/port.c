@@ -327,6 +327,12 @@ int XwaPort_OptionsWindowPausesGame(void) {
 	return g_xwaPortOptionsWindowOpen && !XwaPort_InNetworkSession();
 }
 
+static int g_xwaPortDebugPause;
+
+void XwaPort_SetDebugPause(int pause) { g_xwaPortDebugPause = pause != 0; }
+
+int XwaPort_DebugPausesGame(void) { return g_xwaPortDebugPause && !XwaPort_InNetworkSession(); }
+
 int XwaPort_InFlight(void) { return XwaFlightTask_IsActive(); }
 
 int XwaPort_HasPilot(void) { return g_pilotData.name[0] != '\0'; }

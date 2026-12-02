@@ -606,6 +606,11 @@ typedef struct XwaRemasterFlightView {
 
 int XwaRemasterFlight_BuildView(const XwaFlightCamera* camera, int target_w, int target_h,
 								XwaRemasterFlightView* out);
+/* The main view of the last frame: the one the world was drawn from, in the render target's pixels. Returns 0
+ * when the last frame didn't draw the world, as on the map or in the hyperspace tunnel. */
+int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out);
+/* The effect editor is open: the HUD and the cockpit aren't drawn. */
+void XwaRemasterFlight_SetEditorHides(int hide);
 int XwaRemasterFlight_ProjectLocal(const XwaRemasterFlightView* view, const float local[3], float* out_x,
 								   float* out_y, float* out_depth);
 int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const int32_t world[3], float* out_x,

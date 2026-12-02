@@ -577,6 +577,14 @@ static void xwa_explosion_preview(void) {
 		XwaEffectLayers_RequestReload();
 	}
 	ImGui::EndDisabled();
+	static bool rebuild_each_frame = false;
+	ImGui::Checkbox("Rebuild every frame", &rebuild_each_frame);
+	ImGui::SetItemTooltip(
+		"A check of the effect editor's rebuild: on every frame, the effects are built again\n"
+		"from the files as they were read, and everything that was made from them is\n"
+		"dropped and made again. The explosions on screen start again at their age.");
+	if (rebuild_each_frame && XwaEffects_Rebuild(1) >= 0)
+		XwaEffectLayers_RequestRebuild();
 	const char* message = "";
 	const int problems = XwaEffectLayers_ReloadProblems(&message);
 	if (problems != 0 && message[0] != '\0') {

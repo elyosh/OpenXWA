@@ -178,8 +178,8 @@ void XwaEffectRecords_PickEffects(uint16_t stepTicks);
    position for an explosion without a slot. A record with no cause, no source slot and no source type
    belongs to an empty slot, and gets no effect. */
 void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id);
-/* Picks the effect of every slot's explosion and dying craft again: after a film restores the records, or after
-   the effect files are reloaded. Lifetimes don't change. */
+/* Picks the effect of every slot's explosion, dying craft and craft dropping chaff again: after a film restores the
+   records, or after the effect files are reloaded or rebuilt. Lifetimes don't change. */
 void XwaEffectRecords_PickAllEffects(void);
 /* Whether the explosion in `slot` ends by its lifetime instead of after the last image of its image group.
    The frame advance asks it, so it picks the effect at once if the slot is still waiting for the end of the

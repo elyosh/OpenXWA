@@ -398,6 +398,17 @@ static struct {
 	} hulls[32];
 	int hull_count, next_hull_slot;
 	LxPreview preview;
+	/* The lists of assets that the pool was loaded with (XwaEffects_SixwayAt, _FlatAt and _VolumeAt), to tell
+	   whether a rebuild of the effects kept them (XwaEffects_KeepAssetOrder). */
+	char (*loaded_sixways)[XWA_EFFECT_NAME_MAX];
+	char (*loaded_volumes)[XWA_EFFECT_NAME_MAX];
+	struct {
+		int kind, group;
+		char name[XWA_EFFECT_NAME_MAX];
+	}* loaded_flats;
+	int loaded_sixway_count, loaded_volume_count, loaded_flat_count;
+	/* a rebuild of the effects waiting for the next frame (XwaEffectLayers_RequestRebuild) */
+	uint8_t rebuild_requested;
 	/* A reload waiting for the next frame, and the last reload's problems: their count, or -1 when the mod's
 	   file couldn't be read. */
 	uint8_t reload_requested;
@@ -910,6 +921,8 @@ static void lx_make_looks(void) {
 
 /* Makes the rings of particles, when an emitter draws something. */
 static void lx_make_rings(void) {
+	if (g.rings[LX_RING_GAME].ring)
+		return;
 	int draws = 0;
 	for (int i = 0; i < XwaEffects_EmitterCount() && !draws; ++i)
 		draws = XwaEffects_Emitter(i)->look_kind != XWA_EFFECT_LOOK_NONE;
@@ -964,6 +977,58 @@ static float lx_read_volume_brightness(const char* name) {
 	return brightness > 0.0f ? brightness : 0.0f;
 }
 
+/* Keeps the lists of assets that the pool was just loaded with, and has the effects keep them first in every
+   rebuild. */
+static void lx_note_loaded_assets(void) {
+	free(g.loaded_sixways);
+	free(g.loaded_volumes);
+	free(g.loaded_flats);
+	g.loaded_sixway_count = XwaEffects_SixwayCount();
+	g.loaded_volume_count = XwaEffects_VolumeCount();
+	g.loaded_flat_count = XwaEffects_FlatCount();
+	g.loaded_sixways =
+		calloc(g.loaded_sixway_count ? (size_t)g.loaded_sixway_count : 1, sizeof *g.loaded_sixways);
+	g.loaded_volumes =
+		calloc(g.loaded_volume_count ? (size_t)g.loaded_volume_count : 1, sizeof *g.loaded_volumes);
+	g.loaded_flats = calloc(g.loaded_flat_count ? (size_t)g.loaded_flat_count : 1, sizeof *g.loaded_flats);
+	if (!g.loaded_sixways || !g.loaded_volumes || !g.loaded_flats) {
+		g.loaded_sixway_count = g.loaded_volume_count = g.loaded_flat_count = -1;
+		return;
+	}
+	for (int i = 0; i < g.loaded_sixway_count; ++i)
+		snprintf(g.loaded_sixways[i], sizeof g.loaded_sixways[i], "%s", XwaEffects_SixwayAt(i));
+	for (int i = 0; i < g.loaded_volume_count; ++i)
+		snprintf(g.loaded_volumes[i], sizeof g.loaded_volumes[i], "%s", XwaEffects_VolumeAt(i));
+	for (int i = 0; i < g.loaded_flat_count; ++i) {
+		const char* name = "";
+		g.loaded_flats[i].kind = XwaEffects_FlatAt(i, &g.loaded_flats[i].group, &name);
+		snprintf(g.loaded_flats[i].name, sizeof g.loaded_flats[i].name, "%s", name ? name : "");
+	}
+	XwaEffects_KeepAssetOrder();
+}
+
+/* Whether the effects' lists of assets are still the ones the pool was loaded with, in the same order. */
+static int lx_assets_unchanged(void) {
+	if (XwaEffects_SixwayCount() != g.loaded_sixway_count ||
+		XwaEffects_VolumeCount() != g.loaded_volume_count || XwaEffects_FlatCount() != g.loaded_flat_count)
+		return 0;
+	for (int i = 0; i < g.loaded_sixway_count; ++i)
+		if (strcmp(XwaEffects_SixwayAt(i), g.loaded_sixways[i]) != 0)
+			return 0;
+	for (int i = 0; i < g.loaded_volume_count; ++i)
+		if (strcmp(XwaEffects_VolumeAt(i), g.loaded_volumes[i]) != 0)
+			return 0;
+	for (int i = 0; i < g.loaded_flat_count; ++i) {
+		int group = 0;
+		const char* name = "";
+		const int kind = XwaEffects_FlatAt(i, &group, &name);
+		if (kind != g.loaded_flats[i].kind || group != g.loaded_flats[i].group ||
+			strcmp(name ? name : "", g.loaded_flats[i].name) != 0)
+			return 0;
+	}
+	return 1;
+}
+
 int XwaEffectLayers_Load(XwaRemasterAssets* assets) {
 	if (g.loaded)
 		return XwaEffects_Count();
@@ -999,6 +1064,7 @@ int XwaEffectLayers_Load(XwaRemasterAssets* assets) {
 	if (XwaEffects_Count())
 		Aeron_LogInfo(LX_LOG, "effects: %d effects, %d of %d six-way and %d of %d flat flipbooks loaded",
 					  XwaEffects_Count(), loaded, count, flat_loaded, flats);
+	lx_note_loaded_assets();
 	return XwaEffects_Count();
 }
 
@@ -1084,6 +1150,9 @@ void XwaEffectLayers_Shutdown(void) {
 	free(g.ribbon_points);
 	for (int i = 0; i < g.hull_count; ++i)
 		free(g.hulls[i].area_totals);
+	free(g.loaded_sixways);
+	free(g.loaded_volumes);
+	free(g.loaded_flats);
 	memset(&g, 0, sizeof g);
 }
 
@@ -3765,6 +3834,10 @@ static void lx_preview_start(LxPreview* p) {
 	lx_free_copies(&p->effect);
 	memset(&p->effect, 0, sizeof p->effect);
 	p->t = 0.0f;
+	/* the particles of the run before go: the preview's ring keeps its clock, which never goes back */
+	lx_drop_carriers(LX_RING_PREVIEW);
+	AeronParticleRing_Clear(g.rings[LX_RING_PREVIEW].ring);
+	g.rings[LX_RING_PREVIEW].birth_count = 0;
 	const int index = XwaEffects_Find(p->name);
 	const XwaEffect* definition = XwaEffects_Effect(index);
 	if (!definition || definition->variant_count < 1) {
@@ -3811,10 +3884,13 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 	p->clock += (double)(elapsed_s * p->speed);
 	lx_ring_begin(LX_RING_PREVIEW, p->clock);
 	if (p->requested || (p->showing && p->region != g.region)) {
-		p->requested = 0;
+		/* where it was asked to be, or straight ahead of the camera, as after a change of region */
 		const float distance = p->settings.distance_m * AERON_OPT_UNITS_PER_METER;
 		for (int i = 0; i < 3; ++i)
-			p->world[i] = g.camera_world[i] + (double)(frame->camera_forward[i] * distance);
+			p->world[i] = p->requested && p->settings.has_world
+							  ? p->settings.world[i]
+							  : g.camera_world[i] + (double)(frame->camera_forward[i] * distance);
+		p->requested = 0;
 		p->region = g.region;
 		lx_preview_start(p);
 	}
@@ -3835,6 +3911,7 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 		lx_add_copy_item(frame, effect, &effect->copies[k], k, p->t, 0);
 		lx_add_copy_flare(frame, effect, &effect->copies[k], p->t);
 		lx_update_emitter(frame, effect, &effect->copies[k], p->t, LX_RING_PREVIEW, p->clock - (double)p->t);
+		lx_add_emitter_light(frame, effect, &effect->copies[k], p->t);
 		lx_update_ribbon(effect, &effect->copies[k], p->t);
 		lx_add_ribbon(frame, effect, &effect->copies[k], p->t);
 	}
@@ -3864,6 +3941,68 @@ void XwaEffectLayers_SetPreviewNewSeed(int new_seed) { g.preview.new_seed = new_
 void XwaEffectLayers_SetPreviewSpeed(float speed) { g.preview.speed = fmaxf(speed, 0.0f); }
 
 int XwaEffectLayers_PreviewShowing(void) { return g.preview.showing || g.preview.requested; }
+
+void XwaEffectLayers_SetPreviewSeed(uint32_t seed) {
+	g.preview.seed = seed;
+	if (g.preview.showing)
+		lx_preview_start(&g.preview);
+}
+
+uint32_t XwaEffectLayers_PreviewSeed(void) { return g.preview.seed; }
+
+/* When the game would end the preview's explosion: its lifetime, or else when its last copy that doesn't loop
+   ends; INFINITY when they all loop. */
+static float lx_preview_explosion_end(const LxPreview* p) {
+	if (p->lifetime_s > 0.0f)
+		return p->lifetime_s;
+	float end = -1.0f;
+	for (int k = 0; k < p->effect.copy_count; ++k)
+		if (isfinite(p->effect.copies[k].end_s))
+			end = fmaxf(end, p->effect.copies[k].end_s);
+	return end >= 0.0f ? end : INFINITY;
+}
+
+int XwaEffectLayers_PreviewState(XwaEffectPreviewState* out) {
+	LxPreview* p = &g.preview;
+	memset(out, 0, sizeof *out);
+	if (!p->showing)
+		return 0;
+	out->t = p->t;
+	out->explosion_end_s = lx_preview_explosion_end(p);
+	out->seed = p->seed;
+	memcpy(out->world, p->world, sizeof out->world);
+	memcpy(out->axes, p->effect.axes, sizeof out->axes);
+	return 1;
+}
+
+int XwaEffectLayers_PreviewCopies(XwaEffectPreviewCopy* out, int max) {
+	LxPreview* p = &g.preview;
+	int count = 0;
+	for (int k = 0; p->showing && k < p->effect.copy_count && count < max; ++k) {
+		LxCopy* copy = &p->effect.copies[k];
+		XwaEffectPreviewCopy* c = &out[count++];
+		memset(c, 0, sizeof *c);
+		c->layer = copy->layer_index;
+		c->kind = copy->kind;
+		c->loop = copy->loop;
+		c->linger = copy->linger;
+		lx_copy_position(&p->effect, copy, p->t, c->world);
+		c->size_m = copy->size / AERON_OPT_UNITS_PER_METER;
+		c->size_end_m = copy->size_end / AERON_OPT_UNITS_PER_METER;
+		c->delay_s = copy->delay_s;
+		c->end_s = copy->end_s;
+		c->fade_in_s = copy->fade_in_s;
+		c->fade_out_s = copy->fade_out_s;
+		if (copy->emitter) {
+			const XwaEffectEmitter* e = XwaEffects_Emitter(copy->emitter->emitter);
+			c->emit_end_s = copy->emitter->end_s;
+			c->particle_life_s = e ? e->lifetime_ms.high * 1e-3f : 0.0f;
+		}
+		if (copy->ribbon)
+			c->point_life_s = copy->ribbon->lifetime_s;
+	}
+	return count;
+}
 
 /* ---- the debug window's counts of particles ---- */
 
@@ -3944,6 +4083,63 @@ static const char* lx_split_line(const char* line, char* category, size_t size) 
 	return colon + 2;
 }
 
+/* After the tables changed: the preview starts again with its new copies, at the time it had, so that an edit
+   on every frame, such as a drag, doesn't hold it at its start. Its particles and its ribbons' points start
+   again: the emitters make the births of their last second. */
+static void lx_preview_restart_at_its_time(void) {
+	if (!g.preview.showing)
+		return;
+	const float t = g.preview.t;
+	lx_preview_start(&g.preview);
+	g.preview.t = t;
+}
+
+/* Drops everything made from the effects' old tables and loads their assets again: the flipbooks, the rings
+   and the volumes. Then the explosions of the snapshot start again with their new effects, at their age. */
+static void lx_reload_assets(const XwaEffectLayersFrame* frame) {
+	const uint64_t start_us = Aeron_NowUs();
+	XwaEffectLayers_Reset();
+	lx_free_copies(&g.preview.effect);
+	memset(&g.preview.effect, 0, sizeof g.preview.effect);
+	lx_release_flipbooks();
+	free(g.volume_brightness);
+	g.volume_brightness = NULL;
+	XwaVolumeExplosions_Shutdown();
+	g.loaded = 0;
+	(void)XwaEffectLayers_Load(frame->assets);
+	g.stale_snapshot = 1;
+	g.stale_tick = frame->snap->tick_index;
+	g.unplaced_snapshot_tick = 0;
+	lx_preview_restart_at_its_time();
+	Aeron_LogInfo(LX_LOG, "effects: the effects' assets were loaded again in %.0f ms",
+				  (double)(Aeron_NowUs() - start_us) * 1e-3);
+}
+
+/* After a rebuild of the effects (XwaEffectLayers_RequestRebuild). While their assets are the ones loaded,
+   the pool, the rings and the volumes stay: what was made from the old tables is dropped, and the explosions
+   of the snapshot start again with their new effects, at their age. Otherwise the assets are loaded again. */
+static void lx_rebuild(const XwaEffectLayersFrame* frame) {
+	if (!g.loaded)
+		return;
+	if (!lx_assets_unchanged()) {
+		lx_reload_assets(frame);
+		return;
+	}
+	/* the copies read their layers from the tables, which have changed */
+	XwaEffectLayers_Reset();
+	lx_free_copies(&g.preview.effect);
+	memset(&g.preview.effect, 0, sizeof g.preview.effect);
+	g.stale_snapshot = 1;
+	g.stale_tick = frame->snap->tick_index;
+	g.unplaced_snapshot_tick = 0;
+	/* the first emitter with a look makes the rings */
+	lx_make_rings();
+	lx_make_looks();
+	lx_preview_restart_at_its_time();
+}
+
+void XwaEffectLayers_RequestRebuild(void) { g.rebuild_requested = 1; }
+
 /* Reads the effect files again, between two frames, and loads their flipbooks and volumes. When the mod's file
    can't be read, nothing changes. */
 static void lx_reload(const XwaEffectLayersFrame* frame) {
@@ -3957,18 +4153,7 @@ static void lx_reload(const XwaEffectLayersFrame* frame) {
 	const int read = XwaEffects_Reload(error, sizeof error);
 	if (read) {
 		/* the effects being drawn and the flipbooks refer to the old tables by index */
-		XwaEffectLayers_Reset();
-		lx_release_flipbooks();
-		free(g.volume_brightness);
-		g.volume_brightness = NULL;
-		XwaVolumeExplosions_Shutdown();
-		g.loaded = 0;
-		(void)XwaEffectLayers_Load(frame->assets);
-		g.stale_snapshot = 1;
-		g.stale_tick = frame->snap->tick_index;
-		g.unplaced_snapshot_tick = 0;
-		if (g.preview.showing)
-			lx_preview_start(&g.preview);
+		lx_reload_assets(frame);
 	}
 	Aeron_LogSetThreadSink(previous_sink, previous_user);
 	char category[64];
@@ -4014,7 +4199,12 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 		return;
 	if (g.reload_requested) {
 		g.reload_requested = 0;
+		g.rebuild_requested = 0;
 		lx_reload(frame);
+	}
+	if (g.rebuild_requested) {
+		g.rebuild_requested = 0;
+		lx_rebuild(frame);
 	}
 	if (g.stale_snapshot && frame->snap->tick_index != g.stale_tick)
 		g.stale_snapshot = 0;

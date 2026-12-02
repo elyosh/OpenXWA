@@ -295,6 +295,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/projectiles.c
     src/xwa_runtime/models/mod_files.c
     src/xwa_runtime/models/mag_pulse.c
+    src/xwa_runtime/models/effect_keys.c
     src/xwa_runtime/models/effect_records.c
     src/xwa_runtime/models/effects.c
     src/xwa_runtime/models/explosions.c

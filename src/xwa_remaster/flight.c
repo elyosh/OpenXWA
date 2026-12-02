@@ -634,6 +634,10 @@ static struct {
 	XwaHudThreats threats;
 	int map_present;
 	int suppress_hud;
+	/* the effect editor is open: no HUD and no cockpit (XwaRemasterFlight_SetEditorHides) */
+	uint8_t editor_hides;
+	/* the last frame drew the world, from s.center_view (XwaRemasterFlight_GetMainView) */
+	uint8_t world_drawn;
 } s;
 
 static int fl_set_scene_views(int several);
@@ -3762,6 +3766,15 @@ int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const i
 	return XwaRemasterFlight_ProjectLocal(view, local, out_x, out_y, out_depth);
 }
 
+void XwaRemasterFlight_SetEditorHides(int hide) { s.editor_hides = hide != 0; }
+
+int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out) {
+	if (!s.world_drawn)
+		return 0;
+	*out = s.center_view;
+	return 1;
+}
+
 int XwaRemasterFlight_ProjectView(const XwaRemasterFlightView* view, const float eye[3], float* out_x,
 								  float* out_y) {
 	if (!view || !eye || !out_x || !out_y || eye[2] <= 0.0f) {
@@ -4126,7 +4139,7 @@ static const XwaFlightObject* fl_cockpit_anchor(const XwaSnapshot* snap, const X
 }
 
 static int fl_cockpit_drawn(const XwaSnapshot* snap, const XwaFlightCamera* cam) {
-	if (!snap || !cam || !snap->cockpit_valid || cam->external || cam->film_overlay) {
+	if (!snap || !cam || !snap->cockpit_valid || cam->external || cam->film_overlay || s.editor_hides) {
 		return 0;
 	}
 	if (cam->in_hangar) {
@@ -9017,6 +9030,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	}
 	const int head_moved = head && memcmp(head, &s.head_previous_pose, sizeof *head) != 0;
 	fl_set_frame_views(cam, &flight_view, rig, head);
+	s.world_drawn = 1;
 	s.rig_composed = 0;
 	s.view_targets_rendered = 0;
 	/* A tracked rig renders a snapshot again when the head moved before the
@@ -9089,6 +9103,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 											 s.headset_hud && hud_view ? hud_view->hud_planes : NULL,
 											 s.seat_crows, s.seat_view.camera.pos, hud_w, hud_h);
 	XwaRemasterDc_Prepare(cmd, snap, hud_w, hud_h);
+	s.world_drawn = 0;
 	if (cam->map_mode) {
 		s.suppress_hud = 0;
 		return fl_render_map(cmd, snap, assets, &flight_view, host_time_us, direct_present);
@@ -9104,14 +9119,14 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * normal flight scene, so it stays on screen until the white-out covers
 	 * it and comes back as the white fades. */
 	if (tunnel) {
-		s.suppress_hud = !cam->hyperspace_phase;
+		s.suppress_hud = !cam->hyperspace_phase || s.editor_hides;
 		return fl_render_hyperspace(cmd, snap, assets, host_time_us, direct_present, &hyperspace_moment);
 	}
 	if (hyperspace) {
 		s.hyperspace_world_moment = hyperspace_moment;
 		s.hyperspace_world_pending = 1;
 	}
-	s.suppress_hud = 0;
+	s.suppress_hud = s.editor_hides;
 	s.snap = snap;
 	/* The hook persists on the scene object; explicitly clear it when
 	 * returning to the ordinary world path. */

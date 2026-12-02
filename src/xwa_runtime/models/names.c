@@ -876,8 +876,8 @@ const char* XwaNames_StockName(const XwaNameTable* table, int value) {
 	return table->names[value - table->first];
 }
 
-void XwaNames_LogUnknown(const XwaNameTable* table, const char* path, int line, const char* key,
-						 const char* text) {
+void XwaNames_FormatUnknown(const XwaNameTable* table, const char* key, const char* text, char* out,
+							size_t size) {
 	/* Long tables aren't listed in the message. The reference tables list
 	   them. */
 	enum { LIST_MAX = 40 };
@@ -904,18 +904,23 @@ void XwaNames_LogUnknown(const XwaNameTable* table, const char* path, int line, 
 	for (index = 0; table->renames != NULL && text != NULL && index < table->count; ++index) {
 		if (table->renames[index] != NULL && table->names[index] != NULL &&
 			strcmp(table->names[index], text) == 0) {
-			Aeron_LogWarn("xwa.models", "%s:%d: %s: the mod renamed %s '%s' to '%s'", path, line, key,
-						  table->what, text, table->renames[index]);
+			snprintf(out, size, "%s: the mod renamed %s '%s' to '%s'", key, table->what, text,
+					 table->renames[index]);
 			return;
 		}
 	}
 	if (list[0]) {
-		Aeron_LogWarn("xwa.models", "%s:%d: %s: unknown %s '%s'. Use one of: %s", path, line, key,
-					  table->what, text ? text : "", list);
+		snprintf(out, size, "%s: unknown %s '%s'. Use one of: %s", key, table->what, text ? text : "", list);
 	} else {
-		Aeron_LogWarn("xwa.models", "%s:%d: %s: unknown %s '%s'", path, line, key, table->what,
-					  text ? text : "");
+		snprintf(out, size, "%s: unknown %s '%s'", key, table->what, text ? text : "");
 	}
+}
+
+void XwaNames_LogUnknown(const XwaNameTable* table, const char* path, int line, const char* key,
+						 const char* text) {
+	char message[1536];
+	XwaNames_FormatUnknown(table, key, text, message, sizeof message);
+	Aeron_LogWarn("xwa.models", "%s:%d: %s", path, line, message);
 }
 
 /* Writes a short description of the value of `node`, which isn't a string,

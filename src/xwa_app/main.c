@@ -754,6 +754,8 @@ int main(int argc, char** argv) {
 		 * network session (XwaPort_OptionsWindowPausesGame). */
 		int options_paused = 0;
 		int headset_paused = 0;
+		/* The debug overlay can pause the game too (XwaPort_DebugPausesGame). */
+		int debug_paused = 0;
 		AeronWindowMode last_window_mode = Aeron_WindowMode();
 		while (!Aeron_QuitRequested() && !XwaPort_ShouldQuit()) {
 			const uint64_t frame_start_us = Aeron_NowUs();
@@ -817,7 +819,7 @@ int main(int argc, char** argv) {
 			if (host_shortcut_pressed(in, XWA_KEYBOARD_SHORTCUT_HOST_PAUSE)) {
 				paused = !paused;
 				toggled = 1;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 				Aeron_LogInfo("xwa", "%s", paused ? "paused" : "resumed");
 			}
 			/* Ctrl+Alt+L is a portable alias for the original Scroll Lock cockpit
@@ -880,21 +882,25 @@ int main(int argc, char** argv) {
 			 * the frame that closes it runs, and the datapad sees it closed. */
 			if (XwaPort_OptionsWindowPausesGame() != options_paused) {
 				options_paused = !options_paused;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
+			}
+			if (XwaPort_DebugPausesGame() != debug_paused) {
+				debug_paused = !debug_paused;
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 			}
 			/* In VR, the game waits while the headset doesn't have the
 			   focus: the user took it off, or a system menu covers the
 			   game. A network session can't wait for one player. */
 			if ((Aeron_XrEnabled() && !Aeron_XrFocused() && !XwaPort_InNetworkSession()) != headset_paused) {
 				headset_paused = !headset_paused;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 				Aeron_LogInfo("xwa", "%s", headset_paused ? "paused: the headset doesn't have the focus"
 														  : "resumed: the headset has the focus");
 			}
 			/* A frozen film runs no film steps either (film_benchmark.h). */
 			const int film_frozen = XwaFilmBenchmark_IsFrozen();
 			const uint64_t tick_start_us = benchmark_frame ? Aeron_NowUs() : 0;
-			if (paused || toggled || film_frozen || options_paused || headset_paused) {
+			if (paused || toggled || film_frozen || options_paused || headset_paused || debug_paused) {
 				XwaPort_PausedFrame();
 			} else {
 				XwaPort_Tick(delta_us);
@@ -948,7 +954,7 @@ int main(int argc, char** argv) {
 				XwaFilmBenchmark_MeasurementDone(XwaRemaster_BenchmarkFlightFrames());
 			}
 			uint64_t wake_us = presentation_interval_us();
-			if (!paused && !film_frozen && !options_paused) {
+			if (!paused && !film_frozen && !options_paused && !debug_paused) {
 				const uint64_t task_us = XwaPort_NextWakeDelayUs();
 				if (task_us < wake_us)
 					wake_us = task_us;

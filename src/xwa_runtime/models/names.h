@@ -105,6 +105,9 @@ int XwaNames_Read(const XwaNameTable* table, const char* path, const char* key,
    file `path` at `line`. Lists the valid names when the table is short. */
 void XwaNames_LogUnknown(const XwaNameTable* table, const char* path, int line, const char* key,
 						 const char* text);
+/* Writes the message of XwaNames_LogUnknown to `out`, without the file and the line. */
+void XwaNames_FormatUnknown(const XwaNameTable* table, const char* key, const char* text, char* out,
+							size_t size);
 
 #ifdef __cplusplus
 }

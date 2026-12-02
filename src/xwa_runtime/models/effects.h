@@ -34,6 +34,11 @@
 extern "C" {
 #endif
 
+/* The tables' entries keep the node of the file's tree that each was read from (effects.c keeps the trees),
+ * so that the effect editor can go from one to the other. The nodes change with every read and rebuild. */
+struct AeronConfigNode;
+struct AeronConfigFile;
+
 #define XWA_EFFECTS_MOD_PATH "flight/effects/effects.yaml"
 #define XWA_EFFECTS_STOCK_PATH "remaster/effects/effects.yaml"
 /* The mod's folders of the six-way flipbooks (<name>_sixway.yaml), the flat flipbooks (<name>_flat.yaml)
@@ -242,6 +247,8 @@ typedef struct XwaEffectLayer {
 	int first_variant, variant_count;
 	/* `when`: an XwaEffectWhen for each fact (XwaEffectFact); the layer is drawn when they all hold */
 	uint8_t when[XWA_EFFECT_FACT_COUNT];
+	/* the layer's map in the file */
+	const struct AeronConfigNode* node;
 } XwaEffectLayer;
 
 /* A light's colour, power and size: a light of the `lights` section, or one written in an effect's or an
@@ -344,6 +351,9 @@ typedef struct XwaEffectEmitter {
 	/* where it was written, for messages */
 	const char* path;
 	int line;
+	/* its map in the file (a layer's own emitter: the layer's `emitter` map), and its `trail` and `light`
+	 * keys */
+	const struct AeronConfigNode *node, *trail_node, *light_node;
 } XwaEffectEmitter;
 
 typedef enum XwaEffectLightFrom {
@@ -361,6 +371,8 @@ typedef struct XwaEffectLight {
 	   light_name is its name until then. */
 	XwaEffectLightDefinition definition;
 	char light_name[XWA_EFFECT_NAME_MAX];
+	/* the `light` key's value in the file */
+	const struct AeronConfigNode* node;
 } XwaEffectLight;
 
 /* A variant of an effect: layers first_layer to first_layer + layer_count - 1. An effect with `layers`
@@ -371,6 +383,8 @@ typedef struct XwaEffectVariant {
 	int first_layer, layer_count;
 	uint8_t has_light;
 	XwaEffectLight light;
+	/* the variant's map in the file; for an effect with `layers`, the effect's map */
+	const struct AeronConfigNode* node;
 } XwaEffectVariant;
 
 /* An entry of an effect's `while_dying`: the effects that the renderer starts on a dying craft, some at a
@@ -392,6 +406,8 @@ typedef struct XwaEffectDyingEntry {
 	/* where it was written, for messages */
 	const char* path;
 	int line;
+	/* the entry's map in the file, and its `effect` key */
+	const struct AeronConfigNode *node, *effect_node;
 } XwaEffectDyingEntry;
 
 typedef struct XwaEffect {
@@ -408,6 +424,8 @@ typedef struct XwaEffect {
 	/* where it was written, for messages */
 	const char* path;
 	int line;
+	/* the effect's map in the file */
+	const struct AeronConfigNode* node;
 } XwaEffect;
 
 /* The part of a rule that gave an explosion its effect, for the debug window. */
@@ -447,6 +465,32 @@ void XwaEffects_LoadMission(void);
  * mod's file can't be read, nothing changes and it returns 0 with the reason in `error`. */
 int XwaEffects_Reload(char* error, size_t error_size);
 
+/* ---- the effect editor ----
+ * effects.c keeps the trees of both files for the run. The editor changes the mod's tree, then rebuilds the
+ * tables from both trees, without reading any file: the effects, their assets' lists, the model rules, and
+ * the effects of the explosions and dying craft that are alive, picked again. The renderer must then drop
+ * what it made from the old tables (XwaEffectLayers_RequestRebuild). */
+
+const struct AeronConfigFile* XwaEffects_StockTree(void);
+/* The mod's tree: an empty map when the mod has no effects file. */
+struct AeronConfigFile* XwaEffects_ModTree(void);
+/* Rebuilds the tables from the trees. With `quiet`, the problems go only to the problem sink, not to the log.
+   Returns the number of problems, or -1 when the mod's tree isn't a map and nothing changed. */
+int XwaEffects_Rebuild(int quiet);
+/* Takes `mod` as the mod's tree, such as a step of the editor's undo, rebuilds, then frees the old tree.
+   Returns as XwaEffects_Rebuild; on -1, `mod` isn't taken. */
+int XwaEffects_ReplaceModTree(struct AeronConfigFile* mod, int quiet);
+/* The renderer calls it once it has loaded the assets in the lists: from then on, each rebuild starts the
+   lists of six-way flipbooks, flat flipbooks and volumes with these, in this order, so an edit that adds no
+   asset keeps every index of the renderer's. An asset that no effect uses stays listed until the next full
+   read. */
+void XwaEffects_KeepAssetOrder(void);
+
+/* Gets each problem of the reads and rebuilds, with the node of the trees it's about, or NULL when it's about
+   no node, such as an asset's file. NULL stops. */
+typedef void (*XwaEffectsProblemSink)(void* user, const struct AeronConfigNode* node, const char* message);
+void XwaEffects_SetProblemSink(XwaEffectsProblemSink sink, void* user);
+
 int XwaEffects_Count(void);
 const XwaEffect* XwaEffects_Effect(int index);
 const XwaEffectVariant* XwaEffects_Variant(int index);
@@ -475,7 +519,6 @@ XwaEffectPick XwaEffects_PickChaff(int object_type, uint32_t slot, uint32_t star
  * as likely as its weight. 0 for an effect with one variant or none. */
 uint16_t XwaEffects_PickVariant(int effect, uint32_t explosion_id, uint32_t start_tick);
 
-struct AeronConfigNode;
 /* The `effects` group of the model settings files (model_settings.h). */
 void XwaEffects_ClearModelSettings(void);
 void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
