@@ -234,7 +234,8 @@ void XwaEffectLayers_RibbonCounts(int* ribbons, int* points, int* hidden);
 
 /* ---- the debug window's preview ---- */
 
-/* An effect shown in front of the camera to preview it. The game never sees it: it takes no slot. */
+/* An effect shown to preview it: in front of the camera, on a craft, or moving. The game never sees it: it
+   takes no slot. */
 typedef struct XwaEffectPreview {
 	int effect;       /* for XwaEffects_Effect */
 	int variant;      /* from 0 */
@@ -246,6 +247,22 @@ typedef struct XwaEffectPreview {
 	 */
 	int has_world;
 	double world[3];
+	/* With has_source, it's on a craft of the snapshot: `source` has what XwaEffectRecords_SetSource gives
+	   for the craft (its slot, type, length and orientation) and its model's scale, and the craft's length
+	   replaces source_m. The preview reads the craft once, each time it starts. It's at the craft's centre,
+	   or with on_hull at a point picked evenly over the craft's hull from hull_seed, with the surface's
+	   normal, as a hit has them. It stops when the craft isn't there. */
+	int has_source;
+	XwaExplosionRecord source;
+	int on_hull;
+	uint32_t hull_seed;
+	/* With moving, what blew up moves from path_start to path_end, in the game's world units, at speed_mps
+	   metres per second of the preview's clock, facing the way it moves, with path_up as its up. The preview
+	   starts again when it reaches the end. */
+	int moving;
+	double path_start[3], path_end[3];
+	float path_up[3];
+	float speed_mps;
 } XwaEffectPreview;
 
 /* Shows `preview` from the next frame, in place of the current one. It runs on its own clock, so it plays
@@ -254,11 +271,14 @@ void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview);
 void XwaEffectLayers_StopPreview(void);
 void XwaEffectLayers_SetPreviewNewSeed(int new_seed);
 void XwaEffectLayers_SetPreviewSpeed(float speed);
-/* The seed of the preview's random values. Setting it starts the preview again. */
+/* The seed of the preview's random values. Setting it starts the preview again, on the next frame. */
 void XwaEffectLayers_SetPreviewSeed(uint32_t seed);
 uint32_t XwaEffectLayers_PreviewSeed(void);
 /* Whether a preview is shown, or will be on the next frame. */
 int XwaEffectLayers_PreviewShowing(void);
+/* How far the preview's clock went on the last frame, in seconds: the time that its items and particles moved
+   over since the frame before. 0 while it's paused or not shown. */
+float XwaEffectLayers_PreviewStep(void);
 
 /* The preview as it is this frame, for the effect editor. */
 typedef struct XwaEffectPreviewState {

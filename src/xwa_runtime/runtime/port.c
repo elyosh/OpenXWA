@@ -333,6 +333,22 @@ void XwaPort_SetDebugPause(int pause) { g_xwaPortDebugPause = pause != 0; }
 
 int XwaPort_DebugPausesGame(void) { return g_xwaPortDebugPause && !XwaPort_InNetworkSession(); }
 
+int XwaPort_CapturePausedFlight(void) {
+	const XwaSnapshot* last = XwaSnapshot_Current();
+	if (!XwaPort_DebugPausesGame() || !XwaFlightTask_IsActive() || !last ||
+		last->scene_kind != XWA_SCENE_FLIGHT) {
+		return 0;
+	}
+	/* The calls of a flight frame around the game's frame (XwaPort_TickBody). The capture takes the game's
+	   pending explosion events, and the game made none since the last capture. */
+	XwaSnapshot_BeginTick();
+	XwaSnapshot_SetSceneKind(XWA_SCENE_FLIGHT);
+	XwaSnapshot_CaptureMission();
+	XwaSnapshot_CaptureFlight();
+	XwaSnapshot_Commit();
+	return 1;
+}
+
 int XwaPort_InFlight(void) { return XwaFlightTask_IsActive(); }
 
 int XwaPort_HasPilot(void) { return g_pilotData.name[0] != '\0'; }

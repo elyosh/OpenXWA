@@ -57,6 +57,11 @@ int XwaPort_OptionsWindowPausesGame(void);
  * audio. It changes nothing in the game, so clearing it gives the game back as it was. */
 void XwaPort_SetDebugPause(int pause);
 int XwaPort_DebugPausesGame(void);
+/* While the debug pause holds a flight, publishes the game's state in a new snapshot, as a flight frame does
+ * after the game's frame, but without running the game's frame: so that the view shows a change made to the
+ * game while it's paused, such as the effect editor's test craft. No trigger, AI or collision sees the
+ * change. Returns 0 when the game isn't paused by it or the last snapshot isn't a flight frame's. */
+int XwaPort_CapturePausedFlight(void);
 /* Whether the game is in a network session, where the other players don't
  * wait. */
 int XwaPort_InNetworkSession(void);

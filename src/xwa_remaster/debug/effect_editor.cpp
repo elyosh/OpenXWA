@@ -29,6 +29,8 @@ EdState g_ed = [] {
 	state.distance_m = 150.0f;
 	state.speed = 1.0f;
 	state.playing = true;
+	state.craft_slot = -1;
+	state.move_speed = 100.0f;
 	return state;
 }();
 
@@ -484,8 +486,8 @@ static void Ed_PopStyle(void) {
 	ImGui::PopStyleVar(9);
 }
 
-/* A bar between two panels that drags `value`. Returns true when the drag ends. */
-static bool Ed_Splitter(const char* id, ImVec2 pos, ImVec2 size, bool across, float* value, float sign) {
+/* A bar between two panels that drags `value`. */
+static void Ed_Splitter(const char* id, ImVec2 pos, ImVec2 size, bool across, float* value, float sign) {
 	ImGui::SetCursorScreenPos(pos);
 	ImGui::InvisibleButton(id, size);
 	const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
@@ -496,7 +498,6 @@ static bool Ed_Splitter(const char* id, ImVec2 pos, ImVec2 size, bool across, fl
 	ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y),
 											  hovered || active ? IM_COL32(90, 130, 190, 255)
 																: IM_COL32(14, 15, 18, 242));
-	return ImGui::IsItemDeactivated();
 }
 
 static void Ed_TopBar(void) {
@@ -713,16 +714,14 @@ static void Ed_Draw(void*) {
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
 
-	bool moved = false;
+	/* when the panels change, the camera turns so that its target stays at the free area's centre */
 	if (!g_ed.library_folded)
-		moved |= Ed_Splitter("##split_library", ImVec2(origin.x + library_w, middle_y), ImVec2(gap, middle_h),
-							 true, &g_ed.library_w, 1.0f);
-	moved |= Ed_Splitter("##split_inspector", ImVec2(origin.x + size.x - g_ed.inspector_w - gap, middle_y),
-						 ImVec2(gap, middle_h), true, &g_ed.inspector_w, -1.0f);
-	moved |= Ed_Splitter("##split_timeline", ImVec2(origin.x, middle_y + middle_h), ImVec2(size.x, gap),
-						 false, &g_ed.timeline_h, -1.0f);
-	if (moved)
-		g_ed.respawn = true;
+		Ed_Splitter("##split_library", ImVec2(origin.x + library_w, middle_y), ImVec2(gap, middle_h), true,
+					&g_ed.library_w, 1.0f);
+	Ed_Splitter("##split_inspector", ImVec2(origin.x + size.x - g_ed.inspector_w - gap, middle_y),
+				ImVec2(gap, middle_h), true, &g_ed.inspector_w, -1.0f);
+	Ed_Splitter("##split_timeline", ImVec2(origin.x, middle_y + middle_h), ImVec2(size.x, gap), false,
+				&g_ed.timeline_h, -1.0f);
 
 	const ImVec2 free_min(origin.x + (g_ed.library_folded ? library_w : library_w + gap), middle_y);
 	const ImVec2 free_max(origin.x + size.x - g_ed.inspector_w - gap, middle_y + middle_h);
@@ -746,6 +745,7 @@ static void Ed_Draw(void*) {
 
 static void Ed_Opened(void) {
 	Ed_LoadFont();
+	EdView_Reset();
 	XwaEffectAssets_Refresh();
 	XwaEffectDoc_SetUiState(Ed_CaptureUi, Ed_RestoreUi, sizeof(EdUiState));
 	XwaEffectDoc_Open();

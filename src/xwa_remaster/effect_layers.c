@@ -213,6 +213,11 @@ typedef struct LxSequence {
 /* The debug window's preview (XwaEffectLayers_SpawnPreview). */
 typedef struct LxPreview {
 	uint8_t requested, showing, new_seed;
+	/* it starts again on the next frame, with a new seed */
+	uint8_t restart;
+	/* on a craft's hull, whose model the flight view hadn't loaded yet when it started: it's at the craft's
+	   centre, and starts again once the model is there */
+	uint8_t hull_missing;
 	float speed;
 	XwaEffectPreview settings;
 	char name[XWA_EFFECT_NAME_MAX]; /* to find the effect again after a reload */
@@ -398,6 +403,8 @@ static struct {
 	} hulls[32];
 	int hull_count, next_hull_slot;
 	LxPreview preview;
+	/* how far the preview's clock went on the last update, in seconds */
+	float preview_step_s;
 	/* The lists of assets that the pool was loaded with (XwaEffects_SixwayAt, _FlatAt and _VolumeAt), to tell
 	   whether a rebuild of the effects kept them (XwaEffects_KeepAssetOrder). */
 	char (*loaded_sixways)[XWA_EFFECT_NAME_MAX];
@@ -1346,6 +1353,37 @@ static const float* lx_triangle_area_totals(const AeronSceneMesh* mesh, uint32_t
 	return totals;
 }
 
+/* The triangle at fraction `a` of the total area, each as likely as its area. */
+static uint32_t lx_pick_triangle(const float* totals, uint32_t triangles, float a) {
+	const float at = a * totals[triangles - 1];
+	uint32_t lo = 0, hi = triangles - 1;
+	while (lo < hi) {
+		const uint32_t mid = (lo + hi) / 2;
+		if (totals[mid] < at)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+/* The point of triangle `t` of `mesh` at fractions `b` and `c`, picked evenly over it, in the model's OPT
+ * axes and game units, as a record's point; and the surface's normal there, from the vertices' normals, when
+ * `normal` isn't NULL. */
+static void lx_triangle_point(const AeronSceneMesh* mesh, uint32_t t, float b, float c, float out[3],
+							  float normal[3]) {
+	const AeronSceneMeshCpuVertex* v0 = &mesh->cpu_vertices[mesh->cpu_indices[3 * t]];
+	const AeronSceneMeshCpuVertex* v1 = &mesh->cpu_vertices[mesh->cpu_indices[3 * t + 1]];
+	const AeronSceneMeshCpuVertex* v2 = &mesh->cpu_vertices[mesh->cpu_indices[3 * t + 2]];
+	const float r = sqrtf(b), w0 = 1.0f - r, w1 = r * (1.0f - c), w2 = r * c;
+	/* the mesh is in metres in the model's OPT axes */
+	for (int i = 0; i < 3; ++i)
+		out[i] = (w0 * v0->pos[i] + w1 * v1->pos[i] + w2 * v2->pos[i]) * AERON_OPT_UNITS_PER_METER;
+	if (normal)
+		for (int i = 0; i < 3; ++i)
+			normal[i] = w0 * v0->normal[i] + w1 * v1->normal[i] + w2 * v2->normal[i];
+}
+
 /* A point picked evenly over the surface of the model of what blew up, from three random fractions, as an
  * offset from the explosion in the world. The model is posed as it was when the explosion started, and placed
  * so that the point the explosion came from (the record's local position) is at the explosion; without such a
@@ -1385,35 +1423,13 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 				break;
 		}
 	} else {
-		const float at = a * totals[triangles - 1];
-		uint32_t hi = triangles - 1;
-		while (lo < hi) {
-			const uint32_t mid = (lo + hi) / 2;
-			if (totals[mid] < at)
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
+		lo = lx_pick_triangle(totals, triangles, a);
 	}
-	const float* p0 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo]].pos;
-	const float* p1 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 1]].pos;
-	const float* p2 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 2]].pos;
-	const float r = sqrtf(b), w0 = 1.0f - r, w1 = r * (1.0f - c), w2 = r * c;
-	/* the mesh is in metres in the model's OPT axes; the record's point is in game units */
 	float p[3];
-	for (int i = 0; i < 3; ++i) {
-		p[i] = (w0 * p0[i] + w1 * p1[i] + w2 * p2[i]) * AERON_OPT_UNITS_PER_METER;
-		if (effect->record.flags & XWA_EXPLOSION_RECORD_HAS_POINT)
-			p[i] -= effect->record.local_position[i];
-	}
-	if (normal) {
-		/* the surface's normal there, in the model's OPT axes, from the vertices' normals */
-		const float* n0 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo]].normal;
-		const float* n1 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 1]].normal;
-		const float* n2 = mesh->cpu_vertices[mesh->cpu_indices[3 * lo + 2]].normal;
+	lx_triangle_point(mesh, lo, b, c, p, normal);
+	if (effect->record.flags & XWA_EXPLOSION_RECORD_HAS_POINT)
 		for (int i = 0; i < 3; ++i)
-			normal[i] = w0 * n0[i] + w1 * n1[i] + w2 * n2[i];
-	}
+			p[i] -= effect->record.local_position[i];
 	/* OPT axes in the world: right * x - forward * y + up * z */
 	for (int i = 0; i < 3; ++i)
 		out[i] = effect->axes[XWA_EFFECT_AXIS_RIGHT][i] * p[0] -
@@ -3828,9 +3844,75 @@ static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
 
 /* ---- the debug window's preview ---- */
 
+/* A point picked evenly over the surface of the model of object type `object_type`, from `seed`: in the
+   model's OPT axes and game units, as a record's point, with the surface's normal there, unit length. Returns
+   0 while the flight view hasn't loaded the model. */
+static int lx_hull_point(uint16_t object_type, uint32_t seed, float out[3], float normal[3]) {
+	const char* name = XwaSnapshotExport_ModelName(object_type);
+	const AeronSceneMesh* mesh = name ? XwaRemasterShip_MeshForName(name) : NULL;
+	uint32_t triangles = 0;
+	const float* totals = mesh ? lx_triangle_area_totals(mesh, &triangles) : NULL;
+	if (!totals)
+		return 0;
+	float f[3];
+	for (uint32_t i = 0; i < 3; ++i)
+		f[i] = XwaEffectHash_Fraction(XwaEffectHash(seed, 0, 0xffffffffu, i, XWA_EFFECT_KEY_VERTEX));
+	lx_triangle_point(mesh, lx_pick_triangle(totals, triangles, f[0]), f[1], f[2], out, normal);
+	if (!(lx_normalize(normal) > 0.0f))
+		normal[0] = 0.0f, normal[1] = 0.0f, normal[2] = 1.0f;
+	return 1;
+}
+
+/* The axes of an object of the snapshot (right, forward and up), from its rows. */
+static void lx_object_axes(const XwaFlightObject* f, float axes[3][3]) {
+	for (int a = 0; a < 3; ++a) {
+		for (int i = 0; i < 3; ++i)
+			axes[a][i] = (float)f->rows[3 * a + i] / 32768.0f;
+		lx_normalize(axes[a]);
+	}
+}
+
+/* The moving preview's way: its unit direction and its length in game units. */
+static double lx_preview_path(const LxPreview* p, float direction[3]) {
+	double d[3], length = 0.0;
+	for (int i = 0; i < 3; ++i) {
+		d[i] = p->settings.path_end[i] - p->settings.path_start[i];
+		length += d[i] * d[i];
+	}
+	length = sqrt(length);
+	for (int i = 0; i < 3; ++i)
+		direction[i] = length > 0.0 ? (float)(d[i] / length) : (i == 1 ? 1.0f : 0.0f);
+	return length;
+}
+
+/* Puts the moving preview where it is at its time: on its way, at its speed, and its source with it for
+   `motion: source`. */
+static void lx_preview_move(LxPreview* p) {
+	LxEffect* effect = &p->effect;
+	float direction[3];
+	const double length = lx_preview_path(p, direction);
+	const float speed = p->settings.speed_mps * AERON_OPT_UNITS_PER_METER;
+	const double along = fmin((double)(p->t * speed), length);
+	for (int i = 0; i < 3; ++i) {
+		effect->explosion_world[i] = p->settings.path_start[i] + (double)direction[i] * along;
+		effect->velocity[i] = direction[i] * speed;
+	}
+	if (!effect->tracks_source)
+		return;
+	effect->source_known = 1;
+	effect->source_gone = 0;
+	effect->source_seen_tick = g.effect_tick;
+	memcpy(effect->source_world, effect->explosion_world, sizeof effect->source_world);
+	memcpy(effect->source_velocity, effect->velocity, sizeof effect->source_velocity);
+	memcpy(effect->source_axes[0], effect->axes[XWA_EFFECT_AXIS_RIGHT], sizeof effect->source_axes[0]);
+	memcpy(effect->source_axes[1], effect->axes[XWA_EFFECT_AXIS_FORWARD], sizeof effect->source_axes[1]);
+	memcpy(effect->source_axes[2], effect->axes[XWA_EFFECT_AXIS_UP], sizeof effect->source_axes[2]);
+}
+
 /* Starts the preview from its beginning, with the effect named p->name. It stops when there's no such effect
-   anymore. */
+   anymore, or when the craft it's on isn't there. */
 static void lx_preview_start(LxPreview* p) {
+	p->restart = 0;
 	lx_free_copies(&p->effect);
 	memset(&p->effect, 0, sizeof p->effect);
 	p->t = 0.0f;
@@ -3845,15 +3927,76 @@ static void lx_preview_start(LxPreview* p) {
 		return;
 	}
 	const int last = definition->variant_count - 1;
+	const XwaEffectPreview* settings = &p->settings;
 	XwaExplosionRecord record;
 	memset(&record, 0, sizeof record);
 	record.source_slot = XWA_EFFECT_RECORD_NO_SLOT;
 	record.component = XWA_EFFECT_RECORD_NO_MESH;
-	record.source_length = (int32_t)lroundf(p->settings.source_m * AERON_OPT_UNITS_PER_METER);
+	record.source_length = (int32_t)lroundf(settings->source_m * AERON_OPT_UNITS_PER_METER);
 	record.effect = (uint16_t)index;
-	record.variant = (uint16_t)(p->settings.variant < 0 ? 0 : p->settings.variant > last ? last : p->settings.variant);
+	record.variant = (uint16_t)(settings->variant < 0      ? 0
+								: settings->variant > last ? last
+														   : settings->variant);
 	record.scale = 1.0f;
-	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, NULL, 1);
+	p->hull_missing = 0;
+	XwaFlightObject mover;
+	const XwaFlightObject* f = NULL;
+	if (settings->has_source) {
+		/* on a craft: its source, read once, as a hit's record has it */
+		const XwaFlightObject* craft =
+			g.snap ? XwaSnapshot_FlightObjectAtSlot(g.snap, settings->source.source_slot) : NULL;
+		if (!craft || !craft->has_mobj || craft->object_type != settings->source.source_type ||
+			craft->render_region != g.region) {
+			p->showing = 0;
+			return;
+		}
+		record.source_slot = settings->source.source_slot;
+		record.source_type = settings->source.source_type;
+		record.source_length = settings->source.source_length;
+		memcpy(record.source_rows, settings->source.source_rows, sizeof record.source_rows);
+		record.scale = settings->source.scale;
+		for (int i = 0; i < 3; ++i)
+			p->world[i] = (double)craft->world_pos[i];
+		float local[3], normal[3];
+		if (settings->on_hull && lx_hull_point(craft->object_type, settings->hull_seed, local, normal)) {
+			memcpy(record.local_position, local, sizeof local);
+			memcpy(record.normal, normal, sizeof normal);
+			record.flags |= XWA_EXPLOSION_RECORD_HAS_POINT | XWA_EXPLOSION_RECORD_HAS_NORMAL;
+			float axes[3][3], moved[3];
+			lx_object_axes(craft, axes);
+			lx_model_to_world((const float (*)[3])axes, local, moved);
+			for (int i = 0; i < 3; ++i)
+				p->world[i] += (double)moved[i];
+		} else {
+			p->hull_missing = (uint8_t)(settings->on_hull != 0);
+		}
+	} else if (settings->moving) {
+		/* a made-up object, which gives the effect its axes: it faces the way it moves */
+		float forward[3], up[3], right[3];
+		lx_preview_path(p, forward);
+		memcpy(up, settings->path_up, sizeof up);
+		const float along = lx_dot(up, forward);
+		for (int i = 0; i < 3; ++i)
+			up[i] -= forward[i] * along;
+		if (!(lx_normalize(up) > 0.0f))
+			lx_perpendicular_axes(forward, up, right);
+		/* the game's axes: up is right x forward */
+		lx_cross(forward, up, right);
+		memset(&mover, 0, sizeof mover);
+		mover.has_mobj = 1;
+		for (int i = 0; i < 3; ++i) {
+			mover.rows[i] = (int16_t)lroundf(right[i] * 32767.0f);
+			mover.rows[3 + i] = (int16_t)lroundf(forward[i] * 32767.0f);
+			mover.rows[6 + i] = (int16_t)lroundf(up[i] * 32767.0f);
+		}
+		f = &mover;
+		memcpy(p->world, settings->path_start, sizeof p->world);
+	}
+	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1);
+	if (settings->has_source)
+		lx_track_source(&p->effect);
+	if (settings->moving)
+		lx_preview_move(p);
 	p->lifetime_s = (float)((double)XwaEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
 	p->showing = 1;
 }
@@ -3883,6 +4026,16 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 	p->last_us = now_us;
 	p->clock += (double)(elapsed_s * p->speed);
 	lx_ring_begin(LX_RING_PREVIEW, p->clock);
+	if (p->restart && p->showing && !p->requested) {
+		p->restart = 0;
+		lx_preview_start(p);
+	}
+	if (p->showing && p->hull_missing) {
+		/* the flight view has loaded the craft's model since */
+		float local[3], normal[3];
+		if (lx_hull_point(p->settings.source.source_type, p->settings.hull_seed, local, normal))
+			lx_preview_start(p);
+	}
 	if (p->requested || (p->showing && p->region != g.region)) {
 		/* where it was asked to be, or straight ahead of the camera, as after a change of region */
 		const float distance = p->settings.distance_m * AERON_OPT_UNITS_PER_METER;
@@ -3898,8 +4051,14 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 		return;
 	LxEffect* effect = &p->effect;
 	p->t += elapsed_s * p->speed;
+	g.preview_step_s = elapsed_s * p->speed;
 	effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
-	if (effect->copy_count > 0 && !lx_effect_still_playing(effect, p->t)) {
+	float direction[3];
+	/* a moving preview also starts again at the end of its way */
+	const int at_end =
+		p->settings.moving &&
+		(double)(p->t * p->settings.speed_mps * AERON_OPT_UNITS_PER_METER) > lx_preview_path(p, direction);
+	if (at_end || (effect->copy_count > 0 && !lx_effect_still_playing(effect, p->t))) {
 		if (p->new_seed)
 			++p->seed;
 		lx_preview_start(p);
@@ -3907,6 +4066,8 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 			return;
 		effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
 	}
+	if (p->settings.moving)
+		lx_preview_move(p);
 	for (int k = 0; k < effect->copy_count; ++k) {
 		lx_add_copy_item(frame, effect, &effect->copies[k], k, p->t, 0);
 		lx_add_copy_flare(frame, effect, &effect->copies[k], p->t);
@@ -3944,11 +4105,13 @@ int XwaEffectLayers_PreviewShowing(void) { return g.preview.showing || g.preview
 
 void XwaEffectLayers_SetPreviewSeed(uint32_t seed) {
 	g.preview.seed = seed;
-	if (g.preview.showing)
-		lx_preview_start(&g.preview);
+	/* on the next frame, which reads the snapshot that it shows */
+	g.preview.restart = 1;
 }
 
 uint32_t XwaEffectLayers_PreviewSeed(void) { return g.preview.seed; }
+
+float XwaEffectLayers_PreviewStep(void) { return g.preview_step_s; }
 
 /* When the game would end the preview's explosion: its lifetime, or else when its last copy that doesn't loop
    ends; INFINITY when they all loop. */
@@ -4186,6 +4349,7 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 	for (int r = 0; r < LX_RING_COUNT; ++r)
 		g.rings[r].has_desc = 0;
 	g.frame_births = 0;
+	g.preview_step_s = 0.0f;
 	g.frame_emitters = 0;
 	g.item_count = 0;
 	g.light_count = 0;

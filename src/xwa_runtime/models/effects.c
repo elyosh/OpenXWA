@@ -3227,6 +3227,11 @@ float XwaEffects_Scale(const XwaExplosionRecord* record) {
 	return record && record->scale > 0.0f ? record->scale : 1.0f;
 }
 
+float XwaEffects_ModelScale(int object_type) {
+	const ModelEffects* model = Effects_ModelOf(object_type);
+	return model && model->scale > 0.0f ? model->scale : 1.0f;
+}
+
 void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index,
 						   uint32_t copy_index, XwaEffectCopyTiming* out) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(layer_index);

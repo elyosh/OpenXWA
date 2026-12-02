@@ -565,6 +565,9 @@ void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_
 float XwaEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionRecord* record);
 /* What the record's lengths are multiplied by: its model's `scale`, 1 without one. */
 float XwaEffects_Scale(const XwaExplosionRecord* record);
+/* The `scale` of the effects of the model that object type `object_type` loads (its model settings), which a
+   record with that source gets; 1 without one. */
+float XwaEffects_ModelScale(int object_type);
 
 /* The variant of layer of variants `layer_index` for the explosion of `record`: each as likely as its weight,
  * picked apart from the effect's variant and from the other such layers. An index for XwaEffects_Variant, or -1

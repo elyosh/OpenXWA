@@ -613,8 +613,16 @@ int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out);
  * world, and the ray's unit direction in the world's axes. */
 int XwaRemasterFlight_PixelRay(const XwaRemasterFlightView* view, float x, float y, double origin_world[3],
 							   float direction[3]);
-/* The effect editor is open: the HUD and the cockpit aren't drawn. */
+/* The effect editor is open: the HUD and the cockpit aren't drawn, nor the speed effect. */
 void XwaRemasterFlight_SetEditorHides(int hide);
+/* While the editor is open: its camera is outside the craft the game camera sits in, which then shows, with
+ * its exterior model, as in the external view. */
+void XwaRemasterFlight_SetEditorShowsCraft(int show);
+/* The editor's camera jumped: the upscaler's history starts again on the next frame. */
+void XwaRemasterFlight_ResetUpscalerHistory(void);
+/* The game camera's view of the last frame, which a head pose moves: the seat. Returns 0 when the last frame
+ * didn't draw the world. */
+int XwaRemasterFlight_GetSeatView(XwaRemasterFlightView* out);
 int XwaRemasterFlight_ProjectLocal(const XwaRemasterFlightView* view, const float local[3], float* out_x,
 								   float* out_y, float* out_depth);
 int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const int32_t world[3], float* out_x,

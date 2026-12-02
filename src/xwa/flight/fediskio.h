@@ -57,6 +57,9 @@ size_t FeDiskIo_ReadWithRetryPrompt(void* dst, size_t elemSize, size_t elemCount
 void FeDiskIo_FatalError(uint16_t errorCode);
 
 /* Craft model / resource loading. */
+/* The model lists, without their folder and extension: FlightModels\Spacecraft0.LST and Equipment0.LST,
+   indexed by ObjectTypeList. */
+extern const char g_craftModelListNames[2][32];
 char* FeDiskIo_GetCraftModelName(unsigned int craftType);
 void FeDiskIo_LoadResources(void);
 void FeDiskIo_InitResources(void);

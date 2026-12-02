@@ -319,6 +319,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/movie_task.c
     src/xwa_runtime/runtime/port.c
     src/xwa_runtime/runtime/presentation.c
+    src/xwa_runtime/runtime/test_craft.c
     src/xwa_runtime/snapshot/snapshot.c
     src/xwa_runtime/snapshot/snapshot_camera.c
     src/xwa_runtime/snapshot/snapshot_export.c

@@ -69,6 +69,13 @@ bool EdPath_Find(const AeronConfigNode* node, EdPath* out);
 
 /* ---- the editor's state ---- */
 
+/* Where the preview plays (docs/effect_editor_plan.md, 10.3). */
+enum EdStage {
+	ED_STAGE_FRONT = 0, /* in front of the camera, at the camera's target */
+	ED_STAGE_CRAFT,     /* on a craft: at its centre, or at a point of its hull */
+	ED_STAGE_MOVING,    /* on something that moves on a straight line */
+};
+
 struct EdState {
 	/* the sizes of the panels, in points; kept for the run */
 	float library_w, inspector_w, timeline_h;
@@ -82,10 +89,23 @@ struct EdState {
 	bool has_back;
 	/* the effect shown in the timeline and the preview */
 	char effect[XWA_EFFECT_NAME_MAX];
-	/* the preview: its variant, the length of what blew up, its distance, its speed, whether it plays */
+	/* the preview: its variant, the length of what blew up, the camera's distance from its target, its speed,
+	   whether it plays */
 	int variant;
 	float source_m, distance_m, speed;
 	bool playing, new_seed;
+	/* the stage (EdStage). In front: where the preview is. On a craft: the craft's slot and signature, and
+	   whether the preview is on its hull, at the point that hull_seed picks. Moving: the way, from start to
+	   end, its up, and the speed in m/s. */
+	int stage;
+	double front_world[3];
+	int craft_slot;
+	uint16_t craft_signature;
+	bool on_hull;
+	uint32_t hull_seed;
+	double path_start[3], path_end[3];
+	float path_up[3];
+	float move_speed;
 	/* set to spawn the preview again on the next frame */
 	bool respawn;
 	/* a message for the top bar, and how long it shows */
@@ -123,10 +143,40 @@ inline AeronConfigNode* Ed_Mutable(const AeronConfigNode* node, bool stock) {
 void EdLibrary_Draw(void);
 void EdInspector_Draw(void);
 void EdTimeline_Draw(void);
-/* The free area between the panels, in points: the preview goes on the ray through its centre. */
+/* The free area between the panels, in points, where the game's view shows: the orbit camera's controls, the
+   framing, the outlines of the selected layer's copies, and the preview. */
 void EdView_Draw(ImVec2 min, ImVec2 max);
-/* Shows the open effect in the preview, on the ray through the free area's centre. */
+/* The editor opened: the camera is the game camera again, and the stage is in front. */
+void EdView_Reset(void);
+/* Shows the open effect in the preview, on its stage. */
 void EdView_SpawnPreview(void);
+/* Changes the stage. In front puts the preview at the camera's target; on a craft moves the target to the
+   craft; moving makes a way through the target across the free area. */
+void EdView_StageFront(void);
+void EdView_StageCraft(int slot);
+void EdView_StageMoving(void);
+/* Makes a test craft of `object_type` at the camera's target, side on to the camera, with the preview on it.
+ */
+void EdView_MakeTestCraft(int object_type);
+/* Moves the camera so that the preview fills the free area. */
+void EdView_Frame(void);
+/* Spawns the preview again, and moves the camera's target to it once it shows, as after picking another point
+   on a craft's hull. */
+void EdView_FollowPreview(void);
+
+/* A craft of the camera's region, for the stage's list. */
+struct EdCraft {
+	int slot;
+	int object_type;
+	float distance_m; /* from the camera */
+	bool player, test;
+};
+/* The crafts of the camera's region, nearest first. Returns how many, at most `max`. */
+int EdView_Crafts(EdCraft* out, int max);
+/* The length of the craft in `slot`, in metres, or 0: the length of what blows up, for an effect on it. */
+float EdView_CraftLength(int slot);
+/* An object type's name, as the mod's files name it, or "type N". */
+const char* Ed_TypeName(int object_type, char* buffer, size_t size);
 
 /* ---- what layers are, for the timeline and the inspector ---- */
 

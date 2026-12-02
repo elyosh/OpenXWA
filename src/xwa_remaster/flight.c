@@ -46,6 +46,7 @@
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
 #include "xwa_runtime/models/model_source.h"
+#include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/runtime/presentation.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -87,6 +88,7 @@ enum {
 	FL_FSR_RESET_COCKPIT_ANCHOR_ID = 1u << 19,
 	FL_FSR_RESET_RENDER_RESUMED = 1u << 20,
 	FL_FSR_RESET_UNSPECIFIED = 1u << 21,
+	FL_FSR_RESET_EDITOR_CAMERA = 1u << 22,
 };
 
 /* The resets that are cuts for the eye too, where the metered exposure
@@ -636,6 +638,8 @@ static struct {
 	int suppress_hud;
 	/* the effect editor is open: no HUD and no cockpit (XwaRemasterFlight_SetEditorHides) */
 	uint8_t editor_hides;
+	/* the effect editor's camera is outside the craft it sits in (XwaRemasterFlight_SetEditorShowsCraft) */
+	uint8_t editor_shows_craft;
 	/* the last frame drew the world, from s.center_view (XwaRemasterFlight_GetMainView) */
 	uint8_t world_drawn;
 } s;
@@ -817,6 +821,7 @@ static void fl_format_fsr_reset_reasons(uint32_t reasons, char* text, size_t cap
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_COCKPIT_ANCHOR_ID, "cockpit anchor identity changed");
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_RENDER_RESUMED, "flight rendering resumed");
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_UNSPECIFIED, "unspecified caller request");
+	FL_APPEND_FSR_REASON(FL_FSR_RESET_EDITOR_CAMERA, "effect editor camera jumped");
 #undef FL_APPEND_FSR_REASON
 }
 
@@ -3767,6 +3772,17 @@ int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const i
 }
 
 void XwaRemasterFlight_SetEditorHides(int hide) { s.editor_hides = hide != 0; }
+
+void XwaRemasterFlight_SetEditorShowsCraft(int show) { s.editor_shows_craft = show != 0; }
+
+void XwaRemasterFlight_ResetUpscalerHistory(void) { fl_request_fsr_reset(FL_FSR_RESET_EDITOR_CAMERA); }
+
+int XwaRemasterFlight_GetSeatView(XwaRemasterFlightView* out) {
+	if (!s.world_drawn)
+		return 0;
+	*out = s.seat_view;
+	return 1;
+}
 
 int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out) {
 	if (!s.world_drawn)
@@ -9006,7 +9022,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	float previous_view_rotation[9];
 	const float* previous_rotation = NULL;
 	int preview_rotation_changed = 0;
-	const XwaSnapshot* prev = XwaSnapshot_Previous();
+	/* While the debug pause holds, as when the effect editor is open, the game makes no snapshot: the last
+	 * two are the last frames that the game ran, and their motion would be drawn again on every frame. The
+	 * current snapshot is then its own previous one, so nothing of the game moves. */
+	const int debug_paused = XwaPort_DebugPausesGame();
+	const XwaSnapshot* prev = debug_paused ? snap : XwaSnapshot_Previous();
 	if (hyperspace && !cam->hyperspace_phase) {
 		if (s.hyperspace_preview_rotation_valid &&
 			s.hyperspace_preview_rotation_phase == hyperspace_moment.phase) {
@@ -9126,8 +9146,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 											 s.headset_hud && hud_view ? hud_view->hud_planes : NULL,
 											 s.seat_crows, s.seat_view.camera.pos, hud_w, hud_h);
 	XwaRemasterDc_Prepare(cmd, snap, hud_w, hud_h);
-	s.world_drawn = 0;
 	if (cam->map_mode) {
+		s.world_drawn = 0;
 		s.suppress_hud = 0;
 		return fl_render_map(cmd, snap, assets, &flight_view, host_time_us, direct_present);
 	}
@@ -9142,6 +9162,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * normal flight scene, so it stays on screen until the white-out covers
 	 * it and comes back as the white fades. */
 	if (tunnel) {
+		s.world_drawn = 0;
 		s.suppress_hud = !cam->hyperspace_phase || s.editor_hides;
 		return fl_render_hyperspace(cmd, snap, assets, host_time_us, direct_present, &hyperspace_moment);
 	}
@@ -9197,8 +9218,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 			 * panning and cockpit articulation can still change with frozen sim
 			 * time, and must regenerate velocity for both temporal consumers. */
 			paused = snap->game_time_ticks == prev->game_time_ticks;
-			mb_regen =
-				!paused || fl_temporal_pose_changed(snap, prev) || preview_rotation_changed || head_moved;
+			mb_regen = !paused || fl_temporal_pose_changed(snap, prev) || preview_rotation_changed ||
+					   head_moved || (debug_paused && XwaEffectLayers_PreviewStep() > 0.0f);
 			/* Find each object in the previous snapshot by slot and
 			 * objectSignature. Only objects made by Object_Create get a new
 			 * signature (object.c). Slots taken with
@@ -9494,7 +9515,14 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * XWA's original 32 ms logical frame before applying the shutter
 	 * fraction. This preserves the calibrated step-8 appearance. */
 	const int mb_allow = (!paused || s.mb_pause_keep_blur) && !snapshot_repeated;
-	const float mb_shutter = mb_allow ? fl_mb_logical_frame_shutter() : 0.0f;
+	float mb_shutter = mb_allow ? fl_mb_logical_frame_shutter() : 0.0f;
+	if (debug_paused) {
+		/* Only the effect editor's preview moves, on its own clock. Its movement is blurred as in the game:
+		 * the shutter comes from the time that its step covers. Nothing is blurred while the camera moves. */
+		const float step_us = XwaEffectLayers_PreviewStep() * 1e6f;
+		mb_shutter =
+			!head_moved && step_us > 0.0f ? s.mb_shutter * (float)FL_MB_REFERENCE_FRAME_US / step_us : 0.0f;
+	}
 	AeronScene_SetPost(s.scene, &(AeronScenePostDesc) {
 									.ssao_quality = s.ssao.ssao_quality,
 									.ssao_method = s.ssao.ssao_method,
@@ -9547,6 +9575,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	/* Cockpit anchor: the classic hangar loop anchors the cockpit to
 	 * the PLAYER object; the flight loop to the camera FOCUS object. */
 	const int32_t anchor_slot = cam->in_hangar ? cam->player_obj_idx : cam->focus_obj_idx;
+	/* The external view, or the effect editor's camera outside the craft: the craft the camera sits in
+	 * shows, with its exterior model. */
+	const int exterior = cam->external || (s.editor_hides && s.editor_shows_craft);
 	const XwaFlightObject* player_f = NULL;
 	float player_bw[9];
 	float player_local[3];
@@ -9616,7 +9647,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		/* Classic internal view hides the anchor exterior. Keep deriving it
 		 * while directional shadows are active so it can enter the
 		 * shadow-only queue without becoming visible. */
-		const int hide_object_model = !cam->external && !cam->film_overlay && (int32_t)f->slot == anchor_slot;
+		const int hide_object_model = !exterior && !cam->film_overlay && (int32_t)f->slot == anchor_slot;
 		if (hide_object_model && !shadows_active) {
 			continue;
 		}
@@ -9624,8 +9655,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		 * "<name>Exterior.opt" variant (the flyable OPT has no cockpit
 		 * detail); flight and hangar loops both apply it. */
 		const char* model_name_override = NULL;
-		if (cam->external && (int32_t)f->slot == cam->player_obj_idx &&
-			snap->cockpit.exterior_name[0] != '\0') {
+		if (exterior && (int32_t)f->slot == cam->player_obj_idx && snap->cockpit.exterior_name[0] != '\0') {
 			model_name_override = snap->cockpit.exterior_name;
 		}
 		FlPreparedMesh prepared;
@@ -9881,7 +9911,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * (OVERLAY stage, back-to-front; engine glows submit per instance
 	 * above, in the classic per-object order). */
 	fl_submit_billboards();
-	for (uint32_t b = 0; b < s.build_count; b++) {
+	/* The speed effect's streaks would hide the effects that the editor shows. */
+	for (uint32_t b = 0; b < s.build_count && !s.editor_hides; b++) {
 		XwaRemasterSpeedEffect_Submit(s.speed_effect, s.scene, snap, &s.build[b].effect_view);
 	}
 	/* Lens-flare trains (LENS stage — the scene draws them after its

@@ -1,8 +1,8 @@
 /*
- * The effect editor's timeline, at the bottom: the preview's controls, the effect's variants as tabs, then a
- * row for each layer and while_dying entry, which can be added, moved, duplicated and removed. The layers'
- * bars on a time axis come with the timeline's step (docs/effect_editor_plan.md, step 4). Built only with the
- * debug UI.
+ * The effect editor's timeline, at the bottom: the preview's stage and controls, the effect's variants as
+ * tabs, then a row for each layer and while_dying entry, which can be added, moved, duplicated and removed.
+ * The layers' bars on a time axis come with the timeline's step (docs/effect_editor_plan.md, step 4). Built
+ * only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"
@@ -10,11 +10,17 @@
 #include "xwa_remaster/debug/effect_editor_assets.h"
 #include "xwa_remaster/debug/widgets.h"
 #include "xwa_remaster/effect_layers.h"
+#include "xwa_runtime/runtime/test_craft.h"
+#include "xwa_runtime/snapshot/snapshot.h"
 
+#include "xwa/assets/object_type.h"
+
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -385,44 +391,146 @@ static void Timeline_Layers(const EdPath& list_path, const AeronConfigNode* list
 		ImGui::TextDisabled("%*sNo layers.", depth * 4, "");
 }
 
-/* The preview's controls: play, pause, start again, its speed, its seed, and where it is. */
-static void Timeline_Controls(void) {
-	if (EdW::IconButton("##play", g_ed.playing ? EdW::ICON_PAUSE : EdW::ICON_PLAY,
-						g_ed.playing ? "Pause (Space)" : "Play (Space)")) {
-		g_ed.playing = !g_ed.playing;
-		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
+/* The test craft's list: the types that can be test crafts, with a search. */
+static void Timeline_TestCraftPopup(void) {
+	static std::vector<int> types;
+	static char search[64];
+	if (!ImGui::BeginPopup("test_craft"))
+		return;
+	if (ImGui::IsWindowAppearing()) {
+		types.clear();
+		for (int type = 1; type < OBJ_Count; ++type)
+			if (XwaTestCraft_TypeAllowed(type))
+				types.push_back(type);
+		search[0] = '\0';
+		ImGui::SetKeyboardFocusHere();
 	}
-	ImGui::SameLine();
-	if (EdW::IconButton("##restart", EdW::ICON_RESTART, "Starts the effect again"))
-		g_ed.respawn = true;
-	ImGui::SameLine();
-	static const float speeds[] = { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f };
-	static const char* const speed_labels[] = { "0.1\xC3\x97", "0.25\xC3\x97", "0.5\xC3\x97", "1\xC3\x97",
-												"2\xC3\x97" };
-	int speed = 3;
-	for (int i = 0; i < 5; ++i)
-		if (fabsf(g_ed.speed - speeds[i]) < 1e-4f)
-			speed = i;
-	if (EdW::Combo("##speed", &speed, speed_labels, 5, nullptr,
-				   ImGui::CalcTextSize("0.25\xC3\x97").x + 36.0f)) {
-		g_ed.speed = speeds[speed];
-		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
+	ImGui::SetNextItemWidth(280.0f);
+	ImGui::InputTextWithHint("##search", "Search", search, sizeof search);
+	for (char* c = search; *c; ++c)
+		*c = (char)tolower((unsigned char)*c);
+	ImGui::TextDisabled("Made at the camera's target. Exit removes it.");
+	if (ImGui::BeginChild("types", ImVec2(280.0f, 320.0f))) {
+		for (int type : types) {
+			char buffer[32];
+			const char* name = Ed_TypeName(type, buffer, sizeof buffer);
+			if (search[0] && !strstr(name, search))
+				continue;
+			ImGui::PushID(type);
+			if (ImGui::Selectable(name)) {
+				/* it changes the game and the snapshot: once the window is drawn */
+				Ed_Queue([type] { EdView_MakeTestCraft(type); });
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::PopID();
+		}
 	}
-	ImGui::SetItemTooltip("How fast the preview plays");
-	ImGui::SameLine();
-	XwaEffectPreviewState state;
-	ImGui::AlignTextToFramePadding();
-	if (XwaEffectLayers_PreviewState(&state)) {
-		if (std::isfinite(state.explosion_end_s))
-			ImGui::Text("%6.2f s / %.2f s", state.t, state.explosion_end_s);
-		else
-			ImGui::Text("%6.2f s", state.t);
-		ImGui::SetItemTooltip(
-			"The preview's time, and when the game would end its explosion. It starts again once "
-			"everything has played.");
+	ImGui::EndChild();
+	ImGui::EndPopup();
+}
+
+/* Where the preview plays: in front, moving, on a craft of the camera's region, or on a test craft. */
+static void Timeline_Stage(void) {
+	char label[64], name[32];
+	if (g_ed.stage == ED_STAGE_CRAFT) {
+		const XwaSnapshot* snap = XwaSnapshot_Current();
+		const XwaFlightObject* craft = snap && g_ed.craft_slot >= 0
+										   ? XwaSnapshot_FlightObjectAtSlot(snap, (uint32_t)g_ed.craft_slot)
+										   : nullptr;
+		snprintf(label, sizeof label, "On %s",
+				 craft ? Ed_TypeName(craft->object_type, name, sizeof name) : "a craft");
 	} else {
-		ImGui::TextDisabled("No preview");
+		snprintf(label, sizeof label, "%s", g_ed.stage == ED_STAGE_MOVING ? "Moving" : "In front");
 	}
+	bool test_craft = false;
+	ImGui::SetNextItemWidth(170.0f);
+	if (ImGui::BeginCombo("##stage", label, ImGuiComboFlags_HeightLarge)) {
+		if (ImGui::Selectable("In front", g_ed.stage == ED_STAGE_FRONT))
+			EdView_StageFront();
+		ImGui::SetItemTooltip("At the camera's target, with the length of what blew up set here.");
+		if (ImGui::Selectable("Moving", g_ed.stage == ED_STAGE_MOVING))
+			EdView_StageMoving();
+		ImGui::SetItemTooltip(
+			"On something that moves across the view, on a straight line through the camera's target, for "
+			"trails and emitters that follow what they're on.");
+		ImGui::SeparatorText("On a craft");
+		if (ImGui::Selectable("Test craft\xE2\x80\xA6"))
+			test_craft = true;
+		ImGui::SetItemTooltip("Makes a craft of any type, to try the effect on it. Exit removes it.");
+		static EdCraft crafts[512];
+		const int count = EdView_Crafts(crafts, 512);
+		for (int i = 0; i < count; ++i) {
+			char item[96];
+			snprintf(item, sizeof item, "%s  \xC2\xB7  %.0f m%s",
+					 Ed_TypeName(crafts[i].object_type, name, sizeof name), crafts[i].distance_m,
+					 crafts[i].test     ? "  (test craft)"
+					 : crafts[i].player ? "  (yours)"
+										: "");
+			ImGui::PushID(crafts[i].slot);
+			if (ImGui::Selectable(item, g_ed.stage == ED_STAGE_CRAFT && g_ed.craft_slot == crafts[i].slot))
+				EdView_StageCraft(crafts[i].slot);
+			ImGui::PopID();
+		}
+		if (count == 0)
+			ImGui::TextDisabled("No craft in the camera's region.");
+		ImGui::EndCombo();
+	}
+	ImGui::SetItemTooltip("Where the preview plays");
+	if (test_craft)
+		ImGui::OpenPopup("test_craft");
+	Timeline_TestCraftPopup();
+
+	ImGui::SameLine();
+	if (g_ed.stage == ED_STAGE_CRAFT) {
+		static const char* const points[] = { "Centre", "On the hull" };
+		int point = g_ed.on_hull ? 1 : 0;
+		if (EdW::Combo("##point", &point, points, 2, nullptr, ImGui::CalcTextSize("On the hull").x + 36.0f)) {
+			g_ed.on_hull = point == 1;
+			EdView_FollowPreview();
+		}
+		ImGui::SetItemTooltip(
+			"At the craft's centre, as when the whole craft blows up, or at a point of its hull, with the "
+			"surface's normal there, as a hit has them.");
+		if (g_ed.on_hull) {
+			ImGui::SameLine();
+			if (EdW::IconButton("##point_dice", EdW::ICON_DICE, "Another point of the hull")) {
+				++g_ed.hull_seed;
+				EdView_FollowPreview();
+			}
+		}
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextDisabled("source %.1f m", EdView_CraftLength(g_ed.craft_slot));
+		ImGui::SetItemTooltip("The craft's length is the length of what blew up.");
+	} else {
+		if (g_ed.stage == ED_STAGE_MOVING) {
+			ImGui::SetNextItemWidth(100.0f);
+			ImGui::DragFloat("##move_speed", &g_ed.move_speed, fmaxf(0.5f, g_ed.move_speed * 0.01f), 1.0f,
+							 5000.0f, "%.0f m/s", ImGuiSliderFlags_AlwaysClamp);
+			if (ImGui::IsItemDeactivatedAfterEdit())
+				g_ed.respawn = true;
+			ImGui::SetItemTooltip("How fast it moves. The preview starts again at the end of its way.");
+			ImGui::SameLine();
+		}
+		ImGui::SetNextItemWidth(130.0f);
+		ImGui::DragFloat("##source", &g_ed.source_m, fmaxf(0.05f, g_ed.source_m * 0.01f), 0.5f, 20000.0f,
+						 "source %.1f m", ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemDeactivatedAfterEdit())
+			g_ed.respawn = true;
+		ImGui::SetItemTooltip("The length of what blew up, in metres, for the lengths of {of: source}.");
+	}
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::DragFloat("##distance", &g_ed.distance_m, fmaxf(0.5f, g_ed.distance_m * 0.01f), 1.0f, 200000.0f,
+					 "camera %.0f m", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::SetItemTooltip(
+		"How far the camera is from its target. In the view, drag to turn around the target, right-drag to "
+		"move it, use the wheel to come closer, and press F to frame the effect.");
+}
+
+/* The preview's controls: its stage, its seed, then play, pause, start again, its time and its speed. */
+static void Timeline_Controls(void) {
+	Timeline_Stage();
 
 	ImGui::SameLine(0.0f, 24.0f);
 	int seed = (int)XwaEffectLayers_PreviewSeed();
@@ -438,19 +546,42 @@ static void Timeline_Controls(void) {
 		XwaEffectLayers_SetPreviewNewSeed(g_ed.new_seed);
 
 	ImGui::SameLine(0.0f, 24.0f);
-	ImGui::SetNextItemWidth(110.0f);
-	ImGui::DragFloat("##distance", &g_ed.distance_m, fmaxf(0.5f, g_ed.distance_m * 0.01f), 5.0f, 20000.0f,
-					 "%.0f m away", ImGuiSliderFlags_AlwaysClamp);
-	if (ImGui::IsItemDeactivatedAfterEdit())
-		g_ed.respawn = true;
-	ImGui::SetItemTooltip("How far the preview is from the camera, in the middle of the view.");
+	if (EdW::IconButton("##play", g_ed.playing ? EdW::ICON_PAUSE : EdW::ICON_PLAY,
+						g_ed.playing ? "Pause (Space)" : "Play (Space)")) {
+		g_ed.playing = !g_ed.playing;
+		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
+	}
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(130.0f);
-	ImGui::DragFloat("##source", &g_ed.source_m, fmaxf(0.05f, g_ed.source_m * 0.01f), 0.5f, 20000.0f,
-					 "source %.1f m", ImGuiSliderFlags_AlwaysClamp);
-	if (ImGui::IsItemDeactivatedAfterEdit())
+	if (EdW::IconButton("##restart", EdW::ICON_RESTART, "Starts the effect again"))
 		g_ed.respawn = true;
-	ImGui::SetItemTooltip("The length of what blew up, in metres, for the lengths of {of: source}.");
+	ImGui::SameLine();
+	XwaEffectPreviewState state;
+	ImGui::AlignTextToFramePadding();
+	if (XwaEffectLayers_PreviewState(&state)) {
+		if (std::isfinite(state.explosion_end_s))
+			ImGui::Text("%6.2f s / %.2f s", state.t, state.explosion_end_s);
+		else
+			ImGui::Text("%6.2f s", state.t);
+		ImGui::SetItemTooltip(
+			"The preview's time, and when the game would end its explosion. It starts again once "
+			"everything has played.");
+	} else {
+		ImGui::TextDisabled("No preview");
+	}
+	ImGui::SameLine();
+	static const float speeds[] = { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f };
+	static const char* const speed_labels[] = { "0.1\xC3\x97", "0.25\xC3\x97", "0.5\xC3\x97", "1\xC3\x97",
+												"2\xC3\x97" };
+	int speed = 3;
+	for (int i = 0; i < 5; ++i)
+		if (fabsf(g_ed.speed - speeds[i]) < 1e-4f)
+			speed = i;
+	if (EdW::Combo("##speed", &speed, speed_labels, 5, nullptr,
+				   ImGui::CalcTextSize("0.25\xC3\x97").x + 36.0f)) {
+		g_ed.speed = speeds[speed];
+		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
+	}
+	ImGui::SetItemTooltip("How fast the preview plays");
 }
 
 /* The effect's variants as tabs, when it has `variants`. */

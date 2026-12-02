@@ -775,8 +775,9 @@ static void XwaRemaster_DebugHeadPose(AeronViewPose* out) {
  * to go back to the centre when it stops. */
 #define RM_HEAD_BLEND_US 250000.0f
 
-/* Gives the head pose that moves the flight view: the debug UI's test head,
- * or the head tracker's. Returns 0 when there is none. `shown` says
+/* Gives the head pose that moves the flight view: the effect editor's camera,
+ * the debug UI's test head, or the head tracker's. Returns 0 when there is
+ * none. `shown` says
  * whether this frame can use a head pose. When the tracker starts or stops,
  * the view follows over a quarter of a second, so that it doesn't jump.
  * Call it once per host frame. */
@@ -787,6 +788,11 @@ static int XwaRemaster_HeadPose(int shown, AeronViewPose* out) {
 	if (!shown) {
 		g.head_weight = 0.0f;
 		return 0;
+	}
+	/* The effect editor's camera, as it is. */
+	if (XwaEffectEditor_ViewPose(out)) {
+		g.head_weight = 0.0f;
+		return 1;
 	}
 	if (g.debug_stereo.flat_head && !g.debug_stereo.enabled) {
 		/* The test head is used as it is, without the blend, so that captures
