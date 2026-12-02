@@ -79,9 +79,9 @@ static const XwaEffectKeyInfo EFFECT_KEYS[] = {
 	{ .name = "variants", .where = ANY, .type = XWA_EFFECT_VALUE_LIST, .sub_table = XWA_EFFECT_KEYS_VARIANT,
 	  .help = "Lists of layers. Each explosion draws one of them, picked by weight." },
 	{ .name = "light", .where = ANY, .type = XWA_EFFECT_VALUE_LIGHT, .section = XWA_EFFECT_SECTION_LIGHT,
-	  .names = XWA_EFFECT_NAMES_LIGHT, .words = W_NONE, .sub_table = XWA_EFFECT_KEYS_EFFECT_LIGHT,
-	  .help = "The light at the explosion: a light's name, none, or a light of its own. By default, the "
-			  "light of the first six-way or volume layer." },
+	  .main = 1, .names = XWA_EFFECT_NAMES_LIGHT, .words = W_NONE, .sub_table = XWA_EFFECT_KEYS_EFFECT_LIGHT,
+	  .help = "The light at the explosion. By default, the light of the first six-way layer, or else of the "
+			  "first volume layer." },
 	{ .name = "lifetime_ms", .where = ANY, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
 	  .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 10.0f, .words = W_IMAGES,
 	  .sub_table = XWA_EFFECT_KEYS_NONE,
@@ -98,7 +98,7 @@ static const XwaEffectKeyInfo VARIANT_KEYS[] = {
 	{ .name = "layers", .where = ANY, .type = XWA_EFFECT_VALUE_LIST, .main = 1, .sub_table = XWA_EFFECT_KEYS_LAYER,
 	  .help = "What the variant draws." },
 	{ .name = "light", .where = XWA_EFFECT_WHERE_EFFECT_VARIANT, .type = XWA_EFFECT_VALUE_LIGHT,
-	  .section = XWA_EFFECT_SECTION_LIGHT, .names = XWA_EFFECT_NAMES_LIGHT, .words = W_NONE,
+	  .section = XWA_EFFECT_SECTION_LIGHT, .main = 1, .names = XWA_EFFECT_NAMES_LIGHT, .words = W_NONE,
 	  .sub_table = XWA_EFFECT_KEYS_EFFECT_LIGHT, .help = "The variant's own light, in place of the effect's." },
 };
 
@@ -404,15 +404,15 @@ static const XwaEffectKeyInfo EFFECT_LIGHT_KEYS[] = {
 	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "Multiplies the light." },
 	{ .name = "curve", .where = ANY, .type = XWA_EFFECT_VALUE_CURVE, .section = XWA_EFFECT_SECTION_LIGHT,
 	  .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "With from: curve, the light's colour and power over time. No light after the last point." },
+	  .help = "The light's colour and power over time. No light after the last point." },
 	{ .name = "radius_m", .where = ANY, .type = XWA_EFFECT_VALUE_NUMBER, .section = XWA_EFFECT_SECTION_LIGHT,
 	  .unit = "m", .min = 0.0f, .max = NO_LIMIT, .speed = 0.05f, .default_yaml = "0",
 	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "The light's size: a hull next to a larger light gets softer "
 												 "light." },
 	{ .name = "power_w_per_m", .where = ANY, .type = XWA_EFFECT_VALUE_NUMBER, .section = XWA_EFFECT_SECTION_LIGHT,
 	  .unit = "W/m", .min = 0.0f, .max = NO_LIMIT, .speed = 10.0f, .default_yaml = "0",
-	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "With a curve, the watts added for each metre of the effect's first "
-												 "layer's size." },
+	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "The watts added for each metre of the effect's first layer's "
+												 "size." },
 };
 
 static const XwaEffectKeyInfo DYING_ENTRY_KEYS[] = {

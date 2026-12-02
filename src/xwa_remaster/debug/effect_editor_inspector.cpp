@@ -43,6 +43,10 @@ struct Ctx {
 	/* a particles layer's `emitter` map: its keys override this emitter's */
 	const AeronConfigNode* base;
 	int layer_kind; /* XwaEffectLayerKind of the layer whose keys show, or -1 */
+	/* makes `map` when a key is set while it doesn't exist; an empty map without it */
+	std::function<AeronConfigNode*()> new_map;
+	/* runs after each change of a key of `map` or of a map under it, in the same edit */
+	std::function<void()> tidy;
 };
 
 void Row_Key(const Ctx& c, const XwaEffectKeyInfo* key);
@@ -223,7 +227,7 @@ AeronConfigNode* Ctx_MapForEdit(const Ctx& c) {
 	AeronConfigNode* parent = Ed_Mutable(c.parent, false);
 	if (!parent || !c.parent_key)
 		return nullptr;
-	AeronConfigNode* made = XwaEffectDoc_NewMap();
+	AeronConfigNode* made = c.new_map ? c.new_map() : XwaEffectDoc_NewMap();
 	if (!made || !AeronConfigNode_MapSet(parent, c.parent_key, made)) {
 		AeronConfigNode_Free(made);
 		return nullptr;
@@ -243,6 +247,8 @@ void Set(const Ctx& c, const char* key, std::function<AeronConfigNode*()> make) 
 		AeronConfigNode* value = map ? make() : nullptr;
 		if (value && !AeronConfigNode_MapSet(map, name.c_str(), value))
 			AeronConfigNode_Free(value);
+		if (ctx.tidy)
+			ctx.tidy();
 	});
 }
 
@@ -252,8 +258,11 @@ void Remove(const Ctx& c, const char* key) {
 		return;
 	AeronConfigNode* holder = Ed_Mutable(Ctx_Holder(c, key), false);
 	const std::string name = key;
-	Ed_QueueTreeEdit([holder, name] {
+	const std::function<void()> tidy = c.tidy;
+	Ed_QueueTreeEdit([holder, name, tidy] {
 		AeronConfigNode_MapRemoveAt(holder, AeronConfigNode_MapFindIndex(holder, name.c_str()));
+		if (tidy)
+			tidy();
 	});
 }
 
@@ -460,7 +469,6 @@ const char* Map_FormLabel(const XwaEffectKeyInfo* key) {
 		case XWA_EFFECT_KEYS_COUNT:
 			return "per mesh";
 		case XWA_EFFECT_KEYS_LIGHT:
-		case XWA_EFFECT_KEYS_EFFECT_LIGHT:
 			return "its own light";
 		default:
 			return "start to end";
@@ -492,7 +500,7 @@ Forms Key_Forms(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode
 			break;
 		case XWA_EFFECT_VALUE_NAME:
 		case XWA_EFFECT_VALUE_LIGHT:
-			f.add(key->names == XWA_EFFECT_NAMES_LIGHT ? "a light's name" : "a name", Forms::VALUE);
+			f.add(key->names == XWA_EFFECT_NAMES_LIGHT ? "a named light" : "a name", Forms::VALUE);
 			break;
 		default:
 			return f;
@@ -566,10 +574,6 @@ AeronConfigNode* Map_Starter(const XwaEffectKeyInfo* key, const AeronConfigNode*
 			break;
 		case XWA_EFFECT_KEYS_LIGHT:
 			snprintf(yaml, sizeof yaml, "{color: [1.0, 0.8, 0.5], power_w: 500.0}");
-			break;
-		case XWA_EFFECT_KEYS_EFFECT_LIGHT:
-			snprintf(yaml, sizeof yaml,
-					 "{from: curve, curve: [[0.0, [1.0, 0.8, 0.5], 2000.0], [500.0, [1.0, 0.5, 0.2], 0.0]]}");
 			break;
 		default:
 			snprintf(yaml, sizeof yaml, "{}");
@@ -742,6 +746,7 @@ void Value_Length(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNo
 	Ctx inner = c;
 	inner.map = value;
 	inner.kind_map = nullptr;
+	inner.new_map = nullptr;
 	inner.parent = Ctx_Holder(c, key->name);
 	inner.parent_key = key->name;
 	inner.base = nullptr;
@@ -1021,6 +1026,7 @@ void Rows_Map(const Ctx& c, const AeronConfigNode* map, const XwaEffectKeyInfo* 
 	Ctx inner = c;
 	inner.map = map;
 	inner.kind_map = nullptr;
+	inner.new_map = nullptr;
 	inner.parent = Ctx_Holder(c, parent_key->name);
 	inner.parent_key = parent_key->name;
 	inner.base = nullptr;
@@ -1319,10 +1325,274 @@ void Rows_Under(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode
 	Rows_Map(c, value, key, (XwaEffectKeyTableId)key->sub_table, where, nullptr);
 }
 
+/* ---- an effect's or a variant's light ---- */
+
+/* Where an effect's light comes from: what its `from` says, a light of the `lights` section, or, without
+   either, the default. */
+enum LightFrom { LIGHT_DEFAULT = 0, LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE, LIGHT_NAMED };
+
+const char* Light_Label(LightFrom from) {
+	switch (from) {
+		case LIGHT_SIXWAY:
+			return "first six-way layer";
+		case LIGHT_VOLUME:
+			return "first volume layer";
+		case LIGHT_CURVE:
+			return "its own curve";
+		case LIGHT_NONE:
+			return "none";
+		default:
+			return "";
+	}
+}
+
+/* The light that a list of layers gives by default, as the loader finds it: a six-way layer's, else a
+   volume layer's, else none. */
+LightFrom Light_OfLayers(const AeronConfigNode* layers) {
+	LightFrom from = LIGHT_NONE;
+	for (size_t i = 0; i < AeronConfigNode_SequenceCount(layers); ++i) {
+		const int kind = Ed_LayerKind(AeronConfigNode_SequenceGet(layers, i));
+		if (kind == XWA_EFFECT_LAYER_SIXWAY)
+			return LIGHT_SIXWAY;
+		if (kind == XWA_EFFECT_LAYER_VOLUME)
+			from = LIGHT_VOLUME;
+	}
+	return from;
+}
+
+/* An effect's default light: a six-way layer's in any of its variants, else a volume layer's, else none. */
+LightFrom Light_EffectDefault(const AeronConfigNode* effect) {
+	const AeronConfigNode* variants = AeronConfigNode_MapGet(effect, "variants");
+	if (!variants)
+		return Light_OfLayers(AeronConfigNode_MapGet(effect, "layers"));
+	LightFrom from = LIGHT_NONE;
+	for (size_t i = 0; i < AeronConfigNode_SequenceCount(variants); ++i) {
+		const LightFrom layers =
+			Light_OfLayers(AeronConfigNode_MapGet(AeronConfigNode_SequenceGet(variants, i), "layers"));
+		if (layers == LIGHT_SIXWAY)
+			return layers;
+		if (layers == LIGHT_VOLUME)
+			from = layers;
+	}
+	return from;
+}
+
+/* A `light` value: where it comes from, its light's name, and its map's keys. */
+struct LightValue {
+	LightFrom from;
+	std::string name;
+	const AeronConfigNode* map;
+};
+
+/* The word of `from` that says where the light comes from. */
+const char* Light_Word(LightFrom from) {
+	switch (from) {
+		case LIGHT_SIXWAY:
+			return "sixway";
+		case LIGHT_VOLUME:
+			return "volume";
+		case LIGHT_CURVE:
+			return "curve";
+		case LIGHT_NONE:
+			return "none";
+		default:
+			return "";
+	}
+}
+
+/* Reads a `light` as the loader does: none, a light's name, or a map whose `from` is sixway, volume, curve,
+   none or a light's name. */
+LightValue Light_Read(const AeronConfigNode* value) {
+	LightValue light = { LIGHT_DEFAULT, std::string(), nullptr };
+	if (AeronConfigNode_Type(value) == AERON_CONFIG_STRING) {
+		light.name = AeronConfigNode_String(value, "");
+		light.from = light.name == "none" ? LIGHT_NONE : LIGHT_NAMED;
+		if (light.from == LIGHT_NONE)
+			light.name.clear();
+		return light;
+	}
+	if (AeronConfigNode_Type(value) != AERON_CONFIG_MAP)
+		return light;
+	light.map = value;
+	const AeronConfigNode* from = AeronConfigNode_MapGet(value, "from");
+	if (AeronConfigNode_Type(from) != AERON_CONFIG_STRING)
+		return light;
+	const std::string word = AeronConfigNode_String(from, "");
+	for (LightFrom known : { LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE })
+		if (word == Light_Word(known)) {
+			light.from = known;
+			return light;
+		}
+	light.from = LIGHT_NAMED;
+	light.name = word;
+	return light;
+}
+
+/* Writes the `light` of `holder` in its shortest form: without a strength of 1, as a light's name or none
+   rather than a map with only `from`, and, for an effect, no key rather than an empty map. */
+void Light_Tidy(AeronConfigNode* holder, bool variant) {
+	if (!holder)
+		return;
+	const size_t at = AeronConfigNode_MapFindIndex(holder, "light");
+	if (at == SIZE_MAX)
+		return;
+	AeronConfigNode* light = AeronConfigNode_MapValueAtMutable(holder, at);
+	if (AeronConfigNode_Type(light) != AERON_CONFIG_MAP)
+		return;
+	float strength = 0.0f;
+	if (Node_Number(AeronConfigNode_MapGet(light, "strength"), &strength) && strength == 1.0f)
+		AeronConfigNode_MapRemoveAt(light, AeronConfigNode_MapFindIndex(light, "strength"));
+	const AeronConfigNode* from = AeronConfigNode_MapGet(light, "from");
+	if (!from) {
+		/* a variant's light without `from` is its own layers' default, not the effect's light */
+		if (!variant && AeronConfigNode_MapCount(light) == 0)
+			AeronConfigNode_MapRemoveAt(holder, at);
+		return;
+	}
+	/* a bare word other than none is a light's name */
+	const std::string word = AeronConfigNode_String(from, "");
+	if (AeronConfigNode_MapCount(light) == 1 && AeronConfigNode_Type(from) == AERON_CONFIG_STRING &&
+		word != Light_Word(LIGHT_SIXWAY) && word != Light_Word(LIGHT_VOLUME) &&
+		word != Light_Word(LIGHT_CURVE)) {
+		AeronConfigNode* short_form = XwaEffectDoc_NewString(word.c_str());
+		if (!AeronConfigNode_MapSet(holder, "light", short_form))
+			AeronConfigNode_Free(short_form);
+	}
+}
+
+/* The light from `from` (a light's `name` for LIGHT_NAMED), with the strength and the curve of `now`. */
+AeronConfigNode* Light_Node(const LightValue& now, LightFrom from, const std::string& name) {
+	if (from == LIGHT_NONE)
+		return XwaEffectDoc_NewWord("none");
+	AeronConfigNode* map = XwaEffectDoc_NewMap();
+	if (!map)
+		return nullptr;
+	auto put = [map](const char* key, AeronConfigNode* value) {
+		if (value && !AeronConfigNode_MapSet(map, key, value))
+			AeronConfigNode_Free(value);
+	};
+	if (from != LIGHT_DEFAULT)
+		put("from", XwaEffectDoc_NewString(from == LIGHT_NAMED ? name.c_str() : Light_Word(from)));
+	if (const AeronConfigNode* strength = AeronConfigNode_MapGet(now.map, "strength"))
+		put("strength", AeronConfigNode_Copy(strength));
+	if (from == LIGHT_CURVE) {
+		const AeronConfigNode* curve = AeronConfigNode_MapGet(now.map, "curve");
+		put("curve",
+			curve ? AeronConfigNode_Copy(curve)
+				  : XwaEffectDoc_Parse("[[0, [1.0, 0.6, 0.3], 200000.0], [400, [1.0, 0.6, 0.3], 0.0]]"));
+		for (const char* key : { "radius_m", "power_w_per_m" })
+			if (const AeronConfigNode* value = AeronConfigNode_MapGet(now.map, key))
+				put(key, AeronConfigNode_Copy(value));
+	}
+	return map;
+}
+
+/* An effect's or a variant's light: a row that says where it comes from, and the rows of its strength and,
+   for its own curve, of the curve. The file keeps the shortest form (Light_Tidy). */
+void Row_EffectLight(const Ctx& c, const XwaEffectKeyInfo* key) {
+	const bool variant = c.table == XWA_EFFECT_KEYS_VARIANT;
+	const AeronConfigNode* value = AeronConfigNode_MapGet(c.map, key->name);
+	LightValue now = Light_Read(value);
+	/* a variant's map without `from` is its own layers' default */
+	if (variant && now.map && now.from == LIGHT_DEFAULT)
+		now.from = Light_OfLayers(AeronConfigNode_MapGet(c.map, "layers"));
+	const LightFrom fallback = variant ? LIGHT_DEFAULT : Light_EffectDefault(c.map);
+	const std::vector<std::string> names = Names_Of(XWA_EFFECT_NAMES_LIGHT);
+	std::string preview;
+	/* the row's label is greyed out for the default */
+	if (now.from == LIGHT_DEFAULT)
+		preview = variant ? "the effect's light" : Light_Label(fallback);
+	else if (now.from == LIGHT_NAMED)
+		preview = now.name +
+				  (std::find(names.begin(), names.end(), now.name) == names.end() ? "  (not found)" : "");
+	else
+		preview = Light_Label(now.from);
+
+	ImGui::PushID(key->name);
+	const std::string label = Key_Label(key->name);
+	EdW::PropRow(label.c_str(), Key_Help(key).c_str(), value ? EdW::LABEL_SET : EdW::LABEL_DEFAULT, c.indent);
+	AeronConfigNode* holder = Ed_Mutable(c.map, c.ro);
+	const LightValue before = now;
+	auto choose = [holder, variant, before](LightFrom from, const std::string& name) {
+		Ed_QueueTreeEdit([holder, variant, before, from, name] {
+			if (variant && from == LIGHT_DEFAULT) {
+				AeronConfigNode_MapRemoveAt(holder, AeronConfigNode_MapFindIndex(holder, "light"));
+				return;
+			}
+			AeronConfigNode* light = Light_Node(before, from, name);
+			if (light && !AeronConfigNode_MapSet(holder, "light", light))
+				AeronConfigNode_Free(light);
+			Light_Tidy(holder, variant);
+		});
+	};
+	ImGui::BeginDisabled(c.ro);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (ImGui::BeginCombo("##from", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+		const std::string first =
+			variant ? "the effect's light  (default)" : std::string(Light_Label(fallback)) + "  (default)";
+		/* an effect's `from` that names its default light gives the same light */
+		const bool is_default = now.from == LIGHT_DEFAULT || (!variant && now.from == fallback);
+		if (ImGui::Selectable(first.c_str(), is_default) && now.from != LIGHT_DEFAULT)
+			choose(LIGHT_DEFAULT, std::string());
+		for (LightFrom from : { LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE }) {
+			if (!variant && from == fallback)
+				continue;
+			if (ImGui::Selectable(Light_Label(from), now.from == from) && now.from != from)
+				choose(from, std::string());
+		}
+		if (!names.empty())
+			ImGui::SeparatorText("Named lights");
+		for (const std::string& name : names)
+			if (ImGui::Selectable(name.c_str(), now.from == LIGHT_NAMED && now.name == name) &&
+				!(now.from == LIGHT_NAMED && now.name == name))
+				choose(LIGHT_NAMED, name);
+		ImGui::EndCombo();
+	}
+	ImGui::EndDisabled();
+	if (!c.ro && value) {
+		EdW::PropButtons();
+		ImGui::Dummy(ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()));
+		ImGui::SameLine();
+		if (EdW::IconButton("##reset", EdW::ICON_RESET,
+							variant ? "Resets to the effect's light by removing the key from the file"
+									: "Resets to the default by removing the key from the file"))
+			Remove(c, key->name);
+	}
+	Problems_Under(value, AeronConfigNode_Type(value) != AERON_CONFIG_MAP, c.indent);
+
+	/* its strength, and its curve, when there is a light of its own */
+	const LightFrom shown = now.from == LIGHT_DEFAULT ? fallback : now.from;
+	if (shown != LIGHT_NONE && !(variant && now.from == LIGHT_DEFAULT)) {
+		Ctx light = c;
+		light.map = now.map;
+		light.kind_map = nullptr;
+		light.base = nullptr;
+		light.parent = c.map;
+		light.parent_key = key->name;
+		light.table = XWA_EFFECT_KEYS_EFFECT_LIGHT;
+		light.where = XWA_EFFECT_WHERE_ANY;
+		light.indent = c.indent + 1;
+		light.new_map = [before] {
+			return before.from == LIGHT_NAMED ? Light_Node(before, LIGHT_NAMED, before.name)
+											  : XwaEffectDoc_NewMap();
+		};
+		light.tidy = [holder, variant] { Light_Tidy(holder, variant); };
+		Row_Key(light, XwaEffectKeys_Find(XWA_EFFECT_KEYS_EFFECT_LIGHT, "strength"));
+		if (now.from == LIGHT_CURVE)
+			for (const char* name : { "curve", "radius_m", "power_w_per_m" })
+				Row_Key(light, XwaEffectKeys_Find(XWA_EFFECT_KEYS_EFFECT_LIGHT, name));
+	}
+	ImGui::PopID();
+}
+
 /* A row for `key` of the map of `c`, and the rows under it. */
 void Row_Key(const Ctx& c, const XwaEffectKeyInfo* key) {
 	if (!key)
 		return;
+	if (key->type == XWA_EFFECT_VALUE_LIGHT && key->sub_table == XWA_EFFECT_KEYS_EFFECT_LIGHT) {
+		Row_EffectLight(c, key);
+		return;
+	}
 	const AeronConfigNode* value = AeronConfigNode_MapGet(c.map, key->name);
 	if (!value && c.kind_map)
 		value = AeronConfigNode_MapGet(c.kind_map, key->name);
