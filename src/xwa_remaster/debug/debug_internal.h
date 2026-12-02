@@ -46,6 +46,8 @@ void XwaDebugImage_Register(void);
 void XwaDebugLighting_Register(void);
 void XwaDebugModels_Register(void);
 void XwaDebugEffects_Register(void);
+/* The effect editor's menu item and its mode's callbacks (effect_editor.cpp). */
+void XwaDebugEffectEditor_Register(void);
 void XwaDebugCockpit_Register(void);
 void XwaDebugDiagnostics_Register(void);
 void XwaDebugView_Register(void);

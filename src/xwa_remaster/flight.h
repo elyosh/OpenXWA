@@ -609,6 +609,10 @@ int XwaRemasterFlight_BuildView(const XwaFlightCamera* camera, int target_w, int
 /* The main view of the last frame: the one the world was drawn from, in the render target's pixels. Returns 0
  * when the last frame didn't draw the world, as on the map or in the hyperspace tunnel. */
 int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out);
+/* The ray from `view`'s camera through pixel (x, y) of its render target: the camera's place in the game's
+ * world, and the ray's unit direction in the world's axes. */
+int XwaRemasterFlight_PixelRay(const XwaRemasterFlightView* view, float x, float y, double origin_world[3],
+							   float direction[3]);
 /* The effect editor is open: the HUD and the cockpit aren't drawn. */
 void XwaRemasterFlight_SetEditorHides(int hide);
 int XwaRemasterFlight_ProjectLocal(const XwaRemasterFlightView* view, const float local[3], float* out_x,

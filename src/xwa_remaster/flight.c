@@ -3775,6 +3775,29 @@ int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out) {
 	return 1;
 }
 
+int XwaRemasterFlight_PixelRay(const XwaRemasterFlightView* view, float x, float y, double origin_world[3],
+							   float direction[3]) {
+	if (!view || view->viewport.width <= 0 || view->viewport.height <= 0)
+		return 0;
+	const float ndc_x = 2.0f * (x - (float)view->viewport.x) / (float)view->viewport.width - 1.0f;
+	const float ndc_y = 1.0f - 2.0f * (y - (float)view->viewport.y) / (float)view->viewport.height;
+	/* XwaRemasterFlight_ProjectView, the other way */
+	const float eye[3] = { (ndc_x - view->camera.proj_x_offset) * tanf(view->camera.h_half_rad),
+						   -(ndc_y - view->camera.proj_y_offset) * tanf(view->camera.v_half_rad), 1.0f };
+	float rows[9], length = 0.0f;
+	fl_quat_to_mat3(view->camera.ori, rows);
+	for (int axis = 0; axis < 3; axis++) {
+		direction[axis] = rows[axis] * eye[0] + rows[3 + axis] * eye[1] + rows[6 + axis] * eye[2];
+		length += direction[axis] * direction[axis];
+	}
+	length = sqrtf(length);
+	for (int axis = 0; axis < 3; axis++) {
+		direction[axis] /= length;
+		origin_world[axis] = (double)view->origin_world[axis] + (double)view->camera.pos[axis];
+	}
+	return 1;
+}
+
 int XwaRemasterFlight_ProjectView(const XwaRemasterFlightView* view, const float eye[3], float* out_x,
 								  float* out_y) {
 	if (!view || !eye || !out_x || !out_y || eye[2] <= 0.0f) {

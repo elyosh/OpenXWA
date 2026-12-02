@@ -383,6 +383,7 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/speed_effect.c
     src/xwa_remaster/suns.c
     src/xwa_remaster/billboard_roll.c
+    src/xwa_remaster/effect_editor_mode.c
     src/xwa_remaster/effect_layers.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
@@ -400,10 +401,18 @@ if(XWA_ENABLE_DEBUG_UI)
         src/xwa_remaster/debug/debug_view.cpp
         src/xwa_remaster/debug/diagnostics.cpp
         src/xwa_remaster/debug/display.cpp
+        src/xwa_remaster/debug/effect_editor.cpp
+        src/xwa_remaster/debug/effect_editor_assets.c
+        src/xwa_remaster/debug/effect_editor_doc.c
+        src/xwa_remaster/debug/effect_editor_inspector.cpp
+        src/xwa_remaster/debug/effect_editor_library.cpp
+        src/xwa_remaster/debug/effect_editor_timeline.cpp
+        src/xwa_remaster/debug/effect_editor_view.cpp
         src/xwa_remaster/debug/effects.cpp
         src/xwa_remaster/debug/image.cpp
         src/xwa_remaster/debug/lighting.cpp
-        src/xwa_remaster/debug/models.cpp)
+        src/xwa_remaster/debug/models.cpp
+        src/xwa_remaster/debug/widgets.cpp)
 endif()
 target_include_directories(xwa_remaster
     PUBLIC

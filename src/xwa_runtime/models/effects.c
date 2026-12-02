@@ -2629,6 +2629,10 @@ static void Effects_FreeTables(void) {
    The mod's tree is an empty map when the mod has no file. */
 static AeronConfigFile* s_stockTree;
 static AeronConfigFile* s_modTree;
+/* The mod's file as it was last read or written (XwaEffects_ModFileBytes) */
+static uint8_t* s_modBytes;
+static size_t s_modByteCount;
+static int s_modFileExists;
 
 /* The assets that the renderer loaded, in their order (XwaEffects_KeepAssetOrder). Each build starts its
    lists of assets with them, so an edit that adds no asset keeps their indices. */
@@ -2680,6 +2684,9 @@ void XwaEffects_KeepAssetOrder(void) {
 /* Reads both trees into the tables. Returns the number of problems. */
 static int Effects_Build(void) {
 	s_problemCount = 0;
+	/* the problems of the build before don't hold any more */
+	if (s_problemSink)
+		s_problemSink(s_problemUser, NULL, NULL);
 	for (int i = 0; i < s_keptAssets.sixway_count; ++i)
 		Effects_AddName(&s_effects.sixways, &s_effects.sixway_count, &s_effects.sixway_capacity,
 						s_keptAssets.sixways[i]);
@@ -2764,6 +2771,10 @@ void XwaEffects_Shutdown(void) {
 	AeronConfigFile_Destroy(s_stockTree);
 	AeronConfigFile_Destroy(s_modTree);
 	s_stockTree = s_modTree = NULL;
+	free(s_modBytes);
+	s_modBytes = NULL;
+	s_modByteCount = 0;
+	s_modFileExists = 0;
 	free(s_assetFacts);
 	s_assetFacts = NULL;
 	s_assetFactCount = s_assetFactCapacity = 0;
@@ -2783,7 +2794,10 @@ void XwaEffects_Init(void) {
 				"OpenXWA's file resources/%s can't be read (line %d: %s), so there are no stock effects",
 				XWA_EFFECTS_STOCK_PATH, error.line, error.message);
 	}
-	if (XwaModFiles_Load(XWA_EFFECTS_MOD_PATH, 1, &s_modTree) != XWA_MOD_FILE_LOADED ||
+	const XwaModFileResult mod_file =
+		XwaModFiles_LoadWithBytes(XWA_EFFECTS_MOD_PATH, 1, &s_modTree, &s_modBytes, &s_modByteCount);
+	s_modFileExists = mod_file == XWA_MOD_FILE_LOADED;
+	if (mod_file != XWA_MOD_FILE_LOADED ||
 		AeronConfigNode_Type(AeronConfigFile_Root(s_modTree)) != AERON_CONFIG_MAP) {
 		AeronConfigFile_Destroy(s_modTree);
 		s_modTree = NULL;
@@ -2793,6 +2807,25 @@ void XwaEffects_Init(void) {
 }
 
 const AeronConfigFile* XwaEffects_StockTree(void) { return s_stockTree; }
+
+int XwaEffects_ModFileBytes(const uint8_t** data, size_t* size) {
+	*data = s_modBytes;
+	*size = s_modByteCount;
+	return s_modFileExists;
+}
+
+int XwaEffects_SetModFileBytes(const void* data, size_t size) {
+	uint8_t* copy = malloc(size ? size : 1);
+	if (!copy)
+		return 0;
+	if (size)
+		memcpy(copy, data, size);
+	free(s_modBytes);
+	s_modBytes = copy;
+	s_modByteCount = size;
+	s_modFileExists = 1;
+	return 1;
+}
 
 AeronConfigFile* XwaEffects_ModTree(void) { return s_modTree; }
 

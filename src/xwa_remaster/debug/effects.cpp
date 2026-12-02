@@ -1,7 +1,7 @@
 /*
- * Effects menu: the hyperspace jump and tunnel, far laser bolts, and
- * explosions: why the game made them, the effect preview, and the volume
- * explosions.
+ * Effects menu: the hyperspace jump and tunnel, far laser bolts,
+ * explosions: why the game made them, reading the effect files again, and
+ * the volume explosions; and the effect editor (effect_editor.cpp).
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
@@ -513,78 +513,15 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 	}
 }
 
-/* The effect previewed in front of the camera (XwaEffectLayers_SpawnPreview). The effect is kept by name,
- * since a reload can change the indices. */
-static char s_preview_effect[XWA_EFFECT_NAME_MAX];
-static XwaEffectPreview s_preview = { 0, 0, 20.0f, 150.0f, 0, 1.0f };
-static float s_preview_speed = 1.0f;
-static bool s_preview_frozen = false;
-
-static void xwa_explosion_preview(void) {
-	int index = XwaEffects_Find(s_preview_effect);
-	const XwaEffect* effect = XwaEffects_Effect(index);
-	if (ImGui::BeginCombo("Effect", effect != nullptr ? effect->name : "")) {
-		for (int i = 0; i < XwaEffects_Count(); i++) {
-			const XwaEffect* e = XwaEffects_Effect(i);
-			/* an effect with only while_dying entries has nothing of its own to show */
-			if (e->variant_count < 1) {
-				continue;
-			}
-			if (ImGui::Selectable(e->name, i == index)) {
-				snprintf(s_preview_effect, sizeof s_preview_effect, "%s", e->name);
-				s_preview.variant = 0;
-				index = i;
-				effect = e;
-			}
-		}
-		ImGui::EndCombo();
-	}
-	if (effect != nullptr && effect->variant_count > 1) {
-		int variant = s_preview.variant + 1;
-		if (ImGui::SliderInt("Variant", &variant, 1, effect->variant_count)) {
-			s_preview.variant = variant - 1;
-		}
-	}
-	ImGui::SliderFloat("Source length (m)", &s_preview.source_m, 1.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("Distance (m)", &s_preview.distance_m, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-	bool new_seed = s_preview.new_seed != 0;
-	if (ImGui::Checkbox("New seed each time", &new_seed)) {
-		s_preview.new_seed = new_seed;
-		XwaEffectLayers_SetPreviewNewSeed(new_seed);
-	}
-	bool speed_changed =
-		ImGui::SliderFloat("Speed", &s_preview_speed, 0.05f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-	speed_changed |= ImGui::Checkbox("Freeze", &s_preview_frozen);
-	s_preview.speed = s_preview_frozen ? 0.0f : s_preview_speed;
-	if (speed_changed) {
-		XwaEffectLayers_SetPreviewSpeed(s_preview.speed);
-	}
-	ImGui::BeginDisabled(effect == nullptr);
-	if (ImGui::Button("Spawn")) {
-		s_preview.effect = index;
-		XwaEffectLayers_SpawnPreview(&s_preview);
-	}
-	ImGui::EndDisabled();
-	ImGui::SameLine();
-	ImGui::BeginDisabled(!XwaEffectLayers_PreviewShowing());
-	if (ImGui::Button("Stop")) {
-		XwaEffectLayers_StopPreview();
-	}
-	ImGui::EndDisabled();
-	ImGui::SameLine();
+/* Reads the effect files again, for files changed outside the game. The effect editor (Effects > Effect
+   Editor) makes and changes effects in the game. */
+static void xwa_explosion_files(void) {
 	ImGui::BeginDisabled(XwaEffectLayers_ReloadPending() != 0);
 	if (ImGui::Button("Reload")) {
 		XwaEffectLayers_RequestReload();
 	}
 	ImGui::EndDisabled();
-	static bool rebuild_each_frame = false;
-	ImGui::Checkbox("Rebuild every frame", &rebuild_each_frame);
-	ImGui::SetItemTooltip(
-		"A check of the effect editor's rebuild: on every frame, the effects are built again\n"
-		"from the files as they were read, and everything that was made from them is\n"
-		"dropped and made again. The explosions on screen start again at their age.");
-	if (rebuild_each_frame && XwaEffects_Rebuild(1) >= 0)
-		XwaEffectLayers_RequestRebuild();
+	ImGui::SetItemTooltip("Reads the effect files, flipbooks and volumes again.");
 	const char* message = "";
 	const int problems = XwaEffectLayers_ReloadProblems(&message);
 	if (problems != 0 && message[0] != '\0') {
@@ -603,8 +540,8 @@ static void xwa_window_explosions(void*) {
 			ImGui::TextDisabled("Not in flight.");
 		}
 	}
-	if (snap != nullptr && snap->scene_kind == XWA_SCENE_FLIGHT && ImGui::CollapsingHeader("Preview")) {
-		xwa_explosion_preview();
+	if (ImGui::CollapsingHeader("Files")) {
+		xwa_explosion_files();
 	}
 	if (!ImGui::CollapsingHeader("Volume explosions")) {
 		return;
@@ -687,4 +624,5 @@ void XwaDebugEffects_Register(void) {
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Laser Bolts", xwa_window_laser_bolts, 400, 0);
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Explosions", xwa_window_explosions, 440, 0,
 					   xwa_explosions_closed);
+	XwaDebugEffectEditor_Register();
 }

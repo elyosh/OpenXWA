@@ -9,6 +9,7 @@
 #include "aeron/config_file.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,10 @@ typedef enum XwaModFileResult {
    root is NULL. Without it, an empty file isn't a map. Only the first fatal
    error shows a message. */
 XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigFile** out);
+/* As XwaModFiles_Load, and gives the bytes that were parsed in `*bytes`, which the caller frees with free().
+   They are NULL with a size of 0 for an empty file, and unless the result is XWA_MOD_FILE_LOADED. */
+XwaModFileResult XwaModFiles_LoadWithBytes(const char* path, int allowEmpty, AeronConfigFile** out,
+										   uint8_t** bytes, size_t* size);
 
 /* Checks the mod file `path` like XwaModFiles_Load, without stopping the game. Returns 1 if the file is usable
    or missing, and 0 with the reason in `message` otherwise. */

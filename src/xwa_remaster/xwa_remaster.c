@@ -29,6 +29,7 @@
 #include "xwa_remaster/cockpit_buttons.h"
 #include "xwa_remaster/cutscene.h"
 #include "xwa_remaster/debug_tools.h"
+#include "xwa_remaster/effect_editor_mode.h"
 #include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/env_capture.h"
 #include "xwa_remaster/environment.h"
@@ -1035,6 +1036,9 @@ void XwaRemaster_BeginFrame(const AeronInputSnapshot* input) {
 			XwaInput_SuppressKey(split_key);
 		}
 	}
+
+	/* the effect editor closes with the overlay, and when the flight ends */
+	XwaEffectEditor_Check();
 
 	g.classic_suppressed_this_frame = XwaRemaster_CanSuppressClassicFlight() && !g.pending_mode_valid;
 	XwaPort_SetClassicFlightRenderingEnabled(!g.classic_suppressed_this_frame);

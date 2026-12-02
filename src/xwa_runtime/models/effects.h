@@ -486,8 +486,15 @@ int XwaEffects_ReplaceModTree(struct AeronConfigFile* mod, int quiet);
    read. */
 void XwaEffects_KeepAssetOrder(void);
 
+/* The mod's file as it was last read or written. XwaEffects_ModFileBytes gives its bytes, and returns whether
+   the file existed then. The editor's Save checks that the file on disk still has these bytes, then gives the
+   bytes it wrote to XwaEffects_SetModFileBytes, which returns 0 when it can't keep them. */
+int XwaEffects_ModFileBytes(const uint8_t** data, size_t* size);
+int XwaEffects_SetModFileBytes(const void* data, size_t size);
+
 /* Gets each problem of the reads and rebuilds, with the node of the trees it's about, or NULL when it's about
-   no node, such as an asset's file. NULL stops. */
+   no node, such as an asset's file. Each build starts with a call with a NULL message: the problems of the
+   build before don't hold any more. NULL stops. */
 typedef void (*XwaEffectsProblemSink)(void* user, const struct AeronConfigNode* node, const char* message);
 void XwaEffects_SetProblemSink(XwaEffectsProblemSink sink, void* user);
 
