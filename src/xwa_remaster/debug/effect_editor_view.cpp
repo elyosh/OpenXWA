@@ -569,10 +569,10 @@ void EdView_MakeTestCraft(int object_type) {
 		XwaTestCraft_Create(object_type, snap->flight_camera.region, at, rows, message, sizeof message);
 	char name[32];
 	if (slot < 0) {
-		Ed_SetStatus(true, "No test craft: %s", message);
+		Ed_SetStatus(true, "Can't make a test craft: %s", message);
 		return;
 	}
-	Ed_SetStatus(false, "A test craft: %s.", Ed_TypeName(object_type, name, sizeof name));
+	Ed_SetStatus(false, "Made a test craft: %s.", Ed_TypeName(object_type, name, sizeof name));
 	EdView_StageCraft(slot);
 }
 

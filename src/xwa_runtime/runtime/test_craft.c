@@ -104,7 +104,7 @@ static int TestCraft_LoadModel(int objectType, char* message, size_t message_siz
 		return 1;
 	char file[256];
 	if (!TestCraft_ModelFile(objectType, file, sizeof file)) {
-		snprintf(message, message_size, "Its model isn't in the model lists.");
+		snprintf(message, message_size, "Its model isn't in the game's model lists.");
 		return 0;
 	}
 	/* the bounds of the type's last model, as when the hangar loads another model */
@@ -262,7 +262,7 @@ int XwaTestCraft_Create(int objectType, int region, const int32_t world[3], cons
 						char* message, size_t message_size) {
 	message[0] = '\0';
 	if (!XwaPort_DebugPausesGame() || !XwaFlightTask_IsActive() || g_objectTable == NULL) {
-		snprintf(message, message_size, "A test craft needs the game paused.");
+		snprintf(message, message_size, "A test craft can only be made while the editor pauses the game.");
 		return -1;
 	}
 	if (!XwaTestCraft_TypeAllowed(objectType)) {
@@ -336,7 +336,7 @@ int XwaTestCraft_Create(int objectType, int region, const int32_t world[3], cons
 	}
 	TestCraft_Restore(&saved, flightGroup);
 	if (slot < 0)
-		snprintf(message, message_size, "The region's craft slots are full.");
+		snprintf(message, message_size, "This region can't hold another craft.");
 	XwaPort_CapturePausedFlight();
 	return slot;
 }

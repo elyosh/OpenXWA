@@ -644,7 +644,7 @@ void Value_Range(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNod
 				return cone_pair ? XwaEffectDoc_NewPair(low, high, integer) : Make_Range(low, high, integer);
 			});
 		if (cone_pair)
-			EdW::HelpTooltip("Up to the first angle up or down, then up to the second sideways.");
+			EdW::HelpTooltip("The first angle is up or down, the second sideways.");
 	} else if (EdW::Number("##value", &low, speed, key->min, key->max, key->unit, decimals)) {
 		Set(c, key->name, [low, integer] { return XwaEffectDoc_NewNumber(low, integer); });
 	}
@@ -654,9 +654,9 @@ void Value_Range(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNod
 	const XwaEffectKeyInfo* k = key;
 	s_dice.shown = true;
 	s_dice.on = pair;
-	s_dice.tooltip = cone_pair
-						 ? (pair ? "One cone angle" : "Two angles: up or down, then sideways")
-						 : (pair ? "One value" : "A random value in a range, for each copy or particle");
+	s_dice.tooltip =
+		cone_pair ? (pair ? "Use one cone angle" : "Use two angles: up or down, then sideways")
+				  : (pair ? "Use one value" : "Use a random range: each copy or particle gets its own value");
 	s_dice.click = [ctx, k, pair, low, high, integer, cone_pair] {
 		if (pair) {
 			const float mean = integer ? floorf((low + high) * 0.5f + 0.5f) : (low + high) * 0.5f;
@@ -760,11 +760,9 @@ void Value_Length(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNo
 void Value_Color(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode* value) {
 	float rgb[3] = { 1.0f, 1.0f, 1.0f };
 	if (!Node_Vector(value, rgb)) {
-		if (AeronConfigNode_Type(value) == AERON_CONFIG_SEQUENCE) {
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextDisabled("random channels, below");
+		/* random channels: their rows show them */
+		if (AeronConfigNode_Type(value) == AERON_CONFIG_SEQUENCE)
 			return;
-		}
 		Node_Vector(Key_Default(key), rgb);
 	}
 	if (EdW::Color("##color", rgb)) {
@@ -798,11 +796,9 @@ void Value_Asset(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNod
 			});
 		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 	}
-	if (type == AERON_CONFIG_SEQUENCE) {
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%zu choices, below", AeronConfigNode_SequenceCount(value));
+	/* a list: its rows show the choices */
+	if (type == AERON_CONFIG_SEQUENCE)
 		return;
-	}
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	if (group) {
 		int number = (int)AeronConfigNode_Int(value, 1);
@@ -869,10 +865,8 @@ void Value_Key(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode*
 	}
 	if (key->type == XWA_EFFECT_VALUE_SIZE) {
 		if (AeronConfigNode_MapGet(value, "start")) {
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextDisabled("start to end, below");
+			/* its start and end rows show it */
 			if (!c.ro && c.layer_kind == XWA_EFFECT_LAYER_RIBBON) {
-				ImGui::SameLine();
 				if (ImGui::SmallButton("one size")) {
 					const AeronConfigNode* start = AeronConfigNode_MapGet(value, "start");
 					Set(c, key->name, [start] { return AeronConfigNode_Copy(start); });
@@ -890,11 +884,14 @@ void Value_Key(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode*
 		return;
 	}
 	const Forms forms = Key_Forms(c, key, shown);
+	const Forms::Kind kind = forms.kinds.empty() ? Forms::VALUE : forms.kinds[(size_t)forms.current];
 	if (!c.ro && forms.labels.size() > 1) {
 		std::vector<const char*> labels;
 		for (const std::string& label : forms.labels)
 			labels.push_back(label.c_str());
-		const int form = EdW::FormMenu("##form", labels.data(), (int)labels.size(), forms.current);
+		/* a map has no value on its row, so the button shows its form */
+		const int form =
+			EdW::FormMenu("##form", labels.data(), (int)labels.size(), forms.current, kind == Forms::MAP);
 		if (form >= 0) {
 			const XwaEffectKeyInfo* k = key;
 			Set(c, key->name, [k, forms, form, shown] { return Form_Node(k, forms, form, shown); });
@@ -903,17 +900,14 @@ void Value_Key(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode*
 	}
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	const char* word = Node_Word(shown);
-	const Forms::Kind kind = forms.kinds.empty() ? Forms::VALUE : forms.kinds[(size_t)forms.current];
 	if (kind == Forms::WORD) {
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted(word ? word : "");
 		return;
 	}
-	if (kind == Forms::MAP) {
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s, below", forms.labels[(size_t)forms.current].c_str());
+	/* the map's rows show its keys */
+	if (kind == Forms::MAP)
 		return;
-	}
 	if (kind == Forms::VECTOR) {
 		float v[3] = { 0.0f, 0.0f, 1.0f };
 		Node_Vector(shown, v);
@@ -992,18 +986,18 @@ void Value_Key(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode*
 			Value_Asset(c, key, shown);
 			break;
 		case XWA_EFFECT_VALUE_CURVE:
-			ImGui::AlignTextToFramePadding();
-			if (AeronConfigNode_Type(shown) == AERON_CONFIG_SEQUENCE)
-				ImGui::TextDisabled("%zu points, below", AeronConfigNode_SequenceCount(shown));
-			else
+			/* its rows show its points */
+			if (AeronConfigNode_Type(shown) != AERON_CONFIG_SEQUENCE) {
+				ImGui::AlignTextToFramePadding();
 				ImGui::TextDisabled("the default");
+			}
 			break;
 		case XWA_EFFECT_VALUE_RAMP:
-			ImGui::AlignTextToFramePadding();
-			if (AeronConfigNode_Type(shown) == AERON_CONFIG_SEQUENCE)
-				ImGui::TextDisabled("%zu stops, below", AeronConfigNode_SequenceCount(shown));
-			else
+			/* its rows show its stops */
+			if (AeronConfigNode_Type(shown) != AERON_CONFIG_SEQUENCE) {
+				ImGui::AlignTextToFramePadding();
 				ImGui::TextDisabled("none");
+			}
 			break;
 		case XWA_EFFECT_VALUE_MAP:
 			if (!value) {
@@ -1052,7 +1046,7 @@ void Rows_Map(const Ctx& c, const AeronConfigNode* map, const XwaEffectKeyInfo* 
 	ImGui::PushID("more");
 	if (ImGui::SmallButton("+ more"))
 		ImGui::OpenPopup("more");
-	ImGui::SetItemTooltip("Adds a key of %s", parent_key->name);
+	ImGui::SetItemTooltip("Adds a key to %s", parent_key->name);
 	if (ImGui::BeginPopup("more")) {
 		for (const XwaEffectKeyInfo* key : others) {
 			const std::string label = Key_Label(key->name);
@@ -1078,8 +1072,7 @@ void Rows_Curve(const Ctx& c, const XwaEffectKeyInfo* key, const AeronConfigNode
 		ImGui::PushID(i);
 		char label[32];
 		snprintf(label, sizeof label, "Point %d", i + 1);
-		EdW::PropRow(label,
-					 light ? "When, its colour and its power in watts" : "When, and the flare's strength",
+		EdW::PropRow(label, light ? "Time, colour and power in watts" : "Time and flare strength",
 					 EdW::LABEL_SET, indent);
 		float ms = 0.0f;
 		Node_Number(AeronConfigNode_SequenceGet(point, 0), &ms);
@@ -1150,10 +1143,8 @@ void Rows_Ramp(const Ctx& c, const AeronConfigNode* list) {
 		ImGui::PushID(i);
 		char label[32];
 		snprintf(label, sizeof label, "Stop %d", i + 1);
-		EdW::PropRow(
-			label,
-			"A place from 0, where the fire is darkest, to 1, where it's brightest, and its colour there",
-			EdW::LABEL_SET, indent);
+		EdW::PropRow(label, "Position from 0, the darkest fire, to 1, the brightest, and the colour there",
+					 EdW::LABEL_SET, indent);
 		float place = 0.0f, rgb[3] = { 1.0f, 1.0f, 1.0f };
 		Node_Number(AeronConfigNode_SequenceGet(stop, 0), &place);
 		Node_Vector(AeronConfigNode_SequenceGet(stop, 1), rgb);
@@ -1197,7 +1188,7 @@ void Rows_Channels(const Ctx& c, const AeronConfigNode* list) {
 	static const char* const channels[3] = { "Red", "Green", "Blue" };
 	for (int i = 0; i < 3; ++i) {
 		ImGui::PushID(i);
-		EdW::PropRow(channels[i], "A number, or a range [low, high]", EdW::LABEL_SET, c.indent + 1);
+		EdW::PropRow(channels[i], "One value, or a random range", EdW::LABEL_SET, c.indent + 1);
 		float low = 0.0f, high = 0.0f;
 		const AeronConfigNode* channel = AeronConfigNode_SequenceGet(list, (size_t)i);
 		const bool pair = Node_Pair(channel, &low, &high);
@@ -1361,9 +1352,9 @@ void Row_Key(const Ctx& c, const XwaEffectKeyInfo* key) {
 		if (set && !kind_key) {
 			ImGui::SameLine();
 			if (EdW::IconButton("##reset", EdW::ICON_RESET,
-								c.base ? "Removes the override: the emitter's value is used"
+								c.base ? "Removes the override, so the emitter's value is used"
 								: key->default_yaml
-									? "Puts back the default, which removes the key from the file"
+									? "Resets to the default by removing the key from the file"
 									: "Removes the key from the file"))
 				Remove(c, key->name);
 		}
@@ -1386,7 +1377,7 @@ void Row_Key(const Ctx& c, const XwaEffectKeyInfo* key) {
 /* ---- the inspector ---- */
 
 /* The sections of the keys of `c`'s table that the map takes, with "+ Add" for the others. */
-void Inspector_Sections(const Ctx& c, const char* const* skip) {
+void Inspector_Sections(const Ctx& c, const char* const* skip, const char* add_label = "+ Add") {
 	int count = 0;
 	const XwaEffectKeyInfo* keys = XwaEffectKeys_Table(c.table, &count);
 	std::vector<const XwaEffectKeyInfo*> others;
@@ -1425,7 +1416,7 @@ void Inspector_Sections(const Ctx& c, const char* const* skip) {
 	if (others.empty() || c.ro)
 		return;
 	ImGui::Spacing();
-	if (ImGui::Button("+ Add"))
+	if (ImGui::Button(add_label))
 		ImGui::OpenPopup("add_key");
 	ImGui::SetItemTooltip("Adds a key that isn't set");
 	if (ImGui::BeginPopup("add_key")) {
@@ -1454,6 +1445,33 @@ void Inspector_Sections(const Ctx& c, const char* const* skip) {
 		}
 		ImGui::EndPopup();
 	}
+}
+
+/* For an effect with variants, the keys of the variant shown in the timeline and the preview, such as its
+   weight and its light, under the effect's. */
+void Inspector_ShownVariant(const Ctx& effect, const AeronConfigNode* node) {
+	const AeronConfigNode* variants = AeronConfigNode_MapGet(node, "variants");
+	const int count = (int)AeronConfigNode_SequenceCount(variants);
+	if (count <= 0)
+		return;
+	const int index = g_ed.variant < count ? g_ed.variant : 0;
+	const AeronConfigNode* variant = AeronConfigNode_SequenceGet(variants, (size_t)index);
+	if (AeronConfigNode_Type(variant) != AERON_CONFIG_MAP)
+		return;
+	char title[32], add[48];
+	snprintf(title, sizeof title, "Variant %d", index + 1);
+	snprintf(add, sizeof add, "+ Add to variant %d", index + 1);
+	ImGui::Spacing();
+	ImGui::SeparatorText(title);
+	Ctx c = effect;
+	c.map = variant;
+	c.parent = nullptr;
+	c.parent_key = nullptr;
+	c.table = XWA_EFFECT_KEYS_VARIANT;
+	c.where = XWA_EFFECT_WHERE_EFFECT_VARIANT;
+	ImGui::PushID("shown_variant");
+	Inspector_Sections(c, nullptr, add);
+	ImGui::PopID();
 }
 
 /* The title and the place of the selection, its lock, and its problems. */
@@ -1522,10 +1540,11 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 		for (int i = 2; i + 1 < g_ed.selection.count; ++i) {
 			path.seg[path.count++] = g_ed.selection.seg[i];
 			const EdSelKind link_kind = EdPath_Kind(&path);
-			if (link_kind != ED_SEL_VARIANT && link_kind != ED_SEL_LAYER)
+			const bool variant = link_kind == ED_SEL_VARIANT || EdPath_IsEffectVariant(&path);
+			if (!variant && link_kind != ED_SEL_LAYER)
 				continue;
 			char link[48];
-			snprintf(link, sizeof link, "%s %d##%d", link_kind == ED_SEL_VARIANT ? "variant" : "layer",
+			snprintf(link, sizeof link, "%s %d##%d", variant ? "variant" : "layer",
 					 path.seg[path.count - 1].index + 1, i);
 			ImGui::SameLine();
 			ImGui::TextDisabled("\xE2\x80\xBA");
@@ -1540,7 +1559,8 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 			ImGui::TextDisabled("Used once.");
 		else
 			ImGui::TextDisabled("Used %d times.", uses);
-		EdW::HelpTooltip("By particles layers and trails, in both files. A change shows wherever it's used.");
+		EdW::HelpTooltip("Counts the particles layers and trails that use it, in both files. A change "
+						 "affects all of them.");
 	}
 	if (g_ed.selection.stock) {
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -1564,9 +1584,9 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 				}
 			});
 		}
-		EdW::HelpTooltip(
-			"Copies it into the mod's file, with its name, so that it can be changed. The mod's copy "
-			"replaces the stock one.");
+		EdW::HelpTooltip("Copies it into the mod's file under the same name, so you can change it. The mod's "
+						 "copy replaces "
+						 "the stock one.");
 	}
 	/* the problems of the selection */
 	int problems = 0;
@@ -1612,7 +1632,7 @@ void Inspector_EmitterOverrides(const Ctx& layer, const AeronConfigNode* node) {
 	if (!emitter && name)
 		emitter = AeronConfigNode_MapGet(XwaEffectDoc_StockSection(XWA_EFFECT_DOC_EMITTERS), name);
 	const AeronConfigNode* overrides = AeronConfigNode_MapGet(node, "emitter");
-	ImGui::TextDisabled("The emitter's keys that this layer changes for itself.");
+	ImGui::TextDisabled("Emitter keys that this layer changes for itself only.");
 	static AeronConfigNode* empty = XwaEffectDoc_NewMap();
 	Ctx ctx = layer;
 	ctx.map = overrides;
@@ -1676,7 +1696,7 @@ void Inspector_Fallback(const Ctx& layer, const AeronConfigNode* node) {
 		return;
 	}
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("The volume's own flat flipbook.");
+	ImGui::TextDisabled("By default, the volume's own flat flipbook.");
 	if (layer.ro)
 		return;
 	ImGui::SameLine();
@@ -1706,7 +1726,8 @@ void EdInspector_Draw(void) {
 	}
 	Inspector_Header(node, kind);
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "It isn't a map of keys.");
+		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING),
+						   "It isn't a map of keys, so it can't be edited here.");
 		return;
 	}
 	Ctx c = {};
@@ -1721,10 +1742,9 @@ void EdInspector_Draw(void) {
 			c.table = XWA_EFFECT_KEYS_EFFECT;
 			break;
 		case ED_SEL_VARIANT:
+			/* a variant of a layer of variants: an effect's own variants show with their effect */
 			c.table = XWA_EFFECT_KEYS_VARIANT;
-			/* an effect's variant has a light; a layer's doesn't */
-			c.where =
-				g_ed.selection.count == 4 ? XWA_EFFECT_WHERE_EFFECT_VARIANT : XWA_EFFECT_WHERE_LAYER_VARIANT;
+			c.where = XWA_EFFECT_WHERE_LAYER_VARIANT;
 			break;
 		case ED_SEL_LAYER: {
 			const int layer_kind = Ed_LayerKind(node);
@@ -1737,7 +1757,7 @@ void EdInspector_Draw(void) {
 				ImGui::PushTextWrapPos(0.0f);
 				ImGui::TextColored(
 					ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING),
-					"The layer has no kind: it needs one of sixway, volume, sprite, flash, shockwave, "
+					"The layer has no kind. It needs one of sixway, volume, sprite, flash, shockwave, "
 					"particles or ribbon.");
 				ImGui::PopTextWrapPos();
 				return;
@@ -1771,10 +1791,6 @@ void EdInspector_Draw(void) {
 		Inspector_EmitterOverrides(c, node);
 	if (kind == ED_SEL_LAYER && c.layer_kind == XWA_EFFECT_LAYER_VOLUME)
 		Inspector_Fallback(c, node);
-	if (kind == ED_SEL_EFFECT) {
-		ImGui::Spacing();
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("Its layers, variants and while_dying entries are in the timeline.");
-		ImGui::PopStyleColor();
-	}
+	if (kind == ED_SEL_EFFECT)
+		Inspector_ShownVariant(c, node);
 }

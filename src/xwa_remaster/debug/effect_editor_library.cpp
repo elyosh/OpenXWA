@@ -118,7 +118,7 @@ void Library_NamePopup(void) {
 		return;
 	static const char* const singular[XWA_EFFECT_DOC_SECTION_COUNT] = { "effect", "emitter", "light" };
 	if (s_popup.action == NAME_NEW)
-		ImGui::Text("The new %s's name:", singular[s_popup.section]);
+		ImGui::Text("Name of the new %s:", singular[s_popup.section]);
 	else
 		ImGui::Text("Rename the %s %s to:", singular[s_popup.section], s_popup.from);
 	if (ImGui::IsWindowAppearing())
@@ -130,16 +130,16 @@ void Library_NamePopup(void) {
 	const bool same = s_popup.action == NAME_RENAME && strcmp(s_popup.name, s_popup.from) == 0;
 	const bool taken =
 		!same && AeronConfigNode_MapGet(XwaEffectDoc_ModSection(s_popup.section, 0), s_popup.name);
-	const char* problem = !valid  ? "A name has lower-case letters, digits and '_'."
-						  : taken ? "The mod already has an entry of that name."
+	const char* problem = !valid  ? "Use only lower-case letters, digits and '_'."
+						  : taken ? "The mod already has an entry with that name."
 								  : nullptr;
 	if (problem)
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "%s", problem);
 	else if (s_popup.action == NAME_NEW &&
 			 AeronConfigNode_MapGet(XwaEffectDoc_StockSection(s_popup.section), s_popup.name))
-		ImGui::TextDisabled("It replaces the stock %s of that name.", singular[s_popup.section]);
+		ImGui::TextDisabled("It will replace the stock %s with that name.", singular[s_popup.section]);
 	else if (s_popup.action == NAME_RENAME)
-		ImGui::TextDisabled("The mod's file is changed where it uses the old name.");
+		ImGui::TextDisabled("Where the mod's file uses the old name, it's renamed too.");
 	const bool ok = !problem && !same;
 	ImGui::BeginDisabled(!ok);
 	if (ImGui::Button(s_popup.action == NAME_NEW ? "Make" : "Rename") || (entered && ok)) {
@@ -200,11 +200,11 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 				Ed_OpenEntry(section, made.c_str());
 		});
 	}
-	if (action("Rename", "Renames it, and the mod file's uses of its name.", entry.in_mod))
+	if (action("Rename", "Renames it, and updates the mod's file where it uses the name.", entry.in_mod))
 		Library_OpenNamePopup(NAME_RENAME, section, entry.name);
 	const char* remove = entry.in_mod && entry.in_stock ? "Back to stock" : "Delete";
 	if (action(remove,
-			   entry.in_stock ? "Removes the mod's copy: the stock one is used again."
+			   entry.in_stock ? "Removes the mod's copy, so the stock one is used again."
 							  : "Removes it from the mod's file (Delete).",
 			   entry.in_mod))
 		Ed_Queue([section, name] {
@@ -212,7 +212,7 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 				Ed_OpenEntry(section, name.c_str());
 		});
 	if (action("Edit in mod",
-			   "Copies the stock entry into the mod's file, with its name, so that it can be changed.",
+			   "Copies the stock entry into the mod's file under the same name, so you can change it.",
 			   !entry.in_mod))
 		Ed_Queue([section, name] {
 			if (XwaEffectDoc_EditInMod(section, name.c_str()))
@@ -245,7 +245,7 @@ void EdLibrary_Draw(void) {
 		shown = active;
 		if (ImGui::TabItemButton("\xC2\xAB", ImGuiTabItemFlags_Trailing))
 			g_ed.library_folded = true, g_ed.respawn = true;
-		ImGui::SetItemTooltip("Folds the library away");
+		ImGui::SetItemTooltip("Hides the library");
 		ImGui::EndTabBar();
 	}
 	const XwaEffectDocSection section = (XwaEffectDocSection)g_ed.library_tab;
@@ -316,7 +316,7 @@ void EdLibrary_Draw(void) {
 	if (current) {
 		Library_Actions(section, *current, false);
 	} else {
-		ImGui::TextDisabled("Select an entry for its actions.");
+		ImGui::TextDisabled("Select an entry to see its actions.");
 	}
 	Library_NamePopup();
 }

@@ -103,6 +103,11 @@ static bool EdPath_KeyIs(const EdPath* path, int i, const char* key) {
 	return i >= 0 && i < path->count && path->seg[i].index < 0 && strcmp(path->seg[i].key, key) == 0;
 }
 
+bool EdPath_IsEffectVariant(const EdPath* path) {
+	return path->count == 4 && EdPath_KeyIs(path, 0, "effects") && EdPath_KeyIs(path, 2, "variants") &&
+		   path->seg[3].index >= 0;
+}
+
 EdSelKind EdPath_Kind(const EdPath* path) {
 	const int n = path->count;
 	if (n < 2 || path->seg[1].index >= 0)
@@ -115,6 +120,9 @@ EdSelKind EdPath_Kind(const EdPath* path) {
 		return ED_SEL_NONE;
 	if (n == 2)
 		return ED_SEL_EFFECT;
+	/* an effect's own variant shows with its effect */
+	if (EdPath_IsEffectVariant(path))
+		return ED_SEL_NONE;
 	if (EdPath_KeyIs(path, n - 1, "fallback"))
 		return ED_SEL_LAYER;
 	if (path->seg[n - 1].index < 0)
@@ -289,6 +297,12 @@ void Ed_SetStatus(bool error, const char* format, ...) {
 }
 
 void Ed_Select(const EdPath& path) {
+	/* a variant of the effect, or something in one, shows that variant: the effect stays selected, or what's
+	   in the variant */
+	const int variant =
+		path.count >= 4 && EdPath_KeyIs(&path, 0, "effects") && EdPath_KeyIs(&path, 2, "variants")
+			? path.seg[3].index
+			: -1;
 	EdPath fixed = path;
 	EdPath_Fix(&fixed);
 	g_ed.selection = fixed;
@@ -304,10 +318,8 @@ void Ed_Select(const EdPath& path) {
 		g_ed.variant = 0;
 		g_ed.respawn = true;
 	}
-	/* a variant of the effect, or a layer in one, shows that variant */
-	if (fixed.count >= 4 && EdPath_KeyIs(&fixed, 2, "variants") && fixed.seg[3].index >= 0 &&
-		fixed.seg[3].index != g_ed.variant) {
-		g_ed.variant = fixed.seg[3].index;
+	if (variant >= 0 && variant != g_ed.variant) {
+		g_ed.variant = variant;
 		g_ed.respawn = true;
 	}
 }
@@ -451,7 +463,7 @@ static void Ed_LoadFont(void) {
 						  &size)) {
 		Aeron_LogWarn(
 			"xwa",
-			"effect editor: resources/assets/fonts/DejaVuSans.ttf can't be read; it uses ImGui's font");
+			"effect editor: can't read resources/assets/fonts/DejaVuSans.ttf, so it uses ImGui's own font");
 		return;
 	}
 	/* the atlas frees the font's data with ImGui's allocator */
@@ -511,28 +523,28 @@ static void Ed_TopBar(void) {
 	if (XwaEffectDoc_HasMod()) {
 		const char* mod = XwaEffectDoc_ModName();
 		ImGui::Text("%s / effects.yaml", mod[0] ? mod : "the mod");
-		EdW::HelpTooltip("The mod's flight/effects/effects.yaml, which Save writes.");
+		EdW::HelpTooltip("Save writes to the mod's flight/effects/effects.yaml.");
 	} else {
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING),
 						   "No mod: the edits can't be saved");
-		EdW::HelpTooltip("Saving needs a mod. Without one, the edits show in the game until it quits.");
+		EdW::HelpTooltip("Saving needs a mod. Without one, your changes last until the game quits.");
 	}
 	if (XwaEffectDoc_Dirty()) {
 		ImGui::SameLine();
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_ACCENT), "\xE2\x97\x8F");
-		EdW::HelpTooltip("Changed since it was read or saved.");
+		EdW::HelpTooltip("Unsaved changes.");
 	}
 	if (XwaEffectDoc_ModImported()) {
 		ImGui::SameLine();
 		EdW::Badge("imported", EdW::COLOR_WARNING);
 		EdW::HelpTooltip(
-			"The importer made this mod. Importing it again makes its effects.yaml again, without these "
-			"edits.");
+			"The importer made this mod. Importing it again replaces its effects.yaml, and these changes are "
+			"lost.");
 	}
 	const int problems = XwaEffectDoc_ProblemCount();
 	if (problems > 0) {
 		ImGui::SameLine(0.0f, 18.0f);
-		if (EdW::IconButton("##problems", EdW::ICON_WARNING, "The problems that the effects have now"))
+		if (EdW::IconButton("##problems", EdW::ICON_WARNING, "Problems in the effects"))
 			ImGui::OpenPopup("problems");
 		ImGui::SameLine(0.0f, 2.0f);
 		ImGui::AlignTextToFramePadding();
@@ -585,7 +597,7 @@ static void Ed_TopBar(void) {
 	if (ImGui::Button("Revert"))
 		s_ask_revert = true;
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Reads the effects file again, and drops the edits since it was read or saved.");
+	ImGui::SetItemTooltip("Reloads the effects file and discards unsaved changes.");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(!XwaEffectDoc_HasMod());
 	if (ImGui::Button("Save"))
@@ -593,13 +605,12 @@ static void Ed_TopBar(void) {
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s", XwaEffectDoc_HasMod()
-									? "Writes the mod's flight/effects/effects.yaml (Ctrl+S)."
+									? "Saves the mod's flight/effects/effects.yaml (Ctrl+S)."
 									: "Saving needs a mod.");
 	ImGui::SameLine();
 	if (ImGui::Button("Exit"))
 		Ed_Queue([] { XwaEffectEditor_Close(); });
-	ImGui::SetItemTooltip(
-		"Goes back to the game. The edits stay in the game until it quits, or they're reverted.");
+	ImGui::SetItemTooltip("Returns to the game. Unsaved changes stay in the game until it quits.");
 
 	if (s_ask_overwrite) {
 		ImGui::OpenPopup("Changed on disk");
@@ -607,17 +618,17 @@ static void Ed_TopBar(void) {
 	}
 	if (ImGui::BeginPopupModal("Changed on disk", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 		ImGui::TextUnformatted(s_ask_message);
-		ImGui::TextUnformatted("Saving writes over it with the editor's effects.");
-		if (ImGui::Button("Write over it")) {
+		ImGui::TextUnformatted("Saving replaces it with the editor's version.");
+		if (ImGui::Button("Overwrite")) {
 			Ed_Save(true);
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Read it again")) {
+		if (ImGui::Button("Reload it")) {
 			Ed_Revert();
 			ImGui::CloseCurrentPopup();
 		}
-		ImGui::SetItemTooltip("Drops the editor's changes and reads the file as it is now.");
+		ImGui::SetItemTooltip("Discards your changes and loads the file as it is now.");
 		ImGui::SameLine();
 		if (ImGui::Button("Cancel"))
 			ImGui::CloseCurrentPopup();
@@ -629,8 +640,7 @@ static void Ed_TopBar(void) {
 	}
 	if (ImGui::BeginPopupModal("Revert", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 		ImGui::TextUnformatted(
-			"Read the effects file again? The edits since it was read or saved are lost, and they "
-			"can't be undone.");
+			"Reload the effects file? Unsaved changes are lost, and this can't be undone.");
 		if (ImGui::Button("Revert")) {
 			Ed_Revert();
 			ImGui::CloseCurrentPopup();
@@ -772,8 +782,9 @@ static void Ed_MenuItems(void*) {
 	if (ImGui::MenuItem("Effect Editor", nullptr, false, XwaEffectEditor_CanOpen()))
 		XwaEffectEditor_Open();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("Makes and changes the effects of effects.yaml, in flight, with the game paused.%s",
-						  XwaEffectEditor_CanOpen() ? "" : "\nIt opens in flight, outside the map.");
+		ImGui::SetTooltip(
+			"Creates and edits the effects of effects.yaml. The game is paused while the editor is open.%s",
+			XwaEffectEditor_CanOpen() ? "" : "\nAvailable in flight, outside the map.");
 }
 
 void XwaDebugEffectEditor_Register(void) {

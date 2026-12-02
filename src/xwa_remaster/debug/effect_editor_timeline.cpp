@@ -217,7 +217,7 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 		{ XWA_EFFECT_LAYER_PARTICLES, "Particles", "An emitter of particles." },
 		{ XWA_EFFECT_LAYER_RIBBON, "Ribbon", "A strip of an image along the layer's path, such as a trail." },
 		{ XWA_EFFECT_LAYER_VARIANTS, "Layer of variants",
-		  "Lists of layers, of which each explosion draws one." },
+		  "Several lists of layers. Each explosion draws one of them." },
 	};
 	for (const auto& k : kinds) {
 		bool enabled = true;
@@ -227,7 +227,7 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 		if (k.kind == XWA_EFFECT_LAYER_VOLUME && !XwaEffectAssets_Count(XWA_EFFECT_ASSET_VOLUME))
 			enabled = false, why = "The mod has no volumes in flight/effects/volumes.";
 		if (k.kind == XWA_EFFECT_LAYER_PARTICLES && !Timeline_FirstEmitter())
-			enabled = false, why = "There are no emitters: make one in the library's Emitters.";
+			enabled = false, why = "There are no emitters yet. Make one in the library's Emitters tab.";
 		ImGui::PushStyleColor(ImGuiCol_Text,
 							  enabled ? Ed_KindColor(k.kind) : ImGui::GetColorU32(ImGuiCol_TextDisabled));
 		const bool chosen = ImGui::MenuItem(k.label, nullptr, false, enabled);
@@ -409,7 +409,7 @@ static void Timeline_TestCraftPopup(void) {
 	ImGui::InputTextWithHint("##search", "Search", search, sizeof search);
 	for (char* c = search; *c; ++c)
 		*c = (char)tolower((unsigned char)*c);
-	ImGui::TextDisabled("Made at the camera's target. Exit removes it.");
+	ImGui::TextDisabled("It appears at the camera's target. Exit removes it.");
 	if (ImGui::BeginChild("types", ImVec2(280.0f, 320.0f))) {
 		for (int type : types) {
 			char buffer[32];
@@ -447,12 +447,12 @@ static void Timeline_Stage(void) {
 	if (ImGui::BeginCombo("##stage", label, ImGuiComboFlags_HeightLarge)) {
 		if (ImGui::Selectable("In front", g_ed.stage == ED_STAGE_FRONT))
 			EdView_StageFront();
-		ImGui::SetItemTooltip("At the camera's target, with the length of what blew up set here.");
+		ImGui::SetItemTooltip("At the camera's target. The length of what blew up is set next to this menu.");
 		if (ImGui::Selectable("Moving", g_ed.stage == ED_STAGE_MOVING))
 			EdView_StageMoving();
 		ImGui::SetItemTooltip(
-			"On something that moves across the view, on a straight line through the camera's target, for "
-			"trails and emitters that follow what they're on.");
+			"On something that moves in a straight line across the view, through the camera's target. For "
+			"trails, and effects that follow what they're on.");
 		ImGui::SeparatorText("On a craft");
 		if (ImGui::Selectable("Test craft\xE2\x80\xA6"))
 			test_craft = true;
@@ -488,12 +488,12 @@ static void Timeline_Stage(void) {
 			g_ed.on_hull = point == 1;
 			EdView_FollowPreview();
 		}
-		ImGui::SetItemTooltip(
-			"At the craft's centre, as when the whole craft blows up, or at a point of its hull, with the "
-			"surface's normal there, as a hit has them.");
+		ImGui::SetItemTooltip("Centre: as when the whole craft blows up. On the hull: a point on its "
+							  "surface, with the surface's "
+							  "normal, as for a hit.");
 		if (g_ed.on_hull) {
 			ImGui::SameLine();
-			if (EdW::IconButton("##point_dice", EdW::ICON_DICE, "Another point of the hull")) {
+			if (EdW::IconButton("##point_dice", EdW::ICON_DICE, "Another point on the hull")) {
 				++g_ed.hull_seed;
 				EdView_FollowPreview();
 			}
@@ -501,7 +501,7 @@ static void Timeline_Stage(void) {
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("source %.1f m", EdView_CraftLength(g_ed.craft_slot));
-		ImGui::SetItemTooltip("The craft's length is the length of what blew up.");
+		ImGui::SetItemTooltip("On a craft, the length of what blew up is the craft's length.");
 	} else {
 		if (g_ed.stage == ED_STAGE_MOVING) {
 			ImGui::SetNextItemWidth(100.0f);
@@ -509,7 +509,8 @@ static void Timeline_Stage(void) {
 							 5000.0f, "%.0f m/s", ImGuiSliderFlags_AlwaysClamp);
 			if (ImGui::IsItemDeactivatedAfterEdit())
 				g_ed.respawn = true;
-			ImGui::SetItemTooltip("How fast it moves. The preview starts again at the end of its way.");
+			ImGui::SetItemTooltip(
+				"How fast it moves. The preview restarts when it reaches the end of the line.");
 			ImGui::SameLine();
 		}
 		ImGui::SetNextItemWidth(130.0f);
@@ -517,7 +518,8 @@ static void Timeline_Stage(void) {
 						 "source %.1f m", ImGuiSliderFlags_AlwaysClamp);
 		if (ImGui::IsItemDeactivatedAfterEdit())
 			g_ed.respawn = true;
-		ImGui::SetItemTooltip("The length of what blew up, in metres, for the lengths of {of: source}.");
+		ImGui::SetItemTooltip(
+			"The length of what blew up, in metres. Lengths set {of: source} scale with it.");
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(120.0f);
@@ -525,7 +527,7 @@ static void Timeline_Stage(void) {
 					 "camera %.0f m", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SetItemTooltip(
 		"How far the camera is from its target. In the view, drag to turn around the target, right-drag to "
-		"move it, use the wheel to come closer, and press F to frame the effect.");
+		"move the target, scroll to zoom, and press F to frame the effect.");
 }
 
 /* The preview's controls: its stage, its seed, then play, pause, start again, its time and its speed. */
@@ -537,7 +539,8 @@ static void Timeline_Controls(void) {
 	ImGui::SetNextItemWidth(100.0f);
 	if (ImGui::DragInt("##seed", &seed, 0.2f, 0, 1000000, "seed %d"))
 		XwaEffectLayers_SetPreviewSeed((uint32_t)seed);
-	ImGui::SetItemTooltip("The seed of the preview's random values. Each explosion of the game has its own.");
+	ImGui::SetItemTooltip(
+		"The seed of the preview's random values. In the game, each explosion has its own seed.");
 	ImGui::SameLine();
 	if (EdW::IconButton("##next_seed", EdW::ICON_DICE, "Another seed", false))
 		XwaEffectLayers_SetPreviewSeed((uint32_t)seed + 1u);
@@ -552,7 +555,7 @@ static void Timeline_Controls(void) {
 		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
 	}
 	ImGui::SameLine();
-	if (EdW::IconButton("##restart", EdW::ICON_RESTART, "Starts the effect again"))
+	if (EdW::IconButton("##restart", EdW::ICON_RESTART, "Restarts the effect"))
 		g_ed.respawn = true;
 	ImGui::SameLine();
 	XwaEffectPreviewState state;
@@ -563,8 +566,8 @@ static void Timeline_Controls(void) {
 		else
 			ImGui::Text("%6.2f s", state.t);
 		ImGui::SetItemTooltip(
-			"The preview's time, and when the game would end its explosion. It starts again once "
-			"everything has played.");
+			"The preview's time, and when the game ends the explosion. The preview restarts once everything "
+			"has played.");
 	} else {
 		ImGui::TextDisabled("No preview");
 	}
@@ -581,7 +584,7 @@ static void Timeline_Controls(void) {
 		g_ed.speed = speeds[speed];
 		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
 	}
-	ImGui::SetItemTooltip("How fast the preview plays");
+	ImGui::SetItemTooltip("Playback speed");
 }
 
 /* The effect's variants as tabs, when it has `variants`. */
@@ -605,7 +608,7 @@ static void Timeline_VariantTabs(const EdPath& effect_path, const AeronConfigNod
 		snprintf(label, sizeof label, "Variant %d##%d", v + 1, v);
 		const bool open =
 			ImGui::BeginTabItem(label, nullptr, v == request ? ImGuiTabItemFlags_SetSelected : 0);
-		ImGui::SetItemTooltip("Weight %g: how often it's picked, against the others' weights", weight);
+		ImGui::SetItemTooltip("Weight %g: how often it's picked, compared with the other variants", weight);
 		if (ImGui::IsItemClicked()) {
 			EdPath path = list_path;
 			EdPath_PushIndex(&path, v);
@@ -794,8 +797,7 @@ void EdTimeline_Draw(void) {
 			ImGui::Separator();
 			if (ImGui::MenuItem("Split into variants"))
 				Timeline_SplitIntoVariants(Ed_Mutable(effect, false), effect_path);
-			ImGui::SetItemTooltip(
-				"Moves the layers into a first variant, so the effect can have others to pick from.");
+			ImGui::SetItemTooltip("Moves the layers into a first variant, so you can add others.");
 		}
 		ImGui::EndPopup();
 	}
@@ -826,6 +828,5 @@ void EdTimeline_Draw(void) {
 				AeronConfigNode_Free(entry);
 			}
 		});
-	ImGui::SetItemTooltip(
-		"For a dying craft's effect: another effect that it starts on the craft while it dies.");
+	ImGui::SetItemTooltip("For a dying craft's effect: another effect to start on the craft while it dies.");
 }

@@ -133,7 +133,8 @@ static int Doc_TakeStep(DocStep* step) {
 	memset(&error, 0, sizeof error);
 	step->tree = NULL;
 	if (!AeronConfigFile_Clone(XwaEffects_ModTree(), &step->tree, &error)) {
-		Aeron_LogWarn(DOC_LOG, "effect editor: no undo step, as the tree can't be copied: %s", error.message);
+		Aeron_LogWarn(DOC_LOG, "effect editor: can't copy the tree, so this change has no undo step: %s",
+					  error.message);
 		step->tree = NULL;
 		return 0;
 	}
@@ -561,7 +562,7 @@ XwaEffectDocSaveResult XwaEffectDoc_Save(int overwrite, char* message, size_t me
 	AeronVfs* vfs = Aeron_GetVfs();
 	message[0] = '\0';
 	if (!s_doc.has_mod) {
-		snprintf(message, message_size, "No mod is loaded: the edits can only be saved into a mod.");
+		snprintf(message, message_size, "No mod is loaded, so there's nowhere to save the changes.");
 		return XWA_EFFECT_DOC_SAVE_FAILED;
 	}
 	XwaEffectDoc_EndGesture();
@@ -582,8 +583,9 @@ XwaEffectDocSaveResult XwaEffectDoc_Save(int overwrite, char* message, size_t me
 			(exists && (disk_size != kept_size || (disk_size && memcmp(disk, kept, disk_size) != 0)));
 		free(disk);
 		if (changed) {
-			snprintf(message, message_size, "%s %s since it was read or saved.", XWA_EFFECTS_MOD_PATH,
-					 exists ? (existed ? "changed on disk" : "was made on disk") : "was removed from disk");
+			snprintf(message, message_size, "%s %s since it was loaded or saved.", XWA_EFFECTS_MOD_PATH,
+					 exists ? (existed ? "changed on disk" : "was created on disk")
+							: "was deleted from disk");
 			return XWA_EFFECT_DOC_CHANGED_ON_DISK;
 		}
 	}
@@ -593,12 +595,12 @@ XwaEffectDocSaveResult XwaEffectDoc_Save(int overwrite, char* message, size_t me
 	memset(&error, 0, sizeof error);
 	/* the file's sections and their entries are always written in block style */
 	if (!AeronConfigFile_SerializeYamlStyled(XwaEffects_ModTree(), 3, &text, &size, &error)) {
-		snprintf(message, message_size, "The effects can't be written as YAML: %s", error.message);
+		snprintf(message, message_size, "Can't write the effects as YAML: %s", error.message);
 		return XWA_EFFECT_DOC_SAVE_FAILED;
 	}
 	if (!AeronVfs_CreateDirectory(vfs, AERON_VFS_ROOT_MOD, "flight/effects") ||
 		!AeronVfs_WriteAllAtomic(vfs, AERON_VFS_ROOT_MOD, XWA_EFFECTS_MOD_PATH, text, size)) {
-		snprintf(message, message_size, "%s can't be written in the mod's folder. The edits are kept.",
+		snprintf(message, message_size, "Can't write %s in the mod's folder. Your changes are kept.",
 				 XWA_EFFECTS_MOD_PATH);
 		AeronConfigFile_FreeSerialized(text);
 		return XWA_EFFECT_DOC_SAVE_FAILED;
@@ -620,6 +622,6 @@ int XwaEffectDoc_Revert(char* message, size_t message_size) {
 	Doc_ForgetHistory();
 	s_doc.tree = XwaEffects_ModTree();
 	s_doc.serial = s_doc.saved_serial = ++s_doc.next_serial;
-	snprintf(message, message_size, "Read %s again.", XWA_EFFECTS_MOD_PATH);
+	snprintf(message, message_size, "Reloaded %s.", XWA_EFFECTS_MOD_PATH);
 	return 1;
 }

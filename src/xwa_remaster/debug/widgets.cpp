@@ -295,7 +295,7 @@ bool Color(const char* id, float rgb[3]) {
 			rgb[i] = hue[i] * brightness;
 		changed = true;
 	}
-	HelpTooltip("The brightness: the largest of the red, green and blue values. Above 1, it glows brighter.");
+	HelpTooltip("Brightness: the largest of the red, green and blue values. Above 1, it glows.");
 	ImGui::PopID();
 	return changed;
 }
@@ -363,9 +363,6 @@ int FormMenu(const char* id, const char* const* forms, int count, int current, b
 			ImGui::GetColorU32(ImGuiCol_Text), label);
 	DrawIcon(list, ImVec2(max.x - size * 0.375f, (min.y + max.y) * 0.5f), size * 0.55f, ICON_DOWN,
 			 ImGui::GetColorU32(ImGuiCol_Text));
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-		ImGui::SetTooltip("What kind of value it is: %s",
-						  current >= 0 && current < count ? forms[current] : "");
 	if (pressed)
 		ImGui::OpenPopup("##forms");
 	if (ImGui::BeginPopup("##forms")) {

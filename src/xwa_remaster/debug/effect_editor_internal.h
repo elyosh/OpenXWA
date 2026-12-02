@@ -58,8 +58,12 @@ bool EdPath_Equal(const EdPath* a, const EdPath* b);
 bool EdPath_StartsWith(const EdPath* path, const EdPath* prefix);
 /* The node at the path, or NULL. */
 const AeronConfigNode* EdPath_Resolve(const EdPath* path);
-/* What the path selects, from its shape. */
+/* What the path selects, from its shape. An effect's own variant isn't selected on its own: the effect is,
+   showing that variant (g_ed.variant), and its inspector shows the variant's keys too. The variants of a
+   layer of variants are selected on their own. */
 EdSelKind EdPath_Kind(const EdPath* path);
+/* Whether the path is an effect's own variant: effects / NAME / variants / N. */
+bool EdPath_IsEffectVariant(const EdPath* path);
 /* Drops its last segments until it resolves to something that can be selected. */
 void EdPath_Fix(EdPath* path);
 /* The section and the name of the entry the path is in, or false. */
@@ -128,7 +132,8 @@ struct EdUiState {
 void Ed_Queue(std::function<void()> edit);
 /* Queues an edit of the mod tree: WillEdit, `edit`, then Edited. */
 void Ed_QueueTreeEdit(std::function<void()> edit);
-/* Selects `path`, and opens its entry: for an effect, in the timeline and the preview. */
+/* Selects `path`, and opens its entry: for an effect, in the timeline and the preview. A path in one of the
+   effect's own variants shows that variant. */
 void Ed_Select(const EdPath& path);
 /* Opens the entry `name` of a section: the mod's when it has one, else the stock one. */
 void Ed_OpenEntry(XwaEffectDocSection section, const char* name);
