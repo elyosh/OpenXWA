@@ -139,7 +139,7 @@ void Library_NamePopup(void) {
 			 AeronConfigNode_MapGet(XwaEffectDoc_StockSection(s_popup.section), s_popup.name))
 		ImGui::TextDisabled("It will replace the stock %s with that name.", singular[s_popup.section]);
 	else if (s_popup.action == NAME_RENAME)
-		ImGui::TextDisabled("Where the mod's file uses the old name, it's renamed too.");
+		ImGui::TextDisabled("Uses of the old name in the mod's file change too.");
 	const bool ok = !problem && !same;
 	ImGui::BeginDisabled(!ok);
 	if (ImGui::Button(s_popup.action == NAME_NEW ? "Make" : "Rename") || (entered && ok)) {
@@ -313,10 +313,7 @@ void EdLibrary_Draw(void) {
 	ImGui::EndChild();
 
 	ImGui::Separator();
-	if (current) {
+	if (current)
 		Library_Actions(section, *current, false);
-	} else {
-		ImGui::TextDisabled("Select an entry to see its actions.");
-	}
 	Library_NamePopup();
 }

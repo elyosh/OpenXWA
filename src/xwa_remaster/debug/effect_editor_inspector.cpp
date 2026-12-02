@@ -1855,8 +1855,7 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 			});
 		}
 		EdW::HelpTooltip("Copies it into the mod's file under the same name, so you can change it. The mod's "
-						 "copy replaces "
-						 "the stock one.");
+						 "copy replaces the stock one.");
 	}
 	/* the problems of the selection */
 	int problems = 0;
@@ -1894,15 +1893,15 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 
 /* The emitter that a particles layer names, and the layer's own `emitter` keys over it. */
 void Inspector_EmitterOverrides(const Ctx& layer, const AeronConfigNode* node) {
-	if (!ImGui::CollapsingHeader("Emitter overrides", ImGuiTreeNodeFlags_DefaultOpen))
+	const AeronConfigNode* overrides = AeronConfigNode_MapGet(node, "emitter");
+	if ((layer.ro && !AeronConfigNode_MapCount(overrides)) ||
+		!ImGui::CollapsingHeader("Emitter overrides", ImGuiTreeNodeFlags_DefaultOpen))
 		return;
 	const char* name = AeronConfigNode_String(AeronConfigNode_MapGet(node, "particles"), nullptr);
 	const AeronConfigNode* emitter =
 		name ? AeronConfigNode_MapGet(XwaEffectDoc_ModSection(XWA_EFFECT_DOC_EMITTERS, 0), name) : nullptr;
 	if (!emitter && name)
 		emitter = AeronConfigNode_MapGet(XwaEffectDoc_StockSection(XWA_EFFECT_DOC_EMITTERS), name);
-	const AeronConfigNode* overrides = AeronConfigNode_MapGet(node, "emitter");
-	ImGui::TextDisabled("Emitter keys that this layer changes for itself only.");
 	static AeronConfigNode* empty = XwaEffectDoc_NewMap();
 	Ctx ctx = layer;
 	ctx.map = overrides;

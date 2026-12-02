@@ -551,7 +551,6 @@ static void Ed_TopBar(void) {
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "%d %s", problems,
 						   problems == 1 ? "problem" : "problems");
 		if (ImGui::BeginPopup("problems")) {
-			ImGui::TextDisabled("Click a problem to select what it's about.");
 			for (int i = 0; i < problems && i < 200; ++i) {
 				const AeronConfigNode* node = nullptr;
 				const char* message = XwaEffectDoc_Problem(i, &node);

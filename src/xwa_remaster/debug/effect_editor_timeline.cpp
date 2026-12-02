@@ -447,7 +447,7 @@ static void Timeline_Stage(void) {
 	if (ImGui::BeginCombo("##stage", label, ImGuiComboFlags_HeightLarge)) {
 		if (ImGui::Selectable("In front", g_ed.stage == ED_STAGE_FRONT))
 			EdView_StageFront();
-		ImGui::SetItemTooltip("At the camera's target. The length of what blew up is set next to this menu.");
+		ImGui::SetItemTooltip("At the camera's target");
 		if (ImGui::Selectable("Moving", g_ed.stage == ED_STAGE_MOVING))
 			EdView_StageMoving();
 		ImGui::SetItemTooltip(
@@ -519,7 +519,7 @@ static void Timeline_Stage(void) {
 		if (ImGui::IsItemDeactivatedAfterEdit())
 			g_ed.respawn = true;
 		ImGui::SetItemTooltip(
-			"The length of what blew up, in metres. Lengths set {of: source} scale with it.");
+			"The length of what blew up, in metres. Lengths in \xC3\x97 source scale with it.");
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(120.0f);
