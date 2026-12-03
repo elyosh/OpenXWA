@@ -130,8 +130,12 @@ void Library_NamePopup(void) {
 	const bool same = s_popup.action == NAME_RENAME && strcmp(s_popup.name, s_popup.from) == 0;
 	const bool taken =
 		!same && AeronConfigNode_MapGet(XwaEffectDoc_ModSection(s_popup.section, 0), s_popup.name);
+	static const char* const taken_texts[XWA_EFFECT_DOC_SECTION_COUNT] = {
+		"The mod already has an effect with that name.", "The mod already has an emitter with that name.",
+		"The mod already has a light with that name."
+	};
 	const char* problem = !valid  ? "Use only lower-case letters, digits and '_'."
-						  : taken ? "The mod already has an entry with that name."
+						  : taken ? taken_texts[s_popup.section]
 								  : nullptr;
 	if (problem)
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "%s", problem);
@@ -139,7 +143,7 @@ void Library_NamePopup(void) {
 			 AeronConfigNode_MapGet(XwaEffectDoc_StockSection(s_popup.section), s_popup.name))
 		ImGui::TextDisabled("It will replace the stock %s with that name.", singular[s_popup.section]);
 	else if (s_popup.action == NAME_RENAME)
-		ImGui::TextDisabled("Uses of the old name in the mod's file change too.");
+		ImGui::TextDisabled("Uses of the old name in the mod change too.");
 	const bool ok = !problem && !same;
 	ImGui::BeginDisabled(!ok);
 	if (ImGui::Button(s_popup.action == NAME_NEW ? "Make" : "Rename") || (entered && ok)) {
@@ -190,7 +194,7 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 			ImGui::SetTooltip("%s", tooltip);
 		return chosen && enabled;
 	};
-	if (action("Duplicate", "Copies it into the mod's file under a new name (Ctrl+D).", true)) {
+	if (action("Duplicate", "Copies it into the mod under a new name (Ctrl+D).", true)) {
 		char copy[XWA_EFFECT_NAME_MAX];
 		XwaEffectDoc_FreeName(section, entry.name, copy, sizeof copy);
 		const std::string made = copy;
@@ -200,19 +204,18 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 				Ed_OpenEntry(section, made.c_str());
 		});
 	}
-	if (action("Rename", "Renames it, and updates the mod's file where it uses the name.", entry.in_mod))
+	if (action("Rename", "Renames it, and updates the mod where it uses the name.", entry.in_mod))
 		Library_OpenNamePopup(NAME_RENAME, section, entry.name);
 	const char* remove = entry.in_mod && entry.in_stock ? "Back to stock" : "Delete";
 	if (action(remove,
 			   entry.in_stock ? "Removes the mod's copy, so the stock one is used again."
-							  : "Removes it from the mod's file (Delete).",
+							  : "Removes it from the mod (Delete).",
 			   entry.in_mod))
 		Ed_Queue([section, name] {
 			if (XwaEffectDoc_Delete(section, name.c_str()))
 				Ed_OpenEntry(section, name.c_str());
 		});
-	if (action("Edit in mod",
-			   "Copies the stock entry into the mod's file under the same name, so you can change it.",
+	if (action("Edit in mod", "Copies it into the mod under the same name, so you can change it.",
 			   !entry.in_mod))
 		Ed_Queue([section, name] {
 			if (XwaEffectDoc_EditInMod(section, name.c_str()))
@@ -253,7 +256,9 @@ void EdLibrary_Draw(void) {
 	ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
 	ImGui::InputTextWithHint("##search", "Search", g_ed.search, sizeof g_ed.search);
 	ImGui::SameLine();
-	if (EdW::IconButton("##new", EdW::ICON_PLUS, "A new entry in the mod's file"))
+	static const char* const new_tooltips[XWA_EFFECT_DOC_SECTION_COUNT] = { "New effect", "New emitter",
+																			"New light" };
+	if (EdW::IconButton("##new", EdW::ICON_PLUS, new_tooltips[section]))
 		Library_OpenNamePopup(NAME_NEW, section, nullptr);
 
 	const std::vector<Entry> entries = Library_Entries(section);

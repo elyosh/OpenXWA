@@ -296,6 +296,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/mod_files.c
     src/xwa_runtime/models/mag_pulse.c
     src/xwa_runtime/models/effect_keys.c
+    src/xwa_runtime/models/effect_settings.c
     src/xwa_runtime/models/effect_records.c
     src/xwa_runtime/models/effects.c
     src/xwa_runtime/models/explosions.c
@@ -409,6 +410,7 @@ if(XWA_ENABLE_DEBUG_UI)
         src/xwa_remaster/debug/effect_editor_library.cpp
         src/xwa_remaster/debug/effect_editor_timeline.cpp
         src/xwa_remaster/debug/effect_editor_view.cpp
+        src/xwa_remaster/debug/effect_editor_write.cpp
         src/xwa_remaster/debug/effects.cpp
         src/xwa_remaster/debug/image.cpp
         src/xwa_remaster/debug/lighting.cpp

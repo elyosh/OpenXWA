@@ -202,8 +202,10 @@ AeronConfigNode* Timeline_NewLayer(int kind) {
 	return XwaEffectDoc_Parse(yaml);
 }
 
-/* The menu of the kinds of layers; adds the chosen one to `list` at `index`, and selects it. */
-void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int index) {
+/* The menu of the kinds of layers; adds the chosen one to `list` at `index`, and selects it. Without a list,
+   it makes the list in `owner`, the effect or the variant. */
+void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int index,
+						   AeronConfigNode* owner) {
 	static const struct {
 		int kind;
 		const char* label;
@@ -238,9 +240,19 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 			const int kind = k.kind;
 			EdPath made = list_path;
 			EdPath_PushIndex(&made, index);
-			Ed_QueueTreeEdit([list, index, kind, made] {
-				AeronConfigNode* layer = Timeline_NewLayer(kind);
-				if (layer && AeronConfigNode_SequenceInsertAt(list, (size_t)index, layer))
+			Ed_QueueTreeEdit([list, owner, index, kind, made] {
+				AeronConfigNode* layers = list;
+				if (!layers && owner) {
+					AeronConfigNode* made_list = XwaEffectDoc_NewList();
+					if (!made_list || !AeronConfigNode_MapSet(owner, "layers", made_list)) {
+						AeronConfigNode_Free(made_list);
+						return;
+					}
+					layers = AeronConfigNode_MapValueAtMutable(owner,
+															   AeronConfigNode_MapFindIndex(owner, "layers"));
+				}
+				AeronConfigNode* layer = layers ? Timeline_NewLayer(kind) : nullptr;
+				if (layer && AeronConfigNode_SequenceInsertAt(layers, (size_t)index, layer))
 					Ed_Select(made);
 				else
 					AeronConfigNode_Free(layer);
@@ -779,20 +791,11 @@ void EdTimeline_Draw(void) {
 		ImGui::OpenPopup("add_layer");
 	if (ImGui::BeginPopup("add_layer")) {
 		AeronConfigNode* list = Ed_Mutable(EdPath_Resolve(&target_list), false);
-		if (!list) {
-			/* an effect or a variant without `layers` yet */
-			EdPath owner_path = target_list;
-			--owner_path.count;
-			AeronConfigNode* owner_map = Ed_Mutable(EdPath_Resolve(&owner_path), false);
-			if (ImGui::MenuItem("Start a list of layers"))
-				Ed_QueueTreeEdit([owner_map] {
-					AeronConfigNode* made = XwaEffectDoc_NewList();
-					if (!AeronConfigNode_MapSet(owner_map, "layers", made))
-						AeronConfigNode_Free(made);
-				});
-		} else {
-			Timeline_AddLayerMenu(target_list, list, target_index);
-		}
+		/* an effect or a variant without layers yet gets its list with its first layer */
+		EdPath owner_path = target_list;
+		--owner_path.count;
+		AeronConfigNode* owner = list ? nullptr : Ed_Mutable(EdPath_Resolve(&owner_path), false);
+		Timeline_AddLayerMenu(target_list, list, list ? target_index : 0, owner);
 		if (!has_variants) {
 			ImGui::Separator();
 			if (ImGui::MenuItem("Split into variants"))

@@ -3,7 +3,8 @@
 
 /* The keys of effects.yaml (modding/effects.md), in one table for each map that has keys: the file, an
  * effect, a layer and so on. The loader checks a map's keys against its table, and the effect editor builds
- * its widgets from the tables: each key's type, its section, its limits, its default and its help.
+ * its widgets from the tables: each key's type, its section, its limits, what the game does without it, and
+ * its help.
  *
  * A key's `where` bits say where it's taken: in the layer table, the layer kinds (1 << XwaEffectLayerKind);
  * in the other tables, the XWA_EFFECT_WHERE_* bits of that table, or XWA_EFFECT_WHERE_ANY. */
@@ -47,23 +48,24 @@ typedef enum XwaEffectKeyTableId {
 /* The types of values, for the editor's widgets. A key can also take the words of its `words` in place of its
  * value, such as `random` for a roll or `whole_life` for emit_ms. */
 typedef enum XwaEffectValueType {
-	XWA_EFFECT_VALUE_NUMBER = 0, /* one number */
-	XWA_EFFECT_VALUE_RANGE,      /* a number or [low, high] */
-	XWA_EFFECT_VALUE_COUNT,      /* a whole number or range, or {per_mesh: TYPE} */
-	XWA_EFFECT_VALUE_LENGTH,     /* {of: source, scale, min_m, max_m, shared, per_pixel} or {metres} */
-	XWA_EFFECT_VALUE_SIZE,       /* a length, or {start, end} of lengths */
-	XWA_EFFECT_VALUE_VECTOR,     /* [x, y, z] */
-	XWA_EFFECT_VALUE_COLOR,      /* [r, g, b], each channel a number or a range */
-	XWA_EFFECT_VALUE_START_END,  /* a value, or {start, end}, with power for size_m */
-	XWA_EFFECT_VALUE_CHOICE,     /* one of `words` */
-	XWA_EFFECT_VALUE_BOOL,       /* true or false */
-	XWA_EFFECT_VALUE_CURVE,      /* lens_flare [[ms, strength]], or a light's [[ms, [r, g, b], power_w]] */
-	XWA_EFFECT_VALUE_RAMP,       /* fire_ramp [[place, [r, g, b]]] */
-	XWA_EFFECT_VALUE_ASSET,      /* the name of a six-way or flat flipbook or a volume, or an image group */
-	XWA_EFFECT_VALUE_NAME,       /* the name of an emitter, a light or an effect */
-	XWA_EFFECT_VALUE_LIGHT,      /* a light's name, none, or a light of its own (a map) */
-	XWA_EFFECT_VALUE_MAP,        /* keys of their own: `sub_table` */
-	XWA_EFFECT_VALUE_LIST,       /* layers, variants, while_dying entries */
+	XWA_EFFECT_VALUE_NUMBER = 0,     /* one number */
+	XWA_EFFECT_VALUE_RANGE,          /* a number or [low, high] */
+	XWA_EFFECT_VALUE_COUNT,          /* a whole number or range, or {per_mesh: TYPE} */
+	XWA_EFFECT_VALUE_LENGTH,         /* {of: source, scale, min_m, max_m, shared, per_pixel} or {metres} */
+	XWA_EFFECT_VALUE_SIZE,           /* a length, or {start, end} of lengths */
+	XWA_EFFECT_VALUE_VECTOR,         /* [x, y, z] */
+	XWA_EFFECT_VALUE_COLOR,          /* [r, g, b], each channel a number or a range */
+	XWA_EFFECT_VALUE_START_END,      /* a value, or {start, end}, with power for size_m */
+	XWA_EFFECT_VALUE_CHOICE,         /* one of `words` */
+	XWA_EFFECT_VALUE_BOOL,           /* true or false */
+	XWA_EFFECT_VALUE_CURVE_STRENGTH, /* a lens flare's strength over time: [[ms, strength], ...] */
+	XWA_EFFECT_VALUE_CURVE_LIGHT, /* a light's colour and power over time: [[ms, [r, g, b], power_w], ...] */
+	XWA_EFFECT_VALUE_RAMP,        /* fire_ramp [[place, [r, g, b]]] */
+	XWA_EFFECT_VALUE_ASSET,       /* the name of a six-way or flat flipbook or a volume, or an image group */
+	XWA_EFFECT_VALUE_NAME,        /* the name of an emitter, a light or an effect */
+	XWA_EFFECT_VALUE_LIGHT,       /* a light's name, none, or a light of its own (a map) */
+	XWA_EFFECT_VALUE_MAP,         /* keys of their own: `sub_table` */
+	XWA_EFFECT_VALUE_LIST,        /* layers, variants, while_dying entries */
 } XwaEffectValueType;
 
 /* The inspector's sections. */
@@ -97,6 +99,61 @@ typedef enum XwaEffectNameKind {
 	XWA_EFFECT_NAMES_WEAPON,
 } XwaEffectNameKind;
 
+/* A word that a key takes in place of a value, and the text that the editor shows for it. Most words read
+   well as they are, such as "random". Others are file words, such as `whole_life`, which the editor shows as
+   "as long as its effect lasts". */
+typedef struct XwaEffectWord {
+	const char* word;
+	const char* label;
+} XwaEffectWord;
+
+/* What the game does with a key that a map doesn't have. */
+typedef enum XwaEffectUnset {
+	XWA_EFFECT_UNSET_DEFAULT = 0, /* it takes its default_yaml value; without one, the key is needed */
+	XWA_EFFECT_UNSET_AUTO,        /* the game works it out, as unset_text says */
+	XWA_EFFECT_UNSET_OFF, /* what it does isn't done; unset_text says what that means, such as "none" */
+} XwaEffectUnset;
+
+/* A condition on another setting of the same map. The editor shows some settings only when the other settings
+   say that they apply, such as a spread's axis, which only a disc, a ring or a line has. */
+typedef struct XwaEffectCondition {
+	/* the other setting, or "look.sprite" for a key of the other setting's map; NULL ends a list */
+	const char* key;
+	/* it holds when the other setting has one of these words, ending with NULL. Without them, it holds when
+	   the other setting has a value, or for a yes-or-no setting, when it's on */
+	const char* const* any_of;
+	uint8_t negate; /* it holds when the other setting doesn't */
+	uint32_t where; /* it's checked only in these places of the map's table, and holds elsewhere; 0 for all */
+} XwaEffectCondition;
+
+/* What the game does without a setting in some places or with some other settings, which then replaces the
+   key's own `unset` and `unset_text`. In a list, the first case that holds wins. */
+typedef struct XwaEffectUnsetCase {
+	uint32_t where;                  /* the places of its table where it can hold; 0 for all */
+	const XwaEffectCondition* needs; /* the conditions that must also hold, or NULL */
+	uint8_t unset;                   /* XwaEffectUnset */
+	const char* text;                /* what the editor shows; NULL ends a list */
+} XwaEffectUnsetCase;
+
+/* A form of a setting that writes one key, for the editor's form menu: one key of a group of keys that
+   exclude each other, or a map that holds only this key. */
+typedef struct XwaEffectKeyForm {
+	const char* key;   /* the key that it writes; NULL ends a list */
+	const char* label; /* the form's name in the form menu, such as "by x, y, z" */
+	/* the conditions on the other settings of the map under which the menu offers the form, ending with a
+	   NULL key, or NULL for always. A form that the map already uses shows in any case. */
+	const XwaEffectCondition* needs;
+} XwaEffectKeyForm;
+
+/* Keys of a map that exclude each other, such as a layer's two offsets: the loader refuses a map that has
+   more than one of them. The editor shows them as one row, with a form for each key. */
+typedef struct XwaEffectKeyGroup {
+	const char* label; /* NULL ends a list */
+	const char* help;
+	const char* unset_text; /* what the game does when the map has none of the keys, such as "none" */
+	const XwaEffectKeyForm* forms;
+} XwaEffectKeyGroup;
+
 /* Taken in every place of its table. */
 #define XWA_EFFECT_WHERE_ANY 0xffffffffu
 
@@ -122,24 +179,82 @@ typedef enum XwaEffectNameKind {
 
 typedef struct XwaEffectKeyInfo {
 	const char* name;
+	/* what the editor calls the setting, such as "Rate per second". Keys that the editor doesn't show, such
+	   as the file's sections and the rules, have none. */
+	const char* label;
 	uint32_t where;
 	uint8_t type;    /* XwaEffectValueType */
 	uint8_t section; /* XwaEffectKeySection */
 	uint8_t names;   /* XwaEffectNameKind, for ASSET and NAME */
 	uint8_t integer; /* written as a whole number */
-	uint8_t main;    /* always shown in the inspector, with its default greyed out when it isn't set */
+	uint8_t unset;   /* XwaEffectUnset */
 	uint8_t logarithmic;
 	const char* unit; /* "ms", "m", "m/s", "deg" ..., or NULL */
 	/* the widget's limits and how fast a drag changes the value; the loader has its own checks */
 	float min, max, speed;
 	const char* default_yaml; /* the default, as YAML text, or NULL when there's none */
-	const char* const* words; /* the words it takes in place of a value, NULL-terminated, or NULL */
+	const char* unset_text;   /* for XWA_EFFECT_UNSET_AUTO and _OFF: what the game does, for the editor */
+	const XwaEffectWord* words; /* the words it takes in place of a value, ending with a NULL word, or NULL */
 	int8_t sub_table;         /* XwaEffectKeyTableId of its keys, for a map, or XWA_EFFECT_KEYS_NONE */
 	const char* help;
+
+	/* The rest is for the editor (effect_settings.h). The rules follow what the loader does. */
+
+	/* the conditions under which the setting applies, ending with a NULL key; NULL when it always applies */
+	const XwaEffectCondition* needs;
+	/* what the game does without it in some places or with some other settings, in place of `unset` */
+	const XwaEffectUnsetCase* unset_cases;
+	/* the settings of the same map that a value of this one removes, ending with NULL */
+	const char* const* replaces;
+	/* the value it starts with when the author gives it one and it has no default, as YAML text */
+	const char* new_yaml;
+	/* its map form: the form's name in the form menu, the map it starts with as YAML text, and the places of
+	   its table that offer it (0 for all). A start and an end start from the value that the setting has. */
+	const char* map_label;
+	const char* map_yaml;
+	uint32_t map_where;
+	/* for a map that holds one of several keys, such as how a particle plays its look: a form for each key,
+	   in place of one map form, ending with a NULL key. The map's rows show only the key in use. */
+	const XwaEffectKeyForm* map_forms;
+	/* for a size: the places of its table where it can be a start and an end, and of those, the places
+	   where it has to be */
+	uint32_t split_where;
+	uint32_t split_only_where;
+	/* the place bits of its map, in the places of its own table given by `sub_where_in` (0 for all), in
+	   place of the default bits of its map's table */
+	uint32_t sub_where;
+	uint32_t sub_where_in;
+	uint8_t vector_form; /* it can also be a vector [x, y, z], such as a direction */
+	uint8_t pair; /* its two numbers are a pair, not a random range, such as an emitter's two cone angles */
+	uint8_t layer_kind;   /* it says a layer's kind, so it can't be removed */
+	uint8_t own_block;    /* the editor shows it in a block of its own, such as a volume's fallback */
+	uint8_t choice_list;  /* it can be a list of choices, of which each copy of the layer shows one */
+	uint8_t from_parent;  /* it takes its type, unit and limits from the setting whose map it's in */
+	uint8_t length_part;  /* a length's mode or value, which the length's own row shows */
+	uint8_t length_limit; /* a length's limit, which only a share of the source's length has */
+	/* an empty map means the same as no map, so the editor removes the map when a change leaves it empty */
+	uint8_t drop_when_empty;
 } XwaEffectKeyInfo;
+
+/* A table of keys, with what the editor needs about it. */
+typedef struct XwaEffectKeyTable {
+	const XwaEffectKeyInfo* keys;
+	int count;
+	/* the place bits of a map of this table, unless the setting that holds the map gives others */
+	uint32_t default_where;
+	/* when the keys of a length are the map's own, as in an offset or a spread: the label and the help of
+	   the row that shows them, and the conditions under which the map takes a length (NULL: always) */
+	const char* length_label;
+	const char* length_help;
+	const XwaEffectCondition* length_needs;
+	/* the keys that exclude each other, each group shown as one row, ending with a NULL label, or NULL */
+	const XwaEffectKeyGroup* groups;
+} XwaEffectKeyTable;
 
 /* The keys of a table, and their count. */
 const XwaEffectKeyInfo* XwaEffectKeys_Table(XwaEffectKeyTableId table, int* count);
+/* A table with what the editor needs about it, or NULL. */
+const XwaEffectKeyTable* XwaEffectKeys_TableInfo(XwaEffectKeyTableId table);
 /* The key named `name` in a table, or NULL. */
 const XwaEffectKeyInfo* XwaEffectKeys_Find(XwaEffectKeyTableId table, const char* name);
 /* Whether `key` is taken in a place of `where` bits. */

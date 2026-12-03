@@ -3,9 +3,9 @@
 
 /*
  * The effect editor's widgets, so that every row works the same way: a property row has its label on the
- * left, which shows the key's help when hovered, its value in the middle, with its unit, and its buttons on
- * the right. A value is dragged to change it, and double-clicked to type it. The icons are drawn with shapes,
- * so they need no icon font. C++ only, built only with the debug UI.
+ * left, which shows the setting's help when hovered, its value in the middle, with its unit, and its buttons
+ * on the right. A value is dragged to change it, and double-clicked to type it. The icons are drawn with
+ * shapes, so they need no icon font. C++ only, built only with the debug UI.
  */
 
 #include <imgui.h>
@@ -49,9 +49,10 @@ void HelpTooltip(const char* text);
 /* ---- property rows: a table of labels, values and buttons ---- */
 
 enum LabelStyle {
-	LABEL_SET = 0,  /* the key is in the file */
-	LABEL_DEFAULT,  /* the key isn't in the file: its default shows, greyed out */
+	LABEL_SET = 0,  /* changed */
+	LABEL_DEFAULT,  /* not changed: what the game does without it shows, greyed out */
 	LABEL_OVERRIDE, /* a layer's value over its emitter's */
+	LABEL_NEEDED,   /* not changed, but the effect needs it */
 };
 
 bool BeginProps(const char* id);
@@ -67,9 +68,10 @@ void PropNote(const char* text, ImU32 color, int indent = 0);
 
 /* How many decimals a drag of `speed` shows. */
 int Decimals(float speed, bool integer);
-/* A value with its unit in the field. */
+/* A value with its unit in the field. With `text`, the field shows it in place of the value, until a drag or
+   typing changes the value. */
 bool Number(const char* id, float* value, float speed, float min, float max, const char* unit, int decimals,
-			float width = -1.0f);
+			float width = -1.0f, const char* text = nullptr);
 /* A range: two values side by side, each with its unit. */
 bool Range(const char* id, float* low, float* high, float speed, float min, float max, const char* unit,
 		   int decimals);
@@ -81,8 +83,10 @@ bool Vector(const char* id, float value[3], float speed, const char* unit, int d
 bool Combo(const char* id, int* current, const char* const* items, int count, const char* preview = nullptr,
 		   float width = -1.0f);
 /* A small button that opens a menu of the forms a value can take, such as a number, a word or a map. Returns
-   the chosen form, or -1. With `show_label`, the button shows the current form's name. */
-int FormMenu(const char* id, const char* const* forms, int count, int current, bool show_label = false);
+   the chosen form, or -1. With `show_label`, the button shows the current form's name, greyed out with `dim`.
+ */
+int FormMenu(const char* id, const char* const* forms, int count, int current, bool show_label = false,
+			 bool dim = false);
 
 } /* namespace EdW */
 

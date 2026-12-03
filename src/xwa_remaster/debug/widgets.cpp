@@ -188,6 +188,7 @@ void PropRow(const char* label, const char* help, LabelStyle style, int indent) 
 		ImGui::Indent(12.0f * (float)indent);
 	const ImU32 color = style == LABEL_DEFAULT    ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
 						: style == LABEL_OVERRIDE ? COLOR_ACCENT
+						: style == LABEL_NEEDED   ? COLOR_WARNING
 												  : ImGui::GetColorU32(ImGuiCol_Text);
 	ImGui::PushStyleColor(ImGuiCol_Text, color);
 	ImGui::TextUnformatted(label);
@@ -245,9 +246,19 @@ static void Format(char* out, size_t size, int decimals, const char* unit) {
 }
 
 bool Number(const char* id, float* value, float speed, float min, float max, const char* unit, int decimals,
-			float width) {
-	char format[32];
+			float width, const char* text) {
+	char format[96];
 	Format(format, sizeof format, decimals, unit);
+	if (text) {
+		/* a format without a number shows its text */
+		size_t n = 0;
+		for (const char* c = text; *c && n + 2 < sizeof format; ++c) {
+			if (*c == '%')
+				format[n++] = '%';
+			format[n++] = *c;
+		}
+		format[n] = '\0';
+	}
 	if (width != 0.0f)
 		ImGui::SetNextItemWidth(width);
 	/* a value far from its drag speed moves in steps of about 1% of itself */
@@ -343,7 +354,7 @@ bool Combo(const char* id, int* current, const char* const* items, int count, co
 	return changed;
 }
 
-int FormMenu(const char* id, const char* const* forms, int count, int current, bool show_label) {
+int FormMenu(const char* id, const char* const* forms, int count, int current, bool show_label, bool dim) {
 	int chosen = -1;
 	ImGui::PushID(id);
 	const float size = ImGui::GetFrameHeight();
@@ -360,7 +371,7 @@ int FormMenu(const char* id, const char* const* forms, int count, int current, b
 	if (label)
 		list->AddText(
 			ImVec2(min.x + ImGui::GetStyle().FramePadding.x, min.y + ImGui::GetStyle().FramePadding.y),
-			ImGui::GetColorU32(ImGuiCol_Text), label);
+			ImGui::GetColorU32(dim ? ImGuiCol_TextDisabled : ImGuiCol_Text), label);
 	DrawIcon(list, ImVec2(max.x - size * 0.375f, (min.y + max.y) * 0.5f), size * 0.55f, ICON_DOWN,
 			 ImGui::GetColorU32(ImGuiCol_Text));
 	if (pressed)
