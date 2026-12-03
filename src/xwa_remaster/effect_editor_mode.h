@@ -1,8 +1,8 @@
 #ifndef XWA_REMASTER_EFFECT_EDITOR_MODE_H
 #define XWA_REMASTER_EFFECT_EDITOR_MODE_H
 
-/* The effect editor's mode (docs/effect_editor_plan.md). In flight, the debug overlay's Effects menu opens
- * the editor in place of the overlay's menu bar and windows. While it's open:
+/* The effect editor's mode. In flight, the debug overlay's Effects menu opens the editor in place of the
+ * overlay's menu bar and windows. While it's open:
  *   - the game is paused by the debug pause (XwaPort_SetDebugPause), which changes nothing in the game, so it
  *     comes back as it was;
  *   - the HUD and the cockpit aren't drawn;

@@ -5,7 +5,7 @@
  * Shared by the effect editor's files (effect_editor*.cpp). C++ only, built only with the debug UI.
  *
  * The editor draws one full-screen window: the top bar, the library on the left, the inspector on the right,
- * the timeline at the bottom, and the game's view in the free area between them (docs/effect_editor_plan.md).
+ * the timeline at the bottom, and the game's view in the free area between them.
  *
  * Its parts never change the mod tree while they draw: they queue one edit (Ed_Queue), which runs once the
  * whole window is drawn, so no part draws a node that an edit freed. A user changes one thing per frame, so
@@ -73,7 +73,7 @@ bool EdPath_Find(const AeronConfigNode* node, EdPath* out);
 
 /* ---- the editor's state ---- */
 
-/* Where the preview plays (docs/effect_editor_plan.md, 10.3). */
+/* Where the preview plays. */
 enum EdStage {
 	ED_STAGE_FRONT = 0, /* in front of the camera, at the camera's target */
 	ED_STAGE_CRAFT,     /* on a craft: at its centre, or at a point of its hull */
@@ -168,6 +168,44 @@ void EdView_Frame(void);
 /* Spawns the preview again, and moves the camera's target to it once it shows, as after picking another point
    on a craft's hull. */
 void EdView_FollowPreview(void);
+
+/* ---- the preview: its controls, seeking and the hidden layers (effect_editor_preview.cpp) ---- */
+
+/* Draws the controls on the timeline's top line: the stage, the seed, play and pause, the time and the
+   speed. */
+void EdPreview_Controls(void);
+/* Plays the preview from where it is, or pauses it. */
+void EdPreview_TogglePlay(void);
+/* Pauses the preview and shows it at `t` seconds. */
+void EdPreview_SeekTo(float t);
+/* Pauses the preview and moves it forward or back by `frames` steps of 1/30 s. */
+void EdPreview_Step(int frames);
+
+/* The layers hidden in the preview are kept as a list of nodes for the open effect, and aren't saved. Opening
+   another effect clears the list. So do undo, redo and revert, because they replace the tree's nodes. */
+bool EdMute_Has(const AeronConfigNode* layer);
+void EdMute_Toggle(const AeronConfigNode* layer);
+/* Hides every layer of `effect` except `layer`, the layers that contain it and the layers inside it. */
+void EdMute_ShowOnly(const AeronConfigNode* effect, const AeronConfigNode* layer);
+void EdMute_Clear(void);
+bool EdMute_Any(void);
+/* Drops the layers that `effect` no longer has, such as a removed layer, and passes the list to the preview.
+   Call it once per frame. */
+void EdMute_Update(const AeronConfigNode* effect);
+
+/* ---- the time axis (effect_editor_bars.cpp) ---- */
+
+/* Reads the preview's copies, and works out each layer's bar and the length of the time axis, which goes from
+   x0 to x1 on screen. Call it once per frame, before the ruler and the rows. */
+void EdBars_Update(float x0, float x1);
+/* Draws the ruler between `min` and `max`, with the playhead. Clicking or dragging on it moves the preview to
+   that time. */
+void EdBars_Ruler(ImVec2 min, ImVec2 max);
+/* Draws the bar of `layer` between y0 and y1, in `color`. A layer with no copies in the preview has no
+   bar. */
+void EdBars_Row(const AeronConfigNode* layer, float y0, float y1, ImU32 color);
+/* Draws the playhead and the line where the explosion ends, across the rows from y0 to y1. */
+void EdBars_Lines(float y0, float y1);
 
 /* A craft of the camera's region, for the stage's list. */
 struct EdCraft {

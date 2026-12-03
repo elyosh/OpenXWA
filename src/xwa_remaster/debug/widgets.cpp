@@ -112,6 +112,23 @@ void DrawIcon(ImDrawList* list, ImVec2 c, float size, Icon icon, ImU32 color) {
 				list->AddLine(ImVec2(c.x - r * 0.55f, c.y), ImVec2(c.x + r * 0.55f, c.y), color, t);
 			break;
 		}
+		case ICON_EYE:
+		case ICON_EYE_CLOSED: {
+			/* two arcs, with a pupil when it's open, or a line through them when it's closed */
+			const float w = r * 0.85f, h = r * 0.45f;
+			for (int side = -1; side <= 1; side += 2) {
+				list->PathLineTo(ImVec2(c.x - w, c.y));
+				list->PathBezierQuadraticCurveTo(ImVec2(c.x, c.y + side * h * 2.0f), ImVec2(c.x + w, c.y),
+												 10);
+				list->PathStroke(color, 0, t);
+			}
+			if (icon == ICON_EYE)
+				list->AddCircleFilled(c, r * 0.28f, color);
+			else
+				list->AddLine(ImVec2(c.x - r * 0.6f, c.y + r * 0.6f), ImVec2(c.x + r * 0.6f, c.y - r * 0.6f),
+							  color, t);
+			break;
+		}
 		case ICON_UP:
 		case ICON_DOWN: {
 			const float s = icon == ICON_UP ? -1.0f : 1.0f;

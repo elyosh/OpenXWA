@@ -1,8 +1,8 @@
 #ifndef XWA_RUNTIME_RUNTIME_TEST_CRAFT_H
 #define XWA_RUNTIME_RUNTIME_TEST_CRAFT_H
 
-/* The effect editor's test craft (docs/effect_editor_plan.md, 10.3): a craft of any type, made while the
- * debug pause holds the game, so that effects can be tried on types that the mission doesn't have.
+/* The effect editor's test craft is a craft of any type, made while the debug pause holds the game, so that
+ * effects can be tried on craft types that the mission doesn't have.
  *
  * It's a real craft of the game, in a craft slot of the camera's region, so it draws like any other. But
  * nothing in the game runs while it exists: it's made and removed while the game is paused, and a snapshot

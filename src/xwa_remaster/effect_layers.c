@@ -76,6 +76,11 @@
 /* An emitter that starts being drawn late, or a frame that comes late, makes at most this much of the births it
    missed, in seconds */
 #define LX_MAX_CATCH_UP_S 1.0f
+/* A seek makes the preview's births and ribbon points in steps of this many seconds, as playing at 60 frames
+   a second would. */
+#define LX_SEEK_STEP_S (1.0f / 60.0f)
+/* the most layers that can be muted in the preview */
+#define LX_MAX_MUTED 256
 /* An emitter whose particles are born narrower than this on screen, in pixels, emits fewer of them, in
    proportion, but no fewer than LX_MIN_RATE_SHARE of its rate: a far effect emits less (rule 2) */
 #define LX_FULL_RATE_PX 2.0f
@@ -225,13 +230,20 @@ typedef struct LxPreview {
 	double world[3];
 	int region;
 	uint32_t seed;
-	/* seconds since it started, on its own clock, and how long the game would keep its explosion (0 when the
-	   effect sets no lifetime) */
-	float t, lifetime_s;
+	/* seconds since it started, on its own clock, and when the game would end its explosion (INFINITY when
+	   the effect only loops) */
+	float t, explosion_end_s;
 	uint64_t last_us;
 	/* its clock since the flight began, which its ring of particles keeps: it doesn't go back when the preview
 	   starts again */
 	double clock;
+	/* A seek waiting for the next update (XwaEffectLayers_SeekPreview). It goes to seek_t, plus that frame's
+	   step if the preview plays. */
+	uint8_t seek;
+	float seek_t;
+	/* the nodes of its muted layers (XwaEffectLayers_SetPreviewMuted) */
+	const struct AeronConfigNode* muted[LX_MAX_MUTED];
+	int muted_count;
 } LxPreview;
 
 /* The state of an emitter: of a copy of a particles layer, or of a particle's trail (LxCarrier). Its times are in
@@ -1858,12 +1870,24 @@ static int lx_volume_index(const char* name) {
 	return -1;
 }
 
+/* Returns whether `layer` is muted in `effect`. Only the preview has muted layers, which the editor sets. */
+static int lx_layer_muted(const LxEffect* effect, const XwaEffectLayer* layer) {
+	if (effect != &g.preview.effect || !layer->node)
+		return 0;
+	for (int i = 0; i < g.preview.muted_count; ++i)
+		if (g.preview.muted[i] == layer->node)
+			return 1;
+	return 0;
+}
+
 /* Adds the fallback of volume copy `volume_copy`, in its place: its layer's `fallback`, or the volume's flat
    flipbook drawn as a sprite. */
 static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(effect->copies[volume_copy].layer_index);
 	const int first = effect->copy_count;
 	if (layer->fallback_layer >= 0) {
+		if (lx_layer_muted(effect, XwaEffects_Layer(layer->fallback_layer)))
+			return;
 		lx_add_layer_copies(effect, layer->fallback_layer, volume_copy);
 		if (effect->copy_count == first)
 			return;
@@ -1897,12 +1921,15 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 		fallback->color[ch] = 1.0f;
 }
 
-/* Adds the copies of the layers `first` to `first + count - 1` that the effect draws: those whose `when` holds,
-   and for a layer of variants, the layers of the variant it picks. */
+/* Adds the copies of the layers from `first` to `first + count - 1` that the effect draws. A layer is drawn
+   when its `when` holds, and a layer of variants adds the layers of the variant it picks. Muted layers get no
+   copies, and neither do the layers in a muted layer of variants. Muting doesn't change the other layers'
+   random values, because they come from each layer's index and each copy's index within its layer. */
 static void lx_add_layers(LxEffect* effect, int first, int count, int depth) {
 	for (int k = first; k < first + count; ++k) {
 		const XwaEffectLayer* layer = XwaEffects_Layer(k);
-		if (!layer || !XwaEffects_LayerWhen(k, &effect->record, effect->has_object))
+		if (!layer || lx_layer_muted(effect, layer) ||
+			!XwaEffects_LayerWhen(k, &effect->record, effect->has_object))
 			continue;
 		if (layer->kind == XWA_EFFECT_LAYER_VARIANTS) {
 			const XwaEffectVariant* variant =
@@ -3737,12 +3764,17 @@ static void lx_update_emitter(const XwaEffectLayersFrame* frame, LxEffect* effec
 	memcpy(s->last_world, world, sizeof s->last_world);
 }
 
-/* Moves the particles that carry a trail, with the closed form of their motion, and makes their trails' births. A
-   carrier ends when its trail stops: at its particle's death, or at its trail's emit_ms. */
-static void lx_update_carriers(const XwaEffectLayersFrame* frame) {
+/* Moves the particles that carry a trail, with the closed form of their motion, and makes their trails'
+   births. A carrier ends when its trail stops: at its particle's death, or at its trail's emit_ms. When
+   `ring` is 0 or more, only that ring's carriers move, as a seek of the preview needs. */
+static void lx_update_carriers(const XwaEffectLayersFrame* frame, int ring) {
 	int kept = 0;
 	for (int i = 0; i < g.carrier_count; ++i) {
 		LxCarrier* c = &g.carriers[i];
+		if (ring >= 0 && c->ring != ring) {
+			g.carriers[kept++] = *c;
+			continue;
+		}
 		const XwaEffectEmitter* e = XwaEffects_Emitter(c->trail.emitter);
 		const float age = (float)(g.rings[c->ring].now - c->born);
 		if (e && age > c->trail.last_t) {
@@ -3788,17 +3820,24 @@ static void lx_ring_begin(int r, double now) {
 		memcpy(ring->origin, g.camera_world, sizeof ring->origin);
 }
 
-/* Adds ring `r`'s births of the frame, and sets up its draw while it has particles. */
-static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
+/* Adds to ring `r` the births made since this was last called. */
+static void lx_ring_add_births(int r) {
 	LxRing* ring = &g.rings[r];
-	if (!ring->ring)
-		return;
-	if (ring->birth_count > 0 && !AeronParticleRing_Add(ring->ring, ring->births, ring->birth_count)) {
+	if (ring->ring && ring->birth_count > 0 &&
+		!AeronParticleRing_Add(ring->ring, ring->births, ring->birth_count)) {
 		static int told;
 		if (!told++)
 			Aeron_LogWarn(LX_LOG, "effects: the particles' ring refused a frame's births");
 	}
 	ring->birth_count = 0;
+}
+
+/* Adds ring `r`'s births of the frame, and sets up its draw while it has particles. */
+static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
+	LxRing* ring = &g.rings[r];
+	if (!ring->ring)
+		return;
+	lx_ring_add_births(r);
 	if (AeronParticleRing_Count(ring->ring, ring->now) == 0)
 		return;
 	ring->desc = (AeronSceneParticlesDesc) { .ring = ring->ring, .time = ring->now, .prev_time = ring->prev };
@@ -3909,6 +3948,16 @@ static void lx_preview_move(LxPreview* p) {
 	memcpy(effect->source_axes[2], effect->axes[XWA_EFFECT_AXIS_UP], sizeof effect->source_axes[2]);
 }
 
+/* Returns when the last copy of the effect that doesn't loop ends, in seconds since the effect started, or
+   INFINITY when every copy loops. */
+static float lx_last_copy_end(const LxEffect* effect) {
+	float end = -1.0f;
+	for (int k = 0; k < effect->copy_count; ++k)
+		if (isfinite(effect->copies[k].end_s))
+			end = fmaxf(end, effect->copies[k].end_s);
+	return end >= 0.0f ? end : INFINITY;
+}
+
 /* Starts the preview from its beginning, with the effect named p->name. It stops when there's no such effect
    anymore, or when the craft it's on isn't there. */
 static void lx_preview_start(LxPreview* p) {
@@ -3997,34 +4046,80 @@ static void lx_preview_start(LxPreview* p) {
 		lx_track_source(&p->effect);
 	if (settings->moving)
 		lx_preview_move(p);
-	p->lifetime_s = (float)((double)XwaEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
+	/* The game keeps the explosion for its lifetime. Without one, it keeps it until the last copy that
+	   doesn't loop ends. That end must count the muted layers too, or muting the longest layer would make the
+	   other layers stop sooner. An effect made outside the preview has no muted layers, so one is made to
+	   find it. */
+	const float lifetime_s =
+		(float)((double)XwaEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
+	if (lifetime_s > 0.0f) {
+		p->explosion_end_s = lifetime_s;
+	} else if (p->muted_count > 0) {
+		LxEffect all;
+		lx_setup_effect(&all, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1);
+		p->explosion_end_s = lx_last_copy_end(&all);
+		lx_free_copies(&all);
+	} else {
+		p->explosion_end_s = lx_last_copy_end(&p->effect);
+	}
 	p->showing = 1;
 }
 
-/* Whether the game would still keep the preview's explosion: until its lifetime, or else until its last copy
-   that doesn't loop ends, or for ever when it only loops. */
-static int lx_preview_explosion_exists(const LxPreview* p) {
-	if (p->lifetime_s > 0.0f)
-		return p->t < p->lifetime_s;
-	int finite = 0;
-	for (int k = 0; k < p->effect.copy_count; ++k)
-		if (isfinite(p->effect.copies[k].end_s)) {
-			finite = 1;
-			if (p->t < p->effect.copies[k].end_s)
-				return 1;
+/* Whether the game would still keep the preview's explosion. */
+static int lx_preview_explosion_exists(const LxPreview* p) { return p->t < p->explosion_end_s; }
+
+/* Moves the preview to `target` seconds on its clock. Going back starts the preview again from 0. Then the
+   preview steps forward to `target`, by LX_SEEK_STEP_S at most. Most of what it shows depends only on its
+   time. Only emitters and ribbons build up from frame to frame, so each step makes their births and points,
+   and moves the particles that carry a trail. Particles move in closed form from their birth, so the ring
+   only needs the births. Adding them step by step keeps them in birth order, as when playing, so the ring
+   drops dead particles in the same way. */
+static void lx_preview_seek(const XwaEffectLayersFrame* frame, LxPreview* p, float target) {
+	target = fmaxf(target, 0.0f);
+	if (target < p->t) {
+		lx_preview_start(p);
+		if (!p->showing)
+			return;
+	}
+	LxEffect* effect = &p->effect;
+	LxRing* ring = &g.rings[LX_RING_PREVIEW];
+	/* the ring's clock when the preview started */
+	const double clock0 = p->clock - (double)p->t;
+	const float from = p->t;
+	const int steps = (int)ceilf((target - from) / LX_SEEK_STEP_S);
+	for (int i = 1; i <= steps; ++i) {
+		p->t = i == steps ? target : from + (target - from) * (float)i / (float)steps;
+		p->clock = clock0 + (double)p->t;
+		ring->now = p->clock;
+		effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
+		if (p->settings.moving)
+			lx_preview_move(p);
+		for (int k = 0; k < effect->copy_count; ++k) {
+			lx_update_emitter(frame, effect, &effect->copies[k], p->t, LX_RING_PREVIEW, clock0);
+			lx_update_ribbon(effect, &effect->copies[k], p->t);
 		}
-	return !finite;
+		lx_update_carriers(frame, LX_RING_PREVIEW);
+		lx_ring_add_births(LX_RING_PREVIEW);
+	}
+	/* no motion blur across the jump */
+	ring->prev = ring->now;
 }
 
-/* Places the preview in front of the main camera when it's spawned or the camera changes region, starts it
-   again when it has ended, and adds what it shows to the frame. */
+/* Updates the preview for this frame. It places the preview in front of the main camera when it's spawned or
+   the camera changes region, does a waiting seek, and starts the preview again when it has ended, if it
+   plays. Then it adds what the preview shows to the frame. */
 static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 	LxPreview* p = &g.preview;
 	const uint64_t now_us = Aeron_NowUs();
 	/* at most a tenth of a second per frame, so that a long frame doesn't skip ahead */
 	const float elapsed_s = p->last_us ? fminf((float)((double)(now_us - p->last_us) * 1e-6), 0.1f) : 0.0f;
 	p->last_us = now_us;
-	p->clock += (double)(elapsed_s * p->speed);
+	const float step = elapsed_s * p->speed;
+	/* a seek moves the clock itself */
+	const int seeking = p->seek;
+	p->seek = 0;
+	if (!seeking)
+		p->clock += (double)step;
 	lx_ring_begin(LX_RING_PREVIEW, p->clock);
 	if (p->restart && p->showing && !p->requested) {
 		p->restart = 0;
@@ -4050,15 +4145,22 @@ static void lx_update_preview(const XwaEffectLayersFrame* frame) {
 	if (!p->showing)
 		return;
 	LxEffect* effect = &p->effect;
-	p->t += elapsed_s * p->speed;
-	g.preview_step_s = elapsed_s * p->speed;
+	if (seeking) {
+		lx_preview_seek(frame, p, p->seek_t + step);
+		if (!p->showing)
+			return;
+	} else {
+		p->t += step;
+		g.preview_step_s = step;
+	}
 	effect->explosion_exists = (uint8_t)lx_preview_explosion_exists(p);
 	float direction[3];
 	/* a moving preview also starts again at the end of its way */
 	const int at_end =
 		p->settings.moving &&
 		(double)(p->t * p->settings.speed_mps * AERON_OPT_UNITS_PER_METER) > lx_preview_path(p, direction);
-	if (at_end || (effect->copy_count > 0 && !lx_effect_still_playing(effect, p->t))) {
+	/* a paused preview stays where it is, even after its end */
+	if (p->speed > 0.0f && (at_end || (effect->copy_count > 0 && !lx_effect_still_playing(effect, p->t)))) {
 		if (p->new_seed)
 			++p->seed;
 		lx_preview_start(p);
@@ -4088,6 +4190,7 @@ void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview) {
 	g.preview.new_seed = preview->new_seed != 0;
 	g.preview.speed = fmaxf(preview->speed, 0.0f);
 	g.preview.requested = 1;
+	g.preview.seek = 0;
 }
 
 void XwaEffectLayers_StopPreview(void) {
@@ -4095,6 +4198,36 @@ void XwaEffectLayers_StopPreview(void) {
 	memset(&g.preview.effect, 0, sizeof g.preview.effect);
 	g.preview.requested = 0;
 	g.preview.showing = 0;
+	g.preview.seek = 0;
+}
+
+/* Makes the preview start again on its next update, then seek back to its current time, unless another seek
+   is already waiting. */
+static void lx_preview_restart_at_its_time(void) {
+	if (!g.preview.showing)
+		return;
+	g.preview.restart = 1;
+	if (!g.preview.seek) {
+		g.preview.seek = 1;
+		g.preview.seek_t = g.preview.t;
+	}
+}
+
+void XwaEffectLayers_SeekPreview(float t) {
+	g.preview.seek = 1;
+	g.preview.seek_t = fmaxf(t, 0.0f);
+}
+
+void XwaEffectLayers_SetPreviewMuted(const struct AeronConfigNode* const* layers, int count) {
+	LxPreview* p = &g.preview;
+	count = !layers || count < 0 ? 0 : count > LX_MAX_MUTED ? LX_MAX_MUTED : count;
+	if (count == p->muted_count &&
+		(count == 0 || memcmp(p->muted, layers, sizeof *layers * (size_t)count) == 0))
+		return;
+	if (count > 0)
+		memcpy(p->muted, layers, sizeof *layers * (size_t)count);
+	p->muted_count = count;
+	lx_preview_restart_at_its_time();
 }
 
 void XwaEffectLayers_SetPreviewNewSeed(int new_seed) { g.preview.new_seed = new_seed != 0; }
@@ -4113,25 +4246,13 @@ uint32_t XwaEffectLayers_PreviewSeed(void) { return g.preview.seed; }
 
 float XwaEffectLayers_PreviewStep(void) { return g.preview_step_s; }
 
-/* When the game would end the preview's explosion: its lifetime, or else when its last copy that doesn't loop
-   ends; INFINITY when they all loop. */
-static float lx_preview_explosion_end(const LxPreview* p) {
-	if (p->lifetime_s > 0.0f)
-		return p->lifetime_s;
-	float end = -1.0f;
-	for (int k = 0; k < p->effect.copy_count; ++k)
-		if (isfinite(p->effect.copies[k].end_s))
-			end = fmaxf(end, p->effect.copies[k].end_s);
-	return end >= 0.0f ? end : INFINITY;
-}
-
 int XwaEffectLayers_PreviewState(XwaEffectPreviewState* out) {
 	LxPreview* p = &g.preview;
 	memset(out, 0, sizeof *out);
 	if (!p->showing)
 		return 0;
 	out->t = p->t;
-	out->explosion_end_s = lx_preview_explosion_end(p);
+	out->explosion_end_s = p->explosion_end_s;
 	out->seed = p->seed;
 	memcpy(out->world, p->world, sizeof out->world);
 	memcpy(out->axes, p->effect.axes, sizeof out->axes);
@@ -4246,17 +4367,6 @@ static const char* lx_split_line(const char* line, char* category, size_t size) 
 	return colon + 2;
 }
 
-/* After the tables changed: the preview starts again with its new copies, at the time it had, so that an edit
-   on every frame, such as a drag, doesn't hold it at its start. Its particles and its ribbons' points start
-   again: the emitters make the births of their last second. */
-static void lx_preview_restart_at_its_time(void) {
-	if (!g.preview.showing)
-		return;
-	const float t = g.preview.t;
-	lx_preview_start(&g.preview);
-	g.preview.t = t;
-}
-
 /* Drops everything made from the effects' old tables and loads their assets again: the flipbooks, the rings
    and the volumes. Then the explosions of the snapshot start again with their new effects, at their age. */
 static void lx_reload_assets(const XwaEffectLayersFrame* frame) {
@@ -4273,6 +4383,10 @@ static void lx_reload_assets(const XwaEffectLayersFrame* frame) {
 	g.stale_snapshot = 1;
 	g.stale_tick = frame->snap->tick_index;
 	g.unplaced_snapshot_tick = 0;
+	/* The preview's trails use the old tables, so they go. The preview starts again with its new copies, at
+	   its current time, so that an edit on every frame, such as a drag, doesn't keep sending it back to its
+	   start. */
+	lx_drop_carriers(LX_RING_PREVIEW);
 	lx_preview_restart_at_its_time();
 	Aeron_LogInfo(LX_LOG, "effects: the effects' assets were loaded again in %.0f ms",
 				  (double)(Aeron_NowUs() - start_us) * 1e-3);
@@ -4298,6 +4412,7 @@ static void lx_rebuild(const XwaEffectLayersFrame* frame) {
 	/* the first emitter with a look makes the rings */
 	lx_make_rings();
 	lx_make_looks();
+	lx_drop_carriers(LX_RING_PREVIEW);
 	lx_preview_restart_at_its_time();
 }
 
@@ -4440,7 +4555,7 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 		if (g.effects[n].explosion_exists && g.effects[n].slot < g.slot_capacity)
 			g.effect_of_slot[g.effects[n].slot] = n + 1;
 	lx_update_preview(frame);
-	lx_update_carriers(frame);
+	lx_update_carriers(frame, -1);
 	for (int r = 0; r < LX_RING_COUNT; ++r)
 		lx_ring_end(r, frame);
 }

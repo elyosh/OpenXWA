@@ -1,8 +1,8 @@
 /*
- * The effect editor's timeline, at the bottom: the preview's stage and controls, the effect's variants as
- * tabs, then a row for each layer and while_dying entry, which can be added, moved, duplicated and removed.
- * The layers' bars on a time axis come with the timeline's step (docs/effect_editor_plan.md, step 4). Built
- * only with the debug UI.
+ * The effect editor's timeline, at the bottom of the window. It shows the preview's controls, the effect's
+ * variants as tabs, and a row for each layer and while_dying entry. Rows can be added, moved, duplicated and
+ * removed. A fixed column on the left holds each row's label and, for a layer, an eye that hides it in the
+ * preview. The bars and the ruler are on the right (effect_editor_bars.cpp). Built only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"
@@ -23,6 +23,10 @@
 #include <vector>
 
 namespace {
+
+/* The width of the label column, and of the eye at the start of a layer's row, in points. */
+const float COLUMN_W = 400.0f;
+const float EYE_W = 20.0f;
 
 /* a row being dragged to another place in its list */
 struct RowPayload {
@@ -293,24 +297,61 @@ void Timeline_RowMenu(const EdPath& list_path, AeronConfigNode* list, int index,
 		Ed_QueueTreeEdit([list, index] { AeronConfigNode_SequenceRemoveAt(list, (size_t)index); });
 }
 
-/* One row: its colour, its label and its summary. Returns true when it was clicked. */
-bool Timeline_Row(const EdPath& path, int depth, ImU32 color, const char* label, const char* summary) {
+/* Draws the items of a layer's menu that hide layers in the preview. */
+void Timeline_MuteMenu(const EdPath& path, const AeronConfigNode* layer) {
+	if (ImGui::MenuItem("Show only this layer")) {
+		EdPath effect = path;
+		effect.count = 2;
+		EdMute_ShowOnly(EdPath_Resolve(&effect), layer);
+	}
+	if (ImGui::MenuItem("Show all layers", nullptr, false, EdMute_Any()))
+		EdMute_Clear();
+}
+
+/* Draws one row: its colour, label and summary in the label column, dimmed when `dim` is set. The row also
+   spans the bars, so clicking a bar selects its layer. Returns true when the row was clicked, and sets
+   `start` to its top left corner. */
+bool Timeline_Row(const EdPath& path, int depth, ImU32 color, const char* label, const char* summary,
+				  bool dim, ImVec2* start = nullptr) {
 	const bool selected = EdPath_Equal(&path, &g_ed.selection);
 	ImGui::PushID(path.count);
 	ImGui::PushID(path.seg[path.count - 1].index >= 0 ? path.seg[path.count - 1].index : 999);
-	const ImVec2 start = ImGui::GetCursorScreenPos();
+	const ImVec2 min = ImGui::GetCursorScreenPos();
 	const bool clicked = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowOverlap,
 										   ImVec2(0.0f, ImGui::GetTextLineHeight()));
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const float line = ImGui::GetTextLineHeight();
-	const float x = start.x + 16.0f * (float)depth;
-	list->AddRectFilled(ImVec2(x, start.y + 2.0f), ImVec2(x + 4.0f, start.y + line - 2.0f), color, 1.0f);
-	list->AddText(ImVec2(x + 10.0f, start.y), color, label);
-	list->AddText(ImVec2(x + 10.0f + fmaxf(150.0f, ImGui::CalcTextSize(label).x + 12.0f), start.y),
-				  ImGui::GetColorU32(ImGuiCol_Text), summary);
+	const float x = min.x + EYE_W + 16.0f * (float)depth;
+	if (dim)
+		color = (color & 0x00ffffffu) | 0x70000000u;
+	list->PushClipRect(min, ImVec2(min.x + COLUMN_W - 8.0f, min.y + line), true);
+	list->AddRectFilled(ImVec2(x, min.y + 2.0f), ImVec2(x + 4.0f, min.y + line - 2.0f), color, 1.0f);
+	list->AddText(ImVec2(x + 10.0f, min.y), color, label);
+	list->AddText(ImVec2(x + 10.0f + fmaxf(150.0f, ImGui::CalcTextSize(label).x + 12.0f), min.y),
+				  ImGui::GetColorU32(dim ? ImGuiCol_TextDisabled : ImGuiCol_Text), summary);
+	list->PopClipRect();
 	ImGui::PopID();
 	ImGui::PopID();
+	if (start)
+		*start = min;
 	return clicked;
+}
+
+/* Draws the eye button at `min`, the start of a layer's row. Clicking it hides the layer in the preview, or
+   shows it again. */
+void Timeline_Eye(const AeronConfigNode* layer, ImVec2 min) {
+	const float line = ImGui::GetTextLineHeight();
+	const bool muted = EdMute_Has(layer);
+	ImGui::SetCursorScreenPos(min);
+	if (ImGui::InvisibleButton("##eye", ImVec2(EYE_W - 2.0f, line)))
+		EdMute_Toggle(layer);
+	const bool hovered = ImGui::IsItemHovered();
+	ImGui::SetItemTooltip("%s", muted ? "Show in the preview" : "Hide in the preview");
+	const ImU32 color = hovered ? ImGui::GetColorU32(ImGuiCol_Text)
+						: muted ? EdW::COLOR_ACCENT
+								: ImGui::GetColorU32(ImGuiCol_TextDisabled);
+	EdW::DrawIcon(ImGui::GetWindowDrawList(), ImVec2(min.x + (EYE_W - 2.0f) * 0.5f, min.y + line * 0.5f),
+				  line * 0.85f, muted ? EdW::ICON_EYE_CLOSED : EdW::ICON_EYE, color);
 }
 
 } /* namespace */
@@ -327,13 +368,18 @@ static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, 
 	else
 		snprintf(label, sizeof label, "fallback  %s", Ed_KindLabel(kind));
 	Timeline_Summary(layer, kind, summary, sizeof summary);
-	if (Timeline_Row(path, depth, Ed_KindColor(kind), label, summary))
+	ImVec2 min;
+	if (Timeline_Row(path, depth, Ed_KindColor(kind), label, summary, EdMute_Has(layer), &min))
 		Ed_Select(path);
-	if (list_path && !read_only) {
-		if (ImGui::BeginPopupContextItem("row_menu")) {
+	if (ImGui::BeginPopupContextItem("row_menu")) {
+		Timeline_MuteMenu(path, layer);
+		if (list_path && !read_only) {
+			ImGui::Separator();
 			Timeline_RowMenu(*list_path, list, index, count);
-			ImGui::EndPopup();
 		}
+		ImGui::EndPopup();
+	}
+	if (list_path && !read_only) {
 		/* drag a row onto another of its list to move it there */
 		if (ImGui::BeginDragDropSource()) {
 			RowPayload payload;
@@ -359,9 +405,17 @@ static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, 
 			ImGui::EndDragDropTarget();
 		}
 	}
+	/* The eye is drawn over the start of the row after the row's menu and drag, which apply to the last item.
+	   It has the row's height, so the next row starts below it as usual. */
+	Timeline_Eye(layer, min);
+	/* a layer of variants has no copies of its own, so it has no bar; the layers of the variant it picks
+	   do */
+	if (kind != XWA_EFFECT_LAYER_VARIANTS)
+		EdBars_Row(layer, min.y, min.y + ImGui::GetTextLineHeight(), Ed_KindColor(kind));
 	if (kind == XWA_EFFECT_LAYER_VARIANTS) {
 		const AeronConfigNode* variants = AeronConfigNode_MapGet(layer, "variants");
 		for (size_t v = 0; v < AeronConfigNode_SequenceCount(variants); ++v) {
+			ImGui::PushID((int)v);
 			const AeronConfigNode* variant = AeronConfigNode_SequenceGet(variants, v);
 			EdPath variant_path = path;
 			EdPath_PushKey(&variant_path, "variants");
@@ -372,11 +426,12 @@ static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, 
 			snprintf(variant_label, sizeof variant_label, "variant %zu", v + 1);
 			snprintf(variant_summary, sizeof variant_summary, "weight %g", weight);
 			if (Timeline_Row(variant_path, depth + 1, Ed_KindColor(XWA_EFFECT_LAYER_VARIANTS), variant_label,
-							 variant_summary))
+							 variant_summary, false))
 				Ed_Select(variant_path);
 			EdPath layers_path = variant_path;
 			EdPath_PushKey(&layers_path, "layers");
 			Timeline_Layers(layers_path, AeronConfigNode_MapGet(variant, "layers"), depth + 2, read_only);
+			ImGui::PopID();
 		}
 	}
 	const AeronConfigNode* fallback =
@@ -384,7 +439,9 @@ static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, 
 	if (fallback) {
 		EdPath fallback_path = path;
 		EdPath_PushKey(&fallback_path, "fallback");
+		ImGui::PushID("fallback");
 		Timeline_LayerRow(fallback_path, fallback, depth + 1, read_only, nullptr, nullptr, -1, 0);
+		ImGui::PopID();
 	}
 }
 
@@ -401,202 +458,6 @@ static void Timeline_Layers(const EdPath& list_path, const AeronConfigNode* list
 	}
 	if (count == 0)
 		ImGui::TextDisabled("%*sNo layers.", depth * 4, "");
-}
-
-/* The test craft's list: the types that can be test crafts, with a search. */
-static void Timeline_TestCraftPopup(void) {
-	static std::vector<int> types;
-	static char search[64];
-	if (!ImGui::BeginPopup("test_craft"))
-		return;
-	if (ImGui::IsWindowAppearing()) {
-		types.clear();
-		for (int type = 1; type < OBJ_Count; ++type)
-			if (XwaTestCraft_TypeAllowed(type))
-				types.push_back(type);
-		search[0] = '\0';
-		ImGui::SetKeyboardFocusHere();
-	}
-	ImGui::SetNextItemWidth(280.0f);
-	ImGui::InputTextWithHint("##search", "Search", search, sizeof search);
-	for (char* c = search; *c; ++c)
-		*c = (char)tolower((unsigned char)*c);
-	ImGui::TextDisabled("It appears at the camera's target. Exit removes it.");
-	if (ImGui::BeginChild("types", ImVec2(280.0f, 320.0f))) {
-		for (int type : types) {
-			char buffer[32];
-			const char* name = Ed_TypeName(type, buffer, sizeof buffer);
-			if (search[0] && !strstr(name, search))
-				continue;
-			ImGui::PushID(type);
-			if (ImGui::Selectable(name)) {
-				/* it changes the game and the snapshot: once the window is drawn */
-				Ed_Queue([type] { EdView_MakeTestCraft(type); });
-				ImGui::CloseCurrentPopup();
-			}
-			ImGui::PopID();
-		}
-	}
-	ImGui::EndChild();
-	ImGui::EndPopup();
-}
-
-/* Where the preview plays: in front, moving, on a craft of the camera's region, or on a test craft. */
-static void Timeline_Stage(void) {
-	char label[64], name[32];
-	if (g_ed.stage == ED_STAGE_CRAFT) {
-		const XwaSnapshot* snap = XwaSnapshot_Current();
-		const XwaFlightObject* craft = snap && g_ed.craft_slot >= 0
-										   ? XwaSnapshot_FlightObjectAtSlot(snap, (uint32_t)g_ed.craft_slot)
-										   : nullptr;
-		snprintf(label, sizeof label, "On %s",
-				 craft ? Ed_TypeName(craft->object_type, name, sizeof name) : "a craft");
-	} else {
-		snprintf(label, sizeof label, "%s", g_ed.stage == ED_STAGE_MOVING ? "Moving" : "In front");
-	}
-	bool test_craft = false;
-	ImGui::SetNextItemWidth(170.0f);
-	if (ImGui::BeginCombo("##stage", label, ImGuiComboFlags_HeightLarge)) {
-		if (ImGui::Selectable("In front", g_ed.stage == ED_STAGE_FRONT))
-			EdView_StageFront();
-		ImGui::SetItemTooltip("At the camera's target");
-		if (ImGui::Selectable("Moving", g_ed.stage == ED_STAGE_MOVING))
-			EdView_StageMoving();
-		ImGui::SetItemTooltip(
-			"On something that moves in a straight line across the view, through the camera's target. For "
-			"trails, and effects that follow what they're on.");
-		ImGui::SeparatorText("On a craft");
-		if (ImGui::Selectable("Test craft\xE2\x80\xA6"))
-			test_craft = true;
-		ImGui::SetItemTooltip("Makes a craft of any type, to try the effect on it. Exit removes it.");
-		static EdCraft crafts[512];
-		const int count = EdView_Crafts(crafts, 512);
-		for (int i = 0; i < count; ++i) {
-			char item[96];
-			snprintf(item, sizeof item, "%s  \xC2\xB7  %.0f m%s",
-					 Ed_TypeName(crafts[i].object_type, name, sizeof name), crafts[i].distance_m,
-					 crafts[i].test     ? "  (test craft)"
-					 : crafts[i].player ? "  (yours)"
-										: "");
-			ImGui::PushID(crafts[i].slot);
-			if (ImGui::Selectable(item, g_ed.stage == ED_STAGE_CRAFT && g_ed.craft_slot == crafts[i].slot))
-				EdView_StageCraft(crafts[i].slot);
-			ImGui::PopID();
-		}
-		if (count == 0)
-			ImGui::TextDisabled("No craft in the camera's region.");
-		ImGui::EndCombo();
-	}
-	ImGui::SetItemTooltip("Where the preview plays");
-	if (test_craft)
-		ImGui::OpenPopup("test_craft");
-	Timeline_TestCraftPopup();
-
-	ImGui::SameLine();
-	if (g_ed.stage == ED_STAGE_CRAFT) {
-		static const char* const points[] = { "Centre", "On the hull" };
-		int point = g_ed.on_hull ? 1 : 0;
-		if (EdW::Combo("##point", &point, points, 2, nullptr, ImGui::CalcTextSize("On the hull").x + 36.0f)) {
-			g_ed.on_hull = point == 1;
-			EdView_FollowPreview();
-		}
-		ImGui::SetItemTooltip("Centre: as when the whole craft blows up. On the hull: a point on its "
-							  "surface, with the surface's "
-							  "normal, as for a hit.");
-		if (g_ed.on_hull) {
-			ImGui::SameLine();
-			if (EdW::IconButton("##point_dice", EdW::ICON_DICE, "Another point on the hull")) {
-				++g_ed.hull_seed;
-				EdView_FollowPreview();
-			}
-		}
-		ImGui::SameLine();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("source %.1f m", EdView_CraftLength(g_ed.craft_slot));
-		ImGui::SetItemTooltip("On a craft, the length of what blew up is the craft's length.");
-	} else {
-		if (g_ed.stage == ED_STAGE_MOVING) {
-			ImGui::SetNextItemWidth(100.0f);
-			ImGui::DragFloat("##move_speed", &g_ed.move_speed, fmaxf(0.5f, g_ed.move_speed * 0.01f), 1.0f,
-							 5000.0f, "%.0f m/s", ImGuiSliderFlags_AlwaysClamp);
-			if (ImGui::IsItemDeactivatedAfterEdit())
-				g_ed.respawn = true;
-			ImGui::SetItemTooltip(
-				"How fast it moves. The preview restarts when it reaches the end of the line.");
-			ImGui::SameLine();
-		}
-		ImGui::SetNextItemWidth(130.0f);
-		ImGui::DragFloat("##source", &g_ed.source_m, fmaxf(0.05f, g_ed.source_m * 0.01f), 0.5f, 20000.0f,
-						 "source %.1f m", ImGuiSliderFlags_AlwaysClamp);
-		if (ImGui::IsItemDeactivatedAfterEdit())
-			g_ed.respawn = true;
-		ImGui::SetItemTooltip(
-			"The length of what blew up, in metres. Lengths in \xC3\x97 source scale with it.");
-	}
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloat("##distance", &g_ed.distance_m, fmaxf(0.5f, g_ed.distance_m * 0.01f), 1.0f, 200000.0f,
-					 "camera %.0f m", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::SetItemTooltip(
-		"How far the camera is from its target. In the view, drag to turn around the target, right-drag to "
-		"move the target, scroll to zoom, and press F to frame the effect.");
-}
-
-/* The preview's controls: its stage, its seed, then play, pause, start again, its time and its speed. */
-static void Timeline_Controls(void) {
-	Timeline_Stage();
-
-	ImGui::SameLine(0.0f, 24.0f);
-	int seed = (int)XwaEffectLayers_PreviewSeed();
-	ImGui::SetNextItemWidth(100.0f);
-	if (ImGui::DragInt("##seed", &seed, 0.2f, 0, 1000000, "seed %d"))
-		XwaEffectLayers_SetPreviewSeed((uint32_t)seed);
-	ImGui::SetItemTooltip(
-		"The seed of the preview's random values. In the game, each explosion has its own seed.");
-	ImGui::SameLine();
-	if (EdW::IconButton("##next_seed", EdW::ICON_DICE, "Another seed", false))
-		XwaEffectLayers_SetPreviewSeed((uint32_t)seed + 1u);
-	ImGui::SameLine();
-	if (ImGui::Checkbox("New seed each run", &g_ed.new_seed))
-		XwaEffectLayers_SetPreviewNewSeed(g_ed.new_seed);
-
-	ImGui::SameLine(0.0f, 24.0f);
-	if (EdW::IconButton("##play", g_ed.playing ? EdW::ICON_PAUSE : EdW::ICON_PLAY,
-						g_ed.playing ? "Pause (Space)" : "Play (Space)")) {
-		g_ed.playing = !g_ed.playing;
-		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
-	}
-	ImGui::SameLine();
-	if (EdW::IconButton("##restart", EdW::ICON_RESTART, "Restarts the effect"))
-		g_ed.respawn = true;
-	ImGui::SameLine();
-	XwaEffectPreviewState state;
-	ImGui::AlignTextToFramePadding();
-	if (XwaEffectLayers_PreviewState(&state)) {
-		if (std::isfinite(state.explosion_end_s))
-			ImGui::Text("%6.2f s / %.2f s", state.t, state.explosion_end_s);
-		else
-			ImGui::Text("%6.2f s", state.t);
-		ImGui::SetItemTooltip(
-			"The preview's time, and when the game ends the explosion. The preview restarts once everything "
-			"has played.");
-	} else {
-		ImGui::TextDisabled("No preview");
-	}
-	ImGui::SameLine();
-	static const float speeds[] = { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f };
-	static const char* const speed_labels[] = { "0.1\xC3\x97", "0.25\xC3\x97", "0.5\xC3\x97", "1\xC3\x97",
-												"2\xC3\x97" };
-	int speed = 3;
-	for (int i = 0; i < 5; ++i)
-		if (fabsf(g_ed.speed - speeds[i]) < 1e-4f)
-			speed = i;
-	if (EdW::Combo("##speed", &speed, speed_labels, 5, nullptr,
-				   ImGui::CalcTextSize("0.25\xC3\x97").x + 36.0f)) {
-		g_ed.speed = speeds[speed];
-		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
-	}
-	ImGui::SetItemTooltip("Playback speed");
 }
 
 /* The effect's variants as tabs, when it has `variants`. */
@@ -688,18 +549,33 @@ static void Timeline_SplitIntoVariants(AeronConfigNode* effect, const EdPath& ef
 }
 
 void EdTimeline_Draw(void) {
-	Timeline_Controls();
+	EdPreview_Controls();
 	ImGui::Separator();
 	EdPath effect_path;
 	const AeronConfigNode* effect = Timeline_Effect(&effect_path);
+	EdMute_Update(effect);
 	if (!effect) {
 		ImGui::TextDisabled("Open an effect in the library to see its layers.");
 		return;
 	}
 	const bool read_only = effect_path.stock;
 	const bool has_variants = AeronConfigNode_MapGet(effect, "variants") != nullptr;
-	if (has_variants)
-		Timeline_VariantTabs(effect_path, effect, read_only);
+
+	/* The top line has the variant tabs above the label column, and the ruler above the bars. The bars stop
+	   where the rows' scroll bar would start, so they line up with the ruler whether or not it shows. */
+	const ImVec2 top = ImGui::GetCursorScreenPos();
+	const float line_h = ImGui::GetFrameHeight();
+	const float bars_x0 = top.x + COLUMN_W;
+	const float bars_x1 = top.x + ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 6.0f;
+	EdBars_Update(bars_x0, bars_x1);
+	if (has_variants) {
+		if (ImGui::BeginChild("tabs", ImVec2(COLUMN_W - 8.0f, line_h + 3.0f), 0,
+							  ImGuiWindowFlags_NoScrollbar))
+			Timeline_VariantTabs(effect_path, effect, read_only);
+		ImGui::EndChild();
+	}
+	EdBars_Ruler(ImVec2(bars_x0, top.y), ImVec2(bars_x1, top.y + line_h));
+	ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + line_h + ImGui::GetStyle().ItemSpacing.y));
 
 	/* the list shown: the variant's layers, or the effect's */
 	EdPath list_path = effect_path;
@@ -736,7 +612,7 @@ void EdTimeline_Draw(void) {
 						 AeronConfigNode_String(AeronConfigNode_MapGet(entry, "effect"), "?"),
 						 has_rate ? "  at a rate" : "", has_count ? "  at once" : "");
 				ImGui::PushID(1000 + i);
-				if (Timeline_Row(path, 0, IM_COL32(220, 120, 160, 255), label, summary))
+				if (Timeline_Row(path, 0, IM_COL32(220, 120, 160, 255), label, summary, false))
 					Ed_Select(path);
 				if (!read_only && ImGui::BeginPopupContextItem("dying_menu")) {
 					Timeline_RowMenu(dying_list, Ed_Mutable(dying, false), i, dying_count);
@@ -746,6 +622,7 @@ void EdTimeline_Draw(void) {
 			}
 		}
 		ImGui::PopStyleVar();
+		EdBars_Lines(ImGui::GetWindowPos().y, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y);
 	}
 	ImGui::EndChild();
 

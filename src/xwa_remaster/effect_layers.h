@@ -43,6 +43,7 @@
 extern "C" {
 #endif
 
+struct AeronConfigNode;
 struct XwaRemasterAssets;
 
 /* Loads the flipbooks and the volumes that the effects use, the first time it's called: the six-way flipbooks,
@@ -266,7 +267,8 @@ typedef struct XwaEffectPreview {
 } XwaEffectPreview;
 
 /* Shows `preview` from the next frame, in place of the current one. It runs on its own clock, so it plays
-   while the game is paused, and it starts again when it ends, without the particles of the run before. */
+   while the game is paused. While it plays, it starts again when it ends, without the particles of the
+   previous run. While it's paused, it stays where it is. */
 void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview);
 void XwaEffectLayers_StopPreview(void);
 void XwaEffectLayers_SetPreviewNewSeed(int new_seed);
@@ -307,6 +309,17 @@ typedef struct XwaEffectPreviewCopy {
 } XwaEffectPreviewCopy;
 /* Writes up to `max` of the preview's copies to `out`. Returns how many. */
 int XwaEffectLayers_PreviewCopies(XwaEffectPreviewCopy* out, int max);
+
+/* Moves the preview to `t` seconds on its clock, from the next frame. It then shows almost exactly what
+   playing up to `t` would show, because its particles and ribbon points are made again up to `t` in steps of
+   1/60 s. A playing preview keeps playing from `t`. After the effects are rebuilt, the preview starts again
+   and seeks back to its time in the same way. */
+void XwaEffectLayers_SeekPreview(float t);
+/* Sets the layers that the preview doesn't draw, by their node (XwaEffectLayer.node). A muted layer has no
+   copies, and muting a layer of variants also mutes the layers of its variants. The other layers don't change
+   and keep the same random values. When the list changes, the preview starts again and seeks back to its
+   time. At most 256 layers can be muted. */
+void XwaEffectLayers_SetPreviewMuted(const struct AeronConfigNode* const* layers, int count);
 
 /* ---- particles ---- */
 

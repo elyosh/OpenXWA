@@ -1,6 +1,5 @@
 /*
- * The effect editor's view: the free area between its panels, where the game's view shows
- * (docs/effect_editor_plan.md, 7 and 10.3).
+ * The effect editor's view: the free area between its panels, where the game's view shows.
  *
  * The camera orbits a target. It's a head pose relative to the game camera (XwaEffectEditor_SetViewPose), so
  * the flight view needs no camera of its own. The camera doesn't look straight at its target: it turns so

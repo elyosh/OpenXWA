@@ -30,6 +30,8 @@ enum Icon {
 	ICON_BACK,
 	ICON_UP,
 	ICON_DOWN,
+	ICON_EYE,
+	ICON_EYE_CLOSED,
 };
 
 /* The colours that the editor's parts share. */

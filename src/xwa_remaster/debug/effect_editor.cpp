@@ -1,7 +1,7 @@
 /*
- * The effect editor: its window, the layout of its panels, the top bar, the keys and the selection
- * (docs/effect_editor_plan.md). The mode, which pauses the game and hides the HUD, is
- * src/xwa_remaster/effect_editor_mode.c. Built only with the debug UI.
+ * Draws the effect editor's window, with the layout of its panels and the top bar, and handles the keys and
+ * the selection. The mode, which pauses the game and hides the HUD, is src/xwa_remaster/effect_editor_mode.c.
+ * Built only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"
@@ -317,6 +317,7 @@ void Ed_Select(const EdPath& path) {
 		snprintf(g_ed.effect, sizeof g_ed.effect, "%s", name);
 		g_ed.variant = 0;
 		g_ed.respawn = true;
+		EdMute_Clear();
 	}
 	if (variant >= 0 && variant != g_ed.variant) {
 		g_ed.variant = variant;
@@ -424,8 +425,10 @@ static void Ed_DuplicateSelection(void) {
 
 static void Ed_Undo(bool redo) {
 	Ed_Queue([redo] {
-		if (redo ? XwaEffectDoc_Redo() : XwaEffectDoc_Undo())
+		if (redo ? XwaEffectDoc_Redo() : XwaEffectDoc_Undo()) {
 			Ed_SetStatus(false, "%s", redo ? "Redone." : "Undone.");
+			EdMute_Clear();
+		}
 	});
 }
 
@@ -447,6 +450,7 @@ static void Ed_Revert(void) {
 		char message[256];
 		const int done = XwaEffectDoc_Revert(message, sizeof message);
 		Ed_SetStatus(!done, "%s", message);
+		EdMute_Clear();
 		EdPath_Fix(&g_ed.selection);
 		g_ed.respawn = true;
 	});
@@ -648,7 +652,8 @@ static void Ed_TopBar(void) {
 	}
 }
 
-/* The editor's keys. None of them is a host shortcut (keyboard_mapping.h). */
+/* The editor's keys. None of them is a host shortcut (keyboard_mapping.h). The overlay turns ImGui's keyboard
+   navigation off, so the arrows are free. */
 static void Ed_Keys(void) {
 	if (ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
 		return;
@@ -664,10 +669,12 @@ static void Ed_Keys(void) {
 		Ed_DuplicateSelection();
 	if (ImGui::Shortcut(ImGuiKey_Delete, global))
 		Ed_DeleteSelection();
-	if (ImGui::Shortcut(ImGuiKey_Space, global)) {
-		g_ed.playing = !g_ed.playing;
-		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
-	}
+	if (ImGui::Shortcut(ImGuiKey_Space, global))
+		EdPreview_TogglePlay();
+	if (ImGui::Shortcut(ImGuiKey_LeftArrow, global | ImGuiInputFlags_Repeat))
+		EdPreview_Step(-1);
+	if (ImGui::Shortcut(ImGuiKey_RightArrow, global | ImGuiInputFlags_Repeat))
+		EdPreview_Step(1);
 }
 
 static void Ed_Draw(void*) {
@@ -769,6 +776,8 @@ static void Ed_Opened(void) {
 
 static void Ed_Closing(void) {
 	s_edit = nullptr;
+	EdMute_Clear();
+	XwaEffectLayers_SetPreviewMuted(nullptr, 0);
 	XwaEffectLayers_StopPreview();
 	XwaEffectDoc_Close();
 }
