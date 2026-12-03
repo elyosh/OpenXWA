@@ -250,7 +250,7 @@ bool Number(const char* id, float* value, float speed, float min, float max, con
 	char format[96];
 	Format(format, sizeof format, decimals, unit);
 	if (text) {
-		/* a format without a number shows its text */
+		/* the text as a format, with % doubled, so that it shows as it is */
 		size_t n = 0;
 		for (const char* c = text; *c && n + 2 < sizeof format; ++c) {
 			if (*c == '%')
@@ -352,6 +352,20 @@ bool Combo(const char* id, int* current, const char* const* items, int count, co
 		ImGui::EndCombo();
 	}
 	return changed;
+}
+
+bool BeginCombo(const char* id, const char* text, ImU32 color) {
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	const ImVec2 pos = ImGui::GetCursorScreenPos();
+	const float width = ImGui::CalcItemWidth();
+	const bool open = ImGui::BeginCombo(id, "", ImGuiComboFlags_HeightLarge);
+	const ImGuiStyle& style = ImGui::GetStyle();
+	const float height = ImGui::GetFrameHeight();
+	const ImVec4 clip(pos.x, pos.y, pos.x + width - height, pos.y + height);
+	list->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+				  ImVec2(pos.x + style.FramePadding.x, pos.y + style.FramePadding.y),
+				  ImGui::GetColorU32(color), text, nullptr, 0.0f, &clip);
+	return open;
 }
 
 int FormMenu(const char* id, const char* const* forms, int count, int current, bool show_label, bool dim) {

@@ -23,7 +23,7 @@ enum {
 #define ANY XWA_EFFECT_WHERE_ANY
 #define NO_LIMIT FLT_MAX
 
-/* The words that keys take in place of a value, with the text that the editor shows for each. */
+/* The words that keys accept instead of a value, with the text that the editor shows for each. */
 static const XwaEffectWord W_RANDOM[] = { { "random", "random" }, { NULL, NULL } };
 static const XwaEffectWord W_IMAGES[] = { { "images", "until its images end" }, { NULL, NULL } };
 static const XwaEffectWord W_WHOLE_LIFE[] = { { "whole_life", "as long as its effect lasts" }, { NULL, NULL } };
@@ -62,11 +62,11 @@ static const XwaEffectWord W_LIFE[] = { { "life", "over its life" }, { NULL, NUL
 static const XwaEffectWord W_LIGHT_FROM[] = {
 	{ "sixway", "sixway" }, { "volume", "volume" }, { "curve", "curve" }, { NULL, NULL },
 };
-/* a lens flare's false is no flare at all */
+/* false turns a lens flare off */
 static const XwaEffectWord W_FALSE[] = { { "false", "none" }, { NULL, NULL } };
 
-/* The rules that keys share about when they apply and what the game does without them. Each one follows what
-   the loader does, in the function its comment names. */
+/* The rules about when keys apply and what the game does without them, which several keys share. Each one follows the
+   loader function that its comment names. */
 
 static const char* const SHAPES_WITH_AXIS[] = { "disc", "ring", "line", NULL };
 static const char* const SHAPE_LINE[] = { "line", NULL };
@@ -75,12 +75,12 @@ static const char* const SHAPE_HULL[] = { "hull", NULL };
 /* Effects_ReadLayer: a flash without an image group draws only a lens flare, so the settings of its image
    don't apply */
 static const XwaEffectCondition NEEDS_FLASH_IMAGE[] = { { .key = "image_group", .where = FLA }, { .key = NULL } };
-/* Effects_ReadSpread: only a disc, a ring and a line have an axis; a hull spread takes no length */
+/* Effects_ReadSpread: only a disc, a ring and a line have an axis; a hull spread has no size */
 static const XwaEffectCondition NEEDS_AXIS_SHAPE[] = { { .key = "shape", .any_of = SHAPES_WITH_AXIS },
 													   { .key = NULL } };
 static const XwaEffectCondition NEEDS_NOT_HULL[] = { { .key = "shape", .any_of = SHAPE_HULL, .negate = 1 },
 													 { .key = NULL } };
-/* Effects_ReadSpread, Effects_ReadEmitterKeys: the jitter moves the copies off their even places */
+/* Effects_ReadSpread, Effects_ReadEmitterKeys: jitter moves the copies off their even places */
 static const XwaEffectCondition NEEDS_EVEN[] = { { .key = "even" }, { .key = NULL } };
 /* Effects_ReadEmitterKeys: a colour is for a flat look, a fire brightness for a six-way look */
 static const XwaEffectCondition NEEDS_SPRITE_LOOK[] = { { .key = "look.sprite" }, { .key = NULL } };
@@ -109,12 +109,12 @@ static const XwaEffectUnsetCase UNSET_SPRITE_DURATION[] = {
 	{ .where = SPR, .needs = NEEDS_FRAME_RATE, .unset = XWA_EFFECT_UNSET_AUTO, .text = "until its images end" },
 	{ .text = NULL },
 };
-/* Effects_ReadLayer: a flash's image is its own choice, where a shockwave and a ribbon need one */
+/* Effects_ReadLayer: a flash's image is optional, but a shockwave and a ribbon need one */
 static const XwaEffectUnsetCase UNSET_FLASH_IMAGE[] = {
 	{ .where = FLA, .unset = XWA_EFFECT_UNSET_OFF, .text = "no image" },
 	{ .text = NULL },
 };
-/* Effects_ReadSpread: a line spreads along forward, a disc or a ring across the normal */
+/* Effects_ReadSpread: without `along`, a line is along forward, and a disc or a ring is around the normal */
 static const XwaEffectCondition NEEDS_LINE[] = { { .key = "shape", .any_of = SHAPE_LINE }, { .key = NULL } };
 static const XwaEffectUnsetCase UNSET_SPREAD_AXIS[] = {
 	{ .needs = NEEDS_LINE, .unset = XWA_EFFECT_UNSET_AUTO, .text = "forward" },
@@ -190,8 +190,8 @@ static const XwaEffectKeyInfo EFFECT_KEYS[] = {
 	  .label = "Lifetime",
 	  .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 10.0f, .unset = XWA_EFFECT_UNSET_AUTO,
 	  .unset_text = "until its layers end", .words = W_IMAGES, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "How long the game keeps the explosion. By default, until its layers end, leaving out the layers "
-			  "that loop. Until its images end: as in the original game, until the last image of its image group." },
+	  .help = "How long the game keeps the explosion. \"Until its layers end\" leaves out the layers that loop. "
+			  "\"Until its images end\" keeps it until the last image of its image group, as in the original game." },
 	{ .name = "while_dying", .where = ANY, .type = XWA_EFFECT_VALUE_LIST, .sub_table = XWA_EFFECT_KEYS_DYING_ENTRY,
 	  .label = "While dying",
 	  .help = "For a dying craft's effect: other effects to start on the craft while it dies." },
@@ -224,7 +224,7 @@ static const XwaEffectKeyInfo LAYER_VARIANTS_KEYS[] = {
 	  .help = "Draws the layer only when these facts about the explosion are true." },
 };
 
-/* Effects_ReadLayer: a layer takes offset or offset_m, not both */
+/* Effects_ReadLayer: a layer can have offset or offset_m, not both */
 static const XwaEffectKeyForm OFFSET_FORMS[] = {
 	{ .key = "offset", .label = "along an axis" },
 	{ .key = "offset_m", .label = "by x, y, z" },
@@ -313,8 +313,8 @@ static const XwaEffectKeyInfo LAYER_KEYS[] = {
 	  .map_label = "thrown", .map_yaml = MOTION_YAML,
 	  .section = XWA_EFFECT_SECTION_PLACEMENT, .default_yaml = "object", .words = W_MOTION,
 	  .sub_table = XWA_EFFECT_KEYS_MOTION,
-	  .help = "How it moves: with the explosion, staying where it started, on what blew up or was hit, or thrown "
-			  "off at a speed in a direction." },
+	  .help = "How it moves. \"On what blew up\" also means on the target that was hit, and \"thrown\" sends "
+			  "it off at a speed, in a direction." },
 	{ .name = "delay_ms", .where = PIC | PAR | RIB, .type = XWA_EFFECT_VALUE_RANGE,
 	  .label = "Delay",
 	  .section = XWA_EFFECT_SECTION_TIMING, .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 5.0f,
@@ -324,7 +324,7 @@ static const XwaEffectKeyInfo LAYER_KEYS[] = {
 	  .map_label = "follows the size", .map_yaml = "{reference_m: 10.0, follows_size: 0.5}",
 	  .section = XWA_EFFECT_SECTION_TIMING, .logarithmic = 1, .min = 0.0f, .max = NO_LIMIT,
 	  .speed = 0.01f, .default_yaml = "1", .sub_table = XWA_EFFECT_KEYS_SPEED,
-	  .help = "How fast it plays. With follows the size, a bigger layer plays more slowly. Volumes only look "
+	  .help = "How fast it plays. With \"follows the size\", a bigger layer plays more slowly. Volumes only look "
 			  "right up to 1." },
 	{ .name = "start_ms", .where = SIX | VOL, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
 	  .label = "Start at",
@@ -429,7 +429,7 @@ static const XwaEffectKeyInfo LAYER_KEYS[] = {
 	  .unset_cases = UNSET_FLASH_IMAGE,
 	  .section = XWA_EFFECT_SECTION_LOOK, .names = XWA_EFFECT_NAMES_GROUP, .integer = 1, .min = 1.0f,
 	  .max = NO_LIMIT, .speed = 1.0f, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "The image group of the image to draw." },
+	  .help = "The image group that holds the image to draw. A flash without one draws only its lens flare." },
 	{ .name = "frame", .where = FLA | SHO | RIB, .type = XWA_EFFECT_VALUE_NUMBER, .section = XWA_EFFECT_SECTION_LOOK,
 	  .label = "Frame",
 	  .needs = NEEDS_FLASH_IMAGE,
@@ -927,11 +927,11 @@ static const XwaEffectKeyInfo PLAY_KEYS[] = {
 	  .label = "Speed",
 	  .new_yaml = "1.0",
 	  .min = 0.0f, .max = NO_LIMIT, .speed = 0.01f, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "A six-way flipbook at that speed." },
+	  .help = "How fast its six-way flipbook plays: 1 is the flipbook's own speed." },
 	{ .name = "frames_per_s", .where = ANY, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_PARTICLES,
 	  .label = "Frame rate",
 	  .unit = "/s", .min = 0.0f, .max = NO_LIMIT, .speed = 0.1f, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "A flat flipbook's pictures at that rate." },
+	  .help = "How many of its pictures it shows each second." },
 };
 
 static const XwaEffectKeyInfo START_END_KEYS[] = {

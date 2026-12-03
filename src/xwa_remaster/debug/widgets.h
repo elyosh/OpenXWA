@@ -50,8 +50,8 @@ void HelpTooltip(const char* text);
 
 enum LabelStyle {
 	LABEL_SET = 0,  /* changed */
-	LABEL_DEFAULT,  /* not changed: what the game does without it shows, greyed out */
-	LABEL_OVERRIDE, /* a layer's value over its emitter's */
+	LABEL_DEFAULT,  /* not changed: shows, greyed out, what the game does without it */
+	LABEL_OVERRIDE, /* a particles layer's change to its emitter */
 	LABEL_NEEDED,   /* not changed, but the effect needs it */
 };
 
@@ -82,6 +82,10 @@ bool Vector(const char* id, float value[3], float speed, const char* unit, int d
 /* A list to pick from; `current` is -1 for none, then `preview` shows. */
 bool Combo(const char* id, int* current, const char* const* items, int count, const char* preview = nullptr,
 		   float width = -1.0f);
+/* Starts a list like ImGui::BeginCombo, with its text in `color`, such as greyed out for what the game does
+   without a setting. The arrow keeps its usual colour. When it returns true, ImGui::EndCombo ends the
+   list. */
+bool BeginCombo(const char* id, const char* text, ImU32 color);
 /* A small button that opens a menu of the forms a value can take, such as a number, a word or a map. Returns
    the chosen form, or -1. With `show_label`, the button shows the current form's name, greyed out with `dim`.
  */

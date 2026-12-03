@@ -202,8 +202,8 @@ AeronConfigNode* Timeline_NewLayer(int kind) {
 	return XwaEffectDoc_Parse(yaml);
 }
 
-/* The menu of the kinds of layers; adds the chosen one to `list` at `index`, and selects it. Without a list,
-   it makes the list in `owner`, the effect or the variant. */
+/* The menu of the kinds of layers. Adds a layer of the chosen kind to `list` at `index`, and selects it.
+   Without a list, first makes the list in `owner`, the effect or the variant. */
 void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int index,
 						   AeronConfigNode* owner) {
 	static const struct {
@@ -791,7 +791,7 @@ void EdTimeline_Draw(void) {
 		ImGui::OpenPopup("add_layer");
 	if (ImGui::BeginPopup("add_layer")) {
 		AeronConfigNode* list = Ed_Mutable(EdPath_Resolve(&target_list), false);
-		/* an effect or a variant without layers yet gets its list with its first layer */
+		/* an effect or a variant without layers gets its list when its first layer is added */
 		EdPath owner_path = target_list;
 		--owner_path.count;
 		AeronConfigNode* owner = list ? nullptr : Ed_Mutable(EdPath_Resolve(&owner_path), false);

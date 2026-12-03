@@ -95,7 +95,7 @@ static int Settings_Holds(const XwaEffectPlace* place, const XwaEffectCondition*
 	return condition->negate ? !holds : holds;
 }
 
-/* Checks a list of conditions, which all have to hold. No list always holds. */
+/* Returns whether all the conditions of a list hold. A NULL list always holds. */
 static int Settings_AllHold(const XwaEffectPlace* place, const XwaEffectCondition* needs) {
 	for (; needs && needs->key; ++needs)
 		if (!Settings_Holds(place, needs))
@@ -107,7 +107,7 @@ int XwaEffectSettings_Applies(const XwaEffectPlace* place, const XwaEffectKeyInf
 	return key && Settings_AllHold(place, key->needs);
 }
 
-/* ---- keys that are one choice ---- */
+/* ---- groups and map forms ---- */
 
 /* Returns the group of the place's table that key `name` is in, or NULL. */
 static const XwaEffectKeyGroup* Settings_GroupOf(const XwaEffectPlace* place, const char* name) {
@@ -119,7 +119,7 @@ static const XwaEffectKeyGroup* Settings_GroupOf(const XwaEffectPlace* place, co
 	return NULL;
 }
 
-/* Returns the key of `forms` that `map` holds, the first one in the list's order, or NULL. */
+/* Returns the first key of `forms` that `map` has, or NULL. */
 static const char* Settings_FormInUse(const XwaEffectKeyForm* forms, const AeronConfigNode* map) {
 	for (; forms && forms->key; ++forms)
 		if (AeronConfigNode_MapGet(map, forms->key))
@@ -141,8 +141,8 @@ const XwaEffectKeyInfo* XwaEffectSettings_GroupKey(const XwaEffectPlace* place,
 const XwaEffectKeyInfo* XwaEffectSettings_Key(const XwaEffectPlace* place, const XwaEffectKeyInfo* key) {
 	if (!key || !key->from_parent || !place || !place->parent)
 		return key;
-	/* Only the start and the end of a particle's values do this, for four settings, so a short list holds
-	   them all. */
+	/* Only the start and the end of a particle's values take their parent's limits, under four settings, so a
+	   short list is enough. */
 	static struct {
 		const XwaEffectKeyInfo* parent;
 		const XwaEffectKeyInfo* key;
@@ -176,7 +176,7 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 	const XwaEffectKeyTable* table = XwaEffectKeys_TableInfo(place->table);
 	if (!table)
 		return 0;
-	/* a map that holds one of several keys, as a particle's play, shows only the key in use */
+	/* a map that holds one of several keys, such as a particle's play, shows only the key in use */
 	const char* only = NULL;
 	if (place->parent && place->parent->map_forms) {
 		only = Settings_FormInUse(place->parent->map_forms, place->map);
@@ -188,7 +188,7 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 	/* a length's limits are only for a share of the source's length, not for metres */
 	const AeronConfigNode* shown = place->map ? place->map : place->inherited;
 	const int metres = AeronConfigNode_MapGet(shown, "metres") != NULL;
-	/* the keys of a length that are the map's own show as one row, where the first of them is */
+	/* a length whose keys are directly in the map is one row, at the place of its first key */
 	const int own_length = table->length_label != NULL;
 	const int length_applies = Settings_AllHold(place, table->length_needs);
 	int count = 0, length_shown = 0;
@@ -198,7 +198,7 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 			continue;
 		if (!XwaEffectKeys_Takes(key, place->where) || key->type == XWA_EFFECT_VALUE_LIST || key->own_block)
 			continue;
-		/* a flash's, a shockwave's or a ribbon's own map only says the layer's kind */
+		/* a flash's, a shockwave's or a ribbon's own map has no row: its settings show as the layer's */
 		if (key->layer_kind && key->type == XWA_EFFECT_VALUE_MAP)
 			continue;
 		if (key->length_part) {
@@ -224,7 +224,7 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 		}
 		if (!XwaEffectSettings_Applies(place, key) || (only && strcmp(key->name, only) != 0))
 			continue;
-		/* a group of keys that exclude each other is one row, where the first of them is */
+		/* a group of keys that exclude each other is one row, at the place of its first key */
 		const XwaEffectKeyGroup* group = Settings_GroupOf(place, key->name);
 		int listed = 0;
 		for (int j = 0; group && j < count; ++j)
@@ -243,7 +243,7 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 /* ---- a setting's value and what the game does without it ---- */
 
 /* Works out what the game does when the map doesn't have `key`: the first of its special cases that holds,
-   else what its table entry says. A default's text is the default in words. */
+   else what its table entry says. For a default, the text is the default in words. */
 static void Settings_Unset(const XwaEffectPlace* place, const XwaEffectKeyInfo* key, XwaEffectSetting* out) {
 	for (const XwaEffectUnsetCase* special = key->unset_cases; special && special->text; ++special)
 		if ((!special->where || (special->where & place->where)) && Settings_AllHold(place, special->needs)) {
@@ -354,7 +354,7 @@ int XwaEffectSettings_Forms(const XwaEffectPlace* place, const XwaEffectSetting*
 		return 0;
 	if (value_label)
 		Settings_AddForm(out, &count, XWA_EFFECT_FORM_VALUE, value_label, NULL, NULL);
-	/* the words that stand for something else than a value; a choice's and a name's words are in its list */
+	/* the words that stand for something other than a value; a choice or a name has its words in its list */
 	if (key->type != XWA_EFFECT_VALUE_CHOICE && key->type != XWA_EFFECT_VALUE_NAME)
 		for (int i = 0; key->words && key->words[i].word; ++i)
 			Settings_AddForm(out, &count, XWA_EFFECT_FORM_WORD, key->words[i].label, key->words[i].word,

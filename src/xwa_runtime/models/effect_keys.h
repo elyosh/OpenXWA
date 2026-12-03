@@ -6,8 +6,9 @@
  * its widgets from the tables: each key's type, its section, its limits, what the game does without it, and
  * its help.
  *
- * A key's `where` bits say where it's taken: in the layer table, the layer kinds (1 << XwaEffectLayerKind);
- * in the other tables, the XWA_EFFECT_WHERE_* bits of that table, or XWA_EFFECT_WHERE_ANY. */
+ * A key's `where` bits say where the key is allowed. In the layer table, they're layer kinds
+ * (1 << XwaEffectLayerKind). In the other tables, they're the table's XWA_EFFECT_WHERE_* bits, or
+ * XWA_EFFECT_WHERE_ANY. */
 
 #include <stdint.h>
 
@@ -99,49 +100,49 @@ typedef enum XwaEffectNameKind {
 	XWA_EFFECT_NAMES_WEAPON,
 } XwaEffectNameKind;
 
-/* A word that a key takes in place of a value, and the text that the editor shows for it. Most words read
-   well as they are, such as "random". Others are file words, such as `whole_life`, which the editor shows as
-   "as long as its effect lasts". */
+/* A word that a key accepts instead of a value, and the text that the editor shows for it. Most words read
+   well as they are, such as "random". Others get a label, such as `whole_life`, which the editor shows as "as
+   long as its effect lasts". */
 typedef struct XwaEffectWord {
 	const char* word;
 	const char* label;
 } XwaEffectWord;
 
-/* What the game does with a key that a map doesn't have. */
+/* What the game does when a map doesn't have a key. */
 typedef enum XwaEffectUnset {
-	XWA_EFFECT_UNSET_DEFAULT = 0, /* it takes its default_yaml value; without one, the key is needed */
+	XWA_EFFECT_UNSET_DEFAULT = 0, /* it uses default_yaml; a key without one is needed */
 	XWA_EFFECT_UNSET_AUTO,        /* the game works it out, as unset_text says */
-	XWA_EFFECT_UNSET_OFF, /* what it does isn't done; unset_text says what that means, such as "none" */
+	XWA_EFFECT_UNSET_OFF,         /* it's off; unset_text says what that means, such as "none" */
 } XwaEffectUnset;
 
-/* A condition on another setting of the same map. The editor shows some settings only when the other settings
-   say that they apply, such as a spread's axis, which only a disc, a ring or a line has. */
+/* A condition on another setting of the same map. The editor shows some settings only when they apply, such
+   as a spread's axis, which only a disc, a ring or a line has. */
 typedef struct XwaEffectCondition {
-	/* the other setting, or "look.sprite" for a key of the other setting's map; NULL ends a list */
+	/* the other setting, or a key in its map, such as "look.sprite"; NULL ends a list */
 	const char* key;
-	/* it holds when the other setting has one of these words, ending with NULL. Without them, it holds when
-	   the other setting has a value, or for a yes-or-no setting, when it's on */
+	/* it holds when the other setting has one of these words, which end with NULL. Without words, it holds
+	   when the other setting has a value, or, for a yes-or-no setting, when it's on */
 	const char* const* any_of;
-	uint8_t negate; /* it holds when the other setting doesn't */
+	uint8_t negate; /* turns the condition around */
 	uint32_t where; /* it's checked only in these places of the map's table, and holds elsewhere; 0 for all */
 } XwaEffectCondition;
 
-/* What the game does without a setting in some places or with some other settings, which then replaces the
-   key's own `unset` and `unset_text`. In a list, the first case that holds wins. */
+/* What the game does without a setting in some places, or when some other settings have some values. It
+   replaces the key's own `unset` and `unset_text`. In a list, the first case that holds wins. */
 typedef struct XwaEffectUnsetCase {
-	uint32_t where;                  /* the places of its table where it can hold; 0 for all */
+	uint32_t where;                  /* the places of the table where the case applies; 0 for all */
 	const XwaEffectCondition* needs; /* the conditions that must also hold, or NULL */
 	uint8_t unset;                   /* XwaEffectUnset */
 	const char* text;                /* what the editor shows; NULL ends a list */
 } XwaEffectUnsetCase;
 
-/* A form of a setting that writes one key, for the editor's form menu: one key of a group of keys that
-   exclude each other, or a map that holds only this key. */
+/* An entry of the editor's form menu that writes one key: one key of a group of keys that exclude each other,
+   or a map that holds only this key. */
 typedef struct XwaEffectKeyForm {
 	const char* key;   /* the key that it writes; NULL ends a list */
 	const char* label; /* the form's name in the form menu, such as "by x, y, z" */
-	/* the conditions on the other settings of the map under which the menu offers the form, ending with a
-	   NULL key, or NULL for always. A form that the map already uses shows in any case. */
+	/* the conditions on the map's other settings for the menu to offer the form, ending with a NULL key, or
+	   NULL for always. The menu always shows the form in use. */
 	const XwaEffectCondition* needs;
 } XwaEffectKeyForm;
 
@@ -154,7 +155,7 @@ typedef struct XwaEffectKeyGroup {
 	const XwaEffectKeyForm* forms;
 } XwaEffectKeyGroup;
 
-/* Taken in every place of its table. */
+/* Allowed everywhere in its table. */
 #define XWA_EFFECT_WHERE_ANY 0xffffffffu
 
 /* XWA_EFFECT_KEYS_VARIANT: an effect's variant, which can have its own light. */
@@ -194,7 +195,7 @@ typedef struct XwaEffectKeyInfo {
 	float min, max, speed;
 	const char* default_yaml; /* the default, as YAML text, or NULL when there's none */
 	const char* unset_text;   /* for XWA_EFFECT_UNSET_AUTO and _OFF: what the game does, for the editor */
-	const XwaEffectWord* words; /* the words it takes in place of a value, ending with a NULL word, or NULL */
+	const XwaEffectWord* words; /* words it accepts instead of a value, ending with a NULL word, or NULL */
 	int8_t sub_table;         /* XwaEffectKeyTableId of its keys, for a map, or XWA_EFFECT_KEYS_NONE */
 	const char* help;
 
@@ -202,26 +203,26 @@ typedef struct XwaEffectKeyInfo {
 
 	/* the conditions under which the setting applies, ending with a NULL key; NULL when it always applies */
 	const XwaEffectCondition* needs;
-	/* what the game does without it in some places or with some other settings, in place of `unset` */
+	/* special cases of `unset`: what the game does without it in some places or with some other settings */
 	const XwaEffectUnsetCase* unset_cases;
 	/* the settings of the same map that a value of this one removes, ending with NULL */
 	const char* const* replaces;
 	/* the value it starts with when the author gives it one and it has no default, as YAML text */
 	const char* new_yaml;
 	/* its map form: the form's name in the form menu, the map it starts with as YAML text, and the places of
-	   its table that offer it (0 for all). A start and an end start from the value that the setting has. */
+	   its table that offer it (0 for all). A start and an end both start with the setting's value. */
 	const char* map_label;
 	const char* map_yaml;
 	uint32_t map_where;
 	/* for a map that holds one of several keys, such as how a particle plays its look: a form for each key,
-	   in place of one map form, ending with a NULL key. The map's rows show only the key in use. */
+	   instead of one map form, ending with a NULL key. Only the key in use shows as a row. */
 	const XwaEffectKeyForm* map_forms;
 	/* for a size: the places of its table where it can be a start and an end, and of those, the places
 	   where it has to be */
 	uint32_t split_where;
 	uint32_t split_only_where;
-	/* the place bits of its map, in the places of its own table given by `sub_where_in` (0 for all), in
-	   place of the default bits of its map's table */
+	/* the place bits of the map it holds, instead of the default bits of that map's table, in the places of
+	   this table given by `sub_where_in` (0 for all) */
 	uint32_t sub_where;
 	uint32_t sub_where_in;
 	uint8_t vector_form; /* it can also be a vector [x, y, z], such as a direction */
@@ -242,8 +243,8 @@ typedef struct XwaEffectKeyTable {
 	int count;
 	/* the place bits of a map of this table, unless the setting that holds the map gives others */
 	uint32_t default_where;
-	/* when the keys of a length are the map's own, as in an offset or a spread: the label and the help of
-	   the row that shows them, and the conditions under which the map takes a length (NULL: always) */
+	/* when a length's keys are directly in a map of this table, as in an offset or a spread: the label and
+	   the help of their row, and the conditions under which the map has a length (NULL: always) */
 	const char* length_label;
 	const char* length_help;
 	const XwaEffectCondition* length_needs;
@@ -257,7 +258,7 @@ const XwaEffectKeyInfo* XwaEffectKeys_Table(XwaEffectKeyTableId table, int* coun
 const XwaEffectKeyTable* XwaEffectKeys_TableInfo(XwaEffectKeyTableId table);
 /* The key named `name` in a table, or NULL. */
 const XwaEffectKeyInfo* XwaEffectKeys_Find(XwaEffectKeyTableId table, const char* name);
-/* Whether `key` is taken in a place of `where` bits. */
+/* Whether `key` is allowed in any of the places in `where`. */
 static inline int XwaEffectKeys_Takes(const XwaEffectKeyInfo* key, uint32_t where) {
 	return key && (key->where & where) != 0;
 }

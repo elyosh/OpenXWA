@@ -204,7 +204,7 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 				Ed_OpenEntry(section, made.c_str());
 		});
 	}
-	if (action("Rename", "Renames it, and updates the mod where it uses the name.", entry.in_mod))
+	if (action("Rename", "Renames it and updates every use of the name in the mod.", entry.in_mod))
 		Library_OpenNamePopup(NAME_RENAME, section, entry.name);
 	const char* remove = entry.in_mod && entry.in_stock ? "Back to stock" : "Delete";
 	if (action(remove,

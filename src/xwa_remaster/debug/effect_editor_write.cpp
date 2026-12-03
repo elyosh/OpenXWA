@@ -1,8 +1,8 @@
 /*
- * The inspector's writes to the mod's tree, through targets (effect_editor_inspector.h). Each write is one
- * queued edit, which runs once the window is drawn: it finds the target's map from the selected node, makes
- * the maps that are missing on the way, makes its change, then removes the maps that the change left empty
- * and that go away when empty, and runs the target's tidy. Built only with the debug UI.
+ * How the inspector writes to the mod's tree, through targets (effect_editor_inspector.h). Each write is one
+ * queued edit, which runs after the window is drawn. It finds the target's map from the selected node and
+ * makes the maps that are missing on the way. Then it makes its change, removes the maps that the change left
+ * empty if an empty map means the same as none, and runs the target's tidy. Built only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"
@@ -22,7 +22,8 @@ void Map_Remove(AeronConfigNode* map, const char* key) {
 /* Returns the selected node in the mod's tree, or NULL when it's gone or stock. */
 AeronConfigNode* Target_Node(const EdTarget& t) { return Ed_Mutable(EdPath_Resolve(&t.node), t.node.stock); }
 
-/* Returns the emitter's value of `key`, which a particles layer's change to it starts from, or NULL. */
+/* Returns the emitter's value of `key`, or NULL. A particles layer's change to the setting starts from a copy
+   of it. */
 const AeronConfigNode* Target_Inherited(const EdTarget& t, const char* key) {
 	return t.inherit_from >= 0 ? AeronConfigNode_MapGet(EdPath_Resolve(&t.emitter), key) : nullptr;
 }
@@ -70,8 +71,8 @@ AeronConfigNode* Target_Holder(const EdTarget& t, const char* key, bool make) {
 	return Target_Map(t, make);
 }
 
-/* Runs after each change: removes the maps on the way that are empty and go away when empty, the deepest
-   first, since removing one can leave the one above it empty. Then runs the target's tidy. */
+/* Runs after each change. Removes the empty maps on the way whose key has drop_when_empty, the deepest first,
+   since removing one can leave the one above it empty. Then runs the target's tidy. */
 void Target_Tidy(const EdTarget& t) {
 	AeronConfigNode* maps[ED_TARGET_KEYS + 1];
 	maps[0] = Target_Node(t);
@@ -117,8 +118,8 @@ EdTarget Ed_Child(const EdTarget& t, const char* key, bool in_kind_map, bool dro
 	child.kind_key[0] = '\0';
 	auto push = [&child](const char* name, bool drop, AeronConfigNode* (*make)(const AeronConfigNode*)) {
 		if (child.count >= ED_TARGET_KEYS || strlen(name) >= ED_KEY_MAX) {
-			/* deeper or longer than any map of effects.yaml: rather than write in the wrong place, the editor
-			   doesn't write there */
+			/* a path deeper, or a key longer, than any in effects.yaml: the editor writes nothing rather than
+			   write in the wrong place */
 			static bool logged;
 			if (!logged)
 				Aeron_LogError("xwa.effects", "the effect editor can't write the settings of %s", name);

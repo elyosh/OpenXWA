@@ -549,7 +549,7 @@ gives each copy of the layer its own value.
 | `emit_ms` | how long it emits: a time, or `whole_life`, for as long as its effect lasts: until the game ends its explosion, until a dying craft blows up, while a craft drops chaff, or for an event without an explosion, while its source is there ([Effect causes](reference/effect_causes.md)) | `whole_life` |
 | `max_alive` | at most this many of its particles alive at once; none are born while it's full | 100 |
 | `inherit_velocity` | the share of the emitter's velocity that a particle starts with, 0 to 1 | 1 |
-| `light` | a light at the emitter until its last particle dies: the name of a light of the `lights` section ([Lights](#lights)), such as `craft_damage`, a light of its own with the same keys, such as `{power_w: 400, fade: true}`, or `none`. A particles layer's `emitter` keys can use `none` to turn off its emitter's light | none |
+| `light` | a light at the emitter until its last particle dies: the name of a light of the `lights` section ([Lights](#lights)), such as `craft_damage`, a light of its own with the same keys, such as `{power_w: 400, fade: true}`, or `none`. In a particles layer's `emitter` keys, `none` turns off the emitter's light | none |
 
 ### Particle keys
 

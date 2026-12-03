@@ -2014,8 +2014,8 @@ static int Effects_ReadStartEnd(const SourceFile* file, const AeronConfigNode* n
 
 /* A flat look's `color`: [r, g, b], or {start: [r, g, b], end: [r, g, b]}. */
 
-/* An emitter's `light`: none, the name of a light of the `lights` section, or a light of its own. none lets a
-   particles layer's own emitter keys turn off its emitter's light. */
+/* An emitter's `light`: none, the name of a light of the `lights` section, or a light of its own. With none,
+   a particles layer's `emitter` keys can turn off its emitter's light. */
 static int Effects_ReadEmitterLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
 	if (Effects_IsName(node, "none")) {
 		emitter->light_name[0] = '\0';
@@ -2211,8 +2211,8 @@ static int Effects_ReadEmitterKeys(const SourceFile* file, const AeronConfigNode
 		}
 		emitter->trail = -1;
 	}
-	/* `play` that doesn't fit the look plays it over the particle's life. The warning is about the map's
-	   play, or about the map when its play comes from the emitter that the map changes. */
+	/* `play` that doesn't fit the look plays it over the particle's life. The warning points at `play`, or at
+	   the map when `play` comes from the emitter that the layer changes. */
 	if (ok && emitter->play == XWA_EFFECT_PLAY_SPEED && emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
 		Effects_Warn(file, play ? play : map,
 					 "a sprite look plays with {frames_per_s: F}, not {speed: S}; it plays "

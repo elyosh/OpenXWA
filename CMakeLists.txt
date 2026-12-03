@@ -408,7 +408,11 @@ if(XWA_ENABLE_DEBUG_UI)
         src/xwa_remaster/debug/effect_editor_doc.c
         src/xwa_remaster/debug/effect_editor_inspector.cpp
         src/xwa_remaster/debug/effect_editor_library.cpp
+        src/xwa_remaster/debug/effect_editor_light.cpp
+        src/xwa_remaster/debug/effect_editor_lists.cpp
+        src/xwa_remaster/debug/effect_editor_rows.cpp
         src/xwa_remaster/debug/effect_editor_timeline.cpp
+        src/xwa_remaster/debug/effect_editor_values.cpp
         src/xwa_remaster/debug/effect_editor_view.cpp
         src/xwa_remaster/debug/effect_editor_write.cpp
         src/xwa_remaster/debug/effects.cpp

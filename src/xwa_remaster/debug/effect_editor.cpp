@@ -523,7 +523,7 @@ static void Ed_TopBar(void) {
 	if (XwaEffectDoc_HasMod()) {
 		const char* mod = XwaEffectDoc_ModName();
 		ImGui::TextUnformatted(mod[0] ? mod : "the mod");
-		EdW::HelpTooltip("The mod that Save saves the changes into.");
+		EdW::HelpTooltip("Save writes the changes into this mod.");
 	} else {
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING),
 						   "No mod: the edits can't be saved");
