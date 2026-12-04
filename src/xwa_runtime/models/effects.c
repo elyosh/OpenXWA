@@ -2789,8 +2789,8 @@ static int Effects_Build(void) {
 	Effects_ReadAssetLengths();
 	if (!s_quiet && (s_effects.effect_count || rule_count))
 		Aeron_LogInfo(EFFECTS_LOG,
-					  "effects: %d effects, %d emitters, %d lights, rules for %d causes, %d six-way flipbooks, %d flat "
-					  "flipbooks, %d volumes",
+					  "effects: %d effects, %d emitters, %d lights, rules for %d causes, %d six-way flipbooks, %d "
+					  "sprite flipbooks and image groups, %d volumes",
 					  s_effects.effect_count, s_effects.emitter_count, s_effects.light_count, rule_count,
 					  s_effects.sixway_count,
 					  s_effects.flat_count, s_effects.volume_count);

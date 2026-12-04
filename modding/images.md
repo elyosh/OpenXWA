@@ -16,7 +16,6 @@ the menus, such as the videos and the screen layouts.
 |-|-|
 | `resdata/atlas/group_<number>.yaml` | an image group of the game's `RESDATA` files, in the menus and in flight |
 | `resdata/mission_art/<name>/group_<number>.yaml` | an image group, only while a mission that lists `<name>` plays |
-| `flight/effects/volumes/<name>_flipbook.yaml` | the flat flipbook of a volume, which an effect draws where it doesn't draw the volume, see [Effects](effects.md) |
 | `frontend/frontres/<dir>/atlas/<base>.yaml` | the file `FRONTRES/<dir>/<base>.*` of the game folder |
 
 The KTX2 files of an atlas are next to it, with the same name. When the mod
