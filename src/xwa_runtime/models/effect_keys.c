@@ -25,7 +25,7 @@ enum {
 
 /* The words that keys accept instead of a value, with the text that the editor shows for each. */
 static const XwaEffectWord W_RANDOM[] = { { "random", "random" }, { NULL, NULL } };
-static const XwaEffectWord W_IMAGES[] = { { "images", "until its images end" }, { NULL, NULL } };
+static const XwaEffectWord W_FLIPBOOK[] = { { "flipbook", "until its flipbooks end" }, { NULL, NULL } };
 static const XwaEffectWord W_WHOLE_LIFE[] = { { "whole_life", "as long as its effect lasts" }, { NULL, NULL } };
 static const XwaEffectWord W_MOTION[] = {
 	{ "object", "with the explosion" },
@@ -190,9 +190,10 @@ static const XwaEffectKeyInfo EFFECT_KEYS[] = {
 	{ .name = "lifetime_ms", .where = ANY, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
 	  .label = "Lifetime",
 	  .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 10.0f, .unset = XWA_EFFECT_UNSET_AUTO,
-	  .unset_text = "until its layers end", .words = W_IMAGES, .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .unset_text = "until its layers end", .words = W_FLIPBOOK, .sub_table = XWA_EFFECT_KEYS_NONE,
 	  .help = "How long the game keeps the explosion. \"Until its layers end\" leaves out the layers that loop. "
-			  "\"Until its images end\" keeps it until the last image of its image group, as in the original game." },
+			  "\"Until its flipbooks end\" counts only its six-way and sprite flipbooks. If it shows only image "
+			  "groups, the explosion ends after the last image of the group that the game picked, as in the original game." },
 	{ .name = "while_dying", .where = ANY, .type = XWA_EFFECT_VALUE_LIST, .sub_table = XWA_EFFECT_KEYS_DYING_ENTRY,
 	  .label = "While dying",
 	  .help = "For a dying craft's effect: other effects to start on the craft while it dies." },

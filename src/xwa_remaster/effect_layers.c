@@ -417,12 +417,13 @@ static struct {
 	LxPreview preview;
 	/* how far the preview's clock went on the last update, in seconds */
 	float preview_step_s;
-	/* The lists of assets that the pool was loaded with (XwaEffects_SixwayAt, _FlatAt and _VolumeAt), to tell
-	   whether a rebuild of the effects kept them (XwaEffects_KeepAssetOrder). */
+	/* The assets that the pool was loaded with, in list order (XwaEffects_KeepAssetOrder), and which of them
+	   were in use then. A rebuild of the effects loads the pool again when either changes. */
 	char (*loaded_sixways)[XWA_EFFECT_NAME_MAX];
 	char (*loaded_volumes)[XWA_EFFECT_NAME_MAX];
+	uint8_t *loaded_sixway_used, *loaded_volume_used;
 	struct {
-		int kind, group;
+		int kind, group, used;
 		char name[XWA_EFFECT_NAME_MAX];
 	}* loaded_flats;
 	int loaded_sixway_count, loaded_volume_count, loaded_flat_count;
@@ -721,15 +722,15 @@ static void lx_group_source(XwaRemasterAssets* assets, int group, char* source, 
 		snprintf(source, size, "%s", has_atlas ? base : "");
 }
 
-/* Encodes, on the CPU's threads together, the original pictures of the image groups among the flat flipbooks
-   that take them and that aren't encoded yet. */
+/* Encodes the original game's pictures of the image groups in use that need them and aren't encoded yet, on
+   all the CPU's threads. */
 static void lx_encode_flat_originals(XwaRemasterAssets* assets) {
 	int* groups = calloc((size_t)(XwaEffects_FlatCount() > 0 ? XwaEffects_FlatCount() : 1), sizeof *groups);
 	int count = 0;
 	for (int i = 0; groups && i < XwaEffects_FlatCount(); ++i) {
 		int group = 0, has_atlas = 0, known = 0;
 		char base[160];
-		if (XwaEffects_FlatAt(i, &group, NULL) != XWA_EFFECT_FLAT_GROUP ||
+		if (XwaEffects_FlatAt(i, &group, NULL) != XWA_EFFECT_FLAT_GROUP || !XwaEffects_FlatUsed(i) ||
 			!lx_group_wants_original(assets, group, base, sizeof base, &has_atlas))
 			continue;
 		for (int k = 0; k < g.original_count && !known; ++k)
@@ -834,8 +835,9 @@ static int lx_make_flat(XwaRemasterAssets* assets, int index, LxFlat* flat) {
 	return ok;
 }
 
-/* The pool's sources: the six-way flipbooks' files (`paths`), then the flat flipbooks, set up from their
-   sources now: the sprite flipbooks' files, and the image groups' pictures. */
+/* Makes the pool's sources: the six-way flipbook files first, whose paths go in `paths`, then the flat
+   flipbooks, which it sets up now: sprite flipbook files and image groups' pictures. An asset that no effect
+   uses gets an empty source, so the pool loads nothing for it. */
 static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char (*paths)[192]) {
 	const int sixways = XwaEffects_SixwayCount(), flats = XwaEffects_FlatCount();
 	AeronFlipbookPoolSource* sources = calloc((size_t)(sixways + flats > 0 ? sixways + flats : 1), sizeof *sources);
@@ -845,12 +847,15 @@ static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char 
 	g.flats = calloc((size_t)(flats > 0 ? flats : 1), sizeof *g.flats);
 	g.flat_count = g.flats ? flats : 0;
 	for (int i = 0; sources && paths && i < sixways; ++i) {
-		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR, XwaEffects_SixwayAt(i));
+		if (!XwaEffects_SixwayUsed(i))
+			continue;
+		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR,
+				 XwaEffects_SixwayAt(i));
 		sources[i] = (AeronFlipbookPoolSource) { Aeron_GetVfs(), AERON_VFS_ROOT_MOD, paths[i], NULL };
 	}
 	lx_encode_flat_originals(assets);
 	for (int i = 0; sources && i < g.flat_count; ++i) {
-		if (!lx_make_flat(assets, i, &g.flats[i]))
+		if (!XwaEffects_FlatUsed(i) || !lx_make_flat(assets, i, &g.flats[i]))
 			continue;
 		if (g.flats[i].yaml[0])
 			sources[sixways + i] =
@@ -1000,6 +1005,8 @@ static void lx_warn_about_fire_ramps(void) {
 static void lx_note_loaded_assets(void) {
 	free(g.loaded_sixways);
 	free(g.loaded_volumes);
+	free(g.loaded_sixway_used);
+	free(g.loaded_volume_used);
 	free(g.loaded_flats);
 	g.loaded_sixway_count = XwaEffects_SixwayCount();
 	g.loaded_volume_count = XwaEffects_VolumeCount();
@@ -1008,39 +1015,51 @@ static void lx_note_loaded_assets(void) {
 		calloc(g.loaded_sixway_count ? (size_t)g.loaded_sixway_count : 1, sizeof *g.loaded_sixways);
 	g.loaded_volumes =
 		calloc(g.loaded_volume_count ? (size_t)g.loaded_volume_count : 1, sizeof *g.loaded_volumes);
+	g.loaded_sixway_used = calloc(g.loaded_sixway_count ? (size_t)g.loaded_sixway_count : 1, 1);
+	g.loaded_volume_used = calloc(g.loaded_volume_count ? (size_t)g.loaded_volume_count : 1, 1);
 	g.loaded_flats = calloc(g.loaded_flat_count ? (size_t)g.loaded_flat_count : 1, sizeof *g.loaded_flats);
-	if (!g.loaded_sixways || !g.loaded_volumes || !g.loaded_flats) {
+	if (!g.loaded_sixways || !g.loaded_volumes || !g.loaded_sixway_used || !g.loaded_volume_used ||
+		!g.loaded_flats) {
 		g.loaded_sixway_count = g.loaded_volume_count = g.loaded_flat_count = -1;
 		return;
 	}
-	for (int i = 0; i < g.loaded_sixway_count; ++i)
+	for (int i = 0; i < g.loaded_sixway_count; ++i) {
 		snprintf(g.loaded_sixways[i], sizeof g.loaded_sixways[i], "%s", XwaEffects_SixwayAt(i));
-	for (int i = 0; i < g.loaded_volume_count; ++i)
+		g.loaded_sixway_used[i] = (uint8_t)XwaEffects_SixwayUsed(i);
+	}
+	for (int i = 0; i < g.loaded_volume_count; ++i) {
 		snprintf(g.loaded_volumes[i], sizeof g.loaded_volumes[i], "%s", XwaEffects_VolumeAt(i));
+		g.loaded_volume_used[i] = (uint8_t)XwaEffects_VolumeUsed(i);
+	}
 	for (int i = 0; i < g.loaded_flat_count; ++i) {
 		const char* name = "";
 		g.loaded_flats[i].kind = XwaEffects_FlatAt(i, &g.loaded_flats[i].group, &name);
+		g.loaded_flats[i].used = XwaEffects_FlatUsed(i);
 		snprintf(g.loaded_flats[i].name, sizeof g.loaded_flats[i].name, "%s", name ? name : "");
 	}
 	XwaEffects_KeepAssetOrder();
 }
 
-/* Whether the effects' lists of assets are still the ones the pool was loaded with, in the same order. */
+/* Returns whether the effects still list the assets that the pool was loaded with, in the same order, with
+   the same ones in use. */
 static int lx_assets_unchanged(void) {
 	if (XwaEffects_SixwayCount() != g.loaded_sixway_count ||
 		XwaEffects_VolumeCount() != g.loaded_volume_count || XwaEffects_FlatCount() != g.loaded_flat_count)
 		return 0;
 	for (int i = 0; i < g.loaded_sixway_count; ++i)
-		if (strcmp(XwaEffects_SixwayAt(i), g.loaded_sixways[i]) != 0)
+		if (strcmp(XwaEffects_SixwayAt(i), g.loaded_sixways[i]) != 0 ||
+			XwaEffects_SixwayUsed(i) != g.loaded_sixway_used[i])
 			return 0;
 	for (int i = 0; i < g.loaded_volume_count; ++i)
-		if (strcmp(XwaEffects_VolumeAt(i), g.loaded_volumes[i]) != 0)
+		if (strcmp(XwaEffects_VolumeAt(i), g.loaded_volumes[i]) != 0 ||
+			XwaEffects_VolumeUsed(i) != g.loaded_volume_used[i])
 			return 0;
 	for (int i = 0; i < g.loaded_flat_count; ++i) {
 		int group = 0;
 		const char* name = "";
 		const int kind = XwaEffects_FlatAt(i, &group, &name);
 		if (kind != g.loaded_flats[i].kind || group != g.loaded_flats[i].group ||
+			XwaEffects_FlatUsed(i) != g.loaded_flats[i].used ||
 			strcmp(name ? name : "", g.loaded_flats[i].name) != 0)
 			return 0;
 	}
@@ -1056,31 +1075,40 @@ int XwaEffectLayers_Load(XwaRemasterAssets* assets) {
 	const int count = XwaEffects_SixwayCount(), flats = XwaEffects_FlatCount();
 	char (*paths)[192] = calloc(count > 0 ? (size_t)count : 1, sizeof *paths);
 	AeronFlipbookPoolSource* sources = lx_pool_sources(assets, paths);
-	g.pool = count + flats > 0 && paths && sources ? AeronFlipbookPool_Load(sources, count + flats) : NULL;
+	int sourced = 0;
+	for (int i = 0; sources && i < count + flats; ++i)
+		sourced += sources[i].yaml_path != NULL || sources[i].flat != NULL;
+	g.pool = sourced > 0 && paths ? AeronFlipbookPool_Load(sources, count + flats) : NULL;
 	g.flipbook_count = count;
-	int loaded = 0, flat_loaded = 0;
+	int loaded = 0, used = 0, flat_loaded = 0, flat_used = 0;
 	for (int i = 0; i < count; ++i) {
+		if (!XwaEffects_SixwayUsed(i))
+			continue;
+		++used;
 		if (AeronFlipbookPool_Flipbook(g.pool, i))
 			++loaded;
 		else
 			Aeron_LogWarn(LX_LOG, "effects: %s can't be loaded, so its layers aren't drawn",
 						  paths ? paths[i] : XwaEffects_SixwayAt(i));
 	}
-	for (int i = 0; i < flats; ++i)
+	for (int i = 0; i < flats; ++i) {
+		flat_used += XwaEffects_FlatUsed(i);
 		flat_loaded += AeronFlipbookPool_IsFlat(g.pool, count + i);
+	}
 	free(paths);
 	free(sources);
 	lx_make_rings();
 	lx_make_looks();
 	lx_warn_about_fire_ramps();
 	for (int i = 0; i < XwaEffects_VolumeCount(); ++i)
-		(void)XwaVolumeExplosions_LoadNamed(XwaEffects_VolumeAt(i));
+		if (XwaEffects_VolumeUsed(i))
+			(void)XwaVolumeExplosions_LoadNamed(XwaEffects_VolumeAt(i));
 	if (XwaEffects_Count())
 		Aeron_LogInfo(
 			LX_LOG,
-			"effects: %d effects, %d of %d six-way flipbooks and %d of %d sprite flipbooks and image groups "
-			"loaded",
-			XwaEffects_Count(), loaded, count, flat_loaded, flats);
+			"effects: %d effects; loaded %d of %d six-way flipbooks and %d of %d sprite flipbooks and image "
+			"groups in use",
+			XwaEffects_Count(), loaded, used, flat_loaded, flat_used);
 	lx_note_loaded_assets();
 	return XwaEffects_Count();
 }
@@ -1109,6 +1137,8 @@ void XwaEffectLayers_PrepareMission(XwaRemasterAssets* assets) {
 	int changed = 0;
 	for (int i = 0; i < g.flat_count && !changed; ++i) {
 		char source[192];
+		if (!XwaEffects_FlatUsed(i))
+			continue;
 		lx_flat_source(assets, i, source, sizeof source);
 		changed = strcmp(source, g.flats[i].source) != 0;
 	}
@@ -1170,6 +1200,8 @@ void XwaEffectLayers_Shutdown(void) {
 		free(g.hulls[i].area_totals);
 	free(g.loaded_sixways);
 	free(g.loaded_volumes);
+	free(g.loaded_sixway_used);
+	free(g.loaded_volume_used);
 	free(g.loaded_flats);
 	memset(&g, 0, sizeof g);
 }

@@ -5,7 +5,9 @@
 # the stock names of object types and weapons, even when a mod renames them.
 #
 # Each effect draws the images of the groups that the original game picks from, one variant each,
-# at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: images).
+# at the original's size, with its light and lens flare. It keeps the original's timing: with
+# lifetime_ms: flipbook and only image groups, an explosion ends after the last image of the
+# group that the game picked.
 # The emitters are the original's particle types, with the original's values, and the effects
 # draw them where the original makes them, with the same odds. The lights are the original's
 # lights of the particle effects. The warheads' trails are the original's, as ribbon layers.
@@ -225,7 +227,7 @@ emitters:
 effects:
   craft_fighter:
     # a fighter, or another craft that blows up at once: as long as the craft
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -340,7 +342,7 @@ effects:
           - particles: fighter_cloud
   craft_small:
     # a utility craft, a buoy, a pilot or an emplacement: a quarter of its length
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -399,7 +401,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   craft_large:
     # a transport, a freighter, a container, a starship or a station: an eighth of its length
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -510,7 +512,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   rubble:
     # rubble: half its length
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -569,7 +571,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   part:
     # a part that broke off a craft: as long as its mesh. The original draws nothing: it gives it a size of 0
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -680,7 +682,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   warhead:
     # a warhead that detonates, or that a shot hits: as long as the warhead
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -796,7 +798,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   shot:
     # a shot that runs out, or a laser that hits a shot: as long as the shot
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -822,7 +824,7 @@ effects:
             color: [10, 10, 10]
   ion_shot:
     # an ion shot that hits a shot: as long as the shot
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -848,7 +850,7 @@ effects:
             color: [10, 10, 10]
   breakup_cloud:
     # a dying ship's 1 to 4 explosions along its length, or 6 for the Super Star Destroyer: its length divided by their count
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -881,7 +883,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   hull_explosion:
     # a dying ship's explosion at a point of its hull: a sixteenth of its length
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1028,7 +1030,7 @@ effects:
                 layers: []
   fragment:
     # a burning fragment thrown off a dying craft or a part
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1076,7 +1078,7 @@ effects:
             color: [10, 10, 10]
   component:
     # a destroyed component: as long as the component
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1207,7 +1209,7 @@ effects:
             emitter: {direction: normal, cone_degrees: [30, 30]}
   warhead_hit:
     # a warhead that hits a craft
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1387,7 +1389,7 @@ effects:
                 layers: [{particles: debris_chips, motion: source}]
   warhead_hit_shields:
     # a warhead that hits a craft's shields: half the size
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1511,7 +1513,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   laser_spark:
     # a laser that hits a hull without shields
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1555,7 +1557,7 @@ effects:
             when: {hull_mark: true}
   mag_pulse_spark:
     # a mag pulse that hits a craft
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -1581,7 +1583,7 @@ effects:
                 layers: [{particles: debris_chips, motion: source}]
   static_hit:
     # a shot that hits a mine, an asteroid or a Death Star segment
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1607,7 +1609,7 @@ effects:
             color: [10, 10, 10]
   static_hit_ion:
     # an ion shot that hits a mine, an asteroid or a Death Star segment
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1633,7 +1635,7 @@ effects:
             color: [10, 10, 10]
   static_destroyed:
     # a shot that destroys a mine or an asteroid
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1665,7 +1667,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   emplacement_collision:
     # an emplacement that hits a craft: four times its length
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1781,7 +1783,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   death_star_node:
     # a destroyed power node or power source of the Death Star
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -1919,7 +1921,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   death_star_reactor_hit:
     # a shot that hits the Death Star's reactor
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2023,7 +2025,7 @@ effects:
             color: [10, 10, 10]
   death_star_reactor_blast:
     # the 36 explosions of the Death Star's reactor. The original makes them grow over time; here each picks a size in the same range. Two of them, of group 2006, are much larger
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 6.8
         light:
@@ -2189,7 +2191,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   death_star_shockwave:
     # a ring of the Death Star's shockwave, with the light of the four rings that don't flicker
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2207,7 +2209,7 @@ effects:
             loop: true
   laser_spark_plain:
     # a laser that hits shields, or an ion shot: no particles
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2234,7 +2236,7 @@ effects:
             color: [10, 10, 10]
   mag_pulse_spark_plain:
     # a mag pulse that hits shields: no particles
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2246,7 +2248,7 @@ effects:
             color: [10, 10, 10]
   laser_spark_smelting:
     # a laser that hits the Smelting Room, with its own odds
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2294,7 +2296,7 @@ effects:
             when: {hull_mark: true}
   mag_pulse_spark_smelting:
     # a mag pulse that hits the Smelting Room, with its own odds
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2324,7 +2326,7 @@ effects:
                 layers: [{particles: debris_chips, motion: source}]
   warhead_hit_smelting:
     # a warhead that hits the Smelting Room, with its own odds
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2597,7 +2599,7 @@ effects:
         offset_m: [0, 0, -7.32422]
   unrecorded_2000:
     # an explosion of group 2000 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2624,7 +2626,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_2001:
     # an explosion of group 2001 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2656,7 +2658,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_2002:
     # an explosion of group 2002 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2688,7 +2690,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_2003:
     # an explosion of group 2003 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2720,7 +2722,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_2004:
     # an explosion of group 2004 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2751,7 +2753,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_2005:
     # an explosion of group 2005 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2784,7 +2786,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_2006:
     # an explosion of group 2006 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2817,7 +2819,7 @@ effects:
               lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
   unrecorded_3000:
     # an explosion of group 3000 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2843,7 +2845,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_3001:
     # an explosion of group 3001 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2869,7 +2871,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_3002:
     # an explosion of group 3002 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2895,7 +2897,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_3003:
     # an explosion of group 3003 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2921,7 +2923,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_3004:
     # an explosion of group 3004 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2933,7 +2935,7 @@ effects:
             loop: true
   unrecorded_3005:
     # an explosion of group 3005 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2945,7 +2947,7 @@ effects:
             loop: true
   unrecorded_3006:
     # an explosion of group 3006 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2956,7 +2958,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_2007:
     # an explosion of group 2007 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2967,7 +2969,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_2008:
     # an explosion of group 2008 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         layers:
@@ -2978,7 +2980,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_5000:
     # an explosion of group 5000 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:
@@ -2995,7 +2997,7 @@ effects:
             color: [10, 10, 10]
   unrecorded_17002:
     # an explosion of group 17002 that was playing when a film from an older OpenXWA starts
-    lifetime_ms: images
+    lifetime_ms: flipbook
     variants:
       - weight: 1
         light:

@@ -415,9 +415,10 @@ typedef struct XwaEffectDyingEntry {
 typedef struct XwaEffect {
 	char name[XWA_EFFECT_NAME_MAX];
 	/* `lifetime_ms`: how long the game keeps the explosion. Without it, the explosion lasts as long as its
-	   layers play (XwaEffects_LifetimeTicks). With `lifetime_ms: images`, lifetime_images is 1: the
-	   game ends the explosion after the last image of its image group, as in the original. */
-	uint8_t has_lifetime, lifetime_images;
+	   layers play (XwaEffects_LifetimeTicks). With `lifetime_ms: flipbook`, lifetime_flipbook is 1, and the
+	   explosion lasts as long as its six-way and sprite flipbooks play. An effect that shows none ends after
+	   the last image of the image group that the game picked, as in the original. */
+	uint8_t has_lifetime, lifetime_flipbook;
 	XwaEffectRange lifetime_ms;
 	XwaEffectLight light;
 	/* 0 variants for an effect with only `while_dying` */
@@ -559,11 +560,12 @@ void XwaEffects_ClearModelSettings(void);
 void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
 								  const struct AeronConfigNode* group);
 
-/* How many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start: the
- * effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. 0 when the record has
- * no effect, the effect says `lifetime_ms: images`, or it has no such layer: then the explosion ends after
- * the last image of its image group, as in the original game. `explosion_id` is as for
- * XwaEffects_Pick. The game calls it when the explosion starts. */
+/* Returns how many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start:
+ * the effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. With
+ * `lifetime_ms: flipbook`, only the layers that play a six-way or sprite flipbook count. Returns 0 when the
+ * record has no effect or no such layer ends: the explosion then ends after the last image of its image
+ * group, as in the original game. `explosion_id` is as for XwaEffects_Pick. The game calls it when the
+ * explosion starts. */
 uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
 
 /* The most copies of a layer. */
@@ -623,6 +625,12 @@ int XwaEffects_FlatCount(void);
 int XwaEffects_FlatAt(int index, int* group, const char** name);
 int XwaEffects_VolumeCount(void);
 const char* XwaEffects_VolumeAt(int index);
+/* These return whether an effect uses six-way flipbook, flat flipbook or volume `index`, through any of its
+ * layers, variants, fallbacks, or emitters' looks and trails. A stock effect or emitter that a mod replaced
+ * keeps its assets in the lists, and the renderer loads nothing for the ones that only it used. */
+int XwaEffects_SixwayUsed(int index);
+int XwaEffects_FlatUsed(int index);
+int XwaEffects_VolumeUsed(int index);
 
 /* ---- random values ---- */
 

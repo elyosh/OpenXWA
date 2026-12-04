@@ -4,8 +4,9 @@
  *                     --out resources/remaster/effects/effects.yaml
  *
  * Each stock effect draws the images of the groups that the original picks from, at the size that the
- * original gives the explosion, with the original's light and lens flare. It keeps the original's timing
- * (`lifetime_ms: images`), so the simulation is the same as without effects. Three things that the original's
+ * original gives the explosion, with the original's light and lens flare. It keeps the original's timing,
+ * so the simulation is the same as without effects: with `lifetime_ms: flipbook` and only image groups, an
+ * explosion ends after the last image of the group that the game picked. Three things that the original's
  * renderer does are kept as data:
  *   - a sprite's size is per pixel of its images (`per_pixel`), so a mod's bigger images draw bigger;
  *   - the breakup cloud (group 2006) is moved half the ship's length toward the camera, so it shows in
@@ -1120,7 +1121,7 @@ static void WriteEffect(const char* name, const char* comment, int transient, do
 	fprintf(s_out, "  %s:\n", name);
 	if (comment)
 		fprintf(s_out, "    # %s\n", comment);
-	fputs("    lifetime_ms: images\n    variants:\n", s_out);
+	fputs("    lifetime_ms: flipbook\n    variants:\n", s_out);
 	for (int i = 0; i < count; ++i)
 		WriteVariant(&picks[i], transient, toward_camera, NeedsObject(name), particles);
 }
@@ -1343,8 +1344,9 @@ int main(int argc, char** argv) {
 		"# the stock names of object types and weapons, even when a mod renames them.\n"
 		"#\n"
 		"# Each effect draws the images of the groups that the original game picks from, one variant each,\n"
-		"# at the original's size, with its light and lens flare, and keeps its timing (lifetime_ms: "
-		"images).\n"
+		"# at the original's size, with its light and lens flare. It keeps the original's timing: with\n"
+		"# lifetime_ms: flipbook and only image groups, an explosion ends after the last image of the\n"
+		"# group that the game picked.\n"
 		"# The emitters are the original's particle types, with the original's values, and the effects\n"
 		"# draw them where the original makes them, with the same odds. The lights are the original's\n"
 		"# lights of the particle effects. The warheads' trails are the original's, as ribbon layers.\n",

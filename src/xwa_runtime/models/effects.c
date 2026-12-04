@@ -111,6 +111,9 @@ static struct {
 	int sixway_count, sixway_capacity;
 	char (*volumes)[XWA_EFFECT_NAME_MAX];
 	int volume_count, volume_capacity;
+	/* 1 for each six-way flipbook and volume that an effect uses, in list order (Effects_MarkUsed) */
+	uint8_t* sixway_used;
+	uint8_t* volume_used;
 	/* the emitters: the named ones of both files, then the layers' own */
 	XwaEffectEmitter* emitters;
 	int emitter_count, emitter_capacity;
@@ -124,12 +127,13 @@ static struct {
 		const AeronConfigNode* node;
 	}* lights;
 	int light_count, light_capacity;
-	/* the flat flipbooks of the sprite layers, of the volume layers without a fallback and of the emitters'
-	   looks: their kind (XwaEffectFlatKind), their image group or their name; for an image group and a
-	   mission, how many pictures it has (XwaEffects_LoadMission), and for a sprite flipbook file, how long it
-	   plays at speed 1, in seconds; 0 when it isn't known */
+	/* The flat flipbooks of the sprite layers, of the volume layers without a fallback, and of the emitters'
+	   looks. Each has its kind (XwaEffectFlatKind), its image group or name, and whether an effect uses it
+	   (Effects_MarkUsed). `images` is an image group's picture count in the current mission
+	   (XwaEffects_LoadMission). `seconds` is how long a sprite flipbook file in use plays at speed 1. Both
+	   are 0 when unknown. */
 	struct {
-		uint8_t kind;
+		uint8_t kind, used;
 		int group;
 		char name[XWA_EFFECT_NAME_MAX];
 		int images;
@@ -187,15 +191,34 @@ static void Effects_AddName(char (**list)[XWA_EFFECT_NAME_MAX], int* count, int*
 	++*count;
 }
 
-/* Adds a flat flipbook to the list, once: image group `group` (XWA_EFFECT_FLAT_GROUP), or the one named `name`.
-   Returns its index, or -1 when there's no memory. */
-static int Effects_AddFlat(XwaEffectFlatKind kind, int group, const char* name) {
+/* Finds `name` in a list of names and returns its index, or -1. */
+static int Effects_NameIndex(char (*list)[XWA_EFFECT_NAME_MAX], int count, const char* name) {
+	for (int i = 0; i < count; ++i)
+		if (strcmp(list[i], name) == 0)
+			return i;
+	return -1;
+}
+
+/* Finds image group `group` (XWA_EFFECT_FLAT_GROUP) or the flat flipbook named `name` in the list, and
+   returns its index, or -1. */
+static int Effects_FindFlat(XwaEffectFlatKind kind, int group, const char* name) {
 	if (kind != XWA_EFFECT_FLAT_GROUP)
 		group = 0;
 	for (int i = 0; i < s_effects.flat_count; ++i)
 		if (s_effects.flats[i].kind == kind && s_effects.flats[i].group == group &&
 			(kind == XWA_EFFECT_FLAT_GROUP || strcmp(s_effects.flats[i].name, name) == 0))
 			return i;
+	return -1;
+}
+
+/* Adds image group `group` (XWA_EFFECT_FLAT_GROUP) or the flat flipbook named `name` to the list, unless
+   it's already there. Returns its index, or -1 when out of memory. */
+static int Effects_AddFlat(XwaEffectFlatKind kind, int group, const char* name) {
+	if (kind != XWA_EFFECT_FLAT_GROUP)
+		group = 0;
+	const int listed = Effects_FindFlat(kind, group, name);
+	if (listed >= 0)
+		return listed;
 	if (!Effects_Reserve((void**)&s_effects.flats, &s_effects.flat_capacity, s_effects.flat_count + 1,
 						 sizeof *s_effects.flats))
 		return -1;
@@ -1555,9 +1578,14 @@ static void Effects_ReadEffect(const SourceFile* file, const char* name, const A
 					 name);
 		return;
 	}
-	if (lifetime && Effects_IsName(lifetime, "images")) {
-		effect.lifetime_images = 1;
+	if (lifetime && Effects_IsName(lifetime, "flipbook")) {
+		effect.lifetime_flipbook = 1;
 	} else if (lifetime) {
+		if (AeronConfigNode_Type(lifetime) == AERON_CONFIG_STRING) {
+			Effects_Warn(file, lifetime, "lifetime_ms must be a number, a range [low, high] or flipbook");
+			Effects_Warn(file, node, "effect %s is skipped", name);
+			return;
+		}
 		if (!Effects_ReadRangeFrom(file, lifetime, "lifetime_ms", 1.0f, &effect.lifetime_ms)) {
 			Effects_Warn(file, node, "effect %s is skipped", name);
 			return;
@@ -1615,7 +1643,7 @@ static void Effects_ReadEffect(const SourceFile* file, const char* name, const A
    loops, and it has no lifetime_ms. As a dying craft's effect, its loops end when the craft blows up. */
 static void Effects_WarnIfEndless(uint16_t index) {
 	const XwaEffect* effect = XwaEffects_Effect(index);
-	if (!effect || effect->has_lifetime || effect->lifetime_images)
+	if (!effect || effect->has_lifetime || effect->lifetime_flipbook)
 		return;
 	for (int v = 0; v < effect->variant_count; ++v)
 		if (Effects_OnlyLoops(&s_effects.variants[effect->first_variant + v])) {
@@ -2576,6 +2604,78 @@ static float Effects_AssetSeconds(const char* path, int volume) {
 	return seconds;
 }
 
+/* ---- the assets in use ---- */
+
+static void Effects_MarkSixway(const char* name) {
+	const int index = Effects_NameIndex(s_effects.sixways, s_effects.sixway_count, name);
+	if (index >= 0)
+		s_effects.sixway_used[index] = 1;
+}
+
+/* Marks the flipbooks of emitter `index`'s look and of its trail's look. A trail's own trail isn't marked:
+   the renderer ignores it. */
+static void Effects_MarkEmitter(int index, int trail) {
+	const XwaEffectEmitter* emitter = XwaEffects_Emitter(index);
+	if (!emitter)
+		return;
+	for (int c = 0; c < emitter->look_count; ++c) {
+		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+			Effects_MarkSixway(emitter->look_assets[c]);
+		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
+			const int group = emitter->look_groups[c];
+			const int flat = Effects_FindFlat(group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE, group,
+											  emitter->look_assets[c]);
+			if (flat >= 0)
+				s_effects.flats[flat].used = 1;
+		}
+	}
+	if (!trail)
+		Effects_MarkEmitter(emitter->trail, 1);
+}
+
+/* Marks the flipbooks and volumes that layers `first` to `first + count - 1` show, including those of their
+   variants, volume fallbacks and emitters. */
+static void Effects_MarkLayers(int first, int count, int depth) {
+	for (int k = first; k < first + count && depth < 8; ++k) {
+		const XwaEffectLayer* layer = &s_effects.layers[k];
+		if (layer->flat >= 0 && layer->flat < s_effects.flat_count)
+			s_effects.flats[layer->flat].used = 1;
+		if (layer->kind == XWA_EFFECT_LAYER_SIXWAY) {
+			Effects_MarkSixway(layer->asset);
+		} else if (layer->kind == XWA_EFFECT_LAYER_VOLUME) {
+			const int index = Effects_NameIndex(s_effects.volumes, s_effects.volume_count, layer->asset);
+			if (index >= 0)
+				s_effects.volume_used[index] = 1;
+			if (layer->fallback_layer >= 0)
+				Effects_MarkLayers(layer->fallback_layer, 1, depth + 1);
+		} else if (layer->kind == XWA_EFFECT_LAYER_PARTICLES) {
+			Effects_MarkEmitter(layer->emitter, 0);
+		} else if (layer->kind == XWA_EFFECT_LAYER_VARIANTS) {
+			for (int v = layer->first_variant; v < layer->first_variant + layer->variant_count; ++v)
+				Effects_MarkLayers(s_effects.variants[v].first_layer, s_effects.variants[v].layer_count,
+								   depth + 1);
+		}
+	}
+}
+
+/* Marks the six-way flipbooks, flat flipbooks and volumes that the effects use. A stock effect or emitter
+   that a mod replaced keeps its layers in the lists, so the assets that only it showed stay listed but
+   unmarked. */
+static void Effects_MarkUsed(void) {
+	s_effects.sixway_used = calloc(s_effects.sixway_count ? (size_t)s_effects.sixway_count : 1, 1);
+	s_effects.volume_used = calloc(s_effects.volume_count ? (size_t)s_effects.volume_count : 1, 1);
+	for (int i = 0; i < s_effects.flat_count; ++i)
+		s_effects.flats[i].used = 0;
+	if (!s_effects.sixway_used || !s_effects.volume_used)
+		return;
+	for (int e = 0; e < s_effects.effect_count; ++e) {
+		const XwaEffect* effect = &s_effects.effects[e];
+		for (int v = effect->first_variant; v < effect->first_variant + effect->variant_count; ++v)
+			Effects_MarkLayers(s_effects.variants[v].first_layer, s_effects.variants[v].layer_count, 0);
+	}
+}
+
+/* Reads how long the six-way flipbooks, sprite flipbook files and volumes in use play. */
 static void Effects_ReadAssetLengths(void) {
 	char path[192];
 	s_effects.sixway_seconds =
@@ -2583,15 +2683,19 @@ static void Effects_ReadAssetLengths(void) {
 	s_effects.volume_seconds =
 		calloc(s_effects.volume_count ? (size_t)s_effects.volume_count : 1, sizeof(float));
 	for (int i = 0; s_effects.sixway_seconds && i < s_effects.sixway_count; ++i) {
+		if (!XwaEffects_SixwayUsed(i))
+			continue;
 		snprintf(path, sizeof path, "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.sixways[i]);
 		s_effects.sixway_seconds[i] = Effects_AssetSeconds(path, 0);
 	}
 	for (int i = 0; s_effects.volume_seconds && i < s_effects.volume_count; ++i) {
+		if (!XwaEffects_VolumeUsed(i))
+			continue;
 		snprintf(path, sizeof path, "%s/%s.yaml", XWA_EFFECTS_VOLUME_DIR, s_effects.volumes[i]);
 		s_effects.volume_seconds[i] = Effects_AssetSeconds(path, 1);
 	}
 	for (int i = 0; i < s_effects.flat_count; ++i) {
-		if (s_effects.flats[i].kind != XWA_EFFECT_FLAT_FILE)
+		if (s_effects.flats[i].kind != XWA_EFFECT_FLAT_FILE || !s_effects.flats[i].used)
 			continue;
 		snprintf(path, sizeof path, "%s/%s_sprite.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.flats[i].name);
 		s_effects.flats[i].seconds = Effects_AssetSeconds(path, 0);
@@ -2646,6 +2750,8 @@ static void Effects_FreeTables(void) {
 	free(s_effects.volumes);
 	free(s_effects.sixway_seconds);
 	free(s_effects.volume_seconds);
+	free(s_effects.sixway_used);
+	free(s_effects.volume_used);
 	free(s_effects.emitters);
 	free(s_effects.lights);
 	free(s_effects.flats);
@@ -2786,14 +2892,22 @@ static int Effects_Build(void) {
 						   "there's no effect named %s; that while_dying entry is ignored",
 						   entry->effect_name);
 	}
+	Effects_MarkUsed();
 	Effects_ReadAssetLengths();
-	if (!s_quiet && (s_effects.effect_count || rule_count))
+	if (!s_quiet && (s_effects.effect_count || rule_count)) {
+		int sixways = 0, flats = 0, volumes = 0;
+		for (int i = 0; i < s_effects.sixway_count; ++i)
+			sixways += XwaEffects_SixwayUsed(i);
+		for (int i = 0; i < s_effects.flat_count; ++i)
+			flats += XwaEffects_FlatUsed(i);
+		for (int i = 0; i < s_effects.volume_count; ++i)
+			volumes += XwaEffects_VolumeUsed(i);
 		Aeron_LogInfo(EFFECTS_LOG,
-					  "effects: %d effects, %d emitters, %d lights, rules for %d causes, %d six-way flipbooks, %d "
-					  "sprite flipbooks and image groups, %d volumes",
+					  "effects: %d effects, %d emitters, %d lights, rules for %d causes; in use: %d six-way "
+					  "flipbooks, %d sprite flipbooks and image groups, %d volumes",
 					  s_effects.effect_count, s_effects.emitter_count, s_effects.light_count, rule_count,
-					  s_effects.sixway_count,
-					  s_effects.flat_count, s_effects.volume_count);
+					  sixways, flats, volumes);
+	}
 	return s_problemCount;
 }
 
@@ -3000,6 +3114,20 @@ int XwaEffects_FlatAt(int index, int* group, const char** name) {
 }
 
 int XwaEffects_SixwayCount(void) { return s_effects.sixway_count; }
+
+int XwaEffects_SixwayUsed(int index) {
+	return index >= 0 && index < s_effects.sixway_count && s_effects.sixway_used &&
+		   s_effects.sixway_used[index];
+}
+
+int XwaEffects_FlatUsed(int index) {
+	return index >= 0 && index < s_effects.flat_count && s_effects.flats[index].used;
+}
+
+int XwaEffects_VolumeUsed(int index) {
+	return index >= 0 && index < s_effects.volume_count && s_effects.volume_used &&
+		   s_effects.volume_used[index];
+}
 
 const char* XwaEffects_SixwayAt(int index) {
 	return index >= 0 && index < s_effects.sixway_count ? s_effects.sixways[index] : "";
@@ -3364,14 +3492,6 @@ void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_
 												XWA_EFFECT_KEY_FRAMES_PER_S, 1);
 }
 
-/* The index of `name` in a list of names, or -1. */
-static int Effects_NameIndex(char (*list)[XWA_EFFECT_NAME_MAX], int count, const char* name) {
-	for (int i = 0; i < count; ++i)
-		if (strcmp(list[i], name) == 0)
-			return i;
-	return -1;
-}
-
 /* When a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it never ends by
    itself: it loops, or it plays for as long as its effect lasts. */
 static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTiming* timing) {
@@ -3433,11 +3553,18 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 	}
 }
 
-/* When the last copy of the layers `first` to `first + count - 1` ends, for the lifetime of the explosion of
-   `record`, which has an object: in seconds, 0 when none ends. A layer of variants counts with its variant's
-   layers. */
+/* Returns whether `layer` plays a six-way flipbook or a sprite flipbook file. Only these count for
+   `lifetime_ms: flipbook`. */
+static int Effects_PlaysFlipbook(const XwaEffectLayer* layer) {
+	return layer->kind == XWA_EFFECT_LAYER_SIXWAY ||
+		   (layer->kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group <= 0);
+}
+
+/* Returns when the last copy of layers `first` to `first + count - 1` ends, in seconds, for the lifetime of
+   the explosion of `record`, which has an object. Returns 0 when none ends. A layer of variants counts with
+   its variant's layers. With `flipbooks`, only the layers that play a six-way or sprite flipbook count. */
 static double Effects_LayersEnd(const XwaExplosionRecord* record, uint32_t explosion_id, int first, int count,
-								int depth) {
+								int flipbooks, int depth) {
 	double seconds = 0.0;
 	for (int k = first; k < first + count; ++k) {
 		const XwaEffectLayer* layer = &s_effects.layers[k];
@@ -3447,9 +3574,11 @@ static double Effects_LayersEnd(const XwaExplosionRecord* record, uint32_t explo
 			const XwaEffectVariant* variant = XwaEffects_Variant(XwaEffects_LayerVariant(record, explosion_id, k));
 			if (variant && depth < 8)
 				seconds = fmax(seconds, Effects_LayersEnd(record, explosion_id, variant->first_layer,
-														  variant->layer_count, depth + 1));
+														  variant->layer_count, flipbooks, depth + 1));
 			continue;
 		}
+		if (flipbooks && !Effects_PlaysFlipbook(layer))
+			continue;
 		const int copies = XwaEffects_CopyCount(record, explosion_id, k);
 		for (int c = 0; c < copies; ++c) {
 			XwaEffectCopyTiming timing;
@@ -3465,7 +3594,7 @@ uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t exp
 	const XwaEffectVariant* variant = effect && record->variant < effect->variant_count
 										  ? XwaEffects_Variant(effect->first_variant + record->variant)
 										  : NULL;
-	if (!variant || effect->lifetime_images)
+	if (!variant)
 		return 0;
 	double seconds = 0.0;
 	if (effect->has_lifetime) {
@@ -3473,7 +3602,8 @@ uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t exp
 									  XWA_EFFECT_KEY_LIFETIME, 1) *
 				  0.001;
 	} else {
-		seconds = Effects_LayersEnd(record, explosion_id, variant->first_layer, variant->layer_count, 0);
+		seconds = Effects_LayersEnd(record, explosion_id, variant->first_layer, variant->layer_count,
+									effect->lifetime_flipbook, 0);
 	}
 	/* to the next tick: the game ends the explosion on the first step after its lifetime */
 	const double ticks = ceil(seconds / 0.004 - 1e-6);
