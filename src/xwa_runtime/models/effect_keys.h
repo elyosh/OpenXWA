@@ -181,7 +181,7 @@ typedef struct XwaEffectKeyGroup {
 typedef struct XwaEffectKeyInfo {
 	const char* name;
 	/* what the editor calls the setting, such as "Rate per second". Keys that the editor doesn't show, such
-	   as the file's sections and the rules, have none. */
+	   as the file's sections, have none. */
 	const char* label;
 	uint32_t where;
 	uint8_t type;    /* XwaEffectValueType */
@@ -235,6 +235,9 @@ typedef struct XwaEffectKeyInfo {
 	uint8_t length_limit; /* a length's limit, which only a share of the source's length has */
 	/* an empty map means the same as no map, so the editor removes the map when a change leaves it empty */
 	uint8_t drop_when_empty;
+	/* for a rule's key: what its cause must allow for the editor to show the key, an XwaEffectCauseFact bit
+	   (effect_records.h), or 0 */
+	uint8_t cause_needs;
 } XwaEffectKeyInfo;
 
 /* A table of keys, with what the editor needs about it. */

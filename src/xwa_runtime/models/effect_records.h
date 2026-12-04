@@ -69,6 +69,20 @@ const char* XwaEffectCause_Name(int cause);
 /* Whether the cause is an explosion's, rather than an event's without one. */
 int XwaEffectCause_HasExplosion(int cause);
 
+/* What can be true of a cause's explosions, for the rules' keys that the effect editor shows. */
+typedef enum XwaEffectCauseFact {
+	XWA_EFFECT_CAUSE_HAS_WEAPON = 1u << 0, /* it can have a weapon, which the `weapon` entries match */
+	XWA_EFFECT_CAUSE_ON_SHIELDS = 1u << 1, /* it can be a hit on shields, which the `shielded` part takes */
+	XWA_EFFECT_CAUSE_DROPPED = 1u << 2,    /* the game can drop it, and `draw_dropped` says if it's drawn */
+} XwaEffectCauseFact;
+
+/* For the effect editor: when the cause happens, and what its source is, which the `genus` and `type` entries
+   match, such as "the craft". */
+const char* XwaEffectCause_Help(int cause);
+const char* XwaEffectCause_Source(int cause);
+/* The cause's XwaEffectCauseFact bits. */
+unsigned XwaEffectCause_Facts(int cause);
+
 /* XwaExplosionRecord.flags. */
 enum {
 	/* local_position is set. */

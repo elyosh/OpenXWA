@@ -703,29 +703,34 @@ static const XwaEffectKeyInfo RATE_KEYS[] = {
 	(XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_DYING_RULE |                    \
 	 XWA_EFFECT_WHERE_MODEL_RULE | XWA_EFFECT_WHERE_MODEL_SHIELDED | XWA_EFFECT_WHERE_MODEL_DYING)
 
+/* In the order the game tries them (Effects_RuleEffect, Effects_TableEffect): the `shielded` part first for a hit
+   on shields, then weapon, type, genus and default. */
 static const XwaEffectKeyInfo RULE_KEYS[] = {
-	{ .name = "default", .where = RULE_ALL, .type = XWA_EFFECT_VALUE_NAME,
-	  .names = XWA_EFFECT_NAMES_EFFECT, .words = W_NONE, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "The effect for this cause, or none." },
-	{ .name = "genus",
-	  .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_DYING_RULE,
-	  .type = XWA_EFFECT_VALUE_MAP, .names = XWA_EFFECT_NAMES_GENUS, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "Effects by the genus of what blew up or was hit." },
-	{ .name = "type",
-	  .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_DYING_RULE,
-	  .type = XWA_EFFECT_VALUE_MAP, .names = XWA_EFFECT_NAMES_OBJECT_TYPE, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "Effects by the object type of what blew up or was hit." },
-	{ .name = "weapon",
+	{ .name = "shielded", .label = "On shields", .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_MODEL_RULE,
+	  .type = XWA_EFFECT_VALUE_MAP, .sub_table = XWA_EFFECT_KEYS_RULE, .cause_needs = XWA_EFFECT_CAUSE_ON_SHIELDS,
+	  .help = "For a hit on a target that still had shields. These entries come first; when none matches, the "
+			  "rule's other entries are tried." },
+	{ .name = "weapon", .label = "By weapon",
 	  .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_MODEL_RULE |
 			   XWA_EFFECT_WHERE_MODEL_SHIELDED,
 	  .type = XWA_EFFECT_VALUE_MAP, .names = XWA_EFFECT_NAMES_WEAPON, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "Effects by the weapon of a hit or a detonation." },
-	{ .name = "shielded", .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_MODEL_RULE,
-	  .type = XWA_EFFECT_VALUE_MAP, .sub_table = XWA_EFFECT_KEYS_RULE,
-	  .help = "For a hit on a target that still had shields: an effect's name, or a rule of its own." },
-	{ .name = "draw_dropped", .where = XWA_EFFECT_WHERE_CAUSE_RULE, .type = XWA_EFFECT_VALUE_BOOL,
-	  .default_yaml = "true", .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "Draws the explosions that the game dropped because there were too many." },
+	  .cause_needs = XWA_EFFECT_CAUSE_HAS_WEAPON, .help = "Effects by the weapon of a hit or a detonation." },
+	{ .name = "type", .label = "By object type",
+	  .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_DYING_RULE,
+	  .type = XWA_EFFECT_VALUE_MAP, .names = XWA_EFFECT_NAMES_OBJECT_TYPE, .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .help = "Effects by the object type of what blew up or was hit." },
+	{ .name = "genus", .label = "By genus",
+	  .where = XWA_EFFECT_WHERE_CAUSE_RULE | XWA_EFFECT_WHERE_SHIELDED_RULE | XWA_EFFECT_WHERE_DYING_RULE,
+	  .type = XWA_EFFECT_VALUE_MAP, .names = XWA_EFFECT_NAMES_GENUS, .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .help = "Effects by the genus of what blew up or was hit." },
+	{ .name = "default", .label = "Otherwise", .where = RULE_ALL, .type = XWA_EFFECT_VALUE_NAME,
+	  .names = XWA_EFFECT_NAMES_EFFECT, .words = W_NONE, .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .help = "The effect when no entry above matches. None draws nothing." },
+	{ .name = "draw_dropped", .label = "Draw dropped", .where = XWA_EFFECT_WHERE_CAUSE_RULE,
+	  .type = XWA_EFFECT_VALUE_BOOL, .default_yaml = "true", .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .cause_needs = XWA_EFFECT_CAUSE_DROPPED,
+	  .help = "Draws the explosions that the game dropped because there were too many. It applies to the "
+			  "explosions that this rule gives an effect." },
 };
 
 static const XwaEffectKeyInfo EMITTER_KEYS[] = {

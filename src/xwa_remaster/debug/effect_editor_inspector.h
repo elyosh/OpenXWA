@@ -180,6 +180,17 @@ AeronConfigNode* EdNode_NewRange(float low, float high, bool integer);
    or a look's choices; or the button that turns one choice into a list. Returns false for other values. */
 bool EdList_Rows(const EdMap& m, const XwaEffectSetting& setting);
 
+/* ---- the page (effect_editor_inspector.cpp) ---- */
+
+/* The problems of the last rebuild about `node` and what's in it, as a list that selects a problem's node. */
+void EdInspector_Problems(const AeronConfigNode* node);
+
+/* ---- a rule's page (effect_editor_rule.cpp) ---- */
+
+/* The page of the rule `name` of the `rules` map: the mod's rule, which the author changes, and under it the
+   stock rule, which the game uses when the mod's rule gives no effect. */
+void EdRule_Draw(const char* name);
+
 /* ---- an effect's or a variant's light (effect_editor_light.cpp) ---- */
 
 /* The row of an effect's or a variant's light, and the rows of its strength and its curve. */

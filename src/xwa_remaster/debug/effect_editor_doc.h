@@ -22,15 +22,17 @@ struct AeronConfigNode;
 /* the bytes of the editor's own state that each undo step keeps (XwaEffectDoc_SetUiState) */
 #define XWA_EFFECT_DOC_UI_STATE_MAX 2048
 
-/* The sections of the file whose entries the library lists. */
+/* The sections of the file whose entries the library lists. The rules are fixed: the library has no new,
+   duplicate, rename or Edit in mod for them, and deleting the mod's rule uses the stock rule again. */
 typedef enum XwaEffectDocSection {
 	XWA_EFFECT_DOC_EFFECTS = 0,
 	XWA_EFFECT_DOC_EMITTERS,
 	XWA_EFFECT_DOC_LIGHTS,
+	XWA_EFFECT_DOC_RULES,
 	XWA_EFFECT_DOC_SECTION_COUNT
 } XwaEffectDocSection;
 
-/* "effects", "emitters" or "lights". */
+/* "effects", "emitters", "lights" or "rules". */
 const char* XwaEffectDoc_SectionKey(XwaEffectDocSection section);
 
 /* The editor opens and closes: the problems of the rebuilds go to the document while it's open. */

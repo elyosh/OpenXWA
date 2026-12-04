@@ -16,34 +16,68 @@
 
 /* Modern port module; no original counterpart. */
 
-static const char* const s_causeNames[XWA_EFFECT_CAUSE_COUNT] = {
-	"unrecorded",
-	"craft_destroyed",
-	"hull_explosion",
-	"dying_fragment",
-	"part_fragment",
-	"breakup_cloud",
-	"component_destroyed",
-	"part_destroyed",
-	"rubble_destroyed",
-	"warhead_hit",
-	"warhead_detonated",
-	"shot_destroyed",
-	"shot_hit_shot",
-	"laser_spark",
-	"mag_pulse_spark",
-	"static_hit",
-	"static_destroyed",
-	"emplacement_collision",
-	"chaff",
-	"death_star_node",
-	"death_star_reactor_hit",
-	"death_star_reactor_blast",
-	"death_star_shockwave",
-	"launched",
-	"part_detached",
-	"scrape",
-	"cockpit_hit",
+/* Each cause's name, as mod files write it. For the effect editor, also when the cause happens, what its
+   source is (modding/reference/effect_causes.md), and its XwaEffectCauseFact bits. */
+static const struct {
+	const char* name;
+	const char* help;
+	const char* source;
+	unsigned facts;
+} s_causes[XWA_EFFECT_CAUSE_COUNT] = {
+	{ "unrecorded",
+	  "An explosion from a film of an older OpenXWA. Its object type entries match the explosion's own type.",
+	  "the explosion", 0 },
+	{ "craft_destroyed",
+	  "A craft blows up: a fighter, a transport, a starship, a station, a utility craft, a buoy, a pilot or "
+	  "an emplacement.",
+	  "the craft", 0 },
+	{ "hull_explosion",
+	  "A dying capital ship, or another ship without a fuselage, explodes at a point of its hull, many times "
+	  "while it dies.",
+	  "the ship", XWA_EFFECT_CAUSE_DROPPED },
+	{ "dying_fragment", "A dying fighter, or a ship with a fuselage, throws off small burning fragments.",
+	  "the craft", 0 },
+	{ "part_fragment", "A part that broke off a craft throws off small burning fragments.", "the part", 0 },
+	{ "breakup_cloud",
+	  "A dying capital ship's explosions along its length, a few seconds before it blows up.", "the ship",
+	  0 },
+	{ "component_destroyed", "A component of a craft is destroyed, such as a turret or a generator.",
+	  "the craft", XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_DROPPED },
+	{ "part_destroyed", "A part that broke off a craft blows up when its time runs out.", "the part", 0 },
+	{ "rubble_destroyed", "Rubble blows up.", "the rubble", 0 },
+	{ "warhead_hit", "A warhead hits a craft.", "the craft",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_ON_SHIELDS | XWA_EFFECT_CAUSE_DROPPED },
+	{ "warhead_detonated", "A warhead detonates on its own: its time ran out, or it lost its target.",
+	  "the warhead", XWA_EFFECT_CAUSE_HAS_WEAPON },
+	{ "shot_destroyed", "A shot that isn't a laser runs out.", "the shot", XWA_EFFECT_CAUSE_HAS_WEAPON },
+	{ "shot_hit_shot", "A shot hits another shot, such as a warhead shot down.", "the shot",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON },
+	{ "laser_spark", "A laser hits a craft.", "the craft",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_ON_SHIELDS | XWA_EFFECT_CAUSE_DROPPED },
+	{ "mag_pulse_spark", "A mag pulse hits a craft, with the hit effects option off.", "the craft",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_ON_SHIELDS | XWA_EFFECT_CAUSE_DROPPED },
+	{ "static_hit", "A shot hits a mine, an asteroid or a Death Star segment without destroying it.",
+	  "the object", XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_DROPPED },
+	{ "static_destroyed", "A shot destroys a mine or an asteroid.", "the object",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_DROPPED },
+	{ "emplacement_collision", "An emplacement hits a craft.", "the emplacement", 0 },
+	{ "chaff", "A craft drops chaff that the game doesn't draw as particles.", "the craft", 0 },
+	{ "death_star_node", "A Death Star power node or power source is destroyed.", "the node",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON | XWA_EFFECT_CAUSE_DROPPED },
+	{ "death_star_reactor_hit", "A shot hits the Death Star's reactor.", "the reactor",
+	  XWA_EFFECT_CAUSE_HAS_WEAPON },
+	{ "death_star_reactor_blast", "The Death Star's reactor blows up: 36 explosions over about 10 seconds.",
+	  "the reactor", 0 },
+	{ "death_star_shockwave", "The 5 rings of the reactor's shockwave.", "the reactor", 0 },
+	{ "launched",
+	  "A flare or a warhead is launched. Its effect lasts while the flare or the warhead is there.",
+	  "the flare or the warhead", XWA_EFFECT_CAUSE_HAS_WEAPON },
+	{ "part_detached",
+	  "A part breaks off a craft. The genus and object type entries match the craft that lost it.",
+	  "the part", 0 },
+	{ "scrape", "A craft scrapes a surface fast enough.", "what it scrapes", 0 },
+	{ "cockpit_hit", "A hit gets through the player's shields, seen from the cockpit.", "the player's craft",
+	  0 },
 };
 
 static uint32_t s_tick;
@@ -74,7 +108,19 @@ static uint32_t s_lastHitTick;
 static XwaExplosionRecord* s_lastHitRecord;
 
 const char* XwaEffectCause_Name(int cause) {
-	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causeNames[cause] : s_causeNames[0];
+	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causes[cause].name : s_causes[0].name;
+}
+
+const char* XwaEffectCause_Help(int cause) {
+	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causes[cause].help : s_causes[0].help;
+}
+
+const char* XwaEffectCause_Source(int cause) {
+	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causes[cause].source : s_causes[0].source;
+}
+
+unsigned XwaEffectCause_Facts(int cause) {
+	return cause > 0 && cause < XWA_EFFECT_CAUSE_COUNT ? s_causes[cause].facts : s_causes[0].facts;
 }
 
 int XwaEffectCause_HasExplosion(int cause) { return cause < XWA_EFFECT_CAUSE_LAUNCHED; }

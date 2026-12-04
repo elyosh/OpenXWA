@@ -510,6 +510,32 @@ const XwaEffectVariant* XwaEffects_EffectVariant(int effect, int variant);
 /* The index of the effect named `name`, or -1. */
 int XwaEffects_Find(const char* name);
 
+/* ---- the rules that the effect editor shows ---- */
+
+typedef enum XwaEffectRuleGroup {
+	XWA_EFFECT_RULES_EXPLOSIONS = 0,
+	XWA_EFFECT_RULES_EVENTS,   /* the causes of events without an explosion */
+	XWA_EFFECT_RULES_CRAFT,    /* `dying` and `chaff`, for a craft while it dies or drops chaff */
+	XWA_EFFECT_RULES_UNLISTED, /* `unrecorded`, which only the films of older versions need */
+} XwaEffectRuleGroup;
+
+/* A rule of the `rules` map: a cause's, or `dying` or `chaff`, which aren't causes. */
+typedef struct XwaEffectRuleInfo {
+	const char* name;   /* its key in `rules` */
+	const char* help;   /* when it applies */
+	const char* source; /* what its genus and object type entries match, such as "the craft" */
+	unsigned facts;     /* XwaEffectCauseFact bits */
+	uint32_t where;     /* its place in XWA_EFFECT_KEYS_RULE: XWA_EFFECT_WHERE_CAUSE_RULE or _DYING_RULE */
+	uint8_t group;      /* XwaEffectRuleGroup */
+} XwaEffectRuleInfo;
+
+/* The rules in the docs' order: the causes', then `dying` and `chaff`, then `unrecorded`. The chaff objects'
+   cause has no rule of its own, as its name is the `chaff` rule's. */
+int XwaEffects_RuleCount(void);
+const XwaEffectRuleInfo* XwaEffects_Rule(int index);
+/* The rule that `name` names in `rules`, or NULL. */
+const XwaEffectRuleInfo* XwaEffects_FindRule(const char* name);
+
 /* Picks the effect and variant for the explosion described by `record`. `explosion_id` and the record's start
  * tick select the variant: pass the explosion's slot, or XwaEffectHash_WorldPoint of its position when it has
  * no slot. A record without a cause takes the `unrecorded` rule, whose `type` entries match the record's

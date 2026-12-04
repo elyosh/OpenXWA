@@ -1,7 +1,8 @@
 /*
  * The effect editor's library, on the left: the effects, the emitters and the lights of both files, each
  * marked stock, mod, or mod replacing stock, with a search, and new, duplicate, rename, delete and Edit in
- * mod. Built only with the debug UI.
+ * mod. Its Rules tab lists every rule instead, marked mod when the mod has a rule for it, and its only action
+ * is Back to stock. Built only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"
@@ -10,6 +11,7 @@
 #include "xwa_remaster/debug/widgets.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -35,7 +37,7 @@ struct NamePopup {
 
 NamePopup s_popup;
 
-const char* const TAB_LABELS[XWA_EFFECT_DOC_SECTION_COUNT] = { "Effects", "Emitters", "Lights" };
+const char* const TAB_LABELS[XWA_EFFECT_DOC_SECTION_COUNT] = { "Effects", "Emitters", "Lights", "Rules" };
 
 std::vector<Entry> Library_Entries(XwaEffectDocSection section) {
 	std::vector<Entry> entries;
@@ -223,6 +225,84 @@ void Library_Actions(XwaEffectDocSection section, const Entry& entry, bool menu)
 		});
 }
 
+/* The Rules tab's list: every rule that the game reads, under its heading, and Back to stock for the selected
+   one. Clicking a rule shows the mod's rule and the stock rule in the inspector. */
+void Library_Rules(void) {
+	static const char* const headings[] = { "Explosions", "Events", "Craft" };
+	const AeronConfigNode* mod = XwaEffectDoc_ModSection(XWA_EFFECT_DOC_RULES, 0);
+	XwaEffectDocSection selected_section;
+	const char* selected_name = nullptr;
+	const bool has_selected = EdPath_EntryOf(&g_ed.selection, &selected_section, &selected_name) &&
+							  selected_section == XWA_EFFECT_DOC_RULES;
+	const char* current = nullptr;
+	const float buttons_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
+	if (ImGui::BeginChild("entries", ImVec2(0.0f, -buttons_h), ImGuiChildFlags_None)) {
+		int shown = 0, group = -1;
+		for (int i = 0; i < XwaEffects_RuleCount(); ++i) {
+			const XwaEffectRuleInfo* rule = XwaEffects_Rule(i);
+			if (rule->group == XWA_EFFECT_RULES_UNLISTED ||
+				(g_ed.search[0] && !strstr(rule->name, g_ed.search)))
+				continue;
+			if (rule->group != group) {
+				group = rule->group;
+				ImGui::SeparatorText(headings[group]);
+			}
+			++shown;
+			const bool in_mod = AeronConfigNode_MapGet(mod, rule->name) != nullptr;
+			const bool is_selected = has_selected && strcmp(selected_name, rule->name) == 0;
+			if (is_selected)
+				current = rule->name;
+			ImGui::PushID(rule->name);
+			const ImVec2 start = ImGui::GetCursorScreenPos();
+			const float right = start.x + ImGui::GetContentRegionAvail().x;
+			if (ImGui::Selectable("##rule", is_selected, ImGuiSelectableFlags_AllowOverlap,
+								  ImVec2(0.0f, ImGui::GetTextLineHeight())))
+				Ed_OpenEntry(XWA_EFFECT_DOC_RULES, rule->name);
+			EdW::HelpTooltip(rule->help);
+			if (in_mod && ImGui::BeginPopupContextItem("rule_menu")) {
+				if (ImGui::MenuItem("Back to stock")) {
+					const std::string name = rule->name;
+					Ed_Queue([name] {
+						if (XwaEffectDoc_Delete(XWA_EFFECT_DOC_RULES, name.c_str()))
+							Ed_OpenEntry(XWA_EFFECT_DOC_RULES, name.c_str());
+					});
+				}
+				ImGui::EndPopup();
+			}
+			ImDrawList* list = ImGui::GetWindowDrawList();
+			const float line = ImGui::GetTextLineHeight();
+			if (in_mod)
+				list->AddCircleFilled(ImVec2(start.x + line * 0.5f, start.y + line * 0.5f), line * 0.18f,
+									  EdW::COLOR_MOD);
+			const float x = start.x + line + 4.0f;
+			list->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_Text), rule->name);
+			const char* tag = in_mod ? "mod" : "stock";
+			const float tag_w = ImGui::CalcTextSize(tag).x;
+			if (right - tag_w > x + ImGui::CalcTextSize(rule->name).x + 8.0f)
+				list->AddText(ImVec2(right - tag_w, start.y), in_mod ? EdW::COLOR_MOD : EdW::COLOR_STOCK,
+							  tag);
+			ImGui::PopID();
+		}
+		if (!shown)
+			ImGui::TextDisabled("Nothing matches.");
+	}
+	ImGui::EndChild();
+
+	ImGui::Separator();
+	const bool in_mod = current && AeronConfigNode_MapGet(mod, current);
+	ImGui::BeginDisabled(!in_mod);
+	if (ImGui::Button("Back to stock") && in_mod) {
+		const std::string name = current;
+		Ed_Queue([name] {
+			if (XwaEffectDoc_Delete(XWA_EFFECT_DOC_RULES, name.c_str()))
+				Ed_OpenEntry(XWA_EFFECT_DOC_RULES, name.c_str());
+		});
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Removes the mod's rule, so the stock rule gives every effect again (Delete).");
+}
+
 } /* namespace */
 
 void EdLibrary_Draw(void) {
@@ -231,7 +311,8 @@ void EdLibrary_Draw(void) {
 			g_ed.library_folded = false, g_ed.respawn = true;
 		return;
 	}
-	if (ImGui::BeginTabBar("sections")) {
+	/* the tabs shrink rather than scroll, so that all of them show in a narrow library */
+	if (ImGui::BeginTabBar("sections", ImGuiTabBarFlags_FittingPolicyShrink)) {
 		/* the tab follows the selection, as when an emitter is opened from its layer; ImGui shows a tab that
 		   it's asked to select from the next frame */
 		static int shown = -1;
@@ -252,6 +333,12 @@ void EdLibrary_Draw(void) {
 		ImGui::EndTabBar();
 	}
 	const XwaEffectDocSection section = (XwaEffectDocSection)g_ed.library_tab;
+	if (section == XWA_EFFECT_DOC_RULES) {
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputTextWithHint("##search", "Search", g_ed.search, sizeof g_ed.search);
+		Library_Rules();
+		return;
+	}
 
 	ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
 	ImGui::InputTextWithHint("##search", "Search", g_ed.search, sizeof g_ed.search);

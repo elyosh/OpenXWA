@@ -46,6 +46,7 @@ enum EdSelKind {
 	ED_SEL_DYING_ENTRY,
 	ED_SEL_EMITTER,
 	ED_SEL_LIGHT,
+	ED_SEL_RULE, /* rules / NAME: the mod's rule and the stock rule show together */
 };
 
 void EdPath_Clear(EdPath* path);
@@ -64,7 +65,8 @@ const AeronConfigNode* EdPath_Resolve(const EdPath* path);
 EdSelKind EdPath_Kind(const EdPath* path);
 /* Whether the path is an effect's own variant: effects / NAME / variants / N. */
 bool EdPath_IsEffectVariant(const EdPath* path);
-/* Drops its last segments until it resolves to something that can be selected. */
+/* Drops its last segments until it resolves to something that can be selected. A rule's path stays, in the
+   mod tree when the mod has the rule, else in the stock tree. */
 void EdPath_Fix(EdPath* path);
 /* The section and the name of the entry the path is in, or false. */
 bool EdPath_EntryOf(const EdPath* path, XwaEffectDocSection* section, const char** name);

@@ -2897,6 +2897,70 @@ int XwaEffects_Find(const char* name) {
 
 int XwaEffects_EmitterCount(void) { return s_effects.emitter_count; }
 
+/* ---- the rules that the effect editor shows ---- */
+
+static XwaEffectRuleInfo s_ruleInfos[RULE_COUNT];
+static int s_ruleInfoCount;
+
+static void Effects_ListRules(void) {
+	if (s_ruleInfoCount)
+		return;
+	for (int cause = 1; cause < XWA_EFFECT_CAUSE_COUNT; ++cause) {
+		if (cause == XWA_EFFECT_CAUSE_CHAFF)
+			continue;
+		s_ruleInfos[s_ruleInfoCount++] = (XwaEffectRuleInfo) {
+			XwaEffectCause_Name(cause),
+			XwaEffectCause_Help(cause),
+			XwaEffectCause_Source(cause),
+			XwaEffectCause_Facts(cause),
+			XWA_EFFECT_WHERE_CAUSE_RULE,
+			XwaEffectCause_HasExplosion(cause) ? XWA_EFFECT_RULES_EXPLOSIONS : XWA_EFFECT_RULES_EVENTS,
+		};
+	}
+	s_ruleInfos[s_ruleInfoCount++] = (XwaEffectRuleInfo) {
+		"dying",
+		"A craft dies before it blows up, for up to 11 seconds. The effect plays on the craft for that time.",
+		"the craft",
+		0,
+		XWA_EFFECT_WHERE_DYING_RULE,
+		XWA_EFFECT_RULES_CRAFT,
+	};
+	s_ruleInfos[s_ruleInfoCount++] = (XwaEffectRuleInfo) {
+		"chaff",
+		"A craft drops chaff. The effect plays on the craft from the first chaff it drops to the last.",
+		"the craft",
+		0,
+		XWA_EFFECT_WHERE_DYING_RULE,
+		XWA_EFFECT_RULES_CRAFT,
+	};
+	s_ruleInfos[s_ruleInfoCount++] = (XwaEffectRuleInfo) {
+		XwaEffectCause_Name(XWA_EFFECT_CAUSE_NONE),
+		XwaEffectCause_Help(XWA_EFFECT_CAUSE_NONE),
+		XwaEffectCause_Source(XWA_EFFECT_CAUSE_NONE),
+		0,
+		XWA_EFFECT_WHERE_CAUSE_RULE,
+		XWA_EFFECT_RULES_UNLISTED,
+	};
+}
+
+int XwaEffects_RuleCount(void) {
+	Effects_ListRules();
+	return s_ruleInfoCount;
+}
+
+const XwaEffectRuleInfo* XwaEffects_Rule(int index) {
+	Effects_ListRules();
+	return index >= 0 && index < s_ruleInfoCount ? &s_ruleInfos[index] : NULL;
+}
+
+const XwaEffectRuleInfo* XwaEffects_FindRule(const char* name) {
+	Effects_ListRules();
+	for (int i = 0; name && i < s_ruleInfoCount; ++i)
+		if (strcmp(s_ruleInfos[i].name, name) == 0)
+			return &s_ruleInfos[i];
+	return NULL;
+}
+
 const XwaEffectEmitter* XwaEffects_Emitter(int index) {
 	return index >= 0 && index < s_effects.emitter_count ? &s_effects.emitters[index] : NULL;
 }

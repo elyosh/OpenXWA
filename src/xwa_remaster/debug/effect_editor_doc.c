@@ -51,7 +51,8 @@ static struct {
 } s_doc;
 
 const char* XwaEffectDoc_SectionKey(XwaEffectDocSection section) {
-	static const char* const keys[XWA_EFFECT_DOC_SECTION_COUNT] = { "effects", "emitters", "lights" };
+	static const char* const keys[XWA_EFFECT_DOC_SECTION_COUNT] = { "effects", "emitters", "lights",
+																	"rules" };
 	return section >= 0 && section < XWA_EFFECT_DOC_SECTION_COUNT ? keys[section] : "";
 }
 

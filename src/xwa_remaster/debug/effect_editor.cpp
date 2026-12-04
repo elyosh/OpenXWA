@@ -22,7 +22,7 @@
 
 EdState g_ed = [] {
 	EdState state = {};
-	state.library_w = 250.0f;
+	state.library_w = 290.0f;
 	state.inspector_w = 400.0f;
 	state.timeline_h = 200.0f;
 	state.source_m = 20.0f;
@@ -116,6 +116,8 @@ EdSelKind EdPath_Kind(const EdPath* path) {
 		return n == 2 ? ED_SEL_EMITTER : ED_SEL_NONE;
 	if (EdPath_KeyIs(path, 0, "lights"))
 		return n == 2 ? ED_SEL_LIGHT : ED_SEL_NONE;
+	if (EdPath_KeyIs(path, 0, "rules"))
+		return n == 2 && XwaEffects_FindRule(path->seg[1].key) ? ED_SEL_RULE : ED_SEL_NONE;
 	if (!EdPath_KeyIs(path, 0, "effects"))
 		return ED_SEL_NONE;
 	if (n == 2)
@@ -137,6 +139,14 @@ EdSelKind EdPath_Kind(const EdPath* path) {
 }
 
 void EdPath_Fix(EdPath* path) {
+	/* a rule shows even when neither file has it, as its mod's rule can be made from its page */
+	if (path->count >= 2 && EdPath_KeyIs(path, 0, "rules") && path->seg[1].index < 0 &&
+		XwaEffects_FindRule(path->seg[1].key)) {
+		path->count = 2;
+		path->stock =
+			!AeronConfigNode_MapGet(XwaEffectDoc_ModSection(XWA_EFFECT_DOC_RULES, 0), path->seg[1].key);
+		return;
+	}
 	const EdPath before = *path;
 	while (path->count > 0 && (EdPath_Kind(path) == ED_SEL_NONE || !EdPath_Resolve(path)))
 		--path->count;
@@ -411,7 +421,8 @@ static void Ed_DuplicateSelection(void) {
 			else
 				AeronConfigNode_Free(made);
 		});
-	} else if (g_ed.selection.count == 2 && EdPath_EntryOf(&g_ed.selection, &section, &name)) {
+	} else if (g_ed.selection.count == 2 && EdPath_EntryOf(&g_ed.selection, &section, &name) &&
+			   section != XWA_EFFECT_DOC_RULES) {
 		char entry[XWA_EFFECT_NAME_MAX], copy[XWA_EFFECT_NAME_MAX];
 		snprintf(entry, sizeof entry, "%s", name);
 		XwaEffectDoc_FreeName(section, entry, copy, sizeof copy);

@@ -157,8 +157,11 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 			title[0] = '\0';
 			break;
 	}
-	if (g_ed.has_back && kind == ED_SEL_EMITTER) {
-		if (EdW::IconButton("##back", EdW::ICON_BACK, "Back to the layer")) {
+	/* an emitter opened from its layer, or an effect opened from a rule */
+	if (g_ed.has_back && (kind == ED_SEL_EMITTER || kind == ED_SEL_EFFECT)) {
+		if (EdW::IconButton("##back", EdW::ICON_BACK,
+							EdPath_Kind(&g_ed.back) == ED_SEL_RULE ? "Back to the rule"
+																   : "Back to the layer")) {
 			const EdPath back = g_ed.back;
 			Ed_Queue([back] {
 				g_ed.has_back = false;
@@ -235,37 +238,7 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 		EdW::HelpTooltip("Copies it into the mod under the same name, so you can change it. The mod's copy "
 						 "replaces the stock one.");
 	}
-	/* the problems of the selection */
-	int problems = 0;
-	for (int i = 0; i < XwaEffectDoc_ProblemCount(); ++i) {
-		const AeronConfigNode* at = nullptr;
-		XwaEffectDoc_Problem(i, &at);
-		problems += at && XwaEffectDoc_NodeIsIn(at, node);
-	}
-	if (problems > 0) {
-		ImGui::PushStyleColor(ImGuiCol_Text, EdW::COLOR_WARNING);
-		const bool open = ImGui::TreeNodeEx("##problems", ImGuiTreeNodeFlags_DefaultOpen, "%d %s", problems,
-											problems == 1 ? "problem" : "problems");
-		ImGui::PopStyleColor();
-		if (open) {
-			for (int i = 0; i < XwaEffectDoc_ProblemCount(); ++i) {
-				const AeronConfigNode* at = nullptr;
-				const char* message = XwaEffectDoc_Problem(i, &at);
-				if (!at || !XwaEffectDoc_NodeIsIn(at, node))
-					continue;
-				ImGui::PushID(i);
-				ImGui::PushTextWrapPos(0.0f);
-				if (ImGui::Selectable(message)) {
-					EdPath path;
-					if (EdPath_Find(at, &path))
-						Ed_Select(path);
-				}
-				ImGui::PopTextWrapPos();
-				ImGui::PopID();
-			}
-			ImGui::TreePop();
-		}
-	}
+	EdInspector_Problems(node);
 	ImGui::Separator();
 }
 
@@ -341,11 +314,51 @@ void Inspector_Fallback(const EdMap& layer, const AeronConfigNode* node) {
 
 } /* namespace */
 
+void EdInspector_Problems(const AeronConfigNode* node) {
+	int problems = 0;
+	for (int i = 0; node && i < XwaEffectDoc_ProblemCount(); ++i) {
+		const AeronConfigNode* at = nullptr;
+		XwaEffectDoc_Problem(i, &at);
+		problems += at && XwaEffectDoc_NodeIsIn(at, node);
+	}
+	if (problems == 0)
+		return;
+	ImGui::PushID(node);
+	ImGui::PushStyleColor(ImGuiCol_Text, EdW::COLOR_WARNING);
+	const bool open = ImGui::TreeNodeEx("##problems", ImGuiTreeNodeFlags_DefaultOpen, "%d %s", problems,
+										problems == 1 ? "problem" : "problems");
+	ImGui::PopStyleColor();
+	if (open) {
+		for (int i = 0; i < XwaEffectDoc_ProblemCount(); ++i) {
+			const AeronConfigNode* at = nullptr;
+			const char* message = XwaEffectDoc_Problem(i, &at);
+			if (!at || !XwaEffectDoc_NodeIsIn(at, node))
+				continue;
+			ImGui::PushID(i);
+			ImGui::PushTextWrapPos(0.0f);
+			if (ImGui::Selectable(message)) {
+				EdPath path;
+				if (EdPath_Find(at, &path))
+					Ed_Select(path);
+			}
+			ImGui::PopTextWrapPos();
+			ImGui::PopID();
+		}
+		ImGui::TreePop();
+	}
+	ImGui::PopID();
+}
+
 void EdInspector_Draw(void) {
 	const EdSelKind kind = EdPath_Kind(&g_ed.selection);
+	/* a rule's page shows the mod's rule and the stock rule, which may not exist */
+	if (kind == ED_SEL_RULE) {
+		EdRule_Draw(g_ed.selection.seg[1].key);
+		return;
+	}
 	const AeronConfigNode* node = kind != ED_SEL_NONE ? EdPath_Resolve(&g_ed.selection) : nullptr;
 	if (!node) {
-		ImGui::TextDisabled("Select an effect, a layer, an emitter or a light.");
+		ImGui::TextDisabled("Select an effect, a layer, an emitter, a light or a rule.");
 		return;
 	}
 	Inspector_Header(node, kind);
