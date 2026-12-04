@@ -1244,18 +1244,14 @@ volume:
 effect_bake volume-flipbook <mod>/flight/effects/volumes explosion001
 ```
 
-The two arguments are the folder and the name of the volume.
-
-The command draws the volume with `scene_capture`, which must be next to
-`effect_bake`. It takes about 10 seconds.
+The two arguments are the folder and the name of the volume. The command
+draws the volume with the game's renderer, and takes a few seconds.
 
 | Option | Meaning |
 |-|-|
 | `--pixels N` | The width of each picture, in pixels. 512 by default. |
 | `--sun X,Y,Z` | The direction of the sun: x to the right, y up, z away from the viewer. By default, from the upper left, in front. |
 | `--ambient A` | The brightness of the light from all around. 0 by default. |
-| `--scene-capture PATH` | Where `scene_capture` is. |
-| `--work DIR` | Keeps the pictures of the volume in a new folder `DIR`. By default, they're deleted. |
 
 ## Testing
 

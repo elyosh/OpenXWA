@@ -666,55 +666,6 @@ if(WIN32)
 endif()
 
 if(XWA_BUILD_TOOLS)
-    # The effect tools' shared code: threads, numpy files, text, maths on the grids, and the VDB and EXR readers.
-    set(EFFECT_TOOL_SOURCES
-        tools/effect_bake/tool_threads.c
-        tools/effect_bake/tool_text.c
-        tools/effect_bake/numpy_files.c
-        tools/effect_bake/grid_math.c
-        tools/effect_bake/vdb_read.c
-        tools/effect_bake/exr_read.cc
-        tools/effect_bake/stb_zlib.c)
-
-    # The explosion volume's look fitted to EmberGen's renders.
-    add_executable(volume_fit
-        tools/effect_bake/volume_fit.c
-        tools/effect_bake/volume_fit_march.c
-        tools/effect_bake/volume_fit_solve.c
-        tools/effect_bake/volume_tables.c
-        ${EFFECT_TOOL_SOURCES})
-    target_link_libraries(volume_fit PRIVATE aeron)
-    target_include_directories(volume_fit PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
-        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
-    set_target_properties(volume_fit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-    # Bakes effect assets from EmberGen exports: six-way flipbooks, volumes, and the volumes' flat flipbooks.
-    add_executable(effect_bake
-        tools/effect_bake/effect_bake.c
-        tools/effect_bake/flipbook_bake.c
-        tools/effect_bake/sprite_bake.c
-        tools/effect_bake/sprite_flipbook.c
-        tools/effect_bake/volume_flipbook.c
-        tools/effect_bake/volume_grids.c
-        tools/effect_bake/volume_pack.c
-        tools/effect_bake/sixway_bake.c
-        tools/effect_bake/sixway_calibration.c
-        tools/effect_bake/sixway_light.c
-        tools/effect_bake/sixway_motion.c
-        tools/effect_bake/sixway_pages.c
-        tools/effect_bake/sixway_look.c
-        tools/effect_bake/volume_tables.c
-        ${EFFECT_TOOL_SOURCES})
-    target_include_directories(effect_bake PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
-        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
-    # Its libraries already have stb_image_write.
-    target_compile_definitions(effect_bake PRIVATE STB_ZLIB_NO_WRITE)
-    find_package(zstd REQUIRED CONFIG)
-    # The glow and the sprite flipbooks in BC7, and the optical flow: imgbake.
-    target_link_libraries(effect_bake PRIVATE aeron imgbake imgbake_bc6h $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
-    set_target_properties(effect_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-
     add_executable(mission_dump tools/mission_dump.c)
     target_include_directories(mission_dump PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
