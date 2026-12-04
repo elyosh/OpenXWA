@@ -2,7 +2,7 @@
 #define XWA_REMASTER_DEBUG_EFFECT_EDITOR_ASSETS_H
 
 /* The assets that the effect editor offers for a layer or a look: the mod's six-way flipbooks
- * (flight/effects/flipbooks/NAME_sixway.yaml), flat flipbooks (NAME_flat.yaml) and volumes
+ * (flight/effects/flipbooks/NAME_sixway.yaml), sprite flipbooks (NAME_sprite.yaml) and volumes
  * (flight/effects/volumes/NAME.volume), found on disk, and the image groups: the original game's, and the
  * mod's atlases (resdata/atlas/group_N.yaml). A mission's own art isn't listed. */
 

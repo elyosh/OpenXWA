@@ -124,14 +124,16 @@ static struct {
 		const AeronConfigNode* node;
 	}* lights;
 	int light_count, light_capacity;
-	/* the flat flipbooks of the sprite layers, of the volume layers without a fallback and of the emitters' looks:
-	   their kind (XwaEffectFlatKind), their image group or their name, and for a mission, how many pictures they
-	   have (XwaEffects_LoadMission; 0 when it isn't known) */
+	/* the flat flipbooks of the sprite layers, of the volume layers without a fallback and of the emitters'
+	   looks: their kind (XwaEffectFlatKind), their image group or their name; for an image group and a
+	   mission, how many pictures it has (XwaEffects_LoadMission), and for a sprite flipbook file, how long it
+	   plays at speed 1, in seconds; 0 when it isn't known */
 	struct {
 		uint8_t kind;
 		int group;
 		char name[XWA_EFFECT_NAME_MAX];
 		int images;
+		float seconds;
 	}* flats;
 	int flat_count, flat_capacity;
 	/* While the files are read: the particles layers with `emitter` keys of their own, which are read once both
@@ -849,7 +851,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		}
 		snprintf(layer->asset, sizeof layer->asset, "%s", name);
 	} else if (kind == XWA_EFFECT_LAYER_SPRITE) {
-		/* an image group, or a flat flipbook file */
+		/* an image group, or a sprite flipbook file */
 		const char* name = AeronConfigNode_Type(kind_value) == AERON_CONFIG_STRING
 							   ? AeronConfigNode_String(kind_value, NULL)
 							   : NULL;
@@ -1014,21 +1016,36 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 			ok = Effects_ReadRangeFrom(file, value, "speed", 1e-3f, &layer->speed);
 		}
 	}
-	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME) &&
-		(value = Effects_LayerKey(&maps, "start_ms")))
-		ok = Effects_ReadRangeFrom(file, value, "start_ms", 0.0f, &layer->start_ms);
-	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = Effects_LayerKey(&maps, "frames_per_s"))) {
-		ok = Effects_ReadRangeFrom(file, value, "frames_per_s", 1e-3f, &layer->frames_per_s);
-		layer->has_frames_per_s = 1;
+	/* A sprite flipbook file has its own times and plays as a six-way flipbook does; an image group's
+	   pictures play at frames_per_s, or over duration_ms. */
+	const int sprite_file = kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group <= 0;
+	const int sprite_group = kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group > 0;
+	if (ok && (value = Effects_LayerKey(&maps, "start_ms"))) {
+		if (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME || sprite_file)
+			ok = Effects_ReadRangeFrom(file, value, "start_ms", 0.0f, &layer->start_ms);
+		else if (sprite_group)
+			Effects_Warn(file, value, "an image group has no times, so start_ms is ignored");
 	}
-	if (ok && kind == XWA_EFFECT_LAYER_SIXWAY && (value = Effects_LayerKey(&maps, "loop")))
+	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = Effects_LayerKey(&maps, "frames_per_s"))) {
+		if (sprite_file) {
+			Effects_Warn(file, value, "the flipbook has its own times; use speed. frames_per_s is ignored");
+		} else {
+			ok = Effects_ReadRangeFrom(file, value, "frames_per_s", 1e-3f, &layer->frames_per_s);
+			layer->has_frames_per_s = 1;
+		}
+	}
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || sprite_file) && (value = Effects_LayerKey(&maps, "loop")))
 		ok = Effects_ReadLoop(file, value, layer);
-	else if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = Effects_LayerKey(&maps, "loop")))
+	else if (ok && sprite_group && (value = Effects_LayerKey(&maps, "loop")))
 		ok = Effects_ReadBool(file, value, "loop", &layer->loop);
 	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_RIBBON &&
 		(value = Effects_LayerKey(&maps, "duration_ms"))) {
-		ok = Effects_ReadRangeFrom(file, value, "duration_ms", 1.0f, &layer->duration_ms);
-		layer->has_duration = 1;
+		if (sprite_file) {
+			Effects_Warn(file, value, "the flipbook has its own times; use speed. duration_ms is ignored");
+		} else {
+			ok = Effects_ReadRangeFrom(file, value, "duration_ms", 1.0f, &layer->duration_ms);
+			layer->has_duration = 1;
+		}
 	}
 	if (ok && (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) &&
 		!layer->has_duration) {
@@ -1051,8 +1068,9 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 				Effects_Warn(file, value, "repeat takes one number; %g is used", (double)repeat.low);
 		}
 	}
-	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && !layer->has_duration && !layer->has_frames_per_s) {
-		Effects_Warn(file, map, "a sprite layer needs duration_ms or frames_per_s; it's skipped");
+	if (ok && sprite_group && !layer->has_duration && !layer->has_frames_per_s) {
+		Effects_Warn(file, map,
+					 "a sprite layer of an image group needs duration_ms or frames_per_s; it's skipped");
 		ok = 0;
 	}
 	if (ok && (value = Effects_LayerKey(&maps, "fade_in_ms")))
@@ -1899,6 +1917,15 @@ static int Effects_ReadLookChoice(const SourceFile* file, const AeronConfigNode*
 	return 1;
 }
 
+/* How many of an emitter's look's choices are image groups. The others are sprite flipbook files, which have
+   times. */
+static int Effects_LookGroups(const XwaEffectEmitter* emitter) {
+	int groups = 0;
+	for (int c = 0; c < emitter->look_count; ++c)
+		groups += emitter->look_groups[c] > 0;
+	return groups;
+}
+
 /* An emitter's `look`: none, {sixway: NAME, ...} or {sprite: NAME or GROUP, ...}, where a list of up to
    XWA_EFFECT_LOOK_CHOICES names or groups gives each copy of the layer one of them. It replaces the whole look. */
 static int Effects_ReadLook(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
@@ -1934,7 +1961,8 @@ static int Effects_ReadLook(const SourceFile* file, const AeronConfigNode* node,
 							sixway ? XWA_EFFECT_WHERE_SIXWAY_LOOK : XWA_EFFECT_WHERE_SPRITE_LOOK);
 	const AeronConfigNode* value;
 	if ((value = AeronConfigNode_MapGet(node, "loop"))) {
-		if (sprite || AeronConfigNode_Type(value) == AERON_CONFIG_BOOL) {
+		/* an image group loops all its pictures; a flipbook with times can loop a stretch */
+		if ((sprite && Effects_LookGroups(emitter) > 0) || AeronConfigNode_Type(value) == AERON_CONFIG_BOOL) {
 			if (!Effects_ReadBool(file, value, "look.loop", &emitter->look_loop))
 				return 0;
 		} else {
@@ -2211,14 +2239,26 @@ static int Effects_ReadEmitterKeys(const SourceFile* file, const AeronConfigNode
 		}
 		emitter->trail = -1;
 	}
-	/* `play` that doesn't fit the look plays it over the particle's life. The warning points at `play`, or at
-	   the map when `play` comes from the emitter that the layer changes. */
-	if (ok && emitter->play == XWA_EFFECT_PLAY_SPEED && emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
+	/* `play` that doesn't fit the look plays it over the particle's life: {speed: S} is for flipbooks with
+	   times, {frames_per_s: F} for image groups. When only some of a sprite look's choices don't fit, those
+	   play over the particle's life (lx_birth). The warning points at `play`, or at the map when `play` comes
+	   from the emitter that the layer changes. */
+	const int groups = emitter->look_kind == XWA_EFFECT_LOOK_FLAT ? Effects_LookGroups(emitter) : 0;
+	const int files = emitter->look_kind == XWA_EFFECT_LOOK_FLAT ? emitter->look_count - groups : 0;
+	if (ok && emitter->play == XWA_EFFECT_PLAY_SPEED && groups > 0) {
+		Effects_Warn(
+			file, play ? play : map,
+			"an image group plays with {frames_per_s: F}, not {speed: S}; it plays over the particles' "
+			"life");
+		if (files == 0)
+			emitter->play = XWA_EFFECT_PLAY_LIFE;
+	} else if (ok && emitter->play == XWA_EFFECT_PLAY_FRAMES_PER_S && files > 0) {
 		Effects_Warn(file, play ? play : map,
-					 "a sprite look plays with {frames_per_s: F}, not {speed: S}; it plays "
-					 "over the particles' life");
-		emitter->play = XWA_EFFECT_PLAY_LIFE;
-	} else if (ok && emitter->play == XWA_EFFECT_PLAY_FRAMES_PER_S && emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+					 "the flipbook has its own times; use {speed: S}. It plays over the particles' life");
+		if (groups == 0)
+			emitter->play = XWA_EFFECT_PLAY_LIFE;
+	} else if (ok && emitter->play == XWA_EFFECT_PLAY_FRAMES_PER_S &&
+			   emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
 		Effects_Warn(file, play ? play : map,
 					 "a six-way look plays with {speed: S}, not {frames_per_s: F}; it plays "
 					 "over the particles' life");
@@ -2470,8 +2510,9 @@ static void Effects_ReadFile(const SourceFile* file, const AeronConfigNode* root
 		Effects_ReadRules(file, rules);
 }
 
-/* How long the six-way flipbook or the volume in the mod file `path` plays at speed 1, in seconds: a
-   flipbook's duration_s, or a volume's frames times its frame_seconds. 0 when the file can't be read. */
+/* How long the flipbook or the volume in the mod file `path` plays at speed 1, in seconds: a six-way or
+   sprite flipbook's duration_s, or a volume's frames times its frame_seconds. 0 when the file can't be
+   read. */
 static float Effects_ReadAssetSeconds(const char* path, int volume) {
 	AeronConfigFile* file = NULL;
 	AeronConfigError error;
@@ -2501,7 +2542,7 @@ static float Effects_ReadAssetSeconds(const char* path, int volume) {
 }
 
 /* What the files of the assets say, by path, so that a rebuild reads no file (XwaEffects_Rebuild): the
-   six-way flipbooks' and volumes' lengths, and the flat flipbooks' picture counts. A full read clears it. */
+   lengths of the six-way flipbooks, the sprite flipbook files and the volumes. A full read clears it. */
 typedef struct AssetFact {
 	char path[192];
 	float value;
@@ -2549,37 +2590,19 @@ static void Effects_ReadAssetLengths(void) {
 		snprintf(path, sizeof path, "%s/%s.yaml", XWA_EFFECTS_VOLUME_DIR, s_effects.volumes[i]);
 		s_effects.volume_seconds[i] = Effects_AssetSeconds(path, 1);
 	}
-}
-
-/* How many pictures the flat flipbook file `name` has: its atlas's frames. 0 when it can't be read. */
-static int Effects_FlatFileImages(const char* name) {
-	char path[192];
-	snprintf(path, sizeof path, "%s/%s_flat.yaml", XWA_EFFECTS_FLIPBOOK_DIR, name);
-	const AssetFact* fact = Effects_FindAssetFact(path);
-	if (fact)
-		return (int)fact->value;
-	AeronConfigFile* file = NULL;
-	AeronConfigError error;
-	memset(&error, 0, sizeof error);
-	int images = 0;
-	if (AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, path, &file, &error)) {
-		const AeronConfigNode* frames = AeronConfigNode_MapGet(AeronConfigFile_Root(file), "frames");
-		images = AeronConfigNode_Type(frames) == AERON_CONFIG_SEQUENCE
-					 ? (int)AeronConfigNode_SequenceCount(frames)
-					 : 0;
-		AeronConfigFile_Destroy(file);
+	for (int i = 0; i < s_effects.flat_count; ++i) {
+		if (s_effects.flats[i].kind != XWA_EFFECT_FLAT_FILE)
+			continue;
+		snprintf(path, sizeof path, "%s/%s_sprite.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.flats[i].name);
+		s_effects.flats[i].seconds = Effects_AssetSeconds(path, 0);
 	}
-	Effects_KeepAssetFact(path, (float)images);
-	return images;
 }
 
 void XwaEffects_LoadMission(void) {
 	for (int i = 0; i < s_effects.flat_count; ++i) {
 		const int group = s_effects.flats[i].group;
 		int images = 0;
-		if (s_effects.flats[i].kind == XWA_EFFECT_FLAT_FILE) {
-			images = Effects_FlatFileImages(s_effects.flats[i].name);
-		} else if (s_effects.flats[i].kind == XWA_EFFECT_FLAT_GROUP) {
+		if (s_effects.flats[i].kind == XWA_EFFECT_FLAT_GROUP) {
 			/* the group's images, as SpriteResource_LoadGroup would find them, without loading it: the atlas of
 			   the mod or of the mission's art, or else the original group's images in the catalog */
 			const XwaGeometryAtlas* atlas = XwaFrontendGeometry_FindGroup(group);
@@ -3370,6 +3393,15 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 				return -1.0;
 			return timing->delay_s + fmax(length - timing->start_s, 0.0) / timing->play_speed;
 		case XWA_EFFECT_LAYER_SPRITE:
+			if (layer->image_group <= 0) {
+				/* a sprite flipbook file ends as a six-way flipbook does */
+				if (layer->loop || !(timing->play_speed > 0.0f))
+					return -1.0;
+				length = layer->flat >= 0 && layer->flat < s_effects.flat_count
+							 ? s_effects.flats[layer->flat].seconds
+							 : 0.0;
+				return timing->delay_s + fmax(length - timing->start_s, 0.0) / timing->play_speed;
+			}
 			if (timing->duration_s > 0.0f)
 				return timing->delay_s + timing->duration_s;
 			if (layer->loop)

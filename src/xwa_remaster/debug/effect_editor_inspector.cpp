@@ -293,7 +293,7 @@ void Inspector_Fallback(const EdMap& layer, const AeronConfigNode* node) {
 		return;
 	}
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("By default, the volume's own flat flipbook.");
+	ImGui::TextDisabled("By default, the volume's own sprite flipbook.");
 	if (layer.target.read_only)
 		return;
 	ImGui::SameLine();

@@ -577,7 +577,7 @@ void Value_Asset(const EdMap& m, const XwaEffectSetting& setting) {
 												 (type == AERON_CONFIG_INT || type == AERON_CONFIG_FLOAT));
 	if (key->names == XWA_EFFECT_NAMES_FLAT_OR_GROUP && !m.target.read_only &&
 		type != AERON_CONFIG_SEQUENCE) {
-		static const char* const forms[] = { "a flat flipbook", "an image group" };
+		static const char* const forms[] = { "a sprite flipbook", "an image group" };
 		const int form = EdW::FormMenu("##asset_form", forms, 2, group ? 1 : 0);
 		if (form == 0)
 			EdMap_Set(m, key->name, [] {

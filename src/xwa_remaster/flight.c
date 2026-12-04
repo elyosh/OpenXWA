@@ -4970,20 +4970,24 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 				previous = previous_corners;
 			}
 		}
-		/* A volume's flat flipbook is as bright as its volume: a texel of 1 is its volume_brightness, which
-		 * the volume explosions' brightness takes to the scene's, and a texel of 1 is shown at the classic
-		 * image radiance times the emissive scale (billboards3d.c). The map has no bloom pass, so it keeps 1.
-		 */
+		/* A volume's sprite flipbook is as bright as its volume. aeron multiplies a texel by the flipbook's
+		 * brightness, which gives the volume's radiance, and the volume explosions' brightness scales it to
+		 * the scene's. A flat sprite shows a texel of 1 at the classic image radiance times the emissive
+		 * scale (billboards3d.c), so the strength divides by that. The map has no bloom pass, so it shows the
+		 * stored texels, without the brightness. */
 		float strength = 1.0f;
 		const float image = XwaRemaster_ClassicRadiance() * AeronScene_EmissiveScale();
-		if (!s.map_present && item->volume_brightness > 0.0f && image > 0.0f) {
-			strength = item->volume_brightness * fl_volume_explosion_brightness() / image;
+		if (!s.map_present && item->volume_flipbook && image > 0.0f) {
+			strength = fl_volume_explosion_brightness() / image;
 		}
 		/* The map has no bloom pass, so a colour above 1 is scaled down until its brightest channel is 1,
 		 * which keeps its hue. The item's colour already includes its opacity. */
 		const float brightest = fmaxf(fmaxf(item->color[0], item->color[1]), item->color[2]);
 		if (s.map_present && brightest > item->opacity && brightest > 0.0f) {
 			strength = item->opacity / brightest;
+		}
+		if (s.map_present && item->kind != XWA_EFFECT_ITEM_SIXWAY) {
+			strength /= AeronFlipbookPool_Brightness(XwaEffectLayers_Pool(), item->flat);
 		}
 		const uint32_t index = s.bb_count;
 		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous, strength);
@@ -4993,7 +4997,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		FlBillboard* b = &s.bb[index];
 		b->item = item;
 		b->sixway = item->sixway;
-		b->sixway_time = item->sixway_time;
+		b->sixway_time = item->time;
 		/* an effect's sprite takes its brightness from its tint, not from the billboard's strength */
 		for (int c = 0; c < 3; c++) {
 			b->tint[c] = item->color[c] * strength;
@@ -6107,7 +6111,7 @@ static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
 		 * sprites, and the effect's own light, which doesn't light it */
 		d.smoke_lighting = b->item->smoke_lighting;
 		d.look = &b->item->look;
-		d.loop = b->item->sixway_loop;
+		d.loop = b->item->loop;
 		d.group = b->item->effect_id;
 		d.own_light = b->item->effect_id;
 	}
@@ -6156,7 +6160,9 @@ static void fl_submit_flat_sprite(const FlBillboard* b, const float corners[4][3
 	memset(&d, 0, sizeof d);
 	d.pool = XwaEffectLayers_Pool();
 	d.flipbook = item->flat;
-	d.picture = item->image;
+	d.time = item->time;
+	d.loop = item->loop;
+	d.frames_per_s = item->frames_per_s;
 	d.mirror = item->mirror;
 	d.view_mask = target.view_mask;
 	memcpy(d.color, b->tint, sizeof d.color);

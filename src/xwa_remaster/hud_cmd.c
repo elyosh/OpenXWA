@@ -370,7 +370,7 @@ static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], cons
 		b->half_h = item->half_height;
 		b->rotation = item->roll;
 		b->sixway = item->sixway;
-		b->sixway_time = item->sixway_time;
+		b->sixway_time = item->time;
 		b->item = item;
 	}
 }
@@ -431,7 +431,9 @@ static void cmd_submit_billboards(void) {
 			memset(&flat, 0, sizeof flat);
 			flat.pool = XwaEffectLayers_Pool();
 			flat.flipbook = b->item->flat;
-			flat.picture = b->item->image;
+			flat.time = b->item->time;
+			flat.loop = b->item->loop;
+			flat.frames_per_s = b->item->frames_per_s;
 			flat.mirror = b->item->mirror;
 			cmd_effect_color(b->item, flat.color);
 			flat.color[3] = b->item->opacity;
@@ -448,7 +450,7 @@ static void cmd_submit_billboards(void) {
 			if (b->item) {
 				six.smoke_lighting = b->item->smoke_lighting;
 				six.look = &b->item->look;
-				six.loop = b->item->sixway_loop;
+				six.loop = b->item->loop;
 				six.group = b->item->effect_id;
 			}
 			cmd_sprite_corners(b, right, up, six.corners);

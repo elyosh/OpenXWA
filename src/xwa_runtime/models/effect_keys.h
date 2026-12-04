@@ -30,7 +30,7 @@ typedef enum XwaEffectKeyTableId {
 	XWA_EFFECT_KEYS_SPREAD,         /* spread */
 	XWA_EFFECT_KEYS_MOTION,         /* a thrown layer's motion */
 	XWA_EFFECT_KEYS_SPEED,          /* speed that follows the size */
-	XWA_EFFECT_KEYS_LOOP,           /* a six-way layer's loop */
+	XWA_EFFECT_KEYS_LOOP,           /* the stretch that a layer or a look loops */
 	XWA_EFFECT_KEYS_WHEN,           /* when */
 	XWA_EFFECT_KEYS_ROTATION,       /* a volume's rotation */
 	XWA_EFFECT_KEYS_EFFECT_LIGHT,   /* an effect's or a variant's light */
@@ -62,7 +62,7 @@ typedef enum XwaEffectValueType {
 	XWA_EFFECT_VALUE_CURVE_STRENGTH, /* a lens flare's strength over time: [[ms, strength], ...] */
 	XWA_EFFECT_VALUE_CURVE_LIGHT, /* a light's colour and power over time: [[ms, [r, g, b], power_w], ...] */
 	XWA_EFFECT_VALUE_RAMP,        /* fire_ramp [[place, [r, g, b]]] */
-	XWA_EFFECT_VALUE_ASSET,       /* the name of a six-way or flat flipbook or a volume, or an image group */
+	XWA_EFFECT_VALUE_ASSET,       /* the name of a six-way or sprite flipbook, a volume or an image group */
 	XWA_EFFECT_VALUE_NAME,        /* the name of an emitter, a light or an effect */
 	XWA_EFFECT_VALUE_LIGHT,       /* a light's name, none, or a light of its own (a map) */
 	XWA_EFFECT_VALUE_MAP,         /* keys of their own: `sub_table` */
@@ -89,7 +89,7 @@ typedef enum XwaEffectNameKind {
 	XWA_EFFECT_NAMES_NONE = 0,
 	XWA_EFFECT_NAMES_SIXWAY,        /* flight/effects/flipbooks/<name>_sixway.yaml */
 	XWA_EFFECT_NAMES_VOLUME,        /* flight/effects/volumes/<name>.volume */
-	XWA_EFFECT_NAMES_FLAT_OR_GROUP, /* flight/effects/flipbooks/<name>_flat.yaml, or an image group */
+	XWA_EFFECT_NAMES_FLAT_OR_GROUP, /* flight/effects/flipbooks/<name>_sprite.yaml, or an image group */
 	XWA_EFFECT_NAMES_GROUP,         /* an image group */
 	XWA_EFFECT_NAMES_EMITTER,
 	XWA_EFFECT_NAMES_LIGHT,

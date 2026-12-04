@@ -41,7 +41,7 @@ struct AeronConfigFile;
 
 #define XWA_EFFECTS_MOD_PATH "flight/effects/effects.yaml"
 #define XWA_EFFECTS_STOCK_PATH "remaster/effects/effects.yaml"
-/* The mod's folders of the six-way flipbooks (<name>_sixway.yaml), the flat flipbooks (<name>_flat.yaml)
+/* The mod's folders of the six-way flipbooks (<name>_sixway.yaml), the sprite flipbooks (<name>_sprite.yaml)
  * and the volumes (<name>.volume and <name>.yaml) that the effects use. */
 #define XWA_EFFECTS_FLIPBOOK_DIR "flight/effects/flipbooks"
 #define XWA_EFFECTS_VOLUME_DIR "flight/effects/volumes"
@@ -165,11 +165,11 @@ typedef enum XwaEffectMirror {
 typedef struct XwaEffectLayer {
 	uint8_t kind; /* XwaEffectLayerKind */
 	/* sixway: the flipbook flight/effects/flipbooks/<asset>_sixway.yaml; volume: the volume
-	   flight/effects/volumes/<asset>.volume; sprite with image_group 0: the flat flipbook
-	   flight/effects/flipbooks/<asset>_flat.yaml */
+	   flight/effects/volumes/<asset>.volume; sprite with image_group 0: the sprite flipbook
+	   flight/effects/flipbooks/<asset>_sprite.yaml */
 	char asset[XWA_EFFECT_NAME_MAX];
-	/* sprite: the image group, or 0 for a flat flipbook file; flash, shockwave and ribbon: the image group (0 for
-	   none) and the image in it, from 1 */
+	/* sprite: the image group, or 0 for a sprite flipbook file; flash, shockwave and ribbon: the image group
+	   (0 for none) and the image in it, from 1 */
 	int image_group, frame;
 	/* sprite, and flash, shockwave or ribbon with an image: the flat flipbook it shows; volume without a
 	   `fallback`: its flat flipbook, which it draws where it gets no volume. An index for XwaEffects_FlatAt, or
@@ -211,8 +211,8 @@ typedef struct XwaEffectLayer {
 	/* ribbon: how long each point lives, and how many times the image repeats over a point's life */
 	XwaEffectRange lifetime_ms;
 	float repeat;
-	/* sixway, with `loop`: the stretch of the flipbook that loops (AeronSixwayFlipbookLoop), in flipbook time
-	   like start_ms; loop_to_ms 0 means the flipbook's end */
+	/* sixway and a sprite flipbook file, with `loop`: the stretch of the flipbook that loops
+	   (AeronSixwayFlipbookLoop), in flipbook time like start_ms; loop_to_ms 0 means the flipbook's end */
 	float loop_from_ms, loop_to_ms, loop_blend_ms;
 	uint8_t random_roll; /* 1: a random starting roll; 0: roll_degrees */
 	XwaEffectRange roll_degrees, roll_rate_degrees;
@@ -274,7 +274,8 @@ typedef struct XwaEffectLightDefinition {
 typedef enum XwaEffectLookKind {
 	XWA_EFFECT_LOOK_NONE = 0, /* nothing: its particles only carry their trails */
 	XWA_EFFECT_LOOK_SIXWAY, /* a six-way flipbook, named in look_assets */
-	/* a flat flipbook: an image group of look_groups, or where it's 0, the file flipbooks/<look_assets>_flat.yaml */
+	/* a flat flipbook: an image group of look_groups, or where it's 0, the sprite flipbook
+	   flipbooks/<look_assets>_sprite.yaml */
 	XWA_EFFECT_LOOK_FLAT,
 } XwaEffectLookKind;
 
@@ -288,8 +289,8 @@ typedef enum XwaEffectEmitDirection {
 /* How a particle plays its look. */
 typedef enum XwaEffectPlay {
 	XWA_EFFECT_PLAY_LIFE = 0,     /* play_rate times the flipbook or the pictures over its life: once with 1 */
-	XWA_EFFECT_PLAY_SPEED,        /* a six-way flipbook at play_rate times its speed */
-	XWA_EFFECT_PLAY_FRAMES_PER_S, /* a flat flipbook's pictures at play_rate a second */
+	XWA_EFFECT_PLAY_SPEED,        /* a six-way or sprite flipbook at play_rate times its speed */
+	XWA_EFFECT_PLAY_FRAMES_PER_S, /* an image group's pictures at play_rate a second */
 } XwaEffectPlay;
 
 /* An emitter of particles, as the file gives it (15.3 and 15.4 of the effects' keys). Times are in
@@ -297,8 +298,9 @@ typedef enum XwaEffectPlay {
  * drawn for each copy of its layer (the emitter's own values) or for each particle (the particles' values). */
 typedef struct XwaEffectEmitter {
 	char name[XWA_EFFECT_NAME_MAX]; /* "" for a layer's own emitter */
-	/* the look: its kind, its flipbook, whether it loops (six-way: from loop_from_ms to loop_to_ms, 0 for the
-	   end; flat: its pictures play again), and the six-way settings of 13.1 */
+	/* the look: its kind, its flipbook, whether it loops (a six-way or sprite flipbook: from loop_from_ms to
+	   loop_to_ms, 0 for the end; an image group: its pictures play again), and the six-way settings of
+	   13.1 */
 	uint8_t look_kind; /* XwaEffectLookKind */
 	/* its flipbooks, look_count of them: each copy of its layer shows one, picked with the hash */
 	int look_count;
@@ -612,8 +614,8 @@ const char* XwaEffects_SixwayAt(int index);
 /* Where a flat flipbook's pictures are. */
 typedef enum XwaEffectFlatKind {
 	XWA_EFFECT_FLAT_GROUP = 0, /* an image group */
-	XWA_EFFECT_FLAT_FILE,      /* the file flight/effects/flipbooks/<name>_flat.yaml */
-	XWA_EFFECT_FLAT_VOLUME,    /* volume <name>'s flat flipbook, flight/effects/volumes/<name>_flipbook.yaml */
+	XWA_EFFECT_FLAT_FILE,      /* the sprite flipbook flight/effects/flipbooks/<name>_sprite.yaml */
+	XWA_EFFECT_FLAT_VOLUME,    /* a volume's sprite flipbook: flight/effects/volumes/<name>_flipbook.yaml */
 } XwaEffectFlatKind;
 
 int XwaEffects_FlatCount(void);

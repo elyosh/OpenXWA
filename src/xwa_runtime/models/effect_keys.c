@@ -89,17 +89,17 @@ static const XwaEffectCondition NEEDS_SIXWAY_LOOK[] = { { .key = "look.sixway" }
 static const XwaEffectCondition NEEDS_CURVE[] = { { .key = "curve" }, { .key = NULL } };
 static const XwaEffectCondition NEEDS_NO_CURVE[] = { { .key = "curve", .negate = 1 }, { .key = NULL } };
 static const char* const LIGHT_CURVE_REPLACES[] = { "power_w", "color", "fade", NULL };
-/* Effects_ReadEmitterKeys: play is life, or a map with one of life, speed and frames_per_s. A six-way look
-   plays at a speed, a sprite at a frame rate. */
+/* Effects_ReadEmitterKeys: play is life, or a map with one of life, speed and frames_per_s. A flipbook with
+   times plays at a speed, an image group at a frame rate. */
 static const XwaEffectKeyForm PLAY_FORMS[] = {
 	{ .key = "life", .label = "a share over its life" },
-	{ .key = "speed", .label = "at a speed", .needs = NEEDS_SIXWAY_LOOK },
+	{ .key = "speed", .label = "at a speed" },
 	{ .key = "frames_per_s", .label = "at a frame rate", .needs = NEEDS_SPRITE_LOOK },
 	{ .key = NULL },
 };
 
-/* Effects_CopyEnd: without a duration, a sprite with a frame rate plays its images once, or loops for as long
-   as its effect lasts */
+/* Effects_CopyEnd: without a duration, a sprite of an image group with a frame rate plays its images once, or
+   loops for as long as its effect lasts; a sprite flipbook file plays to its end */
 static const XwaEffectCondition NEEDS_FRAME_RATE_LOOP[] = { { .key = "frames_per_s" }, { .key = "loop" },
 															{ .key = NULL } };
 static const XwaEffectCondition NEEDS_FRAME_RATE[] = { { .key = "frames_per_s" }, { .key = NULL } };
@@ -107,6 +107,7 @@ static const XwaEffectUnsetCase UNSET_SPRITE_DURATION[] = {
 	{ .where = SPR, .needs = NEEDS_FRAME_RATE_LOOP, .unset = XWA_EFFECT_UNSET_AUTO,
 	  .text = "as long as its effect lasts" },
 	{ .where = SPR, .needs = NEEDS_FRAME_RATE, .unset = XWA_EFFECT_UNSET_AUTO, .text = "until its images end" },
+	{ .where = SPR, .unset = XWA_EFFECT_UNSET_AUTO, .text = "until its flipbook ends" },
 	{ .text = NULL },
 };
 /* Effects_ReadLayer: a flash's image is optional, but a shockwave and a ribbon need one */
@@ -254,7 +255,7 @@ static const XwaEffectKeyInfo LAYER_KEYS[] = {
 	  .label = "Sprite",
 	  .layer_kind = 1,
 	  .names = XWA_EFFECT_NAMES_FLAT_OR_GROUP, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "A flat flipbook (flipbooks/NAME_flat.yaml) or an image group, unlit and glowing." },
+	  .help = "A sprite flipbook (flipbooks/NAME_sprite.yaml) or an image group, unlit and glowing." },
 	{ .name = "flash", .where = FLA, .type = XWA_EFFECT_VALUE_MAP, .section = XWA_EFFECT_SECTION_LOOK,
 	  .label = "Flash",
 	  .layer_kind = 1,
@@ -326,25 +327,29 @@ static const XwaEffectKeyInfo LAYER_KEYS[] = {
 	  .speed = 0.01f, .default_yaml = "1", .sub_table = XWA_EFFECT_KEYS_SPEED,
 	  .help = "How fast it plays. With \"follows the size\", a bigger layer plays more slowly. Volumes only look "
 			  "right up to 1." },
-	{ .name = "start_ms", .where = SIX | VOL, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
-	  .label = "Start at",
+	{ .name = "start_ms", .where = SIX | SPR | VOL, .type = XWA_EFFECT_VALUE_RANGE,
+	  .section = XWA_EFFECT_SECTION_TIMING, .label = "Start at",
 	  .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 5.0f, .default_yaml = "0",
-	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "How far into its flipbook or volume it starts." },
+	  .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .help = "How far into its flipbook or volume it starts. An image group has no times." },
 	{ .name = "frames_per_s", .where = SPR, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
 	  .label = "Frames per second",
 	  .unit = "/s", .min = 0.0f, .max = NO_LIMIT, .speed = 0.1f, .unset = XWA_EFFECT_UNSET_AUTO,
 	  .unset_text = "once over the duration", .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "How fast its images play." },
+	  .help = "How fast an image group's images play. A sprite flipbook has its own times: use the speed." },
 	{ .name = "loop", .where = SIX | SPR, .type = XWA_EFFECT_VALUE_BOOL, .section = XWA_EFFECT_SECTION_TIMING,
 	  .label = "Loop",
-	  .map_label = "a stretch", .map_yaml = LOOP_YAML, .map_where = SIX,
+	  .map_label = "a stretch", .map_yaml = LOOP_YAML, .map_where = SIX | SPR,
 	  .default_yaml = "false", .sub_table = XWA_EFFECT_KEYS_LOOP,
-	  .help = "Starts it again when it ends. A six-way layer can loop a stretch of its flipbook." },
+	  .help = "Starts it again when it ends. A six-way or sprite flipbook can loop a stretch of it, but not "
+			  "an image group." },
 	{ .name = "duration_ms", .where = SPR | FLA | SHO, .type = XWA_EFFECT_VALUE_RANGE,
 	  .label = "Duration",
 	  .unset_cases = UNSET_SPRITE_DURATION,
 	  .section = XWA_EFFECT_SECTION_TIMING, .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 5.0f,
-	  .sub_table = XWA_EFFECT_KEYS_NONE, .help = "How long it shows. A sprite needs it, or a frame rate." },
+	  .sub_table = XWA_EFFECT_KEYS_NONE,
+	  .help = "How long it shows. A sprite of an image group needs it, or a frame rate. A sprite flipbook "
+			  "has its own times: use the speed." },
 	{ .name = "lifetime_ms", .where = RIB, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_TIMING,
 	  .label = "Lifetime",
 	  .unit = "ms", .min = 0.0f, .max = NO_LIMIT, .speed = 5.0f, .sub_table = XWA_EFFECT_KEYS_NONE,
@@ -872,7 +877,7 @@ static const XwaEffectKeyInfo EMITTER_KEYS[] = {
 	  .map_forms = PLAY_FORMS,
 	  .default_yaml = "life", .words = W_LIFE, .sub_table = XWA_EFFECT_KEYS_PLAY,
 	  .help = "How its look plays: once over the particle's life, a share of it over its life, at a speed for a "
-			  "six-way flipbook, or at a frame rate for a sprite." },
+			  "six-way or sprite flipbook, or at a frame rate for an image group." },
 	{ .name = "trail", .where = ANY, .type = XWA_EFFECT_VALUE_NAME, .section = XWA_EFFECT_SECTION_PARTICLES,
 	  .label = "Trail",
 	  .names = XWA_EFFECT_NAMES_EMITTER, .unset = XWA_EFFECT_UNSET_OFF, .unset_text = "none", .words = W_NONE,
@@ -889,14 +894,16 @@ static const XwaEffectKeyInfo LOOK_KEYS[] = {
 	  .label = "Sprite",
 	  .choice_list = 1,
 	  .section = XWA_EFFECT_SECTION_LOOK, .names = XWA_EFFECT_NAMES_FLAT_OR_GROUP, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "A flat flipbook or an image group, unlit. With several choices, each copy of the layer shows one of "
-			  "them." },
+	  .help = "A sprite flipbook or an image group, unlit. With several choices, each copy of the layer shows "
+			  "one of them." },
 	{ .name = "loop", .where = XWA_EFFECT_WHERE_SIXWAY_LOOK | XWA_EFFECT_WHERE_SPRITE_LOOK,
 	  .label = "Loop",
-	  .map_label = "a stretch", .map_yaml = LOOP_YAML, .map_where = XWA_EFFECT_WHERE_SIXWAY_LOOK,
+	  .map_label = "a stretch", .map_yaml = LOOP_YAML,
+	  .map_where = XWA_EFFECT_WHERE_SIXWAY_LOOK | XWA_EFFECT_WHERE_SPRITE_LOOK,
 	  .type = XWA_EFFECT_VALUE_BOOL, .section = XWA_EFFECT_SECTION_LOOK, .default_yaml = "false",
 	  .sub_table = XWA_EFFECT_KEYS_LOOP,
-	  .help = "Plays it again after its end. A six-way look can loop a stretch of its flipbook." },
+	  .help = "Plays it again after its end. A six-way or sprite flipbook can loop a stretch of it, but not "
+			  "an image group." },
 	{ .name = "smoke_tint", .where = XWA_EFFECT_WHERE_SIXWAY_LOOK, .type = XWA_EFFECT_VALUE_COLOR,
 	  .label = "Smoke tint",
 	  .section = XWA_EFFECT_SECTION_LOOK, .min = 0.0f, .max = NO_LIMIT, .speed = 0.01f, .default_yaml = "[1, 1, 1]",
@@ -932,11 +939,11 @@ static const XwaEffectKeyInfo PLAY_KEYS[] = {
 	  .label = "Speed",
 	  .new_yaml = "1.0",
 	  .min = 0.0f, .max = NO_LIMIT, .speed = 0.01f, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "How fast its six-way flipbook plays: 1 is the flipbook's own speed." },
+	  .help = "How fast its flipbook plays: 1 is the flipbook's own speed. Not for an image group." },
 	{ .name = "frames_per_s", .where = ANY, .type = XWA_EFFECT_VALUE_RANGE, .section = XWA_EFFECT_SECTION_PARTICLES,
 	  .label = "Frame rate",
 	  .unit = "/s", .min = 0.0f, .max = NO_LIMIT, .speed = 0.1f, .sub_table = XWA_EFFECT_KEYS_NONE,
-	  .help = "How many of its pictures it shows each second." },
+	  .help = "How many of its image group's pictures it shows each second." },
 };
 
 static const XwaEffectKeyInfo START_END_KEYS[] = {

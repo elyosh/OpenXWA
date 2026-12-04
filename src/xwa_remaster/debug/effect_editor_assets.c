@@ -101,7 +101,7 @@ void XwaEffectAssets_Refresh(void) {
 		const char* suffix;
 	} globs[XWA_EFFECT_ASSET_KIND_COUNT] = {
 		[XWA_EFFECT_ASSET_SIXWAY] = { XWA_EFFECTS_FLIPBOOK_DIR, "*_sixway.yaml", "_sixway.yaml" },
-		[XWA_EFFECT_ASSET_FLAT] = { XWA_EFFECTS_FLIPBOOK_DIR, "*_flat.yaml", "_flat.yaml" },
+		[XWA_EFFECT_ASSET_FLAT] = { XWA_EFFECTS_FLIPBOOK_DIR, "*_sprite.yaml", "_sprite.yaml" },
 		[XWA_EFFECT_ASSET_VOLUME] = { XWA_EFFECTS_VOLUME_DIR, "*.volume", ".volume" },
 	};
 	for (int kind = 0; kind < XWA_EFFECT_ASSET_KIND_COUNT; ++kind) {

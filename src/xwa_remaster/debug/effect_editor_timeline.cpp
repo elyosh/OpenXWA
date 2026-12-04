@@ -171,9 +171,9 @@ AeronConfigNode* Timeline_NewLayer(int kind) {
 					 XwaEffectAssets_Name(XWA_EFFECT_ASSET_VOLUME, 0));
 			break;
 		case XWA_EFFECT_LAYER_SPRITE:
+			/* a sprite flipbook has its own times; an image group needs a duration */
 			if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT) > 0)
-				snprintf(yaml, sizeof yaml,
-						 "{sprite: %s, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
+				snprintf(yaml, sizeof yaml, "{sprite: %s, size: {of: source, scale: 1.0}}",
 						 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0));
 			else
 				snprintf(yaml, sizeof yaml,
@@ -217,7 +217,7 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 	} kinds[] = {
 		{ XWA_EFFECT_LAYER_SIXWAY, "Six-way flipbook", "Smoke and fire lit by the scene." },
 		{ XWA_EFFECT_LAYER_VOLUME, "Volume", "A volume of smoke and fire, lit by the scene." },
-		{ XWA_EFFECT_LAYER_SPRITE, "Sprite", "A flat flipbook or an image group, unlit and glowing." },
+		{ XWA_EFFECT_LAYER_SPRITE, "Sprite", "A sprite flipbook or an image group, unlit and glowing." },
 		{ XWA_EFFECT_LAYER_FLASH, "Flash", "A lens flare, and an image if it has an image group." },
 		{ XWA_EFFECT_LAYER_SHOCKWAVE, "Shockwave", "A flat ring fixed in the world, growing." },
 		{ XWA_EFFECT_LAYER_PARTICLES, "Particles", "An emitter of particles." },

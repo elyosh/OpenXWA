@@ -96,7 +96,7 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame);
 
 typedef enum XwaEffectItemKind {
 	XWA_EFFECT_ITEM_SIXWAY = 0,
-	/* a flat picture facing the camera: a sprite layer, a flash's image or a volume's flat flipbook */
+	/* a flat picture facing the camera: a sprite layer, a flash's image or a volume's sprite flipbook */
 	XWA_EFFECT_ITEM_SPRITE,
 	/* a flat picture in a plane fixed in the world */
 	XWA_EFFECT_ITEM_SHOCKWAVE,
@@ -116,25 +116,28 @@ typedef struct XwaEffectItem {
 	/* half its width and height, and its roll on screen; the same on the frame before */
 	float half_width, half_height, roll;
 	float previous_half_width, previous_half_height, previous_roll;
-	/* six-way: the flipbook, the moment it shows in seconds, the stretch that loops, and how the sprite
-	   changes its look. With a loop, sixway_time isn't wrapped: the renderer wraps it. */
+	/* The moment its flipbook shows, in the flipbook's seconds, and the stretch that loops (all zero for
+	   none). With a loop, `time` isn't wrapped: the renderer wraps it. A flat flipbook without times, such as
+	   an image group, shows its picture i from i / frames_per_s. */
+	float time;
+	AeronSixwayFlipbookLoop loop;
+	float frames_per_s;
+	/* six-way: the flipbook, and how the sprite changes its look */
 	const AeronSixwayFlipbook* sixway;
-	float sixway_time;
-	AeronSixwayFlipbookLoop sixway_loop;
 	float smoke_lighting;
 	AeronSceneSixwaySpriteLook look;
-	/* sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool) and its picture `image`, from 0, drawn
-	   with the six-way sprites (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity,
-	   and the opacity */
-	int flat, image;
+	/* sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool), drawn with the six-way sprites
+	   (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity, and the opacity */
+	int flat;
 	float color[3], opacity;
 	/* shockwave: two unit axes of its plane; its corners are scene_pos ± half_width * (plane_u ± plane_v) */
 	float plane_u[3], plane_v[3];
 	/* sprite: drawn mirrored left to right */
 	uint8_t mirror;
-	/* A volume's flat flipbook: its `volume_brightness`, the radiance that a texel of 1 stands for at the
-	   volume's authored look, so the flight view draws it as bright as the volume. 0 for other items. */
-	float volume_brightness;
+	/* 1 for a volume's sprite flipbook. Its `brightness` (AeronFlipbookPool_Brightness) is the radiance that
+	   a texel of 1 stands for at the volume's authored look, so the flight view draws it as bright as the
+	   volume. */
+	uint8_t volume_flipbook;
 	/* For the fallback of a volume layer: that layer's XwaEffectVolumeLayer.id; 0 otherwise. The flight
 	   view draws it only where the layer gets no volume (XwaVolumeExplosions_LayerDrawn). The map and the
 	   targeting computer always draw it, as they draw no volumes. */
