@@ -1,9 +1,9 @@
 /*
- * volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES
+ * effect_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES
  *
  * Downsamples an explosion's 416^3 simulation grids to 208^3 by least squares. SRC_DIR holds the float16 grids
  * fFFF_{density,temperature,flames}.npy and a meta.json that gives their origin and voxel size. Writes the 208^3 grids
- * and their meta.json to OUT_DIR in the same format, for volume_fit and volume_bake pack.
+ * and their meta.json to OUT_DIR in the same format, for volume_fit and effect_bake pack.
  *
  * Each coarse grid is the one whose trilinear sampling at the fine voxel centres is closest to the fine grid. A fine
  * voxel centre is a quarter of a voxel from a coarse one, so sampling along one axis takes 3/4 of the nearer coarse
@@ -22,7 +22,7 @@
 #include "numpy_files.h"
 #include "tool_text.h"
 #include "tool_threads.h"
-#include "volume_bake.h"
+#include "effect_bake.h"
 
 /* ---- Sampling along one axis: a fine line of n voxels from a coarse line of m = n / 2 ---- */
 

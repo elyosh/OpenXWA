@@ -20,7 +20,7 @@
  *   EXPORT_DIR: view_VV/<name>_F.exr for the 18 views (Emissive + Scattering, Albedo, Alpha and Render All), and
  *     export.json: {"view_width": 285, "light_direction": [1, 0, 0], "light_intensity": 100, "playback_fps": 24}, with
  *     the orthographic view width in metres, the direction toward the light (only +X is supported), its intensity, and
- *     the playback rate (for volume_bake pack);
+ *     the playback rate (for effect_bake pack);
  *   FRAMES: 0-98:2 (first-last:step) or 0,2,4.
  * Writes OUT_DIR/tables_fFFF.npz (A, k) and tables3_fFFF.npz (fire_x, light_mix, light_alphas, light_tints, k) per
  * frame, and OUT_DIR/axes.json, which tells renderers how to read the tables.

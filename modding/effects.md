@@ -30,8 +30,8 @@ hull surface effects, `surface_effects.yaml` ([Materials](materials.md)),
 so a library can't be named `effects`, `surface_effects`, `flipbooks` or
 `volumes`.
 
-`volume_bake sixway` makes a six-way flipbook from an EmberGen simulation
-([Making a six-way flipbook](#making-a-six-way-flipbook)). `volume_bake
+`effect_bake sixway` makes a six-way flipbook from an EmberGen simulation
+([Making a six-way flipbook](#making-a-six-way-flipbook)). `effect_bake
 pack` makes a volume; this page doesn't cover it yet.
 
 ### Stock effects
@@ -378,7 +378,7 @@ fire_ramp: [[0, [0.1, 0.2, 1.0]], [0.6, [0.4, 0.7, 1.0]], [1, [1, 1, 1]]]
 ```
 
 The ramp needs the flipbook's brightest fire (`fire_peak`), which
-`volume_bake sixway` writes. Flipbooks baked by older versions don't have
+`effect_bake sixway` writes. Flipbooks baked by older versions don't have
 it, so the ramp is ignored, with a warning in the log.
 
 ### The light
@@ -1024,7 +1024,7 @@ of destroyed craft stop moving. See [Flight](flight.md#explosions).
 ## Making a six-way flipbook
 
 A six-way flipbook is made in two steps: you export the explosion from
-EmberGen with fixed settings, then `volume_bake sixway` turns the export
+EmberGen with fixed settings, then `effect_bake sixway` turns the export
 into a flipbook. The bake measures everything it needs from the export, so
 there's nothing to tune for each explosion. It takes a minute or two.
 
@@ -1112,7 +1112,7 @@ my_blast/
 ### The bake
 
 ```sh
-volume_bake sixway my_blast <mod>/flight/effects/flipbooks my_blast
+effect_bake sixway my_blast <mod>/flight/effects/flipbooks my_blast
 ```
 
 The arguments are the export's folder, the folder to write the flipbook
@@ -1124,11 +1124,11 @@ a 14-core Mac.
 |-|-|
 | `--pixels N` | The width of each frame, in pixels: a multiple of 32, 512 by default. Use 128 or 256 for effects that stay small on screen, such as smoke puffs. |
 | `--max-error E` | Keeps fewer frames: only those the game can't rebuild from their neighbours within `E`. The bake prints how many frames each value from 0.01 to 0.12 keeps. For example, 0.03 kept 47 of 100 frames. |
-| `--look FILE` | Uses the look in `FILE`, written by `volume_bake look`, instead of making one from the SDR layer. Several explosions can then share one look. |
+| `--look FILE` | Uses the look in `FILE`, written by `effect_bake look`, instead of making one from the SDR layer. Several explosions can then share one look. |
 | `--playback-fps N` | The frame rate, instead of `export.json`'s `playback_fps`. |
 | `--frames FIRST-LAST` | Bakes only these frames, for example to leave out a slow end. |
 
-`volume_bake look EXPORT FILE` makes the look of an export, from its
+`effect_bake look EXPORT FILE` makes the look of an export, from its
 `cam_front` pictures, and writes it to `FILE`.
 
 The bake picks how the frames are packed into textures, so that small
@@ -1180,16 +1180,17 @@ left. Each sprite is as bright as its volume. When the player makes the
 volumes brighter or darker with `effects.volume_explosion_authored_ev100`,
 the sprites follow.
 
-`volume_bake flipbook` makes a volume's flipbook, next to the volume:
+`effect_bake volume-flipbook` makes a volume's flat flipbook, next to the
+volume:
 
 ```sh
-volume_bake flipbook <mod>/flight/effects/volumes explosion001
+effect_bake volume-flipbook <mod>/flight/effects/volumes explosion001
 ```
 
 The two arguments are the folder and the name of the volume.
 
 The command draws the volume with `scene_capture`, which must be next to
-`volume_bake`. It takes about 10 seconds.
+`effect_bake`. It takes about 10 seconds.
 
 | Option | Meaning |
 |-|-|

@@ -1,12 +1,12 @@
 /*
- * volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P] [--work
- * DIR] FOLDER NAME
+ * effect_bake volume-flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]
+ *                             [--work DIR] FOLDER NAME
  *
  * Bakes the flat flipbook of an explosion volume. An effect's volume layer draws it where the volume itself
  * isn't drawn (modding/effects.md). FOLDER is the mod's flight/effects/volumes, holding NAME.volume and
  * NAME.yaml. Writes FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by default).
  *
- * scene_capture (next to volume_bake by default) draws the volume alone, seen from far away along its z axis
+ * scene_capture (next to effect_bake by default) draws the volume alone, seen from far away along its z axis
  * so the view is nearly flat. It draws one picture per 64 ms, at the middle of the time it shows, for as long
  * as the volume lasts. Each picture covers the volume's extent (AeronVolumeEffect_Extent), centred on its
  * origin. Effects draw the flipbook at the size of the volume's largest smoke box, so the sprite and the
@@ -35,7 +35,7 @@
 #include "aeron/config_file.h"
 #include "aeron/vfs.h"
 #include "bake_sprites.h"
-#include "volume_bake.h"
+#include "effect_bake.h"
 
 /* How long each flipbook picture shows, in seconds. */
 #define FLIPBOOK_FRAME_SECONDS 0.064
@@ -84,7 +84,7 @@ static void remove_folder(const char* path) {
 }
 
 static int flipbook_error(const char* message, const char* detail) {
-	fprintf(stderr, "flipbook: %s%s%s\n", message, detail ? ": " : "", detail ? detail : "");
+	fprintf(stderr, "volume-flipbook: %s%s%s\n", message, detail ? ": " : "", detail ? detail : "");
 	return 0;
 }
 
@@ -159,7 +159,7 @@ static int capture_frames(const char* scene_capture, const char* work, const cha
 	/* time of the first picture, in pack frames: the middle of the first flipbook frame */
 	const double start = 0.5 * FLIPBOOK_FRAME_SECONDS / pack->frame_seconds;
 	fprintf(y,
-			"# volume_bake flipbook: %s alone, over a background of %g\n"
+			"# effect_bake volume-flipbook: %s alone, over a background of %g\n"
 			"width: %d\nheight: %d\nframes: %d\nfps: %.9g\n"
 			"pan_degrees_per_second: 0\npan_direction_degrees: 0\nshutter: 0\nquality: 0\nreference_samples: 0\n"
 			"msaa_samples: 1\nvertical_fov_degrees: %.9g\noutput_dir: %s\n"
@@ -287,7 +287,7 @@ static int write_flipbook(const char* folder, const char* name, const float* fra
 	}
 	char comment[320], extra[128], base[96];
 	snprintf(comment, sizeof comment,
-			 "# Flipbook of the explosion volume %s, written by volume_bake flipbook. Colours are premultiplied. "
+			 "# Flipbook of the explosion volume %s, written by effect_bake volume-flipbook. Colours are premultiplied. "
 			 "Multiplied by\n"
 			 "# volume_brightness, they give the volume's radiance.\n",
 			 name);
@@ -354,7 +354,7 @@ int volume_flipbook_main(int argc, char** argv) {
 	if (!read_pack_extent(folder, name, &pack))
 		return 1;
 	if (pack.reach > 0.5 * pack.extent * 1.001)
-		fprintf(stderr, "flipbook: the smoke reaches %.0f%% past the sprite's edge, measured from the volume's centre, and is cut off there\n",
+		fprintf(stderr, "volume-flipbook: the smoke reaches %.0f%% past the sprite's edge, measured from the volume's centre, and is cut off there\n",
 				100.0 * (pack.reach / (0.5 * pack.extent) - 1.0));
 	const int game_frames = (int)ceil(pack.frames * pack.frame_seconds / FLIPBOOK_FRAME_SECONDS - 1e-6);
 	if (game_frames < 1 || game_frames > 1024)

@@ -1,15 +1,15 @@
 /*
- * volume_bake's commands. volume_bake.c parses the command line and calls them:
+ * effect_bake's commands. effect_bake.c parses the command line and calls them:
  *   sixway (sixway_bake.c) and look (sixway_look.c): six-way flipbooks;
- *   grids (volume_grids.c), pack (volume_pack.c) and flipbook (volume_flipbook.c): explosion volumes.
+ *   grids (volume_grids.c), pack (volume_pack.c) and volume-flipbook (volume_flipbook.c): volumes.
  */
-#ifndef VOLUME_BAKE_H
-#define VOLUME_BAKE_H
+#ifndef EFFECT_BAKE_H
+#define EFFECT_BAKE_H
 
-/* Runs volume_bake sixway (argv[1] is "sixway"). Returns the exit code. */
+/* Runs effect_bake sixway (argv[1] is "sixway"). Returns the exit code. */
 int sixway_bake_main(int argc, char** argv);
 
-/* Runs volume_bake flipbook (argv[1] is "flipbook"). Returns the exit code. */
+/* Runs effect_bake volume-flipbook (argv[1] is "volume-flipbook"). Returns the exit code. */
 int volume_flipbook_main(int argc, char** argv);
 
 /* Downsamples the frames' 416^3 grids in SRC to 208^3 grids in OUT. Returns 1, or 0 after printing an error. */

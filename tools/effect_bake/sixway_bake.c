@@ -1,5 +1,5 @@
 /*
- * volume_bake sixway [options] EXPORT_DIR OUT_DIR NAME
+ * effect_bake sixway [options] EXPORT_DIR OUT_DIR NAME
  *
  * Bakes a six-way explosion flipbook (sixway.h).
  *   EXPORT_DIR: an EmberGen export made with the recipe in modding/effects.md: cam_front, cam_right and
@@ -11,7 +11,7 @@
  *   --pixels N: picture width (512); --width M: width the pictures cover, in metres (default: enough for the
  * smoke of every frame); --frames FIRST-LAST: frames to use (all); --playback-fps N: overrides export.json's
  * playback rate;
- *   --look FILE: use a look from volume_bake look instead of fitting it from cam_front's SDR layer;
+ *   --look FILE: use a look from effect_bake look instead of fitting it from cam_front's SDR layer;
  * --max-error E: keep only the frames needed to rebuild the others within error E; --threads N (all cores).
  *
  * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure
@@ -37,7 +37,7 @@
 /* Most VDB files read at once, since each read holds a frame's grids (about 300 MB at 416^3). */
 #define READ_THREADS 6
 
-static const char* const USAGE = "usage: volume_bake sixway [--pixels N] [--width M] [--threads N] [--frames FIRST-LAST] "
+static const char* const USAGE = "usage: effect_bake sixway [--pixels N] [--width M] [--threads N] [--frames FIRST-LAST] "
 								 "[--playback-fps N] [--look FILE] [--max-error E] EXPORT_DIR OUT_DIR NAME\n";
 
 typedef struct BakeOptions {
@@ -453,7 +453,7 @@ static void write_frame_entry(FILE* yaml, const SixwayFrame* frame, double start
 	fprintf(yaml, "}\n");
 }
 
-/* Writes the light cast in each frame, divided by the brightest channel of any frame, as volume_bake pack does. */
+/* Writes the light cast in each frame, divided by the brightest channel of any frame, as effect_bake pack does. */
 static void write_cast_light(FILE* yaml, const SixwayFrame* frames, int count) {
 	double peak = 0;
 	for (int i = 0; i < count; ++i)
@@ -503,7 +503,7 @@ static int write_yaml(const char* out_dir, const FlipbookFacts* facts, const Six
 		fprintf(stderr, "%s: can't be written\n", path);
 		return 0;
 	}
-	fprintf(yaml, "# %s: six-way explosion flipbook written by volume_bake sixway\n", name);
+	fprintf(yaml, "# %s: six-way explosion flipbook written by effect_bake sixway\n", name);
 	fprintf(yaml, "pixels: %d  # picture width and height\n", facts->pixels);
 	fprintf(yaml, "picture_m: %.6g  # width covered by the pictures, in simulation metres, centred on the origin\n", 2 * facts->half);
 	fprintf(yaml, "box_m: %.6g  # largest smoke box over all frames, in metres\n", facts->largest_box);

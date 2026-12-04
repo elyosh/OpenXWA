@@ -666,52 +666,52 @@ if(WIN32)
 endif()
 
 if(XWA_BUILD_TOOLS)
-    # The explosion tools' shared code: threads, numpy files, text, maths on the grids, and the VDB and EXR readers.
-    set(EXPLOSION_TOOL_SOURCES
-        tools/explosion_volume/tool_threads.c
-        tools/explosion_volume/tool_text.c
-        tools/explosion_volume/numpy_files.c
-        tools/explosion_volume/grid_math.c
-        tools/explosion_volume/vdb_read.c
-        tools/explosion_volume/exr_read.cc
-        tools/explosion_volume/stb_zlib.c)
+    # The effect tools' shared code: threads, numpy files, text, maths on the grids, and the VDB and EXR readers.
+    set(EFFECT_TOOL_SOURCES
+        tools/effect_bake/tool_threads.c
+        tools/effect_bake/tool_text.c
+        tools/effect_bake/numpy_files.c
+        tools/effect_bake/grid_math.c
+        tools/effect_bake/vdb_read.c
+        tools/effect_bake/exr_read.cc
+        tools/effect_bake/stb_zlib.c)
 
     # The explosion volume's look fitted to EmberGen's renders.
     add_executable(volume_fit
-        tools/explosion_volume/volume_fit.c
-        tools/explosion_volume/volume_fit_march.c
-        tools/explosion_volume/volume_fit_solve.c
-        tools/explosion_volume/volume_tables.c
-        ${EXPLOSION_TOOL_SOURCES})
+        tools/effect_bake/volume_fit.c
+        tools/effect_bake/volume_fit_march.c
+        tools/effect_bake/volume_fit_solve.c
+        tools/effect_bake/volume_tables.c
+        ${EFFECT_TOOL_SOURCES})
     target_link_libraries(volume_fit PRIVATE aeron)
     target_include_directories(volume_fit PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
     set_target_properties(volume_fit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-    # The explosion volume's data from the grids and the fit's tables.
-    add_executable(volume_bake
-        tools/explosion_volume/volume_bake.c
-        tools/explosion_volume/volume_flipbook.c
-        tools/explosion_volume/volume_grids.c
-        tools/explosion_volume/volume_pack.c
-        tools/explosion_volume/sixway_bake.c
-        tools/explosion_volume/sixway_calibration.c
-        tools/explosion_volume/sixway_light.c
-        tools/explosion_volume/sixway_motion.c
-        tools/explosion_volume/sixway_pages.c
-        tools/explosion_volume/sixway_look.c
-        tools/explosion_volume/volume_tables.c
-        ${EXPLOSION_TOOL_SOURCES})
-    target_include_directories(volume_bake PRIVATE
+    # Bakes effect assets from EmberGen exports: six-way flipbooks, volumes, and the volumes' flat flipbooks.
+    add_executable(effect_bake
+        tools/effect_bake/effect_bake.c
+        tools/effect_bake/volume_flipbook.c
+        tools/effect_bake/volume_grids.c
+        tools/effect_bake/volume_pack.c
+        tools/effect_bake/sixway_bake.c
+        tools/effect_bake/sixway_calibration.c
+        tools/effect_bake/sixway_light.c
+        tools/effect_bake/sixway_motion.c
+        tools/effect_bake/sixway_pages.c
+        tools/effect_bake/sixway_look.c
+        tools/effect_bake/volume_tables.c
+        ${EFFECT_TOOL_SOURCES})
+    target_include_directories(effect_bake PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/tinyexr
         ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/stb)
     # Its libraries already have stb_image_write.
-    target_compile_definitions(volume_bake PRIVATE STB_ZLIB_NO_WRITE)
+    target_compile_definitions(effect_bake PRIVATE STB_ZLIB_NO_WRITE)
     find_package(zstd REQUIRED CONFIG)
     # The glow in BC7: imgbake's encoder.
     # The flipbook's atlases: the mod importer's sprite packer.
-    target_link_libraries(volume_bake PRIVATE aeron imgbake imgbake_bc6h xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
-    set_target_properties(volume_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    target_link_libraries(effect_bake PRIVATE aeron imgbake imgbake_bc6h xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    set_target_properties(effect_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
     add_executable(mission_dump tools/mission_dump.c)
     target_include_directories(mission_dump PRIVATE

@@ -974,7 +974,7 @@ static void lx_warn_about_fire_ramps(void) {
 					Aeron_LogWarn(
 						LX_LOG,
 						"effects: effect %s: the flipbook %s doesn't have its brightest fire "
-						"(fire_peak), so fire_ramp is ignored. Bake it again with volume_bake sixway.",
+						"(fire_peak), so fire_ramp is ignored. Bake it again with effect_bake sixway.",
 						effect->name, layer->asset);
 			}
 		}

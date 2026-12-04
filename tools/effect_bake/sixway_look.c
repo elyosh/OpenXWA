@@ -656,7 +656,7 @@ void sixway_look_write(FILE* file, const SixwayLook* look, const char* indent) {
 
 int sixway_look_main(int argc, char** argv) {
 	if (argc != 4) {
-		fprintf(stderr, "usage: volume_bake look EXPORT_DIR OUT_JSON\n");
+		fprintf(stderr, "usage: effect_bake look EXPORT_DIR OUT_JSON\n");
 		return 2;
 	}
 	g_threads = SDL_GetNumLogicalCPUCores();

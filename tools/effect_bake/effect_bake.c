@@ -1,4 +1,5 @@
-/* volume_bake: bakes explosion data for the game from EmberGen exports. Commands are listed in volume_bake.h. */
+/* effect_bake: bakes effect assets for the game from EmberGen exports: six-way flipbooks, volumes, and the
+   volumes' flat flipbooks. Commands are listed in effect_bake.h. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,36 +11,36 @@
 #include "sixway_look.h"
 #include "tool_text.h"
 #include "tool_threads.h"
-#include "volume_bake.h"
+#include "effect_bake.h"
 
 /* Most frames the grids and pack commands accept. */
 #define MAX_FRAMES 4096
 
 static const char* const USAGE =
-	"Usage: volume_bake sixway [--pixels N] [--max-error E] [--look FILE] [--playback-fps N] [--width M] "
+	"Usage: effect_bake sixway [--pixels N] [--max-error E] [--look FILE] [--playback-fps N] [--width M] "
 	"[--threads N]\n"
 	"                        [--frames FIRST-LAST] EXPORT_DIR OUT_DIR NAME\n"
-	"       volume_bake look EXPORT_DIR OUT_JSON\n"
-	"       volume_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
-	"       volume_bake flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]\n"
-	"                        [--work DIR] FOLDER NAME\n"
-	"       volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
+	"       effect_bake look EXPORT_DIR OUT_JSON\n"
+	"       effect_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
+	"       effect_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR |\n"
 	"                        --playback-fps N) GRIDS_DIR TABLES_DIR OUT_DIR NAME FRAMES\n"
-	"  sixway:   bakes a six-way flipbook (OUT_DIR/NAME_sixway.yaml and its textures) from an EmberGen\n"
-	"            export made with the recipe in modding/effects.md. The look is fitted from cam_front's\n"
-	"            Render All and SDR layers, or read from --look FILE.\n"
-	"  look:     fits the look to an export's cam_front pictures and writes it to OUT_JSON, for --look.\n"
-	"  grids:    downsamples 416^3 .npy grids to 208^3 by least squares, for volume_fit and pack.\n"
-	"  pack:     writes OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's tables\n"
-	"            (TABLES_DIR, with axes.json). --look adds the colour treatment to NAME.yaml. The playback\n"
-	"            rate is --playback-fps N, or else \"playback_fps\" in EXPORT_DIR/export.json. --cutoff C\n"
-	"            drops smoke thinner than C, an optical depth per metre (the fit's k times the density):\n"
-	"            0.0045 by default, 0 keeps everything.\n"
-	"  flipbook: bakes the flat flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME (FOLDER is the\n"
-	"            mod's flight/effects/volumes) from N-pixel pictures (512). An effect's volume layer draws "
-	"it\n"
-	"            where the volume itself isn't drawn.\n"
-	"  FRAMES:   0-99:1 (first-last:step) or 0,2,4.\n";
+	"       effect_bake volume-flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A]\n"
+	"                        [--peak P] [--work DIR] FOLDER NAME\n"
+	"  sixway:          bakes a six-way flipbook (OUT_DIR/NAME_sixway.yaml and its textures) from an\n"
+	"                   EmberGen export made with the recipe in modding/effects.md. The look is fitted\n"
+	"                   from cam_front's Render All and SDR layers, or read from --look FILE.\n"
+	"  look:            fits the look to an export's cam_front pictures and writes it to OUT_JSON, for\n"
+	"                   --look.\n"
+	"  grids:           downsamples 416^3 .npy grids to 208^3 by least squares, for volume_fit and pack.\n"
+	"  pack:            writes OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's\n"
+	"                   tables (TABLES_DIR, with axes.json). --look adds the colour treatment to\n"
+	"                   NAME.yaml. The playback rate is --playback-fps N, or else \"playback_fps\" in\n"
+	"                   EXPORT_DIR/export.json. --cutoff C drops smoke thinner than C, an optical depth\n"
+	"                   per metre (the fit's k times the density): 0.0045 by default, 0 keeps everything.\n"
+	"  volume-flipbook: bakes the flat flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME\n"
+	"                   (FOLDER is the mod's flight/effects/volumes) from N-pixel pictures (512). An\n"
+	"                   effect's volume layer draws it where the volume itself isn't drawn.\n"
+	"  FRAMES:          0-99:1 (first-last:step) or 0,2,4.\n";
 
 /* Options of the grids and pack commands. */
 typedef struct VolumeOptions {
@@ -141,7 +142,7 @@ int main(int argc, char** argv) {
 		return sixway_bake_main(argc, argv);
 	if (!strcmp(argv[1], "look"))
 		return sixway_look_main(argc, argv);
-	if (!strcmp(argv[1], "flipbook"))
+	if (!strcmp(argv[1], "volume-flipbook"))
 		return volume_flipbook_main(argc, argv);
 	VolumeOptions options;
 	if (!parse_volume_options(argc, argv, &options))

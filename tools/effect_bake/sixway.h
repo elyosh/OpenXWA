@@ -1,5 +1,5 @@
 /*
- * Internal header of volume_bake sixway, which bakes a six-way explosion flipbook from an EmberGen export
+ * Internal header of effect_bake sixway, which bakes a six-way explosion flipbook from an EmberGen export
  * made with the recipe in modding/effects.md.
  *
  * For each frame of an explosion seen from one side, a six-way flipbook stores how the smoke responds to

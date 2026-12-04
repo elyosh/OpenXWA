@@ -1,8 +1,8 @@
 /*
- * volume_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR
+ * effect_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR
  *                  TABLES_DIR OUT_DIR NAME FRAMES
  *
- * Packs an explosion volume for the game from the 208^3 grids (volume_bake grids) and volume_fit's tables and
+ * Packs an explosion volume for the game from the 208^3 grids (effect_bake grids) and volume_fit's tables and
  * axes.json. Writes OUT_DIR/NAME.volume and OUT_DIR/NAME.yaml, in the layout aeron reads
  * (aeron/include/aeron/scene/volume_pack.h).
  *
@@ -42,7 +42,7 @@
 #include "numpy_files.h"
 #include "tool_text.h"
 #include "tool_threads.h"
-#include "volume_bake.h"
+#include "effect_bake.h"
 #include "volume_tables.h"
 
 #define BRICK 10
@@ -1076,7 +1076,7 @@ static void write_pack_yaml(const PackJob* job, const PackInputs* inputs, int gr
 	if (!yaml)
 		return;
 	const TableAxes* axes = &inputs->axes;
-	fprintf(yaml, "# %s: explosion volume written by volume_bake pack\n", job->name);
+	fprintf(yaml, "# %s: explosion volume written by effect_bake pack\n", job->name);
 	fprintf(yaml, "frames: %d\nframe_seconds: %.9g\nvoxel: %.9g\ngrid: %d\nlevels: %d\nbrick: %d\nslot: %d\nglow_size: %d\n", job->count,
 			1.0 / job->playback_fps, inputs->voxel, grid, LEVELS, BRICK, SLOT, grid / GLOW_FACTOR);
 	fprintf(yaml, "origin: [%.9g, %.9g, %.9g]\n", inputs->origin[0], inputs->origin[1], inputs->origin[2]);

@@ -1,5 +1,5 @@
 /*
- * Fitted tables of an explosion volume. volume_fit writes them for each frame, and volume_bake pack packs them for the
+ * Fitted tables of an explosion volume. volume_fit writes them for each frame, and effect_bake pack packs them for the
  * game. Each frame has:
  *   - k: extinction per unit of density and metre;
  *   - albedo: a table over temperature and density;
@@ -31,7 +31,7 @@ extern const double PHASE_ASYMMETRY[PHASE_FUNCTIONS];
 typedef struct TableAxes {
 	double temperature_offset, temperature_top, flames_top, density_top;
 	int    density_over_asset; /* 1: the albedo's density axis is relative to the asset's densest voxel; 0: to the frame's */
-	int    glow_albedo;        /* 1: the glow is multiplied by the albedo (volume_bake pack refuses this) */
+	int    glow_albedo;        /* 1: the glow is multiplied by the albedo (effect_bake pack refuses this) */
 	double glow_m[GLOW_BLURS]; /* blur radius of each glow, in metres */
 	double alphas[3];          /* extinction factor of the light, per channel */
 } TableAxes;
