@@ -608,8 +608,6 @@ int main(int argc, char** argv) {
 	Aeron_LogInfo("xwa.config", "engine emissive strength: %.3g",
 				  (double)host_config.model_engine_emissive_strength);
 	Aeron_LogInfo("xwa.config", "force OPT models: %s", host_config.force_opt_models ? "yes" : "no");
-	Aeron_LogInfo("xwa.config", "prefer original 2D assets: %s",
-				  host_config.prefer_original_2d ? "yes" : "no");
 	Aeron_LogInfo("xwa.config", "prefer original movies: %s",
 				  host_config.prefer_original_movies ? "yes" : "no");
 	Aeron_LogInfo("xwa.config", "environment maps: %s (manifest %s, sun max radiance %.4g)",
@@ -623,7 +621,6 @@ int main(int argc, char** argv) {
 		.opt_emissive_strength = host_config.model_opt_emissive_strength,
 		.opt_projectile_emissive_strength = host_config.model_opt_projectile_emissive_strength,
 		.engine_emissive_strength = host_config.model_engine_emissive_strength,
-		.prefer_original_2d = host_config.prefer_original_2d,
 		.environment_maps_enabled = host_config.environment_maps_enabled,
 		.environment_maps_manifest = host_config.environment_maps_manifest,
 		.environment_maps_sun_max_radiance = host_config.environment_maps_sun_max_radiance,

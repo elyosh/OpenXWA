@@ -148,7 +148,7 @@ static int host_config_force_opt(const AeronConfigFile* config, int required, in
 	return 1;
 }
 
-/* assets.prefer_original_2d and assets.prefer_original_movies. */
+/* assets.prefer_original_movies. */
 static int host_config_prefer_original(const AeronConfigFile* config, int required, const char* key, int* out,
 									   char* error, size_t error_size) {
 	const AeronConfigNode* node = AeronConfigFile_GetNode(config, key);
@@ -348,8 +348,6 @@ static int host_config_remaster_options(const AeronConfigFile* config, int requi
 		   host_config_engine_emissive_strength(config, required, &out->model_engine_emissive_strength, error,
 												error_size) &&
 		   host_config_force_opt(config, required, &out->force_opt_models, error, error_size) &&
-		   host_config_prefer_original(config, required, "assets.prefer_original_2d",
-									   &out->prefer_original_2d, error, error_size) &&
 		   host_config_prefer_original(config, required, "assets.prefer_original_movies",
 									   &out->prefer_original_movies, error, error_size) &&
 		   host_config_environment_maps(config, required, out, error, error_size) &&

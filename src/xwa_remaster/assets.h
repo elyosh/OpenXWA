@@ -60,9 +60,9 @@ typedef struct XwaAssetRef {
 	int has_light;
 } XwaAssetRef;
 
-/* `root` is the mod folder. `prefer_original_2d` changes
- * source order; the alternate source is selected only when the first is absent. */
-XwaRemasterAssets* XwaRemasterAssets_Create(const char* root, int prefer_original_2d);
+/* `root` is the mod folder. The 2D images come from the mod when it has them, and from the original game
+ * otherwise. */
+XwaRemasterAssets* XwaRemasterAssets_Create(const char* root);
 void XwaRemasterAssets_Destroy(XwaRemasterAssets* a);
 
 /* Frontend residency mirrors the classic named-resource and DAT-group sets.
@@ -86,24 +86,14 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 void XwaRemasterAssets_CommitFrontendAssets(XwaRemasterAssets* a, uint64_t generation);
 void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t generation);
 int XwaRemasterAssets_FlightAtlasFrame(XwaRemasterAssets* a, int group, int frame_index0, XwaAssetRef* out);
-/* For the effects' flat flipbooks, which draw image groups as the flight view does: the mission's own art that
- * group `group` comes from now, or "" for the shared atlases; whether the player prefers the original game's 2D
- * art (assets.prefer_original_2d); and the original game's pictures of a group, decoded. The last returns 0 when
- * the game has no such group. */
+/* For the effects' flat flipbooks, which draw image groups as the flight view does: the mission's own art
+ * that group `group` comes from now, or "" for the shared atlases; and the original game's pictures of a
+ * group, decoded. The last returns 0 when the game has no such group. */
 const char* XwaRemasterAssets_GroupArt(const XwaRemasterAssets* a, int group);
-int XwaRemasterAssets_PreferOriginal2d(const XwaRemasterAssets* a);
 struct Xwa2dFrameSet;
 int XwaRemasterAssets_LoadOriginalGroup(XwaRemasterAssets* a, int group, struct Xwa2dFrameSet* out);
-/* For a group whose mod atlas has `frame_sets`, this returns the image of
- * the set that the group draws now (XwaRemasterAssets_UpdateFrameSets). */
 int XwaRemasterAssets_FlightModelFrame(XwaRemasterAssets* a, int object_type, int classic_frame_1based,
 									   XwaAssetRef* out);
-/* Updates the frame set choices. Call it once before each flight frame is
- * drawn. Groups with the same `shuffle` name check together, every
- * `reroll_seconds`. If none of them was drawn in the last frame, each group
- * picks again among its own images and its sets. `snapshot` gives the
- * mission index for the sets' `missions`. */
-void XwaRemasterAssets_UpdateFrameSets(XwaRemasterAssets* a, const struct XwaSnapshot* snapshot);
 /* Gets the DAT group and image id that a flight object type draws for a
  * frame. A single-image type gives its own image. A type drawn by frame
  * gives the id of the group's frame-th image, or the frame index when the
@@ -126,8 +116,8 @@ const AeronFontAtlas* XwaRemasterAssets_FrontendFont(XwaRemasterAssets* a, int f
 													 float* out_atlas_scale);
 
 /* Builds the atlas of the font that frontend/fonts/fonts.yaml sets for
- * `font_size`, with an em size of `em_pixels`, unless the original 2D art
- * is preferred. The last 16 atlases are kept. Call it outside any pass. */
+ * `font_size`, with an em size of `em_pixels`. The last 16 atlases are
+ * kept. Call it outside any pass. */
 void XwaRemasterAssets_PrepareFaceFont(XwaRemasterAssets* a, AeronCommandBuffer* cmd, int font_size,
 									   float em_pixels);
 /* The atlas that XwaRemasterAssets_PrepareFaceFont built for this size and

@@ -425,7 +425,6 @@ dynamic_cockpit:
   display_emissive_strength: 0.7
   hologram_emissive_strength: 0.7
 assets:
-  prefer_original_2d: false
   # Play the original movies even when the mod folder has replacements
   # (frontend/movies/<name>.mp4).
   prefer_original_movies: false

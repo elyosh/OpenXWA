@@ -692,12 +692,9 @@ static void lx_free_originals(void) {
 	g.original_count = 0;
 }
 
-/* Where image group `group`'s pictures come from now, as the flight view draws them (assets.c): its atlas in the
-   mod folder, the mission's own art or the shared atlases, or the original game's pictures. `source` gets the
-   atlas's path without its extension, "original", or "" when the group has no pictures. An atlas that sets the
-   group's geometry is the only source; otherwise the player's preference picks which comes first. */
 /* Whether image group `group` takes the original game's pictures, if the game has the group (see
-   lx_group_source); `base` gets its atlas's path without its extension, and *has_atlas whether the mod has it. */
+   lx_group_source): when the mod has no atlas for it, and the group's geometry doesn't come from an atlas.
+   `base` gets its atlas's path without its extension, and *has_atlas whether the mod has it. */
 static int lx_group_wants_original(XwaRemasterAssets* assets, int group, char* base, size_t size, int* has_atlas) {
 	const char* art = XwaRemasterAssets_GroupArt(assets, group);
 	char yaml[208];
@@ -708,9 +705,13 @@ static int lx_group_wants_original(XwaRemasterAssets* assets, int group, char* b
 	snprintf(yaml, sizeof yaml, "%s.yaml", base);
 	*has_atlas = AeronVfs_Exists(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, yaml);
 	const int atlas_only = XwaFrontendGeometry_FindGroup(group) != NULL;
-	return !atlas_only && (!*has_atlas || XwaRemasterAssets_PreferOriginal2d(assets));
+	return !atlas_only && !*has_atlas;
 }
 
+/* Where image group `group`'s pictures come from now, as the flight view draws them (assets.c): its atlas in
+   the mod folder, the mission's own art or the shared atlases, or the original game's pictures. `source` gets
+   the atlas's path without its extension, "original", or "" when the group has no pictures. The mod's atlas
+   comes first, and an atlas that sets the group's geometry is the only source. */
 static void lx_group_source(XwaRemasterAssets* assets, int group, char* source, size_t size) {
 	char base[160];
 	int has_atlas = 0;

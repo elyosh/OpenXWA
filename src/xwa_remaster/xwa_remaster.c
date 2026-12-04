@@ -570,7 +570,7 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	}
 	Aeron_LogInfo("xwa.remaster", "HDR output: desired %s, %s (headroom %.2f)", g.hdr_desired ? "on" : "off",
 				  Aeron_OutputHdrStatusName(Aeron_OutputHdrStatus()), (double)Aeron_OutputHdrHeadroom());
-	g.assets = XwaRemasterAssets_Create(Aeron_ModRoot(), options->prefer_original_2d);
+	g.assets = XwaRemasterAssets_Create(Aeron_ModRoot());
 	Aeron_BlendRampInit(&g.ramp);
 	g.last_tick = UINT64_MAX; /* Snapshot zero has not been rendered yet. */
 	g.mode = RM_VIEW_HD;
@@ -1362,7 +1362,6 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 				}
 				case XWA_SCENE_FLIGHT:
 					render_output_required = snap->flight_camera_valid;
-					XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 					Aeron_GpuDebugPush(cmd, "OpenXWA flight renderer");
 					next_scene_tex = snap->flight_camera_valid
 										 ? XwaRemasterFlight_Render(cmd, snap, g.assets, g.render_pixel_width,
@@ -1555,7 +1554,6 @@ static int rm_benchmark_run(const XwaSnapshot* snap, int count, uint64_t* wall_u
 			break;
 		}
 		const uint64_t cpu_start_us = Aeron_NowUs();
-		XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		if (!cmd) {
 			ok = 0;
@@ -1773,7 +1771,6 @@ int XwaRemaster_CaptureFlightFrame(const char* name, int hdr) {
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		AeronTexture* texture = NULL;
 		if (cmd) {
-			XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 			Aeron_GpuDebugPush(cmd, "OpenXWA film capture frame");
 			texture = XwaRemasterFlight_Render(cmd, snap, g.assets, width, height, /*direct_present=*/0);
 			Aeron_GpuDebugPop(cmd);

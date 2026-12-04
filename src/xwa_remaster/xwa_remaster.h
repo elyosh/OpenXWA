@@ -40,7 +40,6 @@ typedef struct XwaRemasterInitOptions {
 	float opt_emissive_strength;
 	float opt_projectile_emissive_strength;
 	float engine_emissive_strength;
-	int prefer_original_2d;
 	int environment_maps_enabled;
 	const char* environment_maps_manifest; /* relative to the mod folder */
 	float environment_maps_sun_max_radiance;
