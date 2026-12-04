@@ -69,7 +69,7 @@ void XwaEffectLayers_Reset(void);
 
 /* Returns whether `f` is an explosion, which only its effect draws: nothing draws it when no rule gives it
  * an effect, or the rule says `none`. The superlaser's glow has the genus of an explosion but isn't one:
- * the flight renderer draws it as a sprite. */
+ * the flight renderer draws it as a sprite. When this changes, check the list in effect_types.h. */
 int XwaEffectLayers_Draws(const XwaFlightObject* f);
 
 typedef struct XwaEffectLayersFrame {

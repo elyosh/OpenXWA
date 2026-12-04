@@ -17,6 +17,7 @@
 #include "effect_library.h"
 #include "env_bake.h"
 #include "envmap.h"
+#include "flipbooks.h"
 #include "import_internal.h"
 #include "material_checks.h"
 #include "stock_tables.h"
@@ -48,7 +49,7 @@ enum {
 	COST_EFFECTS_MS = 36,    /* effects phase, per model */
 	COST_SKYBOX_MS = 3050,   /* per line of the skybox list (one sky or overlay) */
 	COST_MENU_ART_MS = 41,   /* per MB of the .dat files of Frontres */
-	COST_FLIGHT_ART_MS = 9,  /* per MB of the .dat files of Resdata */
+	COST_FLIGHT_ART_MS = 25, /* per MB of the .dat files of Resdata, flipbooks included */
 	COST_CRAFT_MS = 500,     /* the whole phase */
 	COST_MISSIONS_MS = 4000, /* the whole phase */
 	COST_HANGARS_MS = 500,   /* the whole phase */
@@ -384,6 +385,13 @@ XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* e
 		!IsDir(path)) {
 		snprintf(error, error_cap,
 				 "The importer's resources/assets/fonts folder is missing. Reinstall OpenXWA.");
+		return XWA_MOD_IMPORT_CHECK_INVALID;
+	}
+	if (!PathFormat(path, sizeof path, "%s/remaster/effects/effects.yaml", options->resources) ||
+		!IsFile(path)) {
+		snprintf(
+			error, error_cap,
+			"The importer's resources/remaster/effects/effects.yaml file is missing. Reinstall OpenXWA.");
 		return XWA_MOD_IMPORT_CHECK_INVALID;
 	}
 	if (!options->mod || !options->mod[0]) {
@@ -922,6 +930,15 @@ static void bake_frontend(ImportContext* ctx) {
 }
 
 static void bake_flight(ImportContext* ctx) {
+	char stock_effects[IMPORT_PATH_CAP];
+	int* animated = NULL;
+	int animated_count = 0;
+	if (!PathFormat(stock_effects, sizeof stock_effects, "%s/remaster/effects/effects.yaml",
+					ctx->options->resources) ||
+		!ImportFlipbooks_AnimatedGroups(stock_effects, &animated, &animated_count)) {
+		Import_Failed(ctx, "The stock effects file %s can't be read.", stock_effects);
+		return;
+	}
 	BakeSpriteOptions sprites = { .out_root = ctx->options->mod,
 								  .write_ktx2 = true,
 								  .zstd = true,
@@ -932,18 +949,28 @@ static void bake_flight(ImportContext* ctx) {
 											.xwau_root = ctx->options->source,
 											.planet_max = 0,
 											.threads = ctx->cores,
+											.animated_groups = animated,
+											.animated_group_count = animated_count,
 											.progress = bake_progress,
 											.progress_user = ctx };
 	BakeXwauFlightStats stats = { 0 };
 	BakeSprites_BeginQueue(ctx->cores);
 	const int baked = BakeXwau_RunFlight(&options, &stats);
 	stats.failures += BakeSprites_EndQueue();
-	const int ok = baked && stats.failures == 0;
-	ToolLog_Write(
-		TOOL_LOG_INFO,
-		"Flight art: %d atlases with %d images, %d alternative frame sets, %d mission art folders, %d "
-		"flight font tiers, %d failures",
-		stats.atlases, stats.images, stats.frame_sets, stats.mission_art, stats.font_tiers, stats.failures);
+	free(animated);
+	int ok = baked && stats.failures == 0;
+	char effects[IMPORT_PATH_CAP];
+	if (ok && stats.flipbook_group_count > 0 &&
+		(!PathFormat(effects, sizeof effects, "%s/flight/effects/effects.yaml", ctx->options->mod) ||
+		 !ImportFlipbooks_WriteEffects(stock_effects, effects, stats.flipbook_groups,
+									   stats.flipbook_group_count)))
+		ok = 0;
+	free(stats.flipbook_groups);
+	ToolLog_Write(TOOL_LOG_INFO,
+				  "Flight art: %d atlases with %d images, %d sprite flipbooks, %d mission art folders, %d "
+				  "flight font tiers, %d failures",
+				  stats.atlases, stats.images, stats.flipbooks, stats.mission_art, stats.font_tiers,
+				  stats.failures);
 	if (!ok)
 		Import_Failed(ctx, "The flight art couldn't be converted.");
 }

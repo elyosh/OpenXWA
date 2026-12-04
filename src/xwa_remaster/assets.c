@@ -13,6 +13,7 @@
 #include "aeron/scene/runtime_atlas.h"
 #include "aeron/scene/sprite_atlas.h"
 #include "aeron/time.h"
+#include "xwa_remaster/effect_types.h"
 #include "xwa_remaster/original_2d.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
@@ -914,12 +915,19 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 	if (live_type_count > XWA_SNAP_MAX_TEXTURE_ASSETS) {
 		live_type_count = XWA_SNAP_MAX_TEXTURE_ASSETS;
 	}
+	/* A group stays loaded while a type that the flight view draws uses it, such as group 3002, which a
+	   projectile type uses too. */
+	uint32_t effects_only = 0;
 	for (uint32_t i = 0; i < live_type_count; i++) {
 		int group = 0;
 		int frames_mode = 0;
 		int sprite_id = 0;
-		if (!XwaSnapshotExport_ModelTextureBinding(snapshot->texture_assets[i].object_type, &group,
-												   &frames_mode, &sprite_id)) {
+		const int object_type = snapshot->texture_assets[i].object_type;
+		if (XwaEffectTypes_OnlyEffectsShow(object_type)) {
+			++effects_only;
+			continue;
+		}
+		if (!XwaSnapshotExport_ModelTextureBinding(object_type, &group, &frames_mode, &sprite_id)) {
 			continue;
 		}
 		(void)frames_mode;
@@ -927,7 +935,6 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 		if (!assets_keep_flight_group(a, cmd, group, snapshot->texture_asset_generation))
 			return 0;
 	}
-	/* The effects' pictures aren't here: they're in the effects' pool of flipbooks (effect_layers.c). */
 
 	uint32_t page_count = 0;
 	for (int i = 0; i < a->group_count; i++) {
@@ -942,8 +949,10 @@ int XwaRemasterAssets_SyncFlightTextures(XwaRemasterAssets* a, AeronCommandBuffe
 		}
 	}
 
-	Aeron_LogInfo("xwa.remaster", "flight texture assets prepared: generation=%llu live_types=%u pages=%u",
-				  (unsigned long long)snapshot->texture_asset_generation, live_type_count, page_count);
+	Aeron_LogInfo("xwa.remaster",
+				  "flight texture assets prepared: generation=%llu live_types=%u effects_only=%u pages=%u",
+				  (unsigned long long)snapshot->texture_asset_generation, live_type_count, effects_only,
+				  page_count);
 	return 1;
 }
 

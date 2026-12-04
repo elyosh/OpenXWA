@@ -965,9 +965,12 @@ The HD renderer follows up to 64 dying craft at once, and up to the first
 The game keeps an explosion that has an effect for as long as its effect
 says:
 
-- the effect's `lifetime_ms`, which can be a range. `lifetime_ms: images`
-  keeps the original game's time: until the last image of the explosion's
-  image group;
+- the effect's `lifetime_ms`, which can be a range, or `flipbook`. With
+  `flipbook`, the explosion lasts until the six-way and sprite flipbooks
+  that its variant shows end, at their speed. Image groups, volumes,
+  particles, flashes and looping layers don't count. When the variant shows
+  no flipbook, the explosion keeps the original game's time: until the last
+  image of its image group;
 - without it, until its last layer ends. A layer ends after its delay and
   its `duration_ms`, or once its flipbook, volume or images have played at
   its speed, from `start_ms`. A `particles` layer ends when its last

@@ -64,7 +64,6 @@ typedef struct BakeAtlasHeader {
 	double bounds[4];
 	const BakeRegion* regions;
 	int region_count;
-	const char* extra; /* more keys, written as they are, such as `frame_sets` */
 } BakeAtlasHeader;
 
 typedef struct BakeStats {

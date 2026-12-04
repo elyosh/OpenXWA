@@ -392,8 +392,6 @@ static int write_atlas_yaml(const char* path, const BakeAtlasHeader* header, con
 			fputs("}\n", fp);
 		}
 	}
-	if (header->extra)
-		fputs(header->extra, fp);
 	fputs("frames:\n", fp);
 	for (int i = 0; i < count; ++i) {
 		const BakeFrame* f = &frames[i];

@@ -713,6 +713,8 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/bake_xwau_flight.c
         tools/mod_importer/copies.c
         tools/mod_importer/effects.c
+        tools/mod_importer/flipbook_effects.c
+        tools/mod_importer/flipbooks.c
         tools/mod_importer/import.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
@@ -735,7 +737,7 @@ if(XWA_BUILD_MOD_IMPORTER)
     target_link_libraries(xwa_mod_import_lib
         PUBLIC aeron_tool_log xwau_files aeron_yaml_json aeron
         PRIVATE xwa_asset_bake_lib opt2gltf_tool xwau_import_lib aeron_gltf_cook_tool aeron_effect_library
-            aeron_environment_bake_lib aeron_cjson)
+            aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake)
 
     # The importer's command line, for development. It isn't packaged, so it
     # falls back on the source tree's resources.

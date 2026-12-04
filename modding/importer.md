@@ -52,6 +52,7 @@ The import is a complete mod, with `mod.yaml` and the folders that
 |-|-|
 | Models | `flight/models/<key>.glb`, for each model that the installation uses, and the settings of each model in `flight/models/<key>.yaml` |
 | Effects | the effect libraries of the models' animated materials, and `surface_effects.yaml`, in `flight/effects/` |
+| Explosions | sprite flipbooks of the explosions and the other animated images, in `flight/effects/flipbooks/`, and `flight/effects/effects.yaml`, which plays them ([Explosions](#explosions)) |
 | Craft | `flight/object_types/`, `flight/craft_types/`, `flight/hud.yaml` and `flight/sounds.yaml` |
 | Missions | the mission files in `flight/missions/`, the `.TIE` files, mission lists, sounds and music in `game/`, the list of removed original sounds in `game/files.yaml`, and `flight/flight.yaml` |
 | Skies | the cube images and `flight/environments/environments.yaml` |
@@ -59,6 +60,28 @@ The import is a complete mod, with `mod.yaml` and the folders that
 | Menus | the menu art, room animations, movies, fonts and awards in `frontend/` |
 | Flight art | the image groups in `resdata/`, and the flight fonts |
 | Text | `text/strings.yaml` |
+
+## Explosions
+
+The importer turns the animated image groups that OpenXWA's effects play,
+such as the explosions, the sparks, the chaff and the debris, into sprite
+flipbooks ([Effects](effects.md#making-a-sprite-flipbook)). A flipbook blends
+from one picture to the next, so the explosions play smoothly. The
+explosion groups 2000 to 2006 also get a flipbook for each of XWAU's
+alternative sets, and each explosion picks one of them at random. The
+flipbooks are named after their group: `group_2000`, and for the sets
+`group_2000_alt1` to `group_2000_alt4` and `group_2000_ds2`.
+
+`flight/effects/effects.yaml` holds the stock effects and emitters that
+play these groups, changed to play the flipbooks. They keep their names, so
+they replace the stock ones ([Stock effects](effects.md#stock-effects)). Each explosion lasts as
+long as its flipbook (`lifetime_ms: flipbook`).
+
+The groups that only the effects show, such as 2000 to 2006, have no atlas
+in `resdata/`. An effect of yours that names such a group, such as
+`sprite: 2000`, shows the original game's images: name its flipbook instead,
+such as `sprite: group_2000`. The classic renderer shows the original
+game's images too.
 
 ## When an import stops
 
@@ -117,6 +140,9 @@ something else.
 The new import deletes the old mod and makes a new one. Changes that you
 made in the mod folder, such as in its YAML files, are lost. Keep a copy of
 the files that you changed, and copy your changes back after the import.
+In `flight/effects/effects.yaml`, copy back your own effects, not the whole
+file: the new file's effects play the new flipbooks, and without them, the
+explosions show the original game's images.
 
 The authoring folder keeps your work. `import.json` lists each model and
 effect library that the importer wrote, with the size and time of each of
