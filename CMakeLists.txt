@@ -691,6 +691,9 @@ if(XWA_BUILD_TOOLS)
     # Bakes effect assets from EmberGen exports: six-way flipbooks, volumes, and the volumes' flat flipbooks.
     add_executable(effect_bake
         tools/effect_bake/effect_bake.c
+        tools/effect_bake/flipbook_bake.c
+        tools/effect_bake/sprite_bake.c
+        tools/effect_bake/sprite_flipbook.c
         tools/effect_bake/volume_flipbook.c
         tools/effect_bake/volume_grids.c
         tools/effect_bake/volume_pack.c
@@ -708,9 +711,8 @@ if(XWA_BUILD_TOOLS)
     # Its libraries already have stb_image_write.
     target_compile_definitions(effect_bake PRIVATE STB_ZLIB_NO_WRITE)
     find_package(zstd REQUIRED CONFIG)
-    # The glow in BC7: imgbake's encoder.
-    # The flipbook's atlases: the mod importer's sprite packer.
-    target_link_libraries(effect_bake PRIVATE aeron imgbake imgbake_bc6h xwa_asset_bake_lib $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
+    # The glow and the sprite flipbooks in BC7, and the optical flow: imgbake.
+    target_link_libraries(effect_bake PRIVATE aeron imgbake imgbake_bc6h $<IF:$<TARGET_EXISTS:zstd::libzstd_static>,zstd::libzstd_static,zstd::libzstd>)
     set_target_properties(effect_bake PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
     add_executable(mission_dump tools/mission_dump.c)

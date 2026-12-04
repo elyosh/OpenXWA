@@ -1,5 +1,5 @@
-/* effect_bake: bakes effect assets for the game from EmberGen exports: six-way flipbooks, volumes, and the
-   volumes' flat flipbooks. Commands are listed in effect_bake.h. */
+/* effect_bake: bakes effect assets for the game: six-way flipbooks from EmberGen exports, sprite flipbooks from PNG
+   files or EmberGen exports, volumes, and the volumes' sprite flipbooks. Commands are listed in effect_bake.h. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +19,8 @@
 static const char* const USAGE =
 	"Usage: effect_bake sixway [--pixels N] [--max-error E] [--playback-fps N] [--width M] [--threads N]\n"
 	"                        [--frames FIRST-LAST] EXPORT_DIR OUT_DIR NAME\n"
+	"       effect_bake sprite [--fps N] [--pixels W] [--max-error E] [--frames FIRST-LAST] [--threads N]\n"
+	"                        SOURCE OUT_DIR NAME\n"
 	"       effect_bake grids [--threads N] SRC_DIR OUT_DIR FRAMES\n"
 	"       effect_bake pack [--threads N] [--cutoff C] [--playback-fps N] --export EXPORT_DIR GRIDS_DIR\n"
 	"                        TABLES_DIR OUT_DIR NAME FRAMES\n"
@@ -27,6 +29,11 @@ static const char* const USAGE =
 	"  sixway:          bakes a six-way flipbook (OUT_DIR/NAME_sixway.yaml and its textures) from an\n"
 	"                   EmberGen export made with the recipe in modding/effects.md. The look is fitted\n"
 	"                   from cam_front's Render All and SDR layers.\n"
+	"  sprite:          bakes a sprite flipbook (OUT_DIR/NAME_sprite.yaml and its textures) from a\n"
+	"                   folder of PNG files of the same size, played in name order at --fps N, or\n"
+	"                   from cam_front of an EmberGen export made with the six-way recipe. --pixels W\n"
+	"                   sets the width: PNGs keep theirs, EmberGen's pictures become 512. --frames\n"
+	"                   picks the PNG files at these positions, from 0, or these EmberGen frames.\n"
 	"  grids:           downsamples 416^3 .npy grids to 208^3 by least squares, for volume_fit and pack.\n"
 	"  pack:            writes OUT_DIR/NAME.volume and NAME.yaml from the 208^3 grids and volume_fit's\n"
 	"                   tables (TABLES_DIR, with axes.json). The look is fitted from EXPORT_DIR's\n"
@@ -34,9 +41,11 @@ static const char* const USAGE =
 	"                   N, or else \"playback_fps\" in EXPORT_DIR/export.json. --cutoff C drops smoke\n"
 	"                   thinner than C, an optical depth per metre (the fit's k times the density): 0.0045\n"
 	"                   by default, 0 keeps everything.\n"
-	"  volume-flipbook: bakes the flat flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME\n"
+	"  volume-flipbook: bakes the sprite flipbook FOLDER/NAME_flipbook.yaml of the volume FOLDER/NAME\n"
 	"                   (FOLDER is the mod's flight/effects/volumes) from N-pixel pictures (512). An\n"
 	"                   effect's volume layer draws it where the volume itself isn't drawn.\n"
+	"  --max-error E:   sixway and sprite keep only the frames needed to rebuild the others within E:\n"
+	"                   0.03 by default, 0 keeps every frame.\n"
 	"  FRAMES:          0-99:1 (first-last:step) or 0,2,4.\n";
 
 /* Options of the grids and pack commands. */
@@ -147,6 +156,8 @@ int main(int argc, char** argv) {
 	}
 	if (!strcmp(argv[1], "sixway"))
 		return sixway_bake_main(argc, argv);
+	if (!strcmp(argv[1], "sprite"))
+		return sprite_bake_main(argc, argv);
 	if (!strcmp(argv[1], "volume-flipbook"))
 		return volume_flipbook_main(argc, argv);
 	VolumeOptions options;

@@ -12,8 +12,6 @@
 
 /* Blur radius in metres used to give pixels without smoke the velocity of nearby pixels with smoke. */
 #define FILL_M 6.68
-/* Longest run of frames that --max-error can drop. */
-#define MAX_SPAN 12
 
 static const double LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
 
@@ -158,48 +156,26 @@ void sixway_test_image(const float* maps, int pixels, float* out) {
 	}
 }
 
-/* Warps a 2-channel picture: samples it bilinearly at p + s flow(p) for each pixel p, with 0 outside. */
-static void warp(const float* picture, const float* flow, double s, int pixels, float* out) {
-	for (int y = 0; y < pixels; ++y)
-		for (int x = 0; x < pixels; ++x) {
-			const size_t p  = (size_t)y * pixels + x;
-			const double sx = x + s * flow[p * 2], sy = y + s * flow[p * 2 + 1];
-			const int    x0 = (int)floor(sx), y0 = (int)floor(sy);
-			const double fx = sx - x0, fy = sy - y0;
-			double       sums[2] = { 0, 0 };
-			for (int j = 0; j < 4; ++j) {
-				const int    xx = x0 + (j & 1), yy = y0 + (j >> 1);
-				const double weight = ((j & 1) ? fx : 1 - fx) * ((j >> 1) ? fy : 1 - fy);
-				if (xx < 0 || yy < 0 || xx >= pixels || yy >= pixels)
-					continue;
-				sums[0] += weight * picture[((size_t)yy * pixels + xx) * 2], sums[1] += weight * picture[((size_t)yy * pixels + xx) * 2 + 1];
-			}
-			out[p * 2] = (float)sums[0], out[p * 2 + 1] = (float)sums[1];
-		}
+/* The frame as the shared code sees it. */
+static FlipbookFrame as_flipbook_frame(const SixwayFrame* frame) {
+	const FlipbookFrame f = { frame->time, frame->test };
+	return f;
 }
 
-/* Returns the error of rebuilding frame b from its neighbours a and c, each moved toward b along their mean velocity
- * times `scale`: the mean difference of tone-mapped luminance and alpha, over pixels where either has smoke.
- * `scratch` holds pixels^2 x 6 floats. */
-static double rebuild_error(const SixwayFrame* a, const SixwayFrame* b, const SixwayFrame* c, double scale, int pixels, float* scratch) {
-	const size_t count = (size_t)pixels * pixels;
-	float *      flow = scratch, *from_a = scratch + count * 2, *from_c = scratch + count * 4;
-	const double span = c->time - a->time, s = (b->time - a->time) / span;
-	for (size_t p = 0; p < count * 2; ++p)
+/* Writes the motion from frame a to frame c, a later one: the mean of their velocities, times the time between them,
+ * times `scale`. */
+static void velocity_flow(const SixwayFrame* a, const SixwayFrame* c, double scale, int pixels, float* flow) {
+	const double span = c->time - a->time;
+	for (size_t p = 0; p < (size_t)pixels * pixels * 2; ++p)
 		flow[p] = (float)(0.5 * (a->velocity[p] + c->velocity[p]) * span * scale);
-	warp(a->test, flow, -s, pixels, from_a);
-	warp(c->test, flow, 1 - s, pixels, from_c);
-	double sum = 0;
-	size_t compared = 0;
-	for (size_t p = 0; p < count; ++p) {
-		const double luminance = from_a[p * 2] * (1 - s) + from_c[p * 2] * s, alpha = from_a[p * 2 + 1] * (1 - s) + from_c[p * 2 + 1] * s;
-		const double real_luminance = b->test[p * 2], real_alpha = b->test[p * 2 + 1];
-		if (alpha < 0.01 && real_alpha < 0.01)
-			continue;
-		sum += fabs(luminance / (1 + luminance) - real_luminance / (1 + real_luminance)) + fabs(alpha - real_alpha);
-		++compared;
-	}
-	return compared ? sum / compared : 0;
+}
+
+/* Returns the error of rebuilding frame b from its neighbours a and c along their velocity flow. `scratch` holds
+ * pixels^2 x 6 floats. */
+static double rebuild_error(const SixwayFrame* a, const SixwayFrame* b, const SixwayFrame* c, double scale, int pixels, float* scratch) {
+	const FlipbookFrame fa = as_flipbook_frame(a), fb = as_flipbook_frame(b), fc = as_flipbook_frame(c);
+	velocity_flow(a, c, scale, pixels, scratch);
+	return flipbook_rebuild_error(&fa, &fb, &fc, scratch, pixels, pixels, scratch + (size_t)pixels * pixels * 2);
 }
 
 /* Returns the mean error of rebuilding every other frame of the first fifth from its neighbours at `scale`. */
@@ -237,51 +213,31 @@ double sixway_fit_velocity_scale(const SixwayFrame* frames, int count, int pixel
 
 /* ---- Frames to keep ---- */
 
-/* Returns the largest motion from frame a to frame b, in pixels along x or y. */
-static double span_motion(const SixwayFrame* a, const SixwayFrame* b, double scale, int pixels) {
-	const double span   = b->time - a->time;
-	double       motion = 0;
-	for (size_t p = 0; p < (size_t)pixels * pixels; ++p) {
-		const double mx = 0.5 * (a->velocity[p * 2] + b->velocity[p * 2]) * span * scale;
-		const double my = 0.5 * (a->velocity[p * 2 + 1] + b->velocity[p * 2 + 1]) * span * scale;
-		motion          = fmax(motion, fmax(fabs(mx), fabs(my)));
-	}
-	return motion;
+/* The velocity flows of the gaps that frame picking tries. */
+typedef struct VelocityGaps {
+	const SixwayFrame* frames;
+	double             scale;
+	int                pixels;
+} VelocityGaps;
+
+static void velocity_gap(void* context, int from, int to, float* flow) {
+	const VelocityGaps* gaps = context;
+	velocity_flow(&gaps->frames[from], &gaps->frames[to], gaps->scale, gaps->pixels, flow);
 }
 
-int sixway_pick_frames(const SixwayFrame* frames, int count, double scale, double max_error, int pixels, uint8_t* keep, int print) {
-	float* scratch = malloc(sizeof(float) * (size_t)pixels * pixels * 6);
-	memset(keep, 0, (size_t)count);
-	keep[0]   = 1;
-	int kept  = 1, from = 0;
-	while (from < count - 1) {
-		int    next = from + 1;
-		double next_error = 0;
-		for (int to = from + 2; to < count && to - from <= MAX_SPAN; ++to) {
-			if (span_motion(&frames[from], &frames[to], scale, pixels) > 0.9 * FLOW_RANGE * pixels)
-				break;
-			double worst = 0;
-			for (int between = from + 1; between < to && worst <= max_error; ++between)
-				worst = fmax(worst, rebuild_error(&frames[from], &frames[between], &frames[to], scale, pixels, scratch));
-			if (worst > max_error)
-				break;
-			next = to, next_error = worst;
-		}
-		if (print)
-			printf("KEEP frame %d, then %d (%d skipped, largest error %.4f)\n", frames[from].number, frames[next].number, next - from - 1,
-				   next_error);
-		keep[next] = 1, ++kept, from = next;
-	}
-	free(scratch);
-	return kept;
+double* sixway_gap_errors(const SixwayFrame* frames, int count, double scale, int pixels) {
+	FlipbookFrame* shared = malloc(sizeof(FlipbookFrame) * (size_t)count);
+	for (int i = 0; i < count; ++i)
+		shared[i] = as_flipbook_frame(&frames[i]);
+	VelocityGaps  gaps   = { frames, scale, pixels };
+	double* const errors = flipbook_gap_errors(shared, count, velocity_gap, &gaps, pixels, pixels, FLOW_RANGE * pixels);
+	free(shared);
+	return errors;
 }
 
 void sixway_make_flows(SixwayFrame* frames, int count, double scale, int pixels) {
 	for (int i = 0; i + 1 < count; ++i) {
-		SixwayFrame* frame = &frames[i];
-		const double span  = frames[i + 1].time - frame->time;
-		frame->flow        = malloc(sizeof(float) * (size_t)pixels * pixels * 2);
-		for (size_t p = 0; p < (size_t)pixels * pixels * 2; ++p)
-			frame->flow[p] = (float)(0.5 * (frame->velocity[p] + frames[i + 1].velocity[p]) * span * scale);
+		frames[i].flow = malloc(sizeof(float) * (size_t)pixels * pixels * 2);
+		velocity_flow(&frames[i], &frames[i + 1], scale, pixels, frames[i].flow);
 	}
 }

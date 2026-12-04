@@ -2,23 +2,24 @@
  * effect_bake volume-flipbook [--pixels N] [--scene-capture PATH] [--sun X,Y,Z] [--ambient A] [--peak P]
  *                             [--work DIR] FOLDER NAME
  *
- * Bakes the flat flipbook of an explosion volume. An effect's volume layer draws it where the volume itself
- * isn't drawn (modding/effects.md). FOLDER is the mod's flight/effects/volumes, holding NAME.volume and
- * NAME.yaml. Writes FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by default).
+ * Bakes the sprite flipbook of an explosion volume (sprite_flipbook.h). An effect's volume layer draws it where
+ * the volume itself isn't drawn (modding/effects.md). FOLDER is the mod's flight/effects/volumes, holding
+ * NAME.volume and NAME.yaml. Writes FOLDER/NAME_flipbook.yaml and its pages, from pictures N pixels wide (512 by
+ * default).
  *
  * scene_capture (next to effect_bake by default) draws the volume alone, seen from far away along its z axis
- * so the view is nearly flat. It draws one picture per 64 ms, at the middle of the time it shows, for as long
- * as the volume lasts. Each picture covers the volume's extent (AeronVolumeEffect_Extent), centred on its
- * origin. Effects draw the flipbook at the size of the volume's largest smoke box, so the sprite and the
- * volume match.
+ * so the view is nearly flat. It draws a picture every 64 ms from the volume's start, for as long as the volume
+ * lasts, and each frame of the flipbook has the time of its picture. The flows between them let the game blend
+ * the pictures at any moment. Each picture covers the volume's extent (AeronVolumeEffect_Extent), centred on its
+ * origin. Effects draw the flipbook at the size of the volume's largest smoke box, so the sprite and the volume
+ * match.
  *
  * Each frame is drawn twice, over black and over white: the black picture is the premultiplied colour, and
- * the difference gives the alpha. The colour is divided by `peak`, sRGB-encoded and premultiplied. By default
- * `peak` is the 99.9th percentile of the lit pixels in the brightest frame; brighter pixels are clipped. The
- * flipbook stores the peak as volume_brightness, and in flight the game multiplies the sprites by it and by
- * the volume explosions' brightness, so they're as bright as the volume. The sun and the ambient light are
- * baked in. The sun is in camera space (x right, y up, z away from the camera), from the upper left on the
- * camera's side by default.
+ * the difference gives the alpha. The colour is stored divided by `peak`. By default `peak` is the 99.9th
+ * percentile of the lit pixels in the brightest frame; brighter pixels are clipped. The flipbook stores the peak
+ * as its brightness, and in flight the game multiplies the sprites by it and by the volume explosions'
+ * brightness, so they're as bright as the volume. The sun and the ambient light are baked in. The sun is in
+ * camera space (x right, y up, z away from the camera), from the upper left on the camera's side by default.
  *
  * Work files go to --work DIR, which must not exist, or else to a temporary folder that's removed afterwards.
  */
@@ -32,12 +33,15 @@
 #include <unistd.h>
 #endif
 
+#include <SDL3/SDL.h>
+
 #include "aeron/config_file.h"
 #include "aeron/vfs.h"
-#include "bake_sprites.h"
 #include "effect_bake.h"
+#include "sprite_flipbook.h"
+#include "tool_threads.h"
 
-/* How long each flipbook picture shows, in seconds. */
+/* Time between two pictures, in seconds. */
 #define FLIPBOOK_FRAME_SECONDS 0.064
 /* Camera distance, in volume extents. The view is nearly flat (scene_capture needs a field of view of 1 degree). */
 #define CAMERA_DISTANCE 50.0
@@ -65,7 +69,7 @@ static int make_temporary_folder(char* path, size_t size) {
 #ifdef _WIN32
 	const char* tmp = getenv("TEMP");
 	snprintf(path, size, "%s/volume_flipbook_%d", tmp && tmp[0] ? tmp : ".", (int)_getpid());
-	return BakeSprites_MakeDirs(path);
+	return SDL_CreateDirectory(path);
 #else
 	const char* tmp = getenv("TMPDIR");
 	snprintf(path, size, "%s/volume_flipbook_XXXXXX", tmp && tmp[0] ? tmp : "/tmp");
@@ -156,8 +160,8 @@ static int capture_frames(const char* scene_capture, const char* work, const cha
 		return flipbook_error("can't write", yaml);
 	const double distance = CAMERA_DISTANCE * pack->extent;
 	const double fov      = 2.0 * atan(0.5 * pack->extent / distance) * 180.0 / 3.14159265358979;
-	/* time of the first picture, in pack frames: the middle of the first flipbook frame */
-	const double start = 0.5 * FLIPBOOK_FRAME_SECONDS / pack->frame_seconds;
+	/* the first picture is the volume's start */
+	const double start = 0.0;
 	fprintf(y,
 			"# effect_bake volume-flipbook: %s alone, over a background of %g\n"
 			"width: %d\nheight: %d\nframes: %d\nfps: %.9g\n"
@@ -204,104 +208,36 @@ static float* read_pfm(const char* path, int pixels) {
 	return rgb;
 }
 
-static int compare_floats(const void* a, const void* b) {
-	const float x = *(const float*)a, y = *(const float*)b;
-	return (x > y) - (x < y);
-}
-
-static uint8_t srgb_byte(double linear) {
-	linear          = linear < 0 ? 0 : linear > 1 ? 1 : linear;
-	const double s  = linear <= 0.0031308 ? 12.92 * linear : 1.055 * pow(linear, 1.0 / 2.4) - 0.055;
-	return (uint8_t)lround(s * 255.0);
-}
-
-/* Combines the black and white captures into linear premultiplied RGBA frames, 4 floats per pixel. */
-static float* combine_frames(const char* black, const char* white, int game_frames, int pixels) {
-	const size_t n   = (size_t)pixels * pixels;
-	float*       out = malloc(n * 4 * sizeof *out * (size_t)game_frames);
-	for (int i = 0; out && i < game_frames; ++i) {
+/* Combines the black and white captures into pictures of linear premultiplied colour and alpha, 4 floats per pixel,
+ * each on a canvas of sprite_canvas_side(pixels). Returns the malloc'd pictures, or NULL after printing an error. */
+static float** combine_frames(const char* black, const char* white, int game_frames, int pixels) {
+	const int    canvas   = sprite_canvas_side(pixels);
+	float**      pictures = calloc((size_t)game_frames, sizeof(float*));
+	const size_t n        = (size_t)pixels * pixels;
+	for (int i = 0; pictures && i < game_frames; ++i) {
 		char pb[1100], pw[1100];
 		snprintf(pb, sizeof pb, "%s/frame_%03d_sharp.pfm", black, i);
 		snprintf(pw, sizeof pw, "%s/frame_%03d_sharp.pfm", white, i);
 		float *b = read_pfm(pb, pixels), *w = read_pfm(pw, pixels);
-		if (!b || !w) {
+		pictures[i] = calloc((size_t)canvas * canvas * 4, sizeof(float));
+		if (!b || !w || !pictures[i]) {
 			flipbook_error("a frame can't be read", !b ? pb : pw);
-			free(b), free(w), free(out);
+			free(b), free(w);
+			for (int j = 0; j <= i; ++j)
+				free(pictures[j]);
+			free(pictures);
 			return NULL;
 		}
-		float* o = out + (size_t)i * n * 4;
 		for (size_t p = 0; p < n; ++p) {
 			const double through = ((w[p * 3] - b[p * 3]) + (w[p * 3 + 1] - b[p * 3 + 1]) + (w[p * 3 + 2] - b[p * 3 + 2])) / 3.0;
+			float*       o       = pictures[i] + ((p / pixels) * canvas + p % pixels) * 4;
 			for (int c = 0; c < 3; ++c)
-				o[p * 4 + c] = b[p * 3 + c] > 0 ? b[p * 3 + c] : 0;
-			o[p * 4 + 3] = (float)(through < 0 ? 1 : through > 1 ? 0 : 1 - through);
+				o[c] = b[p * 3 + c] > 0 ? b[p * 3 + c] : 0;
+			o[3] = (float)(through < 0 ? 1 : through > 1 ? 0 : 1 - through);
 		}
 		free(b), free(w);
 	}
-	return out;
-}
-
-/* Returns the largest 99.9th percentile, over the frames, of the brightest channel of the lit pixels. */
-static double brightness_peak(const float* frames, int game_frames, int pixels) {
-	const size_t n    = (size_t)pixels * pixels;
-	float*       lit  = malloc(n * sizeof *lit);
-	double       peak = 0;
-	for (int i = 0; lit && i < game_frames; ++i) {
-		size_t       count = 0;
-		const float* o     = frames + (size_t)i * n * 4;
-		for (size_t p = 0; p < n; ++p) {
-			const float v = fmaxf(fmaxf(o[p * 4], o[p * 4 + 1]), o[p * 4 + 2]);
-			if (v > 1e-4f)
-				lit[count++] = v;
-		}
-		if (!count)
-			continue;
-		qsort(lit, count, sizeof *lit, compare_floats);
-		peak = fmax(peak, lit[(size_t)(0.999 * (double)(count - 1))]);
-	}
-	free(lit);
-	return peak;
-}
-
-/* Writes FOLDER/NAME_flipbook.yaml and its pages. Each frame's size is its width in pixels; effects draw it at their
- * volume layer's size instead. */
-static int write_flipbook(const char* folder, const char* name, const float* frames, int game_frames, int pixels,
-							 double peak) {
-	const size_t n   = (size_t)pixels * pixels;
-	BakeFrame*   out = calloc((size_t)game_frames, sizeof *out);
-	int          ok  = out != NULL;
-	for (int i = 0; ok && i < game_frames; ++i) {
-		BakeFrame* f = &out[i];
-		f->rgba      = malloc(n * 4);
-		ok           = f->rgba != NULL;
-		f->w = f->h = pixels;
-		f->has_id   = 1;
-		f->id       = i;
-		f->size[0] = f->size[1] = pixels;
-		const float* o          = frames + (size_t)i * n * 4;
-		for (size_t p = 0; ok && p < n; ++p) {
-			for (int c = 0; c < 3; ++c)
-				f->rgba[p * 4 + c] = srgb_byte(o[p * 4 + c] / peak);
-			f->rgba[p * 4 + 3] = (uint8_t)lround(fmin(fmax(o[p * 4 + 3], 0), 1) * 255.0);
-		}
-	}
-	char comment[320], extra[128], base[96];
-	snprintf(comment, sizeof comment,
-			 "# Flipbook of the explosion volume %s, written by effect_bake volume-flipbook. Colours are premultiplied. "
-			 "Multiplied by\n"
-			 "# volume_brightness, they give the volume's radiance.\n",
-			 name);
-	snprintf(extra, sizeof extra, "volume_brightness: %.9g\n", peak);
-	snprintf(base, sizeof base, "%s_flipbook", name);
-	const BakeSpriteOptions opt = {
-		.write_ktx2 = true, .zstd = true, .bc7_quality = KTX2_BC7_QUALITY_MED, .group_filter = -1, .premultiplied = true
-	};
-	const BakeAtlasHeader header = { .comment = comment, .game_units = 1, .game_geometry = 1, .extra = extra };
-	ok = ok && BakeSprites_PackAndWriteAtlas(&opt, folder, base, &header, out, game_frames);
-	for (int i = 0; out && i < game_frames; ++i)
-		free(out[i].rgba);
-	free(out);
-	return ok ? 1 : flipbook_error("the flipbook's atlas can't be written", base);
+	return pictures;
 }
 
 static int parse_vector(const char* s, double v[3]) {
@@ -344,6 +280,8 @@ int volume_flipbook_main(int argc, char** argv) {
 		return flipbook_exit(2, "give FOLDER NAME", NULL);
 	if (pixels < 4 || pixels > 2048)
 		return flipbook_exit(2, "--pixels must be from 4 to 2048", NULL);
+	g_threads          = SDL_GetNumLogicalCPUCores();
+	g_threads          = g_threads < 1 ? 1 : g_threads > MAX_THREADS ? MAX_THREADS : g_threads;
 	const char* folder = pos[0];
 	const char* name   = pos[1];
 	char        program[1024];
@@ -359,21 +297,45 @@ int volume_flipbook_main(int argc, char** argv) {
 	const int game_frames = (int)ceil(pack.frames * pack.frame_seconds / FLIPBOOK_FRAME_SECONDS - 1e-6);
 	if (game_frames < 1 || game_frames > 1024)
 		return flipbook_exit(1, "the volume lasts too long: a flipbook holds at most 1024 pictures of 64 ms", NULL);
-	if (!work[0] ? !make_temporary_folder(work, sizeof work) : !BakeSprites_MakeDirs(work))
+	if (!work[0] ? !make_temporary_folder(work, sizeof work) : !SDL_CreateDirectory(work))
 		return flipbook_exit(1, "can't make the work folder", work);
-	char   black[1100], white[1100];
-	float* frames = NULL;
-	int    ok     = capture_frames(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 0, black, sizeof black) &&
+	char    black[1100], white[1100];
+	float** pictures = NULL;
+	int     ok = capture_frames(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 0, black, sizeof black) &&
 			 capture_frames(scene_capture, work, folder, name, &pack, game_frames, pixels, sun, ambient, 1, white, sizeof white) &&
-			 (frames = combine_frames(black, white, game_frames, pixels)) != NULL;
+			 (pictures = combine_frames(black, white, game_frames, pixels)) != NULL;
+	const size_t canvas = (size_t)sprite_canvas_side(pixels) * sprite_canvas_side(pixels);
 	if (ok && !(peak > 0))
-		peak = brightness_peak(frames, game_frames, pixels);
+		peak = sprite_brightness_peak(pictures, game_frames, canvas);
 	if (ok && !(peak > 0))
 		ok = flipbook_error("the volume is empty in every picture", NULL);
-	ok = ok && write_flipbook(folder, name, frames, game_frames, pixels, peak);
-	if (ok)
-		printf("%s_flipbook: %d frames of %d px, volume_brightness %.4g\n", name, game_frames, pixels, peak);
-	free(frames);
+	if (ok) {
+		double* times   = malloc(sizeof(double) * (size_t)game_frames);
+		int*    numbers = malloc(sizeof(int) * (size_t)game_frames);
+		for (int i = 0; i < game_frames; ++i) {
+			times[i] = i * FLIPBOOK_FRAME_SECONDS, numbers[i] = i;
+			for (size_t p = 0; p < canvas; ++p)
+				for (int c = 0; c < 3; ++c)
+					pictures[i][p * 4 + c] = (float)(pictures[i][p * 4 + c] / peak);
+		}
+		char base[300], comment[600];
+		snprintf(base, sizeof base, "%s_flipbook", name);
+		snprintf(comment, sizeof comment,
+				 "%s_flipbook: sprite flipbook of the volume %s, written by effect_bake volume-flipbook. Its colour "
+				 "times its brightness is the volume's radiance.",
+				 name, name);
+		StepTimes        steps = { 0 };
+		const SpriteBake bake  = { folder, base, comment, pixels, pixels, game_frames, pictures, times, numbers,
+								   pack.frames * pack.frame_seconds, peak, 0 };
+		steps.mark             = now_s();
+		ok                     = sprite_flipbook_write(&bake, &steps);
+		if (ok)
+			printf("%s_flipbook: %d frames of %d px, brightness %.4g\n", name, game_frames, pixels, peak);
+		free(times), free(numbers);
+	}
+	for (int i = 0; pictures && i < game_frames; ++i)
+		free(pictures[i]);
+	free(pictures);
 	if (!keep)
 		remove_folder(work);
 	else

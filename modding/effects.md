@@ -1123,7 +1123,7 @@ a 14-core Mac.
 | Option | Meaning |
 |-|-|
 | `--pixels N` | The width of each frame, in pixels: a multiple of 32, 512 by default. Use 128 or 256 for effects that stay small on screen, such as smoke puffs. |
-| `--max-error E` | Keeps fewer frames: only those the game can't rebuild from their neighbours within `E`. The bake prints how many frames each value from 0.01 to 0.12 keeps. For example, 0.03 kept 47 of 100 frames. |
+| `--max-error E` | Keeps fewer frames: only those the game can't rebuild from their neighbours within `E`, 0.03 by default. `0` keeps every frame. The bake prints how many frames each value from 0.01 to 0.12 keeps. For example, 0.03 kept 47 of 100 frames. |
 | `--playback-fps N` | The frame rate, instead of `export.json`'s `playback_fps`. |
 | `--frames FIRST-LAST` | Bakes only these frames, for example to leave out a slow end. |
 

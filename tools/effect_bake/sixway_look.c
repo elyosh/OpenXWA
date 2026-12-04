@@ -142,6 +142,14 @@ static double saturation_factor(const SixwayLook* look, const double curved[3]) 
 		   t * interpolate(s, look->band_saturation[upper], look->band_factor[upper], LOOK_RANKS);
 }
 
+void sixway_look_apply(const SixwayLook* look, const double in[3], double out[3]) {
+	double curved[3];
+	apply_curve(look, in, curved);
+	resaturate(curved, saturation_factor(look, curved), out);
+	for (int c = 0; c < 3; ++c)
+		out[c] *= look->exposure;
+}
+
 /* ---- Fit ---- */
 
 typedef struct LookPixel {
@@ -385,16 +393,13 @@ static void fit_saturation(const LookPixel* pixels, size_t count, SixwayLook* lo
 static void measure_gaps(const LookPixel* pixels, size_t count, SixwayLook* look) {
 	double gap_agx = 0, gap_look = 0;
 	for (size_t p = 0; p < count; ++p) {
-		double scene[3], display[3], curved[3];
+		double scene[3], display[3];
 		for (int c = 0; c < 3; ++c)
 			scene[c] = pixels[p].hdr[c] * look->exposure;
 		shown(scene, display);
 		for (int c = 0; c < 3; ++c)
 			gap_agx += fabs(display[c] - pixels[p].sdr[c]);
-		apply_curve(look, pixels[p].hdr, curved);
-		resaturate(curved, saturation_factor(look, curved), scene);
-		for (int c = 0; c < 3; ++c)
-			scene[c] *= look->exposure;
+		sixway_look_apply(look, pixels[p].hdr, scene);
 		shown(scene, display);
 		for (int c = 0; c < 3; ++c)
 			gap_look += fabs(display[c] - pixels[p].sdr[c]);
@@ -428,8 +433,7 @@ int sixway_look_fit(const float* hdr, const float* sdr, size_t count, SixwayLook
 
 /* ---- Reading an export ---- */
 
-/* Lists the frame numbers of a folder's EXR files (NAME_<frame>.exr), sorted, and writes the name prefix. */
-static int list_frames(const char* dir, char* prefix, size_t prefix_size, int** numbers) {
+int sixway_list_frames(const char* dir, char* prefix, size_t prefix_size, int** numbers) {
 	int    count = 0;
 	char** names = SDL_GlobDirectory(dir, "*.exr", 0, &count);
 	int    found = 0;
@@ -577,7 +581,7 @@ int sixway_look_from_export(const char* export_dir, SixwayLook* look, char* err,
 	char dir[1100], prefix[256], path[1400], layer[256];
 	int* numbers = NULL;
 	snprintf(dir, sizeof dir, "%s/cam_front", export_dir);
-	const int all = list_frames(dir, prefix, sizeof prefix, &numbers);
+	const int all = sixway_list_frames(dir, prefix, sizeof prefix, &numbers);
 	if (all < 1) {
 		snprintf(err, err_size, "%s: no pictures to fit the look", dir);
 		free(numbers);

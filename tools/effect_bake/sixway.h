@@ -17,7 +17,9 @@
  *   - sixway_calibration.c: measures the camera framing and EmberGen's sharpening on three frames;
  *   - sixway_light.c: solves each frame's light against the three cameras, and makes its maps;
  *   - sixway_motion.c: front-view velocity, its scale, which frames to keep, and the flows between them;
- *   - sixway_pages.c: crops, compresses and packs the frames into pages, and writes them as KTX2 textures;
+ *   - sixway_pages.c: crops and compresses the frames' maps, and writes their pages as KTX2 textures;
+ *   - flipbook_bake.c: what all flipbook bakes share: rebuilding frames along a flow, choosing the frames to keep,
+ * the flows' crops, and packing the crops into pages;
  *   - sixway_look.c: the colour treatment (sixway_look.h).
  */
 #ifndef SIXWAY_H
@@ -26,6 +28,8 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "flipbook_bake.h"
 
 /* Size of EmberGen's pictures, in pixels. */
 #define PICTURE_SIZE 1024
@@ -178,13 +182,9 @@ void sixway_test_image(const float* maps, int pixels, float* out);
  * where it moves most. Prints each scale tried. */
 double sixway_fit_velocity_scale(const SixwayFrame* frames, int count, int pixels);
 
-/* Largest motion over one step, as a fraction of the picture width. Flows are stored over this range. */
-#define FLOW_RANGE 0.25
-
-/* Picks the frames to keep for --max-error and marks them in keep[]. Keeps the first frame, then repeatedly the
- * farthest next frame (at most 12 later) such that every frame in between is rebuilt from the two within max_error,
- * and the motion stays within the flows' range. Returns the number kept. With `print`, prints each kept frame. */
-int sixway_pick_frames(const SixwayFrame* frames, int count, double scale, double max_error, int pixels, uint8_t* keep, int print);
+/* Measures the gaps that --max-error may leave (flipbook_gap_errors), with the velocity times `scale` as
+ * their flows. */
+double* sixway_gap_errors(const SixwayFrame* frames, int count, double scale, int pixels);
 
 /* Computes each kept frame's flow to the next: the mean of their velocities, times the time between them, times
  * scale. */
@@ -193,24 +193,12 @@ void sixway_make_flows(SixwayFrame* frames, int count, double scale, int pixels)
 /* ---- Pages (sixway_pages.c) ---- */
 
 /* Textures: MAPS maps with LEVELS mip levels each, and the flows with one level. */
-#define LEVELS 4
 #define MAPS 4
 enum { MAP_LIGHT_SUM, MAP_SHARES, MAP_FIRE_PAGES, MAP_SHAPE };
-/* Crops start and end on multiples of this, so every mip level starts and ends on 4 x 4 blocks. */
-#define CROP_ALIGN 32
-/* Flows are a quarter of the maps' size. */
-#define FLOW_DIVISOR 4
 /* Size in pixels of the square cells drawn for each frame step. */
 #define CELL 16
 /* Fire below this fraction of the explosion's brightest fire isn't stored, since it doesn't show. */
 #define FIRE_VISIBLE 1e-4
-
-/* Crop of a frame's picture, its compressed levels, and its place in the pages. */
-typedef struct Crop {
-	int      x, y, width, height;  /* in picture pixels */
-	int      page, page_x, page_y; /* position in the pages; page -1 if not placed */
-	uint8_t* blocks[MAPS][LEVELS]; /* compressed levels of each map */
-} Crop;
 
 /* Crops the frame around its smoke and fire, and compresses the crop. Returns 0 if there's nothing to show. `half` is
  * half the width the pictures cover, in metres. */
@@ -221,9 +209,6 @@ float* sixway_crop_fire(const float* maps, int pixels, const Crop* crop, double*
 
 /* Crops the fire brighter than `threshold` into its own crop, and compresses it. Returns 0 if there's no such fire. */
 int sixway_crop_fire_pages(const float* fire, const Crop* crop, int pixels, double threshold, Crop* out);
-
-/* Crops and compresses the flow from a frame to the next, over both frames' crops, at a quarter of the size. */
-void sixway_crop_flow(const float* flow, const Crop* a, const Crop* b, int pixels, Crop* out);
 
 /* Finds the cells each frame step must draw: those where either frame has smoke or fire as it moves along the flow
  * during the step. Merges them into rectangles (x0, y0, x1, y1 in cells, ends excluded, 4 bytes each). Stores each
@@ -248,6 +233,5 @@ double sixway_pages_padded_bytes(const Pages* pages);
 int sixway_write_pages(const char* out_dir, const char* name, const Pages* pages, const Crop* crops, const Crop* fires,
 					   const Crop* flows, int count, size_t* gpu_bytes, size_t* file_bytes);
 
-void sixway_free_crop(Crop* crop);
 
 #endif

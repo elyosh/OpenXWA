@@ -3,9 +3,8 @@
  *
  * Each frame's maps are cropped to its smoke and fire, with an empty border of GUTTER pixels, in steps of CROP_ALIGN
  * pixels, so the crop starts and ends on 4 x 4 blocks at each of its LEVELS mip levels. Each crop is compressed with
- * its own mip levels, so crops never bleed into each other, and its blocks are then copied into pages: texture arrays
- * with square layers. The page size is the power of two, from the picture width to PAGE_MAX, that uses the least GPU
- * memory, so a small flipbook doesn't leave most of a large page empty. The maps are:
+ * its own mip levels, so crops never bleed into each other, and its blocks are then copied into pages
+ * (flipbook_bake.c). The maps are:
  *   light: BC6H, the light of the six responses added up, RGB: the smoke's colour and brightness;
  *   shares: BC7, how much of that light each response gives, from +X, -X, +Y and -Y: its luminance over the
  *     luminance of their sum;
@@ -16,9 +15,7 @@
  *     explosion's brightest. Frames without such fire have no fire crop.
  * A pixel's light from a set of lights is then the light map times the six shares, each weighted by the light from its
  * side: three reads per frame for the smoke.
- * Each frame's flow to the next kept frame covers both frames' crops at a quarter of the size, in pages a quarter of
- * the size: BC5, the motion divided by FLOW_RANGE times the picture width, -1 to 1 stored as 0 to 1, without mip
- * levels.
+ * The flows are made and cropped as for every flipbook (flipbook_bake.c).
  */
 #include <math.h>
 #include <stdio.h>
@@ -32,22 +29,9 @@
 #include "sixway.h"
 #include "tool_text.h"
 
-/* Empty border around each crop, in pixels. */
-#define GUTTER 8
-/* Largest page size, in pixels. */
-#define PAGE_MAX 1024
-/* Most pages in one texture array, since Vulkan only guarantees 256 layers. */
-#define PAGES_MAX 256
 /* Pixels added around a frame's content when finding its cells: the crop gutter, which the filtering of the coarsest
  * mip level reads. */
 #define CELL_GROW 8
-/* GPUs store textures in tiles, so a page uses more memory than its pixels. On an Apple M4 Pro, a 128-pixel page with
- * 4 mip levels uses 1.5 times its size, because its small levels share a 16 KB block. The layout is up to the driver,
- * and tiles go up to 64 KB on other GPUs, so pages are sized for the worst case: each level is rounded up to
- * TILE_BYTES, and the levels smaller than that share one tile. On a 128-pixel test bake, pages sized without padding
- * would use twice the memory on such a GPU; sized for TILE_BYTES, they use a fifth more than the best size on a GPU
- * without padding. */
-#define TILE_BYTES 65536.0
 
 static const double LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
 
@@ -64,16 +48,6 @@ static void halve(const float* in, int width, int height, int channels, float* o
 				out[((size_t)y * (width / 2) + x) * channels + c] =
 					0.25f * (a[0] + a[channels] + a[(size_t)width * channels] + a[(size_t)width * channels + channels]);
 			}
-}
-
-/* Grows the box x0..x1, y0..y1 (inclusive) by GUTTER, rounds it out to multiples of CROP_ALIGN, and clamps it to the
- * picture. */
-static void align_crop(int x0, int y0, int x1, int y1, int pixels, Crop* crop) {
-	x0 = (x0 - GUTTER) / CROP_ALIGN * CROP_ALIGN, y0 = (y0 - GUTTER) / CROP_ALIGN * CROP_ALIGN;
-	x0 = x0 < 0 ? 0 : x0, y0 = y0 < 0 ? 0 : y0;
-	x1 = (x1 + GUTTER + CROP_ALIGN) / CROP_ALIGN * CROP_ALIGN, y1 = (y1 + GUTTER + CROP_ALIGN) / CROP_ALIGN * CROP_ALIGN;
-	x1 = x1 > pixels ? pixels : x1, y1 = y1 > pixels ? pixels : y1;
-	crop->x = x0, crop->y = y0, crop->width = x1 - x0, crop->height = y1 - y0;
 }
 
 /* ---- Frame crops ---- */
@@ -95,7 +69,7 @@ static int crop_box(const float* maps, int pixels, Crop* crop) {
 		crop->x = crop->y = crop->width = crop->height = 0;
 		return 0;
 	}
-	align_crop(x0, y0, x1, y1, pixels, crop);
+	flipbook_align_crop(x0, y0, x1, y1, pixels, pixels, crop);
 	return 1;
 }
 
@@ -167,10 +141,6 @@ static void fill_depths(float* sources, int width, int height) {
 	free(next);
 }
 
-static uint8_t to_byte(double value) {
-	return (uint8_t)lrint(fmin(fmax(value, 0.0), 1.0) * 255);
-}
-
 /* Compresses one mip level of a crop's maps. `half` is half the picture width, in metres. */
 static void compress_level(const float* sources, int width, int height, double half, Crop* crop, int level) {
 	const size_t count     = (size_t)width * height;
@@ -187,11 +157,11 @@ static void compress_level(const float* sources, int width, int height, double h
 		for (int c = 0; c < 3; ++c)
 			light[p * 3 + c] = fmaxf(s[CROP_LIGHT_SUM + c], 0.0f);
 		for (int d = 0; d < 4; ++d)
-			shares[p * 4 + d] = to_byte(share[d]);
-		shape[p * 4 + 0] = to_byte(share[4]);
-		shape[p * 4 + 1] = to_byte(s[CROP_ALPHA]);
-		shape[p * 4 + 2] = to_byte(s[CROP_START] / half * 0.5 + 0.5);
-		shape[p * 4 + 3] = to_byte(s[CROP_END] / half * 0.5 + 0.5);
+			shares[p * 4 + d] = byte_of_unit(share[d]);
+		shape[p * 4 + 0] = byte_of_unit(share[4]);
+		shape[p * 4 + 1] = byte_of_unit(s[CROP_ALPHA]);
+		shape[p * 4 + 2] = byte_of_unit(s[CROP_START] / half * 0.5 + 0.5);
+		shape[p * 4 + 3] = byte_of_unit(s[CROP_END] / half * 0.5 + 0.5);
 	}
 	/* every format here uses one byte per pixel */
 	const size_t bytes = bc7_codec_image_size(width, height);
@@ -246,7 +216,7 @@ int sixway_crop_fire_pages(const float* fire, const Crop* crop, int pixels, doub
 	memset(out, 0, sizeof *out);
 	if (x1 < 0)
 		return 0;
-	align_crop(x0, y0, x1, y1, pixels, out);
+	flipbook_align_crop(x0, y0, x1, y1, pixels, pixels, out);
 	int    width = out->width, height = out->height;
 	float* rgb   = calloc((size_t)width * height * 3, sizeof(float));
 	for (int y = 0; y < height; ++y)
@@ -268,45 +238,6 @@ int sixway_crop_fire_pages(const float* fire, const Crop* crop, int pixels, doub
 	}
 	free(rgb);
 	return 1;
-}
-
-void sixway_crop_flow(const float* flow, const Crop* a, const Crop* b, int pixels, Crop* out) {
-	if (!a->width && !b->width)
-		return;
-	/* bounding box of both crops */
-	int x0 = a->width ? a->x : b->x, y0 = a->width ? a->y : b->y;
-	int x1 = a->width ? a->x + a->width : b->x + b->width, y1 = a->width ? a->y + a->height : b->y + b->height;
-	if (a->width && b->width) {
-		x0 = b->x < x0 ? b->x : x0, y0 = b->y < y0 ? b->y : y0;
-		x1 = b->x + b->width > x1 ? b->x + b->width : x1, y1 = b->y + b->height > y1 ? b->y + b->height : y1;
-	}
-	out->x = x0 / FLOW_DIVISOR, out->y = y0 / FLOW_DIVISOR;
-	out->width = (x1 - x0) / FLOW_DIVISOR, out->height = (y1 - y0) / FLOW_DIVISOR;
-	const double range = FLOW_RANGE * pixels;
-	uint8_t*     rgba  = malloc((size_t)out->width * out->height * 4);
-	for (int y = 0; y < out->height; ++y)
-		for (int x = 0; x < out->width; ++x) {
-			double motion[2] = { 0, 0 };
-			for (int dy = 0; dy < FLOW_DIVISOR; ++dy)
-				for (int dx = 0; dx < FLOW_DIVISOR; ++dx) {
-					const size_t q = ((size_t)((out->y + y) * FLOW_DIVISOR + dy) * pixels + (out->x + x) * FLOW_DIVISOR + dx) * 2;
-					motion[0] += flow[q], motion[1] += flow[q + 1];
-				}
-			uint8_t* o = rgba + ((size_t)y * out->width + x) * 4;
-			for (int e = 0; e < 2; ++e)
-				o[e] = to_byte(motion[e] / (FLOW_DIVISOR * FLOW_DIVISOR) / range * 0.5 + 0.5);
-			o[2] = 0, o[3] = 255;
-		}
-	const size_t bytes = bc5_codec_image_size(out->width, out->height);
-	out->blocks[0][0]  = malloc(bytes);
-	bc5_codec_encode_image_from_rgba(out->blocks[0][0], bytes, rgba, out->width, out->height);
-	free(rgba);
-}
-
-void sixway_free_crop(Crop* crop) {
-	for (int map = 0; map < MAPS; ++map)
-		for (int level = 0; level < LEVELS; ++level)
-			free(crop->blocks[map][level]), crop->blocks[map][level] = NULL;
 }
 
 /* ---- Cells drawn for each frame step ---- */
@@ -441,109 +372,22 @@ uint8_t* sixway_step_cells(const SixwayFrame* frames, const Crop* crops, int cou
 
 /* ---- Pages ---- */
 
-/* Shelf-packs rectangles (multiples of CROP_ALIGN) into pages of `size` pixels, tallest first. Writes each one's page
- * (-1 for empty rectangles) and position. Returns the number of pages. */
-static int pack_rectangles(int count, const int* widths, const int* heights, int size, int* page, int* x, int* y) {
-	int* order = malloc(sizeof(int) * (size_t)(count > 0 ? count : 1));
-	for (int i = 0; i < count; ++i)
-		order[i] = i;
-	for (int i = 1; i < count; ++i)
-		for (int j = i; j > 0 && heights[order[j]] > heights[order[j - 1]]; --j) {
-			const int swap = order[j];
-			order[j] = order[j - 1], order[j - 1] = swap;
-		}
-	int pages = 0, shelf_x = 0, shelf_y = 0, shelf_height = 0;
-	for (int k = 0; k < count; ++k) {
-		const int i = order[k];
-		if (widths[i] == 0) {
-			page[i] = -1, x[i] = y[i] = 0;
-			continue;
-		}
-		if (!pages)
-			pages = 1;
-		if (shelf_x + widths[i] > size)
-			shelf_x = 0, shelf_y += shelf_height, shelf_height = 0;
-		if (shelf_y + heights[i] > size)
-			++pages, shelf_x = shelf_y = shelf_height = 0;
-		page[i] = pages - 1, x[i] = shelf_x, y[i] = shelf_y;
-		shelf_x += widths[i];
-		shelf_height = heights[i] > shelf_height ? heights[i] : shelf_height;
-	}
-	free(order);
-	return pages;
-}
-
-/* Returns the memory one page of a map uses with `levels` mip levels: one byte per pixel (BC5, BC6H and BC7), padded
- * to the worst-case tile size (TILE_BYTES). */
-static double page_bytes(int size, int levels) {
-	double tiles = 0, small = 0;
-	for (int level = 0; level < levels; ++level) {
-		const double bytes = (double)(size >> level) * (size >> level);
-		if (bytes >= TILE_BYTES)
-			tiles += ceil(bytes / TILE_BYTES);
-		else
-			small += bytes;
-	}
-	return (tiles + ceil(small / TILE_BYTES)) * TILE_BYTES;
-}
-
-/* Sizes of the map, fire and flow crops, for the packing. */
-typedef struct CropSizes {
-	int *width, *height, *fire_width, *fire_height, *flow_width, *flow_height;
-	int *page, *x, *y; /* packing result */
-} CropSizes;
-
-/* Returns the page size that uses the least memory (page_bytes), among PAGE_MAX and the powers of two below it down
- * to the picture width (or that width, if larger), with at most PAGES_MAX pages per map. On a tie, picks the larger
- * size. Each map has at least one page. On a 128-pixel test bake, 512-pixel pages used less memory than the best size
- * in steps of CROP_ALIGN (896) with tiles of up to 16 KB, and 2% more with 64 KB tiles. */
-static int best_page_size(const CropSizes* s, int count, int pixels) {
-	const int top   = pixels > PAGE_MAX ? pixels : PAGE_MAX;
-	int       best  = top;
-	double    least = -1;
-	for (int size = top; size >= pixels; size /= 2) {
-		const int maps  = pack_rectangles(count, s->width, s->height, size, s->page, s->x, s->y);
-		const int fire  = pack_rectangles(count, s->fire_width, s->fire_height, size, s->page, s->x, s->y);
-		const int flows = pack_rectangles(count, s->flow_width, s->flow_height, size / FLOW_DIVISOR, s->page, s->x, s->y);
-		if (size != top && (maps > PAGES_MAX || fire > PAGES_MAX || flows > PAGES_MAX))
-			continue;
-		const double bytes = (4.0 * (maps > 0 ? maps : 1) + (fire > 0 ? fire : 1)) * page_bytes(size, LEVELS) +
-							 (flows > 0 ? flows : 1) * page_bytes(size / FLOW_DIVISOR, 1);
-		if (least < 0 || bytes < least)
-			least = bytes, best = size;
-	}
-	return best;
-}
-
-static int place(Crop* crops, int count, const int* widths, const int* heights, int size, const CropSizes* s) {
-	const int pages = pack_rectangles(count, widths, heights, size, s->page, s->x, s->y);
-	for (int i = 0; i < count; ++i)
-		crops[i].page = s->page[i], crops[i].page_x = s->x[i], crops[i].page_y = s->y[i];
-	return pages;
-}
-
 Pages sixway_place_pages(Crop* crops, Crop* fires, Crop* flows, int count, int pixels) {
-	int*      sizes = malloc(sizeof(int) * (size_t)count * 9);
-	CropSizes s     = { sizes,             sizes + count,     sizes + 2 * count, sizes + 3 * count, sizes + 4 * count,
-						sizes + 5 * count, sizes + 6 * count, sizes + 7 * count, sizes + 8 * count };
-	for (int i = 0; i < count; ++i) {
-		s.width[i] = crops[i].width, s.height[i] = crops[i].height;
-		s.fire_width[i] = fires[i].width, s.fire_height[i] = fires[i].height;
-		s.flow_width[i] = flows[i].width, s.flow_height[i] = flows[i].height;
-	}
-	Pages pages;
-	pages.size       = best_page_size(&s, count, pixels);
-	pages.maps       = place(crops, count, s.width, s.height, pages.size, &s);
-	pages.flows      = place(flows, count, s.flow_width, s.flow_height, pages.size / FLOW_DIVISOR, &s);
-	const int fire   = place(fires, count, s.fire_width, s.fire_height, pages.size, &s);
+	/* the maps count as four arrays, as they always have in this bake; three would be exact, since the fire has
+	 * pages of its own */
+	CropPages kinds[3] = { { crops, 1, LEVELS, 4.0, 0 }, { fires, 1, LEVELS, 1.0, 0 }, { flows, FLOW_DIVISOR, 1, 1.0, 0 } };
+	Pages     pages;
+	pages.size  = flipbook_place_pages(kinds, 3, count, pixels);
+	pages.maps  = kinds[0].pages;
+	pages.flows = kinds[2].pages;
 	/* a texture array has at least one page */
-	pages.fire = fire > 0 ? fire : 1;
-	free(sizes);
+	pages.fire = kinds[1].pages > 0 ? kinds[1].pages : 1;
 	return pages;
 }
 
 double sixway_pages_padded_bytes(const Pages* pages) {
-	return (3.0 * pages->maps + pages->fire) * page_bytes(pages->size, LEVELS) + pages->flows * page_bytes(pages->size / FLOW_DIVISOR, 1);
+	return (3.0 * pages->maps + pages->fire) * flipbook_page_bytes(pages->size, LEVELS) +
+		   pages->flows * flipbook_page_bytes(pages->size / FLOW_DIVISOR, 1);
 }
 
 /* Empty block of each map and of the flows: no light and no fire, even shares, no opacity, depth start and end at the
@@ -552,8 +396,8 @@ static void empty_blocks(uint8_t empty[MAPS + 1][16]) {
 	float   zero[48] = { 0 };
 	uint8_t shares[64], shape[64], middle[64];
 	for (int p = 0; p < 16; ++p) {
-		shares[p * 4 + 0] = shares[p * 4 + 1] = shares[p * 4 + 2] = shares[p * 4 + 3] = to_byte(1.0 / 6.0);
-		shape[p * 4 + 0] = to_byte(1.0 / 6.0), shape[p * 4 + 1] = 0, shape[p * 4 + 2] = shape[p * 4 + 3] = 128;
+		shares[p * 4 + 0] = shares[p * 4 + 1] = shares[p * 4 + 2] = shares[p * 4 + 3] = byte_of_unit(1.0 / 6.0);
+		shape[p * 4 + 0] = byte_of_unit(1.0 / 6.0), shape[p * 4 + 1] = 0, shape[p * 4 + 2] = shape[p * 4 + 3] = 128;
 		middle[p * 4 + 0] = middle[p * 4 + 1] = 128, middle[p * 4 + 2] = 0, middle[p * 4 + 3] = 255;
 	}
 	bc6h_codec_encode_block(empty[MAP_LIGHT_SUM], zero, BC6H_QUALITY_MED);
@@ -561,30 +405,6 @@ static void empty_blocks(uint8_t empty[MAPS + 1][16]) {
 	bc7_codec_encode_block(empty[MAP_SHARES], shares, BC7_QUALITY_MED);
 	bc7_codec_encode_block(empty[MAP_SHAPE], shape, BC7_QUALITY_MED);
 	bc5_codec_encode_block_from_rgba(empty[MAPS], middle);
-}
-
-/* Builds one mip level of a map's pages: fills every page with the empty block, then copies in each crop's blocks.
- * Returns the malloc'd level data, `bytes` bytes long. */
-static uint8_t* page_level(const Crop* crops, int count, int map_blocks, int pages, int side, int level, const uint8_t empty[16],
-						   size_t* bytes) {
-	const int    blocks_wide = side / 4;
-	const size_t page_size   = (size_t)blocks_wide * blocks_wide * 16;
-	uint8_t*     data        = malloc(page_size * (size_t)pages);
-	for (size_t b = 0; b < (size_t)blocks_wide * blocks_wide * (size_t)pages; ++b)
-		memcpy(data + b * 16, empty, 16);
-	for (int i = 0; i < count; ++i) {
-		const Crop* crop = &crops[i];
-		if (!crop->width || crop->page < 0)
-			continue;
-		const int      crop_wide = (crop->width >> level) / 4, crop_tall = (crop->height >> level) / 4;
-		const int      x = (crop->page_x >> level) / 4, y = (crop->page_y >> level) / 4;
-		const uint8_t* source = crop->blocks[map_blocks][level];
-		for (int row = 0; row < crop_tall; ++row)
-			memcpy(data + page_size * (size_t)crop->page + ((size_t)(y + row) * blocks_wide + x) * 16, source + (size_t)row * crop_wide * 16,
-				   (size_t)crop_wide * 16);
-	}
-	*bytes = page_size * (size_t)pages;
-	return data;
 }
 
 int sixway_write_pages(const char* out_dir, const char* name, const Pages* pages, const Crop* crops, const Crop* fires,
@@ -603,7 +423,7 @@ int sixway_write_pages(const char* out_dir, const char* name, const Pages* pages
 		uint8_t*       data[LEVELS];
 		for (int level = 0; level < levels; ++level) {
 			size_t bytes   = 0;
-			data[level]    = page_level(list, count, is_flow || is_fire ? 0 : map, layers, side >> level, level, empty[map], &bytes);
+			data[level]    = flipbook_page_level(list, count, is_flow || is_fire ? 0 : map, layers, side >> level, level, empty[map], &bytes);
 			written[level] = (Ktx2WriteLevel) { side >> level, side >> level, data[level], bytes };
 			*gpu_bytes += bytes;
 		}

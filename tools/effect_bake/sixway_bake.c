@@ -11,11 +11,12 @@
  *   --pixels N: picture width (512); --width M: width the pictures cover, in metres (default: enough for the
  * smoke of every frame); --frames FIRST-LAST: frames to use (all); --playback-fps N: overrides export.json's
  * playback rate;
- *   --max-error E: keep only the frames needed to rebuild the others within error E; --threads N (all cores).
+ *   --max-error E: keep only the frames needed to rebuild the others within error E: 0.03 by default, 0 keeps every
+ * frame; --threads N (all cores).
  *
  * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure
  * each camera's albedo scale on them; solve the first frames' light weights; make every frame's maps and
- * velocity; fit the velocity scale; with --max-error, pick the frames to keep; make the flows; crop and pack
+ * velocity; fit the velocity scale; unless --max-error is 0, pick the frames to keep; make the flows; crop and pack
  * the pages; write the YAML and cells files. The DONE line at the end gives each step's time.
  */
 #include <math.h>
@@ -47,7 +48,7 @@ typedef struct BakeOptions {
 
 /* Parses the command line. Returns 0, or an exit code after printing an error. */
 static int parse_options(int argc, char** argv, BakeOptions* options) {
-	*options = (BakeOptions) { 512, -1, -1, SDL_GetNumLogicalCPUCores(), 0, 0, 0, NULL, NULL, NULL };
+	*options = (BakeOptions) { 512, -1, -1, SDL_GetNumLogicalCPUCores(), 0, 0, DEFAULT_MAX_ERROR, NULL, NULL, NULL };
 	const char* positional[3];
 	int         count = 0;
 	for (int i = 2; i < argc; ++i) {
@@ -83,20 +84,6 @@ static int parse_options(int argc, char** argv, BakeOptions* options) {
 	}
 	options->export_dir = positional[0], options->out_dir = positional[1], options->name = positional[2];
 	return 0;
-}
-
-/* Time taken by each step, for the DONE line. */
-typedef struct StepTimes {
-	int         count;
-	const char* name[12];
-	double      seconds[12], mark;
-} StepTimes;
-
-static void step_end(StepTimes* steps, const char* name) {
-	const double now = now_s();
-	if (steps->count < 12)
-		steps->name[steps->count] = name, steps->seconds[steps->count++] = now - steps->mark;
-	steps->mark = now;
 }
 
 static int compare_ints(const void* a, const void* b) {
@@ -405,15 +392,20 @@ static int bake_frames(Bake* bake, SixwayFrame* frames, Crop* crops, int count) 
 static int choose_frames(SixwayFrame* frames, Crop* crops, double* smoke_side, int count, double scale, double max_error, int pixels) {
 	static const double tries[] = { 0.01, 0.02, 0.03, 0.05, 0.08, 0.12 };
 	uint8_t*            keep    = malloc((size_t)count);
+	int*                numbers = malloc(sizeof(int) * (size_t)count);
+	for (int i = 0; i < count; ++i)
+		numbers[i] = frames[i].number;
+	double* errors = sixway_gap_errors(frames, count, scale, pixels);
 	for (size_t t = 0; t < sizeof tries / sizeof tries[0]; ++t)
-		printf("FRAMES kept with --max-error %g: %d of %d\n", tries[t], sixway_pick_frames(frames, count, scale, tries[t], pixels, keep, 0),
+		printf("FRAMES kept with --max-error %g: %d of %d\n", tries[t], flipbook_pick_frames(errors, numbers, count, tries[t], keep, 0),
 			   count);
-	const int kept = sixway_pick_frames(frames, count, scale, max_error, pixels, keep, 1);
+	const int kept = flipbook_pick_frames(errors, numbers, count, max_error, keep, 1);
+	free(errors), free(numbers);
 	int       at   = 0;
 	for (int i = 0; i < count; ++i) {
 		if (!keep[i]) {
 			free(frames[i].test), free(frames[i].velocity), free(frames[i].fire);
-			sixway_free_crop(&crops[i]);
+			flipbook_free_crop(&crops[i]);
 			continue;
 		}
 		frames[at] = frames[i], crops[at] = crops[i], smoke_side[at] = smoke_side[i];
@@ -437,14 +429,12 @@ typedef struct FlipbookFacts {
 
 static void write_frame_entry(FILE* yaml, const SixwayFrame* frame, double start, double playback, double smoke_side, const Crop* crop,
 							  const Crop* flow, const Crop* fire) {
-	fprintf(yaml, "  - {time: %.9g, smoke_m: %.6g, page: %d, rect: [%d, %d, %d, %d], at: [%d, %d]", (frame->time - start) * playback,
-			smoke_side, crop->width ? crop->page : -1, crop->page_x, crop->page_y, crop->width, crop->height, crop->x, crop->y);
+	fprintf(yaml, "  - {time: %.9g, smoke_m: %.6g", (frame->time - start) * playback, smoke_side);
+	flipbook_write_crop(yaml, "", crop);
 	if (flow->width)
-		fprintf(yaml, ", flow_page: %d, flow_rect: [%d, %d, %d, %d], flow_at: [%d, %d]", flow->page, flow->page_x, flow->page_y,
-				flow->width, flow->height, flow->x, flow->y);
+		flipbook_write_crop(yaml, "flow_", flow);
 	if (fire->width)
-		fprintf(yaml, ", fire_page: %d, fire_rect: [%d, %d, %d, %d], fire_at: [%d, %d]", fire->page, fire->page_x, fire->page_y,
-				fire->width, fire->height, fire->x, fire->y);
+		flipbook_write_crop(yaml, "fire_", fire);
 	fprintf(yaml, "}\n");
 }
 
@@ -486,6 +476,7 @@ static int write_yaml(const char* out_dir, const FlipbookFacts* facts, const Six
 		return 0;
 	}
 	fprintf(yaml, "# %s: six-way explosion flipbook written by effect_bake sixway\n", name);
+	fprintf(yaml, "kind: sixway\n");
 	fprintf(yaml, "pixels: %d  # picture width and height\n", facts->pixels);
 	fprintf(yaml, "picture_m: %.6g  # width covered by the pictures, in simulation metres, centred on the origin\n", 2 * facts->half);
 	fprintf(yaml, "box_m: %.6g  # largest smoke box over all frames, in metres\n", facts->largest_box);
@@ -566,7 +557,7 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 	printf("FRAMING %d frames: pictures cover %.1f m, largest smoke box %.1f m, %d x %d pixels (%.2f s)\n", count, 2 * framing.half,
 		   framing.largest_box, pixels, pixels, now_s() - start);
 	fflush(stdout);
-	step_end(steps, "framing");
+	flipbook_step_end(steps, "framing");
 	bake_state->n        = framing.n;
 	bake_state->voxel    = framing.voxel;
 	bake_state->pictures = (SixwayPictures) { pixels, framing.half };
@@ -576,25 +567,25 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 	if (!sixway_calibrate(&bake_state->export, measured, 3, &bake_state->calibration) ||
 		!sixway_albedo_scales(&bake_state->export, measured, 3, &bake_state->light))
 		return 1;
-	step_end(steps, "calibration");
+	flipbook_step_end(steps, "calibration");
 	SixwayFrame* frames = calloc((size_t)count, sizeof(SixwayFrame));
 	Crop*        crops  = calloc((size_t)count, sizeof(Crop));
 	bc6h_codec_init();
 	bc7_codec_init();
 	if (!solve_first_weights(bake_state, count))
 		return 1;
-	step_end(steps, "first weights");
+	flipbook_step_end(steps, "first weights");
 	if (!bake_frames(bake_state, frames, crops, count))
 		return 1;
-	step_end(steps, "frames");
+	flipbook_step_end(steps, "frames");
 	const double scale = sixway_fit_velocity_scale(frames, count, pixels);
 	printf("SCALE %g (VDB velocity multiplier for the flows)\n", scale);
-	step_end(steps, "velocity scale");
+	flipbook_step_end(steps, "velocity scale");
 	/* measure the frame spacing before --max-error drops frames */
 	const double spacing = count > 1 ? (frames[count - 1].time - frames[0].time) / (count - 1) : 0;
 	if (options->max_error > 0 && count > 2) {
 		count = choose_frames(frames, crops, framing.smoke_side, count, scale, options->max_error, pixels);
-		step_end(steps, "frame choice");
+		flipbook_step_end(steps, "frame choice");
 	}
 	sixway_make_flows(frames, count, scale, pixels);
 	double     fire_peak;
@@ -613,8 +604,8 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 
 	Crop* flows = calloc((size_t)count, sizeof(Crop));
 	for (int i = 0; i + 1 < count; ++i)
-		sixway_crop_flow(frames[i].flow, &crops[i], &crops[i + 1], pixels, &flows[i]);
-	step_end(steps, "flows and crops");
+		flipbook_crop_flow(frames[i].flow, &crops[i], &crops[i + 1], pixels, FLOW_RANGE * pixels, &flows[i]);
+	flipbook_step_end(steps, "flows and crops");
 	const Pages pages = sixway_place_pages(crops, fires, flows, count, pixels);
 	size_t      gpu_bytes = 0, file_bytes = 0;
 	if (!sixway_write_pages(options->out_dir, options->name, &pages, crops, fires, flows, count, &gpu_bytes, &file_bytes))
@@ -628,10 +619,10 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 		   "%.1f MB of files\n",
 		   pages.maps, pages.size, pages.flows, pages.size / FLOW_DIVISOR, gpu_bytes / 1e6, sixway_pages_padded_bytes(&pages) / 1e6,
 		   file_bytes / 1e6);
-	step_end(steps, "pages and files");
+	flipbook_step_end(steps, "pages and files");
 	for (int i = 0; i < count; ++i) {
 		free(frames[i].test), free(frames[i].velocity), free(frames[i].flow), free(frames[i].fire);
-		sixway_free_crop(&crops[i]), sixway_free_crop(&fires[i]), sixway_free_crop(&flows[i]);
+		flipbook_free_crop(&crops[i]), flipbook_free_crop(&fires[i]), flipbook_free_crop(&flows[i]);
 	}
 	free(frames), free(crops), free(fires), free(flows), free(cells), free(first), free(rectangles), free(framing.smoke_side);
 	return 0;
@@ -674,7 +665,7 @@ int sixway_bake_main(int argc, char** argv) {
 	printf("LOOK fitted on %d frames from layer \"%s\": exposure %.4f, mean error against EmberGen's display %.4f "
 		   "with the look and %.4f without (%.1f s)\n",
 		   fitted.frames, fitted.sdr_layer, fitted.exposure, fitted.gap_look, fitted.gap_agx, now_s() - start);
-	step_end(&steps, "look");
+	flipbook_step_end(&steps, "look");
 	SDL_CreateDirectory(options.out_dir);
 	Bake state;
 	memset(&state, 0, sizeof state);
@@ -685,9 +676,6 @@ int sixway_bake_main(int argc, char** argv) {
 	free(numbers);
 	if (code)
 		return code;
-	printf("DONE in %.1f s:", now_s() - start);
-	for (int s = 0; s < steps.count; ++s)
-		printf("%s %s %.1f s", s ? "," : "", steps.name[s], steps.seconds[s]);
-	printf("\n");
+	flipbook_print_done(&steps, start);
 	return 0;
 }

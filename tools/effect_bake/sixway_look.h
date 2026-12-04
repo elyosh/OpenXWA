@@ -43,6 +43,14 @@ int sixway_look_fit(const float* hdr, const float* sdr, size_t count, SixwayLook
  * reason in err, such as a picture without an SDR layer. */
 int sixway_look_from_export(const char* export_dir, SixwayLook* look, char* err, size_t err_size);
 
+/* Applies the look to a scene colour, as the renderer does before its AgX: the brightness curve, the saturation
+ * grade, then the exposure. */
+void sixway_look_apply(const SixwayLook* look, const double in[3], double out[3]);
+
+/* Lists the frame numbers of a folder's EXR files (NAME_<frame>.exr), sorted, and writes the name's prefix before
+ * the number. Returns their count, with the numbers in a malloc'd array. */
+int sixway_list_frames(const char* dir, char* prefix, size_t prefix_size, int** numbers);
+
 /* Writes the look as JSON, each line prefixed with `indent`. JSON is valid YAML, so it can be a YAML key's value. */
 void sixway_look_write(FILE* file, const SixwayLook* look, const char* indent);
 
