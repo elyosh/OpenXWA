@@ -653,30 +653,3 @@ void sixway_look_write(FILE* file, const SixwayLook* look, const char* indent) {
 	write_list(file, LUMINANCE, 3);
 	fprintf(file, "\n%s }\n%s}\n", indent, indent);
 }
-
-int sixway_look_main(int argc, char** argv) {
-	if (argc != 4) {
-		fprintf(stderr, "usage: effect_bake look EXPORT_DIR OUT_JSON\n");
-		return 2;
-	}
-	g_threads = SDL_GetNumLogicalCPUCores();
-	g_threads = g_threads < 1 ? 1 : g_threads > MAX_THREADS ? MAX_THREADS : g_threads;
-	SixwayLook   look;
-	char         err[600];
-	const double start = now_s();
-	if (!sixway_look_from_export(argv[2], &look, err, sizeof err)) {
-		fprintf(stderr, "%s\n", err);
-		return 1;
-	}
-	FILE* file = fopen(argv[3], "w");
-	if (!file) {
-		fprintf(stderr, "%s: can't be written\n", argv[3]);
-		return 1;
-	}
-	sixway_look_write(file, &look, "");
-	fclose(file);
-	printf("LOOK fitted on %d frames from layer \"%s\": exposure %.4f, mean error against EmberGen's display %.4f "
-		   "with the look and %.4f without (%.1f s)\n",
-		   look.frames, look.sdr_layer, look.exposure, look.gap_look, look.gap_agx, now_s() - start);
-	return 0;
-}

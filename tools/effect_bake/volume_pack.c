@@ -1,6 +1,6 @@
 /*
- * effect_bake pack [--threads N] [--look LOOK_JSON] [--cutoff C] (--export EXPORT_DIR | --playback-fps N) GRIDS_DIR
- *                  TABLES_DIR OUT_DIR NAME FRAMES
+ * effect_bake pack [--threads N] [--cutoff C] [--playback-fps N] --export EXPORT_DIR GRIDS_DIR TABLES_DIR OUT_DIR NAME
+ *                  FRAMES
  *
  * Packs an explosion volume for the game from the 208^3 grids (effect_bake grids) and volume_fit's tables and
  * axes.json. Writes OUT_DIR/NAME.volume and OUT_DIR/NAME.yaml, in the layout aeron reads
@@ -1083,14 +1083,9 @@ static void write_pack_yaml(const PackJob* job, const PackInputs* inputs, int gr
 	fprintf(yaml, "axes:\n  temperature_offset: %.9g\n  temperature_top: %.9g\n  flames_top: %.9g\n  density_axis: %s\n  density_top: %.9g\n",
 			axes->temperature_offset, axes->temperature_top, axes->flames_top, axes->density_over_asset ? "asset" : "frame", axes->density_top);
 	fprintf(yaml, "  glow_m: [%.9g, %.9g, %.9g]\n", axes->glow_m[0], axes->glow_m[1], axes->glow_m[2]);
-	char* look = job->look ? read_file(job->look, NULL) : NULL;
-	if (look) {
-		/* fitted colour treatment; JSON is valid YAML, so the file's text is written as the key's value */
-		fprintf(yaml, "colour_treatment:\n");
-		for (char* line = strtok(look, "\n"); line; line = strtok(NULL, "\n"))
-			fprintf(yaml, "  %s\n", line);
-		free(look);
-	}
+	/* JSON is valid YAML, so the look can be the key's value */
+	fprintf(yaml, "colour_treatment:  # fitted from cam_front's \"%s\" layer\n", job->look->sdr_layer);
+	sixway_look_write(yaml, job->look, "  ");
 	fprintf(yaml, "frame:  # per frame: k, the densest voxel (densities are stored relative to it), the glow scale, the bounding box "
 				  "of the voxels with smoke (numpy axes, inclusive), and the opaque fraction of its cross-section (FrameInfo)\n");
 	for (int i = 0; i < job->count; ++i)

@@ -11,8 +11,7 @@
  *   --pixels N: picture width (512); --width M: width the pictures cover, in metres (default: enough for the
  * smoke of every frame); --frames FIRST-LAST: frames to use (all); --playback-fps N: overrides export.json's
  * playback rate;
- *   --look FILE: use a look from effect_bake look instead of fitting it from cam_front's SDR layer;
- * --max-error E: keep only the frames needed to rebuild the others within error E; --threads N (all cores).
+ *   --max-error E: keep only the frames needed to rebuild the others within error E; --threads N (all cores).
  *
  * Steps: fit the look; frame the smoke's bounding box over all frames; calibrate on three frames, and measure
  * each camera's albedo scale on them; solve the first frames' light weights; make every frame's maps and
@@ -38,18 +37,17 @@
 #define READ_THREADS 6
 
 static const char* const USAGE = "usage: effect_bake sixway [--pixels N] [--width M] [--threads N] [--frames FIRST-LAST] "
-								 "[--playback-fps N] [--look FILE] [--max-error E] EXPORT_DIR OUT_DIR NAME\n";
+								 "[--playback-fps N] [--max-error E] EXPORT_DIR OUT_DIR NAME\n";
 
 typedef struct BakeOptions {
 	int         pixels, first, last, threads;
 	double      width, playback_fps, max_error;
-	const char* look;
 	const char *export_dir, *out_dir, *name;
 } BakeOptions;
 
 /* Parses the command line. Returns 0, or an exit code after printing an error. */
 static int parse_options(int argc, char** argv, BakeOptions* options) {
-	*options = (BakeOptions) { 512, -1, -1, SDL_GetNumLogicalCPUCores(), 0, 0, 0, NULL, NULL, NULL, NULL };
+	*options = (BakeOptions) { 512, -1, -1, SDL_GetNumLogicalCPUCores(), 0, 0, 0, NULL, NULL, NULL };
 	const char* positional[3];
 	int         count = 0;
 	for (int i = 2; i < argc; ++i) {
@@ -69,8 +67,6 @@ static int parse_options(int argc, char** argv, BakeOptions* options) {
 			}
 		} else if (!strcmp(arg, "--max-error") && i + 1 < argc)
 			options->max_error = atof(argv[++i]);
-		else if (!strcmp(arg, "--look") && i + 1 < argc)
-			options->look = argv[++i];
 		else if (arg[0] == '-' && arg[1]) {
 			fprintf(stderr, "%s: unknown option\n", arg);
 			return 2;
@@ -436,7 +432,6 @@ typedef struct FlipbookFacts {
 	int               pixels;
 	double            half, largest_box, playback_fps, spacing, fire_peak, scale;
 	Pages             pages;
-	const char*       look;
 	const SixwayLook* fitted;
 } FlipbookFacts;
 
@@ -466,23 +461,10 @@ static void write_cast_light(FILE* yaml, const SixwayFrame* frames, int count) {
 				peak > 0 ? frames[i].cast[2] / peak : 0);
 }
 
-/* Writes the look: the --look file as is (JSON is valid YAML, so its text is the key's value), or the fitted one. */
-static int write_look(FILE* yaml, const FlipbookFacts* facts) {
-	if (!facts->look) {
-		fprintf(yaml, "colour_treatment:  # fitted from cam_front's \"%s\" layer\n", facts->fitted->sdr_layer);
-		sixway_look_write(yaml, facts->fitted, "  ");
-		return 1;
-	}
-	char* json = read_file(facts->look, NULL);
-	if (!json) {
-		fprintf(stderr, "%s: can't be read\n", facts->look);
-		return 0;
-	}
-	fprintf(yaml, "colour_treatment:\n");
-	for (char* line = strtok(json, "\n"); line; line = strtok(NULL, "\n"))
-		fprintf(yaml, "  %s\n", line);
-	free(json);
-	return 1;
+/* Writes the fitted look. JSON is valid YAML, so it can be the key's value. */
+static void write_look(FILE* yaml, const SixwayLook* look) {
+	fprintf(yaml, "colour_treatment:  # fitted from cam_front's \"%s\" layer\n", look->sdr_layer);
+	sixway_look_write(yaml, look, "  ");
 }
 
 /* Writes NAME_sixway.yaml. Times are in playback seconds. The export plays one frame every 1 / playback_fps seconds,
@@ -526,9 +508,9 @@ static int write_yaml(const char* out_dir, const FlipbookFacts* facts, const Six
 	for (int i = 0; i < count; ++i)
 		write_frame_entry(yaml, &frames[i], frames[0].time, playback, smoke_side[i], &crops[i], &flows[i], &fires[i]);
 	write_cast_light(yaml, frames, count);
-	const int ok = write_look(yaml, facts);
+	write_look(yaml, facts->fitted);
 	fclose(yaml);
-	return ok;
+	return 1;
 }
 
 /* Writes NAME_cells.bin: "SIXCELL1", then little-endian uint32 values: version, cell size in pixels, cells across the
@@ -638,7 +620,7 @@ static int bake(const BakeOptions* options, Bake* bake_state, const SixwayLook* 
 	if (!sixway_write_pages(options->out_dir, options->name, &pages, crops, fires, flows, count, &gpu_bytes, &file_bytes))
 		return 1;
 	const FlipbookFacts facts = { options->name, pixels, framing.half, framing.largest_box, options->playback_fps, spacing, fire_peak,
-								  scale,         pages,  options->look, fitted };
+								  scale,         pages,  fitted };
 	if (!write_yaml(options->out_dir, &facts, frames, crops, flows, fires, framing.smoke_side, count) ||
 		!write_cells(options->out_dir, options->name, pixels, first, rectangles, count, cells, total))
 		return 1;
@@ -684,21 +666,15 @@ int sixway_bake_main(int argc, char** argv) {
 	StepTimes    steps = { 0 };
 	steps.mark         = start;
 	SixwayLook fitted;
-	if (!options.look) {
-		char err[1024];
-		if (!sixway_look_from_export(options.export_dir, &fitted, err, sizeof err)) {
-			fprintf(stderr,
-					"%s\nTo fit the look, export cam_front's Render All in SDR too (see modding/effects.md), "
-					"or give "
-					"--look FILE\n",
-					err);
-			return 1;
-		}
-		printf("LOOK fitted on %d frames from layer \"%s\": exposure %.4f, mean error against EmberGen's display %.4f "
-			   "with the look and %.4f without (%.1f s)\n",
-			   fitted.frames, fitted.sdr_layer, fitted.exposure, fitted.gap_look, fitted.gap_agx, now_s() - start);
-		step_end(&steps, "look");
+	char       err[1024];
+	if (!sixway_look_from_export(options.export_dir, &fitted, err, sizeof err)) {
+		fprintf(stderr, "%s\nTo fit the look, export cam_front's Render All in SDR too (see modding/effects.md)\n", err);
+		return 1;
 	}
+	printf("LOOK fitted on %d frames from layer \"%s\": exposure %.4f, mean error against EmberGen's display %.4f "
+		   "with the look and %.4f without (%.1f s)\n",
+		   fitted.frames, fitted.sdr_layer, fitted.exposure, fitted.gap_look, fitted.gap_agx, now_s() - start);
+	step_end(&steps, "look");
 	SDL_CreateDirectory(options.out_dir);
 	Bake state;
 	memset(&state, 0, sizeof state);

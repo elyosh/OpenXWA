@@ -1124,12 +1124,8 @@ a 14-core Mac.
 |-|-|
 | `--pixels N` | The width of each frame, in pixels: a multiple of 32, 512 by default. Use 128 or 256 for effects that stay small on screen, such as smoke puffs. |
 | `--max-error E` | Keeps fewer frames: only those the game can't rebuild from their neighbours within `E`. The bake prints how many frames each value from 0.01 to 0.12 keeps. For example, 0.03 kept 47 of 100 frames. |
-| `--look FILE` | Uses the look in `FILE`, written by `effect_bake look`, instead of making one from the SDR layer. Several explosions can then share one look. |
 | `--playback-fps N` | The frame rate, instead of `export.json`'s `playback_fps`. |
 | `--frames FIRST-LAST` | Bakes only these frames, for example to leave out a slow end. |
-
-`effect_bake look EXPORT FILE` makes the look of an export, from its
-`cam_front` pictures, and writes it to `FILE`.
 
 The bake picks how the frames are packed into textures, so that small
 flipbooks don't waste memory.
@@ -1153,8 +1149,8 @@ usual causes:
   have the right yaw, or the files come from different exports.
 - "the pictures must be 1024 x 1024 pixels".
 - "the grid isn't a cube": make the domain cubic.
-- "no SDR layer": export `cam_front`'s Render All in SDR too, or use
-  `--look`. The message lists the layers it found.
+- "no SDR layer": export `cam_front`'s Render All in SDR too. The message
+  lists the layers it found.
 - "no playback_fps": add `export.json`, or use `--playback-fps`.
 
 ### Brightness

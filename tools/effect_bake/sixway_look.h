@@ -4,8 +4,8 @@
  * per flipbook (aeron/src/scene/colour_treatment.c).
  *
  * The look is fitted from cam_front's pictures, which contain Render All twice: in HDR, and as EmberGen displayed it
- * (the SDR layer). effect_bake sixway fits it and writes it into the flipbook's YAML file. effect_bake look writes it
- * to a JSON file instead, which effect_bake sixway --look reads.
+ * (the SDR layer). effect_bake sixway fits it and writes it into the flipbook's YAML file, and effect_bake pack into the
+ * volume's.
  */
 #ifndef SIXWAY_LOOK_H
 #define SIXWAY_LOOK_H
@@ -46,7 +46,5 @@ int sixway_look_from_export(const char* export_dir, SixwayLook* look, char* err,
 /* Writes the look as JSON, each line prefixed with `indent`. JSON is valid YAML, so it can be a YAML key's value. */
 void sixway_look_write(FILE* file, const SixwayLook* look, const char* indent);
 
-/* Runs effect_bake look EXPORT_DIR OUT_JSON. Returns the exit code. */
-int sixway_look_main(int argc, char** argv);
 
 #endif

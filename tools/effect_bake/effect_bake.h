@@ -1,10 +1,12 @@
 /*
  * effect_bake's commands. effect_bake.c parses the command line and calls them:
- *   sixway (sixway_bake.c) and look (sixway_look.c): six-way flipbooks;
+ *   sixway (sixway_bake.c): six-way flipbooks;
  *   grids (volume_grids.c), pack (volume_pack.c) and volume-flipbook (volume_flipbook.c): volumes.
  */
 #ifndef EFFECT_BAKE_H
 #define EFFECT_BAKE_H
+
+#include "sixway_look.h"
 
 /* Runs effect_bake sixway (argv[1] is "sixway"). Returns the exit code. */
 int sixway_bake_main(int argc, char** argv);
@@ -20,10 +22,10 @@ int volume_grids(const char* src, const char* out, const int* frames, int count)
 
 typedef struct PackJob {
 	const char *grids_dir, *tables_dir, *out_dir, *name;
-	const int*  frames;
-	int         count;
-	const char* look;   /* colour treatment JSON file, or NULL */
-	double      playback_fps, cutoff;
+	const int*        frames;
+	int               count;
+	const SixwayLook* look; /* the look fitted from the export */
+	double            playback_fps, cutoff;
 } PackJob;
 
 /* Writes OUT_DIR/NAME.volume and NAME.yaml. Returns 1, or 0 after printing an error. */
