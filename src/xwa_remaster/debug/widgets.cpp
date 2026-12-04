@@ -302,19 +302,40 @@ bool Range(const char* id, float* low, float* high, float speed, float min, floa
 bool Color(const char* id, float rgb[3]) {
 	ImGui::PushID(id);
 	float brightness = fmaxf(rgb[0], fmaxf(rgb[1], rgb[2]));
+	/* The swatch and the picker show the colour divided by `scale`: the colour itself up to a brightness of
+	   1, and the colour at a brightness of 1 above that. While the picker is open, the scale stays what it
+	   was when it opened. Otherwise the picker's value and the brightness would change each other on every
+	   frame. */
+	static float s_scale = 1.0f;
+	static float s_original[3];
+	const float scale = ImGui::IsPopupOpen("picker") ? s_scale : fmaxf(brightness, 1.0f);
+	float shown[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	for (int i = 0; i < 3; ++i)
+		shown[i] = fminf(fmaxf(rgb[i] / scale, 0.0f), 1.0f);
+	bool changed = false;
+	if (ImGui::ColorButton("##swatch", ImVec4(shown[0], shown[1], shown[2], 1.0f),
+						   ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoDragDrop)) {
+		s_scale = scale;
+		memcpy(s_original, shown, sizeof s_original);
+		ImGui::OpenPopup("picker");
+	}
+	if (ImGui::BeginPopup("picker")) {
+		ImGui::SetNextItemWidth(ImGui::GetFrameHeight() * 12.0f);
+		if (ImGui::ColorPicker4("##picker", shown,
+								ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_Float |
+									ImGuiColorEditFlags_PickerHueWheel,
+								s_original)) {
+			for (int i = 0; i < 3; ++i)
+				rgb[i] = fmaxf(shown[i], 0.0f) * s_scale;
+			changed = true;
+		}
+		ImGui::EndPopup();
+	}
+	brightness = fmaxf(rgb[0], fmaxf(rgb[1], rgb[2]));
 	float hue[3] = { 1.0f, 1.0f, 1.0f };
 	if (brightness > 0.0f)
 		for (int i = 0; i < 3; ++i)
 			hue[i] = rgb[i] / brightness;
-	bool changed = false;
-	if (ImGui::ColorEdit3("##hue", hue,
-						  ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel |
-							  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_PickerHueWheel)) {
-		const float b = brightness > 0.0f ? brightness : 1.0f;
-		for (int i = 0; i < 3; ++i)
-			rgb[i] = fmaxf(hue[i], 0.0f) * b;
-		changed = true;
-	}
 	ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	if (ImGui::DragFloat("##brightness", &brightness, fmaxf(0.005f, brightness * 0.01f), 0.0f, 1e6f,

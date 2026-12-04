@@ -77,7 +77,8 @@ bool Number(const char* id, float* value, float speed, float min, float max, con
 /* A range: two values side by side, each with its unit. */
 bool Range(const char* id, float* low, float* high, float speed, float min, float max, const char* unit,
 		   int decimals);
-/* An HDR colour: a swatch of its hue, and its brightness, the largest channel. */
+/* An HDR colour: a swatch that opens a picker, and its brightness, the largest channel. Above a brightness of
+   1, the swatch and the picker show the colour at a brightness of 1. */
 bool Color(const char* id, float rgb[3]);
 /* Three values side by side. */
 bool Vector(const char* id, float value[3], float speed, const char* unit, int decimals);
