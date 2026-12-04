@@ -442,7 +442,7 @@ static struct {
 
 /* ---- loading ---- */
 
-/* Flipbook `name`'s index in the pool, or -1. */
+/* Finds six-way flipbook `name` in the pool and returns its index, or -1. */
 static int lx_flipbook_index(const char* name) {
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (strcmp(XwaEffects_SixwayAt(i), name) == 0)
@@ -467,7 +467,7 @@ static void lx_free_ribbon(LxRibbon* ribbon) {
 	}
 }
 
-/* An empty ribbon, whose points live `lifetime_s`; NULL when there's no memory for it. */
+/* Makes an empty ribbon whose points live `lifetime_s`. Returns NULL when there's no memory for it. */
 static LxRibbon* lx_new_ribbon(float lifetime_s) {
 	LxRibbon* r = calloc(1, sizeof *r);
 	if (!r)
@@ -579,7 +579,7 @@ typedef struct LxEncodeWork {
 	volatile int next;
 } LxEncodeWork;
 
-/* The largest pictures first, so that no thread is left with a large one at the end. */
+/* Sorts the largest pictures first, so that no thread is left with a large one at the end. */
 static int lx_larger_picture_first(const void* x, const void* y) {
 	const LxEncodeJob *a = x, *b = y;
 	const long area_a = (long)a->frame->width * a->frame->height, area_b = (long)b->frame->width * b->frame->height;
@@ -667,8 +667,8 @@ static void lx_encode_originals(XwaRemasterAssets* assets, const int* groups, in
 	free(sets);
 }
 
-/* The original game's pictures of image group `group`, encoded for the run. NULL when the game has no such
-   group. */
+/* Returns the original game's pictures of image group `group`, encoding them the first time and keeping
+   them for the run. Returns NULL when the game has no such group. */
 static const LxOriginal* lx_original(XwaRemasterAssets* assets, int group) {
 	for (int pass = 0; pass < 2; ++pass) {
 		for (int i = 0; i < g.original_count; ++i)
@@ -693,7 +693,7 @@ static void lx_free_originals(void) {
 	g.original_count = 0;
 }
 
-/* Whether image group `group` takes the original game's pictures, if the game has the group (see
+/* Returns whether image group `group` takes the original game's pictures, if the game has the group (see
    lx_group_source): when the mod has no atlas for it, and the group's geometry doesn't come from an atlas.
    `base` gets its atlas's path without its extension, and *has_atlas whether the mod has it. */
 static int lx_group_wants_original(XwaRemasterAssets* assets, int group, char* base, size_t size, int* has_atlas) {
@@ -709,10 +709,10 @@ static int lx_group_wants_original(XwaRemasterAssets* assets, int group, char* b
 	return !atlas_only && !*has_atlas;
 }
 
-/* Where image group `group`'s pictures come from now, as the flight view draws them (assets.c): its atlas in
-   the mod folder, the mission's own art or the shared atlases, or the original game's pictures. `source` gets
-   the atlas's path without its extension, "original", or "" when the group has no pictures. The mod's atlas
-   comes first, and an atlas that sets the group's geometry is the only source. */
+/* Finds where image group `group`'s pictures come from now, as the flight view draws them (assets.c): its
+   atlas in the mod folder, the mission's own art or the shared atlases, or the original game's pictures.
+   `source` gets the atlas's path without its extension, "original", or "" when the group has no pictures.
+   The mod's atlas comes first, and an atlas that sets the group's geometry is the only source. */
 static void lx_group_source(XwaRemasterAssets* assets, int group, char* source, size_t size) {
 	char base[160];
 	int has_atlas = 0;
@@ -744,8 +744,8 @@ static void lx_encode_flat_originals(XwaRemasterAssets* assets) {
 	free(groups);
 }
 
-/* The source of flat flipbook `index`, without loading it: see lx_group_source. A sprite flipbook file and a
-   volume's sprite flipbook have only their file. */
+/* Finds the source of flat flipbook `index` without loading it (see lx_group_source). A sprite flipbook
+   file and a volume's sprite flipbook only have their file. */
 static void lx_flat_source(XwaRemasterAssets* assets, int index, char* source, size_t size) {
 	const char* name = "";
 	int group = 0;
@@ -976,8 +976,8 @@ static void lx_make_rings(void) {
 	}
 }
 
-/* A fire ramp needs the flipbook's brightest fire, which flipbooks baked before `fire_peak` was added don't
-   have. */
+/* Warns about each fire ramp on a six-way flipbook without its brightest fire (`fire_peak`), which
+   flipbooks baked before `fire_peak` was added don't have. The ramp is then ignored. */
 static void lx_warn_about_fire_ramps(void) {
 	for (int e = 0; e < XwaEffects_Count(); ++e) {
 		const XwaEffect* effect = XwaEffects_Effect(e);
@@ -1223,9 +1223,9 @@ int XwaEffectLayers_Draws(const XwaFlightObject* f) {
 	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type != XWA_SNAP_TYPE_LIGHTING_1000;
 }
 
-/* How many pictures flat flipbook `flat` (in the order of XwaEffects_FlatAt) has, and the width of its widest
-   one: an image group's in the game's units, a sprite flipbook's in its pixels. 0 when the pool doesn't have
-   it. */
+/* Gets how many pictures flat flipbook `flat` (in the order of XwaEffects_FlatAt) has, and the width of
+   its widest one: an image group's in the game's units, a sprite flipbook's in its pixels. Returns 0 when
+   the pool doesn't have it. */
 static int lx_flat_size(int flat, int* images, float* widest) {
 	if (flat < 0 || flat >= g.flat_count || !AeronFlipbookPool_IsFlat(g.pool, g.flipbook_count + flat))
 		return 0;
@@ -1241,8 +1241,9 @@ static int lx_flat_size(int flat, int* images, float* widest) {
 	return *images > 0;
 }
 
-/* How long flat flipbook `flat` (in the order of XwaEffects_FlatAt) plays at speed 1, in seconds: a sprite
-   flipbook's duration. 0 for an image group, which has no times, and when the pool doesn't have it. */
+/* Returns how long flat flipbook `flat` (in the order of XwaEffects_FlatAt) plays at speed 1, in seconds:
+   a sprite flipbook's duration. Returns 0 for an image group, which has no times, and when the pool
+   doesn't have it. */
 static float lx_flat_seconds(int flat) {
 	return flat >= 0 && flat < g.flat_count ? AeronFlipbookPool_Duration(g.pool, g.flipbook_count + flat)
 											: 0.0f;
@@ -1264,7 +1265,7 @@ static void lx_cross(const float a[3], const float b[3], float out[3]) {
 	memcpy(out, r, sizeof r);
 }
 
-/* Two unit axes perpendicular to `n` and to each other. */
+/* Makes two unit axes perpendicular to `n` and to each other. */
 static void lx_perpendicular_axes(const float n[3], float u[3], float v[3]) {
 	const float helper[3] = { fabsf(n[0]) < 0.9f ? 1.0f : 0.0f, fabsf(n[0]) < 0.9f ? 0.0f : 1.0f, 0.0f };
 	lx_cross(n, helper, u);
@@ -1272,13 +1273,13 @@ static void lx_perpendicular_axes(const float n[3], float u[3], float v[3]) {
 	lx_cross(n, u, v);
 }
 
-/* A direction picked evenly over the sphere, from two random fractions. */
+/* Picks a direction evenly over the sphere, from two random fractions. */
 static void lx_random_direction(float a, float b, float out[3]) {
 	const float z = 1.0f - 2.0f * a, r = sqrtf(fmaxf(0.0f, 1.0f - z * z)), phi = 2.0f * LX_PI * b;
 	out[0] = r * cosf(phi), out[1] = r * sinf(phi), out[2] = z;
 }
 
-/* `v` rotated by quaternion `q` (w, x, y, z). */
+/* Rotates `v` by quaternion `q` (w, x, y, z). */
 static void lx_rotate_vector(const float q[4], const float v[3], float out[3]) {
 	const float u[3] = { q[1], q[2], q[3] };
 	float t[3], c[3];
@@ -1290,7 +1291,7 @@ static void lx_rotate_vector(const float q[4], const float v[3], float out[3]) {
 		out[i] = v[i] + q[0] * t[i] + c[i];
 }
 
-/* A rotation picked evenly among all rotations, from three random fractions (Shoemake's method). */
+/* Picks a rotation evenly among all rotations, from three random fractions (Shoemake's method). */
 static void lx_random_rotation(float u1, float u2, float u3, float q[4]) {
 	const float a = sqrtf(1.0f - u1), b = sqrtf(u1);
 	q[0] = b * cosf(2.0f * LX_PI * u3);
@@ -1334,7 +1335,7 @@ static float lx_random_value(const LxRandom* r, const XwaEffectRange* range, uin
 								log_scale);
 }
 
-/* A length from the file, in scene units. */
+/* Returns a length from the file, in scene units. */
 static float lx_random_length(const LxRandom* r, const XwaEffectLength* length, uint32_t key) {
 	float metres = lx_random_value(r, &length->value, key, 1);
 	if (length->of_source) {
@@ -1347,8 +1348,8 @@ static float lx_random_length(const LxRandom* r, const XwaEffectLength* length, 
 	return metres * XwaEffects_Scale(&r->effect->record) * AERON_OPT_UNITS_PER_METER;
 }
 
-/* A vector in the world in the model axes of a source whose axes are `axes` (right, forward and up): the OPT
-   axes, where the world vector is right * x - forward * y + up * z. */
+/* Converts world vector `v` to the model axes of a source whose axes are `axes` (right, forward and up):
+   the OPT axes, where the world vector is right * x - forward * y + up * z. */
 static void lx_world_to_model(const float axes[3][3], const float v[3], float out[3]) {
 	out[0] = axes[0][0] * v[0] + axes[0][1] * v[1] + axes[0][2] * v[2];
 	out[1] = -(axes[1][0] * v[0] + axes[1][1] * v[1] + axes[1][2] * v[2]);
@@ -1360,7 +1361,7 @@ static void lx_model_to_world(const float axes[3][3], const float v[3], float ou
 		out[i] = axes[0][i] * v[0] - axes[1][i] * v[1] + axes[2][i] * v[2];
 }
 
-/* A vector in the effect's axes (x right, y up, z forward, as in model files), in the world. */
+/* Converts `v` from the effect's axes (x right, y up, z forward, as in model files) to the world. */
 static void lx_effect_to_world(const LxEffect* effect, const float v[3], float out[3]) {
 	for (int i = 0; i < 3; ++i)
 		out[i] = effect->axes[XWA_EFFECT_AXIS_RIGHT][i] * v[0] + effect->axes[XWA_EFFECT_AXIS_UP][i] * v[1] +
@@ -1369,8 +1370,8 @@ static void lx_effect_to_world(const LxEffect* effect, const float v[3], float o
 
 /* ---- spread: hull ---- */
 
-/* The running total of the areas of `mesh`'s triangles, made the first time. NULL when the mesh has no
-   triangles on the CPU. */
+/* Returns the running total of the areas of `mesh`'s triangles, made the first time. Returns NULL when the
+   mesh has no triangles on the CPU. */
 static const float* lx_triangle_area_totals(const AeronSceneMesh* mesh, uint32_t* triangles) {
 	const uint64_t generation = XwaRemasterShip_MeshGeneration();
 	for (int i = 0; i < g.hull_count; ++i)
@@ -1411,7 +1412,7 @@ static const float* lx_triangle_area_totals(const AeronSceneMesh* mesh, uint32_t
 	return totals;
 }
 
-/* The triangle at fraction `a` of the total area, each as likely as its area. */
+/* Picks the triangle at fraction `a` of the total area, each as likely as its area. */
 static uint32_t lx_pick_triangle(const float* totals, uint32_t triangles, float a) {
 	const float at = a * totals[triangles - 1];
 	uint32_t lo = 0, hi = triangles - 1;
@@ -1425,9 +1426,9 @@ static uint32_t lx_pick_triangle(const float* totals, uint32_t triangles, float 
 	return lo;
 }
 
-/* The point of triangle `t` of `mesh` at fractions `b` and `c`, picked evenly over it, in the model's OPT
- * axes and game units, as a record's point; and the surface's normal there, from the vertices' normals, when
- * `normal` isn't NULL. */
+/* Gets the point of triangle `t` of `mesh` at fractions `b` and `c`, picked evenly over it, in the model's
+ * OPT axes and game units, as a record's point. When `normal` isn't NULL, it also gets the surface's
+ * normal there, from the vertices' normals. */
 static void lx_triangle_point(const AeronSceneMesh* mesh, uint32_t t, float b, float c, float out[3],
 							  float normal[3]) {
 	const AeronSceneMeshCpuVertex* v0 = &mesh->cpu_vertices[mesh->cpu_indices[3 * t]];
@@ -1442,11 +1443,11 @@ static void lx_triangle_point(const AeronSceneMesh* mesh, uint32_t t, float b, f
 			normal[i] = w0 * v0->normal[i] + w1 * v1->normal[i] + w2 * v2->normal[i];
 }
 
-/* A point picked evenly over the surface of the model of what blew up, from three random fractions, as an
- * offset from the explosion in the world. The model is posed as it was when the explosion started, and placed
- * so that the point the explosion came from (the record's local position) is at the explosion; without such a
- * point, the explosion is at the model's origin. Returns 0 when there's no source or its model isn't loaded.
- */
+/* Picks a point evenly over the surface of the model of what blew up, from three random fractions, as an
+ * offset from the explosion in the world. The model is posed as it was when the explosion started, and
+ * placed so that the point the explosion came from (the record's local position) is at the explosion.
+ * Without such a point, the explosion is at the model's origin. Returns 0 when there's no source or its
+ * model isn't loaded. */
 static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, float c, float out[3],
 								   float normal[3]) {
 	if (effect->record.source_slot == XWA_EFFECT_RECORD_NO_SLOT || effect->record.source_type == 0)
@@ -1495,9 +1496,9 @@ static int lx_random_point_on_hull(const LxEffect* effect, float a, float b, flo
 	return 1;
 }
 
-/* A vertex of mesh `component` (the game's mesh index) of the model of object type `model_type`, picked from
- * `fraction` among the corners of the mesh's triangles, in the model's OPT axes and game units, as a record's
- * point. Returns 0 when the model isn't loaded or the mesh has no triangle. */
+/* Picks a vertex of mesh `component` (the game's mesh index) of the model of object type `model_type`,
+ * from `fraction` among the corners of the mesh's triangles, in the model's OPT axes and game units, as a
+ * record's point. Returns 0 when the model isn't loaded or the mesh has no triangle. */
 static int lx_mesh_vertex(uint16_t model_type, uint16_t component, float fraction, float out[3]) {
 	const char* name = model_type ? XwaSnapshotExport_ModelName(model_type) : NULL;
 	const AeronSceneMesh* mesh = name ? XwaRemasterShip_MeshForName(name) : NULL;
@@ -1538,8 +1539,8 @@ static void lx_place_on_mesh(XwaExplosionRecord* record, uint32_t explosion_id) 
 
 /* ---- making the copies ---- */
 
-/* The offset from the explosion to copy `index` of `count` copies of `layer`, from its `offset` and its
- * spread. `pattern` and `pattern_angle` turn an even spread the same way for all the copies. */
+/* Gets the offset from the explosion to copy `index` of `count` copies of `layer`, from its `offset` and
+ * its spread. `pattern` and `pattern_angle` turn an even spread the same way for all the copies. */
 static void lx_copy_offset(const LxEffect* effect, const XwaEffectLayer* layer, const LxRandom* r, int index,
 						   int count, const float pattern[4], float pattern_angle, float out[3]) {
 	memset(out, 0, 3 * sizeof(float));
@@ -1619,7 +1620,7 @@ static void lx_copy_offset(const LxEffect* effect, const XwaEffectLayer* layer, 
 		out[i] += point[i];
 }
 
-/* How a thrown copy starts moving, with `offset` its place relative to the explosion. */
+/* Sets how a thrown copy starts moving, with `offset` its place relative to the explosion. */
 static void lx_copy_throw(const LxEffect* effect, const XwaEffectLayer* layer, const LxRandom* r,
 						  const float offset[3], LxCopy* copy) {
 	float direction[3] = { 0.0f, 0.0f, 0.0f };
@@ -1654,8 +1655,8 @@ static void lx_copy_throw(const LxEffect* effect, const XwaEffectLayer* layer, c
 		copy->acceleration[i] = acceleration[i] * AERON_OPT_UNITS_PER_METER;
 }
 
-/* The two axes of a shockwave's plane: across an effect axis, or a random plane, turned by a random angle
-   around its normal. */
+/* Gets the two axes of a shockwave's plane: across an effect axis, or a random plane, turned by a random
+   angle around its normal. */
 static void lx_shockwave_plane(const LxEffect* effect, const XwaEffectLayer* layer, const LxRandom* r,
 							   LxCopy* copy) {
 	float normal[3], u[3], v[3];
@@ -1672,8 +1673,8 @@ static void lx_shockwave_plane(const LxEffect* effect, const XwaEffectLayer* lay
 	}
 }
 
-/* A volume's rotation: a random one, or one that turns the volume's up (+Y) to an effect axis, with a random
-   turn around that axis. */
+/* Gets a volume's rotation: a random one, or one that turns the volume's up (+Y) to an effect axis, with a
+   random turn around that axis. */
 static void lx_volume_rotation(const LxEffect* effect, const XwaEffectLayer* layer, const LxRandom* r,
 							   float q[4]) {
 	const float a = lx_random_fraction(r, XWA_EFFECT_KEY_ROTATION);
@@ -1704,7 +1705,7 @@ static void lx_volume_rotation(const LxEffect* effect, const XwaEffectLayer* lay
 	q[3] = twist[0] * shortest[3] + twist[1] * shortest[2] - twist[2] * shortest[1] + twist[3] * shortest[0];
 }
 
-/* An emitter's own value from `range`, drawn from its seed. */
+/* Returns an emitter's own value from `range`, drawn from its seed. */
 static float lx_emitter_value(uint32_t seed, const XwaEffectRange* range, uint32_t key, int log_scale) {
 	const float fraction =
 		range->high > range->low ? XwaEffectHash_Fraction(XwaEffectHash(seed, 0xffffffffu, 0xfffffffeu, 0, key)) : 0.0f;
@@ -1865,7 +1866,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 	}
 }
 
-/* When copy `copy` stops showing, in seconds since the explosion started; INFINITY for a loop. */
+/* Returns when copy `copy` stops showing, in seconds since the explosion started, or INFINITY for a loop. */
 static float lx_copy_end_time(const LxCopy* copy) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	switch (copy->kind) {
@@ -1915,7 +1916,7 @@ static float lx_copy_end_time(const LxCopy* copy) {
 	}
 }
 
-/* The index of volume `name` in XwaEffects_VolumeAt, or -1. */
+/* Finds volume `name` in XwaEffects_VolumeAt and returns its index, or -1. */
 static int lx_volume_index(const char* name) {
 	for (int i = 0; i < XwaEffects_VolumeCount(); ++i)
 		if (strcmp(XwaEffects_VolumeAt(i), name) == 0)
@@ -2008,8 +2009,8 @@ static void lx_add_copies(LxEffect* effect) {
 			lx_add_fallback_copy(effect, k);
 }
 
-/* The effect's axes, fixed when the explosion starts: the orientation of what blew up when it did (the
- * record's source rows), or else of the explosion object; and the normal of the surface, or else up. */
+/* Sets the effect's axes, fixed when the explosion starts: the orientation of what blew up when it did
+ * (the record's source rows), or else of the explosion object; and the normal of the surface, or else up. */
 static void lx_set_axes(LxEffect* effect, const XwaFlightObject* f) {
 	/* rows of right, forward and up, in Q15, as XwaFlightObject.rows */
 	float rows[9];
@@ -2107,8 +2108,8 @@ static int lx_reserve_slots(uint32_t count) {
 	return 1;
 }
 
-/* Where the explosion is at the frame's tick. Once the game has ended it, it moves on at its last velocity.
- */
+/* Gets where the explosion is at the frame's tick. Once the game has ended it, it moves on at its last
+ * velocity. */
 static void lx_explosion_position(const LxEffect* effect, double out[3]) {
 	const float elapsed_s =
 		effect->explosion_exists
@@ -2136,7 +2137,7 @@ static void lx_to_scene(const XwaEffectLayersFrame* frame, const double world[3]
 		out[i] = (float)(world[i] - (double)frame->origin_world[i]);
 }
 
-/* Whether a view sees a sphere at `scene_pos`. */
+/* Returns whether a view sees a sphere at `scene_pos`. */
 static int lx_visible(const XwaEffectLayersFrame* frame, const float scene_pos[3], float radius) {
 	for (int v = 0; v < frame->views; ++v) {
 		int inside = 1;
@@ -2151,7 +2152,7 @@ static int lx_visible(const XwaEffectLayersFrame* frame, const float scene_pos[3
 	return frame->views == 0;
 }
 
-/* How many pixels wide something `width` wide at `scene_pos` is on the main view's screen. */
+/* Returns how many pixels wide something `width` wide at `scene_pos` is on the main view's screen. */
 static float lx_pixels_wide(const XwaEffectLayersFrame* frame, const float scene_pos[3], float width) {
 	const float d[3] = { scene_pos[0] - frame->camera_scene_pos[0], scene_pos[1] - frame->camera_scene_pos[1],
 						 scene_pos[2] - frame->camera_scene_pos[2] };
@@ -2159,10 +2160,10 @@ static float lx_pixels_wide(const XwaEffectLayersFrame* frame, const float scene
 	return distance > 1.0f ? width * frame->focal_px / distance : 1e30f;
 }
 
-/* Where something thrown from `start` at `velocity`, slowed by `drag` and pulled by `acceleration`, is after
-   `t` seconds. With drag k and acceleration a, the position is x0 + (a/k) t + (v0 - a/k)(1 - e^(-kt)) / k,
-   and x0 + v0 t + a t^2 / 2 without drag. Unlike stepping the motion each frame, this gives the same path at
-   any frame rate. */
+/* Gets where something thrown from `start` at `velocity`, slowed by `drag` and pulled by `acceleration`,
+   is after `t` seconds. With drag k and acceleration a, the position is x0 + (a/k) t + (v0 - a/k)(1 -
+   e^(-kt)) / k, and x0 + v0 t + a t^2 / 2 without drag. Unlike stepping the motion each frame, this gives
+   the same path at any frame rate. */
 static void lx_thrown_position(const double start[3], const float velocity[3], float drag,
 							   const float acceleration[3], float t, double out[3]) {
 	for (int i = 0; i < 3; ++i) {
@@ -2221,8 +2222,8 @@ static void lx_track_source(LxEffect* effect) {
 	effect->source_known = 1;
 }
 
-/* Where the source is at the frame's tick, and its axes. Once gone, it moves on at its last velocity and
-   keeps its last axes. Returns 0 when the source has never been seen. */
+/* Gets where the source is at the frame's tick, and its axes. Once gone, it moves on at its last velocity
+   and keeps its last axes. Returns 0 when the source has never been seen. */
 static int lx_source_now(const LxEffect* effect, double world[3], float axes[3][3]) {
 	if (!effect->source_known)
 		return 0;
@@ -2236,8 +2237,8 @@ static int lx_source_now(const LxEffect* effect, double world[3], float axes[3][
 	return 1;
 }
 
-/* Where a point on the source is now: the record's point, moved by `extra` (in the source's model axes, game
-   units). Returns 0 when the source has never been seen. */
+/* Gets where a point on the source is now: the record's point, moved by `extra` (in the source's model
+   axes, game units). Returns 0 when the source has never been seen. */
 static int lx_point_on_source(const LxEffect* effect, const float extra[3], double out[3]) {
 	double source[3];
 	float axes[3][3];
@@ -2254,8 +2255,8 @@ static int lx_point_on_source(const LxEffect* effect, const float extra[3], doub
 	return 1;
 }
 
-/* Where copy `copy` is at `t` seconds since the explosion started, in the world, before its offset toward the
-   camera. */
+/* Gets where copy `copy` is at `t` seconds since the explosion started, in the world, before its offset
+   toward the camera. */
 static void lx_copy_position_in_world(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
 	if (copy->motion == XWA_EFFECT_MOTION_SOURCE && lx_point_on_source(effect, copy->source_offset, out))
 		return;
@@ -2289,7 +2290,7 @@ static void lx_copy_position_in_world(LxEffect* effect, LxCopy* copy, float t, d
 					   out);
 }
 
-/* Copy `copy`'s opacity at `t`, faded in after its start and out before its end. */
+/* Returns copy `copy`'s opacity at `t`, faded in after its start and out before its end. */
 static float lx_copy_opacity(const LxCopy* copy, float t) {
 	float opacity = copy->opacity;
 	if (copy->fade_in_s > 0.0f)
@@ -2327,8 +2328,9 @@ static uint32_t lx_add_volume_layer(const XwaEffectLayersFrame* frame, const LxE
 	return out->id;
 }
 
-/* The stretch of its flipbook that layer `layer` loops over, in seconds of the flipbook, which lasts
-   `duration`: a six-way layer's, or a sprite layer's of a sprite flipbook. All zero when it doesn't loop. */
+/* Returns the stretch of the flipbook that layer `layer` loops over, in seconds of the flipbook, which
+   lasts `duration`, for a six-way layer or a sprite layer of a sprite flipbook. Returns all zero when it
+   doesn't loop. */
 static AeronSixwayFlipbookLoop lx_loop(const XwaEffectLayer* layer, float duration) {
 	AeronSixwayFlipbookLoop loop = { 0.0f, 0.0f, 0.0f };
 	if (!layer->loop || !(duration > 0.0f))
@@ -2339,14 +2341,14 @@ static AeronSixwayFlipbookLoop lx_loop(const XwaEffectLayer* layer, float durati
 	return loop;
 }
 
-/* Whether copy `copy` keeps playing after its explosion has ended. A loop doesn't. All the copies of an
-   explosion that the game couldn't place play, as it never existed. */
+/* Returns whether copy `copy` keeps playing after its explosion has ended. A loop doesn't. The copies of
+   an explosion that the game couldn't place all keep playing, since the game never made that explosion. */
 static int lx_copy_outlives_explosion(const LxEffect* effect, const LxCopy* copy) {
 	return (copy->linger || effect->unplaced) && isfinite(copy->end_s);
 }
 
-/* Where copy `copy` is at `t` seconds since the explosion started, in the world: moved toward the camera by
-   its camera offset, but no closer than one unit in front of it. */
+/* Gets where copy `copy` is at `t` seconds since the explosion started, in the world: moved toward the
+   camera by its camera offset, but no closer than one unit in front of it. */
 static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out[3]) {
 	lx_copy_position_in_world(effect, copy, t, out);
 	if (!(copy->camera_offset > 0.0f))
@@ -2361,12 +2363,12 @@ static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out
 		out[i] += d[i] / distance * moved;
 }
 
-/* What a sprite, flash or shockwave copy shows at `since_start` seconds after the copy started, and its half
-   width and height. It shows flat flipbook *flat (in the order of XwaEffects_FlatAt), its layer's `flat`, at
-   *time in the flipbook's seconds, looping over *loop (all zero for none). An image group has no times: its
-   picture i shows from i / *frames_per_s. A sprite flipbook plays as a six-way flipbook does, and a volume's
-   sprite flipbook at the volume's time. Returns 0 when it has nothing to show, as a flash without an
-   image. */
+/* Finds what a sprite, flash or shockwave copy shows at `since_start` seconds after the copy started, and
+   its half width and height. It shows flat flipbook *flat (in the order of XwaEffects_FlatAt), its layer's
+   `flat`, at *time in the flipbook's seconds, looping over *loop (all zero for none). An image group has
+   no times: its picture i shows from i / *frames_per_s. A sprite flipbook plays as a six-way flipbook
+   does, and a volume's sprite flipbook at the volume's time. Returns 0 when it has nothing to show, as for
+   a flash without an image. */
 static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time,
 						 AeronSixwayFlipbookLoop* loop, float* frames_per_s, float* half_width,
 						 float* half_height) {
@@ -2594,13 +2596,15 @@ static void lx_add_copy_flare(const XwaEffectLayersFrame* frame, LxEffect* effec
 
 /* ---- ribbons ---- */
 
-/* Whether copy `copy`'s ribbon still grows: while its effect lasts, and while its source is there for `motion:
-   source`. It doesn't outlive its explosion, as an emitter that emits for its effect's whole life doesn't. */
+/* Returns whether copy `copy`'s ribbon still grows: while its effect lasts, and while its source is there
+   for `motion: source`. It doesn't outlive its explosion, as an emitter that emits for its effect's whole
+   life doesn't. */
 static int lx_ribbon_grows(const LxEffect* effect, const LxCopy* copy) {
 	return effect->explosion_exists && !(copy->motion == XWA_EFFECT_MOTION_SOURCE && effect->source_gone);
 }
 
-/* When copy `copy`'s ribbon's last point dies, in seconds since its effect started: INFINITY while it grows. */
+/* Returns when the last point of copy `copy`'s ribbon dies, in seconds since its effect started, or
+   INFINITY while it grows. */
 static float lx_ribbon_end(const LxEffect* effect, const LxCopy* copy) {
 	const LxRibbon* r = copy->ribbon;
 	if (!r)
@@ -2762,8 +2766,8 @@ static void lx_add_ribbon(const XwaEffectLayersFrame* frame, const LxEffect* eff
 	g.ribbon_point_count += n;
 }
 
-/* The light of the effect's first copy of kind `kind`, from its flipbook's or volume's light curve, at `t`.
-   Returns 0 when that copy isn't showing or has no light curve. */
+/* Gets the light of the effect's first copy of kind `kind`, from its flipbook's or volume's light curve,
+   at `t`. Returns 0 when that copy isn't showing or has no light curve. */
 static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPointLight* light) {
 	const LxCopy* copy = NULL;
 	for (int k = 0; k < effect->copy_count && !copy; ++k)
@@ -2799,8 +2803,8 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPo
 	return 1;
 }
 
-/* When the light of copy `copy`'s emitter goes out, in seconds since the effect started: when its last particle
-   dies. INFINITY while it may still emit without an end. */
+/* Returns when the light of copy `copy`'s emitter goes out, in seconds since the effect started: when its
+   last particle dies. Returns INFINITY while it may still emit without an end. */
 static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e) {
 	const LxEmitter* s = copy->emitter;
 	const float emit_end =
@@ -2808,8 +2812,9 @@ static float lx_emitter_light_end(const LxCopy* copy, const XwaEffectEmitter* e)
 	return emit_end + e->lifetime_ms.high * 0.001f;
 }
 
-/* When the effect's last layer ends, in seconds since the effect started: for a particles layer, when its last
-   particle dies, and for a ribbon, when its last point dies. INFINITY when one has no end yet. */
+/* Returns when the effect's last layer ends, in seconds since the effect started: for a particles layer,
+   when its last particle dies, and for a ribbon, when its last point dies. Returns INFINITY when one has
+   no end yet. */
 static float lx_effect_end(const LxEffect* effect) {
 	float end = 0.0f;
 	for (int k = 0; k < effect->copy_count; ++k) {
@@ -2823,10 +2828,11 @@ static float lx_effect_end(const LxEffect* effect) {
 	return end;
 }
 
-/* The light of `definition` at `t`, in seconds since the effect started, for a light that started at `start` and
-   ends at `end` (INFINITY when its end isn't known): with a curve, its colour and power then, plus the watts per
-   metre of the effect's first layer's size; without one, its colour and power, which with `fade` drop to 0 at
-   the end. Sets the light's rgb in watts per channel and its radius. Returns 0 when it gives no light then. */
+/* Gets the light of `definition` at `t`, in seconds since the effect started, for a light that started at
+   `start` and ends at `end` (INFINITY when its end isn't known). With a curve, that's its colour and power
+   then, plus the watts per metre of the effect's first layer's size. Without one, it's its colour and
+   power, which with `fade` drop to 0 at the end. Sets the light's rgb in watts per channel and its radius.
+   Returns 0 when it gives no light then. */
 static int lx_defined_light(const LxEffect* effect, const XwaEffectLightDefinition* definition, float t, float start,
 							float end, XwaEffectPointLight* light) {
 	const float ms = (t - start) * 1000.0f;
@@ -2865,7 +2871,7 @@ static int lx_defined_light(const LxEffect* effect, const XwaEffectLightDefiniti
 	return power_w > 0.0f;
 }
 
-/* The light of the effect: its variant's own, or the effect's. NULL when it has none. */
+/* Returns the light of the effect: its variant's own, or the effect's. Returns NULL when it has none. */
 static const XwaEffectLight* lx_effect_light(const LxEffect* effect) {
 	const XwaEffect* definition = XwaEffects_Effect(effect->effect_index);
 	if (!definition)
@@ -2957,8 +2963,8 @@ static void lx_add_emitter_light(const XwaEffectLayersFrame* frame, LxEffect* ef
 	g.lights[g.light_count++] = light;
 }
 
-/* Whether the effect has a copy that still shows at `t` or later, an emitter that hasn't made its burst yet, an
-   emitter whose light is still on, or a ribbon with points alive. */
+/* Returns whether the effect has a copy that still shows at `t` or later, an emitter that hasn't made its
+   burst yet, an emitter whose light is still on, or a ribbon with points alive. */
 static int lx_effect_still_playing(const LxEffect* effect, float t) {
 	for (int k = 0; k < effect->copy_count; ++k) {
 		const LxCopy* copy = &effect->copies[k];
@@ -2975,8 +2981,8 @@ static int lx_effect_still_playing(const LxEffect* effect, float t) {
 	return 0;
 }
 
-/* `record` with the effect that the current files pick for it. Only the snapshot that was current at the last
-   reload needs this: it holds the old files' picks. */
+/* Returns `record` with the effect that the current files pick for it. Only the snapshot that was current
+   at the last reload needs this: it holds the old files' picks. */
 static const XwaExplosionRecord* lx_current_record(const XwaExplosionRecord* record, uint32_t explosion_id,
 												  XwaExplosionRecord* fresh) {
 	if (!g.stale_snapshot)
@@ -3217,9 +3223,10 @@ static void lx_start_on_craft(const LxSequence* seq, const XwaFlightObject* f, u
 	effect->anchor_end_tick = lifetime ? record.start_tick + lifetime : 0;
 }
 
-/* When the effect number `target` (with a fraction) of a rate entry starts, in seconds after the craft
-   started dying: the rate goes linearly from `a` per second at the killing hit to `b` at the end of the
-   craft's `total` seconds, and the entry starts counting at `delay`. -1 when that's after the craft's end. */
+/* Returns when the effect number `target` (with a fraction) of a rate entry starts, in seconds after the
+   craft started dying. The rate goes linearly from `a` per second at the killing hit to `b` at the end of
+   the craft's `total` seconds, and the entry starts counting at `delay`. Returns -1 when that's after the
+   craft's end. */
 static float lx_rate_start(float a, float b, float total, float delay, float target) {
 	/* the effects started by t: a (t - delay) + c2 (t^2 - delay^2), with c2 = (b - a) / (2 total) */
 	const double c2 = total > 0.0f ? (double)(b - a) / (2.0 * total) : 0.0;
@@ -3454,8 +3461,8 @@ typedef struct LxEmitFrame {
 	uint8_t carries_trails;
 } LxEmitFrame;
 
-/* An emitter's heap of the deaths of its particles alive: drops those dead at `now`, and says whether one more can
-   be born. */
+/* Drops from the heap of emitter `s` the deaths of the particles that are dead at `now`, and returns
+   whether one more particle can be born. */
 static int lx_deaths_room(LxEmitter* s, double now) {
 	while (s->alive > 0 && s->deaths[0] <= now) {
 		/* the last one goes to the top, then down to its place */
@@ -3494,15 +3501,16 @@ static void lx_deaths_push(LxEmitter* s, double death) {
 	s->deaths[at] = death;
 }
 
-/* A vector in the effect's axes (x right, y up, z forward) in the world, with `axes` the effect's. */
+/* Converts `v` from the effect's axes (x right, y up, z forward) to the world, with `axes` the effect's. */
 static void lx_axes_to_world(const float axes[4][3], const float v[3], float out[3]) {
 	for (int i = 0; i < 3; ++i)
 		out[i] = axes[XWA_EFFECT_AXIS_RIGHT][i] * v[0] + axes[XWA_EFFECT_AXIS_UP][i] * v[1] +
 				 axes[XWA_EFFECT_AXIS_FORWARD][i] * v[2];
 }
 
-/* The direction particle `birth` leaves in, in the world, unit length. For particle `index` of the `count` of an
-   even burst, their directions are as far apart as they can be over the cone; `index` is -1 otherwise. */
+/* Gets the direction that particle `birth` leaves in, in the world, unit length. For particle `index` of
+   the `count` of an even burst, their directions are as far apart as they can be over the cone. `index` is
+   -1 otherwise. */
 static void lx_particle_direction(const LxEmitFrame* f, uint32_t birth, int index, int count, float out[3]) {
 	const XwaEffectEmitter* e = f->e;
 	const uint32_t seed = f->state->seed;
@@ -3764,8 +3772,8 @@ static void lx_emit(const LxEmitFrame* f, float start_s, float t0, const double 
 	g.frame_emitters += emitted;
 }
 
-/* The share of its rates that an emitter at `world` keeps: all of them while its particles are born at least
-   LX_FULL_RATE_PX wide on screen, fewer below. */
+/* Returns the share of its rates that an emitter at `world` keeps: all of them while its particles are
+   born at least LX_FULL_RATE_PX wide on screen, fewer below. */
 static float lx_rate_share(const XwaEffectLayersFrame* frame, const XwaEffectEmitter* e, const double world[3],
 						   float scale) {
 	if (!frame || e->look_kind == XWA_EFFECT_LOOK_NONE)
@@ -3776,8 +3784,8 @@ static float lx_rate_share(const XwaEffectLayersFrame* frame, const XwaEffectEmi
 	return fminf(fmaxf(lx_pixels_wide(frame, scene_pos, width) / LX_FULL_RATE_PX, LX_MIN_RATE_SHARE), 1.0f);
 }
 
-/* The effect's axes for copy `copy`'s emitter now: those of when the effect started, turned as its source has
-   turned since then for `motion: source`. */
+/* Gets the effect's axes for copy `copy`'s emitter now: those of when the effect started, turned as its
+   source has turned since then for `motion: source`. */
 static void lx_emitter_axes(const LxEffect* effect, const LxCopy* copy, float axes[4][3]) {
 	memcpy(axes, effect->axes, sizeof effect->axes);
 	double world[3];
@@ -3964,9 +3972,9 @@ static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
 
 /* ---- the debug window's preview ---- */
 
-/* A point picked evenly over the surface of the model of object type `object_type`, from `seed`: in the
-   model's OPT axes and game units, as a record's point, with the surface's normal there, unit length. Returns
-   0 while the flight view hasn't loaded the model. */
+/* Picks a point evenly over the surface of the model of object type `object_type`, from `seed`, in the
+   model's OPT axes and game units, as a record's point, with the surface's normal there, unit length.
+   Returns 0 while the flight view hasn't loaded the model. */
 static int lx_hull_point(uint16_t object_type, uint32_t seed, float out[3], float normal[3]) {
 	const char* name = XwaSnapshotExport_ModelName(object_type);
 	const AeronSceneMesh* mesh = name ? XwaRemasterShip_MeshForName(name) : NULL;
@@ -3983,7 +3991,7 @@ static int lx_hull_point(uint16_t object_type, uint32_t seed, float out[3], floa
 	return 1;
 }
 
-/* The axes of an object of the snapshot (right, forward and up), from its rows. */
+/* Gets the axes of an object of the snapshot (right, forward and up), from its rows. */
 static void lx_object_axes(const XwaFlightObject* f, float axes[3][3]) {
 	for (int a = 0; a < 3; ++a) {
 		for (int i = 0; i < 3; ++i)
@@ -3992,7 +4000,7 @@ static void lx_object_axes(const XwaFlightObject* f, float axes[3][3]) {
 	}
 }
 
-/* The moving preview's way: its unit direction and its length in game units. */
+/* Returns the length of the moving preview's path in game units, and gets its unit direction. */
 static double lx_preview_path(const LxPreview* p, float direction[3]) {
 	double d[3], length = 0.0;
 	for (int i = 0; i < 3; ++i) {
@@ -4146,7 +4154,7 @@ static void lx_preview_start(LxPreview* p) {
 	p->showing = 1;
 }
 
-/* Whether the game would still keep the preview's explosion. */
+/* Returns whether the game would still keep the preview's explosion. */
 static int lx_preview_explosion_exists(const LxPreview* p) { return p->t < p->explosion_end_s; }
 
 /* Moves the preview to `target` seconds on its clock. Going back starts the preview again from 0. Then the
@@ -4471,9 +4479,10 @@ static void lx_reload_assets(const XwaEffectLayersFrame* frame) {
 				  (double)(Aeron_NowUs() - start_us) * 1e-3);
 }
 
-/* After a rebuild of the effects (XwaEffectLayers_RequestRebuild). While their assets are the ones loaded,
-   the pool, the rings and the volumes stay: what was made from the old tables is dropped, and the explosions
-   of the snapshot start again with their new effects, at their age. Otherwise the assets are loaded again. */
+/* Handles a rebuild of the effects (XwaEffectLayers_RequestRebuild). While their assets stay the same, the
+   pool, the rings and the volumes are kept: what was made from the old tables is dropped, and the
+   explosions of the snapshot start again with their new effects, at their age. Otherwise the assets are
+   loaded again. */
 static void lx_rebuild(const XwaEffectLayersFrame* frame) {
 	if (!g.loaded)
 		return;

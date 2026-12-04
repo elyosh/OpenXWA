@@ -255,13 +255,13 @@ typedef struct XwaEffectKeyTable {
 	const XwaEffectKeyGroup* groups;
 } XwaEffectKeyTable;
 
-/* The keys of a table, and their count. */
+/* Returns the keys of a table and their count. */
 const XwaEffectKeyInfo* XwaEffectKeys_Table(XwaEffectKeyTableId table, int* count);
-/* A table with what the editor needs about it, or NULL. */
+/* Returns what the editor needs about a table, or NULL. */
 const XwaEffectKeyTable* XwaEffectKeys_TableInfo(XwaEffectKeyTableId table);
-/* The key named `name` in a table, or NULL. */
+/* Returns the key named `name` in a table, or NULL. */
 const XwaEffectKeyInfo* XwaEffectKeys_Find(XwaEffectKeyTableId table, const char* name);
-/* Whether `key` is allowed in any of the places in `where`. */
+/* Returns whether `key` is allowed in any of the places in `where`. */
 static inline int XwaEffectKeys_Takes(const XwaEffectKeyInfo* key, uint32_t where) {
 	return key && (key->where & where) != 0;
 }

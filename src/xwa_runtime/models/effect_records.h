@@ -62,11 +62,11 @@ typedef enum XwaEffectCause {
 	XWA_EFFECT_CAUSE_COUNT
 } XwaEffectCause;
 
-/* The cause's name, as mod files write it ("craft_destroyed"). XWA_EFFECT_CAUSE_NONE is "unrecorded". The
- * chaff objects' cause is named "chaff", but the `chaff` rule is the state's (XwaChaffRecord): no rule reads the
- * cause. */
+/* Returns the cause's name, as mod files write it ("craft_destroyed"). XWA_EFFECT_CAUSE_NONE is
+ * "unrecorded". The chaff objects' cause is named "chaff", but the `chaff` rule is the state's
+ * (XwaChaffRecord): no rule reads the cause. */
 const char* XwaEffectCause_Name(int cause);
-/* Whether the cause is an explosion's, rather than an event's without one. */
+/* Returns whether the cause makes an explosion, rather than an event without one. */
 int XwaEffectCause_HasExplosion(int cause);
 
 /* What can be true of a cause's explosions, for the rules' keys that the effect editor shows. */
@@ -76,11 +76,11 @@ typedef enum XwaEffectCauseFact {
 	XWA_EFFECT_CAUSE_DROPPED = 1u << 2,    /* the game can drop it, and `draw_dropped` says if it's drawn */
 } XwaEffectCauseFact;
 
-/* For the effect editor: when the cause happens, and what its source is, which the `genus` and `type` entries
-   match, such as "the craft". */
+/* Returns, for the effect editor, when the cause happens and what its source is (what the `genus` and
+   `type` entries match), such as "the craft". */
 const char* XwaEffectCause_Help(int cause);
 const char* XwaEffectCause_Source(int cause);
-/* The cause's XwaEffectCauseFact bits. */
+/* Returns the cause's XwaEffectCauseFact bits. */
 unsigned XwaEffectCause_Facts(int cause);
 
 /* XwaExplosionRecord.flags. */
@@ -195,15 +195,15 @@ void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id);
 /* Picks the effect of every slot's explosion, dying craft and craft dropping chaff again: after a film restores the
    records, or after the effect files are reloaded or rebuilt. Lifetimes don't change. */
 void XwaEffectRecords_PickAllEffects(void);
-/* Whether the explosion in `slot` ends by its lifetime instead of after the last image of its image group.
-   The frame advance asks it, so it picks the effect at once if the slot is still waiting for the end of the
-   step; the countdown still starts at the end of the step. */
+/* Returns whether the explosion in `slot` ends by its lifetime instead of after the last image of its
+   image group. The frame advance calls it, so it picks the effect at once if the slot is still waiting for
+   the end of the step. The countdown still starts at the end of the step. */
 int XwaEffectRecords_EndsByLifetime(uint32_t slot);
-/* Whether the countdown of the lifetime of the explosion in `slot` has started: it ends by its lifetime, and
-   the step that made it is over. */
+/* Returns whether the countdown of the lifetime of the explosion in `slot` has started: it ends by its
+   lifetime, and the step that made it is over. */
 int XwaEffectRecords_LifetimeCounting(uint32_t slot);
 
-/* The record of the explosion in `slot`, or NULL when the slot is out of range. */
+/* Returns the record of the explosion in `slot`, or NULL when the slot is out of range. */
 XwaExplosionRecord* XwaEffectRecords_Explosion(uint32_t slot);
 /* Clears the record of `slot`. The slot allocators call it, so an explosion made by a site that writes no
    record has none. */
@@ -235,23 +235,25 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record);
    slot. Returns the event's record, which can change until the end of the step. */
 XwaExplosionRecord* XwaEffectRecords_AddUnplaced(const XwaExplosionRecord* record, int32_t worldX,
 												 int32_t worldY, int32_t worldZ);
-/* The same, at the record's point on its source, or at the source's position without a point. The world point
-   comes from the source's cached orientation, so the call changes nothing in the game. */
+/* Adds the explosion as XwaEffectRecords_AddUnplaced does, but at the record's point on its source, or at
+   the source's position when it has no point. The world point comes from the source's cached orientation,
+   so the call changes nothing in the game. */
 void XwaEffectRecords_AddUnplacedOnSource(const XwaExplosionRecord* record);
 
-/* The projectile whose damage collide_damagecraft is applying, for the explosions of the components it
-   destroys: Craft_DamageComponent only knows the shooter. Begin takes the damage's source slot; DamageWeapon
-   returns its type when it's a projectile, 0 otherwise, until End. */
+/* These track the projectile whose damage collide_damagecraft is applying, for the explosions of the
+   components it destroys: Craft_DamageComponent only knows the shooter. Begin takes the damage's source
+   slot. DamageWeapon returns the projectile's type, or 0 when the damage doesn't come from a projectile,
+   until End. */
 void XwaEffectRecords_BeginDamage(uint32_t damageSourceSlot);
 void XwaEffectRecords_EndDamage(void);
 uint16_t XwaEffectRecords_DamageWeapon(void);
 
-/* collide_laserhitcraft recorded a hit on `targetSlot` in `record`: the record of its explosion's slot, or of
-   its event when it had no object. */
+/* Notes that collide_laserhitcraft recorded a hit on `targetSlot` in `record`: the record of its
+   explosion's slot, or of its event when it had no object. */
 void XwaEffectRecords_NoteHit(uint32_t targetSlot, XwaExplosionRecord* record);
-/* The hit that collide_laserhitcraft just recorded, on `targetSlot`, left a new hull mark: sets
-   XWA_EXPLOSION_RECORD_HULL_MARK on its record, or on its event when it had no object. The record is still open
-   until the end of the step. */
+/* Marks the hit that collide_laserhitcraft just recorded on `targetSlot` as having left a new hull mark:
+   sets XWA_EXPLOSION_RECORD_HULL_MARK on its record, or on its event when it had no object. The record
+   stays open until the end of the step. */
 void XwaEffectRecords_SetHullMark(uint32_t targetSlot);
 
 /* Starts the record of an event without an explosion (XwaEffectCause_HasExplosion is 0 for `cause`), with the
@@ -261,19 +263,20 @@ void XwaEffectRecords_InitEvent(XwaExplosionRecord* record, int cause, uint32_t 
 /* Adds the event that `record` describes, at its source's position, and picks its effect. */
 void XwaEffectRecords_AddEvent(const XwaExplosionRecord* record);
 
-/* The craft in `slot` drops chaff in this step: the first step starts its chaff state and picks its effect. */
+/* Notes that the craft in `slot` drops chaff in this step. The first step starts its chaff state and picks
+   its effect. */
 void XwaEffectRecords_DropChaff(uint32_t slot);
-/* The chaff record of `slot`, or NULL when the slot is out of range. */
+/* Returns the chaff record of `slot`, or NULL when the slot is out of range. */
 XwaChaffRecord* XwaEffectRecords_Chaff(uint32_t slot);
 
-/* The craft in `slot` starts dying, with `ticks` to live. Picks its dying effect. */
+/* Starts the dying state of the craft in `slot`, with `ticks` to live, and picks its dying effect. */
 void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks);
-/* The dying record of `slot`, or NULL when the slot is out of range. */
+/* Returns the dying record of `slot`, or NULL when the slot is out of range. */
 XwaDyingRecord* XwaEffectRecords_Dying(uint32_t slot);
 
 /* ---- the snapshot's side ------------------------------------------- */
 
-/* The events since the last XwaEffectRecords_TakePending, oldest first. */
+/* These give the events since the last XwaEffectRecords_TakePending, oldest first. */
 uint32_t XwaEffectRecords_EventCount(void);
 const XwaExplosionEvent* XwaEffectRecords_EventAt(uint32_t index);
 /* Forgets them, once the snapshot has them. Returns how many were dropped since the last call because the

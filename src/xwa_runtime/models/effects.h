@@ -483,15 +483,16 @@ int XwaEffects_Rebuild(int quiet);
 /* Takes `mod` as the mod's tree, such as a step of the editor's undo, rebuilds, then frees the old tree.
    Returns as XwaEffects_Rebuild; on -1, `mod` isn't taken. */
 int XwaEffects_ReplaceModTree(struct AeronConfigFile* mod, int quiet);
-/* The renderer calls it once it has loaded the assets in the lists: from then on, each rebuild starts the
-   lists of six-way flipbooks, flat flipbooks and volumes with these, in this order, so an edit that adds no
-   asset keeps every index of the renderer's. An asset that no effect uses stays listed until the next full
-   read. */
+/* Keeps the current order of the six-way flipbooks, flat flipbooks and volumes in the lists: from then on,
+   each rebuild starts its lists with these, in this order, so an edit that adds no asset keeps every index
+   that the renderer uses. The renderer calls it once it has loaded the assets. An asset that no effect
+   uses stays listed until the next full read. */
 void XwaEffects_KeepAssetOrder(void);
 
-/* The mod's file as it was last read or written. XwaEffects_ModFileBytes gives its bytes, and returns whether
-   the file existed then. The editor's Save checks that the file on disk still has these bytes, then gives the
-   bytes it wrote to XwaEffects_SetModFileBytes, which returns 0 when it can't keep them. */
+/* These keep the mod's file as it was last read or written. XwaEffects_ModFileBytes gives its bytes and
+   returns whether the file existed then. The editor's Save checks that the file on disk still has these
+   bytes, then passes the bytes it wrote to XwaEffects_SetModFileBytes, which returns 0 when it can't keep
+   them. */
 int XwaEffects_ModFileBytes(const uint8_t** data, size_t* size);
 int XwaEffects_SetModFileBytes(const void* data, size_t size);
 
@@ -508,9 +509,9 @@ const XwaEffectLayer* XwaEffects_Layer(int index);
 const XwaEffectDyingEntry* XwaEffects_DyingEntry(int index);
 int XwaEffects_EmitterCount(void);
 const XwaEffectEmitter* XwaEffects_Emitter(int index);
-/* Variant `variant` of effect `effect`, or NULL when either doesn't exist. */
+/* Returns variant `variant` of effect `effect`, or NULL when either doesn't exist. */
 const XwaEffectVariant* XwaEffects_EffectVariant(int effect, int variant);
-/* The index of the effect named `name`, or -1. */
+/* Finds the effect named `name` and returns its index, or -1. */
 int XwaEffects_Find(const char* name);
 
 /* ---- the rules that the effect editor shows ---- */
@@ -532,11 +533,11 @@ typedef struct XwaEffectRuleInfo {
 	uint8_t group;      /* XwaEffectRuleGroup */
 } XwaEffectRuleInfo;
 
-/* The rules in the docs' order: the causes', then `dying` and `chaff`, then `unrecorded`. The chaff objects'
-   cause has no rule of its own, as its name is the `chaff` rule's. */
+/* These list the rules in the docs' order: the causes', then `dying` and `chaff`, then `unrecorded`. The
+   chaff objects' cause has no rule of its own, since the `chaff` rule has its name. */
 int XwaEffects_RuleCount(void);
 const XwaEffectRuleInfo* XwaEffects_Rule(int index);
-/* The rule that `name` names in `rules`, or NULL. */
+/* Returns the rule whose key in `rules` is `name`, or NULL. */
 const XwaEffectRuleInfo* XwaEffects_FindRule(const char* name);
 
 /* Picks the effect and variant for the explosion described by `record`. `explosion_id` and the record's start
@@ -551,11 +552,11 @@ XwaEffectPick XwaEffects_PickDying(int object_type, uint32_t slot, uint32_t star
 /* Picks the effect of a craft of `object_type` that starts dropping chaff, from its model's settings and the
  * `chaff` rule, and its variant from the craft's slot and the tick it started. */
 XwaEffectPick XwaEffects_PickChaff(int object_type, uint32_t slot, uint32_t start_tick);
-/* The variant of effect `effect` for the explosion `explosion_id` that started at `start_tick`: each variant
- * as likely as its weight. 0 for an effect with one variant or none. */
+/* Picks the variant of effect `effect` for the explosion `explosion_id` that started at `start_tick`, each
+ * variant as likely as its weight. Returns 0 for an effect with one variant or none. */
 uint16_t XwaEffects_PickVariant(int effect, uint32_t explosion_id, uint32_t start_tick);
 
-/* The `effects` group of the model settings files (model_settings.h). */
+/* These clear and read the `effects` groups of the model settings files (model_settings.h). */
 void XwaEffects_ClearModelSettings(void);
 void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
 								  const struct AeronConfigNode* group);
@@ -571,7 +572,7 @@ uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t exp
 /* The most copies of a layer. */
 #define XWA_EFFECT_MAX_LAYER_COPIES 64
 
-/* How many copies of layer `layer_index` the explosion of `record` has, from 0 to
+/* Returns how many copies of layer `layer_index` the explosion of `record` has, from 0 to
  * XWA_EFFECT_MAX_LAYER_COPIES. `explosion_id` is the explosion's, as for XwaEffectHash. */
 int XwaEffects_CopyCount(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
 
@@ -586,30 +587,31 @@ typedef struct XwaEffectCopyTiming {
 	float frames_per_s; /* a sprite's images per second, 0 when the layer has no frames_per_s */
 } XwaEffectCopyTiming;
 
-/* The timing of copy `copy_index` of layer `layer_index`, for the explosion that `record` describes:
+/* Gets the timing of copy `copy_index` of layer `layer_index` for the explosion that `record` describes.
  * `explosion_id` is as for XwaEffects_Pick. */
 void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index,
 						   uint32_t copy_index, XwaEffectCopyTiming* out);
-/* The length of what blew up that `length` multiplies, in metres: the record's source length, divided by the
- * count of its series for a `shared` length. */
+/* Returns the length of what blew up that `length` multiplies, in metres: the record's source length,
+ * divided by the count of its series for a `shared` length. */
 float XwaEffects_SourceLength(const XwaEffectLength* length, const XwaExplosionRecord* record);
-/* What the record's lengths are multiplied by: its model's `scale`, 1 without one. */
+/* Returns what the record's lengths are multiplied by: its model's `scale`, or 1 without one. */
 float XwaEffects_Scale(const XwaExplosionRecord* record);
-/* The `scale` of the effects of the model that object type `object_type` loads (its model settings), which a
-   record with that source gets; 1 without one. */
+/* Returns the `scale` of the effects of the model that object type `object_type` loads (its model
+   settings), which a record with that source gets, or 1 without one. */
 float XwaEffects_ModelScale(int object_type);
 
-/* The variant of layer of variants `layer_index` for the explosion of `record`: each as likely as its weight,
- * picked apart from the effect's variant and from the other such layers. An index for XwaEffects_Variant, or -1
- * when it has none. */
+/* Picks the variant of layer of variants `layer_index` for the explosion of `record`, each as likely as
+ * its weight, apart from the effect's variant and from the other such layers. Returns an index for
+ * XwaEffects_Variant, or -1 when it has none. */
 int XwaEffects_LayerVariant(const XwaExplosionRecord* record, uint32_t explosion_id, int layer_index);
-/* Whether layer `layer_index` is drawn for the event of `record`, which has an explosion object (`has_object`)
- * or not: its `when`. */
+/* Returns whether layer `layer_index` is drawn for the event of `record`, according to its `when`.
+ * `has_object` tells whether the event has an explosion object. */
 int XwaEffects_LayerWhen(int layer_index, const XwaExplosionRecord* record, int has_object);
 
-/* What the effects use, so that it can be loaded with a mission, each listed once: the six-way flipbooks of the
- * six-way layers and of the emitters' looks; the flat flipbooks of the sprite layers, of the flash, shockwave and
- * ribbon layers' images, of the volume layers without a `fallback` and of the emitters' looks; and the volumes. */
+/* These list what the effects use, each once, so that it can be loaded with a mission: the six-way
+ * flipbooks of the six-way layers and of the emitters' looks; the flat flipbooks of the sprite layers, of
+ * the flash, shockwave and ribbon layers' images, of the volume layers without a `fallback` and of the
+ * emitters' looks; and the volumes. */
 int XwaEffects_SixwayCount(void);
 const char* XwaEffects_SixwayAt(int index);
 
@@ -621,7 +623,7 @@ typedef enum XwaEffectFlatKind {
 } XwaEffectFlatKind;
 
 int XwaEffects_FlatCount(void);
-/* Flat flipbook `index`: its kind (XwaEffectFlatKind), and its image group or its name. */
+/* Returns the kind (XwaEffectFlatKind) of flat flipbook `index`, and gets its image group or its name. */
 int XwaEffects_FlatAt(int index, int* group, const char** name);
 int XwaEffects_VolumeCount(void);
 const char* XwaEffects_VolumeAt(int index);
@@ -704,16 +706,16 @@ typedef enum XwaEffectKey {
 	XWA_EFFECT_KEY_POINT_LIFETIME,
 } XwaEffectKey;
 
-/* A hash of an explosion (its id and start tick), a layer, a copy of the layer and a key. */
+/* Hashes an explosion (its id and start tick), a layer, a copy of the layer and a key. */
 uint32_t XwaEffectHash(uint32_t explosion_id, uint32_t start_tick, uint32_t layer, uint32_t copy,
 					   uint32_t key);
-/* The id of an explosion without a slot, from its position. */
+/* Returns an id for an explosion without a slot, made from its position. */
 uint32_t XwaEffectHash_WorldPoint(const int32_t world[3]);
-/* A hash turned into a number from 0 to 1, 1 excluded. */
+/* Turns a hash into a number from 0 to 1, 1 excluded. */
 float XwaEffectHash_Fraction(uint32_t hash);
-/* The value of `range` at `fraction` (0 to 1) of the way from low to high. With `log_scale`, when both ends
- * are above 0, the steps are even on a log scale, so [0.5, 2] is as likely to halve as to double. Sizes,
- * lengths and speeds use it. */
+/* Returns the value of `range` at `fraction` (0 to 1) of the way from low to high. With `log_scale`, when
+ * both ends are above 0, the steps are even on a log scale, so [0.5, 2] is as likely to halve as to
+ * double. Sizes, lengths and speeds use it. */
 float XwaEffectRange_Value(const XwaEffectRange* range, float fraction, int log_scale);
 
 #ifdef __cplusplus

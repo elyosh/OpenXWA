@@ -52,24 +52,24 @@ struct XwaRemasterAssets;
  * are encoded to BC7 once for the run. Call it once the render device exists, on the loading screen: nothing is
  * loaded in flight. Returns the number of effects. */
 int XwaEffectLayers_Load(struct XwaRemasterAssets* assets);
-/* Call on each mission's loading screen, once its art is known: loads again the flat flipbooks whose pictures
- * come from elsewhere now, such as a mission's own art. */
+/* Reloads the flat flipbooks whose pictures now come from elsewhere, such as a mission's own art. Call it
+ * on each mission's loading screen, once the mission's art is known. */
 void XwaEffectLayers_PrepareMission(struct XwaRemasterAssets* assets);
 void XwaEffectLayers_Shutdown(void);
-/* Whether the loaded effects draw six-way or flat sprites, and particles. The flight view then makes their
- * pipelines before the first frame that draws them (AeronScene_PrepareSprites,
+/* These return whether the loaded effects draw six-way or flat sprites, and particles. The flight view
+ * then makes their pipelines before the first frame that draws them (AeronScene_PrepareSprites,
  * AeronScene_PrepareParticles). */
 int XwaEffectLayers_DrawsSixway(void);
 int XwaEffectLayers_DrawsParticles(void);
-/* The pool of flipbooks that the effects draw from: the six-way sprites' (XwaEffectItem.sixway), the flat
- * sprites' (XwaEffectItem.flat) and the particles'. NULL when none is loaded. */
+/* Returns the pool of flipbooks that the effects draw from: the six-way sprites' (XwaEffectItem.sixway),
+ * the flat sprites' (XwaEffectItem.flat) and the particles'. Returns NULL when none is loaded. */
 const AeronFlipbookPool* XwaEffectLayers_Pool(void);
 /* Drops every effect being drawn: for a new flight, or when the game's clock jumps. */
 void XwaEffectLayers_Reset(void);
 
-/* Whether `f` is an explosion, which only its effect draws: nothing draws it when no rule gives it an effect,
- * or the rule says `none`. The superlaser's glow has the genus of an explosion but isn't one: the flight
- * renderer draws it as a sprite. */
+/* Returns whether `f` is an explosion, which only its effect draws: nothing draws it when no rule gives it
+ * an effect, or the rule says `none`. The superlaser's glow has the genus of an explosion but isn't one:
+ * the flight renderer draws it as a sprite. */
 int XwaEffectLayers_Draws(const XwaFlightObject* f);
 
 typedef struct XwaEffectLayersFrame {
@@ -228,12 +228,13 @@ int XwaEffectLayers_RibbonCount(void);
 const XwaEffectRibbon* XwaEffectLayers_Ribbon(int index);
 const XwaEffectRibbonPoint* XwaEffectLayers_RibbonPoints(void);
 
-/* For the debug window: the effects being drawn, those whose explosion has ended, the items of the frame, and
- * the copies left out since the flight began because a limit was reached. */
+/* Gets counts for the debug window: the effects being drawn, those whose explosion has ended, the items of
+ * the frame, and the copies left out since the flight began because a limit was reached. */
 void XwaEffectLayers_Counts(int* effects, int* lingering, int* items, int* dropped);
-/* For the debug window: the dying craft whose dying effect is being drawn. */
+/* Returns, for the debug window, how many dying craft have their dying effect drawn. */
 int XwaEffectLayers_SequenceCount(void);
-/* For the debug window: the frame's ribbons and their points, and the ribbons that the trail option hides. */
+/* Gets counts for the debug window: the frame's ribbons and their points, and the ribbons that the trail
+   option hides. */
 void XwaEffectLayers_RibbonCounts(int* ribbons, int* points, int* hidden);
 
 /* ---- the debug window's preview ---- */
@@ -276,13 +277,13 @@ void XwaEffectLayers_SpawnPreview(const XwaEffectPreview* preview);
 void XwaEffectLayers_StopPreview(void);
 void XwaEffectLayers_SetPreviewNewSeed(int new_seed);
 void XwaEffectLayers_SetPreviewSpeed(float speed);
-/* The seed of the preview's random values. Setting it starts the preview again, on the next frame. */
+/* Sets the seed of the preview's random values, and starts the preview again on the next frame. */
 void XwaEffectLayers_SetPreviewSeed(uint32_t seed);
 uint32_t XwaEffectLayers_PreviewSeed(void);
-/* Whether a preview is shown, or will be on the next frame. */
+/* Returns whether a preview is shown, or will be on the next frame. */
 int XwaEffectLayers_PreviewShowing(void);
-/* How far the preview's clock went on the last frame, in seconds: the time that its items and particles moved
-   over since the frame before. 0 while it's paused or not shown. */
+/* Returns how far the preview's clock went on the last frame, in seconds: the time that its items and
+   particles moved since the frame before. Returns 0 while it's paused or not shown. */
 float XwaEffectLayers_PreviewStep(void);
 
 /* The preview as it is this frame, for the effect editor. */
@@ -326,15 +327,15 @@ void XwaEffectLayers_SetPreviewMuted(const struct AeronConfigNode* const* layers
 
 /* ---- particles ---- */
 
-/* The rings of particles to draw this frame (AeronScene_AddParticles): the game's, then the preview's, those
- * that have particles. */
+/* These give the rings of particles to draw this frame (AeronScene_AddParticles): the game's, then the
+ * preview's, those that have particles. */
 int XwaEffectLayers_ParticleRingCount(void);
 const AeronSceneParticlesDesc* XwaEffectLayers_ParticleRing(int index);
-/* Where ring `index` of XwaEffectLayers_ParticleRing has its origin in the game's world, for a view in a space of
- * its own, such as the targeting computer's. Returns 0 when there's no such ring. */
+/* Gets where ring `index` of XwaEffectLayers_ParticleRing has its origin in the game's world, for a view
+ * in a space of its own, such as the targeting computer's. Returns 0 when there's no such ring. */
 int XwaEffectLayers_ParticleRingOrigin(int index, double world[3]);
-/* The cockpit's ring, when it has particles: the hits seen from the cockpit, in the cockpit's space. Only the
- * cockpit view draws it. NULL otherwise. */
+/* Returns the cockpit's ring, or NULL when it has no particles. It holds the hits seen from the cockpit,
+ * in the cockpit's space, and only the cockpit view draws it. */
 const AeronSceneParticlesDesc* XwaEffectLayers_CockpitRing(void);
 
 /* For the debug window. */
@@ -351,14 +352,14 @@ void XwaEffectLayers_ParticleCounts(XwaEffectParticleCounts* out);
 
 /* Reloads the effect files, flipbooks and volumes on the next frame. */
 void XwaEffectLayers_RequestReload(void);
-/* After XwaEffects_Rebuild: on the next frame, before anything else, drops what was made from the old tables.
-   While the effects' assets are the ones loaded, the flipbooks, the rings and the volumes stay; otherwise
-   they're loaded again. The explosions of the snapshot then start again with their new effects, at their age.
- */
+/* Drops what was made from the old tables on the next frame, before anything else. Call it after
+   XwaEffects_Rebuild. While the effects' assets stay the same, the flipbooks, rings and volumes are kept;
+   otherwise they're loaded again. The explosions of the snapshot then start again with their new effects,
+   at their age. */
 void XwaEffectLayers_RequestRebuild(void);
 int XwaEffectLayers_ReloadPending(void);
-/* The last reload's problems: their count, or -1 when the mod's file couldn't be read and nothing changed.
-   `message` gets the last problem, or "". */
+/* Returns the number of problems of the last reload, or -1 when the mod's file couldn't be read and
+   nothing changed. `message` gets the last problem, or "". */
 int XwaEffectLayers_ReloadProblems(const char** message);
 
 #ifdef __cplusplus

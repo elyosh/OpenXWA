@@ -32,8 +32,8 @@
 #define RULE_CHAFF (XWA_EFFECT_CAUSE_COUNT + 1)
 #define RULE_COUNT (XWA_EFFECT_CAUSE_COUNT + 2)
 
-/* The rule of a state named `name`, or -1. The chaff objects' cause is also named "chaff", but the rule is the
-   state's. */
+/* Returns the rule of the state named `name` (`dying` or `chaff`), or -1. The chaff objects' cause is also
+   named "chaff", but this returns the state's rule. */
 static int Effects_StateRule(const char* name) {
 	return strcmp(name, "dying") == 0 ? RULE_DYING : strcmp(name, "chaff") == 0 ? RULE_CHAFF : -1;
 }
@@ -264,7 +264,7 @@ static void Effects_WarnV(const char* path, int line, const AeronConfigNode* nod
 		s_problemSink(s_problemUser, node, message);
 }
 
-/* A problem about `node`, of `file`, at the node's line. */
+/* Reports a problem about `node` in `file`, at the node's line. */
 static void Effects_Warn(const SourceFile* file, const AeronConfigNode* node, const char* format, ...) {
 	va_list args;
 	va_start(args, format);
@@ -272,8 +272,8 @@ static void Effects_Warn(const SourceFile* file, const AeronConfigNode* node, co
 	va_end(args);
 }
 
-/* A problem about `node` (NULL when it's about no node) found once it was read: at `line` of `path`, or, with
-   no path, about no place in a file. */
+/* Reports a problem found after reading, at `line` of `path`, or at no place in a file when `path` is
+   NULL. `node` is the node it's about, or NULL. */
 static void Effects_WarnAt(const char* path, int line, const AeronConfigNode* node, const char* format, ...) {
 	va_list args;
 	va_start(args, format);
@@ -448,7 +448,7 @@ static int Effects_ReadLength(const SourceFile* file, const AeronConfigNode* map
 static const char* const KIND_NAMES[KIND_COUNT] = { "sixway",    "volume",    "sprite", "flash",
 													"shockwave", "particles", "ribbon" };
 
-/* The kind named `name` (KIND_NAMES), or -1. */
+/* Returns the layer kind named `name` (KIND_NAMES), or -1. */
 static int Effects_KindOf(const char* name) {
 	for (int k = 0; k < KIND_COUNT; ++k)
 		if (strcmp(KIND_NAMES[k], name) == 0)
@@ -472,7 +472,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 							 XwaEffectLayer* layer, const AeronConfigNode** emitter_keys);
 static int Effects_ReadLayers(const SourceFile* file, const AeronConfigNode* list, int* first, int* count);
 
-/* `offset: {along: AXIS, ...a length}` */
+/* Reads `offset: {along: AXIS, ...a length}`. */
 static int Effects_ReadOffset(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	const AeronConfigNode* along = AeronConfigNode_MapGet(node, "along");
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP || !along) {
@@ -488,7 +488,7 @@ static int Effects_ReadOffset(const SourceFile* file, const AeronConfigNode* nod
 	return 1;
 }
 
-/* `spread: {shape, along, even, jitter_degrees, ...a length}`. A `hull` spread takes no length. */
+/* Reads `spread: {shape, along, even, jitter_degrees, ...a length}`. A `hull` spread takes no length. */
 static int Effects_ReadSpread(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	static const char* const shapes[] = { "sphere", "shell", "disc", "ring", "line", "hull" };
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
@@ -523,7 +523,7 @@ static int Effects_ReadSpread(const SourceFile* file, const AeronConfigNode* nod
 	return 1;
 }
 
-/* `motion: object`, `still`, `source`, or a map of how the layer is thrown. */
+/* Reads `motion`: `object`, `still`, `source`, or a map of how the layer is thrown. */
 static int Effects_ReadMotion(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	if (Effects_IsName(node, "object")) {
 		layer->motion = XWA_EFFECT_MOTION_OBJECT;
@@ -579,7 +579,7 @@ static int Effects_ReadMotion(const SourceFile* file, const AeronConfigNode* nod
 	return 1;
 }
 
-/* A flash's `lens_flare`: false, or a list of [ms, strength]. */
+/* Reads a flash's `lens_flare`: false, or a list of [ms, strength]. */
 static int Effects_ReadLensFlare(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	if (AeronConfigNode_Type(node) == AERON_CONFIG_BOOL && !AeronConfigNode_Bool(node, 1)) {
 		layer->lens_flare_count = -1;
@@ -609,8 +609,9 @@ static int Effects_ReadLensFlare(const SourceFile* file, const AeronConfigNode* 
 	return 1;
 }
 
-/* A six-way layer's `loop`: true, false, or {from_ms, to_ms, blend_ms}, each one optional. The blend uses the
-   part of the flipbook just before from_ms, so a longer one than from_ms or than the loop is cut. */
+/* Reads a six-way layer's `loop`: true, false, or {from_ms, to_ms, blend_ms}, each one optional. The blend
+   uses the part of the flipbook just before from_ms, so a blend longer than from_ms or than the loop is
+   cut. */
 static int Effects_ReadLoop(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	if (AeronConfigNode_Type(node) == AERON_CONFIG_BOOL) {
 		layer->loop = (uint8_t)AeronConfigNode_Bool(node, 0);
@@ -652,7 +653,7 @@ static int Effects_ReadLoop(const SourceFile* file, const AeronConfigNode* node,
 	return 1;
 }
 
-/* `fire_ramp`: a list of [place, [r, g, b]], with places from 0 to 1 in order. */
+/* Reads `fire_ramp`: a list of [place, [r, g, b]], with places from 0 to 1 in order. */
 static int Effects_ReadFireRamp(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	const size_t count = AeronConfigNode_SequenceCount(node);
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_SEQUENCE || count < 1 || count > XWA_EFFECT_RAMP_MAX) {
@@ -677,8 +678,8 @@ static int Effects_ReadFireRamp(const SourceFile* file, const AeronConfigNode* n
 	return 1;
 }
 
-/* `when: {object: true or false, surface: ..., hull_mark: ...}`: the facts about the event that the layer
-   needs (XwaEffectFact). */
+/* Reads `when: {object: true or false, surface: ..., hull_mark: ...}`, the facts about the event that the
+   layer needs (XwaEffectFact). */
 static int Effects_ReadWhen(const SourceFile* file, const AeronConfigNode* node, XwaEffectLayer* layer) {
 	static const char* const keys[XWA_EFFECT_FACT_COUNT] = { "object", "surface", "hull_mark" };
 	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP) {
@@ -762,7 +763,7 @@ static int Effects_ReadVariants(const SourceFile* file, const AeronConfigNode* n
 	return *count > 0;
 }
 
-/* A layer of variants: `variants`, and `when`. */
+/* Reads a layer of variants: its `variants` and `when`. */
 static int Effects_ReadVariantsLayer(const SourceFile* file, const AeronConfigNode* map,
 									 XwaEffectLayer* layer) {
 	for (int k = 0; k < KIND_COUNT; ++k)
@@ -1341,14 +1342,14 @@ static int Effects_ReadLightDefinition(const SourceFile* file, const AeronConfig
 	return 1;
 }
 
-/* Whether an effect's or a variant's `light` says where the light comes from: none, a light's name, or `from`.
-   Without that, the light comes from the layers (Effects_LayersLight). */
+/* Returns whether an effect's or a variant's `light` says where the light comes from: none, a light's
+   name, or `from`. If it doesn't, the light comes from the layers (Effects_LayersLight). */
 static int Effects_LightSaysFrom(const AeronConfigNode* node) {
 	return AeronConfigNode_Type(node) == AERON_CONFIG_STRING || AeronConfigNode_MapGet(node, "from") != NULL;
 }
 
-/* An effect's or a variant's `light`: none, the name of a light of the `lights` section, or a map of `from` and
-   `strength`, with the curve's keys for `from: curve`. */
+/* Reads an effect's or a variant's `light`: none, the name of a light of the `lights` section, or a map of
+   `from` and `strength`, with the curve's keys for `from: curve`. */
 static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectLight* light) {
 	static const char* const keys[] = { "from", "strength", "curve", "radius_m", "power_w_per_m" };
 	if (Effects_IsName(node, "none")) {
@@ -1406,8 +1407,8 @@ static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node
 
 /* When the effect's light doesn't say where it comes from: the first six-way flipbook, else the first
    volume, else none. */
-/* The light that layers first to first + count - 1 give by default: a six-way flipbook's, else a volume's,
-   else none. */
+/* Returns where the light of layers `first` to `first + count - 1` comes from by default: a six-way
+   flipbook when there's one, else a volume, else none. */
 static uint8_t Effects_LayersLight(int first, int count) {
 	uint8_t from = XWA_EFFECT_LIGHT_NONE;
 	for (int k = first; k < first + count; ++k) {
@@ -1526,8 +1527,8 @@ static void Effects_ReadDyingEntries(const SourceFile* file, const AeronConfigNo
 	}
 }
 
-/* Whether every layer of `variant` loops, or is an emitter that emits as long as its effect is alive, so that none
-   of them ends. A layer of variants counts as looping when all its variants do. */
+/* Returns whether no layer of `variant` ever ends: each one loops, or is an emitter that emits as long as
+   its effect is alive. A layer of variants counts as looping when all its variants do. */
 static int Effects_OnlyLoops(const XwaEffectVariant* variant) {
 	for (int k = variant->first_layer; k < variant->first_layer + variant->layer_count; ++k) {
 		const XwaEffectLayer* layer = &s_effects.layers[k];
@@ -1826,7 +1827,9 @@ static void Effects_ReadRules(const SourceFile* file, const AeronConfigNode* nod
 }
 
 /* The index of the effect that a rule names. An empty name means the rule gives nothing. */
-/* `node` is where the name is in the file, or NULL. */
+/* Returns the index of the effect named `name` for a rule, or XWA_EFFECT_HIDDEN for `none`. Returns
+   XWA_EFFECT_NONE for no name, and for an unknown name after a warning. `node` is where the name is in the
+   file, or NULL. */
 static uint16_t Effects_EffectIndex(const NamedCauseRules* rules, const char* name,
 									const AeronConfigNode* node) {
 	if (!name[0])
@@ -1916,7 +1919,7 @@ static void Effects_SetEmitterDefaults(XwaEffectEmitter* emitter) {
 	emitter->trail = -1;
 }
 
-/* The index of the named emitter `name`, or -1. */
+/* Finds the emitter named `name` and returns its index, or -1. */
 static int Effects_FindEmitter(const char* name) {
 	for (int i = 0; name && name[0] && i < s_effects.emitter_count; ++i)
 		if (strcmp(s_effects.emitters[i].name, name) == 0)
@@ -1924,7 +1927,7 @@ static int Effects_FindEmitter(const char* name) {
 	return -1;
 }
 
-/* One flipbook of an emitter's look, choice `index`: a name, or for a sprite look also an image group. */
+/* Reads choice `index` of an emitter's look: a flipbook's name, or for a sprite look, also an image group. */
 static int Effects_ReadLookChoice(const SourceFile* file, const AeronConfigNode* node, int sprite,
 								  XwaEffectEmitter* emitter, int index) {
 	const char* name = AeronConfigNode_Type(node) == AERON_CONFIG_STRING ? AeronConfigNode_String(node, NULL) : NULL;
@@ -1945,8 +1948,8 @@ static int Effects_ReadLookChoice(const SourceFile* file, const AeronConfigNode*
 	return 1;
 }
 
-/* How many of an emitter's look's choices are image groups. The others are sprite flipbook files, which have
-   times. */
+/* Counts the choices of an emitter's look that are image groups. The others are sprite flipbook files,
+   which have times. */
 static int Effects_LookGroups(const XwaEffectEmitter* emitter) {
 	int groups = 0;
 	for (int c = 0; c < emitter->look_count; ++c)
@@ -1954,8 +1957,9 @@ static int Effects_LookGroups(const XwaEffectEmitter* emitter) {
 	return groups;
 }
 
-/* An emitter's `look`: none, {sixway: NAME, ...} or {sprite: NAME or GROUP, ...}, where a list of up to
-   XWA_EFFECT_LOOK_CHOICES names or groups gives each copy of the layer one of them. It replaces the whole look. */
+/* Reads an emitter's `look`: none, {sixway: NAME, ...} or {sprite: NAME or GROUP, ...}. A list of up to
+   XWA_EFFECT_LOOK_CHOICES names or groups gives each copy of the layer one of them. It replaces the whole
+   look. */
 static int Effects_ReadLook(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
 	Effects_SetLookDefaults(emitter);
 	if (Effects_IsName(node, "none"))
@@ -2037,7 +2041,8 @@ static int Effects_ReadLook(const SourceFile* file, const AeronConfigNode* node,
 	return 1;
 }
 
-/* A value over a particle's life: {start, end}, with `power` too for a size, or one value for both (`same`). */
+/* Reads a value over a particle's life: {start, end}, with `power` too for a size, or one value for both
+   (`same`). */
 static int Effects_ReadStartEnd(const SourceFile* file, const AeronConfigNode* node, const char* key,
 								float min, XwaEffectRange* start, XwaEffectRange* end, XwaEffectRange* power,
 								uint8_t* same) {
@@ -2070,8 +2075,8 @@ static int Effects_ReadStartEnd(const SourceFile* file, const AeronConfigNode* n
 
 /* A flat look's `color`: [r, g, b], or {start: [r, g, b], end: [r, g, b]}. */
 
-/* An emitter's `light`: none, the name of a light of the `lights` section, or a light of its own. With none,
-   a particles layer's `emitter` keys can turn off its emitter's light. */
+/* Reads an emitter's `light`: none, the name of a light of the `lights` section, or a light of its own.
+   With none, a particles layer's `emitter` keys can turn off its emitter's light. */
 static int Effects_ReadEmitterLight(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
 	if (Effects_IsName(node, "none")) {
 		emitter->light_name[0] = '\0';
@@ -2339,7 +2344,7 @@ static void Effects_AddLook(int index) {
 	}
 }
 
-/* The index of light `name` of the `lights` sections, or -1. */
+/* Finds light `name` in the `lights` sections and returns its index, or -1. */
 static int Effects_FindLight(const char* name) {
 	for (int i = 0; name && name[0] && i < s_effects.light_count; ++i)
 		if (strcmp(s_effects.lights[i].name, name) == 0)
@@ -2381,7 +2386,7 @@ static void Effects_ReadNamedLight(const SourceFile* file, const char* name, con
 	s_effects.lights[index].node = node;
 }
 
-/* An emitter's light that names a light of the `lights` section gets a copy of it. */
+/* Gives an emitter whose light names a light of the `lights` section a copy of that light. */
 static void Effects_ResolveEmitterLight(XwaEffectEmitter* emitter, const char* path, int line) {
 	if (!emitter->has_light || !emitter->light_name[0])
 		return;
@@ -2396,7 +2401,7 @@ static void Effects_ResolveEmitterLight(XwaEffectEmitter* emitter, const char* p
 	emitter->light_name[0] = '\0';
 }
 
-/* An effect's or a variant's light that names a light of the `lights` section gets a copy of it. */
+/* Gives an effect's or a variant's light that names a light of the `lights` section a copy of that light. */
 static void Effects_ResolveEffectLight(XwaEffectLight* light, const char* path, int line) {
 	if (light->from != XWA_EFFECT_LIGHT_DEFINED || !light->light_name[0])
 		return;
@@ -2411,8 +2416,8 @@ static void Effects_ResolveEffectLight(XwaEffectLight* light, const char* path, 
 	light->light_name[0] = '\0';
 }
 
-/* Once both files are read: the lights that the effects, their variants and the named emitters name. A mod's light
-   replaces the stock light of the same name for the stock effects too. */
+/* Once both files are read, copies the lights that the effects, their variants and the named emitters
+   name. A mod's light replaces the stock light of the same name for the stock effects too. */
 static void Effects_ResolveLights(void) {
 	for (int i = 0; i < s_effects.effect_count; ++i) {
 		XwaEffect* effect = &s_effects.effects[i];
@@ -2425,8 +2430,8 @@ static void Effects_ResolveLights(void) {
 		Effects_ResolveEmitterLight(&s_effects.emitters[i], s_effects.emitters[i].path, s_effects.emitters[i].line);
 }
 
-/* Once both files are read: each emitter's trail, each particles layer's emitter, with the layer's own keys on top
-   of it, and what they draw. */
+/* Once both files are read, finds each emitter's trail and each particles layer's emitter, with the
+   layer's own keys on top of it, and lists what they draw. */
 static void Effects_ResolveEmitters(void) {
 	const int named = s_effects.emitter_count;
 	for (int i = 0; i < named; ++i) {
@@ -2538,9 +2543,9 @@ static void Effects_ReadFile(const SourceFile* file, const AeronConfigNode* root
 		Effects_ReadRules(file, rules);
 }
 
-/* How long the flipbook or the volume in the mod file `path` plays at speed 1, in seconds: a six-way or
-   sprite flipbook's duration_s, or a volume's frames times its frame_seconds. 0 when the file can't be
-   read. */
+/* Reads how long the flipbook or volume in the mod file `path` plays at speed 1, in seconds: a six-way or
+   sprite flipbook's duration_s, or a volume's frames times its frame_seconds. Returns 0 when the file
+   can't be read. */
 static float Effects_ReadAssetSeconds(const char* path, int volume) {
 	AeronConfigFile* file = NULL;
 	AeronConfigError error;
@@ -2593,7 +2598,8 @@ static void Effects_KeepAssetFact(const char* path, float value) {
 	s_assetFacts[s_assetFactCount++].value = value;
 }
 
-/* Effects_ReadAssetSeconds, kept. A file that couldn't be used is reported again on each build. */
+/* Returns what Effects_ReadAssetSeconds reads for `path`, reading the file only once. A file that couldn't
+   be used is read and reported again on each build. */
 static float Effects_AssetSeconds(const char* path, int volume) {
 	const AssetFact* fact = Effects_FindAssetFact(path);
 	if (fact && fact->value > 0.0f)
@@ -3141,8 +3147,8 @@ const char* XwaEffects_VolumeAt(int index) {
 
 /* ---- picking an effect ---- */
 
-/* The effect that a rule table gives: the weapon's entry first, then the object type's, then the genus's,
-   then the default. `rule_entry` is set to the entry that gave it. */
+/* Returns the effect that a rule table gives: the weapon's entry first, then the object type's, then the
+   genus's, then the default. Sets `rule_entry` to the entry that gave it. */
 static uint16_t Effects_TableEffect(const RuleTable* table, int source_type, int weapon_type,
 									uint8_t* rule_entry) {
 	*rule_entry = XWA_EFFECT_RULE_WEAPON;
@@ -3163,8 +3169,8 @@ static uint16_t Effects_TableEffect(const RuleTable* table, int source_type, int
 	return table->default_effect;
 }
 
-/* The effect that a cause's rule gives the explosion of `record`: the `shielded` part first for a hit on
-   shields. Sets the pick's effect, rule entry and `unplaced`. */
+/* Picks the effect that a cause's rule gives the explosion of `record`, trying the `shielded` part first
+   for a hit on shields. Sets the pick's effect, rule entry and `unplaced`. */
 static void Effects_RuleEffect(const CauseRules* rules, const XwaExplosionRecord* record,
 							   XwaEffectPick* pick) {
 	pick->unplaced = rules->unplaced;
@@ -3273,7 +3279,7 @@ void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
 	s_modelEffects[objectType] = model;
 }
 
-/* The effects of the model that object type `type` loads, or NULL. */
+/* Returns the effects of the model that object type `type` loads, or NULL. */
 static const ModelEffects* Effects_ModelOf(int type) {
 	if (type <= 0 || type >= OBJ_Count)
 		return NULL;
@@ -3492,8 +3498,8 @@ void XwaEffects_CopyTiming(const XwaExplosionRecord* record, uint32_t explosion_
 												XWA_EFFECT_KEY_FRAMES_PER_S, 1);
 }
 
-/* When a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it never ends by
-   itself: it loops, or it plays for as long as its effect lasts. */
+/* Returns when a copy of `layer` stops playing, in seconds from the explosion's start, or -1 when it never
+   ends by itself: it loops, or it plays for as long as its effect lasts. */
 static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTiming* timing) {
 	double length = 0.0;
 	int index;
@@ -3614,7 +3620,7 @@ uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t exp
 
 /* ---- random values ---- */
 
-/* A 32-bit integer hash finaliser (Chris Wellons' "lowbias32"). */
+/* Mixes the bits of `x`: a 32-bit integer hash finaliser (Chris Wellons' "lowbias32"). */
 static uint32_t Effects_Mix(uint32_t x) {
 	x ^= x >> 16;
 	x *= 0x7feb352du;

@@ -391,8 +391,9 @@ static int ReadConfig(const char* path) {
 	return 1;
 }
 
-/* How wide an image is per pixel, in game units, for an extent of 1: the original draws an image `width`
-   pixels wide as width * 8 * extent / the projection scale (XwaRemasterFlight_ClassicBillboardBaseSize). */
+/* Returns how wide an image is per pixel, in game units, for an extent of 1: the original draws an image
+   `width` pixels wide as width * 8 * extent / the projection scale
+   (XwaRemasterFlight_ClassicBillboardBaseSize). */
 static double WidthPerPixel(void) { return 8.0 / (double)XWA_FLIGHT_SCREEN_PROJ_SCALE; }
 
 static void WriteNumber(double value) {
@@ -535,8 +536,8 @@ static void WriteLight(const Light* light, const char* indent) {
 	}
 }
 
-/* The lens flare of groups 2001 to 2006 in the main slots: while the explosion is 4 to 9 images before its
-   last (flareSpriteOrColor's frames 5 to 0), and closer than 16384 game units (flight_view.c). */
+/* Writes the lens flare of groups 2001 to 2006 in the main slots: while the explosion is 4 to 9 images
+   before its last (flareSpriteOrColor's frames 5 to 0), and closer than 16384 game units (flight_view.c). */
 static void WriteFlash(const Group* group, const char* indent, int needs_object) {
 	const int last = group->images - 4;
 	int start = group->images - 9;
@@ -696,7 +697,7 @@ static void WriteRange(double low, double high) {
 	}
 }
 
-/* A colour channel from sRGB to linear, with its random part: a range. */
+/* Writes a colour channel and its random part as a range, from sRGB to linear. */
 static void WriteChannel(double value, double random) {
 	const double low = fmin(fmax(value - random, 0.0), 1.0), high = fmin(fmax(value + random, 0.0), 1.0);
 	WriteRange(XwaRemaster_SrgbToLinear((float)low), XwaRemaster_SrgbToLinear((float)high));
@@ -840,11 +841,11 @@ static void WriteEmitter(const ParticleType* t) {
 		fprintf(s_out, "    trail: %s\n", t->trail);
 }
 
-/* The lights of the emitters. The original gives every particle effect on an object, except type 1, a light of
-   intensity 125 and colour (1, 1, 0.75) in sRGB at its emitter (Particle_AppendObjectEffectPointLights):
-   craft_damage is that light, in watts as the HD renderer turns the game's lights into watts. The sparks and the
-   smoke in the cockpit are a metre from the eye, where that light would wash out the cockpit: they get much less
-   light, and the smoke none. */
+/* Writes the lights of the emitters. The original gives every particle effect on an object, except type 1,
+   a light of intensity 125 and colour (1, 1, 0.75) in sRGB at its emitter
+   (Particle_AppendObjectEffectPointLights): craft_damage is that light, in watts as the HD renderer turns
+   the game's lights into watts. The sparks and the smoke in the cockpit are a metre from the eye, where
+   that light would wash out the cockpit: they get much less light, and the smoke none. */
 static void WriteLights(void) {
 	static const struct {
 		const char* name;
@@ -955,7 +956,7 @@ static void WriteParticleLayers(int set) {
 				indent, indent);
 }
 
-/* The particles of the events without an explosion and of the chaff state. */
+/* Writes the effects of the events without an explosion and of the chaff state, which draw particles. */
 static void WriteEventEffects(void) {
 	fputs("  flare_launched:\n"
 		  "    # a flare's glow trail, while the flare lasts\n"
@@ -1094,8 +1095,7 @@ static void WriteVariant(const Pick* pick, int transient, double toward_camera, 
 	WriteParticleLayers(particles);
 }
 
-/* The particles of a stock effect (PARTICLES_*), and whether its sprites need an explosion object: the effects
-   of the hits, whose rules draw the hits without one for their particles. */
+/* Returns the particles that stock effect `name` draws (PARTICLES_*). */
 static int ParticlesOf(const char* name) {
 	static const struct {
 		const char* name;
@@ -1111,6 +1111,8 @@ static int ParticlesOf(const char* name) {
 	return PARTICLES_NONE;
 }
 
+/* Returns whether the sprites of stock effect `name` need an explosion object: the hits' effects, whose rules
+   draw the hits without one for their particles. */
 static int NeedsObject(const char* name) {
 	return strncmp(name, "laser_spark", 11) == 0 || strncmp(name, "mag_pulse_spark", 15) == 0 ||
 		   strncmp(name, "warhead_hit", 11) == 0;
@@ -1126,7 +1128,7 @@ static void WriteEffect(const char* name, const char* comment, int transient, do
 		WriteVariant(&picks[i], transient, toward_camera, NeedsObject(name), particles);
 }
 
-/* The stock effect named `name`, or NULL. */
+/* Returns the stock effect named `name`, or NULL. */
 static const StockEffect* StockEffectNamed(const char* name) {
 	for (size_t i = 0; i < sizeof kEffects / sizeof kEffects[0]; ++i)
 		if (strcmp(kEffects[i].name, name) == 0)
@@ -1134,8 +1136,8 @@ static const StockEffect* StockEffectNamed(const char* name) {
 	return NULL;
 }
 
-/* A hit's effect again as `<name><suffix>`, with other particles: without them on shields and with an ion
-   weapon (`_plain`), and with the Smelting Room's odds (`_smelting`). */
+/* Writes a hit's effect again as `<name><suffix>`, with other particles: without them on shields and with
+   an ion weapon (`_plain`), and with the Smelting Room's odds (`_smelting`). */
 static void WriteHitEffect(const char* name, const char* suffix, const char* comment, int particles) {
 	const StockEffect* e = StockEffectNamed(name);
 	char full[64];
@@ -1147,12 +1149,12 @@ static void WriteHitEffect(const char* name, const char* suffix, const char* com
 	WriteEffect(full, comment, e->transient, e->toward_camera, e->picks, e->pick_count, particles);
 }
 
-/* The flames over a dying craft (Damage_QueueCraftBillboards): one sprite of group 2008 for each fuselage
-   mesh, at the craft's centre. The original draws them with a size of 256, which is an explosion's size for
-   an extent of the type's maxBoundsExtent / 8. It gives them to 3 dying craft in 8 (GameRand2() <= 0x6000,
-   collision.c); the others get smoke, particle effect 1 (wreck_smoke). The images move on
-   every 16 ticks (FlightObject_UpdateSpecialBehavior) and stop at the last, unless the group loops. The
-   flames end when the craft blows up. */
+/* Writes the flames over a dying craft (Damage_QueueCraftBillboards): one sprite of group 2008 for each
+   fuselage mesh, at the craft's centre. The original draws them with a size of 256, which is an
+   explosion's size for an extent of the type's maxBoundsExtent / 8. It gives them to 3 dying craft in 8
+   (GameRand2() <= 0x6000, collision.c); the others get smoke, particle effect 1 (wreck_smoke). The images
+   move on every 16 ticks (FlightObject_UpdateSpecialBehavior) and stop at the last, unless the group
+   loops. The flames end when the craft blows up. */
 static void WriteWreckFlames(void) {
 	const int type = OBJ_AnimationTextureGroup2008;
 	const Group* group = GroupOf(type);
@@ -1194,7 +1196,7 @@ static const char* TypeName(int type) { return XwaNames_StockName(&g_xwaObjectTy
 
 static const char* GenusName(int genus) { return XwaNames_StockName(&g_xwaGenusNames, genus); }
 
-/* A rule with a default effect and no other entry. */
+/* Writes a rule with a default effect and no other entry. */
 static void WriteSimpleRule(const char* cause, const char* effect) {
 	fprintf(s_out, "  %s:\n    default: %s\n    draw_dropped: false\n", cause, effect);
 }

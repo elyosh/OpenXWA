@@ -181,8 +181,8 @@ uint32_t XwaEffectRecords_Tick(void) { return s_tick; }
 
 void XwaEffectRecords_SetTick(uint32_t tick) { s_tick = tick; }
 
-/* The region of the object in `slot`, as the snapshot gives it: a local transient slot is in the local
-   player's region. Past the regions' slots, it's the region being simulated. */
+/* Returns the region of the object in `slot`, as the snapshot gives it: a local transient slot is in the
+   local player's region. Past the regions' slots, it's the region being simulated. */
 static uint8_t EffectRecords_SlotRegion(uint32_t slot) {
 	if (slot >= g_localTransientSlotStart && slot < g_localTransientSlotEnd) {
 		return (uint8_t)g_players[g_localPlayer].regionIndex;
@@ -462,8 +462,8 @@ void XwaEffectRecords_SetSource(XwaExplosionRecord* record, uint32_t sourceSlot)
 	}
 }
 
-/* The world point (x, y, z) in the model axes of the object in `slot`, from its cached orientation. Returns 0
-   when the slot has no mobile object. */
+/* Converts the world point (x, y, z) to the model axes of the object in `slot`, with its cached
+   orientation. Returns 0 when the slot has no mobile object. */
 static int EffectRecords_WorldToModel(uint32_t slot, int32_t x, int32_t y, int32_t z, float out[3]) {
 	const ObjectRecord* object;
 	const MobileObject* mobj;
