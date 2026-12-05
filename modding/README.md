@@ -90,8 +90,8 @@ OpenXWA --mod "/path/to/my-first-mod"
   mission voices and sound changes.
 - [Images](images.md): the atlas format of 2D images, image groups, mission
   art and fonts.
-- [Effects](effects.md): effects made of six-way flipbooks, volumes,
-  sprites, flashes and shockwaves, and the rules that pick one for each
+- [Effects](effects.md): effects made of six-way and flat flipbooks,
+  volumes, flashes and shockwaves, and the rules that pick one for each
   explosion.
 - [Frontend](frontend.md): menus, the concourse, briefings, medals, movies
   and room animations.

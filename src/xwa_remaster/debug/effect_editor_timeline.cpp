@@ -58,7 +58,7 @@ bool Timeline_Number(const AeronConfigNode* map, const char* key, float* out) {
 void Timeline_Summary(const AeronConfigNode* layer, int kind, char* out, size_t size) {
 	out[0] = '\0';
 	const AeronConfigNode* kind_map = kind >= 0 && kind < XWA_EFFECT_LAYER_VARIANTS
-										  ? AeronConfigNode_MapGet(layer, Ed_KindLabel(kind))
+										  ? AeronConfigNode_MapGet(layer, Ed_KindKey(kind))
 										  : nullptr;
 	auto key = [&](const char* name) {
 		const AeronConfigNode* value = AeronConfigNode_MapGet(layer, name);
@@ -66,22 +66,18 @@ void Timeline_Summary(const AeronConfigNode* layer, int kind, char* out, size_t 
 	};
 	float number;
 	switch (kind) {
-		case XWA_EFFECT_LAYER_SIXWAY:
 		case XWA_EFFECT_LAYER_VOLUME:
 		case XWA_EFFECT_LAYER_PARTICLES:
 			snprintf(out, size, "%s",
-					 AeronConfigNode_String(
-						 AeronConfigNode_MapGet(layer, kind == XWA_EFFECT_LAYER_SIXWAY   ? "sixway"
-													   : kind == XWA_EFFECT_LAYER_VOLUME ? "volume"
-																						 : "particles"),
-						 "?"));
+					 AeronConfigNode_String(AeronConfigNode_MapGet(layer, Ed_KindKey(kind)), "?"));
 			break;
-		case XWA_EFFECT_LAYER_SPRITE: {
-			const AeronConfigNode* sprite = AeronConfigNode_MapGet(layer, "sprite");
-			if (AeronConfigNode_Type(sprite) == AERON_CONFIG_INT)
-				snprintf(out, size, "group %lld", (long long)AeronConfigNode_Int(sprite, 0));
+		case XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK:
+		case XWA_EFFECT_LAYER_FLAT_FLIPBOOK: {
+			const AeronConfigNode* flipbook = AeronConfigNode_MapGet(layer, "flipbook");
+			if (Ed_Flipbook(layer) == ED_FLIPBOOK_GROUP)
+				snprintf(out, size, "group %d", (int)AeronConfigNode_Float(flipbook, 0.0));
 			else
-				snprintf(out, size, "%s", AeronConfigNode_String(sprite, "?"));
+				snprintf(out, size, "%s", AeronConfigNode_String(flipbook, "?"));
 			break;
 		}
 		case XWA_EFFECT_LAYER_FLASH:
@@ -116,7 +112,9 @@ void Timeline_Summary(const AeronConfigNode* layer, int kind, char* out, size_t 
 	}
 }
 
-/* The image group that the stock file's first layer of `kind` shows, or the first group listed. */
+/* Returns the image group of the stock file's first layer that has the key `kind_key` and an image group, or
+   else the first group listed. A flipbook layer gives its group as its `flipbook` number, the other kinds as
+   their image_group. */
 int Timeline_DefaultGroup(const char* kind_key) {
 	const AeronConfigNode* effects = XwaEffectDoc_StockSection(XWA_EFFECT_DOC_EFFECTS);
 	for (size_t i = 0; i < AeronConfigNode_MapCount(effects); ++i) {
@@ -124,11 +122,14 @@ int Timeline_DefaultGroup(const char* kind_key) {
 			AeronConfigNode_MapGet(AeronConfigNode_MapValueAt(effects, i), "layers");
 		for (size_t j = 0; j < AeronConfigNode_SequenceCount(layers); ++j) {
 			const AeronConfigNode* layer = AeronConfigNode_SequenceGet(layers, j);
-			if (!AeronConfigNode_MapGet(layer, kind_key))
+			const AeronConfigNode* kind = AeronConfigNode_MapGet(layer, kind_key);
+			if (!kind)
 				continue;
-			const AeronConfigNode* group = AeronConfigNode_MapGet(layer, "image_group");
+			const AeronConfigNode* group = AeronConfigNode_Type(kind) == AERON_CONFIG_INT
+											   ? kind
+											   : AeronConfigNode_MapGet(layer, "image_group");
 			if (!group)
-				group = AeronConfigNode_MapGet(AeronConfigNode_MapGet(layer, kind_key), "image_group");
+				group = AeronConfigNode_MapGet(kind, "image_group");
 			if (AeronConfigNode_Type(group) == AERON_CONFIG_INT)
 				return (int)AeronConfigNode_Int(group, 1);
 		}
@@ -162,23 +163,21 @@ AeronConfigNode* Timeline_NewLayer(int kind) {
 	char yaml[320];
 	yaml[0] = '\0';
 	switch (kind) {
-		case XWA_EFFECT_LAYER_SIXWAY:
-			snprintf(yaml, sizeof yaml, "{sixway: %s, size: {of: source, scale: 1.0}}",
-					 XwaEffectAssets_Name(XWA_EFFECT_ASSET_SIXWAY, 0));
+		case XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK:
+		case XWA_EFFECT_LAYER_FLAT_FLIPBOOK:
+			/* the mod's first flipbook, of either kind, which has its own times; else an image group, which
+			   needs a duration */
+			if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK) > 0)
+				snprintf(yaml, sizeof yaml, "{flipbook: %s, size: {of: source, scale: 1.0}}",
+						 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
+			else
+				snprintf(yaml, sizeof yaml,
+						 "{flipbook: %d, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
+						 Timeline_DefaultGroup("flipbook"));
 			break;
 		case XWA_EFFECT_LAYER_VOLUME:
 			snprintf(yaml, sizeof yaml, "{volume: %s, size: {of: source, scale: 1.0}}",
 					 XwaEffectAssets_Name(XWA_EFFECT_ASSET_VOLUME, 0));
-			break;
-		case XWA_EFFECT_LAYER_SPRITE:
-			/* a sprite flipbook has its own times; an image group needs a duration */
-			if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT) > 0)
-				snprintf(yaml, sizeof yaml, "{sprite: %s, size: {of: source, scale: 1.0}}",
-						 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0));
-			else
-				snprintf(yaml, sizeof yaml,
-						 "{sprite: %d, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
-						 Timeline_DefaultGroup("sprite"));
 			break;
 		case XWA_EFFECT_LAYER_FLASH:
 			snprintf(yaml, sizeof yaml, "{flash: null, duration_ms: 300.0}");
@@ -215,9 +214,10 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 		const char* label;
 		const char* help;
 	} kinds[] = {
-		{ XWA_EFFECT_LAYER_SIXWAY, "Six-way flipbook", "Smoke and fire lit by the scene." },
+		{ XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK, "Flipbook",
+		  "Pictures played over time: a six-way flipbook, lit by the scene, a flat flipbook or an image "
+		  "group." },
 		{ XWA_EFFECT_LAYER_VOLUME, "Volume", "A volume of smoke and fire, lit by the scene." },
-		{ XWA_EFFECT_LAYER_SPRITE, "Sprite", "A sprite flipbook or an image group, unlit and glowing." },
 		{ XWA_EFFECT_LAYER_FLASH, "Flash", "A lens flare, and an image if it has an image group." },
 		{ XWA_EFFECT_LAYER_SHOCKWAVE, "Shockwave", "A flat ring fixed in the world, growing." },
 		{ XWA_EFFECT_LAYER_PARTICLES, "Particles", "An emitter of particles." },
@@ -228,8 +228,6 @@ void Timeline_AddLayerMenu(const EdPath& list_path, AeronConfigNode* list, int i
 	for (const auto& k : kinds) {
 		bool enabled = true;
 		const char* why = nullptr;
-		if (k.kind == XWA_EFFECT_LAYER_SIXWAY && !XwaEffectAssets_Count(XWA_EFFECT_ASSET_SIXWAY))
-			enabled = false, why = "The mod has no six-way flipbooks in flight/effects/flipbooks.";
 		if (k.kind == XWA_EFFECT_LAYER_VOLUME && !XwaEffectAssets_Count(XWA_EFFECT_ASSET_VOLUME))
 			enabled = false, why = "The mod has no volumes in flight/effects/volumes.";
 		if (k.kind == XWA_EFFECT_LAYER_PARTICLES && !Timeline_FirstEmitter())
@@ -362,11 +360,12 @@ static void Timeline_Layers(const EdPath& list_path, const AeronConfigNode* list
 static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, int depth, bool read_only,
 							  const EdPath* list_path, AeronConfigNode* list, int index, int count) {
 	const int kind = Ed_LayerKind(layer);
-	char label[64], summary[160];
+	char label[64], kind_label[48], summary[160];
+	Ed_LayerLabel(layer, kind_label, sizeof kind_label);
 	if (index >= 0)
-		snprintf(label, sizeof label, "%d  %s", index + 1, Ed_KindLabel(kind));
+		snprintf(label, sizeof label, "%d  %s", index + 1, kind_label);
 	else
-		snprintf(label, sizeof label, "fallback  %s", Ed_KindLabel(kind));
+		snprintf(label, sizeof label, "fallback  %s", kind_label);
 	Timeline_Summary(layer, kind, summary, sizeof summary);
 	ImVec2 min;
 	if (Timeline_Row(path, depth, Ed_KindColor(kind), label, summary, EdMute_Has(layer), &min))

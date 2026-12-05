@@ -714,7 +714,7 @@ static void WriteEmitter(const ParticleType* t) {
 	if (t->pictures_choices > 1) {
 		/* the original picks one group for each effect: each copy of the layer picks one. They play the same share
 		   of their pictures over a particle's life, at one size, so the groups must be as wide. */
-		fputs("    look: {sprite: [", s_out);
+		fputs("    look: {flipbook: [", s_out);
 		for (int c = 0; c < t->pictures_choices; ++c) {
 			const Group* choice = GroupOf(t->pictures_type + c);
 			if (!choice || choice->widest != group->widest) {
@@ -725,7 +725,7 @@ static void WriteEmitter(const ParticleType* t) {
 		}
 		fputs("]}\n", s_out);
 	} else {
-		fprintf(s_out, "    look: {sprite: %d}\n", group->number);
+		fprintf(s_out, "    look: {flipbook: %d}\n", group->number);
 	}
 	if (t->play == 0.0) {
 		fputs("    play: {frames_per_s: 0}\n", s_out);
@@ -1052,8 +1052,8 @@ static void WriteTrailEffects(void) {
 	}
 }
 
-/* Writes a variant. With `needs_object`, its sprite and flash are drawn only when the game made an explosion
-   object, so a hit without one shows only its particles; `particles` adds those (PARTICLES_*). */
+/* Writes a variant. With `needs_object`, its flipbook layer and flash are drawn only when the game made an
+   explosion object, so a hit without one shows only its particles; `particles` adds those (PARTICLES_*). */
 static void WriteVariant(const Pick* pick, int transient, double toward_camera, int needs_object, int particles) {
 	const Group* group = GroupOf(pick->type);
 	const double step_ms = transient ? TRANSIENT_STEP_MS : MAIN_STEP_MS;
@@ -1064,7 +1064,7 @@ static void WriteVariant(const Pick* pick, int transient, double toward_camera, 
 	fputs("\n", s_out);
 	if (ReadLight(group, step_ms, &light))
 		WriteLight(&light, "        ");
-	fprintf(s_out, "        layers:\n          - sprite: %d\n", group->number);
+	fprintf(s_out, "        layers:\n          - flipbook: %d\n", group->number);
 	if (needs_object)
 		fputs("            when: {object: true}\n", s_out);
 	fputs("            size: ", s_out);
@@ -1111,8 +1111,8 @@ static int ParticlesOf(const char* name) {
 	return PARTICLES_NONE;
 }
 
-/* Returns whether the sprites of stock effect `name` need an explosion object: the hits' effects, whose rules
-   draw the hits without one for their particles. */
+/* Returns whether the flipbook layers of stock effect `name` need an explosion object: the hits' effects,
+   whose rules draw the hits without one for their particles. */
 static int NeedsObject(const char* name) {
 	return strncmp(name, "laser_spark", 11) == 0 || strncmp(name, "mag_pulse_spark", 15) == 0 ||
 		   strncmp(name, "warhead_hit", 11) == 0;
@@ -1166,7 +1166,7 @@ static void WriteWreckFlames(void) {
 			"    variants:\n"
 			"      - weight: 3\n"
 			"        layers:\n"
-			"          - sprite: %d\n"
+			"          - flipbook: %d\n"
 			"            count: {per_mesh: fuselage}\n"
 			"            size: ",
 			group->number);

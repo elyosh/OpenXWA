@@ -2,7 +2,7 @@
 
 A mod changes how the HD renderer draws explosions with its effect file,
 `flight/effects/effects.yaml`. It has named effects, made of
-layers such as six-way flipbooks, volumes, sprites, flashes,
+layers such as six-way and flat flipbooks, volumes, flashes,
 shockwaves and particles, and rules that pick an effect for each explosion
 from what caused it: a destroyed craft, a warhead hit, a hull explosion of
 a dying ship, and so on. An effect also decides how long the game keeps its
@@ -20,20 +20,22 @@ renderer always draws the original sprites.
 | File | What it is |
 |-|-|
 | `flight/effects/effects.yaml` | the effects, the emitters of their particles, the lights, and the rules |
-| `flight/effects/flipbooks/<name>_sixway.yaml` and its textures | the six-way flipbooks that the effects use |
-| `flight/effects/flipbooks/<name>_sprite.yaml` and its textures | the sprite flipbooks of the sprite layers and of the particles ([Making a sprite flipbook](#making-a-sprite-flipbook)) |
+| `flight/effects/flipbooks/<name>.yaml` and its textures | the flipbooks that the layers and the particles show: six-way flipbooks ([Making a six-way flipbook](#making-a-six-way-flipbook)) and flat flipbooks ([Making a flat flipbook](#making-a-flat-flipbook)) |
 | `flight/effects/volumes/<name>.volume`, `<name>.yaml` | the explosion volumes that the effects use |
-| `flight/effects/volumes/<name>_flipbook.yaml` and its textures | a volume's sprite flipbook, drawn when the volume isn't ([A volume's sprite flipbook](#a-volumes-sprite-flipbook)) |
+| `flight/effects/volumes/<name>_flipbook.yaml` and its textures | a volume's own flipbook, a flat flipbook drawn when the volume isn't ([A volume's flipbook](#a-volumes-flipbook)) |
+
+Six-way and flat flipbooks are in the same folder, so they can't have the
+same name.
 
 `flight/effects/` also holds the libraries of animated materials and the
 hull surface effects, `surface_effects.yaml` ([Materials](materials.md)),
 so a library can't be named `effects`, `surface_effects`, `flipbooks` or
 `volumes`.
 
-`effect_bake sixway` makes a six-way flipbook from an EmberGen simulation
-([Making a six-way flipbook](#making-a-six-way-flipbook)), and
-`effect_bake sprite` makes a sprite flipbook from PNG pictures or an
-EmberGen export ([Making a sprite flipbook](#making-a-sprite-flipbook)).
+`effect_bake sixway-flipbook` makes a six-way flipbook from an EmberGen
+simulation ([Making a six-way flipbook](#making-a-six-way-flipbook)), and
+`effect_bake flipbook` makes a flat flipbook from PNG pictures or an
+EmberGen export ([Making a flat flipbook](#making-a-flat-flipbook)).
 `effect_bake pack` makes a volume; this page doesn't cover it yet.
 
 ### Stock effects
@@ -77,9 +79,9 @@ still apply to the others ([Rules](#rules)).
 ```yaml
 effects:
   fighter_blast:
-    light: {from: sixway, strength: 1.0}
+    light: {from: flipbook, strength: 1.0}
     layers:
-      - sixway: explosion001
+      - flipbook: explosion001
         size: {of: source, scale: [3.0, 4.0]}   # 3 to 4 times the fighter's length
         speed: [0.45, 0.55]
         mirror: random
@@ -88,9 +90,9 @@ effects:
 
   capital_blast:
     layers:
-      - sixway: explosion001
+      - flipbook: explosion001
         size: {of: source, scale: 0.5, max_m: 900}
-      - sixway: explosion001                    # extra fireballs, thrown out
+      - flipbook: explosion001                  # extra fireballs, thrown out
         count: [3, 5]
         size: {of: source, scale: [0.08, 0.15], min_m: 40}
         spread: {shape: shell, of: source, scale: 0.2, even: true, jitter_degrees: 20}
@@ -101,8 +103,8 @@ effects:
 
   hull_burst:
     variants:                                   # one is picked for each explosion
-      - {weight: 2, layers: [{sixway: small_blast_a, size: {of: source, scale: 0.2}}]}
-      - {weight: 1, layers: [{sixway: small_blast_b, size: {of: source, scale: 0.2}}]}
+      - {weight: 2, layers: [{flipbook: small_blast_a, size: {of: source, scale: 0.2}}]}
+      - {weight: 1, layers: [{flipbook: small_blast_b, size: {of: source, scale: 0.2}}]}
 ```
 
 An effect has either `layers` or `variants`, a list of `{weight, layers}`.
@@ -120,10 +122,9 @@ Each layer has one of these keys, which says what it draws:
 
 | Kind | What it draws | What its `size` is |
 |-|-|-|
-| `sixway: NAME` | the six-way flipbook `flipbooks/NAME_sixway.yaml`, lit by the scene | the largest box of its smoke over its life |
+| `flipbook: NAME` | the flipbook `flipbooks/NAME.yaml`: a six-way flipbook, lit by the scene, or a flat flipbook, unlit, as it was baked | the largest side of what it shows (see below) |
+| `flipbook: GROUP` | the images of an image group, unlit, glowing, from the mod's atlas, a mission's own art, or the original game | the width of the group's widest image. The other images keep their width relative to it |
 | `volume: NAME` | the volume `volumes/NAME.volume`, lit by the scene, with a fallback for when it isn't drawn ([Volume layers](#volume-layers)) | the largest box of its smoke over its life |
-| `sprite: NAME` | the sprite flipbook `flipbooks/NAME_sprite.yaml` ([Making a sprite flipbook](#making-a-sprite-flipbook)), unlit, glowing | the width of its pictures |
-| `sprite: GROUP` | the images of an image group, unlit, glowing, from the mod's atlas, a mission's own art, or the original game | the width of the group's widest image. The other images keep their width relative to it |
 | `flash` | a lens flare at the explosion, and an image if it has `image_group` | its image's width |
 | `shockwave` | a flat ring fixed in the world, in a plane, growing from `size.start` to `size.end` | its width |
 | `particles: NAME` | the particles of the emitter `NAME` of the file's `emitters` ([Particles](#particles)) | it has no `size`: the emitter gives its particles theirs |
@@ -132,10 +133,28 @@ Each layer has one of these keys, which says what it draws:
 A flash, a shockwave or a ribbon can have its other keys in its own map, as
 in the example, or next to it in the layer.
 
-Six-way and sprite layers, flashes' images, shockwaves and volumes' sprite
-flipbooks are drawn together, from the nearest to the farthest, so they
-hide each other. A picture's opacity hides what's behind it, as smoke
-does, and anything in front of its plane hides it.
+Whether a flipbook layer is lit depends only on how its flipbook was baked
+([Making a six-way flipbook](#making-a-six-way-flipbook), [Making a flat
+flipbook](#making-a-flat-flipbook)). When the file is missing or can't be
+read, the layer is left out, with a warning in the log.
+
+A flipbook layer's `size` is the largest side of what it shows, in the
+frame where it's largest:
+
+- a six-way flipbook: the box around its smoke;
+- a flat flipbook: the box around its visible pixels, which the bake
+  measures (`box_px` in the file). The empty margins around the pictures
+  don't count, so a flat flipbook with `size: {metres: 20}` shows an
+  explosion 20 m across at its largest;
+- an image group: the width of its widest image.
+
+With `per_pixel` ([Lengths](#lengths)), the size of a flat flipbook or an
+image group is a length per pixel of its pictures instead.
+
+Flipbook layers, flashes' images, shockwaves and volumes' own flipbooks
+are drawn together, from the nearest to the farthest, so they hide each
+other. A picture's opacity hides what's behind it, as smoke does, and
+anything in front of its plane hides it.
 
 A layer can also be a list of variants, of which each explosion draws one
 ([Randomness](#randomness)).
@@ -155,37 +174,38 @@ picks its own value, and keeps it for its whole life
 | `spread` | all | puts each copy at its own point ([Where a layer is](#where-a-layer-is)) | none | yes |
 | `motion` | all | how the layer moves ([How a layer moves](#how-a-layer-moves)) | `object` | yes |
 | `delay_ms` | all | when the layer starts, after the explosion | 0 | yes |
-| `speed` | `sixway`, `sprite`, `volume` | how fast it plays: a number, or `{reference_m, follows_size, times}` ([Randomness](#randomness)). Volumes only play well up to 1 | 1 | yes |
-| `start_ms` | `sixway`, `sprite`, `volume` | how far into its flipbook or volume it starts. Not for an image group | 0 | yes |
-| `frames_per_s` | `sprite` | how fast an image group's images play. Without it, they play once over `duration_ms`. Not for a sprite flipbook: use `speed` | none | yes |
-| `loop` | `sixway`, `sprite` | `true` starts it again when it ends. A six-way or sprite flipbook can also loop over a stretch: `{from_ms, to_ms, blend_ms}` ([Looping layers](#looping-layers)) | `false` | no |
-| `duration_ms` | `sprite`, `flash`, `shockwave` | how long it shows. A sprite of an image group needs it or `frames_per_s`. Not for a sprite flipbook | needed for a flash and a shockwave | yes |
+| `speed` | `flipbook`, `volume` | how fast it plays: a number, or `{reference_m, follows_size, times}` ([Randomness](#randomness)). Volumes only play well up to 1 | 1 | yes |
+| `start_ms` | `flipbook`, `volume` | how far into its flipbook or volume it starts. Not for an image group | 0 | yes |
+| `frames_per_s` | `flipbook` (image groups only) | how fast the group's images play. Without it, they play once over `duration_ms`. A six-way or flat flipbook uses `speed` instead | none | yes |
+| `loop` | `flipbook` | `true` starts it again when it ends. A six-way or flat flipbook can also loop over a stretch: `{from_ms, to_ms, blend_ms}` ([Looping layers](#looping-layers)) | `false` | no |
+| `duration_ms` | `flipbook` (image groups only), `flash`, `shockwave` | how long it shows. An image group needs it or `frames_per_s` | needed for a flash and a shockwave | yes |
 | `lifetime_ms` | `ribbon` | how long each point of the ribbon lives | needed | yes |
 | `repeat` | `ribbon` | how many times the image repeats over a point's life | 1 | no |
 | `fade_in_ms`, `fade_out_ms` | all | how long the opacity takes to rise from 0 at the start, and to fall to 0 at the end. For a ribbon, the start and the end of each point's life | 0 | yes |
 | `opacity` | all | multiplies the opacity | 1 | yes |
-| `roll` | `sixway`, `sprite`, `flash` | the starting roll on screen, in degrees, or `random` | `random` | yes |
-| `roll_rate_degrees` | `sixway`, `sprite`, `flash` | turns it on screen, in degrees per second | 0 | yes |
-| `mirror` | `sixway`, `sprite` | `true`, `false` or `random`: flips the picture left to right. A six-way flipbook's lighting is flipped too | `false` | |
+| `roll` | `flipbook`, `flash` | the starting roll on screen, in degrees, or `random` | `random` | yes |
+| `roll_rate_degrees` | `flipbook`, `flash` | turns it on screen, in degrees per second | 0 | yes |
+| `mirror` | `flipbook` | `true`, `false` or `random`: flips the picture left to right. A six-way flipbook's lighting is flipped too | `false` | |
 | `rotation` | `volume` | `random`, or `{along: AXIS}` to point the volume's up along one of the effect's axes | `random` | |
-| `fallback` | `volume` | a layer drawn when the volume isn't | the volume's sprite flipbook | no |
-| `smoke_tint` | `sixway` | `[r, g, b]`, multiplies the smoke's colour, for black soot or green smoke | `[1, 1, 1]` | each channel |
-| `fire_tint` | `sixway` | `[r, g, b]`, multiplies the fire's colour, for a redder or yellower fire | `[1, 1, 1]` | each channel |
-| `fire_brightness` | `sixway` | multiplies the fire | 1 | yes |
-| `fire_ramp` | `sixway` | recolours the fire, for blue or green explosions: `[[place, [r, g, b]], ...]`, places from 0 to 1 ([Recolouring the fire](#recolouring-the-fire)) | none | no |
-| `smoke_lighting` | `sixway` | multiplies the light that the scene gives the smoke | 1 | yes |
-| `color` | `sprite`, `flash`, `shockwave`, `ribbon` | linear `[r, g, b]` that multiplies the image. Above 1 makes it glow brighter | `[1, 1, 1]` | each channel |
+| `fallback` | `volume` | a layer drawn when the volume isn't | the volume's own flipbook | no |
+| `smoke_tint` | `flipbook` (six-way only) | `[r, g, b]`, multiplies the smoke's colour, for black soot or green smoke | `[1, 1, 1]` | each channel |
+| `fire_tint` | `flipbook` (six-way only) | `[r, g, b]`, multiplies the fire's colour, for a redder or yellower fire | `[1, 1, 1]` | each channel |
+| `fire_brightness` | `flipbook` (six-way only) | multiplies the fire | 1 | yes |
+| `fire_ramp` | `flipbook` (six-way only) | recolours the fire, for blue or green explosions: `[[place, [r, g, b]], ...]`, places from 0 to 1 ([Recolouring the fire](#recolouring-the-fire)) | none | no |
+| `smoke_lighting` | `flipbook` (six-way only) | multiplies the light that the scene gives the smoke | 1 | yes |
+| `color` | `flipbook` (flat flipbooks and image groups only), `flash`, `shockwave`, `ribbon` | linear `[r, g, b]` that multiplies the image. Above 1 makes it glow brighter | `[1, 1, 1]` | each channel |
 | `lens_flare` | `flash` | the flare's strength over time, `[[ms, strength], ...]`, or `false` for none. 1 is as bright as a sun's flare | a short peak at the start | the strengths |
 | `image_group`, `frame` | `flash`, `shockwave`, `ribbon` | the image to draw: its group and its number in the group, from 1. A shockwave and a ribbon need it | none, frame 1 | no |
 | `plane` | `shockwave` | `random`, or across an axis: `normal`, `forward`, `up` or `right` | `random` | |
 | `linger` | all | keeps playing after the game ends the explosion ([Lingering](#lingering)) | `true` | no |
 | `min_screen_px` | all | isn't drawn while it's narrower than this on screen, in pixels | 0 | no |
-| `min_distance` | `sixway`, `sprite`, `flash` | a length. When the camera is closer than this, the layer stops getting bigger on screen, so it doesn't fill the screen | none | yes |
+| `min_distance` | `flipbook`, `flash` | a length. When the camera is closer than this, the layer stops getting bigger on screen, so it doesn't fill the screen | none | yes |
 | `max_distance_m` | `flash` | no lens flare when the flash is farther from the camera than this | none | no |
 | `emitter` | `particles` | emitter and particle keys that replace the emitter's for this layer only ([Particles](#particles)) | none | as those keys |
 | `when` | all | draws the layer only when facts about the explosion hold, each `true` or `false`: `object`, the game made an explosion object ([Dropped explosions](#dropped-explosions)); `surface`, the game found the face of the model where it happened, with its normal (false for a hit on the model's box, which is nearly every hit on a fighter); `hull_mark`, the hit left a new mark on the hull. `{object: true, surface: false}` needs both. The effects that a dying craft starts, and the events without an explosion, have no object | none | no |
 
-A key that a kind doesn't take is ignored, with a warning in the log.
+A key that a layer doesn't take, such as `color` on a six-way flipbook
+layer, is ignored with a warning in the log.
 `min_screen_px`, `roll`, `roll_rate_degrees` and `min_distance` don't apply
 to a `particles` layer: its emitter has keys of its own.
 
@@ -208,10 +228,10 @@ Two more keys change a length:
   number of explosions in the series. Only a dying ship's breakup cloud
   comes in a series: 1 to 4 explosions along the ship, or 6 for the Super
   Star Destroyer. With `scale: 1`, the cloud is as long as the ship.
-- `per_pixel: true`, in a sprite's `size` only, makes the length a size per
-  pixel of its widest picture. For an image group, that's the `size` that
-  its atlas gives it ([Images](images.md)), so bigger images in a mod's
-  atlas draw bigger.
+- `per_pixel: true`, only in the `size` of a flat flipbook or an image
+  group, makes it a length per pixel of the pictures. An image group's
+  pictures have the size its atlas gives them ([Images](images.md)), so
+  bigger images in a mod's atlas draw bigger.
   A `speed` that follows the size ([Randomness](#randomness)) and the
   light's `power_w_per_m` use the length before it's multiplied by the
   pixels.
@@ -274,18 +294,18 @@ Only the drawing moves: the game's explosion stays where the game puts it.
 
 ### Time
 
-A layer starts `delay_ms` after the explosion. A six-way layer, or a
-sprite layer with a sprite flipbook, shows its flipbook at `(time since the
-layer started) × speed + start_ms`, and ends when the flipbook ends. A
-sprite flipbook has its own times, so `frames_per_s` and `duration_ms` are
-ignored on it, with a warning in the log. A sprite of an image group plays
-its images at `frames_per_s`, or once over `duration_ms`. A flash and a
-shockwave show for `duration_ms`.
+A layer starts `delay_ms` after the explosion. A layer of a six-way or
+flat flipbook shows the flipbook at
+`(time since the layer started) × speed + start_ms`, and ends when the
+flipbook ends. A flipbook has its own times, so `frames_per_s` and
+`duration_ms` are ignored on it, with a warning in the log. A layer of an
+image group plays its images at `frames_per_s`, or once over
+`duration_ms`. A flash and a shockwave show for `duration_ms`.
 
 ### Looping layers
 
-A six-way or sprite layer with `loop` plays a stretch of its flipbook over
-and over, for fires and smoke that last:
+A flipbook layer with `loop` plays a stretch of its flipbook over and
+over, for fires and smoke that last:
 
 ```yaml
 loop: true                                          # the whole flipbook
@@ -296,7 +316,7 @@ loop: {from_ms: 1200, to_ms: 2900, blend_ms: 500}   # 1.2 s to 2.9 s, blended ov
 The times are flipbook times, like `start_ms`. `from_ms` defaults to 0
 and `to_ms` to the flipbook's end. When the layer reaches `to_ms`, it goes
 back to `from_ms`. A layer that starts before `from_ms` plays from its
-start to `to_ms` once, then loops. A sprite of an image group only takes
+start to `to_ms` once, then loops. A layer of an image group only takes
 `loop: true`, which plays its images again after the last.
 
 A flipbook only stores the motion from each of its frames to the next, so
@@ -316,11 +336,11 @@ depends on `blend_ms`:
   a seam. The fade uses the part of the flipbook just before `from_ms`, so
   `blend_ms` can't be longer than `from_ms`, nor than the loop: a longer
   one is cut, with a warning in the log. While it fades, the layer costs
-  more to draw: about 1.5 times as much for a six-way layer.
+  more to draw: about 1.5 times as much for a six-way flipbook.
 
 Pick a stretch where the explosion has settled into fire or smoke: a
-stretch from the start of an explosion loops its blast. A six-way layer's
-light loops with it.
+stretch from the start of an explosion loops its blast. A six-way
+flipbook's light loops with it.
 
 A looping layer never ends by itself. It stops when the game ends the
 explosion, or when a dying craft blows up. An effect whose layers all loop
@@ -386,8 +406,8 @@ fire_ramp: [[0, [0.1, 0.2, 1.0]], [0.6, [0.4, 0.7, 1.0]], [1, [1, 1, 1]]]
 ```
 
 The ramp needs the flipbook's brightest fire (`fire_peak`), which
-`effect_bake sixway` writes. Flipbooks baked by older versions don't have
-it, so the ramp is ignored, with a warning in the log.
+`effect_bake sixway-flipbook` writes. Flipbooks baked by older versions
+don't have it, so the ramp is ignored, with a warning in the log.
 
 ### The light
 
@@ -397,9 +417,9 @@ it, so the ramp is ignored, with a warning in the log.
 | Value | Meaning |
 |-|-|
 | a light's name | a light of the `lights` section ([Lights](#lights)) |
-| `none` | no light. The default without a six-way or volume layer |
-| `{from: sixway}` | the light that the flipbook of the effect's first six-way layer gives at that layer's time, scaled up with the layer's size. The default when the effect has a six-way layer |
-| `{from: volume}` | the same from the effect's first volume layer. The default when it has a volume layer and no six-way layer |
+| `none` | no light. The default without a six-way flipbook layer or a volume layer |
+| `{from: flipbook}` | the light that the effect's first six-way flipbook layer gives at its time, scaled up with its size. The default when the effect has a six-way flipbook layer. Flat flipbooks and image groups give no light |
+| `{from: volume}` | the same from the effect's first volume layer. The default when it has a volume layer and no six-way flipbook layer |
 | `{from: curve, ...}` | a light of its own from a curve, with the keys `curve`, `power_w_per_m` and `radius_m` of a light ([Lights](#lights)) |
 | `{from: NAME}` | the light of the `lights` section named `NAME` |
 
@@ -407,10 +427,10 @@ it, so the ramp is ignored, with a warning in the log.
 `light: {from: hull_fire, strength: [0.8, 1.2]}`. Without `from`, as in
 `light: {strength: 2}`, it changes the default light.
 
-Light from a flipbook or a volume follows the volume explosions'
+Light from a six-way flipbook or a volume follows the volume explosions'
 brightness and light settings (`effects.volume_explosion_authored_ev100`
 and `effects.volume_explosion_light`). An effect's light doesn't light its
-own six-way layers: the fire's glow already does.
+own six-way flipbook layers: the fire's glow already does.
 
 ### Volume layers
 
@@ -418,30 +438,31 @@ A volume is the explosion's smoke and fire in 3D. It looks right from
 every side and from close up, while a six-way flipbook is a picture that
 faces the camera. Volumes cost much more, so the game draws at most 64 at
 once, for the nearest explosions that the views see. The other volume
-layers draw their `fallback`, or the volume's sprite flipbook when they
-have no fallback ([A volume's sprite flipbook](#a-volumes-sprite-flipbook)).
+layers draw their `fallback`, or the volume's own flipbook when they have
+no fallback ([A volume's flipbook](#a-volumes-flipbook)).
 The fallback is also drawn when the player turns volume explosions off
 (`effects.volume_explosions`), and on the map and in the targeting
 computer.
 
 A volume plays forward at about the rate it was baked at. `start_ms` and a
 `speed` up to 1 work; with a faster speed, a frame can show late. The
-settings of six-way layers (tints, fire, mirror) don't change a volume.
+settings of six-way flipbooks (tints, fire, mirror) don't change a volume.
 The player's `effects.volume_explosion_size` makes the volumes larger or
 smaller.
 
-A volume's smoke hides a six-way or sprite layer behind it. A six-way or
-sprite layer in front of a volume is drawn over it.
+A volume's smoke hides a flipbook layer behind it. A flipbook layer in
+front of a volume is drawn over it.
 
 ### In the map and the targeting computer
 
-The map and the targeting computer draw the six-way, sprite and flash
-layers, the volume layers' fallbacks, the particles and the ribbons, but
-not the shockwaves. The targeting computer only draws the ribbons of its
-target and of the warheads it shows. A fixed light from the upper left
-lights the six-way layers and particles. The effects' lights don't, except
-the lights of the emitters on the targeting computer's target. There's no
-glow, so a `color` above 1 is scaled down until its brightest channel is 1.
+The map and the targeting computer draw the flipbook and flash layers,
+the volume layers' fallbacks, the particles and the ribbons, but not the
+shockwaves. The targeting computer only draws the ribbons of its target and
+of the warheads it shows. A fixed light from the upper left lights the
+six-way flipbooks of the layers and the particles. The effects' lights
+don't, except the lights of the emitters on the targeting computer's
+target. There's no glow, so a `color` above 1 is scaled down until its
+brightest channel is 1.
 
 ## Particles
 
@@ -455,7 +476,7 @@ effects:
   burst_with_trails:
     lifetime_ms: 1500                    # the game's explosion; the smoke lingers after it
     layers:
-      - sixway: core_blast
+      - flipbook: core_blast
         size: {of: source, scale: 2.5}
       - particles: smoke_trail
         count: 4
@@ -465,7 +486,7 @@ effects:
 
 emitters:
   smoke_trail:
-    look: {sixway: smoke_puff}
+    look: {flipbook: smoke_puff}
     rate_per_m: 0.5                      # a puff every 2 m it travels
     emit_ms: 1200
     inherit_velocity: 0.1
@@ -503,30 +524,33 @@ lower-case letters, digits and `_`.
 
 | Look | What it shows |
 |-|-|
-| `{sixway: NAME}` | the six-way flipbook `flipbooks/NAME_sixway.yaml`, lit by the scene |
-| `{sprite: NAME}` | the sprite flipbook `flipbooks/NAME_sprite.yaml`, unlit ([Making a sprite flipbook](#making-a-sprite-flipbook)) |
-| `{sprite: GROUP}` | the images of an image group, unlit, from the mod's atlas, a mission's own art, or the original game, as the flight view draws them |
+| `{flipbook: NAME}` | the flipbook `flipbooks/NAME.yaml`: a six-way flipbook, lit by the scene, or a flat flipbook, unlit, depending on how it was baked |
+| `{flipbook: GROUP}` | the images of an image group, unlit, from the mod's atlas, a mission's own art, or the original game, as the flight view draws them |
 | `none` | nothing: the particles only carry their trails |
 
-A list of up to 8 names or groups, such as `{sprite: [4000, 4001, 4002, 4003]}`,
-gives each copy of the layer one of them, picked at random. All the copies'
-particles share the emitter's other keys.
+A list of up to 8 names or groups, such as
+`{flipbook: [4000, 4001, 4002, 4003]}`, gives each copy of the layer one of
+them, picked at random. All the copies' particles share the emitter's other
+keys. The choices must all be six-way flipbooks, or all flat flipbooks and
+image groups. The first choice decides: a choice of the other kind is left
+out, with a warning in the log.
 
-A six-way look also takes `smoke_tint`, `fire_tint`, `fire_ramp`,
-`smoke_lighting` and `mirror`, as a six-way layer does, and a sprite look
-takes `mirror`. Both take `loop`: `true` plays the look again after its
-end, and a six-way or sprite flipbook can also loop over a stretch,
-`{from_ms, to_ms}`, without a blend ([Looping layers](#looping-layers)).
+A look of six-way flipbooks also takes `smoke_tint`, `fire_tint`,
+`fire_ramp`, `smoke_lighting` and `mirror`, as a six-way flipbook layer
+does, and a look of flat flipbooks or image groups takes `mirror`. Both
+take `loop`: `true` plays the look again after its end, and a six-way or
+flat flipbook can also loop over a stretch, `{from_ms, to_ms}`, without a
+blend ([Looping layers](#looping-layers)).
 These are the same for all the emitter's particles; they aren't random.
 
 A mod's atlas of an image group that the effects show must have BC7 sRGB
 pages, which `xwa_image_cook` writes ([Images](images.md)).
 
-Six-way and sprite particles are sorted together and hide each other. Each
+Particles of both kinds are sorted together and hide each other. Each
 pixel of a particle is faded by the fog and by the smoke of the six-way
-and volume layers in front of it. The emitters have at most 256 different
-looks between them. Past that, the other emitters' particles aren't
-drawn, with a warning in the log.
+flipbook and volume layers in front of it. The emitters have at most 256
+different looks between them. Past that, the other emitters' particles
+aren't drawn, with a warning in the log.
 
 ### Emitter keys
 
@@ -562,14 +586,14 @@ A range gives each particle its own value.
 | `birth_distance_m` | how far from the emitter it's born, along its direction | 0 |
 | `drag_per_s` | slows it down: after `t` seconds, its speed is `e^(−drag_per_s·t)` of its starting speed, without the acceleration | 0 |
 | `acceleration_m_per_s2` | `[x, y, z]`, a constant acceleration in the effect's axes, such as gravity | `[0, 0, 0]` |
-| `size_m` | its width: one number, or `{start, end, power}`, `start + (end − start) × f^power` with `f` from 0 at its birth to 1 at its death | 1 |
+| `size_m` | its size: the largest side of what it shows, as for a flipbook layer's `size` ([Layer kinds](#layer-kinds)). One number, or `{start, end, power}`, `start + (end − start) × f^power` with `f` from 0 at its birth to 1 at its death | 1 |
 | `opacity` | one number, or `{start, end}`, linear over its life | 1 |
-| `color` | sprite looks: linear `[r, g, b]`, or `{start, end}`, that multiplies the picture. Above 1 makes it glow | `[1, 1, 1]` |
-| `fire_brightness` | six-way looks: one number, or `{start, end}` | 1 |
+| `color` | looks of flat flipbooks and image groups: linear `[r, g, b]`, or `{start, end}`, that multiplies the picture. Above 1 makes it glow | `[1, 1, 1]` |
+| `fire_brightness` | looks of six-way flipbooks: one number, or `{start, end}` | 1 |
 | `roll` | its starting roll in degrees, or `random` | `random` |
 | `roll_rate_degrees` | turns it, in degrees per second | 0 |
 | `stretch_ms` | stretches it along its motion: its tail is where it was this long ago | 0 |
-| `play` | how it plays its look: `life`, once over its life; `{life: S}`, that share of its look over its life, such as half of its pictures with 0.5; `{speed: S}`, a six-way or sprite flipbook at that speed; `{frames_per_s: F}`, an image group's pictures at that rate. A form that doesn't fit the look plays it once over the particle's life, with a warning in the log | `life` |
+| `play` | how it plays its look: `life`, once over its life; `{life: S}`, that share of its look over its life, such as half of its pictures with 0.5; `{speed: S}`, a six-way or flat flipbook at that speed; `{frames_per_s: F}`, an image group's pictures at that rate. A form that doesn't fit the look plays it once over the particle's life, with a warning in the log | `life` |
 | `trail` | an emitter that each particle carries: it starts with the particle, moves with it and stops when the particle dies, or after its own `emit_ms` | none |
 
 A particle moves on its own once it's born, with its speed, drag and
@@ -723,13 +747,13 @@ effects:
   big_hit:
     light: {from: hull_fire, strength: [0.8, 1.2]}
     layers:
-      - sixway: core_blast
+      - flipbook: core_blast
         size: {metres: 12}
 
 emitters:
   embers:
     light: hull_fire
-    look: {sixway: ember}
+    look: {flipbook: ember}
     lifetime_ms: [500, 900]
 ```
 
@@ -755,7 +779,7 @@ hit on the player's own hull doesn't wash out the cockpit
 of the sparks and smoke inside the cockpit aren't dimmed.
 
 Light names are lower-case letters, digits and `_`. A light can't be named
-`none`, `sixway`, `volume` or `curve`.
+`none`, `flipbook`, `volume` or `curve`.
 
 The stock lights are the original game's lights of its particles:
 
@@ -913,7 +937,7 @@ effects:
         motion: source
   fighter_death:
     layers:
-      - sprite: 2008
+      - flipbook: 2008
         size: {of: source, scale: 1.5}
         frames_per_s: 15
         loop: true
@@ -966,7 +990,7 @@ The game keeps an explosion that has an effect for as long as its effect
 says:
 
 - the effect's `lifetime_ms`, which can be a range, or `flipbook`. With
-  `flipbook`, the explosion lasts until the six-way and sprite flipbooks
+  `flipbook`, the explosion lasts until the six-way and flat flipbooks
   that its variant shows end, at their speed. Image groups, volumes,
   particles, flashes and looping layers don't count. When the variant shows
   no flipbook, the explosion keeps the original game's time: until the last
@@ -1027,9 +1051,10 @@ of destroyed craft stop moving. See [Flight](flight.md#explosions).
 ## Making a six-way flipbook
 
 A six-way flipbook is made in two steps: you export the explosion from
-EmberGen with fixed settings, then `effect_bake sixway` turns the export
-into a flipbook. The bake measures everything it needs from the export, so
-there's nothing to tune for each explosion. It takes a minute or two.
+EmberGen with fixed settings, then `effect_bake sixway-flipbook` turns the
+export into a flipbook. The bake measures everything it needs from the
+export, so there's nothing to tune for each explosion. It takes a minute or
+two.
 
 The flipbook shows the explosion from one side, as EmberGen's front
 camera sees it. The game lights it from any side, and shows it as
@@ -1115,13 +1140,14 @@ my_blast/
 ### The bake
 
 ```sh
-effect_bake sixway my_blast <mod>/flight/effects/flipbooks my_blast
+effect_bake sixway-flipbook my_blast <mod>/flight/effects/flipbooks my_blast
 ```
 
 The arguments are the export's folder, the folder to write the flipbook
-to, and the flipbook's name. An effect then uses it with
-`sixway: my_blast`. A bake of 100 frames takes a little over a minute on
-a 14-core Mac.
+to, and the flipbook's name. The bake writes `my_blast.yaml` and the files
+it names: five `.ktx2` maps and `my_blast_cells.bin`. An effect then uses
+it with `flipbook: my_blast`. A bake of 100 frames
+takes a little over a minute on a 14-core Mac.
 
 | Option | Meaning |
 |-|-|
@@ -1161,24 +1187,32 @@ make one explosion's smoke darker or brighter without baking it again, set
 `smoke_lighting` on its layers. It multiplies the light the smoke gets:
 `smoke_lighting: 0.3` gives it 30% of the light. The fire doesn't change.
 
-## Making a sprite flipbook
+## Making a flat flipbook
 
-A sprite flipbook is a series of pictures, each with its own time.
-`effect_bake sprite` makes one from PNG pictures or from an EmberGen
+A flat flipbook is a series of pictures, each with its own time. The scene
+doesn't light it: it shows its pictures as they are.
+`effect_bake flipbook` makes one from PNG pictures or from an EmberGen
 export. It measures how the pictures move from one to the next, and the
-game moves them along that motion as it blends them. So a sprite flipbook
+game moves them along that motion as it blends them. So a flat flipbook
 plays smoothly at any speed, and the bake can leave out the pictures that
 the game rebuilds well from their neighbours.
 
-A sprite layer uses it with `sprite: NAME`, and a particle look with
-`{sprite: NAME}`. It plays at its own times, as a six-way flipbook does: a
-sprite layer takes `speed`, `start_ms` and `loop` ([Time](#time)), and a
-particle look takes `play: {speed: S}` and `loop`.
+The bake writes `NAME.yaml`, the pictures in `NAME_colour.ktx2`, and the
+motion between them in `NAME_flow.ktx2`. A flipbook of a single picture has
+no motion, so it has no `NAME_flow.ktx2`.
+
+A layer uses it with `flipbook: NAME`, and a particle look with
+`{flipbook: NAME}`. It plays at its own times, as a six-way flipbook does:
+a layer takes `speed`, `start_ms` and `loop` ([Time](#time)), and a
+particle look takes `play: {speed: S}` and `loop`. Its `size` is the
+largest side of the box around its visible pixels, which the bake
+measures, so empty margins don't change how big it draws
+([Layer kinds](#layer-kinds)).
 
 ### From PNG pictures
 
 ```sh
-effect_bake sprite --fps 30 my_puff <mod>/flight/effects/flipbooks my_puff
+effect_bake flipbook --fps 30 my_puff <mod>/flight/effects/flipbooks my_puff
 ```
 
 The arguments are the folder of PNG files, the folder to write the
@@ -1198,7 +1232,7 @@ seconds.
 ### From an EmberGen export
 
 ```sh
-effect_bake sprite my_blast <mod>/flight/effects/flipbooks my_blast
+effect_bake flipbook my_blast <mod>/flight/effects/flipbooks my_blast
 ```
 
 Export the explosion as for a six-way flipbook ([The export](#the-export)),
@@ -1220,14 +1254,15 @@ takes about 6 seconds.
 | `--frames FIRST-LAST` | Bakes only these pictures: the PNG files at these places in the order, counted from 0, or these EmberGen frames. |
 
 The bake prints how many pictures each `--max-error` would keep
-(`FRAMES`), and the largest motion between two pictures it kept (`FLOW`).
+(`FRAMES`), the largest motion between two pictures it kept (`FLOW`), and
+the largest side of the box around the visible pixels, in pixels (`BOX`).
 The flipbook can store a motion of up to a quarter of the picture's width.
 When `FLOW` says some motion went past that and was clamped, use a smaller
 `--max-error`, so that the pictures it keeps are closer together.
 
-## A volume's sprite flipbook
+## A volume's flipbook
 
-A volume layer without a `fallback` draws the volume's sprite flipbook
+A volume layer without a `fallback` draws the volume's own flipbook
 instead of the volume:
 
 - when the player turns volume explosions off (`effects.volume_explosions`
@@ -1235,12 +1270,13 @@ instead of the volume:
 - past the 64 volumes that the game draws at once;
 - on the map and in the targeting computer.
 
-The flipbook shows the volume from one side, lit by a sun from the upper
-left. It plays in step with its volume, and each sprite is as bright as
-its volume. When the player makes the volumes brighter or darker with
-`effects.volume_explosion_authored_ev100`, the sprites follow.
+The flipbook is a flat flipbook. It shows the volume from one side, with
+the light of a sun from the upper left baked in. It plays in step with its
+volume, and its smoke is as big and as bright as the volume's. When the
+player makes the volumes brighter or darker with
+`effects.volume_explosion_authored_ev100`, the flipbook follows.
 
-`effect_bake volume-flipbook` makes a volume's sprite flipbook, next to the
+`effect_bake volume-flipbook` makes a volume's flipbook, next to the
 volume:
 
 ```sh
@@ -1248,7 +1284,9 @@ effect_bake volume-flipbook <mod>/flight/effects/volumes explosion001
 ```
 
 The two arguments are the folder and the name of the volume. The command
-draws the volume with the game's renderer, and takes a few seconds.
+draws the volume with the game's renderer, and takes a few seconds. It
+writes `explosion001_flipbook.yaml`, `explosion001_flipbook_colour.ktx2`
+and `explosion001_flipbook_flow.ktx2` in the volume's folder.
 
 | Option | Meaning |
 |-|-|
@@ -1259,7 +1297,10 @@ draws the volume with the game's renderer, and takes a few seconds.
 ## Testing
 
 The log lists the mistakes in `effects.yaml`, with their lines,
-and how many effects, rules, flipbooks and volumes the game loaded.
+and how many effects, rules, flipbooks and volumes the game loaded. It
+counts the six-way flipbooks apart from the flat flipbooks and image
+groups, so you can check that each flipbook was baked as the kind you
+meant.
 
 In the debug overlay, the Explosions window (Effects > Explosions) lists the
 explosions of the camera's region with their cause, their effect and
@@ -1292,6 +1333,10 @@ headset.
 - The library on the left lists the stock entries and the mod's. Stock
   entries are read-only: Edit in mod copies one into the mod, where it
   replaces the stock one.
+- A Flipbook layer shows a six-way flipbook, a flat flipbook or an image
+  group, and the editor says which: "flipbook · six-way", "flipbook · flat"
+  or "flipbook · image group". When you switch it to another kind, the
+  editor removes the keys that the new kind doesn't take.
 - Save writes the changes into the mod's `flight/effects/effects.yaml`.
   Without a mod, the changes last until the game quits.
 - Revert discards the changes that aren't saved.

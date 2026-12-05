@@ -127,10 +127,10 @@ static struct {
 		const AeronConfigNode* node;
 	}* lights;
 	int light_count, light_capacity;
-	/* The flat flipbooks of the sprite layers, of the volume layers without a fallback, and of the emitters'
+	/* The flat flipbooks of the flat flipbook layers, of the volume layers without a fallback, and of the emitters'
 	   looks. Each has its kind (XwaEffectFlatKind), its image group or name, and whether an effect uses it
 	   (Effects_MarkUsed). `images` is an image group's picture count in the current mission
-	   (XwaEffects_LoadMission). `seconds` is how long a sprite flipbook file in use plays at speed 1. Both
+	   (XwaEffects_LoadMission). `seconds` is how long a flat flipbook file in use plays at speed 1. Both
 	   are 0 when unknown. */
 	struct {
 		uint8_t kind, used;
@@ -445,15 +445,63 @@ static int Effects_ReadLength(const SourceFile* file, const AeronConfigNode* map
 /* ---- layers ---- */
 
 #define KIND_COUNT 7
-static const char* const KIND_NAMES[KIND_COUNT] = { "sixway",    "volume",    "sprite", "flash",
-													"shockwave", "particles", "ribbon" };
+/* The key that gives each layer kind, in XwaEffectLayerKind order. `flipbook` gives a six-way or a flat
+   flipbook layer, as its file says (Effects_ReadFlipbook). */
+static const char* const KIND_KEYS[KIND_COUNT] = { "flipbook",  "volume",    "flipbook", "flash",
+												   "shockwave", "particles", "ribbon" };
+/* What the messages call each layer kind, in the same order. */
+static const char* const KIND_LABELS[KIND_COUNT] = {
+	"a six-way flipbook layer", "a volume layer",    "a flat flipbook layer", "a flash layer",
+	"a shockwave layer",        "a particles layer", "a ribbon layer",
+};
 
-/* Returns the layer kind named `name` (KIND_NAMES), or -1. */
-static int Effects_KindOf(const char* name) {
+/* Returns whether `key` gives a layer's kind (KIND_KEYS). */
+static int Effects_IsKindKey(const char* key) {
 	for (int k = 0; k < KIND_COUNT; ++k)
-		if (strcmp(KIND_NAMES[k], name) == 0)
-			return k;
-	return -1;
+		if (strcmp(KIND_KEYS[k], key) == 0)
+			return 1;
+	return 0;
+}
+
+/* Returns what the messages call `layer`: its kind, or an image group layer. */
+static const char* Effects_LayerLabel(const XwaEffectLayer* layer) {
+	if (layer->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && layer->image_group > 0)
+		return "an image group layer";
+	return layer->kind < KIND_COUNT ? KIND_LABELS[layer->kind] : "a layer";
+}
+
+/* Reads a flipbook, `flipbook: NAME or GROUP`, of a layer or of a look's choice. A number is an image group,
+   which is a flat flipbook. A name is the file XWA_EFFECTS_FLIPBOOK_DIR/NAME.yaml, whose kind says whether
+   it's six-way or flat. Gets the name ("" for a group), the group (0 for a file) and the kind. Returns 0
+   after a warning that ends with `skipped`, such as "the layer is skipped". */
+static int Effects_ReadFlipbook(const SourceFile* file, const AeronConfigNode* node, const char* skipped,
+								char* name, size_t name_size, int* group, XwaEffectFlipbookKind* kind) {
+	name[0] = '\0';
+	*group = 0;
+	if (Effects_IsNumber(node)) {
+		*group = (int)AeronConfigNode_Int(node, 0);
+		*kind = XWA_EFFECT_FLIPBOOK_FLAT;
+		if (*group > 0)
+			return 1;
+	} else {
+		const char* text =
+			AeronConfigNode_Type(node) == AERON_CONFIG_STRING ? AeronConfigNode_String(node, NULL) : NULL;
+		if (text && XwaNames_ValidName(text) && strlen(text) < name_size) {
+			snprintf(name, name_size, "%s", text);
+			*kind = XwaEffects_FlipbookKind(text);
+			if (*kind != XWA_EFFECT_FLIPBOOK_MISSING)
+				return 1;
+			Effects_Warn(file, node,
+						 "the flipbook %s/%s.yaml is missing, can't be read, or has no kind sixway or flat; %s",
+						 XWA_EFFECTS_FLIPBOOK_DIR, text, skipped);
+			return 0;
+		}
+	}
+	Effects_Warn(file, node,
+				 "flipbook must be the number of an image group from 1, or a file name of lower-case letters, "
+				 "digits and '_'; %s",
+				 skipped);
+	return 0;
 }
 
 /* Where a layer's keys are: its own map, and for a flash, a shockwave or a ribbon written as `flash: {...}`,
@@ -767,8 +815,8 @@ static int Effects_ReadVariants(const SourceFile* file, const AeronConfigNode* n
 static int Effects_ReadVariantsLayer(const SourceFile* file, const AeronConfigNode* map,
 									 XwaEffectLayer* layer) {
 	for (int k = 0; k < KIND_COUNT; ++k)
-		if (AeronConfigNode_MapGet(map, KIND_NAMES[k])) {
-			Effects_Warn(file, map, "a layer has both variants and %s; it's skipped", KIND_NAMES[k]);
+		if (AeronConfigNode_MapGet(map, KIND_KEYS[k])) {
+			Effects_Warn(file, map, "a layer has both variants and %s; it's skipped", KIND_KEYS[k]);
 			return 0;
 		}
 	Effects_WarnUnknownKeys(file, map, "a layer of variants", XWA_EFFECT_KEYS_LAYER_VARIANTS,
@@ -834,16 +882,15 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		Effects_Warn(file, map, "a volume's fallback can't be a layer of variants; it's skipped");
 		return 0;
 	}
-	/* its kind: the one key of KIND_NAMES that it has */
+	/* its kind: the one key of KIND_KEYS that it has. `flipbook` is the key of both flipbook kinds. */
 	int kind = -1;
 	const AeronConfigNode* kind_value = NULL;
 	for (int k = 0; k < KIND_COUNT; ++k) {
-		const AeronConfigNode* value = AeronConfigNode_MapGet(map, KIND_NAMES[k]);
-		if (!value)
+		const AeronConfigNode* value = AeronConfigNode_MapGet(map, KIND_KEYS[k]);
+		if (!value || k == XWA_EFFECT_LAYER_FLAT_FLIPBOOK)
 			continue;
 		if (kind >= 0) {
-			Effects_Warn(file, map, "a layer has both %s and %s; it's skipped", KIND_NAMES[kind],
-						 KIND_NAMES[k]);
+			Effects_Warn(file, map, "a layer has both %s and %s; it's skipped", KIND_KEYS[kind], KIND_KEYS[k]);
 			return 0;
 		}
 		kind = k;
@@ -851,44 +898,40 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	}
 	if (kind < 0) {
 		Effects_Warn(file, map,
-					 "a layer needs one of sixway, volume, sprite, flash, shockwave, particles, ribbon or "
-					 "variants; it's skipped");
+					 "a layer needs one of flipbook, volume, flash, shockwave, particles, ribbon or variants; "
+					 "it's skipped");
 		return 0;
+	}
+	const char* kind_key = KIND_KEYS[kind];
+	const int flipbook = kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK;
+	if (flipbook) {
+		XwaEffectFlipbookKind flipbook_kind;
+		if (!Effects_ReadFlipbook(file, kind_value, "the layer is skipped", layer->asset, sizeof layer->asset,
+								  &layer->image_group, &flipbook_kind))
+			return 0;
+		kind = flipbook_kind == XWA_EFFECT_FLIPBOOK_SIXWAY ? XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK
+														   : XWA_EFFECT_LAYER_FLAT_FLIPBOOK;
 	}
 	if ((kind == XWA_EFFECT_LAYER_VOLUME && !allow_volume) ||
 		((kind == XWA_EFFECT_LAYER_PARTICLES || kind == XWA_EFFECT_LAYER_RIBBON) && !emitter_keys)) {
-		Effects_Warn(file, map, "a volume's fallback can't be a %s layer; it's skipped", KIND_NAMES[kind]);
+		Effects_Warn(file, map, "a volume's fallback can't be %s; it's skipped", KIND_LABELS[kind]);
 		return 0;
 	}
 	layer->kind = (uint8_t)kind;
 	LayerMaps maps = { map, NULL };
-	const char* kind_name = KIND_NAMES[kind];
-	if (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME || kind == XWA_EFFECT_LAYER_PARTICLES) {
+	if (flipbook) {
+		/* Effects_ReadFlipbook read its name or group */
+	} else if (kind == XWA_EFFECT_LAYER_VOLUME || kind == XWA_EFFECT_LAYER_PARTICLES) {
 		const char* name = AeronConfigNode_Type(kind_value) == AERON_CONFIG_STRING
 							   ? AeronConfigNode_String(kind_value, NULL)
 							   : NULL;
 		if (!name || !XwaNames_ValidName(name) || strlen(name) >= sizeof layer->asset) {
 			Effects_Warn(file, kind_value,
 						 "%s must be a file name of lower-case letters, digits and '_'; the layer is skipped",
-						 kind_name);
+						 kind_key);
 			return 0;
 		}
 		snprintf(layer->asset, sizeof layer->asset, "%s", name);
-	} else if (kind == XWA_EFFECT_LAYER_SPRITE) {
-		/* an image group, or a sprite flipbook file */
-		const char* name = AeronConfigNode_Type(kind_value) == AERON_CONFIG_STRING
-							   ? AeronConfigNode_String(kind_value, NULL)
-							   : NULL;
-		layer->image_group = Effects_IsNumber(kind_value) ? (int)AeronConfigNode_Int(kind_value, 0) : 0;
-		if (layer->image_group <= 0 &&
-			(Effects_IsNumber(kind_value) || !name || !XwaNames_ValidName(name) || strlen(name) >= sizeof layer->asset)) {
-			Effects_Warn(file, kind_value,
-						 "sprite must be the number of an image group, or a file name of lower-case letters, "
-						 "digits and '_'; the layer is skipped");
-			return 0;
-		}
-		if (layer->image_group <= 0)
-			snprintf(layer->asset, sizeof layer->asset, "%s", name);
 	} else if (AeronConfigNode_Type(kind_value) == AERON_CONFIG_MAP) {
 		maps.kind = kind_value;
 		for (size_t i = 0; i < AeronConfigNode_MapCount(kind_value); ++i)
@@ -900,7 +943,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	} else if (AeronConfigNode_Type(kind_value) != AERON_CONFIG_NULL &&
 			   !(AeronConfigNode_Type(kind_value) == AERON_CONFIG_BOOL &&
 				 AeronConfigNode_Bool(kind_value, 0))) {
-		Effects_Warn(file, kind_value, "%s must be a map of its keys; the layer is skipped", kind_name);
+		Effects_Warn(file, kind_value, "%s must be a map of its keys; the layer is skipped", kind_key);
 		return 0;
 	}
 	/* warn about keys that are unknown, or that this kind doesn't take. The kinds' own keys aren't layer
@@ -910,14 +953,14 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		for (size_t i = 0; key_maps[m] && i < AeronConfigNode_MapCount(key_maps[m]); ++i) {
 			const char* key = AeronConfigNode_MapKeyAt(key_maps[m], i);
 			const AeronConfigNode* key_value = AeronConfigNode_MapValueAt(key_maps[m], i);
-			if (m == 0 && strcmp(key, kind_name) == 0)
+			if (m == 0 && strcmp(key, kind_key) == 0)
 				continue;
 			const XwaEffectKeyInfo* info =
-				Effects_KindOf(key) < 0 ? XwaEffectKeys_Find(XWA_EFFECT_KEYS_LAYER, key) : NULL;
+				Effects_IsKindKey(key) ? NULL : XwaEffectKeys_Find(XWA_EFFECT_KEYS_LAYER, key);
 			if (!info)
 				Effects_Warn(file, key_value, "a layer doesn't take %s; it's ignored", key);
 			else if (!XwaEffectKeys_Takes(info, 1u << kind))
-				Effects_Warn(file, key_value, "a %s layer doesn't take %s; it's ignored", kind_name, key);
+				Effects_Warn(file, key_value, "%s doesn't take %s; it's ignored", Effects_LayerLabel(layer), key);
 		}
 	const AeronConfigNode* value;
 	if (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) {
@@ -931,7 +974,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 			return 0;
 		}
 		if ((kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) && layer->image_group == 0) {
-			Effects_Warn(file, map, "a %s needs image_group; the layer is skipped", kind_name);
+			Effects_Warn(file, map, "a %s needs image_group; the layer is skipped", kind_key);
 			return 0;
 		}
 	}
@@ -968,16 +1011,16 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	} else if (size) {
 		const AeronConfigNode* per_pixel = AeronConfigNode_MapGet(size, "per_pixel");
 		Effects_WarnUnknownKeys(file, size, "size", XWA_EFFECT_KEYS_LENGTH,
-								kind == XWA_EFFECT_LAYER_SPRITE ? XWA_EFFECT_WHERE_SPRITE_SIZE
+								kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK ? XWA_EFFECT_WHERE_FLAT_SIZE
 																: XWA_EFFECT_WHERE_OTHER_LENGTH);
 		if (!Effects_ReadLength(file, size, "size", 1, &layer->size))
 			return 0;
-		if (per_pixel && kind == XWA_EFFECT_LAYER_SPRITE &&
+		if (per_pixel && kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK &&
 			!Effects_ReadBool(file, per_pixel, "size.per_pixel", &layer->size.per_pixel))
 			return 0;
 	} else if (kind != XWA_EFFECT_LAYER_PARTICLES &&
 			   (kind != XWA_EFFECT_LAYER_FLASH || layer->image_group != 0)) {
-		Effects_Warn(file, map, "a %s layer needs size; it's skipped", kind_name);
+		Effects_Warn(file, map, "%s needs size; it's skipped", Effects_LayerLabel(layer));
 		return 0;
 	}
 	/* the other keys; a wrong value skips the layer */
@@ -1017,7 +1060,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	if ((value = Effects_LayerKey(&maps, "delay_ms")) && ok)
 		ok = Effects_ReadRangeFrom(file, value, "delay_ms", 0.0f, &layer->delay_ms);
 	if ((value = Effects_LayerKey(&maps, "speed")) && ok &&
-		(kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE ||
+		(kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK || kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK ||
 		 kind == XWA_EFFECT_LAYER_VOLUME)) {
 		if (AeronConfigNode_Type(value) == AERON_CONFIG_MAP) {
 			/* {reference_m, follows_size, times}: the speed follows the size */
@@ -1040,31 +1083,31 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 			ok = Effects_ReadRangeFrom(file, value, "speed", 1e-3f, &layer->speed);
 		}
 	}
-	/* A sprite flipbook file has its own times and plays as a six-way flipbook does; an image group's
+	/* A flat flipbook file has its own times and plays as a six-way flipbook does; an image group's
 	   pictures play at frames_per_s, or over duration_ms. */
-	const int sprite_file = kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group <= 0;
-	const int sprite_group = kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group > 0;
+	const int flat_file = kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && layer->image_group <= 0;
+	const int flat_group = kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && layer->image_group > 0;
 	if (ok && (value = Effects_LayerKey(&maps, "start_ms"))) {
-		if (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_VOLUME || sprite_file)
+		if (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK || kind == XWA_EFFECT_LAYER_VOLUME || flat_file)
 			ok = Effects_ReadRangeFrom(file, value, "start_ms", 0.0f, &layer->start_ms);
-		else if (sprite_group)
+		else if (flat_group)
 			Effects_Warn(file, value, "an image group has no times, so start_ms is ignored");
 	}
-	if (ok && kind == XWA_EFFECT_LAYER_SPRITE && (value = Effects_LayerKey(&maps, "frames_per_s"))) {
-		if (sprite_file) {
+	if (ok && kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && (value = Effects_LayerKey(&maps, "frames_per_s"))) {
+		if (flat_file) {
 			Effects_Warn(file, value, "the flipbook has its own times; use speed. frames_per_s is ignored");
 		} else {
 			ok = Effects_ReadRangeFrom(file, value, "frames_per_s", 1e-3f, &layer->frames_per_s);
 			layer->has_frames_per_s = 1;
 		}
 	}
-	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || sprite_file) && (value = Effects_LayerKey(&maps, "loop")))
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK || flat_file) && (value = Effects_LayerKey(&maps, "loop")))
 		ok = Effects_ReadLoop(file, value, layer);
-	else if (ok && sprite_group && (value = Effects_LayerKey(&maps, "loop")))
+	else if (ok && flat_group && (value = Effects_LayerKey(&maps, "loop")))
 		ok = Effects_ReadBool(file, value, "loop", &layer->loop);
-	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_RIBBON &&
+	if (ok && kind != XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK && kind != XWA_EFFECT_LAYER_VOLUME && kind != XWA_EFFECT_LAYER_RIBBON &&
 		(value = Effects_LayerKey(&maps, "duration_ms"))) {
-		if (sprite_file) {
+		if (flat_file) {
 			Effects_Warn(file, value, "the flipbook has its own times; use speed. duration_ms is ignored");
 		} else {
 			ok = Effects_ReadRangeFrom(file, value, "duration_ms", 1.0f, &layer->duration_ms);
@@ -1073,7 +1116,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 	}
 	if (ok && (kind == XWA_EFFECT_LAYER_FLASH || kind == XWA_EFFECT_LAYER_SHOCKWAVE) &&
 		!layer->has_duration) {
-		Effects_Warn(file, map, "a %s layer needs duration_ms; it's skipped", kind_name);
+		Effects_Warn(file, map, "%s needs duration_ms; it's skipped", Effects_LayerLabel(layer));
 		ok = 0;
 	}
 	if (ok && kind == XWA_EFFECT_LAYER_RIBBON) {
@@ -1092,9 +1135,9 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 				Effects_Warn(file, value, "repeat takes one number; %g is used", (double)repeat.low);
 		}
 	}
-	if (ok && sprite_group && !layer->has_duration && !layer->has_frames_per_s) {
+	if (ok && flat_group && !layer->has_duration && !layer->has_frames_per_s) {
 		Effects_Warn(file, map,
-					 "a sprite layer of an image group needs duration_ms or frames_per_s; it's skipped");
+					 "an image group layer needs duration_ms or frames_per_s; it's skipped");
 		ok = 0;
 	}
 	if (ok && (value = Effects_LayerKey(&maps, "fade_in_ms")))
@@ -1112,7 +1155,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		if (ok && (value = Effects_LayerKey(&maps, "roll_rate_degrees")))
 			ok = Effects_ReadRange(file, value, "roll_rate_degrees", &layer->roll_rate_degrees);
 	}
-	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY || kind == XWA_EFFECT_LAYER_SPRITE) &&
+	if (ok && (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK || kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK) &&
 		(value = Effects_LayerKey(&maps, "mirror"))) {
 		if (Effects_IsName(value, "random"))
 			layer->mirror = XWA_EFFECT_MIRROR_RANDOM;
@@ -1126,7 +1169,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		if (!along)
 			Effects_Warn(file, value, "rotation must be random or {along: AXIS}");
 	}
-	if (ok && kind == XWA_EFFECT_LAYER_SIXWAY) {
+	if (ok && kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) {
 		if ((value = Effects_LayerKey(&maps, "smoke_tint")))
 			ok = Effects_ReadColor(file, value, "smoke_tint", layer->smoke_tint);
 		if (ok && (value = Effects_LayerKey(&maps, "fire_tint")))
@@ -1139,7 +1182,7 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 			ok = Effects_ReadFireRamp(file, value, layer);
 	}
 	if (ok &&
-		(kind == XWA_EFFECT_LAYER_SPRITE || kind == XWA_EFFECT_LAYER_FLASH ||
+		(kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK || kind == XWA_EFFECT_LAYER_FLASH ||
 		 kind == XWA_EFFECT_LAYER_SHOCKWAVE || kind == XWA_EFFECT_LAYER_RIBBON) &&
 		(value = Effects_LayerKey(&maps, "color")))
 		ok = Effects_ReadColor(file, value, "color", layer->color);
@@ -1185,17 +1228,17 @@ static int Effects_ReadLayer(const SourceFile* file, const AeronConfigNode* map,
 		ok = ok && layer->fallback_layer >= 0;
 	}
 	if (!ok) {
-		Effects_Warn(file, map, "the %s layer is skipped", kind_name);
+		Effects_Warn(file, map, "the layer is skipped");
 		return 0;
 	}
 	/* list what a mission will need to load for it */
-	if (kind == XWA_EFFECT_LAYER_SIXWAY)
+	if (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK)
 		Effects_AddName(&s_effects.sixways, &s_effects.sixway_count, &s_effects.sixway_capacity,
 						layer->asset);
 	else if (kind == XWA_EFFECT_LAYER_VOLUME)
 		Effects_AddName(&s_effects.volumes, &s_effects.volume_count, &s_effects.volume_capacity,
 						layer->asset);
-	if (kind == XWA_EFFECT_LAYER_SPRITE)
+	if (kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK)
 		layer->flat = Effects_AddFlat(layer->image_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE,
 									  layer->image_group, layer->asset);
 	else if (kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer < 0)
@@ -1248,7 +1291,7 @@ static int Effects_ReadLayers(const SourceFile* file, const AeronConfigNode* lis
 
 /* The names that an effect's light.from takes besides the name of a light, in the order of XwaEffectLightFrom
    (`curve` is XWA_EFFECT_LIGHT_DEFINED). No light can have one of these names. */
-static const char* const kLightFromNames[] = { "none", "sixway", "volume", "curve" };
+static const char* const kLightFromNames[] = { "none", "flipbook", "volume", "curve" };
 
 static int Effects_IsLightFromName(const char* name) {
 	for (size_t i = 0; i < sizeof kLightFromNames / sizeof kLightFromNames[0]; ++i)
@@ -1383,7 +1426,7 @@ static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node
 			snprintf(light->light_name, sizeof light->light_name, "%s", text);
 			light->from = XWA_EFFECT_LIGHT_DEFINED;
 		} else {
-			Effects_Warn(file, from, "light.from must be sixway, volume, curve, none or the name of a light");
+			Effects_Warn(file, from, "light.from must be flipbook, volume, curve, none or the name of a light");
 			return 0;
 		}
 	}
@@ -1405,15 +1448,15 @@ static int Effects_ReadLight(const SourceFile* file, const AeronConfigNode* node
 	return 1;
 }
 
-/* When the effect's light doesn't say where it comes from: the first six-way flipbook, else the first
-   volume, else none. */
+/* When the effect's light doesn't say where it comes from: the first six-way flipbook layer, else the first
+   volume layer, else none. */
 /* Returns where the light of layers `first` to `first + count - 1` comes from by default: a six-way
-   flipbook when there's one, else a volume, else none. */
+   flipbook layer when there's one, else a volume layer, else none. */
 static uint8_t Effects_LayersLight(int first, int count) {
 	uint8_t from = XWA_EFFECT_LIGHT_NONE;
 	for (int k = first; k < first + count; ++k) {
-		if (s_effects.layers[k].kind == XWA_EFFECT_LAYER_SIXWAY)
-			return XWA_EFFECT_LIGHT_SIXWAY;
+		if (s_effects.layers[k].kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK)
+			return XWA_EFFECT_LIGHT_FLIPBOOK;
 		if (s_effects.layers[k].kind == XWA_EFFECT_LAYER_VOLUME)
 			from = XWA_EFFECT_LIGHT_VOLUME;
 	}
@@ -1425,7 +1468,7 @@ static uint8_t Effects_DefaultLight(const XwaEffect* effect) {
 	for (int v = effect->first_variant; v < effect->first_variant + effect->variant_count; ++v) {
 		const XwaEffectVariant* variant = &s_effects.variants[v];
 		const uint8_t layers = Effects_LayersLight(variant->first_layer, variant->layer_count);
-		if (layers == XWA_EFFECT_LIGHT_SIXWAY)
+		if (layers == XWA_EFFECT_LIGHT_FLIPBOOK)
 			return layers;
 		if (layers == XWA_EFFECT_LIGHT_VOLUME)
 			from = layers;
@@ -1547,7 +1590,7 @@ static int Effects_OnlyLoops(const XwaEffectVariant* variant) {
 		/* a ribbon grows for as long as its effect lasts */
 		if (layer->kind == XWA_EFFECT_LAYER_RIBBON)
 			continue;
-		if (!layer->loop || (layer->kind == XWA_EFFECT_LAYER_SPRITE && layer->has_duration))
+		if (!layer->loop || (layer->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && layer->has_duration))
 			return 0;
 	}
 	return 1;
@@ -1927,29 +1970,16 @@ static int Effects_FindEmitter(const char* name) {
 	return -1;
 }
 
-/* Reads choice `index` of an emitter's look: a flipbook's name, or for a sprite look, also an image group. */
-static int Effects_ReadLookChoice(const SourceFile* file, const AeronConfigNode* node, int sprite,
-								  XwaEffectEmitter* emitter, int index) {
-	const char* name = AeronConfigNode_Type(node) == AERON_CONFIG_STRING ? AeronConfigNode_String(node, NULL) : NULL;
-	if (sprite && Effects_IsNumber(node)) {
-		emitter->look_groups[index] = (int)AeronConfigNode_Int(node, 0);
-		if (emitter->look_groups[index] <= 0) {
-			Effects_Warn(file, node, "look.sprite must be an image group from 1, or a name");
-			return 0;
-		}
-		return 1;
-	}
-	if (!name || !XwaNames_ValidName(name) || strlen(name) >= sizeof emitter->look_assets[index]) {
-		Effects_Warn(file, node, "look.%s must be a file name of lower-case letters, digits and '_'%s",
-					 sprite ? "sprite" : "sixway", sprite ? ", or an image group" : "");
-		return 0;
-	}
-	snprintf(emitter->look_assets[index], sizeof emitter->look_assets[index], "%s", name);
-	return 1;
+/* Reads choice `index` of an emitter's look: a flipbook's name or an image group, and its kind. Returns 0
+   after a warning. */
+static int Effects_ReadLookChoice(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter,
+								  int index, XwaEffectFlipbookKind* kind) {
+	return Effects_ReadFlipbook(file, node, "the look is left out", emitter->look_assets[index],
+								sizeof emitter->look_assets[index], &emitter->look_groups[index], kind);
 }
 
-/* Counts the choices of an emitter's look that are image groups. The others are sprite flipbook files,
-   which have times. */
+/* Counts the choices of an emitter's look that are image groups. The others are flipbook files, which have
+   times. */
 static int Effects_LookGroups(const XwaEffectEmitter* emitter) {
 	int groups = 0;
 	for (int c = 0; c < emitter->look_count; ++c)
@@ -1957,44 +1987,51 @@ static int Effects_LookGroups(const XwaEffectEmitter* emitter) {
 	return groups;
 }
 
-/* Reads an emitter's `look`: none, {sixway: NAME, ...} or {sprite: NAME or GROUP, ...}. A list of up to
-   XWA_EFFECT_LOOK_CHOICES names or groups gives each copy of the layer one of them. It replaces the whole
-   look. */
+/* Reads an emitter's `look`: none, or {flipbook: NAME or GROUP, ...}. A list of up to XWA_EFFECT_LOOK_CHOICES
+   names or groups gives each copy of the layer one of them. The first choice gives the look's kind: its
+   choices are all six-way flipbooks, or all flat flipbooks and image groups, and the others are left out. It
+   replaces the whole look. */
 static int Effects_ReadLook(const SourceFile* file, const AeronConfigNode* node, XwaEffectEmitter* emitter) {
 	Effects_SetLookDefaults(emitter);
 	if (Effects_IsName(node, "none"))
 		return 1;
-	const AeronConfigNode* sixway = AeronConfigNode_MapGet(node, "sixway");
-	const AeronConfigNode* sprite = AeronConfigNode_MapGet(node, "sprite");
-	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP || (sixway != NULL) == (sprite != NULL)) {
-		Effects_Warn(file, node, "look must be none, {sixway: NAME} or {sprite: NAME or GROUP}");
+	const AeronConfigNode* flipbooks = AeronConfigNode_MapGet(node, "flipbook");
+	if (AeronConfigNode_Type(node) != AERON_CONFIG_MAP || !flipbooks) {
+		Effects_Warn(file, node, "look must be none or {flipbook: NAME or GROUP}");
 		return 0;
 	}
-	const AeronConfigNode* name_node = sixway ? sixway : sprite;
-	if (AeronConfigNode_Type(name_node) == AERON_CONFIG_SEQUENCE) {
-		const size_t count = AeronConfigNode_SequenceCount(name_node);
-		if (count < 1 || count > XWA_EFFECT_LOOK_CHOICES) {
-			Effects_Warn(file, name_node, "look.%s takes a list of 1 to %d", sixway ? "sixway" : "sprite",
-						 XWA_EFFECT_LOOK_CHOICES);
-			return 0;
-		}
-		for (size_t i = 0; i < count; ++i)
-			if (!Effects_ReadLookChoice(file, AeronConfigNode_SequenceGet(name_node, i), sprite != NULL, emitter,
-										(int)i))
-				return 0;
-		emitter->look_count = (int)count;
-	} else {
-		if (!Effects_ReadLookChoice(file, name_node, sprite != NULL, emitter, 0))
-			return 0;
-		emitter->look_count = 1;
+	const int list = AeronConfigNode_Type(flipbooks) == AERON_CONFIG_SEQUENCE;
+	const size_t count = list ? AeronConfigNode_SequenceCount(flipbooks) : 1;
+	if (count < 1 || count > XWA_EFFECT_LOOK_CHOICES) {
+		Effects_Warn(file, flipbooks, "look.flipbook takes a list of 1 to %d", XWA_EFFECT_LOOK_CHOICES);
+		return 0;
 	}
-	emitter->look_kind = sixway ? XWA_EFFECT_LOOK_SIXWAY : XWA_EFFECT_LOOK_FLAT;
-	Effects_WarnUnknownKeys(file, node, sixway ? "a six-way look" : "a sprite look", XWA_EFFECT_KEYS_LOOK,
-							sixway ? XWA_EFFECT_WHERE_SIXWAY_LOOK : XWA_EFFECT_WHERE_SPRITE_LOOK);
+	XwaEffectFlipbookKind look = XWA_EFFECT_FLIPBOOK_MISSING;
+	int kept = 0;
+	for (size_t i = 0; i < count; ++i) {
+		const AeronConfigNode* choice = list ? AeronConfigNode_SequenceGet(flipbooks, i) : flipbooks;
+		XwaEffectFlipbookKind kind;
+		if (!Effects_ReadLookChoice(file, choice, emitter, kept, &kind))
+			return 0;
+		if (look == XWA_EFFECT_FLIPBOOK_MISSING)
+			look = kind;
+		if (kind != look) {
+			Effects_Warn(file, choice,
+						 "a look's flipbooks must be all six-way, or all flat and image groups, like its first "
+						 "one; this one is left out");
+			continue;
+		}
+		++kept;
+	}
+	emitter->look_count = kept;
+	const int sixway = look == XWA_EFFECT_FLIPBOOK_SIXWAY;
+	emitter->look_kind = sixway ? XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK : XWA_EFFECT_LOOK_FLAT_FLIPBOOK;
+	Effects_WarnUnknownKeys(file, node, sixway ? "a look of six-way flipbooks" : "a look of flat flipbooks",
+							XWA_EFFECT_KEYS_LOOK, sixway ? XWA_EFFECT_WHERE_SIXWAY_LOOK : XWA_EFFECT_WHERE_FLAT_LOOK);
 	const AeronConfigNode* value;
 	if ((value = AeronConfigNode_MapGet(node, "loop"))) {
 		/* an image group loops all its pictures; a flipbook with times can loop a stretch */
-		if ((sprite && Effects_LookGroups(emitter) > 0) || AeronConfigNode_Type(value) == AERON_CONFIG_BOOL) {
+		if ((!sixway && Effects_LookGroups(emitter) > 0) || AeronConfigNode_Type(value) == AERON_CONFIG_BOOL) {
 			if (!Effects_ReadBool(file, value, "look.loop", &emitter->look_loop))
 				return 0;
 		} else {
@@ -2273,11 +2310,11 @@ static int Effects_ReadEmitterKeys(const SourceFile* file, const AeronConfigNode
 		emitter->trail = -1;
 	}
 	/* `play` that doesn't fit the look plays it over the particle's life: {speed: S} is for flipbooks with
-	   times, {frames_per_s: F} for image groups. When only some of a sprite look's choices don't fit, those
+	   times, {frames_per_s: F} for image groups. When only some of a flat look's choices don't fit, those
 	   play over the particle's life (lx_birth). The warning points at `play`, or at the map when `play` comes
 	   from the emitter that the layer changes. */
-	const int groups = emitter->look_kind == XWA_EFFECT_LOOK_FLAT ? Effects_LookGroups(emitter) : 0;
-	const int files = emitter->look_kind == XWA_EFFECT_LOOK_FLAT ? emitter->look_count - groups : 0;
+	const int groups = emitter->look_kind == XWA_EFFECT_LOOK_FLAT_FLIPBOOK ? Effects_LookGroups(emitter) : 0;
+	const int files = emitter->look_kind == XWA_EFFECT_LOOK_FLAT_FLIPBOOK ? emitter->look_count - groups : 0;
 	if (ok && emitter->play == XWA_EFFECT_PLAY_SPEED && groups > 0) {
 		Effects_Warn(
 			file, play ? play : map,
@@ -2291,9 +2328,9 @@ static int Effects_ReadEmitterKeys(const SourceFile* file, const AeronConfigNode
 		if (groups == 0)
 			emitter->play = XWA_EFFECT_PLAY_LIFE;
 	} else if (ok && emitter->play == XWA_EFFECT_PLAY_FRAMES_PER_S &&
-			   emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+			   emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK) {
 		Effects_Warn(file, play ? play : map,
-					 "a six-way look plays with {speed: S}, not {frames_per_s: F}; it plays "
+					 "a six-way flipbook plays with {speed: S}, not {frames_per_s: F}; it plays "
 					 "over the particles' life");
 		emitter->play = XWA_EFFECT_PLAY_LIFE;
 	}
@@ -2335,10 +2372,10 @@ static void Effects_ReadEmitter(const SourceFile* file, const char* name, const 
 static void Effects_AddLook(int index) {
 	const XwaEffectEmitter* emitter = &s_effects.emitters[index];
 	for (int c = 0; c < emitter->look_count; ++c) {
-		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY)
+		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK)
 			Effects_AddName(&s_effects.sixways, &s_effects.sixway_count, &s_effects.sixway_capacity,
 							emitter->look_assets[c]);
-		else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT)
+		else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT_FLIPBOOK)
 			Effects_AddFlat(emitter->look_groups[c] > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE,
 							emitter->look_groups[c], emitter->look_assets[c]);
 	}
@@ -2357,7 +2394,7 @@ static int Effects_FindLight(const char* name) {
 static void Effects_ReadNamedLight(const SourceFile* file, const char* name, const AeronConfigNode* node) {
 	if (!XwaNames_ValidName(name) || strlen(name) >= XWA_EFFECT_NAME_MAX || Effects_IsLightFromName(name) >= 0) {
 		Effects_Warn(file, node,
-					 "the light name %s must be lower-case letters, digits and '_', and not none, sixway, "
+					 "the light name %s must be lower-case letters, digits and '_', and not none, flipbook, "
 					 "volume or curve; it's skipped",
 					 name);
 		return;
@@ -2544,7 +2581,7 @@ static void Effects_ReadFile(const SourceFile* file, const AeronConfigNode* root
 }
 
 /* Reads how long the flipbook or volume in the mod file `path` plays at speed 1, in seconds: a six-way or
-   sprite flipbook's duration_s, or a volume's frames times its frame_seconds. Returns 0 when the file
+   flat flipbook's duration_s, or a volume's frames times its frame_seconds. Returns 0 when the file
    can't be read. */
 static float Effects_ReadAssetSeconds(const char* path, int volume) {
 	AeronConfigFile* file = NULL;
@@ -2575,7 +2612,7 @@ static float Effects_ReadAssetSeconds(const char* path, int volume) {
 }
 
 /* What the files of the assets say, by path, so that a rebuild reads no file (XwaEffects_Rebuild): the
-   lengths of the six-way flipbooks, the sprite flipbook files and the volumes. A full read clears it. */
+   lengths of the six-way flipbooks, the flat flipbook files and the volumes. A full read clears it. */
 typedef struct AssetFact {
 	char path[192];
 	float value;
@@ -2596,6 +2633,56 @@ static void Effects_KeepAssetFact(const char* path, float value) {
 		return;
 	snprintf(s_assetFacts[s_assetFactCount].path, sizeof s_assetFacts[0].path, "%s", path);
 	s_assetFacts[s_assetFactCount++].value = value;
+}
+
+/* The kinds of the flipbook files that XwaEffects_FlipbookKind read, by name, missing ones included. Like the
+   asset facts, they spare a rebuild from reading files. */
+typedef struct FlipbookFact {
+	char name[XWA_EFFECT_NAME_MAX];
+	uint8_t kind; /* XwaEffectFlipbookKind */
+} FlipbookFact;
+static FlipbookFact* s_flipbookFacts;
+static int s_flipbookFactCount, s_flipbookFactCapacity;
+
+/* Reads the kind of the flipbook file XWA_EFFECTS_FLIPBOOK_DIR/<name>.yaml of the mod. */
+static XwaEffectFlipbookKind Effects_ReadFlipbookKind(const char* name) {
+	char path[192];
+	snprintf(path, sizeof path, "%s/%s.yaml", XWA_EFFECTS_FLIPBOOK_DIR, name);
+	AeronConfigFile* file = NULL;
+	AeronConfigError error;
+	memset(&error, 0, sizeof error);
+	if (!AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_MOD, path, &file, &error))
+		return XWA_EFFECT_FLIPBOOK_MISSING;
+	const AeronConfigNode* kind = AeronConfigNode_MapGet(AeronConfigFile_Root(file), "kind");
+	const char* word = AeronConfigNode_Type(kind) == AERON_CONFIG_STRING ? AeronConfigNode_String(kind, NULL) : NULL;
+	XwaEffectFlipbookKind result = XWA_EFFECT_FLIPBOOK_MISSING;
+	if (word && strcmp(word, "sixway") == 0)
+		result = XWA_EFFECT_FLIPBOOK_SIXWAY;
+	else if (word && strcmp(word, "flat") == 0)
+		result = XWA_EFFECT_FLIPBOOK_FLAT;
+	AeronConfigFile_Destroy(file);
+	return result;
+}
+
+XwaEffectFlipbookKind XwaEffects_FlipbookKind(const char* name) {
+	if (!name || !name[0] || strlen(name) >= XWA_EFFECT_NAME_MAX)
+		return XWA_EFFECT_FLIPBOOK_MISSING;
+	for (int i = 0; i < s_flipbookFactCount; ++i)
+		if (strcmp(s_flipbookFacts[i].name, name) == 0)
+			return (XwaEffectFlipbookKind)s_flipbookFacts[i].kind;
+	const XwaEffectFlipbookKind kind = Effects_ReadFlipbookKind(name);
+	if (Effects_Reserve((void**)&s_flipbookFacts, &s_flipbookFactCapacity, s_flipbookFactCount + 1,
+						sizeof *s_flipbookFacts)) {
+		snprintf(s_flipbookFacts[s_flipbookFactCount].name, sizeof s_flipbookFacts[0].name, "%s", name);
+		s_flipbookFacts[s_flipbookFactCount++].kind = (uint8_t)kind;
+	}
+	return kind;
+}
+
+void XwaEffects_ForgetFlipbooks(void) {
+	free(s_flipbookFacts);
+	s_flipbookFacts = NULL;
+	s_flipbookFactCount = s_flipbookFactCapacity = 0;
 }
 
 /* Returns what Effects_ReadAssetSeconds reads for `path`, reading the file only once. A file that couldn't
@@ -2625,9 +2712,9 @@ static void Effects_MarkEmitter(int index, int trail) {
 	if (!emitter)
 		return;
 	for (int c = 0; c < emitter->look_count; ++c) {
-		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK) {
 			Effects_MarkSixway(emitter->look_assets[c]);
-		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
+		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT_FLIPBOOK) {
 			const int group = emitter->look_groups[c];
 			const int flat = Effects_FindFlat(group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE, group,
 											  emitter->look_assets[c]);
@@ -2646,7 +2733,7 @@ static void Effects_MarkLayers(int first, int count, int depth) {
 		const XwaEffectLayer* layer = &s_effects.layers[k];
 		if (layer->flat >= 0 && layer->flat < s_effects.flat_count)
 			s_effects.flats[layer->flat].used = 1;
-		if (layer->kind == XWA_EFFECT_LAYER_SIXWAY) {
+		if (layer->kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) {
 			Effects_MarkSixway(layer->asset);
 		} else if (layer->kind == XWA_EFFECT_LAYER_VOLUME) {
 			const int index = Effects_NameIndex(s_effects.volumes, s_effects.volume_count, layer->asset);
@@ -2681,7 +2768,7 @@ static void Effects_MarkUsed(void) {
 	}
 }
 
-/* Reads how long the six-way flipbooks, sprite flipbook files and volumes in use play. */
+/* Reads how long the six-way flipbooks, flat flipbook files and volumes in use play. */
 static void Effects_ReadAssetLengths(void) {
 	char path[192];
 	s_effects.sixway_seconds =
@@ -2691,7 +2778,7 @@ static void Effects_ReadAssetLengths(void) {
 	for (int i = 0; s_effects.sixway_seconds && i < s_effects.sixway_count; ++i) {
 		if (!XwaEffects_SixwayUsed(i))
 			continue;
-		snprintf(path, sizeof path, "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.sixways[i]);
+		snprintf(path, sizeof path, "%s/%s.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.sixways[i]);
 		s_effects.sixway_seconds[i] = Effects_AssetSeconds(path, 0);
 	}
 	for (int i = 0; s_effects.volume_seconds && i < s_effects.volume_count; ++i) {
@@ -2703,7 +2790,7 @@ static void Effects_ReadAssetLengths(void) {
 	for (int i = 0; i < s_effects.flat_count; ++i) {
 		if (s_effects.flats[i].kind != XWA_EFFECT_FLAT_FILE || !s_effects.flats[i].used)
 			continue;
-		snprintf(path, sizeof path, "%s/%s_sprite.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.flats[i].name);
+		snprintf(path, sizeof path, "%s/%s.yaml", XWA_EFFECTS_FLIPBOOK_DIR, s_effects.flats[i].name);
 		s_effects.flats[i].seconds = Effects_AssetSeconds(path, 0);
 	}
 }
@@ -2910,7 +2997,7 @@ static int Effects_Build(void) {
 			volumes += XwaEffects_VolumeUsed(i);
 		Aeron_LogInfo(EFFECTS_LOG,
 					  "effects: %d effects, %d emitters, %d lights, rules for %d causes; in use: %d six-way "
-					  "flipbooks, %d sprite flipbooks and image groups, %d volumes",
+					  "flipbooks, %d flat flipbooks and image groups, %d volumes",
 					  s_effects.effect_count, s_effects.emitter_count, s_effects.light_count, rule_count,
 					  sixways, flats, volumes);
 	}
@@ -2929,6 +3016,7 @@ void XwaEffects_Shutdown(void) {
 	free(s_assetFacts);
 	s_assetFacts = NULL;
 	s_assetFactCount = s_assetFactCapacity = 0;
+	XwaEffects_ForgetFlipbooks();
 	Effects_ForgetAssetOrder();
 }
 
@@ -3504,9 +3592,9 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 	double length = 0.0;
 	int index;
 	switch (layer->kind) {
-		case XWA_EFFECT_LAYER_SIXWAY:
+		case XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK:
 		case XWA_EFFECT_LAYER_VOLUME:
-			if (layer->kind == XWA_EFFECT_LAYER_SIXWAY) {
+			if (layer->kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) {
 				if (layer->loop)
 					return -1.0;
 				index = Effects_NameIndex(s_effects.sixways, s_effects.sixway_count, layer->asset);
@@ -3518,9 +3606,9 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 			if (!(timing->play_speed > 0.0f))
 				return -1.0;
 			return timing->delay_s + fmax(length - timing->start_s, 0.0) / timing->play_speed;
-		case XWA_EFFECT_LAYER_SPRITE:
+		case XWA_EFFECT_LAYER_FLAT_FLIPBOOK:
 			if (layer->image_group <= 0) {
-				/* a sprite flipbook file ends as a six-way flipbook does */
+				/* a flat flipbook file ends as a six-way flipbook does */
 				if (layer->loop || !(timing->play_speed > 0.0f))
 					return -1.0;
 				length = layer->flat >= 0 && layer->flat < s_effects.flat_count
@@ -3559,16 +3647,16 @@ static double Effects_CopyEnd(const XwaEffectLayer* layer, const XwaEffectCopyTi
 	}
 }
 
-/* Returns whether `layer` plays a six-way flipbook or a sprite flipbook file. Only these count for
+/* Returns whether `layer` plays a six-way flipbook or a flat flipbook file. Only these count for
    `lifetime_ms: flipbook`. */
 static int Effects_PlaysFlipbook(const XwaEffectLayer* layer) {
-	return layer->kind == XWA_EFFECT_LAYER_SIXWAY ||
-		   (layer->kind == XWA_EFFECT_LAYER_SPRITE && layer->image_group <= 0);
+	return layer->kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK ||
+		   (layer->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && layer->image_group <= 0);
 }
 
 /* Returns when the last copy of layers `first` to `first + count - 1` ends, in seconds, for the lifetime of
    the explosion of `record`, which has an object. Returns 0 when none ends. A layer of variants counts with
-   its variant's layers. With `flipbooks`, only the layers that play a six-way or sprite flipbook count. */
+   its variant's layers. With `flipbooks`, only the layers that play a six-way or flat flipbook file count. */
 static double Effects_LayersEnd(const XwaExplosionRecord* record, uint32_t explosion_id, int first, int count,
 								int flipbooks, int depth) {
 	double seconds = 0.0;

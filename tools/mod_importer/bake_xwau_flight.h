@@ -3,7 +3,7 @@
 
 /* The mod importer's flight art: converts XWAU's flight DAT groups into
  * atlases with game geometry, and the groups that the stock effects animate
- * into sprite flipbooks. */
+ * into flat flipbooks. */
 
 #include "bake_sprites.h"
 #include "flipbooks.h"
@@ -28,7 +28,7 @@ typedef struct BakeXwauFlightOptions {
 typedef struct BakeXwauFlightStats {
 	int atlases;   /* group atlases written */
 	int images;    /* images written into them */
-	int flipbooks; /* sprite flipbooks written */
+	int flipbooks; /* flat flipbooks written */
 	/* The groups that got flipbooks, malloc'd: the caller frees them. */
 	ImportFlipbookGroup* flipbook_groups;
 	int flipbook_group_count;

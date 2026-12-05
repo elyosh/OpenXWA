@@ -1,10 +1,10 @@
 /*
  * An effect's or a variant's light in the inspector (effect_editor_inspector.h). It's special on purpose: its
  * row has one list, which mixes where the light comes from with the named lights: the default, first six-way
- * layer, first volume layer, its own curve, none, and the lights of the `lights` section. The default is
- * marked: for an effect, the light that the game picks from its layers; for a variant, the effect's light.
- * Under the row come the light's strength, unless there is no light, and its curve's settings when it has a
- * curve of its own.
+ * flipbook layer, first volume layer, its own curve, none, and the lights of the `lights` section. The
+ * default is marked: for an effect, the light that the game picks from its layers; for a variant, the
+ * effect's light. Under the row come the light's strength, unless there is no light, and its curve's settings
+ * when it has a curve of its own.
  *
  * After each change, the light is written in its shortest form (Light_Tidy), through the target's tidy. A
  * named light becomes a map with `from` when its strength changes (Light_ToMap).
@@ -21,12 +21,12 @@ namespace {
 
 /* Where an effect's light comes from: what its `from` says, a light of the `lights` section, or, without
    either, the default. */
-enum LightFrom { LIGHT_DEFAULT = 0, LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE, LIGHT_NAMED };
+enum LightFrom { LIGHT_DEFAULT = 0, LIGHT_FLIPBOOK, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE, LIGHT_NAMED };
 
 const char* Light_Label(LightFrom from) {
 	switch (from) {
-		case LIGHT_SIXWAY:
-			return "first six-way layer";
+		case LIGHT_FLIPBOOK:
+			return "first six-way flipbook layer";
 		case LIGHT_VOLUME:
 			return "first volume layer";
 		case LIGHT_CURVE:
@@ -38,21 +38,22 @@ const char* Light_Label(LightFrom from) {
 	}
 }
 
-/* The light that a list of layers gives by default, as the loader finds it: a six-way layer's, else a
-   volume layer's, else none. */
+/* Returns the light that a list of layers gives by default, as the loader finds it: a six-way flipbook
+   layer's, else a volume layer's, else none. */
 LightFrom Light_OfLayers(const AeronConfigNode* layers) {
 	LightFrom from = LIGHT_NONE;
 	for (size_t i = 0; i < AeronConfigNode_SequenceCount(layers); ++i) {
 		const int kind = Ed_LayerKind(AeronConfigNode_SequenceGet(layers, i));
-		if (kind == XWA_EFFECT_LAYER_SIXWAY)
-			return LIGHT_SIXWAY;
+		if (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK)
+			return LIGHT_FLIPBOOK;
 		if (kind == XWA_EFFECT_LAYER_VOLUME)
 			from = LIGHT_VOLUME;
 	}
 	return from;
 }
 
-/* An effect's default light: a six-way layer's in any of its variants, else a volume layer's, else none. */
+/* Returns an effect's default light: a six-way flipbook layer's in any of its variants, else a volume
+   layer's, else none. */
 LightFrom Light_EffectDefault(const AeronConfigNode* effect) {
 	const AeronConfigNode* variants = AeronConfigNode_MapGet(effect, "variants");
 	if (!variants)
@@ -61,7 +62,7 @@ LightFrom Light_EffectDefault(const AeronConfigNode* effect) {
 	for (size_t i = 0; i < AeronConfigNode_SequenceCount(variants); ++i) {
 		const LightFrom layers =
 			Light_OfLayers(AeronConfigNode_MapGet(AeronConfigNode_SequenceGet(variants, i), "layers"));
-		if (layers == LIGHT_SIXWAY)
+		if (layers == LIGHT_FLIPBOOK)
 			return layers;
 		if (layers == LIGHT_VOLUME)
 			from = layers;
@@ -79,8 +80,8 @@ struct LightValue {
 /* The word of `from` that says where the light comes from. */
 const char* Light_Word(LightFrom from) {
 	switch (from) {
-		case LIGHT_SIXWAY:
-			return "sixway";
+		case LIGHT_FLIPBOOK:
+			return "flipbook";
 		case LIGHT_VOLUME:
 			return "volume";
 		case LIGHT_CURVE:
@@ -92,7 +93,7 @@ const char* Light_Word(LightFrom from) {
 	}
 }
 
-/* Reads a `light` as the loader does: none, a light's name, or a map whose `from` is sixway, volume, curve,
+/* Reads a `light` as the loader does: none, a light's name, or a map whose `from` is flipbook, volume, curve,
    none or a light's name. */
 LightValue Light_Read(const AeronConfigNode* value) {
 	LightValue light = { LIGHT_DEFAULT, std::string(), nullptr };
@@ -110,7 +111,7 @@ LightValue Light_Read(const AeronConfigNode* value) {
 	if (AeronConfigNode_Type(from) != AERON_CONFIG_STRING)
 		return light;
 	const std::string word = AeronConfigNode_String(from, "");
-	for (LightFrom known : { LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE })
+	for (LightFrom known : { LIGHT_FLIPBOOK, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE })
 		if (word == Light_Word(known)) {
 			light.from = known;
 			return light;
@@ -144,7 +145,7 @@ void Light_Tidy(AeronConfigNode* holder, bool variant) {
 	/* a bare word other than none is a light's name */
 	const std::string word = AeronConfigNode_String(from, "");
 	if (AeronConfigNode_MapCount(light) == 1 && AeronConfigNode_Type(from) == AERON_CONFIG_STRING &&
-		word != Light_Word(LIGHT_SIXWAY) && word != Light_Word(LIGHT_VOLUME) &&
+		word != Light_Word(LIGHT_FLIPBOOK) && word != Light_Word(LIGHT_VOLUME) &&
 		word != Light_Word(LIGHT_CURVE)) {
 		AeronConfigNode* short_form = XwaEffectDoc_NewString(word.c_str());
 		if (!AeronConfigNode_MapSet(holder, "light", short_form))
@@ -238,7 +239,7 @@ void EdLight_Row(const EdMap& m, const XwaEffectKeyInfo* key) {
 		const bool is_default = now.from == LIGHT_DEFAULT || (!variant && now.from == fallback);
 		if (ImGui::Selectable(first.c_str(), is_default) && now.from != LIGHT_DEFAULT)
 			Light_Choose(target, key->name, variant, now, LIGHT_DEFAULT, std::string());
-		for (LightFrom from : { LIGHT_SIXWAY, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE }) {
+		for (LightFrom from : { LIGHT_FLIPBOOK, LIGHT_VOLUME, LIGHT_CURVE, LIGHT_NONE }) {
 			if (!variant && from == fallback)
 				continue;
 			if (ImGui::Selectable(Light_Label(from), now.from == from) && now.from != from)

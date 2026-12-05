@@ -25,7 +25,7 @@
 /* Returns the number in `value`, or NAN. */
 static double number_of(const cJSON* value) { return cJSON_IsNumber(value) ? value->valuedouble : NAN; }
 
-/* Returns whether sprite layer `layer` plays its image group over time:
+/* Returns whether flipbook layer `layer` plays its image group over time:
  * with frames_per_s above 0, or with duration_ms. A range counts. */
 static int layer_plays(const cJSON* layer) {
 	const cJSON* rate = cJSON_GetObjectItem(layer, "frames_per_s");
@@ -67,27 +67,27 @@ static void add_group(GroupList* list, int group) {
 	list->groups[list->count++] = group;
 }
 
-/* Adds the image groups that `sprite` names: a number, or a list of
- * numbers. A name is a sprite flipbook, not an image group. */
-static void add_groups(GroupList* list, const cJSON* sprite) {
-	if (cJSON_IsNumber(sprite))
-		add_group(list, sprite->valueint);
-	for (const cJSON* item = cJSON_IsArray(sprite) ? sprite->child : NULL; item; item = item->next)
+/* Adds the image groups that `flipbook` names: a number, or a list of
+ * numbers. A name is a flipbook file, not an image group. */
+static void add_groups(GroupList* list, const cJSON* flipbook) {
+	if (cJSON_IsNumber(flipbook))
+		add_group(list, flipbook->valueint);
+	for (const cJSON* item = cJSON_IsArray(flipbook) ? flipbook->child : NULL; item; item = item->next)
 		if (cJSON_IsNumber(item))
 			add_group(list, item->valueint);
 }
 
 /* Adds the groups that `node` and the objects inside it play over time. An
- * object with a `look` is an emitter, and another object with a `sprite` is
- * a layer. */
+ * object with a `look` is an emitter, and another object with a `flipbook`
+ * is a layer. */
 static void add_animated(GroupList* list, const cJSON* node) {
 	if (cJSON_IsObject(node)) {
 		const cJSON* look = cJSON_GetObjectItem(node, "look");
 		if (cJSON_IsObject(look)) {
 			if (look_plays(node))
-				add_groups(list, cJSON_GetObjectItem(look, "sprite"));
+				add_groups(list, cJSON_GetObjectItem(look, "flipbook"));
 		} else if (layer_plays(node)) {
-			add_groups(list, cJSON_GetObjectItem(node, "sprite"));
+			add_groups(list, cJSON_GetObjectItem(node, "flipbook"));
 		}
 	}
 	for (const cJSON* child = node->child; child; child = child->next)
@@ -158,8 +158,8 @@ static cJSON* speed_of(const cJSON* value, double scale, int inverse) {
 	return cJSON_CreateDoubleArray(both, 2);
 }
 
-/* Returns the speed at which a flipbook of `g` plays as sprite layer `layer`
- * played its image group: frames_per_s F gives F / 15.625, and duration_ms D
+/* Returns the speed at which a flipbook of `g` plays as layer `layer` played
+ * its image group: frames_per_s F gives F / 15.625, and duration_ms D
  * gives images × 64 / D, as a flipbook lasts its images × 64 ms. Returns
  * NULL at speed 1, the default. */
 static cJSON* layer_speed(const cJSON* layer, const ImportFlipbookGroup* g) {
@@ -175,7 +175,7 @@ static cJSON* layer_speed(const cJSON* layer, const ImportFlipbookGroup* g) {
 	return speed;
 }
 
-/* Returns a copy of sprite layer `layer` that plays flipbook `name` of `g`,
+/* Returns a copy of layer `layer` that plays flipbook `name` of `g`,
  * with `speed` in place of frames_per_s and duration_ms, so that it plays as
  * fast as the image group did. Leaves out `when` for a variant's layer, as
  * its layer of variants keeps it. */
@@ -184,8 +184,8 @@ static cJSON* flipbook_layer(const cJSON* layer, const ImportFlipbookGroup* g, c
 	cJSON* out = cJSON_CreateObject();
 	int timed = 0;
 	for (const cJSON* key = layer->child; key; key = key->next) {
-		if (is_key(key, "sprite")) {
-			cJSON_AddStringToObject(out, "sprite", name);
+		if (is_key(key, "flipbook")) {
+			cJSON_AddStringToObject(out, "flipbook", name);
 		} else if (is_key(key, "frames_per_s") || is_key(key, "duration_ms")) {
 			cJSON* speed = timed ? NULL : layer_speed(layer, g);
 			timed = 1;
@@ -198,7 +198,7 @@ static cJSON* flipbook_layer(const cJSON* layer, const ImportFlipbookGroup* g, c
 	return out;
 }
 
-/* Returns the layer that plays `g`'s flipbooks in place of sprite layer
+/* Returns the layer that plays `g`'s flipbooks in place of image group layer
  * `layer`. A group with alternative sets gets a layer of variants, one per
  * flipbook with the same weight, which keeps the layer's `when`.
  * `first_follows` says that the layer is the first of its list and has
@@ -230,27 +230,58 @@ static cJSON* flipbook_layers(const cJSON* layer, const ImportFlipbookGroup* g, 
 	return out;
 }
 
+/* Returns `value` × `factor`, rounded to 6 significant digits, as in the
+ * stock effects file. */
+static double scaled(double value, double factor) {
+	char text[32];
+	snprintf(text, sizeof text, "%.6g", value * factor);
+	return strtod(text, NULL);
+}
+
+/* Multiplies `value`, a number or a [low, high] range, by `factor`. */
+static void scale_range(cJSON* value, double factor) {
+	if (cJSON_IsNumber(value))
+		cJSON_SetNumberValue(value, scaled(value->valuedouble, factor));
+	for (cJSON* item = cJSON_IsArray(value) ? value->child : NULL; item; item = item->next)
+		if (cJSON_IsNumber(item))
+			cJSON_SetNumberValue(item, scaled(item->valuedouble, factor));
+}
+
+/* Multiplies the size_m of `emitter` by `factor`: a number or a range, or
+ * the start and end of {start, end, power}. */
+static void scale_size(cJSON* emitter, double factor) {
+	cJSON* size = cJSON_GetObjectItem(emitter, "size_m");
+	if (cJSON_IsObject(size)) {
+		scale_range(cJSON_GetObjectItem(size, "start"), factor);
+		scale_range(cJSON_GetObjectItem(size, "end"), factor);
+	} else {
+		scale_range(size, factor);
+	}
+}
+
 /* Makes the look of `emitter` show the flipbooks of its groups that have
  * them, with all of a group's flipbooks in the list, or only its own when
  * the list would be too long. A play of {frames_per_s: F} becomes
- * {speed: F / 15.625}. */
+ * {speed: F / 15.625}. size_m is multiplied by box_px / width of the first
+ * group's own flipbook (ImportFlipbooks_WriteEffects). */
 static void rewrite_look(Rewrite* r, cJSON* emitter) {
 	cJSON* look = cJSON_GetObjectItem(emitter, "look");
-	cJSON* sprite = cJSON_GetObjectItem(look, "sprite");
-	if (!sprite || !look_plays(emitter))
+	cJSON* choices = cJSON_GetObjectItem(look, "flipbook");
+	if (!choices || !look_plays(emitter))
 		return;
-	const cJSON* first = cJSON_IsArray(sprite) ? sprite->child : sprite;
-	int names = 0, found = 0;
-	for (const cJSON* item = first; item; item = cJSON_IsArray(sprite) ? item->next : NULL) {
+	const cJSON* first = cJSON_IsArray(choices) ? choices->child : choices;
+	const ImportFlipbookGroup* sized = NULL;
+	int names = 0;
+	for (const cJSON* item = first; item; item = cJSON_IsArray(choices) ? item->next : NULL) {
 		const ImportFlipbookGroup* g = find_group(r, item);
 		names += g ? g->count : 1;
-		found |= g != NULL;
+		sized = sized ? sized : g;
 	}
-	if (!found)
+	if (!sized)
 		return;
 	const int all = names <= LOOK_CHOICES;
 	cJSON* list = cJSON_CreateArray();
-	for (const cJSON* item = first; item; item = cJSON_IsArray(sprite) ? item->next : NULL) {
+	for (const cJSON* item = first; item; item = cJSON_IsArray(choices) ? item->next : NULL) {
 		const ImportFlipbookGroup* g = find_group(r, item);
 		for (int i = 0; g && i < (all ? g->count : 1); ++i)
 			cJSON_AddItemToArray(list, cJSON_CreateString(g->names[i]));
@@ -262,7 +293,9 @@ static void rewrite_look(Rewrite* r, cJSON* emitter) {
 		cJSON_Delete(list);
 		list = only;
 	}
-	cJSON_ReplaceItemInObjectCaseSensitive(look, sprite->string, list);
+	cJSON_ReplaceItemInObjectCaseSensitive(look, choices->string, list);
+	if (sized->width > 0 && sized->box_px > 0)
+		scale_size(emitter, (double)sized->box_px / sized->width);
 	cJSON* play = cJSON_GetObjectItem(emitter, "play");
 	cJSON* rate = cJSON_IsObject(play) ? cJSON_GetObjectItem(play, "frames_per_s") : NULL;
 	cJSON* speed = rate ? speed_of(rate, 1.0 / IMPORT_FLIPBOOK_FPS, 0) : NULL;
@@ -276,14 +309,14 @@ static void rewrite_look(Rewrite* r, cJSON* emitter) {
 
 /* Makes `node` and the objects inside it play flipbooks in place of the
  * groups that have them: an object with a `look` is an emitter, and another
- * object with a `sprite` is a layer. */
+ * object with a `flipbook` is a layer. */
 static void rewrite(Rewrite* r, cJSON* node) {
 	if (cJSON_IsObject(node) && cJSON_IsObject(cJSON_GetObjectItem(node, "look")))
 		rewrite_look(r, node);
 	for (cJSON* child = node->child; child;) {
 		cJSON* next = child->next;
 		const ImportFlipbookGroup* g = cJSON_IsObject(child) && !is_key(child, "look") && layer_plays(child)
-										   ? find_group(r, cJSON_GetObjectItem(child, "sprite"))
+										   ? find_group(r, cJSON_GetObjectItem(child, "flipbook"))
 										   : NULL;
 		if (g) {
 			const cJSON* motion = cJSON_GetObjectItem(child, "motion");
@@ -493,7 +526,7 @@ int ImportFlipbooks_WriteEffects(const char* stock_path, const char* path, const
 		return 0;
 	}
 	fputs("# Written by the OpenXWA mod importer: OpenXWA's stock emitters and effects that play\n"
-		  "# image groups of this mod, changed to play the mod's sprite flipbooks (flipbooks/).\n"
+		  "# image groups of this mod, changed to play the mod's flat flipbooks (flipbooks/).\n"
 		  "# They replace the stock ones with the same names. Importing the mod again replaces this\n"
 		  "# file.\n",
 		  file);

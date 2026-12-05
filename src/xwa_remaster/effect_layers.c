@@ -105,9 +105,10 @@ typedef struct LxCopy {
 	int layer_index; /* for XwaEffects_Layer */
 	uint32_t copy_index;
 	uint8_t kind, mirror, motion, linger, loop;
-	/* In scene units. A six-way flipbook's or a volume's size is the largest box of its smoke; a sprite's is
-	   the width of its group's widest image; a flash's is its image's width; a shockwave's is its width at
-	   the start and at the end. */
+	/* In scene units. A six-way flipbook's or a volume's size is the largest box of its smoke. A flat
+	   flipbook file's is the largest box of its visible pixels, and an image group's is the width of its
+	   widest image. A flash's is its image's width, and a shockwave's is its width at the start and at the
+	   end. */
 	float size, size_end;
 	/* from the explosion to the copy, in the world: the layer's offset plus the copy's place in the spread */
 	float offset[3];
@@ -140,7 +141,7 @@ typedef struct LxCopy {
 	float previous_half_width, previous_half_height, previous_roll;
 	uint32_t previous_frame;
 	/* A volume copy's fallback is drawn only where the volume isn't: fallback_for_copy is that copy's index,
-	   -1 otherwise. A fallback without its own layer draws the volume's sprite flipbook, the volume layer's
+	   -1 otherwise. A fallback without its own layer draws the volume's own flipbook, the volume layer's
 	   `flat`. */
 	int fallback_for_copy;
 	uint8_t draws_volume_flipbook;
@@ -333,9 +334,9 @@ typedef struct LxOriginal {
 } LxOriginal;
 
 /* A flat flipbook of the pool, in the order of XwaEffects_FlatAt. `source` is where its pictures come from
-   now: the path of the atlas or of the sprite flipbook in the mod folder, without its extension, "original",
-   or "" for none. A sprite flipbook's file is `yaml`, which the pool reads; an image group's pictures are
-   `flat`. */
+   now: the path of the atlas or of the flat flipbook file in the mod folder, without its extension,
+   "original", or "" for none. A flat flipbook file is `yaml`, which the pool reads; an image group's
+   pictures are `flat`. */
 typedef struct LxFlat {
 	char source[192];
 	char yaml[208];
@@ -345,7 +346,7 @@ typedef struct LxFlat {
 	char (*paths)[208];
 	uint8_t owns; /* pages and frames are its own, not an LxOriginal's */
 	/* an image group's: each picture's width and height in the game's units, as the flight view sizes an
-	   image group's images (classic_w and classic_h), and the widest one's width. A sprite flipbook's
+	   image group's images (classic_w and classic_h), and the widest one's width. A flat flipbook file's
 	   pictures have the size the pool gives. */
 	float* sizes;
 	float widest;
@@ -369,6 +370,9 @@ static struct {
 	int* emitter_look;
 	int* emitter_flipbook;
 	int emitter_count;
+	/* For each look in the rings: how much wider its picture is than the largest box of what it shows. A
+	   particle's size is that box, so its birth's sizes are multiplied by this (lx_birth). */
+	float look_picture_per_box[AERON_PARTICLE_LOOKS_MAX];
 	/* the particles that carry a trail, and those left out since the flight began because there were too many */
 	LxCarrier* carriers;
 	int carrier_count, carriers_dropped;
@@ -745,8 +749,8 @@ static void lx_encode_flat_originals(XwaRemasterAssets* assets) {
 	free(groups);
 }
 
-/* Finds the source of flat flipbook `index` without loading it (see lx_group_source). A sprite flipbook
-   file and a volume's sprite flipbook only have their file. */
+/* Finds the source of flat flipbook `index` without loading it (see lx_group_source). A flat flipbook
+   file and a volume's own flipbook only have their file. */
 static void lx_flat_source(XwaRemasterAssets* assets, int index, char* source, size_t size) {
 	const char* name = "";
 	int group = 0;
@@ -756,10 +760,10 @@ static void lx_flat_source(XwaRemasterAssets* assets, int index, char* source, s
 	else if (kind == XWA_EFFECT_FLAT_VOLUME)
 		snprintf(source, size, "%s/%s_flipbook", XWA_EFFECTS_VOLUME_DIR, name);
 	else
-		snprintf(source, size, "%s/%s_sprite", XWA_EFFECTS_FLIPBOOK_DIR, name);
+		snprintf(source, size, "%s/%s", XWA_EFFECTS_FLIPBOOK_DIR, name);
 }
 
-/* Sets up flat flipbook `flat` from its source: a sprite flipbook file, which the pool reads, or an image
+/* Sets up flat flipbook `flat` from its source: a flat flipbook file, which the pool reads, or an image
    group's atlas and its KTX2 pages in the mod folder, or the original game's pictures, with each picture's
    size in the game's units. Returns 0, after a warning, when it can't be read. */
 static int lx_make_flat(XwaRemasterAssets* assets, int index, LxFlat* flat) {
@@ -837,7 +841,7 @@ static int lx_make_flat(XwaRemasterAssets* assets, int index, LxFlat* flat) {
 }
 
 /* Makes the pool's sources: the six-way flipbook files first, whose paths go in `paths`, then the flat
-   flipbooks, which it sets up now: sprite flipbook files and image groups' pictures. An asset that no effect
+   flipbooks, which it sets up now: flat flipbook files and image groups' pictures. An asset that no effect
    uses gets an empty source, so the pool loads nothing for it. */
 static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char (*paths)[192]) {
 	const int sixways = XwaEffects_SixwayCount(), flats = XwaEffects_FlatCount();
@@ -850,8 +854,7 @@ static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char 
 	for (int i = 0; sources && paths && i < sixways; ++i) {
 		if (!XwaEffects_SixwayUsed(i))
 			continue;
-		snprintf(paths[i], sizeof paths[i], "%s/%s_sixway.yaml", XWA_EFFECTS_FLIPBOOK_DIR,
-				 XwaEffects_SixwayAt(i));
+		snprintf(paths[i], sizeof paths[i], "%s/%s.yaml", XWA_EFFECTS_FLIPBOOK_DIR, XwaEffects_SixwayAt(i));
 		sources[i] = (AeronFlipbookPoolSource) { Aeron_GetVfs(), AERON_VFS_ROOT_MOD, paths[i], NULL };
 	}
 	lx_encode_flat_originals(assets);
@@ -868,6 +871,22 @@ static AeronFlipbookPoolSource* lx_pool_sources(XwaRemasterAssets* assets, char 
 }
 
 /* ---- the particles' looks and rings ---- */
+
+/* Returns how much wider the pictures of flipbook `flipbook` of the pool are than the largest box of what
+   they show: picture_m / box_m for a six-way flipbook, and the picture's width over box_px for a flat
+   flipbook file. Returns 1 for an image group, whose size is its picture's width. */
+static float lx_picture_per_box(int flipbook) {
+	const AeronSixwayFlipbook* sixway = AeronFlipbookPool_Flipbook(g.pool, flipbook);
+	if (sixway) {
+		const float box = AeronSixwayFlipbook_BoxSize(sixway);
+		return box > 0.0f ? AeronSixwayFlipbook_PictureSize(sixway) / box : 1.0f;
+	}
+	int w = 0, h = 0;
+	const int box = AeronFlipbookPool_BoxSize(g.pool, flipbook);
+	if (box > 0 && AeronFlipbookPool_PictureSize(g.pool, flipbook, 0, &w, &h))
+		return (float)w / (float)box;
+	return 1.0f;
+}
 
 /* Makes each emitter's look in the rings from its look in the file, and sets the rings' looks. Emitters with the
    same look share it. */
@@ -889,11 +908,11 @@ static void lx_make_looks(void) {
 		if (choice >= emitter->look_count)
 			continue;
 		int flipbook = -1;
-		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK) {
 			flipbook = lx_flipbook_index(emitter->look_assets[choice]);
 			if (!AeronFlipbookPool_Flipbook(g.pool, flipbook))
 				flipbook = -1;
-		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT) {
+		} else if (emitter->look_kind == XWA_EFFECT_LOOK_FLAT_FLIPBOOK) {
 			const int wanted_group = emitter->look_groups[choice];
 			const int wanted = wanted_group > 0 ? XWA_EFFECT_FLAT_GROUP : XWA_EFFECT_FLAT_FILE;
 			for (int k = 0; k < XwaEffects_FlatCount() && flipbook < 0; ++k) {
@@ -914,7 +933,7 @@ static void lx_make_looks(void) {
 		look.flipbook = flipbook;
 		AeronSceneSixwaySpriteLook_Default(&look.look);
 		look.look.mirror = emitter->mirror == XWA_EFFECT_MIRROR_YES;
-		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY) {
+		if (emitter->look_kind == XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK) {
 			look.flow = 1;
 			look.smoke_lighting = emitter->smoke_lighting;
 			if (emitter->look_loop) {
@@ -928,7 +947,7 @@ static void lx_make_looks(void) {
 			memcpy(look.look.fire_ramp_at, emitter->fire_ramp_at, sizeof emitter->fire_ramp_at);
 			memcpy(look.look.fire_ramp_color, emitter->fire_ramp_color, sizeof emitter->fire_ramp_color);
 		} else if (AeronFlipbookPool_Duration(g.pool, flipbook) > 0.0f) {
-			/* a sprite flipbook, with times */
+			/* a flat flipbook file, with times */
 			look.flow = 1;
 			if (emitter->look_loop) {
 				look.loop.from = 0.001f * emitter->loop_from_ms;
@@ -946,6 +965,8 @@ static void lx_make_looks(void) {
 				++left_out;
 				continue;
 			}
+			/* looks that are the same show the same flipbook, so they share this */
+			g.look_picture_per_box[count] = lx_picture_per_box(flipbook);
 			looks[count++] = look;
 		}
 		g.emitter_look[entry] = (int)index;
@@ -989,12 +1010,13 @@ static void lx_warn_about_fire_ramps(void) {
 				if (layer->kind == XWA_EFFECT_LAYER_VOLUME && layer->fallback_layer >= 0)
 					layer = XwaEffects_Layer(layer->fallback_layer);
 				const AeronSixwayFlipbook* flipbook =
-					layer->kind == XWA_EFFECT_LAYER_SIXWAY ? lx_find_flipbook(layer->asset) : NULL;
+					layer->kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK ? lx_find_flipbook(layer->asset) : NULL;
 				if (flipbook && layer->fire_ramp_count > 0 && !(AeronSixwayFlipbook_FirePeak(flipbook) > 0.0f))
 					Aeron_LogWarn(
 						LX_LOG,
 						"effects: effect %s: the flipbook %s doesn't have its brightest fire "
-						"(fire_peak), so fire_ramp is ignored. Bake it again with effect_bake sixway.",
+						"(fire_peak), so fire_ramp is ignored. Bake it again with effect_bake "
+						"sixway-flipbook.",
 						effect->name, layer->asset);
 			}
 		}
@@ -1107,14 +1129,14 @@ int XwaEffectLayers_Load(XwaRemasterAssets* assets) {
 	if (XwaEffects_Count())
 		Aeron_LogInfo(
 			LX_LOG,
-			"effects: %d effects; loaded %d of %d six-way flipbooks and %d of %d sprite flipbooks and image "
+			"effects: %d effects; loaded %d of %d six-way flipbooks and %d of %d flat flipbooks and image "
 			"groups in use",
 			XwaEffects_Count(), loaded, used, flat_loaded, flat_used);
 	lx_note_loaded_assets();
 	return XwaEffects_Count();
 }
 
-int XwaEffectLayers_DrawsSixway(void) {
+int XwaEffectLayers_DrawsFlipbooks(void) {
 	for (int i = 0; i < g.flipbook_count; ++i)
 		if (AeronFlipbookPool_Flipbook(g.pool, i))
 			return 1;
@@ -1151,7 +1173,7 @@ void XwaEffectLayers_PrepareMission(XwaRemasterAssets* assets) {
 	if (paths && sources && !AeronFlipbookPool_LoadFlat(g.pool, sources, count + flats))
 		Aeron_LogWarn(
 			LX_LOG,
-			"effects: the sprite flipbooks and image groups can't be loaded again, so sprite layers and "
+			"effects: the flat flipbooks and image groups can't be loaded again, so their layers and "
 			"particles aren't drawn");
 	free(paths);
 	free(sources);
@@ -1224,26 +1246,30 @@ int XwaEffectLayers_Draws(const XwaFlightObject* f) {
 	return f && f->genus == XWA_SNAP_GENUS_EXPLOSION && f->object_type != XWA_SNAP_TYPE_LIGHTING_1000;
 }
 
-/* Gets how many pictures flat flipbook `flat` (in the order of XwaEffects_FlatAt) has, and the width of
-   its widest one: an image group's in the game's units, a sprite flipbook's in its pixels. Returns 0 when
-   the pool doesn't have it. */
-static int lx_flat_size(int flat, int* images, float* widest) {
+/* Gets how many pictures flat flipbook `flat` (in the order of XwaEffects_FlatAt) has, and the width that
+   its size describes. For a flat flipbook file, that's its box_px, the largest side of the box of its
+   visible pixels, in its pixels; or its pictures' width when the file has no box_px. For an image group,
+   it's the width of its widest image, in the game's units. Returns 0 when the pool doesn't have it. */
+static int lx_flat_size(int flat, int* images, float* box) {
 	if (flat < 0 || flat >= g.flat_count || !AeronFlipbookPool_IsFlat(g.pool, g.flipbook_count + flat))
 		return 0;
 	if (g.flats[flat].yaml[0]) {
 		int w = 0, h = 0;
+		const int box_px = AeronFlipbookPool_BoxSize(g.pool, g.flipbook_count + flat);
 		*images = AeronFlipbookPool_FrameCount(g.pool, g.flipbook_count + flat);
-		*widest = AeronFlipbookPool_PictureSize(g.pool, g.flipbook_count + flat, 0, &w, &h) ? (float)w : 0.0f;
-		return *images > 0 && *widest > 0.0f;
+		*box = AeronFlipbookPool_PictureSize(g.pool, g.flipbook_count + flat, 0, &w, &h)
+				   ? (float)(box_px > 0 ? box_px : w)
+				   : 0.0f;
+		return *images > 0 && *box > 0.0f;
 	}
 	if (!g.flats[flat].sizes || !(g.flats[flat].widest > 0.0f))
 		return 0;
-	*images = g.flats[flat].flat.frame_count, *widest = g.flats[flat].widest;
+	*images = g.flats[flat].flat.frame_count, *box = g.flats[flat].widest;
 	return *images > 0;
 }
 
 /* Returns how long flat flipbook `flat` (in the order of XwaEffects_FlatAt) plays at speed 1, in seconds:
-   a sprite flipbook's duration. Returns 0 for an image group, which has no times, and when the pool
+   a flat flipbook file's duration. Returns 0 for an image group, which has no times, and when the pool
    doesn't have it. */
 static float lx_flat_seconds(int flat) {
 	return flat >= 0 && flat < g.flat_count ? AeronFlipbookPool_Duration(g.pool, g.flipbook_count + flat)
@@ -1871,7 +1897,7 @@ static void lx_add_layer_copies(LxEffect* effect, int layer_index, int fallback_
 static float lx_copy_end_time(const LxCopy* copy) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	switch (copy->kind) {
-		case XWA_EFFECT_LAYER_SIXWAY: {
+		case XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK: {
 			const AeronSixwayFlipbook* flipbook = lx_find_flipbook(layer->asset);
 			if (copy->loop)
 				return INFINITY;
@@ -1885,9 +1911,9 @@ static float lx_copy_end_time(const LxCopy* copy) {
 					   : 0.0f;
 			return copy->delay_s + fmaxf(length - copy->start_s, 0.0f) / copy->play_speed;
 		}
-		case XWA_EFFECT_LAYER_SPRITE: {
+		case XWA_EFFECT_LAYER_FLAT_FLIPBOOK: {
 			if (g.flats && layer->flat >= 0 && layer->flat < g.flat_count && g.flats[layer->flat].yaml[0]) {
-				/* a sprite flipbook ends as a six-way flipbook does */
+				/* a flat flipbook file ends as a six-way flipbook does */
 				if (copy->loop)
 					return INFINITY;
 				return copy->delay_s +
@@ -1901,8 +1927,8 @@ static float lx_copy_end_time(const LxCopy* copy) {
 				return copy->delay_s;
 			/* each image once, at frames_per_s; nothing when its flat flipbook isn't loaded */
 			int images = 0;
-			float widest = 0.0f;
-			if (!lx_flat_size(layer->flat, &images, &widest))
+			float box = 0.0f;
+			if (!lx_flat_size(layer->flat, &images, &box))
 				return copy->delay_s;
 			return copy->delay_s + (float)images / (copy->frames_per_s * copy->play_speed);
 		}
@@ -1936,7 +1962,8 @@ static int lx_layer_muted(const LxEffect* effect, const XwaEffectLayer* layer) {
 }
 
 /* Adds the fallback of volume copy `volume_copy`, in its place: its layer's `fallback`, or the volume's
-   sprite flipbook drawn as a sprite, at the volume's time. */
+   own flipbook drawn as a flat sprite, at the volume's time. It keeps the volume copy's size, so
+   lx_copy_image draws the flipbook's box_px as big as the volume's smoke. */
 static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(effect->copies[volume_copy].layer_index);
 	const int first = effect->copy_count;
@@ -1967,7 +1994,7 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 	effect->copies = grown;
 	LxCopy* fallback = &effect->copies[effect->copy_count++];
 	*fallback = effect->copies[volume_copy];
-	fallback->kind = XWA_EFFECT_LAYER_SPRITE;
+	fallback->kind = XWA_EFFECT_LAYER_FLAT_FLIPBOOK;
 	fallback->draws_volume_flipbook = 1;
 	fallback->fallback_for_copy = volume_copy;
 	fallback->mirror = 0;
@@ -2330,7 +2357,7 @@ static uint32_t lx_add_volume_layer(const XwaEffectLayersFrame* frame, const LxE
 }
 
 /* Returns the stretch of the flipbook that layer `layer` loops over, in seconds of the flipbook, which
-   lasts `duration`, for a six-way layer or a sprite layer of a sprite flipbook. Returns all zero when it
+   lasts `duration`. The layer shows a six-way flipbook or a flat flipbook file. Returns all zero when it
    doesn't loop. */
 static AeronSixwayFlipbookLoop lx_loop(const XwaEffectLayer* layer, float duration) {
 	AeronSixwayFlipbookLoop loop = { 0.0f, 0.0f, 0.0f };
@@ -2364,20 +2391,20 @@ static void lx_copy_position(LxEffect* effect, LxCopy* copy, float t, double out
 		out[i] += d[i] / distance * moved;
 }
 
-/* Finds what a sprite, flash or shockwave copy shows at `since_start` seconds after the copy started, and
-   its half width and height. It shows flat flipbook *flat (in the order of XwaEffects_FlatAt), its layer's
-   `flat`, at *time in the flipbook's seconds, looping over *loop (all zero for none). An image group has
-   no times: its picture i shows from i / *frames_per_s. A sprite flipbook plays as a six-way flipbook
-   does, and a volume's sprite flipbook at the volume's time. Returns 0 when it has nothing to show, as for
-   a flash without an image. */
+/* Finds what a flat flipbook, flash or shockwave copy shows at `since_start` seconds after the copy
+   started, and its half width and height. It shows flat flipbook *flat (in the order of XwaEffects_FlatAt),
+   its layer's `flat`, at *time in the flipbook's seconds, looping over *loop (all zero for none). An image
+   group has no times: its picture i shows from i / *frames_per_s. A flat flipbook file plays as a six-way
+   flipbook does, and a volume's own flipbook at the volume's time. Returns 0 when it has nothing to show,
+   as for a flash without an image. */
 static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time,
 						 AeronSixwayFlipbookLoop* loop, float* frames_per_s, float* half_width,
 						 float* half_height) {
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	int images = 0;
-	float widest = 0.0f;
+	float box = 0.0f;
 	*flat = layer->flat;
-	if (!lx_flat_size(*flat, &images, &widest))
+	if (!lx_flat_size(*flat, &images, &box))
 		return 0;
 	*loop = (AeronSixwayFlipbookLoop) { 0.0f, 0.0f, 0.0f };
 	*frames_per_s = 1.0f;
@@ -2388,7 +2415,7 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time
 		*time = since_start * copy->play_speed + copy->start_s;
 		if (!copy->draws_volume_flipbook)
 			*loop = lx_loop(layer, lx_flat_seconds(*flat));
-	} else if (copy->kind == XWA_EFFECT_LAYER_SPRITE && copy->frames_per_s > 0.0f) {
+	} else if (copy->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && copy->frames_per_s > 0.0f) {
 		*frames_per_s = copy->frames_per_s;
 		*time = since_start * copy->play_speed;
 		image = (int)floorf(*time * *frames_per_s);
@@ -2400,7 +2427,7 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time
 		} else if (image >= images) {
 			return 0;
 		}
-	} else if (copy->kind == XWA_EFFECT_LAYER_SPRITE) {
+	} else if (copy->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK) {
 		/* each image once over its duration */
 		*time = 0.0f;
 		if (copy->duration_s > 0.0f) {
@@ -2413,9 +2440,9 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time
 		image = layer->frame - 1;
 	}
 	image = image < 0 ? 0 : image >= images ? images - 1 : image;
-	if (!file && copy->kind != XWA_EFFECT_LAYER_SPRITE)
+	if (!file && copy->kind != XWA_EFFECT_LAYER_FLAT_FLIPBOOK)
 		*time = (float)image;
-	float w = widest, h = widest;
+	float w = box, h = box;
 	if (file) {
 		int pw = 0, ph = 0;
 		if (AeronFlipbookPool_PictureSize(g.pool, g.flipbook_count + *flat, 0, &pw, &ph))
@@ -2427,11 +2454,14 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time
 					  ? copy->size + (copy->size_end - copy->size) *
 										 fminf(fmaxf(since_start / copy->duration_s, 0.0f), 1.0f)
 					  : copy->size;
-	/* a size per pixel of the widest image */
-	if (copy->kind == XWA_EFFECT_LAYER_SPRITE && !copy->draws_volume_flipbook && layer->size.per_pixel)
-		width *= widest;
-	/* A sprite's size is its widest image's; its other images keep their width relative to it. */
-	*half_width = 0.5f * width * (copy->kind == XWA_EFFECT_LAYER_SPRITE && widest > 0.0f ? w / widest : 1.0f);
+	/* with per_pixel, the size is a length per pixel of the picture */
+	if (copy->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && !copy->draws_volume_flipbook && layer->size.per_pixel)
+		width *= box;
+	/* A flat flipbook's size is the width of its box: box_px for a file or a volume's own flipbook, and the
+	   widest image for an image group. The picture keeps its width relative to the box, so a file's picture
+	   is wider than its size, and an image group's narrower images draw narrower. */
+	*half_width =
+		0.5f * width * (copy->kind == XWA_EFFECT_LAYER_FLAT_FLIPBOOK && box > 0.0f ? w / box : 1.0f);
 	*half_height = w > 0.0f ? *half_width * h / w : *half_width;
 	return 1;
 }
@@ -2467,7 +2497,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	float time = 0.0f, frames_per_s = 1.0f;
 	AeronSixwayFlipbookLoop loop = { 0.0f, 0.0f, 0.0f };
 	int flat = -1;
-	if (copy->kind == XWA_EFFECT_LAYER_SIXWAY) {
+	if (copy->kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) {
 		flipbook = lx_find_flipbook(layer->asset);
 		if (!flipbook || !(AeronSixwayFlipbook_BoxSize(flipbook) > 0.0f))
 			return;
@@ -2521,7 +2551,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	item->time = time;
 	item->loop = loop;
 	if (flipbook) {
-		item->kind = XWA_EFFECT_ITEM_SIXWAY;
+		item->kind = XWA_EFFECT_ITEM_SIXWAY_SPRITE;
 		item->sixway = flipbook;
 		item->smoke_lighting = copy->smoke_lighting;
 		AeronSceneSixwaySpriteLook_Default(&item->look);
@@ -2538,7 +2568,7 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 		return;
 	}
 	item->kind =
-		copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE ? XWA_EFFECT_ITEM_SHOCKWAVE : XWA_EFFECT_ITEM_SPRITE;
+		copy->kind == XWA_EFFECT_LAYER_SHOCKWAVE ? XWA_EFFECT_ITEM_SHOCKWAVE : XWA_EFFECT_ITEM_FLAT_SPRITE;
 	item->flat = g.flipbook_count + flat;
 	item->frames_per_s = frames_per_s;
 	item->mirror = copy->mirror;
@@ -2696,9 +2726,9 @@ static void lx_add_ribbon(const XwaEffectLayersFrame* frame, const LxEffect* eff
 	const LxRibbon* r = copy->ribbon;
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	int images = 0;
-	float widest = 0.0f;
+	float box = 0.0f;
 	if (!r || !r->has_head || r->count < 1 || t < copy->delay_s || !layer ||
-		!lx_flat_size(layer->flat, &images, &widest))
+		!lx_flat_size(layer->flat, &images, &box))
 		return;
 	if (!frame->snap->trails_enabled) {
 		++g.ribbons_hidden;
@@ -2779,7 +2809,7 @@ static int lx_layer_light(const LxEffect* effect, int kind, float t, XwaEffectPo
 	const XwaEffectLayer* layer = XwaEffects_Layer(copy->layer_index);
 	const float played_s = (t - copy->delay_s) * copy->play_speed + copy->start_s;
 	float radius = 0.0f, scale = 0.0f;
-	if (kind == XWA_EFFECT_LAYER_SIXWAY) {
+	if (kind == XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) {
 		const AeronSixwayFlipbook* flipbook = lx_find_flipbook(layer->asset);
 		const float box = flipbook ? AeronSixwayFlipbook_BoxSize(flipbook) : 0.0f;
 		const AeronSixwayFlipbookLoop loop =
@@ -2892,8 +2922,8 @@ static void lx_add_effect_light(const XwaEffectLayersFrame* frame, LxEffect* eff
 	memset(&light, 0, sizeof light);
 	light.effect_id = effect->id;
 	int lit = 0;
-	if (definition->from == XWA_EFFECT_LIGHT_SIXWAY) {
-		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_SIXWAY, t, &light);
+	if (definition->from == XWA_EFFECT_LIGHT_FLIPBOOK) {
+		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK, t, &light);
 	} else if (definition->from == XWA_EFFECT_LIGHT_VOLUME) {
 		lit = lx_layer_light(effect, XWA_EFFECT_LAYER_VOLUME, t, &light);
 	} else {
@@ -3684,12 +3714,14 @@ static void lx_birth(const LxEmitFrame* f, float t, const double world[3], const
 	}
 	b->drag = drag;
 	b->lifetime = lifetime;
-	/* the widths are half floats on the GPU */
+	/* An emitter's sizes are the largest box of what its look shows, and a birth's are the picture's width.
+	   The widths are half floats on the GPU. */
 	const float size_start = lx_particle_value(seed, birth, &e->size_start_m, LX_P_SIZE_START, 1);
 	const float size_end =
 		e->size_same ? size_start : lx_particle_value(seed, birth, &e->size_end_m, LX_P_SIZE_END, 1);
-	b->size_start = fminf(fmaxf(size_start * units * f->scale, 1e-3f), 65000.0f);
-	b->size_end = fminf(fmaxf(size_end * units * f->scale, 1e-3f), 65000.0f);
+	const float width_per_m = units * f->scale * g.look_picture_per_box[look];
+	b->size_start = fminf(fmaxf(size_start * width_per_m, 1e-3f), 65000.0f);
+	b->size_end = fminf(fmaxf(size_end * width_per_m, 1e-3f), 65000.0f);
 	b->size_power = fmaxf(lx_particle_value(seed, birth, &e->size_power, LX_P_SIZE_POWER, 0), 1e-3f);
 	const float opacity_start = lx_particle_value(seed, birth, &e->opacity_start, LX_P_OPACITY_START, 0);
 	b->opacity_start = opacity_start * f->opacity;
@@ -3708,8 +3740,8 @@ static void lx_birth(const LxEmitFrame* f, float t, const double world[3], const
 	b->roll_rate = lx_particle_value(seed, birth, &e->roll_rate_degrees, LX_P_ROLL_RATE, 0) * LX_PI / 180.0f;
 	b->stretch = 0.001f * lx_particle_value(seed, birth, &e->stretch_ms, LX_P_STRETCH, 0);
 	/* how its look plays: a share of it over its life, once with 1, or at a speed or a rate of its own. A
-	   flipbook with times plays at a speed, an image group at a rate; a choice of a sprite look that doesn't
-	   fit `play` plays once over the particle's life (Effects_ReadEmitterKeys). */
+	   flipbook with times plays at a speed, an image group at a rate; a choice of a flat flipbook look that
+	   doesn't fit `play` plays once over the particle's life (Effects_ReadEmitterKeys). */
 	const int flipbook = g.emitter_flipbook[s->emitter * XWA_EFFECT_LOOK_CHOICES + s->look_choice];
 	const float seconds = AeronFlipbookPool_Duration(g.pool, flipbook);
 	const int fits =

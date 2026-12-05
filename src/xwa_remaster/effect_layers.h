@@ -59,7 +59,7 @@ void XwaEffectLayers_Shutdown(void);
 /* These return whether the loaded effects draw six-way or flat sprites, and particles. The flight view
  * then makes their pipelines before the first frame that draws them (AeronScene_PrepareSprites,
  * AeronScene_PrepareParticles). */
-int XwaEffectLayers_DrawsSixway(void);
+int XwaEffectLayers_DrawsFlipbooks(void);
 int XwaEffectLayers_DrawsParticles(void);
 /* Returns the pool of flipbooks that the effects draw from: the six-way sprites' (XwaEffectItem.sixway),
  * the flat sprites' (XwaEffectItem.flat) and the particles'. Returns NULL when none is loaded. */
@@ -95,9 +95,9 @@ typedef struct XwaEffectLayersFrame {
 void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame);
 
 typedef enum XwaEffectItemKind {
-	XWA_EFFECT_ITEM_SIXWAY = 0,
-	/* a flat picture facing the camera: a sprite layer, a flash's image or a volume's sprite flipbook */
-	XWA_EFFECT_ITEM_SPRITE,
+	XWA_EFFECT_ITEM_SIXWAY_SPRITE = 0,
+	/* a flat picture facing the camera: a flat flipbook layer, a flash's image or a volume's own flipbook */
+	XWA_EFFECT_ITEM_FLAT_SPRITE,
 	/* a flat picture in a plane fixed in the world */
 	XWA_EFFECT_ITEM_SHOCKWAVE,
 } XwaEffectItemKind;
@@ -126,15 +126,16 @@ typedef struct XwaEffectItem {
 	const AeronSixwayFlipbook* sixway;
 	float smoke_lighting;
 	AeronSceneSixwaySpriteLook look;
-	/* sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool), drawn with the six-way sprites
-	   (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity, and the opacity */
+	/* flat sprite and shockwave: the pool's flat flipbook (XwaEffectLayers_Pool), drawn with the six-way
+	   sprites (AeronScene_AddFlatSprite); the linear colour, already multiplied by the opacity, and the
+	   opacity */
 	int flat;
 	float color[3], opacity;
 	/* shockwave: two unit axes of its plane; its corners are scene_pos ± half_width * (plane_u ± plane_v) */
 	float plane_u[3], plane_v[3];
-	/* sprite: drawn mirrored left to right */
+	/* flat sprite: drawn mirrored left to right */
 	uint8_t mirror;
-	/* 1 for a volume's sprite flipbook. Its `brightness` (AeronFlipbookPool_Brightness) is the radiance that
+	/* 1 for a volume's own flipbook. Its `brightness` (AeronFlipbookPool_Brightness) is the radiance that
 	   a texel of 1 stands for at the volume's authored look, so the flight view draws it as bright as the
 	   volume. */
 	uint8_t volume_flipbook;

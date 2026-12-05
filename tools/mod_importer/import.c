@@ -967,7 +967,7 @@ static void bake_flight(ImportContext* ctx) {
 		ok = 0;
 	free(stats.flipbook_groups);
 	ToolLog_Write(TOOL_LOG_INFO,
-				  "Flight art: %d atlases with %d images, %d sprite flipbooks, %d mission art folders, %d "
+				  "Flight art: %d atlases with %d images, %d flat flipbooks, %d mission art folders, %d "
 				  "flight font tiers, %d failures",
 				  stats.atlases, stats.images, stats.flipbooks, stats.mission_art, stats.font_tiers,
 				  stats.failures);

@@ -207,31 +207,98 @@ bool EdPath_Find(const AeronConfigNode* node, EdPath* out) {
 
 /* ---- layers ---- */
 
-static const char* const KIND_KEYS[] = { "sixway",    "volume",    "sprite", "flash",
-										 "shockwave", "particles", "ribbon" };
+/* The YAML key of each kind of layer, in the order of XwaEffectLayerKind. Both kinds of flipbook layers have
+   the key `flipbook`: the flipbook's file says which kind it is. */
+static const char* const KIND_KEYS[XWA_EFFECT_LAYER_VARIANTS + 1] = {
+	"flipbook", "volume", "flipbook", "flash", "shockwave", "particles", "ribbon", "variants",
+};
+
+EdFlipbook Ed_Flipbook(const AeronConfigNode* layer) {
+	const AeronConfigNode* value =
+		AeronConfigNode_Type(layer) == AERON_CONFIG_MAP ? AeronConfigNode_MapGet(layer, "flipbook") : nullptr;
+	switch (AeronConfigNode_Type(value)) {
+		case AERON_CONFIG_INT:
+		case AERON_CONFIG_FLOAT:
+			return ED_FLIPBOOK_GROUP;
+		case AERON_CONFIG_STRING:
+			switch (XwaEffects_FlipbookKind(AeronConfigNode_String(value, ""))) {
+				case XWA_EFFECT_FLIPBOOK_SIXWAY:
+					return ED_FLIPBOOK_SIXWAY;
+				case XWA_EFFECT_FLIPBOOK_FLAT:
+					return ED_FLIPBOOK_FLAT;
+				default:
+					return ED_FLIPBOOK_MISSING;
+			}
+		default:
+			return value ? ED_FLIPBOOK_MISSING : ED_FLIPBOOK_NONE;
+	}
+}
 
 int Ed_LayerKind(const AeronConfigNode* layer) {
 	if (AeronConfigNode_Type(layer) != AERON_CONFIG_MAP)
 		return -1;
 	if (AeronConfigNode_MapGet(layer, "variants"))
 		return XWA_EFFECT_LAYER_VARIANTS;
-	for (int k = 0; k < (int)(sizeof KIND_KEYS / sizeof KIND_KEYS[0]); ++k)
-		if (AeronConfigNode_MapGet(layer, KIND_KEYS[k]))
+	switch (Ed_Flipbook(layer)) {
+		case ED_FLIPBOOK_SIXWAY:
+			return XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK;
+		case ED_FLIPBOOK_FLAT:
+		case ED_FLIPBOOK_GROUP:
+		/* the game skips a layer whose flipbook is missing, so like a flat flipbook layer, it gives no
+		   light */
+		case ED_FLIPBOOK_MISSING:
+			return XWA_EFFECT_LAYER_FLAT_FLIPBOOK;
+		default:
+			break;
+	}
+	for (int k = 0; k < XWA_EFFECT_LAYER_VARIANTS; ++k)
+		if (k != XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK && k != XWA_EFFECT_LAYER_FLAT_FLIPBOOK &&
+			AeronConfigNode_MapGet(layer, KIND_KEYS[k]))
 			return k;
 	return -1;
 }
 
+const char* Ed_KindKey(int kind) {
+	return kind >= 0 && kind <= XWA_EFFECT_LAYER_VARIANTS ? KIND_KEYS[kind] : "";
+}
+
 const char* Ed_KindLabel(int kind) {
-	static const char* const labels[] = { "six-way",   "volume",    "sprite", "flash",
-										  "shockwave", "particles", "ribbon", "variants" };
+	static const char* const labels[] = { "flipbook",  "volume",    "flipbook", "flash",
+										  "shockwave", "particles", "ribbon",   "variants" };
 	return kind >= 0 && kind <= XWA_EFFECT_LAYER_VARIANTS ? labels[kind] : "unknown";
+}
+
+const char* Ed_LayerLabel(const AeronConfigNode* layer, char* out, size_t size) {
+	const char* flipbook = nullptr;
+	switch (Ed_Flipbook(layer)) {
+		case ED_FLIPBOOK_SIXWAY:
+			flipbook = "six-way";
+			break;
+		case ED_FLIPBOOK_FLAT:
+			flipbook = "flat";
+			break;
+		case ED_FLIPBOOK_GROUP:
+			flipbook = "image group";
+			break;
+		case ED_FLIPBOOK_MISSING:
+			flipbook = "not found";
+			break;
+		default:
+			break;
+	}
+	const int kind = Ed_LayerKind(layer);
+	if (flipbook && kind != XWA_EFFECT_LAYER_VARIANTS)
+		snprintf(out, size, "%s \xC2\xB7 %s", Ed_KindLabel(kind), flipbook);
+	else
+		snprintf(out, size, "%s", Ed_KindLabel(kind));
+	return out;
 }
 
 ImU32 Ed_KindColor(int kind) {
 	static const ImU32 colors[] = {
-		IM_COL32(236, 142, 66, 255),  /* six-way: fire */
+		IM_COL32(236, 142, 66, 255),  /* six-way flipbook: fire */
 		IM_COL32(204, 96, 96, 255),   /* volume */
-		IM_COL32(232, 205, 90, 255),  /* sprite */
+		IM_COL32(232, 205, 90, 255),  /* flat flipbook or image group */
 		IM_COL32(250, 250, 210, 255), /* flash */
 		IM_COL32(110, 190, 230, 255), /* shockwave */
 		IM_COL32(140, 210, 120, 255), /* particles */

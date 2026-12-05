@@ -104,7 +104,7 @@ void EdBars_Update(float x0, float x1) {
 	for (int k = 0; k < count; ++k) {
 		const XwaEffectPreviewCopy& copy = copies[k];
 		const XwaEffectLayer* layer = XwaEffects_Layer(copy.layer);
-		/* skip the copy that draws a volume's own sprite flipbook in place of the volume: it has the volume's
+		/* skip the copy that draws a volume's own flipbook in place of the volume: it has the volume's
 		   times and no row of its own */
 		if (!layer || !layer->node || copy.kind != layer->kind)
 			continue;

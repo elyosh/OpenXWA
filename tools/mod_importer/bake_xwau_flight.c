@@ -27,7 +27,7 @@
  *     groups is built from the DAT, then the other files, with the first
  *     image winning, as in XWAU (mission_art.h in the game).
  *
- * A group that the stock effects animate also becomes sprite flipbooks,
+ * A group that the stock effects animate also becomes flat flipbooks,
  * which the effects play instead of the group, if it has more than one image
  * and no mission's art replaces it. It gets a flipbook of its own images,
  * and the explosion groups 2000 to 2006 also get one for each alternative
@@ -39,11 +39,11 @@
  *   <out>/resdata/atlas/group_<g>.yaml        with group_<g>.ktx2, group_<g>_p<N>.ktx2
  *   <out>/resdata/mission_art/<name>/group_<g>.yaml  the groups of a DAT's
  *                                             mission art, with their pages
- *   <out>/flight/effects/flipbooks/group_<g>_sprite.yaml  a group's flipbook,
+ *   <out>/flight/effects/flipbooks/group_<g>.yaml  a group's flipbook,
  *                                             with its pages
- *   <out>/flight/effects/flipbooks/group_<g>_<set>_sprite.yaml  the flipbook
- *                                             of an alternative set: alt1 to
- *                                             alt4, and ds2
+ *   <out>/flight/effects/flipbooks/group_<g>_<set>.yaml  the flipbook of an
+ *                                             alternative set: alt1 to alt4,
+ *                                             and ds2
  *   <out>/flight/fonts/font_tier_<n>.{ktx2,fnt}  XWAU's flight font
  *   <out>/flight/fonts/fonts.yaml             the TrueType font that XWAU's ddraw
  *                                             draws flight text with
@@ -991,16 +991,15 @@ static void flight_bake_set_flipbooks(FlightContext* ctx, ImportFlipbookGroup* b
 													(int)images[i].height, own[i].w, own[i].h };
 		}
 		char name[64], comment[256];
-		snprintf(name, sizeof name, "group_%d_%s_sprite", group, g_flightSetNames[set]);
+		snprintf(name, sizeof name, "group_%d_%s", group, g_flightSetNames[set]);
 		snprintf(comment, sizeof comment,
-				 "%s: the %s set of image group %d (%s), as a sprite flipbook written by the OpenXWA mod "
+				 "%s: the %s set of image group %d (%s), as a flat flipbook written by the OpenXWA mod "
 				 "importer",
 				 name, g_flightSetNames[set], group, g_flightSetKeys[set]);
-		if (ok &&
-			ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads)) {
+		if (ok && ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads,
+									   NULL, NULL)) {
 			ctx->stats->flipbooks++;
-			snprintf(baked->names[baked->count++], sizeof baked->names[0], "group_%d_%s", group,
-					 g_flightSetNames[set]);
+			snprintf(baked->names[baked->count++], sizeof baked->names[0], "%s", name);
 		} else {
 			ToolLog_Write(TOOL_LOG_ERROR, "xwau: group %d: the %s set failed", group, g_flightSetNames[set]);
 			ctx->stats->failures++;
@@ -1041,10 +1040,12 @@ static int flight_bake_flipbooks(FlightContext* ctx, int group, const BakeFrame*
 		pictures[i] =
 			(ImportFlipbookPicture) { frames[i].rgba, frames[i].w, frames[i].h, frames[i].w, frames[i].h };
 	char name[64], comment[160];
-	snprintf(name, sizeof name, "group_%d_sprite", group);
+	int width = 0, box_px = 0;
+	snprintf(name, sizeof name, "group_%d", group);
 	snprintf(comment, sizeof comment,
-			 "%s: image group %d, as a sprite flipbook written by the OpenXWA mod importer", name, group);
-	const int ok = ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads);
+			 "%s: image group %d, as a flat flipbook written by the OpenXWA mod importer", name, group);
+	const int ok = ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads,
+										&width, &box_px);
 	free(pictures);
 	BakeXwauFlightStats* stats = ctx->stats;
 	ImportFlipbookGroup* grown =
@@ -1058,7 +1059,9 @@ static int flight_bake_flipbooks(FlightContext* ctx, int group, const BakeFrame*
 	memset(baked, 0, sizeof *baked);
 	baked->group = group;
 	baked->images = count;
-	snprintf(baked->names[baked->count++], sizeof baked->names[0], "group_%d", group);
+	baked->width = width;
+	baked->box_px = box_px;
+	snprintf(baked->names[baked->count++], sizeof baked->names[0], "%s", name);
 	stats->flipbooks++;
 	if (group >= FLIGHT_FIRST_EXPLOSION_GROUP && group <= FLIGHT_LAST_EXPLOSION_GROUP)
 		flight_bake_set_flipbooks(ctx, baked, frames, count);

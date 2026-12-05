@@ -61,10 +61,10 @@ std::vector<Entry> Library_Entries(XwaEffectDocSection section) {
 AeronConfigNode* Library_NewValue(XwaEffectDocSection section) {
 	char yaml[256];
 	if (section == XWA_EFFECT_DOC_EFFECTS) {
-		/* one six-way layer of the first flipbook found, or none */
-		if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_SIXWAY) > 0)
-			snprintf(yaml, sizeof yaml, "{layers: [{sixway: %s, size: {of: source, scale: 1.0}}]}",
-					 XwaEffectAssets_Name(XWA_EFFECT_ASSET_SIXWAY, 0));
+		/* one flipbook layer of the first flipbook found, or no layers */
+		if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK) > 0)
+			snprintf(yaml, sizeof yaml, "{layers: [{flipbook: %s, size: {of: source, scale: 1.0}}]}",
+					 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
 		else
 			snprintf(yaml, sizeof yaml, "{layers: []}");
 		return XwaEffectDoc_Parse(yaml);
@@ -77,11 +77,8 @@ AeronConfigNode* Library_NewValue(XwaEffectDocSection section) {
 		"{burst: 20, lifetime_ms: 1000.0, speed_m_per_s: 20.0, size_m: 2.0, opacity: {start: 1.0, "
 		"end: 0.0}}");
 	AeronConfigNode* look = nullptr;
-	if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_SIXWAY) > 0) {
-		snprintf(yaml, sizeof yaml, "{sixway: %s}", XwaEffectAssets_Name(XWA_EFFECT_ASSET_SIXWAY, 0));
-		look = XwaEffectDoc_Parse(yaml);
-	} else if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT) > 0) {
-		snprintf(yaml, sizeof yaml, "{sprite: %s}", XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0));
+	if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK) > 0) {
+		snprintf(yaml, sizeof yaml, "{flipbook: %s}", XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
 		look = XwaEffectDoc_Parse(yaml);
 	} else {
 		const AeronConfigNode* stock = XwaEffectDoc_StockSection(XWA_EFFECT_DOC_EMITTERS);

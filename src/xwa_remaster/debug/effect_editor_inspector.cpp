@@ -127,7 +127,7 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 	XwaEffectDocSection section = XWA_EFFECT_DOC_EFFECTS;
 	const char* name = "";
 	EdPath_EntryOf(&g_ed.selection, &section, &name);
-	char title[160];
+	char title[160], layer_label[64];
 	const int layer_kind = kind == ED_SEL_LAYER ? Ed_LayerKind(node) : -1;
 	const EdSeg& last = g_ed.selection.seg[g_ed.selection.count - 1];
 	switch (kind) {
@@ -140,9 +140,10 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 		case ED_SEL_LAYER:
 			if (last.index >= 0)
 				snprintf(title, sizeof title, "Layer %d \xC2\xB7 %s", last.index + 1,
-						 Ed_KindLabel(layer_kind));
+						 Ed_LayerLabel(node, layer_label, sizeof layer_label));
 			else
-				snprintf(title, sizeof title, "Fallback \xC2\xB7 %s", Ed_KindLabel(layer_kind));
+				snprintf(title, sizeof title, "Fallback \xC2\xB7 %s",
+						 Ed_LayerLabel(node, layer_label, sizeof layer_label));
 			break;
 		case ED_SEL_DYING_ENTRY:
 			snprintf(title, sizeof title, "While dying %d", last.index + 1);
@@ -293,20 +294,21 @@ void Inspector_Fallback(const EdMap& layer, const AeronConfigNode* node) {
 		return;
 	}
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("By default, the volume's own sprite flipbook.");
+	ImGui::TextDisabled("By default, the volume's own flipbook.");
 	if (layer.target.read_only)
 		return;
 	ImGui::SameLine();
-	if (ImGui::SmallButton("Make a sprite layer"))
+	if (ImGui::SmallButton("Make a flipbook layer"))
 		EdMap_Set(layer, "fallback", [] {
+			/* the mod's first flipbook, which has its own times, or else an image group, which needs a
+			   duration */
 			char yaml[160];
-			if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT))
-				snprintf(yaml, sizeof yaml,
-						 "{sprite: %s, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
-						 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0));
+			if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK))
+				snprintf(yaml, sizeof yaml, "{flipbook: %s, size: {of: source, scale: 1.0}}",
+						 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
 			else
 				snprintf(yaml, sizeof yaml,
-						 "{sprite: %d, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
+						 "{flipbook: %d, size: {of: source, scale: 1.0}, duration_ms: 1000.0}",
 						 XwaEffectAssets_GroupCount() ? XwaEffectAssets_Group(0, nullptr) : 1);
 			return XwaEffectDoc_Parse(yaml);
 		});
@@ -392,19 +394,26 @@ void EdInspector_Draw(void) {
 				ImGui::PushTextWrapPos(0.0f);
 				ImGui::TextColored(
 					ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING),
-					"The layer has no kind. It needs a six-way flipbook, a volume, a sprite, a flash, "
-					"a shockwave, particles or a ribbon.");
+					"The layer has no kind. It needs a flipbook, a volume, a flash, a shockwave, particles "
+					"or a ribbon.");
 				ImGui::PopTextWrapPos();
 				return;
 			}
 			m.place.table = XWA_EFFECT_KEYS_LAYER;
 			m.place.where = 1u << layer_kind;
+			/* until its flipbook's file exists, a flipbook layer shows the settings that both kinds of
+			   flipbooks take */
+			if (Ed_Flipbook(node) == ED_FLIPBOOK_MISSING) {
+				m.place.where =
+					(1u << XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK) | (1u << XWA_EFFECT_LAYER_FLAT_FLIPBOOK);
+				m.place.where_all = 1;
+			}
 			if (layer_kind == XWA_EFFECT_LAYER_FLASH || layer_kind == XWA_EFFECT_LAYER_SHOCKWAVE ||
 				layer_kind == XWA_EFFECT_LAYER_RIBBON) {
-				const AeronConfigNode* own = AeronConfigNode_MapGet(node, Ed_KindLabel(layer_kind));
+				const AeronConfigNode* own = AeronConfigNode_MapGet(node, Ed_KindKey(layer_kind));
 				if (AeronConfigNode_Type(own) == AERON_CONFIG_MAP)
 					m.place.kind_map = own;
-				snprintf(m.target.kind_key, sizeof m.target.kind_key, "%s", Ed_KindLabel(layer_kind));
+				snprintf(m.target.kind_key, sizeof m.target.kind_key, "%s", Ed_KindKey(layer_kind));
 			}
 			break;
 		}

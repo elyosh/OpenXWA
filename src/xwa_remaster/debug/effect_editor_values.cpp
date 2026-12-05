@@ -83,14 +83,11 @@ std::vector<std::string> EdValue_Names(int kind) {
 		case XWA_EFFECT_NAMES_EFFECT:
 			section(XWA_EFFECT_DOC_EFFECTS);
 			break;
-		case XWA_EFFECT_NAMES_SIXWAY:
-			assets(XWA_EFFECT_ASSET_SIXWAY);
+		case XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP:
+			assets(XWA_EFFECT_ASSET_FLIPBOOK);
 			break;
 		case XWA_EFFECT_NAMES_VOLUME:
 			assets(XWA_EFFECT_ASSET_VOLUME);
-			break;
-		case XWA_EFFECT_NAMES_FLAT_OR_GROUP:
-			assets(XWA_EFFECT_ASSET_FLAT);
 			break;
 		case XWA_EFFECT_NAMES_MESH_TYPE:
 			for (uint32_t i = 0; i < Aeron_FlightNameCount(AERON_FLIGHT_MESH_TYPES); ++i)
@@ -173,11 +170,17 @@ bool EdValue_NameCombo(const char* id, const XwaEffectKeyInfo* key, const char* 
 		return false;
 	}();
 	const bool known = is_word || (current && std::find(names.begin(), names.end(), current) != names.end());
+	const bool flipbooks = key && key->names == XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP;
+	/* a flipbook that isn't in the list, such as a look's choice of the other kind, shows its kind instead of
+	   "not found" */
+	const char* unknown = "  (not found)";
+	if (flipbooks && current && !known && XwaEffects_FlipbookKind(current) != XWA_EFFECT_FLIPBOOK_MISSING)
+		unknown = XwaEffects_FlipbookKind(current) == XWA_EFFECT_FLIPBOOK_SIXWAY ? "  (six-way)" : "  (flat)";
 	std::string preview;
 	ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
 	if (current && current[0])
 		preview = is_word ? XwaEffectSettings_WordLabel(key, current)
-						  : std::string(current) + (known ? "" : "  (not found)");
+						  : std::string(current) + (known ? "" : unknown);
 	else if (unset)
 		preview = unset->text, color = Unset_Color(*unset);
 	if (EdW::BeginCombo(id, preview.c_str(), color)) {
@@ -188,11 +191,25 @@ bool EdValue_NameCombo(const char* id, const XwaEffectKeyInfo* key, const char* 
 			}
 		if (words && words[0].word && !names.empty())
 			ImGui::Separator();
-		for (const std::string& name : names)
+		/* each flipbook is marked six-way or flat, in a column after the longest name */
+		float mark_x = 0.0f;
+		if (flipbooks) {
+			for (const std::string& name : names)
+				mark_x = std::max(mark_x, ImGui::CalcTextSize(name.c_str()).x);
+			mark_x += ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x * 4.0f;
+		}
+		for (const std::string& name : names) {
 			if (ImGui::Selectable(name.c_str(), current && name == current)) {
 				*out = name;
 				picked = true;
 			}
+			if (flipbooks) {
+				ImGui::SameLine(mark_x);
+				ImGui::TextDisabled("%s", XwaEffects_FlipbookKind(name.c_str()) == XWA_EFFECT_FLIPBOOK_SIXWAY
+											  ? "six-way"
+											  : "flat");
+			}
+		}
 		if (names.empty() && !(words && words[0].word))
 			ImGui::TextDisabled("None found.");
 		ImGui::EndCombo();
@@ -567,29 +584,94 @@ void Value_Vector(const EdMap& m, const XwaEffectKeyInfo* key, const AeronConfig
 	}
 }
 
+/* ---- flipbooks ---- */
+
+/* Returns the place bit of a flipbook of `kind` in the map of `m`: the layer's kind in a layer, the look's
+   kind in a look. Returns 0 for a flipbook that is missing, or in another map. */
+uint32_t Flipbook_Where(const EdMap& m, XwaEffectFlipbookKind kind) {
+	if (kind == XWA_EFFECT_FLIPBOOK_MISSING)
+		return 0;
+	const bool sixway = kind == XWA_EFFECT_FLIPBOOK_SIXWAY;
+	if (m.place.table == XWA_EFFECT_KEYS_LAYER)
+		return 1u << (sixway ? XWA_EFFECT_LAYER_SIXWAY_FLIPBOOK : XWA_EFFECT_LAYER_FLAT_FLIPBOOK);
+	if (m.place.table == XWA_EFFECT_KEYS_LOOK)
+		return sixway ? XWA_EFFECT_WHERE_SIXWAY_LOOK : XWA_EFFECT_WHERE_FLAT_LOOK;
+	return 0;
+}
+
+/* Lists the settings of the map of `m` that the place bit `to` doesn't take, such as smoke_tint when a
+   six-way flipbook becomes a flat one. A setting's own map can change place too, so it also lists the
+   settings of that map that no longer apply, such as "size.per_pixel" for a six-way flipbook. */
+std::vector<std::string> Flipbook_Dropped(const EdMap& m, uint32_t to) {
+	std::vector<std::string> dropped;
+	XwaEffectPlace place = m.place;
+	place.where = to;
+	place.where_all = 0;
+	for (size_t i = 0; i < AeronConfigNode_MapCount(m.place.map); ++i) {
+		const char* name = AeronConfigNode_MapKeyAt(m.place.map, i);
+		const XwaEffectKeyInfo* key = XwaEffectKeys_Find(m.place.table, name);
+		if (!key)
+			continue;
+		if (!XwaEffectKeys_Takes(key, to)) {
+			dropped.push_back(name);
+			continue;
+		}
+		const AeronConfigNode* value = AeronConfigNode_MapValueAt(m.place.map, i);
+		XwaEffectPlace child;
+		if (!XwaEffectSettings_Child(&place, key, value, &child))
+			continue;
+		for (size_t j = 0; j < AeronConfigNode_MapCount(value); ++j) {
+			const char* inner = AeronConfigNode_MapKeyAt(value, j);
+			const XwaEffectKeyInfo* inner_key = XwaEffectKeys_Find(child.table, inner);
+			if (inner_key && !XwaEffectKeys_Takes(inner_key, child.where))
+				dropped.push_back(std::string(name) + "." + inner);
+		}
+	}
+	return dropped;
+}
+
+/* Sets the flipbook of a layer or a look, setting `key` of `m`, to what `make` returns: a flipbook of `kind`,
+   or an image group, which is flat. When the kind of flipbook changes, the same change removes the settings
+   that the new kind doesn't take, so that one undo brings them back. */
+void Flipbook_Set(const EdMap& m, const XwaEffectKeyInfo* key, XwaEffectFlipbookKind kind,
+				  std::function<AeronConfigNode*()> make) {
+	const char* replaced[16];
+	const int count = XwaEffectSettings_Replaced(&m.place, XwaEffectKeys_Find(m.place.table, key->name),
+												 replaced, (int)(sizeof replaced / sizeof replaced[0]));
+	std::vector<std::string> removed(replaced, replaced + count);
+	const uint32_t to = Flipbook_Where(m, kind);
+	if (to && to != m.place.where) {
+		const std::vector<std::string> dropped = Flipbook_Dropped(m, to);
+		removed.insert(removed.end(), dropped.begin(), dropped.end());
+	}
+	Ed_Set(m.target, key->name, std::move(make), removed);
+}
+
 /* An asset: a flipbook's or a volume's name, or an image group. */
 void Value_Asset(const EdMap& m, const XwaEffectSetting& setting) {
 	const XwaEffectKeyInfo* key = setting.key;
 	const AeronConfigNode* value = setting.value;
 	const AeronConfigNodeType type = AeronConfigNode_Type(value);
-	const bool group =
-		key->names == XWA_EFFECT_NAMES_GROUP || (key->names == XWA_EFFECT_NAMES_FLAT_OR_GROUP &&
-												 (type == AERON_CONFIG_INT || type == AERON_CONFIG_FLOAT));
-	if (key->names == XWA_EFFECT_NAMES_FLAT_OR_GROUP && !m.target.read_only &&
-		type != AERON_CONFIG_SEQUENCE) {
-		static const char* const forms[] = { "a sprite flipbook", "an image group" };
+	const bool flipbook = key->names == XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP;
+	const bool group = key->names == XWA_EFFECT_NAMES_GROUP ||
+					   (flipbook && (type == AERON_CONFIG_INT || type == AERON_CONFIG_FLOAT));
+	if (flipbook && !m.target.read_only && type != AERON_CONFIG_SEQUENCE) {
+		static const char* const forms[] = { "a flipbook", "an image group" };
 		const int form = EdW::FormMenu("##asset_form", forms, 2, group ? 1 : 0);
-		if (form == 0)
-			EdMap_Set(m, key->name, [] {
-				return XwaEffectDoc_NewString(XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT)
-												  ? XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0)
-												  : "name");
-			});
-		else if (form == 1)
-			EdMap_Set(m, key->name, [] {
+		if (form == 0) {
+			/* from an image group: a flat flipbook keeps the layer's settings, else the first flipbook */
+			const XwaEffectAssetKind list = XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT_FLIPBOOK)
+												? XWA_EFFECT_ASSET_FLAT_FLIPBOOK
+												: XWA_EFFECT_ASSET_FLIPBOOK;
+			const std::string name = XwaEffectAssets_Count(list) ? XwaEffectAssets_Name(list, 0) : "name";
+			Flipbook_Set(m, key, XwaEffects_FlipbookKind(name.c_str()),
+						 [name] { return XwaEffectDoc_NewString(name.c_str()); });
+		} else if (form == 1) {
+			Flipbook_Set(m, key, XWA_EFFECT_FLIPBOOK_FLAT, [] {
 				return XwaEffectDoc_NewNumber(
 					XwaEffectAssets_GroupCount() ? XwaEffectAssets_Group(0, nullptr) : 1, 1);
 			});
+		}
 		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 	}
 	/* a list: its rows show the choices */
@@ -617,7 +699,10 @@ void Value_Asset(const EdMap& m, const XwaEffectSetting& setting) {
 			changed =
 				ImGui::DragInt("##group", &number, 0.2f, 1, 65535, "group %d", ImGuiSliderFlags_AlwaysClamp);
 		}
-		if (changed)
+		if (changed && flipbook)
+			Flipbook_Set(m, key, XWA_EFFECT_FLIPBOOK_FLAT,
+						 [number] { return XwaEffectDoc_NewNumber(number, 1); });
+		else if (changed)
 			EdMap_Set(m, key->name, [number] { return XwaEffectDoc_NewNumber(number, 1); });
 		if (value && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
 			int images = -1;
@@ -634,35 +719,32 @@ void Value_Asset(const EdMap& m, const XwaEffectSetting& setting) {
 		return;
 	}
 	std::string picked;
-	if (EdValue_NameCombo("##asset", key, EdNode_Word(value), EdValue_Names(key->names), nullptr, &setting,
-						  &picked))
+	if (!EdValue_NameCombo("##asset", key, EdNode_Word(value), EdValue_Names(key->names), nullptr, &setting,
+						   &picked))
+		return;
+	if (flipbook)
+		Flipbook_Set(m, key, XwaEffects_FlipbookKind(picked.c_str()),
+					 [picked] { return XwaEffectDoc_NewString(picked.c_str()); });
+	else
 		EdMap_Set(m, key->name, [picked] { return XwaEffectDoc_NewString(picked.c_str()); });
 }
 
-/* An emitter's look: none, {sixway: NAME, ...} or {sprite: NAME or GROUP, ...}. A new look starts from the
-   mod's first flipbook. */
+/* Draws the row of an emitter's look: none, or {flipbook: NAME or GROUP, or a list of them, ...}. A new look
+   starts with the mod's first flipbook, or else with an image group. */
 void Value_Look(const EdMap& m, const XwaEffectSetting& setting) {
 	const AeronConfigNode* value = setting.value;
-	const int current = !value                                    ? -1
-						: AeronConfigNode_MapGet(value, "sixway") ? 1
-						: AeronConfigNode_MapGet(value, "sprite") ? 2
-																  : 0;
-	static const char* const forms[] = { "none", "a six-way flipbook", "a sprite" };
+	const int current = !value ? -1 : AeronConfigNode_MapGet(value, "flipbook") ? 1 : 0;
+	static const char* const forms[] = { "none", "a flipbook" };
 	if (!m.target.read_only) {
-		const int form = EdW::FormMenu("##look_form", forms, 3, current);
+		const int form = EdW::FormMenu("##look_form", forms, 2, current);
 		if (form >= 0)
 			EdMap_Set(m, setting.key->name, [form] {
 				char yaml[128];
-				if (form == 1)
-					snprintf(yaml, sizeof yaml, "{sixway: %s}",
-							 XwaEffectAssets_Count(XWA_EFFECT_ASSET_SIXWAY)
-								 ? XwaEffectAssets_Name(XWA_EFFECT_ASSET_SIXWAY, 0)
-								 : "name");
-				else if (form == 2 && XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLAT))
-					snprintf(yaml, sizeof yaml, "{sprite: %s}",
-							 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLAT, 0));
-				else if (form == 2)
-					snprintf(yaml, sizeof yaml, "{sprite: %d}",
+				if (form == 1 && XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK))
+					snprintf(yaml, sizeof yaml, "{flipbook: %s}",
+							 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
+				else if (form == 1)
+					snprintf(yaml, sizeof yaml, "{flipbook: %d}",
 							 XwaEffectAssets_GroupCount() ? XwaEffectAssets_Group(0, nullptr) : 1);
 				else
 					snprintf(yaml, sizeof yaml, "none");
@@ -746,7 +828,7 @@ AeronConfigNode* EdValue_New(const XwaEffectKeyInfo* key) {
 				return XwaEffectDoc_NewNumber(
 					XwaEffectAssets_GroupCount() ? XwaEffectAssets_Group(0, nullptr) : 1, 1);
 			const std::vector<std::string> names = EdValue_Names(key->names);
-			if (names.empty() && key->names == XWA_EFFECT_NAMES_FLAT_OR_GROUP)
+			if (names.empty() && key->names == XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP)
 				return XwaEffectDoc_NewNumber(
 					XwaEffectAssets_GroupCount() ? XwaEffectAssets_Group(0, nullptr) : 1, 1);
 			return XwaEffectDoc_NewString(names.empty() ? "name" : names[0].c_str());
@@ -762,11 +844,11 @@ AeronConfigNode* EdValue_New(const XwaEffectKeyInfo* key) {
 			return key->map_yaml ? XwaEffectDoc_Parse(key->map_yaml) : XwaEffectDoc_NewNull();
 		}
 		case XWA_EFFECT_VALUE_MAP:
-			/* a look starts with the mod's first six-way flipbook */
+			/* a look starts with the mod's first flipbook */
 			if (key->sub_table == XWA_EFFECT_KEYS_LOOK) {
-				if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_SIXWAY)) {
-					snprintf(yaml, sizeof yaml, "{sixway: %s}",
-							 XwaEffectAssets_Name(XWA_EFFECT_ASSET_SIXWAY, 0));
+				if (XwaEffectAssets_Count(XWA_EFFECT_ASSET_FLIPBOOK)) {
+					snprintf(yaml, sizeof yaml, "{flipbook: %s}",
+							 XwaEffectAssets_Name(XWA_EFFECT_ASSET_FLIPBOOK, 0));
 					return XwaEffectDoc_Parse(yaml);
 				}
 				return XwaEffectDoc_Parse("none");

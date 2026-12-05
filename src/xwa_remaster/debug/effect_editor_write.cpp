@@ -19,6 +19,20 @@ void Map_Remove(AeronConfigNode* map, const char* key) {
 	AeronConfigNode_MapRemoveAt(map, AeronConfigNode_MapFindIndex(map, key));
 }
 
+/* Removes `path` from `map`: a key, or "key.inner" for a key of the map that `key` holds, such as
+   "size.per_pixel". */
+void Map_RemovePath(AeronConfigNode* map, const std::string& path) {
+	const size_t dot = path.find('.');
+	if (dot == std::string::npos) {
+		Map_Remove(map, path.c_str());
+		return;
+	}
+	const size_t at = AeronConfigNode_MapFindIndex(map, path.substr(0, dot).c_str());
+	AeronConfigNode* inner = at != SIZE_MAX ? AeronConfigNode_MapValueAtMutable(map, at) : nullptr;
+	if (AeronConfigNode_Type(inner) == AERON_CONFIG_MAP)
+		Map_RemovePath(inner, path.substr(dot + 1));
+}
+
 /* Returns the selected node in the mod's tree, or NULL when it's gone or stock. */
 AeronConfigNode* Target_Node(const EdTarget& t) { return Ed_Mutable(EdPath_Resolve(&t.node), t.node.stock); }
 
@@ -149,7 +163,7 @@ void Ed_Set(const EdTarget& t, const char* key, std::function<AeronConfigNode*()
 		if (value && !AeronConfigNode_MapSet(map, name.c_str(), value))
 			AeronConfigNode_Free(value);
 		for (const std::string& other : removed)
-			Map_Remove(map, other.c_str());
+			Map_RemovePath(map, other);
 	});
 }
 

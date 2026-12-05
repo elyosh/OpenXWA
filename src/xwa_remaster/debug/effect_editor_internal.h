@@ -225,9 +225,32 @@ const char* Ed_TypeName(int object_type, char* buffer, size_t size);
 
 /* ---- what layers are, for the timeline and the inspector ---- */
 
-/* The kind of the layer map `layer` (XwaEffectLayerKind), or -1. */
+/* What the `flipbook` of a layer map names. */
+enum EdFlipbook {
+	ED_FLIPBOOK_NONE = 0, /* the layer has no `flipbook` */
+	ED_FLIPBOOK_SIXWAY,   /* a six-way flipbook, lit by the scene */
+	ED_FLIPBOOK_FLAT,     /* a flat flipbook, unlit */
+	ED_FLIPBOOK_GROUP,    /* an image group's number */
+	ED_FLIPBOOK_MISSING, /* a flipbook whose file is missing or can't be read, or a value that isn't a name */
+};
+/* Returns what the `flipbook` of the layer map `layer` names. It reads the flipbook's file through
+   XwaEffects_FlipbookKind, which reads each file once. */
+EdFlipbook Ed_Flipbook(const AeronConfigNode* layer);
+/* Returns the kind of the layer map `layer` (XwaEffectLayerKind), or -1. A flipbook layer is a six-way
+   flipbook layer or a flat flipbook layer, as its file says. An image group is a flat flipbook. A layer
+   whose flipbook is missing counts as a flat flipbook layer: Ed_Flipbook tells it apart. */
 int Ed_LayerKind(const AeronConfigNode* layer);
+/* Returns the YAML key that says a layer's kind, such as "flipbook" or "volume", or "" for no kind. */
+const char* Ed_KindKey(int kind);
+/* Returns the name of a kind of layer for the editor, such as "volume". Both kinds of flipbook layers are
+   "flipbook". */
 const char* Ed_KindLabel(int kind);
+/* Writes the name of the layer's kind for the inspector's title and the timeline, and returns `out`. A
+   flipbook layer's name says what it shows: "flipbook · six-way", "flipbook · flat", "flipbook · image
+   group", or "flipbook · not found" when its file is missing. */
+const char* Ed_LayerLabel(const AeronConfigNode* layer, char* out, size_t size);
+/* Returns the colour of a kind of layer. A six-way flipbook layer has one, and a flat flipbook layer another,
+   which image groups share. */
 ImU32 Ed_KindColor(int kind);
 /* The effects, layers and emitter overrides that use emitter `name`, in both files. */
 int Ed_EmitterUses(const char* name);

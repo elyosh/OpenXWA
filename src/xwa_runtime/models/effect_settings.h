@@ -21,6 +21,9 @@ extern "C" {
 typedef struct XwaEffectPlace {
 	XwaEffectKeyTableId table;
 	uint32_t where; /* the place bits of the map in its table, such as 1 << the layer's kind */
+	/* 1 shows only the settings that every place bit of `where` takes: for a flipbook layer whose file is
+	   missing, where = both flipbook kinds' bits */
+	uint8_t where_all;
 	int layer_kind; /* the layer's kind for a layer and the maps in it, else -1 */
 	/* the map, or NULL when it doesn't exist yet */
 	const AeronConfigNode* map;

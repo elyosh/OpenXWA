@@ -47,7 +47,7 @@ import left out. See [Importer](importer.md#when-an-import-stops).
 | Bloom | Implemented | OpenXWA has its own bloom, which follows the brightness of the image. `NoBloom` isn't needed: lower the emission of a surface that shouldn't glow. | [Materials](materials.md#pbr-materials) |
 | `EffectBloom` | Not implemented | Used by two Death Star models. | |
 | `AlphaToBloom` and `NoColorAlpha` | Partial | The surface becomes fully unlit. | |
-| Alternative explosions (`alt_frames_N`) | Partial | Each set becomes a sprite flipbook, and each explosion picks the group's own images or one of the sets at random. In the Death Star mission, XWAU shows only the group's own images and the Death Star set (`ds2_frames`), mostly the latter; OpenXWA picks among all of them, as in the other missions. | [Importer](importer.md#explosions) |
+| Alternative explosions (`alt_frames_N`) | Partial | Each set becomes a flat flipbook, and each explosion picks the group's own images or one of the sets at random. In the Death Star mission, XWAU shows only the group's own images and the Death Star set (`ds2_frames`), mostly the latter; OpenXWA picks among all of them, as in the other missions. | [Importer](importer.md#explosions) |
 | Procedural explosions | Not implemented | XWAU doesn't use them. | |
 
 ## Cockpits

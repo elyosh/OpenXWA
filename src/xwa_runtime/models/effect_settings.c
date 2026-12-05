@@ -1,5 +1,7 @@
 #include "xwa_runtime/models/effect_settings.h"
 
+#include "xwa_runtime/models/effects.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,23 +67,28 @@ const char* XwaEffectSettings_WordLabel(const XwaEffectKeyInfo* key, const char*
 
 /* ---- conditions ---- */
 
-/* Checks one condition on another setting of the map. A condition on a key of the other setting's map, such
-   as "look.sprite", holds when that map has the key. */
+/* Returns the kind of the flipbooks of `look`, a look map: its first choice's. An image group counts as
+   flat. */
+static XwaEffectFlipbookKind Settings_LookKind(const AeronConfigNode* look) {
+	const AeronConfigNode* choice = AeronConfigNode_MapGet(look, "flipbook");
+	if (AeronConfigNode_Type(choice) == AERON_CONFIG_SEQUENCE)
+		choice = AeronConfigNode_SequenceCount(choice) ? AeronConfigNode_SequenceGet(choice, 0) : NULL;
+	const AeronConfigNodeType type = AeronConfigNode_Type(choice);
+	if (type == AERON_CONFIG_INT || type == AERON_CONFIG_FLOAT)
+		return XWA_EFFECT_FLIPBOOK_FLAT;
+	return type == AERON_CONFIG_STRING ? XwaEffects_FlipbookKind(AeronConfigNode_String(choice, NULL))
+									   : XWA_EFFECT_FLIPBOOK_MISSING;
+}
+
+/* Checks one condition on another setting of the map. */
 static int Settings_Holds(const XwaEffectPlace* place, const XwaEffectCondition* condition) {
 	if (condition->where && !(condition->where & place->where))
 		return 1;
-	char name[64];
-	const char* dot = strchr(condition->key, '.');
-	const size_t length = dot ? (size_t)(dot - condition->key) : strlen(condition->key);
-	if (length >= sizeof name)
-		return 0;
-	memcpy(name, condition->key, length);
-	name[length] = '\0';
-	const AeronConfigNode* value = XwaEffectSettings_Value(place, name);
-	const XwaEffectKeyInfo* other = XwaEffectKeys_Find(place->table, name);
+	const AeronConfigNode* value = XwaEffectSettings_Value(place, condition->key);
+	const XwaEffectKeyInfo* other = XwaEffectKeys_Find(place->table, condition->key);
 	int holds = 0;
-	if (dot) {
-		holds = AeronConfigNode_MapGet(value, dot + 1) != NULL;
+	if (condition->flipbook) {
+		holds = Settings_LookKind(value) == condition->flipbook;
 	} else if (condition->any_of) {
 		const char* word = value ? Settings_Word(value) : Settings_DefaultWord(other);
 		for (int i = 0; word && condition->any_of[i]; ++i)
@@ -196,7 +203,9 @@ int XwaEffectSettings_Rows(const XwaEffectPlace* place, int section, XwaEffectRo
 		const XwaEffectKeyInfo* key = &table->keys[i];
 		if (section >= 0 && key->section != section)
 			continue;
-		if (!XwaEffectKeys_Takes(key, place->where) || key->type == XWA_EFFECT_VALUE_LIST || key->own_block)
+		const int takes = place->where_all ? (key->where & place->where) == place->where
+										   : XwaEffectKeys_Takes(key, place->where);
+		if (!takes || key->type == XWA_EFFECT_VALUE_LIST || key->own_block)
 			continue;
 		/* a flash's, a shockwave's or a ribbon's own map has no row: its settings show as the layer's */
 		if (key->layer_kind && key->type == XWA_EFFECT_VALUE_MAP)
@@ -466,10 +475,10 @@ int XwaEffectSettings_Child(const XwaEffectPlace* place, const XwaEffectKeyInfo*
 	uint32_t where = info ? info->default_where : XWA_EFFECT_WHERE_ANY;
 	if (key->sub_where && (!key->sub_where_in || (key->sub_where_in & place->where)))
 		where = key->sub_where;
-	/* a look's place bits come from the key that says its kind */
+	/* a look's place bits come from the kind of its flipbooks */
 	if (table == XWA_EFFECT_KEYS_LOOK)
-		where = AeronConfigNode_MapGet(value, "sixway") ? XWA_EFFECT_WHERE_SIXWAY_LOOK
-														: XWA_EFFECT_WHERE_SPRITE_LOOK;
+		where = Settings_LookKind(value) == XWA_EFFECT_FLIPBOOK_SIXWAY ? XWA_EFFECT_WHERE_SIXWAY_LOOK
+																	   : XWA_EFFECT_WHERE_FLAT_LOOK;
 	const AeronConfigNode* own = XwaEffectSettings_Own(place, key->name);
 	const AeronConfigNode* inherited = own ? NULL : AeronConfigNode_MapGet(place->inherited, key->name);
 	memset(out, 0, sizeof *out);

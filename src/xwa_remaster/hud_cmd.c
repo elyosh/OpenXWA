@@ -351,7 +351,8 @@ static void cmd_add_billboard(const XwaFlightObject* object, const float center[
 static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target) {
 	for (int i = 0; i < XwaEffectLayers_ItemCount() && s_cmd.billboard_count < CMD_MAX_BILLBOARDS; i++) {
 		const XwaEffectItem* item = XwaEffectLayers_Item(i);
-		if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE || (item->kind == XWA_EFFECT_ITEM_SPRITE && item->flat < 0))
+		if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE ||
+			(item->kind == XWA_EFFECT_ITEM_FLAT_SPRITE && item->flat < 0))
 			continue;
 		const double relative[3] = { item->world[0] - (double)target->world_pos[0],
 									 item->world[1] - (double)target->world_pos[1],
@@ -678,7 +679,7 @@ static int cmd_ensure_targets(int width, int height) {
 	AeronScene_SetClearColor(s_cmd.scene, (const float[4]) { 0, 0, 0, 0 });
 	AeronScene_SetEffectAtlas(s_cmd.scene, XwaRemasterShip_EffectAtlas());
 	/* with the scene, rather than at the first explosion that the targeting computer shows */
-	if (XwaEffectLayers_DrawsSixway() && !AeronScene_PrepareSprites(s_cmd.scene))
+	if (XwaEffectLayers_DrawsFlipbooks() && !AeronScene_PrepareSprites(s_cmd.scene))
 		Aeron_LogWarn("xwa.hud", "CMD PiP: the six-way sprites' pipelines couldn't be created");
 	if (!AeronScene_PrepareRibbons(s_cmd.scene))
 		Aeron_LogWarn("xwa.hud", "CMD PiP: the ribbons' pipelines couldn't be created");

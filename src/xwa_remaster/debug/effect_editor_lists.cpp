@@ -7,6 +7,8 @@
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"
 
+#include "xwa_remaster/debug/effect_editor_assets.h"
+
 #include <cfloat>
 #include <cstdio>
 #include <string>
@@ -159,10 +161,28 @@ void List_Channels(const EdMap& m, const XwaEffectKeyInfo* key, const AeronConfi
 	}
 }
 
+/* Returns the names that a look's choice can take. A look's choices are all six-way flipbooks, or all flat
+   flipbooks and image groups, so the list has only the flipbooks of the look's kind, which its first choice
+   gives. */
+std::vector<std::string> Choice_Names(const EdMap& m, const XwaEffectKeyInfo* key) {
+	XwaEffectAssetKind kind;
+	if (m.place.table == XWA_EFFECT_KEYS_LOOK && m.place.where == XWA_EFFECT_WHERE_SIXWAY_LOOK)
+		kind = XWA_EFFECT_ASSET_SIXWAY_FLIPBOOK;
+	else if (m.place.table == XWA_EFFECT_KEYS_LOOK && m.place.where == XWA_EFFECT_WHERE_FLAT_LOOK)
+		kind = XWA_EFFECT_ASSET_FLAT_FLIPBOOK;
+	else
+		return EdValue_Names(key->names);
+	std::vector<std::string> names;
+	for (int i = 0; i < XwaEffectAssets_Count(kind); ++i)
+		names.push_back(XwaEffectAssets_Name(kind, i));
+	return names;
+}
+
 /* A look's choices of flipbooks or image groups. Each copy of the layer shows one of them. */
 void List_Choices(const EdMap& m, const XwaEffectKeyInfo* key, const AeronConfigNode* list) {
 	const char* name = key->name;
 	const int count = (int)AeronConfigNode_SequenceCount(list);
+	const std::vector<std::string> names = Choice_Names(m, key);
 	for (int i = 0; i < count; ++i) {
 		char label[24];
 		snprintf(label, sizeof label, "Choice %d", i + 1);
@@ -175,8 +195,7 @@ void List_Choices(const EdMap& m, const XwaEffectKeyInfo* key, const AeronConfig
 						  [group] { return XwaEffectDoc_NewNumber(group, 1); });
 		} else {
 			std::string picked;
-			if (EdValue_NameCombo("##asset", key, EdNode_Word(item), EdValue_Names(key->names), nullptr,
-								  nullptr, &picked))
+			if (EdValue_NameCombo("##asset", key, EdNode_Word(item), names, nullptr, nullptr, &picked))
 				Ed_Change(m.target, name, { EdChange::SET, i, -1 },
 						  [picked] { return XwaEffectDoc_NewString(picked.c_str()); });
 		}
@@ -226,6 +245,6 @@ bool EdList_Rows(const EdMap& m, const XwaEffectSetting& setting) {
 			return list;
 		});
 	}
-	ImGui::SetItemTooltip("Gives each copy of the layer one of several sprites");
+	ImGui::SetItemTooltip("Gives each copy of the layer one of several flipbooks");
 	return true;
 }

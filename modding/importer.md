@@ -52,7 +52,7 @@ The import is a complete mod, with `mod.yaml` and the folders that
 |-|-|
 | Models | `flight/models/<key>.glb`, for each model that the installation uses, and the settings of each model in `flight/models/<key>.yaml` |
 | Effects | the effect libraries of the models' animated materials, and `surface_effects.yaml`, in `flight/effects/` |
-| Explosions | sprite flipbooks of the explosions and the other animated images, in `flight/effects/flipbooks/`, and `flight/effects/effects.yaml`, which plays them ([Explosions](#explosions)) |
+| Explosions | flat flipbooks of the explosions and the other animated images, in `flight/effects/flipbooks/`, and `flight/effects/effects.yaml`, which plays them ([Explosions](#explosions)) |
 | Craft | `flight/object_types/`, `flight/craft_types/`, `flight/hud.yaml` and `flight/sounds.yaml` |
 | Missions | the mission files in `flight/missions/`, the `.TIE` files, mission lists, sounds and music in `game/`, the list of removed original sounds in `game/files.yaml`, and `flight/flight.yaml` |
 | Skies | the cube images and `flight/environments/environments.yaml` |
@@ -64,8 +64,8 @@ The import is a complete mod, with `mod.yaml` and the folders that
 ## Explosions
 
 The importer turns the animated image groups that OpenXWA's effects play,
-such as the explosions, the sparks, the chaff and the debris, into sprite
-flipbooks ([Effects](effects.md#making-a-sprite-flipbook)). A flipbook blends
+such as the explosions, the sparks, the chaff and the debris, into flat
+flipbooks ([Effects](effects.md#making-a-flat-flipbook)). A flipbook blends
 from one picture to the next, so the explosions play smoothly. The
 explosion groups 2000 to 2006 also get a flipbook for each of XWAU's
 alternative sets, and each explosion picks one of them at random. The
@@ -79,9 +79,9 @@ long as its flipbook (`lifetime_ms: flipbook`).
 
 The groups that only the effects show, such as 2000 to 2006, have no atlas
 in `resdata/`. An effect of yours that names such a group, such as
-`sprite: 2000`, shows the original game's images: name its flipbook instead,
-such as `sprite: group_2000`. The classic renderer shows the original
-game's images too.
+`flipbook: 2000`, shows the original game's images: name its flipbook
+instead, such as `flipbook: group_2000`. The classic renderer shows the
+original game's images too.
 
 ## When an import stops
 

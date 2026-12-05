@@ -81,7 +81,7 @@ EdTarget Ed_Child(const EdTarget& t, const char* key, bool in_kind_map, bool dro
    Nothing changes in a read-only target. */
 
 /* Sets setting `key` of the map to what `make` returns, and removes the settings `removed`, which its value
-   replaces (XwaEffectSettings_Replaced). */
+   replaces (XwaEffectSettings_Replaced). A setting of a map in the map is written "size.per_pixel". */
 void Ed_Set(const EdTarget& t, const char* key, std::function<AeronConfigNode*()> make,
 			const std::vector<std::string>& removed = {});
 /* Removes settings of the map, so the game does what it does without them. */

@@ -93,28 +93,45 @@ static int Assets_CompareGroups(const void* a, const void* b) {
 	return ((const AssetGroup*)a)->group - ((const AssetGroup*)b)->group;
 }
 
+/* Lists in `list` the names of the mod's files in `directory` that match `pattern`, without their suffix,
+   sorted. */
+static void Assets_Glob(AeronVfs* vfs, AssetNames* list, const char* directory, const char* pattern,
+						const char* suffix) {
+	list->count = 0;
+	GlobContext context = { list, suffix };
+	if (AeronVfs_Exists(vfs, AERON_VFS_ROOT_MOD, directory))
+		(void)AeronVfs_Glob(vfs, AERON_VFS_ROOT_MOD, directory, pattern,
+							AERON_VFS_GLOB_FILES | AERON_VFS_GLOB_CASE_INSENSITIVE, Assets_GlobName,
+							&context);
+	if (list->count > 1)
+		qsort(list->names, (size_t)list->count, sizeof *list->names, Assets_CompareNames);
+}
+
 void XwaEffectAssets_Refresh(void) {
 	AeronVfs* vfs = Aeron_GetVfs();
-	static const struct {
-		const char* directory;
-		const char* pattern;
-		const char* suffix;
-	} globs[XWA_EFFECT_ASSET_KIND_COUNT] = {
-		[XWA_EFFECT_ASSET_SIXWAY] = { XWA_EFFECTS_FLIPBOOK_DIR, "*_sixway.yaml", "_sixway.yaml" },
-		[XWA_EFFECT_ASSET_FLAT] = { XWA_EFFECTS_FLIPBOOK_DIR, "*_sprite.yaml", "_sprite.yaml" },
-		[XWA_EFFECT_ASSET_VOLUME] = { XWA_EFFECTS_VOLUME_DIR, "*.volume", ".volume" },
-	};
-	for (int kind = 0; kind < XWA_EFFECT_ASSET_KIND_COUNT; ++kind) {
-		s_names[kind].count = 0;
-		GlobContext context = { &s_names[kind], globs[kind].suffix };
-		if (AeronVfs_Exists(vfs, AERON_VFS_ROOT_MOD, globs[kind].directory))
-			(void)AeronVfs_Glob(vfs, AERON_VFS_ROOT_MOD, globs[kind].directory, globs[kind].pattern,
-								AERON_VFS_GLOB_FILES | AERON_VFS_GLOB_CASE_INSENSITIVE, Assets_GlobName,
-								&context);
-		if (s_names[kind].count > 1)
-			qsort(s_names[kind].names, (size_t)s_names[kind].count, sizeof *s_names[kind].names,
-				  Assets_CompareNames);
+	/* a flipbook's kind is in its file, which may have changed since the game read it */
+	XwaEffects_ForgetFlipbooks();
+	AssetNames* all = &s_names[XWA_EFFECT_ASSET_FLIPBOOK];
+	AssetNames* sixway = &s_names[XWA_EFFECT_ASSET_SIXWAY_FLIPBOOK];
+	AssetNames* flat = &s_names[XWA_EFFECT_ASSET_FLAT_FLIPBOOK];
+	Assets_Glob(vfs, all, XWA_EFFECTS_FLIPBOOK_DIR, "*.yaml", ".yaml");
+	Assets_Glob(vfs, &s_names[XWA_EFFECT_ASSET_VOLUME], XWA_EFFECTS_VOLUME_DIR, "*.volume", ".volume");
+	/* each flipbook goes in the list of its kind too, in the same order; a file whose kind can't be read
+	   isn't listed */
+	sixway->count = 0;
+	flat->count = 0;
+	int kept = 0;
+	for (int i = 0; i < all->count; ++i) {
+		const XwaEffectFlipbookKind kind = XwaEffects_FlipbookKind(all->names[i]);
+		if (kind == XWA_EFFECT_FLIPBOOK_MISSING)
+			continue;
+		Assets_AddName(kind == XWA_EFFECT_FLIPBOOK_SIXWAY ? sixway : flat, all->names[i],
+					   strlen(all->names[i]));
+		if (kept != i)
+			memcpy(all->names[kept], all->names[i], sizeof *all->names);
+		++kept;
 	}
+	all->count = kept;
 	s_group_count = 0;
 	for (int i = 0; i < SPRITE_RESOURCE_MAX_CATALOG; ++i)
 		if (g_spriteCatalog[i].spriteCount > 0)

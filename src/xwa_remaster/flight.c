@@ -4948,7 +4948,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		geometry.half_w = item->half_width;
 		geometry.half_h = item->half_height;
 		geometry.rot = item->roll;
-		if (item->kind != XWA_EFFECT_ITEM_SIXWAY && item->flat < 0) {
+		if (item->kind != XWA_EFFECT_ITEM_SIXWAY_SPRITE && item->flat < 0) {
 			continue;
 		}
 		XwaAssetRef ref;
@@ -4970,7 +4970,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 				previous = previous_corners;
 			}
 		}
-		/* A volume's sprite flipbook is as bright as its volume. aeron multiplies a texel by the flipbook's
+		/* A volume's own flipbook is as bright as its volume. aeron multiplies a texel by the flipbook's
 		 * brightness, which gives the volume's radiance, and the volume explosions' brightness scales it to
 		 * the scene's. A flat sprite shows a texel of 1 at the classic image radiance times the emissive
 		 * scale (billboards3d.c), so the strength divides by that. The map has no bloom pass, so it shows the
@@ -4986,7 +4986,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		if (s.map_present && brightest > item->opacity && brightest > 0.0f) {
 			strength = item->opacity / brightest;
 		}
-		if (s.map_present && item->kind != XWA_EFFECT_ITEM_SIXWAY) {
+		if (s.map_present && item->kind != XWA_EFFECT_ITEM_SIXWAY_SPRITE) {
 			strength /= AeronFlipbookPool_Brightness(XwaEffectLayers_Pool(), item->flat);
 		}
 		const uint32_t index = s.bb_count;
@@ -6467,7 +6467,7 @@ static void fl_prepare_meshes(void) {
 	/* So do the effects' six-way sprites, particles and ribbons. Made at the
 	 * first explosion instead, they held up its frame, by 185 ms when the
 	 * shaders weren't in the system's cache yet. */
-	const int sixway = !XwaEffectLayers_DrawsSixway() || AeronScene_PrepareSprites(s.scene);
+	const int sixway = !XwaEffectLayers_DrawsFlipbooks() || AeronScene_PrepareSprites(s.scene);
 	const int particles = !XwaEffectLayers_DrawsParticles() || AeronScene_PrepareParticles(s.scene);
 	const int ribbons = AeronScene_PrepareRibbons(s.scene);
 	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s), the glow marks and the effects prepared in %.1f ms",

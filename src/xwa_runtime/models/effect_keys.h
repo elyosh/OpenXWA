@@ -62,7 +62,7 @@ typedef enum XwaEffectValueType {
 	XWA_EFFECT_VALUE_CURVE_STRENGTH, /* a lens flare's strength over time: [[ms, strength], ...] */
 	XWA_EFFECT_VALUE_CURVE_LIGHT, /* a light's colour and power over time: [[ms, [r, g, b], power_w], ...] */
 	XWA_EFFECT_VALUE_RAMP,        /* fire_ramp [[place, [r, g, b]]] */
-	XWA_EFFECT_VALUE_ASSET,       /* the name of a six-way or sprite flipbook, a volume or an image group */
+	XWA_EFFECT_VALUE_ASSET,       /* the name of a flipbook or a volume, or an image group */
 	XWA_EFFECT_VALUE_NAME,        /* the name of an emitter, a light or an effect */
 	XWA_EFFECT_VALUE_LIGHT,       /* a light's name, none, or a light of its own (a map) */
 	XWA_EFFECT_VALUE_MAP,         /* keys of their own: `sub_table` */
@@ -87,9 +87,9 @@ typedef enum XwaEffectKeySection {
 /* What a name names, for XWA_EFFECT_VALUE_ASSET and XWA_EFFECT_VALUE_NAME. */
 typedef enum XwaEffectNameKind {
 	XWA_EFFECT_NAMES_NONE = 0,
-	XWA_EFFECT_NAMES_SIXWAY,        /* flight/effects/flipbooks/<name>_sixway.yaml */
-	XWA_EFFECT_NAMES_VOLUME,        /* flight/effects/volumes/<name>.volume */
-	XWA_EFFECT_NAMES_FLAT_OR_GROUP, /* flight/effects/flipbooks/<name>_sprite.yaml, or an image group */
+	/* a flipbook, flight/effects/flipbooks/<name>.yaml, six-way or flat, or an image group */
+	XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP,
+	XWA_EFFECT_NAMES_VOLUME, /* flight/effects/volumes/<name>.volume */
 	XWA_EFFECT_NAMES_GROUP,         /* an image group */
 	XWA_EFFECT_NAMES_EMITTER,
 	XWA_EFFECT_NAMES_LIGHT,
@@ -118,8 +118,11 @@ typedef enum XwaEffectUnset {
 /* A condition on another setting of the same map. The editor shows some settings only when they apply, such
    as a spread's axis, which only a disc, a ring or a line has. */
 typedef struct XwaEffectCondition {
-	/* the other setting, or a key in its map, such as "look.sprite"; NULL ends a list */
+	/* the other setting; NULL ends a list */
 	const char* key;
+	/* XwaEffectFlipbookKind: it holds when the other setting is a look of flipbooks of this kind; an image
+	   group counts as flat. 0 for the other conditions */
+	uint8_t flipbook;
 	/* it holds when the other setting has one of these words, which end with NULL. Without words, it holds
 	   when the other setting has a value, or, for a yes-or-no setting, when it's on */
 	const char* const* any_of;
@@ -161,15 +164,15 @@ typedef struct XwaEffectKeyGroup {
 /* XWA_EFFECT_KEYS_VARIANT: an effect's variant, which can have its own light. */
 #define XWA_EFFECT_WHERE_EFFECT_VARIANT (1u << 0)
 #define XWA_EFFECT_WHERE_LAYER_VARIANT (1u << 1)
-/* XWA_EFFECT_KEYS_LENGTH: a sprite's size, which can be per pixel. */
-#define XWA_EFFECT_WHERE_SPRITE_SIZE (1u << 0)
+/* XWA_EFFECT_KEYS_LENGTH: a flat flipbook's or an image group's size, which can be per pixel. */
+#define XWA_EFFECT_WHERE_FLAT_SIZE (1u << 0)
 #define XWA_EFFECT_WHERE_OTHER_LENGTH (1u << 1)
 /* XWA_EFFECT_KEYS_START_END: a particle's size, which has a power. */
 #define XWA_EFFECT_WHERE_SIZE_OVER_LIFE (1u << 0)
 #define XWA_EFFECT_WHERE_OTHER_OVER_LIFE (1u << 1)
-/* XWA_EFFECT_KEYS_LOOK: a six-way look, a sprite look. */
+/* XWA_EFFECT_KEYS_LOOK: a look of six-way flipbooks, a look of flat flipbooks and image groups. */
 #define XWA_EFFECT_WHERE_SIXWAY_LOOK (1u << 0)
-#define XWA_EFFECT_WHERE_SPRITE_LOOK (1u << 1)
+#define XWA_EFFECT_WHERE_FLAT_LOOK (1u << 1)
 /* XWA_EFFECT_KEYS_RULE: the kinds of rules. */
 #define XWA_EFFECT_WHERE_CAUSE_RULE (1u << 0)     /* a cause's rule in effects.yaml */
 #define XWA_EFFECT_WHERE_SHIELDED_RULE (1u << 1)  /* its `shielded` part */
