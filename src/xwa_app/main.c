@@ -717,7 +717,8 @@ int main(int argc, char** argv) {
 	XwaModernFlightTiming_Configure(host_config.flight_simulation_step_ticks);
 	XwaFilmState_Configure(selected_mod);
 	XwaFilmBenchmark_Configure(launch.play_film, launch.benchmark_out, launch.record_audio,
-							   launch.film_pause_at, launch.film_capture, launch.film_frames, launch.film_benchmark);
+							   launch.film_pause_at, launch.film_capture, launch.film_frames, launch.film_benchmark,
+							   launch.state_hash_out);
 	/* XwaRemaster_Init succeeded above, so the HD renderer is available. */
 	XwaModelSource_Configure(!host_config.force_opt_models);
 	XwaMovieTask_Configure(host_config.prefer_original_movies);

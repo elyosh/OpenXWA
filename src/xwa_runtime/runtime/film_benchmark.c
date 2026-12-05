@@ -2,6 +2,7 @@
 
 #include "aeron/aeron.h"
 #include "aeron/audio.h"
+#include "aeron/collision/hash.h"
 #include "aeron/log.h"
 #include "aeron/time.h"
 #include "aeron/vfs.h"
@@ -16,6 +17,7 @@
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"
+#include "xwa/util/time.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -102,12 +104,33 @@ static char s_recordPath[1024];
 static int s_recording;
 static int s_recordFailed;
 
+/* --state-hash-out: the hashes of one film step. The game time at the end of
+   the step, then the XXH64 of each part of the serialized world state (see
+   FlightWorldStateSections), and of all of it. */
+typedef struct FilmStateHashRecord {
+	int32_t gameTime;
+	uint64_t objects;
+	uint64_t mission;
+	uint64_t players;
+	uint64_t extension;
+	uint64_t all;
+} FilmStateHashRecord;
+
+static char s_stateHashPath[1024];
+static FilmStateHashRecord* s_stateHashes;
+static size_t s_stateHashCount;
+static size_t s_stateHashCapacity;
+/* The serialized world state of the current step. */
+static uint8_t* s_stateBuffer;
+static size_t s_stateBufferSize;
+
 static uint32_t FilmBenchmark_Clamp(uint64_t us) {
 	return us < FILM_BENCHMARK_NONE ? (uint32_t)us : FILM_BENCHMARK_NONE - 1;
 }
 
 void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const char* recordPath,
-								int32_t pauseAt, const char* captureName, int frames, int measure) {
+								int32_t pauseAt, const char* captureName, int frames, int measure,
+								const char* stateHashPath) {
 	const size_t length = filmName != NULL ? strlen(filmName) : 0;
 	const int hasExtension = length >= 4 && (strcmp(filmName + length - 4, ".flm") == 0 ||
 											 strcmp(filmName + length - 4, ".FLM") == 0);
@@ -123,6 +146,7 @@ void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const
 	s_frames = frames > 0 ? frames : 0;
 	s_frameIndex = 0;
 	s_measure = measure != 0;
+	snprintf(s_stateHashPath, sizeof s_stateHashPath, "%s", stateHashPath != NULL ? stateHashPath : "");
 	if (length == 0) {
 		return;
 	}
@@ -183,6 +207,47 @@ void XwaFilmBenchmark_NoteFlight(int flightFrameRan, uint64_t flightUs) {
 }
 
 void XwaFilmBenchmark_NoteCapture(uint64_t captureUs) { s_pendingCaptureUs = FilmBenchmark_Clamp(captureUs); }
+
+void XwaFilmBenchmark_NoteSimStep(void) {
+	FlightWorldStateSections sections;
+	FilmStateHashRecord* record;
+	size_t size;
+
+	if (!s_stateHashPath[0] || s_state != FILM_BENCHMARK_PLAYING || g_filmPlaybackMode != 2) {
+		return;
+	}
+	if (s_stateHashCount == s_stateHashCapacity) {
+		const size_t capacity = s_stateHashCapacity != 0 ? s_stateHashCapacity * 2 : 4096;
+		FilmStateHashRecord* records = realloc(s_stateHashes, capacity * sizeof *records);
+
+		if (records == NULL) {
+			FilmBenchmark_Fail("out of memory for the state hashes");
+			return;
+		}
+		s_stateHashes = records;
+		s_stateHashCapacity = capacity;
+	}
+	size = Flight_SerializeWorldState(s_stateBuffer, s_stateBufferSize, &sections);
+	if (size > s_stateBufferSize) {
+		/* The state grew: serialize it again in a buffer of its size. */
+		uint8_t* buffer = realloc(s_stateBuffer, size);
+
+		if (buffer == NULL) {
+			FilmBenchmark_Fail("out of memory for the state hashes");
+			return;
+		}
+		s_stateBuffer = buffer;
+		s_stateBufferSize = size;
+		size = Flight_SerializeWorldState(s_stateBuffer, s_stateBufferSize, &sections);
+	}
+	record = &s_stateHashes[s_stateHashCount++];
+	record->gameTime = g_gameTime;
+	record->objects = Aeron_Xxh64(s_stateBuffer, sections.objectsEnd, 0);
+	record->mission = Aeron_Xxh64(s_stateBuffer + sections.objectsEnd, sections.missionEnd - sections.objectsEnd, 0);
+	record->players = Aeron_Xxh64(s_stateBuffer + sections.missionEnd, sections.playersEnd - sections.missionEnd, 0);
+	record->extension = Aeron_Xxh64(s_stateBuffer + sections.playersEnd, size - sections.playersEnd, 0);
+	record->all = Aeron_Xxh64(s_stateBuffer, size, 0);
+}
 
 void XwaFilmBenchmark_NoteHostFrame(uint64_t beginUs, uint64_t tickUs, uint64_t remasterUs,
 									uint64_t presentUs, uint64_t hostFrameUs) {
@@ -319,6 +384,63 @@ static void FilmBenchmark_WriteCsv(void) {
 	free(text);
 }
 
+/* Logs one hash for the whole run, and writes the hashes of each step to the
+   --state-hash-out file. */
+static void FilmBenchmark_WriteStateHashes(void) {
+	static const char header[] = "step,game_time,objects,mission,players,extension,all\n";
+	uint64_t* stepHashes;
+	char* text;
+	size_t used;
+	size_t i;
+
+	if (s_stateHashCount == 0) {
+		Aeron_LogError("xwa.benchmark", "film benchmark: no film step was hashed");
+		return;
+	}
+	stepHashes = malloc(s_stateHashCount * sizeof *stepHashes);
+	/* At most 10 characters for the step, 11 for the time, 16 for each hash,
+	   separators and a newline. */
+	text = malloc(sizeof header + s_stateHashCount * 112);
+	if (stepHashes == NULL || text == NULL) {
+		Aeron_LogError("xwa.benchmark", "film benchmark: %s: out of memory", s_stateHashPath);
+		free(stepHashes);
+		free(text);
+		return;
+	}
+	memcpy(text, header, sizeof header);
+	used = sizeof header - 1;
+	for (i = 0; i < s_stateHashCount; ++i) {
+		const FilmStateHashRecord* record = &s_stateHashes[i];
+
+		stepHashes[i] = record->all;
+		used += (size_t)snprintf(text + used, 112, "%zu,%d,%016llx,%016llx,%016llx,%016llx,%016llx\n", i,
+								 (int)record->gameTime, (unsigned long long)record->objects,
+								 (unsigned long long)record->mission, (unsigned long long)record->players,
+								 (unsigned long long)record->extension, (unsigned long long)record->all);
+	}
+	Aeron_LogInfo("xwa.benchmark", "film benchmark: state hash of %zu film steps, game time %d to %d: %016llx",
+				  s_stateHashCount, (int)s_stateHashes[0].gameTime,
+				  (int)s_stateHashes[s_stateHashCount - 1].gameTime,
+				  (unsigned long long)Aeron_Xxh64(stepHashes, s_stateHashCount * sizeof *stepHashes, 0));
+	if (AeronVfs_WriteAllAtomic(Aeron_GetVfs(), AERON_VFS_ROOT_USER, s_stateHashPath, text, used)) {
+		Aeron_LogInfo("xwa.benchmark", "film benchmark: wrote %s", s_stateHashPath);
+	} else {
+		Aeron_LogError("xwa.benchmark", "film benchmark: could not write %s", s_stateHashPath);
+	}
+	free(stepHashes);
+	free(text);
+}
+
+static void FilmBenchmark_FreeStateHashes(void) {
+	free(s_stateHashes);
+	s_stateHashes = NULL;
+	s_stateHashCount = 0;
+	s_stateHashCapacity = 0;
+	free(s_stateBuffer);
+	s_stateBuffer = NULL;
+	s_stateBufferSize = 0;
+}
+
 void XwaFilmBenchmark_FlightEnded(void) {
 	s_frozen = 0;
 	s_freezeRequested = 0;
@@ -345,6 +467,10 @@ void XwaFilmBenchmark_FlightEnded(void) {
 	if (s_csvPath[0]) {
 		FilmBenchmark_WriteCsv();
 	}
+	if (s_stateHashPath[0]) {
+		FilmBenchmark_WriteStateHashes();
+	}
+	FilmBenchmark_FreeStateHashes();
 	if (s_recording) {
 		s_recordFailed |= !Aeron_AudioRecordStop();
 		s_recording = 0;

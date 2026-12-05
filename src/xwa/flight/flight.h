@@ -471,6 +471,21 @@ void Flight_RestoreWorldState(void);
 size_t FlightWorldState_ExtensionRecordSize(void);
 void FlightWorldState_EncodeExtensionRecord(uint8_t* dst, uint16_t objectSlot, const CraftData* craft);
 size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* records, uint16_t count);
+
+/* Where each part of a serialized world state ends, in bytes from its
+   start. The extension block runs from playersEnd to the end. */
+typedef struct FlightWorldStateSections {
+	size_t objectsEnd; /* the objects, with their mobile objects, craft and warheads */
+	size_t missionEnd; /* the flight groups, mission state, timers, plans and random seed */
+	size_t playersEnd; /* the players */
+} FlightWorldStateSections;
+
+/* Writes the world state to `buffer`, as Flight_SaveWorldState writes it to
+   the world-state buffer, and returns its size. Like snprintf, it writes
+   only what fits in `capacity` bytes: when the size is larger, the buffer
+   doesn't hold the whole state. Changes no game state. `sections` can be
+   NULL. */
+size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldStateSections* sections);
 #endif
 int Flight_CheckMissionEndAndExitRequest(void);
 int Flight_ApplyConfigToRuntime(GameConfig* oldConfig, GameConfig* newConfig);

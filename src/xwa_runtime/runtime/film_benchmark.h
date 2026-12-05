@@ -36,11 +36,21 @@ extern "C" {
 	 captures take.
    - `measure`: measure the GPU time of the frozen frame, then quit
 	 (--film-benchmark).
+   - `stateHashPath`: a CSV file in the user folder for the hashes of the
+	 game's state after each film step, or empty (--state-hash-out).
    When both a capture and a measurement are asked for, the capture runs
    first. */
 void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const char* recordPath,
-								int32_t pauseAt, const char* captureName, int frames, int measure);
+								int32_t pauseAt, const char* captureName, int frames, int measure,
+								const char* stateHashPath);
 int XwaFilmBenchmark_IsRequested(void);
+
+/* Call at the end of each simulation step. With --state-hash-out, while the
+   film plays, hashes the world state that multiplayer games send to resync
+   (Flight_SerializeWorldState): the objects with their mobile objects and
+   craft, the mission state, the random seed and the players. Two builds
+   that simulate the same way give the same hashes for the same film. */
+void XwaFilmBenchmark_NoteSimStep(void);
 
 /* The first screen when a film is asked for: it starts the film's flight. */
 int XwaFilmBenchmark_StartScreen(int frameCounter);

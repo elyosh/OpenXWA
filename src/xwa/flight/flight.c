@@ -70,6 +70,7 @@
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
@@ -2928,6 +2929,22 @@ static void FlightWorldState_WriteBlock(uint8_t** cursor, const void* src, size_
 	*cursor += size;
 }
 
+/* Where Flight_SerializeWorldState writes. It counts every byte but copies
+   only those that fit in `capacity`, so `size` ends as the size of the whole
+   state, even when the buffer is too small for it. */
+typedef struct FlightWorldStateWriter {
+	uint8_t* buffer;
+	size_t capacity;
+	size_t size;
+} FlightWorldStateWriter;
+
+static void FlightWorldState_Write(FlightWorldStateWriter* writer, const void* src, size_t size) {
+	if (size != 0 && writer->size <= writer->capacity && size <= writer->capacity - writer->size) {
+		memcpy(writer->buffer + writer->size, src, size);
+	}
+	writer->size += size;
+}
+
 static void FlightWorldState_SerializeObjectRecord(FlightSerializedObjectRecord* dst,
 												   const ObjectRecord* src) {
 	dst->objectSignature = src->objectSignature;
@@ -3353,23 +3370,27 @@ static int FlightWorldState_HasArticulation(const CraftData* craft) {
 
 /* One record of the extension block: the slot, then the craft's extension
    ranges. */
-static void FlightWorldState_WriteExtensionRecord(uint8_t** cursor, uint16_t objectSlot,
+static void FlightWorldState_WriteExtensionRecord(FlightWorldStateWriter* writer, uint16_t objectSlot,
 												  const CraftData* craft) {
 	size_t range;
 
-	FlightWorldState_WriteBlock(cursor, &objectSlot, sizeof objectSlot);
+	FlightWorldState_Write(writer, &objectSlot, sizeof objectSlot);
 	for (range = 0; range < sizeof g_flightWorldExtensionRanges / sizeof g_flightWorldExtensionRanges[0];
 		 ++range) {
-		FlightWorldState_WriteBlock(cursor,
-									(const uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset,
-									g_flightWorldExtensionRanges[range].size);
+		FlightWorldState_Write(writer, (const uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset,
+							   g_flightWorldExtensionRanges[range].size);
 	}
 }
 
 size_t FlightWorldState_ExtensionRecordSize(void) { return FLIGHT_WORLD_EXTENSION_RECORD_SIZE; }
 
 void FlightWorldState_EncodeExtensionRecord(uint8_t* dst, uint16_t objectSlot, const CraftData* craft) {
-	FlightWorldState_WriteExtensionRecord(&dst, objectSlot, craft);
+	FlightWorldStateWriter writer;
+
+	writer.buffer = dst;
+	writer.capacity = FLIGHT_WORLD_EXTENSION_RECORD_SIZE;
+	writer.size = 0;
+	FlightWorldState_WriteExtensionRecord(&writer, objectSlot, craft);
 }
 
 size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* records, uint16_t count) {
@@ -3384,10 +3405,11 @@ size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* record
 	return (size_t)(cursor - dst);
 }
 
-static void FlightWorldState_WriteExtension(uint8_t** cursor) {
+static void FlightWorldState_WriteExtension(FlightWorldStateWriter* writer) {
 	uint32_t slot;
 	uint16_t count = 0;
 	uint16_t articulationCount = 0;
+	const uint8_t version = FLIGHT_WORLD_EXTENSION_VERSION;
 
 	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
 		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
@@ -3405,19 +3427,18 @@ static void FlightWorldState_WriteExtension(uint8_t** cursor) {
 	if (count == 0 && articulationCount == 0) {
 		return;
 	}
-	FlightWorldState_WriteBlock(cursor, g_flightWorldExtensionMagic, sizeof g_flightWorldExtensionMagic);
-	**cursor = FLIGHT_WORLD_EXTENSION_VERSION;
-	++*cursor;
-	FlightWorldState_WriteBlock(cursor, &count, sizeof count);
+	FlightWorldState_Write(writer, g_flightWorldExtensionMagic, sizeof g_flightWorldExtensionMagic);
+	FlightWorldState_Write(writer, &version, sizeof version);
+	FlightWorldState_Write(writer, &count, sizeof count);
 	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
 		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
 
 		if (craft == NULL || !XwaModelRole_IsReplacement((unsigned short)g_objectTable[slot].objectType)) {
 			continue;
 		}
-		FlightWorldState_WriteExtensionRecord(cursor, (uint16_t)slot, craft);
+		FlightWorldState_WriteExtensionRecord(writer, (uint16_t)slot, craft);
 	}
-	FlightWorldState_WriteBlock(cursor, &articulationCount, sizeof articulationCount);
+	FlightWorldState_Write(writer, &articulationCount, sizeof articulationCount);
 	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
 		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
 		const uint16_t objectSlot = (uint16_t)slot;
@@ -3425,10 +3446,10 @@ static void FlightWorldState_WriteExtension(uint8_t** cursor) {
 		if (craft == NULL || !FlightWorldState_HasArticulation(craft)) {
 			continue;
 		}
-		FlightWorldState_WriteBlock(cursor, &objectSlot, sizeof objectSlot);
-		FlightWorldState_WriteBlock(cursor, craft->articulationTicks, sizeof craft->articulationTicks);
-		FlightWorldState_WriteBlock(cursor, &craft->articulationMotion, sizeof craft->articulationMotion);
-		FlightWorldState_WriteBlock(cursor, craft->articulationAngles, sizeof craft->articulationAngles);
+		FlightWorldState_Write(writer, &objectSlot, sizeof objectSlot);
+		FlightWorldState_Write(writer, craft->articulationTicks, sizeof craft->articulationTicks);
+		FlightWorldState_Write(writer, &craft->articulationMotion, sizeof craft->articulationMotion);
+		FlightWorldState_Write(writer, craft->articulationAngles, sizeof craft->articulationAngles);
 	}
 }
 
@@ -4121,19 +4142,37 @@ int Flight_SaveWorldState(void) {
 		return *serializedSize;
 	}
 #else
-	uint8_t* cursor;
+	size_t size;
+
+	size = Flight_SerializeWorldState(g_worldStateBuffer, g_worldStateBufferCapacity, NULL);
+	if (size > g_worldStateBufferCapacity) {
+		Aeron_LogError("xwa.flight", "world state: %zu bytes don't fit in the %zu-byte buffer", size,
+					   g_worldStateBufferCapacity);
+		size = g_worldStateBufferCapacity;
+	}
+	g_worldStateSize = (int)size;
+	worldStateSize = g_worldStateSize;
+	return g_worldStateSize;
+#endif
+}
+
+#ifdef XWA_MODERN
+/* The modern body of Flight_SaveWorldState. */
+size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldStateSections* sections) {
+	FlightWorldStateWriter writer;
 	uint32_t slot;
-	uint32_t fgStatsSize;
 	uint16_t randSeed;
 
-	cursor = g_worldStateBuffer;
+	writer.buffer = buffer;
+	writer.capacity = capacity;
+	writer.size = 0;
 	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
 		const ObjectRecord* obj;
 		uint16_t objectType;
 
 		obj = &g_objectTable[slot];
 		objectType = (uint16_t)obj->objectType;
-		FlightWorldState_WriteBlock(&cursor, &objectType, sizeof(objectType));
+		FlightWorldState_Write(&writer, &objectType, sizeof(objectType));
 
 		if (objectType != OBJ_None) {
 			FlightSerializedObjectRecord serializedObj;
@@ -4141,7 +4180,7 @@ int Flight_SaveWorldState(void) {
 			const MobileObject* mobj;
 
 			FlightWorldState_SerializeObjectRecord(&serializedObj, obj);
-			FlightWorldState_WriteBlock(&cursor, &serializedObj, sizeof(serializedObj));
+			FlightWorldState_Write(&writer, &serializedObj, sizeof(serializedObj));
 
 			recordFlags = g_objectTypes[objectType].recordFlags;
 			mobj = obj->mobj;
@@ -4149,75 +4188,83 @@ int Flight_SaveWorldState(void) {
 				FlightSerializedMobileObject serializedMobj;
 
 				FlightWorldState_SerializeMobileObject(&serializedMobj, mobj);
-				FlightWorldState_WriteBlock(&cursor, &serializedMobj, sizeof(serializedMobj));
+				FlightWorldState_Write(&writer, &serializedMobj, sizeof(serializedMobj));
 
 				if ((recordFlags & 4u) == 0 && mobj->pCraft != NULL) {
 					FlightSerializedCraftData serializedCraft;
 
 					FlightWorldState_SerializeCraftData(&serializedCraft, mobj->pCraft);
-					FlightWorldState_WriteBlock(&cursor, &serializedCraft, sizeof(serializedCraft));
+					FlightWorldState_Write(&writer, &serializedCraft, sizeof(serializedCraft));
 				}
 
 				if (mobj->pWarheadGuidance != NULL) {
 					FlightSerializedWarheadGuidanceState serializedGuidance;
 
 					FlightWorldState_SerializeWarheadGuidance(&serializedGuidance, mobj->pWarheadGuidance);
-					FlightWorldState_WriteBlock(&cursor, &serializedGuidance, sizeof(serializedGuidance));
+					FlightWorldState_Write(&writer, &serializedGuidance, sizeof(serializedGuidance));
 				}
 
 				if (mobj->pCharData != NULL) {
-					FlightWorldState_WriteBlock(&cursor, mobj->pCharData,
+					FlightWorldState_Write(&writer, mobj->pCharData,
 												sizeof(FlightSerializedMobileObjectCharData));
 				}
 			}
 		}
 	}
 
-	fgStatsSize = 370u * (uint32_t)(int16_t)g_missionHeader.numFlightGroups;
-	FlightWorldState_WriteBlock(&cursor, g_missionFgStats, fgStatsSize);
+	if (sections != NULL) {
+		sections->objectsEnd = writer.size;
+	}
+
+	FlightWorldState_Write(&writer, g_missionFgStats,
+						   sizeof(g_missionFgStats[0]) * (uint32_t)(int16_t)g_missionHeader.numFlightGroups);
 
 	FlightWorldState_BuildMissionStateBlock(&g_flightSerializedMissionStateBlock);
-	FlightWorldState_WriteBlock(&cursor, &g_flightSerializedMissionStateBlock,
+	FlightWorldState_Write(&writer, &g_flightSerializedMissionStateBlock,
 								sizeof(g_flightSerializedMissionStateBlock));
 
 	if (g_provingGroundsModeActive != 0) {
 		memset(g_flightSerializedYardContextBlock, 0, sizeof(g_flightSerializedYardContextBlock));
 		memcpy(g_flightSerializedYardContextBlock, &g_yardContext, sizeof(g_yardContext));
-		FlightWorldState_WriteBlock(&cursor, g_flightSerializedYardContextBlock,
+		FlightWorldState_Write(&writer, g_flightSerializedYardContextBlock,
 									sizeof(g_flightSerializedYardContextBlock));
 	}
 
-	FlightWorldState_WriteBlock(&cursor, g_flightGlobalCountdownTimers,
+	FlightWorldState_Write(&writer, g_flightGlobalCountdownTimers,
 								sizeof(g_flightGlobalCountdownTimers));
 
-	FlightWorldState_WriteBlock(&cursor, &g_flightPlayerCount, sizeof(g_flightPlayerCount));
-	FlightWorldState_WriteBlock(&cursor, &g_craftObjectSlotsTotal, sizeof(g_craftObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_mobileObjectCharDataCount, sizeof(g_mobileObjectCharDataCount));
-	FlightWorldState_WriteBlock(&cursor, &g_projectileObjectSlotsTotal, sizeof(g_projectileObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_debrisObjectSlotsTotal, sizeof(g_debrisObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_explosionObjectSlotsTotal, sizeof(g_explosionObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_localDebrisObjectSlotsTotal,
+	FlightWorldState_Write(&writer, &g_flightPlayerCount, sizeof(g_flightPlayerCount));
+	FlightWorldState_Write(&writer, &g_craftObjectSlotsTotal, sizeof(g_craftObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_mobileObjectCharDataCount, sizeof(g_mobileObjectCharDataCount));
+	FlightWorldState_Write(&writer, &g_projectileObjectSlotsTotal, sizeof(g_projectileObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_debrisObjectSlotsTotal, sizeof(g_debrisObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_explosionObjectSlotsTotal, sizeof(g_explosionObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_localDebrisObjectSlotsTotal,
 								sizeof(g_localDebrisObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_regionMainObjectSlotsTotal, sizeof(g_regionMainObjectSlotsTotal));
-	FlightWorldState_WriteBlock(&cursor, &g_regionStaticObjectSlotsTotal,
+	FlightWorldState_Write(&writer, &g_regionMainObjectSlotsTotal, sizeof(g_regionMainObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_regionStaticObjectSlotsTotal,
 								sizeof(g_regionStaticObjectSlotsTotal));
 
-	FlightWorldState_WriteBlock(&cursor, g_planTable, sizeof(g_planTable));
-	FlightWorldState_WriteBlock(&cursor, &g_planCount, sizeof(g_planCount));
-	FlightWorldState_WriteBlock(&cursor, &g_unusedWorldStateSerializedDword,
+	FlightWorldState_Write(&writer, g_planTable, sizeof(g_planTable));
+	FlightWorldState_Write(&writer, &g_planCount, sizeof(g_planCount));
+	FlightWorldState_Write(&writer, &g_unusedWorldStateSerializedDword,
 								sizeof(g_unusedWorldStateSerializedDword));
-	FlightWorldState_WriteBlock(&cursor, g_builtinPlanIdByNameIndex, PAI_BUILTIN_PLAN_ID_CACHE_COUNT);
+	FlightWorldState_Write(&writer, g_builtinPlanIdByNameIndex, PAI_BUILTIN_PLAN_ID_CACHE_COUNT);
 
 	randSeed = GameRand_GetPrimarySeed();
-	FlightWorldState_WriteBlock(&cursor, &randSeed, sizeof(randSeed));
-	FlightWorldState_WriteBlock(&cursor, g_players, 3023u * (uint32_t)g_flightPlayerCount);
-	FlightWorldState_WriteExtension(&cursor);
+	FlightWorldState_Write(&writer, &randSeed, sizeof(randSeed));
+	if (sections != NULL) {
+		sections->missionEnd = writer.size;
+	}
+	FlightWorldState_Write(&writer, g_players, sizeof(g_players[0]) * (uint32_t)g_flightPlayerCount);
+	if (sections != NULL) {
+		sections->playersEnd = writer.size;
+	}
+	FlightWorldState_WriteExtension(&writer);
 
-	g_worldStateSize = (int)(cursor - g_worldStateBuffer);
-	worldStateSize = g_worldStateSize;
-	return g_worldStateSize;
-#endif
+	return writer.size;
 }
+#endif
 
 // FUNCTION: XWA 0x4F5C10
 int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
@@ -6661,6 +6708,8 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				   are complete */
 				XwaEffectRecords_PickEffects((uint16_t)g_elapsedTicks);
 				XwaEffectRecords_AdvanceTicks((uint16_t)g_elapsedTicks);
+				/* --state-hash-out: hashes the state at the end of each film step. */
+				XwaFilmBenchmark_NoteSimStep();
 #endif
 				if (currentGameTime < targetTimestamp) {
 					continue;
