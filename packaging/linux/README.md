@@ -34,7 +34,13 @@ The output is:
 ```text
 build/artifacts/openxwa-0.0.0-dev-linux-x86_64-release.tar.xz
 build/artifacts/openxwa-0.0.0-dev-linux-x86_64-release-symbols.tar.xz
+build/artifacts/openxwa-0.0.0-dev-tools-linux-x86_64.tar.xz
 ```
+
+The last one is the tools package: the modding tools, with the libraries
+they load, the shaders and the Blender add-on
+([Tools](../../modding/tools.md)). Only Release builds make it, and its
+programs ship without debug information.
 
 ## Build a debug package
 

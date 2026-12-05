@@ -30,7 +30,13 @@ The output is:
 ```text
 build/artifacts/openxwa-0.0.0-dev-windows-x86_64-release.zip
 build/artifacts/openxwa-0.0.0-dev-windows-x86_64-release-symbols.zip
+build/artifacts/openxwa-0.0.0-dev-tools-windows-x86_64.zip
 ```
+
+The last one is the tools package: the modding tools, with the DLLs they
+load, the shaders and the Blender add-on
+([Tools](../../modding/tools.md)). Only Release builds make it, and its
+programs ship without debug information.
 
 ## Build a debug package
 

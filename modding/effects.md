@@ -37,6 +37,7 @@ simulation ([Making a six-way flipbook](#making-a-six-way-flipbook)), and
 `effect_bake flipbook` makes a flat flipbook from PNG pictures or an
 EmberGen export ([Making a flat flipbook](#making-a-flat-flipbook)).
 `effect_bake pack` makes a volume; this page doesn't cover it yet.
+[Tools](tools.md) says where to find `effect_bake`.
 
 ### Stock effects
 

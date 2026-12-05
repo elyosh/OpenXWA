@@ -51,6 +51,21 @@ The script performs an ad-hoc signature when no signing identity is supplied,
 and leaves the DMG itself unsigned in that case. This is suitable for local
 testing but not for public distribution through Gatekeeper.
 
+## Tools package
+
+With `XWA_MACOS_BUILD_TOOLS=1`, a Release build also makes the tools package:
+
+```text
+build/artifacts/openxwa-0.0.0-dev-tools-macos-arm64.zip
+```
+
+It holds the modding tools, with SDL and zstd in `lib/`, the shaders and the
+Blender add-on ([Tools](../../modding/tools.md)). It's off by default,
+because it also builds the cooker, which makes a local DMG build slower. The
+tools are signed the same way as the application. With notarization credentials, the
+zip is notarized too, but a zip can't hold the ticket, so macOS checks each
+program online the first time it runs.
+
 ## Build variants
 
 `XWA_BUILD_TYPE` defaults to `Release` and accepts only `Release` or `Debug`,
@@ -68,9 +83,9 @@ reports symbolizable. Dependencies are always built in Release mode; only
 OpenXWA changes configuration, so both variants share the cached dependency
 builds.
 
-The script intentionally builds only the native architecture. Build the arm64
-package on an Apple silicon Mac and the x86-64 package on an Intel Mac. This
-keeps every host shader tool and embedded library on the same architecture.
+The packages are for Apple silicon. The script builds only the architecture
+of the Mac it runs on, which keeps every host shader tool and embedded library
+on the same architecture.
 
 ## Deployment target and package metadata
 
@@ -179,7 +194,8 @@ The DMGs are signed as they are: the application isn't rebuilt.
 5. Delete the local `.p12` and `.p8` files.
 
 When you push a `v*` tag, the run waits at "Sign macOS packages" until you
-approve it. The draft release then gets the notarized DMGs.
+approve it. The draft release then gets the notarized DMGs and tools
+package.
 
 ### Signing a DMG by hand
 
@@ -197,6 +213,16 @@ hardened runtime, notarizes and staples it the same way as a local Developer ID 
 DMG in place. A debug-symbol bundle in a Debug DMG is kept. With
 `XWA_MACOS_RELEASE_TAG=v1.2.3`, it also replaces the DMG on that GitHub
 release with `gh release upload --clobber`.
+
+`sign-tools.sh` does the same for a tools package zip: it signs the programs
+and libraries with the hardened runtime, puts the signed files in the Blender
+add-on, zips the folder again and notarizes it:
+
+```sh
+XWA_MACOS_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+XWA_MACOS_NOTARY_PROFILE=XWA_NOTARY \
+./packaging/macos/sign-tools.sh openxwa-1.2.3-tools-macos-arm64.zip
+```
 
 ## Icons
 

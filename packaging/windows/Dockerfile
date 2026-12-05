@@ -310,7 +310,12 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DAERON_ISPC_KERNEL_DIR=/opt/ispc-kernel \
         -DXWA_BUILD_TOOLS=ON \
         -DXWA_VERSION="${XWA_VERSION}" \
-    && cmake --build /build/xwa --target xwa --parallel
+    && targets=xwa \
+    # Release builds also build the three tools for the tools-package stage.
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        targets="xwa effect_bake environment_bake xwa_image_cook"; \
+    fi \
+    && cmake --build /build/xwa --target ${targets} --parallel
 
 # Release builds compile with -g so that crash reports can be symbolized.
 # The debug information goes into a .debug file for each program, which is
@@ -449,11 +454,32 @@ RUN test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_streak.vert
         && unzip -tq "/build/artifacts/${symbols_name}.zip"; \
     fi
 
-# aeron_gltf_cook and opt2gltf for the Blender add-on's Windows package:
-# zstd and the MinGW runtime linked statically, no SDL (aeron/tools/
-# gltf_cook/CMakeLists.txt). The game's own zstd links the DLL; the static
-# library is the tools'.
+# The files that the tools-package stage takes from this build: the tools,
+# the DLLs they load, the shaders and the DLLs' licences. In Debug builds
+# the folder stays empty.
+RUN mkdir -p /build/tools-input \
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        cp /build/xwa/effect_bake.exe /build/xwa/environment_bake.exe /build/xwa/xwa_image_cook.exe \
+            /opt/xwa-windows/bin/SDL3.dll /opt/xwa-windows/bin/libzstd.dll \
+            "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libgcc_s_seh-1.dll)" \
+            "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libstdc++-6.dll)" \
+            "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libwinpthread-1.dll)" \
+            /opt/xwa-licenses/SDL3.txt /opt/xwa-licenses/zstd.txt /build/tools-input/ \
+        && cp -L /usr/share/doc/gcc-mingw-w64-ucrt64-runtime/copyright \
+            /build/tools-input/GCC-MinGW-w64.txt \
+        && cp -L /usr/share/doc/mingw-w64-ucrt64-dev/copyright /build/tools-input/MinGW-w64.txt \
+        && cp -a /build/xwa/shaders /build/tools-input/shaders; \
+    fi
+
+# Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
+# add-on. They link zstd's static library and the MinGW runtime statically
+# (aeron/tools/gltf_cook/CMakeLists.txt), while the game uses the DLLs. They
+# still load SDL, which aeron's libraries call, so the package puts SDL3.dll
+# next to them. Debug builds make no tools package, so they build nothing
+# here.
 FROM build-base AS cooker-build
+
+ARG XWA_BUILD_TYPE=Release
 
 COPY --from=xwa-host-tools /opt/xwa-host /opt/xwa-host
 COPY --from=sdl-windows /opt/xwa-windows /opt/xwa-windows
@@ -464,7 +490,8 @@ COPY aeron /src/aeron
 
 ENV LD_LIBRARY_PATH=/opt/xwa-host/lib
 
-RUN cmake -S /src/aeron -B /build/cooker -G Ninja \
+RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && cmake -S /src/aeron -B /build/cooker -G Ninja \
         -DAERON_ALLOW_OTHER_SDL="${SDL_VERSION:+ON}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE=/opt/xwa-toolchain.cmake \
@@ -476,16 +503,93 @@ RUN cmake -S /src/aeron -B /build/cooker -G Ninja \
     && cmake --build /build/cooker --target aeron_gltf_cook opt2gltf --parallel \
     && cp /build/cooker/aeron_gltf_cook.exe /build/cooker/opt2gltf.exe /build/artifacts/
 
-# Only Windows' own DLLs: no SDL, zstd or MinGW runtime.
-RUN for tool in aeron_gltf_cook opt2gltf; do \
+# Checks that the programs import only SDL and Windows' own DLLs, not zstd
+# or the MinGW runtime.
+RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && for tool in aeron_gltf_cook opt2gltf; do \
         x86_64-w64-mingw32ucrt-objdump -p /build/artifacts/$tool.exe | grep 'DLL Name' \
         && ! x86_64-w64-mingw32ucrt-objdump -p /build/artifacts/$tool.exe \
-            | grep -iE 'DLL Name: (SDL|libzstd|libstdc|libgcc|libwinpthread)' \
+            | grep -iE 'DLL Name: (libzstd|libstdc|libgcc|libwinpthread)' \
         || exit 1; \
     done
 
-FROM scratch AS cooker-artifact
-COPY --from=cooker-build /build/artifacts/ /
+# Makes the tools package in Release builds: the tools from the game build
+# and the cooker stage, with the DLLs, the shaders and the Blender add-on
+# (packaging/tools/stage_tools.py).
+FROM build-base AS tools-package
+
+ARG XWA_BUILD_TYPE=Release
+ARG XWA_VERSION=0.0.0-dev
+
+COPY --from=xwa-build /build/tools-input /build/tools-input
+COPY --from=cooker-build /build/artifacts /build/cooker
+COPY aeron/third_party /src/aeron/third_party
+COPY aeron/tools/gltf_cook /src/aeron/tools/gltf_cook
+COPY packaging/tools /src/packaging/tools
+
+RUN mkdir -p /build/artifacts \
+    && if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && package_name="openxwa-${XWA_VERSION}-tools-windows-x86_64" \
+    && input=/build/tools-input \
+    && python3 /src/packaging/tools/stage_tools.py stage --platform windows-x64 \
+        --out "/build/package/${package_name}" \
+        --program "${input}/effect_bake.exe" \
+        --program "${input}/environment_bake.exe" \
+        --program "${input}/xwa_image_cook.exe" \
+        --program /build/cooker/aeron_gltf_cook.exe \
+        --program /build/cooker/opt2gltf.exe \
+        --library "${input}/SDL3.dll" \
+        --library "${input}/libzstd.dll" \
+        --library "${input}/libgcc_s_seh-1.dll" \
+        --library "${input}/libstdc++-6.dll" \
+        --library "${input}/libwinpthread-1.dll" \
+        --shaders "${input}/shaders" --shader-suffix .dxil --shader-suffix .spv \
+        --license "SDL3=${input}/SDL3.txt" \
+        --license "zstd=${input}/zstd.txt" \
+        --license "GCC-MinGW-w64=${input}/GCC-MinGW-w64.txt" \
+        --license "MinGW-w64=${input}/MinGW-w64.txt" \
+    && cd "/build/package/${package_name}" \
+    # The game build compiles with -g. Debian's libstdc++ also has debug
+    # information, and the cooker and opt2gltf link it statically. The tools
+    # ship without debug information.
+    && for object in *.exe *.dll; do \
+        x86_64-w64-mingw32ucrt-strip --strip-debug "$object" || exit 1; \
+    done \
+    # Checks that each program is a console program, and that the package has
+    # every SDL, zstd or MinGW runtime DLL that a program or a DLL imports.
+    && for program in effect_bake.exe environment_bake.exe xwa_image_cook.exe aeron_gltf_cook.exe opt2gltf.exe; do \
+        x86_64-w64-mingw32ucrt-objdump -p "$program" \
+            | grep -Eq 'Subsystem[[:space:]]+00000003' \
+        || { echo "$program isn't a console program" >&2; exit 1; }; \
+    done \
+    && for object in *.exe *.dll; do \
+        ! x86_64-w64-mingw32ucrt-objdump -h "$object" | grep -q '\.debug_' \
+        || { echo "$object has debug information" >&2; exit 1; }; \
+        for dll in $(x86_64-w64-mingw32ucrt-objdump -p "$object" | sed -n 's/^.*DLL Name: //p'); do \
+            if echo "$dll" | grep -qiE '^(SDL|libzstd|libstdc|libgcc|libwinpthread)' \
+                && ! ls | grep -qixF "$dll"; then \
+                echo "$object imports $dll, which isn't in the package" >&2; \
+                exit 1; \
+            fi; \
+        done; \
+    done \
+    # The add-on gets SDL3.dll next to its programs, and any MinGW runtime
+    # DLL that SDL3.dll imports.
+    && addon_libraries="--library SDL3.dll" \
+    && for dll in $(x86_64-w64-mingw32ucrt-objdump -p SDL3.dll | sed -n 's/^.*DLL Name: //p' \
+            | grep -iE '^(libgcc|libstdc|libwinpthread)'); do \
+        addon_libraries="${addon_libraries} --library ${dll}"; \
+    done \
+    && python3 /src/packaging/tools/stage_tools.py addon --platform windows-x64 \
+        --package . ${addon_libraries} \
+    && python3 -m zipfile -l blender/aeron_flight_model-*-windows-x64.zip | grep -q '^bin/SDL3.dll ' \
+    && test -f shaders/scene_volume_march.frag.dxil \
+    && find "/build/package/${package_name}" -exec touch -h -d "@315532800" {} + \
+    && cd /build/package \
+    && find "${package_name}" -print | LC_ALL=C sort \
+        | TZ=UTC zip -X -9 -q "/build/artifacts/${package_name}.zip" -@ \
+    && unzip -tq "/build/artifacts/${package_name}.zip"
 
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /
+COPY --from=tools-package /build/artifacts/ /

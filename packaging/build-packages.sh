@@ -24,6 +24,11 @@ Requirements:
 Environment:
   XWA_VERSION       Package version (default: current short Git commit hash)
   XWA_BUILD_TYPE    Release (default) or Debug
+  XWA_MACOS_BUILD_TOOLS
+                    1 to make the macOS tools package too
+
+Release builds also make each platform's tools package: the modding tools
+and the Blender add-on. On macOS, it needs XWA_MACOS_BUILD_TOOLS=1.
 
 Artifacts are written to build/artifacts. The macOS architecture, dependency
 cache, and signing options in packaging/macos/README.md also apply.

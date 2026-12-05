@@ -50,28 +50,6 @@ jobs:
           path: build/artifacts/*.tar.xz
           if-no-files-found: error
 
-      # The Blender add-on's tools, from the same dependency stages.
-      - name: Build add-on tools
-        if: matrix.build-type == 'Release'
-        uses: docker/build-push-action@v7
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: false
-        with:
-          context: .
-          file: packaging/linux/Dockerfile
-          platforms: linux/amd64
-          target: cooker-artifact
-          outputs: type=local,dest=build/cooker
-          cache-from: type=gha,scope=linux
-
-      - name: Upload add-on tools
-        if: matrix.build-type == 'Release'
-        uses: actions/upload-artifact@v7
-        with:
-          name: aeron-gltf-cook-linux-x64
-          path: build/cooker/
-          if-no-files-found: error
-
   windows:
     name: Windows ${{ matrix.build-type }}
     runs-on: ubuntu-latest
@@ -114,28 +92,6 @@ jobs:
           path: build/artifacts/*.zip
           if-no-files-found: error
 
-      # The Blender add-on's tools, from the same dependency stages.
-      - name: Build add-on tools
-        if: matrix.build-type == 'Release'
-        uses: docker/build-push-action@v7
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: false
-        with:
-          context: .
-          file: packaging/windows/Dockerfile
-          platforms: linux/amd64
-          target: cooker-artifact
-          outputs: type=local,dest=build/cooker
-          cache-from: type=gha,scope=windows
-
-      - name: Upload add-on tools
-        if: matrix.build-type == 'Release'
-        uses: actions/upload-artifact@v7
-        with:
-          name: aeron-gltf-cook-windows-x64
-          path: build/cooker/
-          if-no-files-found: error
-
   macos:
     name: macOS ${{ matrix.build-type }}
     runs-on: macos-15
@@ -167,9 +123,6 @@ jobs:
             build/cache/macos-arm64/build/zstd
             build/cache/macos-arm64/build/ffmpeg
             build/cache/macos-arm64/build/shadercross
-            build/cache/macos-arm64/cooker-dependencies
-            build/cache/macos-arm64/build/cooker-sdl
-            build/cache/macos-arm64/build/cooker-zstd
           key: macos-arm64-${{ steps.runner-image.outputs.version }}-deps-${{ hashFiles('packaging/macos/build-package.sh', 'aeron/packaging/dependencies/**') }}
 
       - name: Determine ISPC version
@@ -187,24 +140,19 @@ jobs:
         env:
           XWA_BUILD_TYPE: ${{ matrix.build-type }}
           XWA_MACOS_BUILD_VERSION: ${{ github.run_number }}
-          XWA_MACOS_BUILD_COOKER: ${{ matrix.build-type == 'Release' && '1' || '0' }}
+          XWA_MACOS_BUILD_TOOLS: ${{ matrix.build-type == 'Release' && '1' || '0' }}
         run: |
           XWA_VERSION="${GITHUB_REF_NAME#v}" ./packaging/macos/build-package.sh
 
-      # Signed by the sign-macos job, which publishes it as openxwa-*.
+      # Signed by the sign-macos job, which publishes them as openxwa-*. The
+      # zip is the tools package, which Release builds make.
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
           name: unsigned-macos-arm64-${{ matrix.build-type == 'Debug' && 'debug' || 'release' }}
-          path: build/artifacts/*.dmg
-          if-no-files-found: error
-
-      - name: Upload add-on tools
-        if: matrix.build-type == 'Release'
-        uses: actions/upload-artifact@v7
-        with:
-          name: aeron-gltf-cook-macos
-          path: build/artifacts/aeron_gltf_cook-macos/
+          path: |
+            build/artifacts/*.dmg
+            build/artifacts/*.zip
           if-no-files-found: error
 
   # The only job that can read the signing secrets. They are environment
@@ -284,9 +232,13 @@ jobs:
 
       - name: Sign and notarize
         run: |
+          shopt -s nullglob
           mkdir -p signed
           for input in unsigned/*.dmg; do
             ./packaging/macos/sign-package.sh "${input}" "signed/$(basename "${input}")"
+          done
+          for input in unsigned/*.zip; do
+            ./packaging/macos/sign-tools.sh "${input}" "signed/$(basename "${input}")"
           done
 
       - name: Remove signing credentials
@@ -299,48 +251,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openxwa-macos-arm64
-          path: signed/*.dmg
-          if-no-files-found: error
-
-  addon:
-    name: Blender add-on packages
-    needs: [linux, windows, macos]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out sources
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Download cookers
-        uses: actions/download-artifact@v8
-        with:
-          pattern: aeron-gltf-cook-*
-          path: cookers
-
-      # One package per platform, each with its cooker and opt2gltf, and
-      # zstd's license.
-      - name: Build packages
-        run: |
-          for platform in linux-x64 windows-x64 macos; do
-            dir="cookers/aeron-gltf-cook-${platform}"
-            exe=""
-            [ "${platform}" != windows-x64 ] || exe=".exe"
-            python3 aeron/tools/gltf_cook/package_addon.py --platform "${platform}" \
-                --cooker "${dir}/aeron_gltf_cook${exe}" --opt2gltf "${dir}/opt2gltf${exe}" \
-                --license "zstd=${dir}/zstd.txt" --out build/addon
-          done
-
-      - name: Upload packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: aeron-flight-model-addon
-          path: build/addon/*.zip
+          path: |
+            signed/*.dmg
+            signed/*.zip
           if-no-files-found: error
 
   publish:
     name: Publish GitHub release
-    needs: [linux, windows, sign-macos, addon]
+    needs: [linux, windows, sign-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -351,12 +269,6 @@ jobs:
           pattern: openxwa-*
           path: artifacts
           merge-multiple: true
-
-      - name: Download add-on packages
-        uses: actions/download-artifact@v8
-        with:
-          name: aeron-flight-model-addon
-          path: artifacts
 
       - name: Create draft release
         env:
