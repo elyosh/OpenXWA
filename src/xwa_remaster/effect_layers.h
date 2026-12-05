@@ -113,9 +113,11 @@ typedef struct XwaEffectItem {
 	/* the same on the frame before, for motion blur; has_previous is 0 on the item's first frame */
 	float previous_scene_pos[3];
 	uint8_t has_previous;
-	/* half its width and height, and its roll on screen; the same on the frame before */
-	float half_width, half_height, roll;
-	float previous_half_width, previous_half_height, previous_roll;
+	/* Half its width and height, its roll, and its up direction in the world (unit length); the same for the
+	   previous frame. The roll is measured from `up` as a view sees it, not from the screen's up, so the sprite
+	   keeps its roll in the world. Call XwaEffectLayers_ItemRoll to get the roll on a view's screen. */
+	float half_width, half_height, roll, up[3];
+	float previous_half_width, previous_half_height, previous_roll, previous_up[3];
 	/* The moment its flipbook shows, in the flipbook's seconds, and the stretch that loops (all zero for
 	   none). With a loop, `time` isn't wrapped: the renderer wraps it. A flat flipbook without times, such as
 	   an image group, shows its picture i from i / frames_per_s. */
@@ -147,6 +149,12 @@ typedef struct XwaEffectItem {
 
 int XwaEffectLayers_ItemCount(void);
 const XwaEffectItem* XwaEffectLayers_Item(int index);
+/* Returns a sprite item's roll on the screen of a view. `world_to_view` holds the view's rows, which turn world axes
+   into view axes (x right, y down, z away from the camera). XwaEffectLayers_ItemPreviousRoll returns the previous
+   frame's roll, for the previous frame's rows. When the item's up points almost straight at the camera, the roll is
+   measured from the view's up instead. */
+float XwaEffectLayers_ItemRoll(const XwaEffectItem* item, const float world_to_view[9]);
+float XwaEffectLayers_ItemPreviousRoll(const XwaEffectItem* item, const float world_to_view[9]);
 
 /* A flash layer's lens flare this frame. A strength of 1 is as bright as a sun's flare. */
 typedef struct XwaEffectFlare {

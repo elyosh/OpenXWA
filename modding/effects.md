@@ -184,7 +184,7 @@ picks its own value, and keeps it for its whole life
 | `repeat` | `ribbon` | how many times the image repeats over a point's life | 1 | no |
 | `fade_in_ms`, `fade_out_ms` | all | how long the opacity takes to rise from 0 at the start, and to fall to 0 at the end. For a ribbon, the start and the end of each point's life | 0 | yes |
 | `opacity` | all | multiplies the opacity | 1 | yes |
-| `roll` | `flipbook`, `flash` | the starting roll on screen, in degrees, or `random` | `random` | yes |
+| `roll` | `flipbook`, `flash` | the starting roll, in degrees, or `random`. 0 is upright on screen | `random` | yes |
 | `roll_rate_degrees` | `flipbook`, `flash` | turns it on screen, in degrees per second | 0 | yes |
 | `mirror` | `flipbook` | `true`, `false` or `random`: flips the picture left to right. A six-way flipbook's lighting is flipped too | `false` | |
 | `rotation` | `volume` | `random`, or `{along: AXIS}` to point the volume's up along one of the effect's axes | `random` | |
@@ -591,7 +591,7 @@ A range gives each particle its own value.
 | `opacity` | one number, or `{start, end}`, linear over its life | 1 |
 | `color` | looks of flat flipbooks and image groups: linear `[r, g, b]`, or `{start, end}`, that multiplies the picture. Above 1 makes it glow | `[1, 1, 1]` |
 | `fire_brightness` | looks of six-way flipbooks: one number, or `{start, end}` | 1 |
-| `roll` | its starting roll in degrees, or `random` | `random` |
+| `roll` | its starting roll in degrees, or `random`. 0 is upright on screen | `random` |
 | `roll_rate_degrees` | turns it, in degrees per second | 0 |
 | `stretch_ms` | stretches it along its motion: its tail is where it was this long ago | 0 |
 | `play` | how it plays its look: `life`, once over its life; `{life: S}`, that share of its look over its life, such as half of its pictures with 0.5; `{speed: S}`, a six-way or flat flipbook at that speed; `{frames_per_s: F}`, an image group's pictures at that rate. A form that doesn't fit the look plays it once over the particle's life, with a warning in the log | `life` |

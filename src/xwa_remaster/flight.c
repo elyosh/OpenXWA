@@ -4958,7 +4958,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 		}
 		geometry.half_w = item->half_width;
 		geometry.half_h = item->half_height;
-		geometry.rot = item->roll;
+		geometry.rot = XwaEffectLayers_ItemRoll(item, build->crows);
 		if (item->kind != XWA_EFFECT_ITEM_SIXWAY_SPRITE && item->flat < 0) {
 			continue;
 		}
@@ -4974,7 +4974,7 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 							 item->previous_scene_pos[2] - history_local[2], before.center);
 			before.half_w = item->previous_half_width;
 			before.half_h = item->previous_half_height;
-			before.rot = item->previous_roll;
+			before.rot = XwaEffectLayers_ItemPreviousRoll(item, build->history_crows);
 			if (before.center[2] >= 1.0f) {
 				fl_bb_geometry_corners_local(&before, history_cam, build->history_crows,
 											 build->history_offset, previous_corners);

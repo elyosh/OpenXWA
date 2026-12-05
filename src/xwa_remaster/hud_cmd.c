@@ -369,7 +369,7 @@ static void cmd_add_effect_items(const XwaHudCrt* crt, const float rows[9], cons
 		memcpy(b->center, eye, sizeof b->center);
 		b->half_w = item->half_width;
 		b->half_h = item->half_height;
-		b->rotation = item->roll;
+		b->rotation = XwaEffectLayers_ItemRoll(item, rows);
 		b->sixway = item->sixway;
 		b->sixway_time = item->time;
 		b->item = item;

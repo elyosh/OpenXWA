@@ -92,6 +92,9 @@
    colour from outside it, and the step of its page's size, whole blocks at each kept level */
 #define LX_ORIGINAL_PAD 8
 #define LX_ORIGINAL_STEP 32
+/* When a sprite's up, projected onto a view plane, is shorter than this, it points almost straight at the camera
+   and can't give a reliable roll. */
+#define LX_UP_MIN_PROJECTED 0.05f
 /* A ribbon keeps a point every LX_RIBBON_STEP_S of its effect's clock, or less often when its points live so long
    that it would keep more than LX_RIBBON_MAX_KEPT of them. The frame's ribbons have at most LX_MAX_RIBBON_POINTS
    points in all. */
@@ -138,9 +141,14 @@ typedef struct LxCopy {
 	float start_velocity[3];
 	float plane_u[3], plane_v[3]; /* shockwave */
 	float volume_rotation[4];
+	/* The sprite's up direction in the world. Its roll is measured from this direction. up_frame is the last frame
+	   that updated it. */
+	float up[3];
+	uint8_t has_up;
+	uint32_t up_frame;
 	/* how the copy was drawn on the frame before, for motion blur */
 	double previous_world[3];
-	float previous_half_width, previous_half_height, previous_roll;
+	float previous_half_width, previous_half_height, previous_roll, previous_up[3];
 	uint32_t previous_frame;
 	/* A volume copy's fallback is drawn only where the volume isn't: fallback_for_copy is that copy's index,
 	   -1 otherwise. A fallback without its own layer draws the volume's own flipbook, the volume layer's
@@ -330,6 +338,9 @@ typedef struct LxRing {
 	uint32_t birth_count, dropped;
 	AeronSceneParticlesDesc desc;
 	uint8_t has_desc;
+	/* the main camera's up in the ring's axes, computed once for frame camera_up_frame */
+	float camera_up[3];
+	uint32_t camera_up_frame;
 } LxRing;
 
 /* The original game's pictures of an image group, encoded for the pool once for the run: a page for each, with
@@ -398,8 +409,9 @@ static struct {
 	int region;
 	uint32_t effect_tick;
 	int has_tick;
-	/* the main camera in the game's world, this frame */
+	/* the main camera's position in the game's world and its up direction, this frame */
 	double camera_world[3];
+	float camera_up[3];
 	const XwaSnapshot* snap; /* the frame's */
 	LxSequence sequences[LX_MAX_SEQUENCES];
 	int sequence_count;
@@ -2494,6 +2506,55 @@ static int lx_copy_image(LxCopy* copy, float since_start, int* flat, float* time
 	return 1;
 }
 
+/* Updates a sprite's up direction for this frame, so the sprite keeps its roll in the world. The sprite faces the
+   camera, so its up must lie in the view plane. On the first frame, the up is the main camera's up. On each later
+   frame, the previous up is projected onto the main camera's view plane. A camera roll leaves the up unchanged, and
+   a camera turn tilts it only as much as needed. The projection only gets too short after a camera cut. The up then
+   starts again from the camera's up. */
+static void lx_follow_up(const XwaEffectLayersFrame* frame, LxCopy* copy) {
+	if (copy->has_up && copy->up_frame == g.frame)
+		return;
+	copy->up_frame = g.frame;
+	if (copy->has_up) {
+		const float along = lx_dot(copy->up, frame->camera_forward);
+		float up[3];
+		for (int i = 0; i < 3; ++i)
+			up[i] = copy->up[i] - frame->camera_forward[i] * along;
+		const float length = sqrtf(lx_dot(up, up));
+		if (length >= LX_UP_MIN_PROJECTED) {
+			for (int i = 0; i < 3; ++i)
+				copy->up[i] = up[i] / length;
+			return;
+		}
+	}
+	memcpy(copy->up, frame->camera_up, sizeof copy->up);
+	copy->has_up = 1;
+}
+
+/* Returns 1 and sets *roll to the screen roll that puts the picture's up along `up`, in the view with rows `rows`
+   (x right, y down). Roll r puts the picture's up along (-sin r, -cos r) on screen. Returns 0 when `up` points almost
+   straight along the view's axis. */
+static int lx_roll_of_up(const float up[3], const float rows[9], float* roll) {
+	const float x = rows[0] * up[0] + rows[1] * up[1] + rows[2] * up[2];
+	const float y = rows[3] * up[0] + rows[4] * up[1] + rows[5] * up[2];
+	if (x * x + y * y < LX_UP_MIN_PROJECTED * LX_UP_MIN_PROJECTED)
+		return 0;
+	*roll = atan2f(-x, -y);
+	return 1;
+}
+
+float XwaEffectLayers_ItemRoll(const XwaEffectItem* item, const float world_to_view[9]) {
+	float from = 0.0f;
+	(void)lx_roll_of_up(item->up, world_to_view, &from);
+	return from + item->roll;
+}
+
+float XwaEffectLayers_ItemPreviousRoll(const XwaEffectItem* item, const float world_to_view[9]) {
+	float from = 0.0f;
+	(void)lx_roll_of_up(item->previous_up, world_to_view, &from);
+	return from + item->previous_roll;
+}
+
 /* Adds copy `copy`'s item to the frame, if it shows at `t`. For a volume copy, adds its volume layer and its
    fallback's item, marked with the layer's id; a fallback is skipped otherwise (`fallback_for_volume` 0). */
 static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect, LxCopy* copy,
@@ -2514,6 +2575,9 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 				lx_add_copy_item(frame, effect, &effect->copies[k], k, t, id);
 		return;
 	}
+	/* Update the up even when the copy isn't drawn. Otherwise, if the camera turns a lot while the copy is hidden,
+	   one large update could reset its up. */
+	lx_follow_up(frame, copy);
 	const float since_start = t - copy->delay_s;
 	const float opacity = lx_copy_opacity(copy, t);
 	if (!(opacity > 0.0f))
@@ -2564,17 +2628,20 @@ static void lx_add_copy_item(const XwaEffectLayersFrame* frame, LxEffect* effect
 	item->half_width = half_width;
 	item->half_height = half_height;
 	item->roll = copy->roll + copy->roll_rate * since_start;
+	memcpy(item->up, copy->up, sizeof item->up);
 	item->opacity = opacity;
 	if (copy->previous_frame + 1 == g.frame) {
 		lx_to_scene(frame, copy->previous_world, item->previous_scene_pos);
 		item->previous_half_width = copy->previous_half_width;
 		item->previous_half_height = copy->previous_half_height;
 		item->previous_roll = copy->previous_roll;
+		memcpy(item->previous_up, copy->previous_up, sizeof item->previous_up);
 		item->has_previous = 1;
 	}
 	memcpy(copy->previous_world, world, sizeof copy->previous_world);
 	copy->previous_half_width = half_width, copy->previous_half_height = half_height;
 	copy->previous_roll = item->roll;
+	memcpy(copy->previous_up, copy->up, sizeof copy->previous_up);
 	copy->previous_frame = g.frame;
 	item->time = time;
 	item->loop = loop;
@@ -3504,6 +3571,38 @@ static float lx_particle_value(uint32_t seed, uint32_t birth, const XwaEffectRan
 								log_scale);
 }
 
+/* Sets `axes` to the cockpit space's axes in the world: the craft's model axes (right, forward, up), normalized. */
+static void lx_cockpit_axes(const XwaFlightObject* craft, float axes[3][3]) {
+	for (int a = 0; a < 3; ++a) {
+		for (int i = 0; i < 3; ++i)
+			axes[a][i] = (float)craft->rows[3 * a + i] / 32768.0f;
+		lx_normalize(axes[a]);
+	}
+}
+
+/* Sets `up` to the main camera's up in ring `r`'s axes. The ring's births measure their roll from it, so their
+   particles keep their roll in the world. The cockpit ring uses the craft's model axes, so its particles keep their
+   roll relative to the cockpit. If the cockpit's craft is missing, `up` is zero and those particles turn with the
+   camera. */
+static void lx_ring_camera_up(int r, float up[3]) {
+	LxRing* ring = &g.rings[r];
+	if (ring->camera_up_frame != g.frame) {
+		ring->camera_up_frame = g.frame;
+		memcpy(ring->camera_up, g.camera_up, sizeof ring->camera_up);
+		if (r == LX_RING_COCKPIT) {
+			const XwaFlightObject* craft = XwaSnapshot_FlightObjectAtSlot(g.snap, ring->craft_slot);
+			memset(ring->camera_up, 0, sizeof ring->camera_up);
+			if (craft && craft->has_mobj) {
+				float axes[3][3];
+				lx_cockpit_axes(craft, axes);
+				for (int a = 0; a < 3; ++a)
+					ring->camera_up[a] = lx_dot(axes[a], g.camera_up);
+			}
+		}
+	}
+	memcpy(up, ring->camera_up, sizeof ring->camera_up);
+}
+
 /* An emitter as it emits this frame. */
 typedef struct LxEmitFrame {
 	uint8_t ring;
@@ -3766,6 +3865,7 @@ static void lx_birth(const LxEmitFrame* f, float t, const double world[3], const
 	b->roll = e->random_roll ? 2.0f * LX_PI * lx_particle_fraction(seed, birth, LX_P_ROLL)
 							 : lx_particle_value(seed, birth, &e->roll_degrees, LX_P_ROLL, 0) * LX_PI / 180.0f;
 	b->roll_rate = lx_particle_value(seed, birth, &e->roll_rate_degrees, LX_P_ROLL_RATE, 0) * LX_PI / 180.0f;
+	lx_ring_camera_up(f->ring, b->up);
 	b->stretch = 0.001f * lx_particle_value(seed, birth, &e->stretch_ms, LX_P_STRETCH, 0);
 	/* how its look plays: a share of it over its life, once with 1, or at a speed or a rate of its own. A
 	   flipbook with times plays at a speed, an image group at a rate; a choice of a flat flipbook look that
@@ -4000,13 +4100,9 @@ static void lx_ring_end(int r, const XwaEffectLayersFrame* frame) {
 		}
 		double world[3];
 		float axes[3][3];
-		for (int i = 0; i < 3; ++i) {
+		for (int i = 0; i < 3; ++i)
 			world[i] = (double)craft->world_pos[i];
-			for (int a = 0; a < 3; ++a)
-				axes[a][i] = (float)craft->rows[3 * a + i] / 32768.0f;
-		}
-		for (int a = 0; a < 3; ++a)
-			lx_normalize(axes[a]);
+		lx_cockpit_axes(craft, axes);
 		if (!ring->has_craft_before) {
 			memcpy(ring->craft_before, world, sizeof world);
 			memcpy(ring->craft_axes_before, axes, sizeof axes);
@@ -4671,6 +4767,7 @@ void XwaEffectLayers_Update(const XwaEffectLayersFrame* frame) {
 	g.snap = snap;
 	for (int i = 0; i < 3; ++i)
 		g.camera_world[i] = (double)frame->origin_world[i] + (double)frame->camera_scene_pos[i];
+	memcpy(g.camera_up, frame->camera_up, sizeof g.camera_up);
 	++g.frame;
 	lx_ring_begin(LX_RING_GAME, (double)g.effect_tick * XWA_SNAP_GAME_TICK_SECONDS);
 	lx_ring_begin(LX_RING_COCKPIT, (double)g.effect_tick * XWA_SNAP_GAME_TICK_SECONDS);
