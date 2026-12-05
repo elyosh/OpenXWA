@@ -24,6 +24,12 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options($<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>
                         $<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>)
 endif()
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT APPLE AND NOT WIN32)
+    # A section per function and variable, so that the linker of the tools
+    # can drop the code they don't use (aeron_drop_unused_code). The macOS
+    # linker can drop single functions without it.
+    add_compile_options(-ffunction-sections -fdata-sections)
+endif()
 
 # Emit compile_commands.json in every build dir so clangd/LSP can resolve flags.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -687,6 +693,7 @@ if(XWA_BUILD_TOOLS)
     # authors.
     add_executable(xwa_image_cook tools/xwa_image_cook/xwa_image_cook.c)
     target_link_libraries(xwa_image_cook PRIVATE xwa_asset_bake_lib)
+    aeron_drop_unused_code(xwa_image_cook)
 
     add_executable(imc_decode tools/imc_decode.c)
     target_link_libraries(imc_decode PRIVATE xwa_core)

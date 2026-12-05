@@ -537,7 +537,9 @@ RUN mkdir -p /build/artifacts \
     done \
     && cd "/build/package/${package_name}" \
     && test -f shaders/scene_volume_march.frag.spv \
-    && tar \
+    # xz -9 compresses with a 64 MB dictionary, which spans the whole folder,
+    # so the code that the programs share is stored once.
+    && XZ_OPT=-9 tar \
         --sort=name \
         --mtime="@0" \
         --owner=0 \
