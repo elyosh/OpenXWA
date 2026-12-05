@@ -194,6 +194,10 @@ bool EdMute_Any(void);
 /* Drops the layers that `effect` no longer has, such as a removed layer, and passes the list to the preview.
    Call it once per frame. */
 void EdMute_Update(const AeronConfigNode* effect);
+/* Makes the preview play the variants that hold the selection: when the selection is in a variant of a
+   layer of variants, or is that variant, the preview plays it for that layer. The other layers of variants
+   pick theirs from the seed. Call it once per frame. */
+void EdPreview_UpdateVariants(void);
 
 /* ---- the time axis (effect_editor_bars.cpp) ---- */
 

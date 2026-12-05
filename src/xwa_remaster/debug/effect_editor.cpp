@@ -855,6 +855,7 @@ static void Ed_Closing(void) {
 	s_edit = nullptr;
 	EdMute_Clear();
 	XwaEffectLayers_SetPreviewMuted(nullptr, 0);
+	XwaEffectLayers_SetPreviewVariants(nullptr, nullptr, 0);
 	XwaEffectLayers_StopPreview();
 	XwaEffectDoc_Close();
 }

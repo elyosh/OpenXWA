@@ -553,6 +553,7 @@ void EdTimeline_Draw(void) {
 	EdPath effect_path;
 	const AeronConfigNode* effect = Timeline_Effect(&effect_path);
 	EdMute_Update(effect);
+	EdPreview_UpdateVariants();
 	if (!effect) {
 		ImGui::TextDisabled("Open an effect in the library to see its layers.");
 		return;

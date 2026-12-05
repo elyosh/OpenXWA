@@ -1337,6 +1337,10 @@ headset.
   group, and the editor says which: "flipbook · six-way", "flipbook · flat"
   or "flipbook · image group". When you switch it to another kind, the
   editor removes the keys that the new kind doesn't take.
+- The preview plays the effect's variant whose tab is open. In a layer of
+  variants, it plays the variant you select, or the one that holds what
+  you select. Otherwise it picks one from the preview's seed, as the game
+  does for each explosion.
 - Save writes the changes into the mod's `flight/effects/effects.yaml`.
   Without a mod, the changes last until the game quits.
 - Revert discards the changes that aren't saved.

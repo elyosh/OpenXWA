@@ -583,6 +583,14 @@ void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
  * group, as in the original game. `explosion_id` is as for XwaEffects_Pick. The game calls it when the
  * explosion starts. */
 uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
+/* Returns the variant that layer of variants `layer_index` plays: an index for XwaEffects_Variant, or -1 to
+ * let XwaEffects_LayerVariant pick it. */
+typedef int (*XwaEffectVariantChoice)(int layer_index, void* user);
+/* Returns what XwaEffects_LifetimeTicks returns when `choose` picks the variants of the layers of variants,
+ * where it returns one. The effect editor's preview uses it, as it plays the variants that the author
+ * selects. */
+uint32_t XwaEffects_LifetimeTicksChoosing(const XwaExplosionRecord* record, uint32_t explosion_id,
+										  XwaEffectVariantChoice choose, void* user);
 
 /* The most copies of a layer. */
 #define XWA_EFFECT_MAX_LAYER_COPIES 64

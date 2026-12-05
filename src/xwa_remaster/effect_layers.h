@@ -325,6 +325,12 @@ void XwaEffectLayers_SeekPreview(float t);
    and keep the same random values. When the list changes, the preview starts again and seeks back to its
    time. At most 256 layers can be muted. */
 void XwaEffectLayers_SetPreviewMuted(const struct AeronConfigNode* const* layers, int count);
+/* Sets the variants that the preview plays for some layers of variants, in place of the random pick: the
+   layer with node `layers[i]` (XwaEffectLayer.node) plays its variant `variants[i]`, from 0. The other layers
+   of variants pick theirs from the preview's seed, as in the game. When the list changes, the preview starts
+   again and seeks back to its time. At most 16 layers. */
+void XwaEffectLayers_SetPreviewVariants(const struct AeronConfigNode* const* layers, const int* variants,
+										int count);
 
 /* ---- particles ---- */
 

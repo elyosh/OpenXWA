@@ -82,6 +82,8 @@
 #define LX_SEEK_STEP_S (1.0f / 60.0f)
 /* the most layers that can be muted in the preview */
 #define LX_MAX_MUTED 256
+/* the most layers of variants whose variant the preview is told to play */
+#define LX_MAX_CHOSEN 16
 /* An emitter whose particles are born narrower than this on screen, in pixels, emits fewer of them, in
    proportion, but no fewer than LX_MIN_RATE_SHARE of its rate: a far effect emits less (rule 2) */
 #define LX_FULL_RATE_PX 2.0f
@@ -162,6 +164,9 @@ typedef struct LxEffect {
 	uint8_t unplaced;
 	/* the game placed an explosion object for it, for the layers' `when` */
 	uint8_t has_object;
+	/* 1 for the preview, which plays the variants that the editor chose
+	   (XwaEffectLayers_SetPreviewVariants) */
+	uint8_t preview;
 	uint32_t seen_frame;
 	XwaExplosionRecord record;
 	/* the explosion's position and velocity (scene units per second) when it was last seen */
@@ -245,6 +250,11 @@ typedef struct LxPreview {
 	/* the nodes of its muted layers (XwaEffectLayers_SetPreviewMuted) */
 	const struct AeronConfigNode* muted[LX_MAX_MUTED];
 	int muted_count;
+	/* the layers of variants whose variant it plays, by node, and those variants, from 0
+	   (XwaEffectLayers_SetPreviewVariants) */
+	const struct AeronConfigNode* chosen_layers[LX_MAX_CHOSEN];
+	int chosen_variants[LX_MAX_CHOSEN];
+	int chosen_count;
 } LxPreview;
 
 /* The state of an emitter: of a copy of a particles layer, or of a particle's trail (LxCarrier). Its times are in
@@ -2002,10 +2012,25 @@ static void lx_add_fallback_copy(LxEffect* effect, int volume_copy) {
 		fallback->color[ch] = 1.0f;
 }
 
+/* Returns the variant that layer of variants `layer_index` plays in the preview: the one the editor chose
+   (XwaEffectLayers_SetPreviewVariants), as an index for XwaEffects_Variant, or -1 for none. Its signature is
+   XwaEffectVariantChoice's. */
+static int lx_chosen_variant(int layer_index, void* user) {
+	(void)user;
+	const XwaEffectLayer* layer = XwaEffects_Layer(layer_index);
+	if (!layer || !layer->node)
+		return -1;
+	for (int i = 0; i < g.preview.chosen_count; ++i)
+		if (g.preview.chosen_layers[i] == layer->node && g.preview.chosen_variants[i] < layer->variant_count)
+			return layer->first_variant + g.preview.chosen_variants[i];
+	return -1;
+}
+
 /* Adds the copies of the layers from `first` to `first + count - 1` that the effect draws. A layer is drawn
-   when its `when` holds, and a layer of variants adds the layers of the variant it picks. Muted layers get no
-   copies, and neither do the layers in a muted layer of variants. Muting doesn't change the other layers'
-   random values, because they come from each layer's index and each copy's index within its layer. */
+   when its `when` holds, and a layer of variants adds the layers of the variant it picks, or in the preview,
+   of the variant that the editor chose. Muted layers get no copies, and neither do the layers in a muted
+   layer of variants. Muting doesn't change the other layers' random values, because they come from each
+   layer's index and each copy's index within its layer. */
 static void lx_add_layers(LxEffect* effect, int first, int count, int depth) {
 	for (int k = first; k < first + count; ++k) {
 		const XwaEffectLayer* layer = XwaEffects_Layer(k);
@@ -2013,8 +2038,9 @@ static void lx_add_layers(LxEffect* effect, int first, int count, int depth) {
 			!XwaEffects_LayerWhen(k, &effect->record, effect->has_object))
 			continue;
 		if (layer->kind == XWA_EFFECT_LAYER_VARIANTS) {
-			const XwaEffectVariant* variant =
-				XwaEffects_Variant(XwaEffects_LayerVariant(&effect->record, effect->explosion_id, k));
+			const int chosen = effect->preview ? lx_chosen_variant(k, NULL) : -1;
+			const XwaEffectVariant* variant = XwaEffects_Variant(
+				chosen >= 0 ? chosen : XwaEffects_LayerVariant(&effect->record, effect->explosion_id, k));
 			if (variant && depth < 8)
 				lx_add_layers(effect, variant->first_layer, variant->layer_count, depth + 1);
 			continue;
@@ -2072,10 +2098,12 @@ static void lx_set_axes(LxEffect* effect, const XwaFlightObject* f) {
 
 /* Sets up `effect` for an explosion: its record, its axes and its copies. `f` is the explosion object, or NULL
    for an explosion without one. `has_object` says whether the game placed an object for it, for the layers'
-   `when`. */
+   `when`. `preview` is 1 for the preview, which plays the variants that the editor chose. */
 static void lx_setup_effect(LxEffect* effect, const XwaExplosionRecord* record, uint16_t slot,
-							uint32_t explosion_id, const double world[3], const XwaFlightObject* f, int has_object) {
+							uint32_t explosion_id, const double world[3], const XwaFlightObject* f,
+							int has_object, int preview) {
 	memset(effect, 0, sizeof *effect);
+	effect->preview = (uint8_t)(preview != 0);
 	effect->id = g.next_id++;
 	if (g.next_id == 0)
 		g.next_id = 1;
@@ -2116,7 +2144,7 @@ static LxEffect* lx_start_effect(const XwaExplosionRecord* record, uint16_t slot
 	}
 	LxEffect* effect = &g.effects[g.effect_count++];
 	const double position[3] = { (double)world[0], (double)world[1], (double)world[2] };
-	lx_setup_effect(effect, record, slot, explosion_id, position, f, f != NULL);
+	lx_setup_effect(effect, record, slot, explosion_id, position, f, f != NULL, 0);
 	return effect;
 }
 
@@ -4163,7 +4191,7 @@ static void lx_preview_start(LxPreview* p) {
 		f = &mover;
 		memcpy(p->world, settings->path_start, sizeof p->world);
 	}
-	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1);
+	lx_setup_effect(&p->effect, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1, 1);
 	if (settings->has_source)
 		lx_track_source(&p->effect);
 	if (settings->moving)
@@ -4173,12 +4201,13 @@ static void lx_preview_start(LxPreview* p) {
 	   other layers stop sooner. An effect made outside the preview has no muted layers, so one is made to
 	   find it. */
 	const float lifetime_s =
-		(float)((double)XwaEffects_LifetimeTicks(&record, p->seed) * XWA_SNAP_GAME_TICK_SECONDS);
+		(float)((double)XwaEffects_LifetimeTicksChoosing(&record, p->seed, lx_chosen_variant, NULL) *
+				XWA_SNAP_GAME_TICK_SECONDS);
 	if (lifetime_s > 0.0f) {
 		p->explosion_end_s = lifetime_s;
 	} else if (p->muted_count > 0) {
 		LxEffect all;
-		lx_setup_effect(&all, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1);
+		lx_setup_effect(&all, &record, XWA_EFFECT_RECORD_NO_SLOT, p->seed, p->world, f, 1, 1);
 		p->explosion_end_s = lx_last_copy_end(&all);
 		lx_free_copies(&all);
 	} else {
@@ -4349,6 +4378,22 @@ void XwaEffectLayers_SetPreviewMuted(const struct AeronConfigNode* const* layers
 	if (count > 0)
 		memcpy(p->muted, layers, sizeof *layers * (size_t)count);
 	p->muted_count = count;
+	lx_preview_restart_at_its_time();
+}
+
+void XwaEffectLayers_SetPreviewVariants(const struct AeronConfigNode* const* layers, const int* variants,
+										int count) {
+	LxPreview* p = &g.preview;
+	count = !layers || !variants || count < 0 ? 0 : count > LX_MAX_CHOSEN ? LX_MAX_CHOSEN : count;
+	if (count == p->chosen_count &&
+		(count == 0 || (memcmp(p->chosen_layers, layers, sizeof *layers * (size_t)count) == 0 &&
+						memcmp(p->chosen_variants, variants, sizeof *variants * (size_t)count) == 0)))
+		return;
+	if (count > 0) {
+		memcpy(p->chosen_layers, layers, sizeof *layers * (size_t)count);
+		memcpy(p->chosen_variants, variants, sizeof *variants * (size_t)count);
+	}
+	p->chosen_count = count;
 	lx_preview_restart_at_its_time();
 }
 

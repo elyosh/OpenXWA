@@ -123,6 +123,27 @@ void EdMute_Update(const AeronConfigNode* effect) {
 	XwaEffectLayers_SetPreviewMuted(s_muted, s_muted_count);
 }
 
+void EdPreview_UpdateVariants(void) {
+	/* a layer of variants on the selection's path is a list index followed by `variants` and an index */
+	const AeronConfigNode* layers[16];
+	int variants[16];
+	int count = 0;
+	const EdPath& selection = g_ed.selection;
+	for (int i = 1; i + 1 < selection.count && count < 16; ++i) {
+		const EdSeg& seg = selection.seg[i];
+		if (seg.index >= 0 || strcmp(seg.key, "variants") != 0 || selection.seg[i - 1].index < 0 ||
+			selection.seg[i + 1].index < 0)
+			continue;
+		EdPath layer = selection;
+		layer.count = i;
+		if (const AeronConfigNode* node = EdPath_Resolve(&layer)) {
+			layers[count] = node;
+			variants[count++] = selection.seg[i + 1].index;
+		}
+	}
+	XwaEffectLayers_SetPreviewVariants(layers, variants, count);
+}
+
 /* ---- the controls ---- */
 
 namespace {

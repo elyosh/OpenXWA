@@ -3658,17 +3658,20 @@ static int Effects_PlaysFlipbook(const XwaEffectLayer* layer) {
    the explosion of `record`, which has an object. Returns 0 when none ends. A layer of variants counts with
    its variant's layers. With `flipbooks`, only the layers that play a six-way or flat flipbook file count. */
 static double Effects_LayersEnd(const XwaExplosionRecord* record, uint32_t explosion_id, int first, int count,
-								int flipbooks, int depth) {
+								int flipbooks, XwaEffectVariantChoice choose, void* user, int depth) {
 	double seconds = 0.0;
 	for (int k = first; k < first + count; ++k) {
 		const XwaEffectLayer* layer = &s_effects.layers[k];
 		if (!XwaEffects_LayerWhen(k, record, 1))
 			continue;
 		if (layer->kind == XWA_EFFECT_LAYER_VARIANTS) {
-			const XwaEffectVariant* variant = XwaEffects_Variant(XwaEffects_LayerVariant(record, explosion_id, k));
+			const int chosen = choose ? choose(k, user) : -1;
+			const XwaEffectVariant* variant =
+				XwaEffects_Variant(chosen >= 0 ? chosen : XwaEffects_LayerVariant(record, explosion_id, k));
 			if (variant && depth < 8)
 				seconds = fmax(seconds, Effects_LayersEnd(record, explosion_id, variant->first_layer,
-														  variant->layer_count, flipbooks, depth + 1));
+														  variant->layer_count, flipbooks, choose, user,
+														  depth + 1));
 			continue;
 		}
 		if (flipbooks && !Effects_PlaysFlipbook(layer))
@@ -3684,6 +3687,11 @@ static double Effects_LayersEnd(const XwaExplosionRecord* record, uint32_t explo
 }
 
 uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id) {
+	return XwaEffects_LifetimeTicksChoosing(record, explosion_id, NULL, NULL);
+}
+
+uint32_t XwaEffects_LifetimeTicksChoosing(const XwaExplosionRecord* record, uint32_t explosion_id,
+										  XwaEffectVariantChoice choose, void* user) {
 	const XwaEffect* effect = record ? XwaEffects_Effect(record->effect) : NULL;
 	const XwaEffectVariant* variant = effect && record->variant < effect->variant_count
 										  ? XwaEffects_Variant(effect->first_variant + record->variant)
@@ -3697,7 +3705,7 @@ uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t exp
 				  0.001;
 	} else {
 		seconds = Effects_LayersEnd(record, explosion_id, variant->first_layer, variant->layer_count,
-									effect->lifetime_flipbook, 0);
+									effect->lifetime_flipbook, choose, user, 0);
 	}
 	/* to the next tick: the game ends the explosion on the first step after its lifetime */
 	const double ticks = ceil(seconds / 0.004 - 1e-6);
