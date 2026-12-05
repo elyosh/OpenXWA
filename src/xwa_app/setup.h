@@ -36,10 +36,13 @@ typedef struct XwaLaunchOptions {
 	char record_audio[XWA_INSTALL_PATH_CAPACITY];
 	/* --film-pause-at: the film time, in game ticks, where the film freezes,
 	   or -1. --film-capture: the file name, in the user folder, for the
-	   capture of the frozen frame. --film-benchmark: measure the GPU time of
-	   the frozen frame, then quit. */
+	   capture of the frozen frame. --film-frames: with --film-capture, how
+	   many consecutive film steps to capture, from the frozen one (0: just
+	   the frozen frame). --film-benchmark: measure the GPU time of the frozen
+	   frame, then quit. */
 	int film_pause_at;
 	char film_capture[XWA_INSTALL_PATH_CAPACITY];
+	int film_frames;
 	int film_benchmark;
 	/* --classic-2d-sound: the game's 3D sound is off for this run, as in the
 	   stock game by default. */

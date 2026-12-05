@@ -32,11 +32,11 @@ through.
 3. In `my-first-mod`, create `mod.yaml`:
 
    ```yaml
-   version: 7
+   version: 9
    name: "My first mod"
    ```
 
-   `version` is the mod format version. This OpenXWA reads version 7.
+   `version` is the mod format version. This OpenXWA reads version 9.
 
 4. In `my-first-mod`, create a folder named `text`, and in it a file named
    `strings.yaml`:
@@ -90,6 +90,9 @@ OpenXWA --mod "/path/to/my-first-mod"
   mission voices and sound changes.
 - [Images](images.md): the atlas format of 2D images, image groups, mission
   art and fonts.
+- [Effects](effects.md): effects made of six-way and flat flipbooks,
+  volumes, flashes and shockwaves, and the rules that pick one for each
+  explosion.
 - [Frontend](frontend.md): menus, the concourse, briefings, medals, movies
   and room animations.
 - [Text](text.md): replacing the game's text.
@@ -113,5 +116,7 @@ OpenXWA --mod "/path/to/my-first-mod"
 - [Sound banks](reference/sound_banks.md): the banks of `sounds.yaml` and
   when each one plays.
 - [Image groups](reference/image_groups.md): what each image group holds.
+- [Effect causes](reference/effect_causes.md): the causes of the effect
+  rules, with their source, weapon and normal.
 - [Frontend screens](reference/frontend_screens.md): the screens that can
   have a layout.

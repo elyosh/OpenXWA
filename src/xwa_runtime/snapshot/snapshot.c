@@ -18,11 +18,11 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/engine_glows.h"
 #include "xwa_runtime/models/headlights.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_profiles.h"
-#include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/surfaces.h"
 #include "xwa_runtime/snapshot/snapshot_camera.h"
@@ -77,10 +77,6 @@ static uint32_t g_hyperspace_visible_streak_count;
 static uint8_t g_hyperspace_visible_streak_valid;
 
 static void snapshot_capture_frontend_assets(XwaSnapshot* snapshot);
-
-static double snapshot_precise_coord(const XwaPreciseWorldPoint* point, int axis) {
-	return (double)point->base[axis] + (double)point->offset[axis];
-}
 
 typedef struct GlowMarkCaptureMeta {
 	uint32_t generation;
@@ -176,10 +172,6 @@ void XwaSnapshot_BeginTick(void) {
 	s->surface_event_count = 0;
 	s->backdrop_count = 0;
 	s->glow_mark_count = 0;
-	s->trail_emitter_count = 0;
-	s->trail_point_count = 0;
-	s->particle_effect_count = 0;
-	s->particle_count = 0;
 	s->hyperspace_streak_count = 0;
 	s->cockpit_valid = 0;
 	s->flight_object_count = 0;
@@ -189,7 +181,6 @@ void XwaSnapshot_BeginTick(void) {
 	memset(&s->flight_map, 0, sizeof s->flight_map);
 	s->flight_camera_valid = 0;
 	s->mission_path[0] = '\0';
-	s->mission_index = -1;
 	memset(&s->death_star_beam, 0, sizeof s->death_star_beam);
 	memset(&s->hyperspace, 0, sizeof s->hyperspace);
 	memset(&s->hud, 0, sizeof s->hud);
@@ -221,13 +212,12 @@ static void snapshot_debug_dump(const XwaSnapshot* s) {
 	fprintf(fp,
 			"tick %llu scene %d draws %u paints %u glyphs %u previews %u "
 			"frontend %u+%u/%llu opts %u/%llu textures %u/%llu "
-			"flights %u trails %u/%u particles %u/%u dropped %u\n",
+			"flights %u dropped %u\n",
 			(unsigned long long)s->tick_index, (int)s->scene_kind, s->draw_2d_count, s->paint_cmd_count,
 			s->glyph_count, s->model_preview_count, s->frontend_file_count, s->frontend_group_count,
 			(unsigned long long)s->frontend_asset_generation, s->opt_asset_count,
 			(unsigned long long)s->opt_asset_generation, s->texture_asset_count,
-			(unsigned long long)s->texture_asset_generation, s->flight_object_count, s->trail_emitter_count,
-			s->trail_point_count, s->particle_effect_count, s->particle_count, s->dropped_records);
+			(unsigned long long)s->texture_asset_generation, s->flight_object_count, s->dropped_records);
 	fprintf(fp, "cursor vis %u pos %d,%d sprite '%s'\n", s->cursor_visible, s->cursor_x, s->cursor_y,
 			s->cursor_sprite);
 	fprintf(fp, "restore_enabled %u events %u\n", s->offscreen_restore_enabled, s->surface_event_count);
@@ -270,44 +260,6 @@ static void snapshot_debug_dump(const XwaSnapshot* s) {
 				f->signature, f->slot, f->object_type, f->genus, f->fg_idx, f->region, f->render_region,
 				f->slot_class, f->iff, f->world_pos[0], f->world_pos[1], f->world_pos[2], f->yaw, f->pitch,
 				f->roll, f->speed);
-	}
-	for (uint32_t i = 0; i < s->trail_emitter_count; i++) {
-		const XwaTrailEmitter* e = &s->trail_emitters[i];
-		fprintf(fp,
-				"trail owner %u:%u kind %u tex %u:%u points %u+%u width %.2f bias %.3f "
-				"fade %.3f,%.3f color %08x\n",
-				e->owner_slot, e->owner_signature, e->trail_kind, e->texture_object_type, e->texture_frame,
-				e->first_point, e->point_count, (double)e->ribbon_width, (double)e->start_alpha_bias,
-				(double)e->alpha_fade_start, (double)e->alpha_fade_rate, e->argb_color);
-		for (uint32_t j = 0; j < e->point_count; j++) {
-			const XwaTrailPoint* p = &s->trail_points[e->first_point + j];
-			fprintf(fp, "trailpt %u:%u p%u %d,%d,%d spawn %d age %.5f tv %.5f\n", e->owner_slot,
-					e->owner_signature, j, p->world_pos[0], p->world_pos[1], p->world_pos[2],
-					p->spawn_time_ms, (double)p->age_fade, (double)p->tex_v);
-		}
-	}
-	for (uint32_t i = 0; i < s->particle_effect_count; i++) {
-		const XwaParticleEffect* e = &s->particle_effects[i];
-		fprintf(fp,
-				"peffect id %u owner %u:%u src %u render_region %u type %u mode %u tex %u "
-				"particles %u+%u light %u emitter %.3f,%.3f,%.3f flags %08x\n",
-				e->stable_id, e->owner_slot, e->owner_signature, e->source_kind, e->render_region,
-				e->effect_type, e->billboard_mode, e->texture_object_type, e->first_particle,
-				e->particle_count, e->point_light, snapshot_precise_coord(&e->emitter_world_pos, 0),
-				snapshot_precise_coord(&e->emitter_world_pos, 1),
-				snapshot_precise_coord(&e->emitter_world_pos, 2), e->render_flags);
-		for (uint32_t j = 0; j < e->particle_count; j++) {
-			const XwaParticle* p = &s->particles[e->first_particle + j];
-			fprintf(fp,
-					"particle eid %u id %u p%u pos %.3f,%.3f,%.3f tail %.3f,%.3f,%.3f "
-					"frame %u size %.6f argb %08x\n",
-					e->stable_id, p->stable_id, j, snapshot_precise_coord(&p->world_pos, 0),
-					snapshot_precise_coord(&p->world_pos, 1), snapshot_precise_coord(&p->world_pos, 2),
-					snapshot_precise_coord(&p->tail_world_pos, 0),
-					snapshot_precise_coord(&p->tail_world_pos, 1),
-					snapshot_precise_coord(&p->tail_world_pos, 2), p->texture_frame, (double)p->size_scale,
-					p->argb_color);
-		}
 	}
 	if (s->flight_camera_valid) {
 		const XwaFlightCamera* c = &s->flight_camera;
@@ -548,6 +500,9 @@ void XwaSnapshot_Shutdown(void) {
 		free(s->flight_slot_index);
 		free(s->flight_component_states);
 		free(s->flight_mesh_angles);
+		free(s->explosion_records);
+		s->explosion_records = NULL;
+		s->explosion_record_count = 0;
 		for (int list = 0; list < XWA_SNAP_LIST_COUNT; list++) {
 			free(s->flight_lists[list]);
 			s->flight_lists[list] = NULL;
@@ -1170,12 +1125,6 @@ void XwaSnapshot_EmitPaint(XwaPaintKind kind, int x0, int y0, int x1, int y1, in
 	stamp_clip(&p->clip_left, &p->clip_top, &p->clip_right, &p->clip_bottom);
 }
 
-typedef struct SnapshotParticleTransform {
-	Matrix3x3 particle_to_world;
-	int32_t emitter_base[3];
-	Vec3f emitter_offset;
-} SnapshotParticleTransform;
-
 static void snapshot_classify_object_slot(uint32_t slot, uint8_t local_region, uint8_t* render_region,
 										  uint8_t* slot_class) {
 	*render_region = XWA_SNAP_RENDER_REGION_NONE;
@@ -1200,213 +1149,6 @@ static void snapshot_classify_object_slot(uint32_t slot, uint8_t local_region, u
 	*render_region = (uint8_t)region;
 	*slot_class = slot % g_objectSlotsPerRegion < g_mainObjectSlotsPerRegion ? XWA_SNAP_SLOT_MAIN
 																			 : XWA_SNAP_SLOT_STATIC;
-}
-
-static void snapshot_particle_point_set(XwaPreciseWorldPoint* out, const int32_t base[3],
-										const float offset[3]) {
-	memcpy(out->base, base, sizeof out->base);
-	memcpy(out->offset, offset, sizeof out->offset);
-}
-
-static void snapshot_particle_point_set_float(XwaPreciseWorldPoint* out, float x, float y, float z) {
-	memset(out->base, 0, sizeof out->base);
-	out->offset[0] = x;
-	out->offset[1] = y;
-	out->offset[2] = z;
-}
-
-static void snapshot_particle_point_add(XwaPreciseWorldPoint* out, const XwaPreciseWorldPoint* point,
-										const float offset[3]) {
-	*out = *point;
-	for (int i = 0; i < 3; i++)
-		out->offset[i] += offset[i];
-}
-
-static int snapshot_particle_transform(const ObjectRecord* owner, const ParticleEffect* effect,
-									   SnapshotParticleTransform* out) {
-	if (!owner || !owner->mobj) {
-		return 0;
-	}
-	const MobileObject* m = owner->mobj;
-	const float q15 = 0.000030518509f;
-	Matrix3x3 orient = {
-		{ (float)m->cachedSideX * q15, (float)m->cachedSideY * q15, (float)m->cachedSideZ * q15,
-		  -(float)m->cachedFwdX * q15, -(float)m->cachedFwdY * q15, -(float)m->cachedFwdZ * q15,
-		  (float)m->cachedUpX * q15, (float)m->cachedUpY * q15, (float)m->cachedUpZ * q15 }
-	};
-	Vec3f emitter = effect->localOffset;
-	if (m->spinAngleQ16 != 0) {
-		Matrix3x3 spin;
-		float axis_angle[4] = { m->spinAxisX, m->spinAxisY, m->spinAxisZ,
-								(float)-((double)m->spinAngleQ16 * 0.00009587379924285257) };
-		const Vec3f pivot = { (float)m->renderOffsetX, (float)m->renderOffsetY, (float)m->renderOffsetZ };
-		emitter.x -= pivot.x;
-		emitter.y -= pivot.y;
-		emitter.z -= pivot.z;
-		Math3D_BuildAxisAngleMatrix(&spin, axis_angle);
-		Math3D_RotateVec3(&emitter, &spin);
-		emitter.x += pivot.x;
-		emitter.y += pivot.y;
-		emitter.z += pivot.z;
-		Math3D_RotateVec3(&emitter, &orient);
-		Math3D_MulMatrix3x3(&orient, &spin);
-	} else {
-		Math3D_RotateVec3(&emitter, &orient);
-	}
-	out->particle_to_world = orient;
-	out->emitter_base[0] = owner->world_x;
-	out->emitter_base[1] = owner->world_y;
-	out->emitter_base[2] = owner->world_z;
-	const PlayerData* player = &g_players[g_localPlayer];
-	if (owner - g_objectTable == (ptrdiff_t)player->objectIndex && !player->viewState.externalCameraActive) {
-		/* The cockpit hit effects on the player's craft, from the eye as
-		 * RenderBillboard_DrawOriented places them, the cockpit too. The
-		 * camera position rounds the eye offset and the pan to whole units,
-		 * so the craft's position would move them against the cockpit. */
-		const PlayerViewState* vs = &player->viewState;
-		out->emitter_base[0] = vs->savedTargetX;
-		out->emitter_base[1] = vs->savedTargetY;
-		out->emitter_base[2] = vs->savedTargetZ;
-		emitter.x -= player->seatEyeWorldOffsetX + (float)vs->cameraPanDeltaX * 0.0625f;
-		emitter.y -= player->seatEyeWorldOffsetY + (float)vs->cameraPanDeltaY * 0.0625f;
-		emitter.z -= player->seatEyeWorldOffsetZ + (float)vs->cameraPanDeltaZ * 0.0625f;
-	}
-	out->emitter_offset = emitter;
-	return 1;
-}
-
-static void snapshot_particle_resolve_local(const SnapshotParticleTransform* transform, const Vec3f* local,
-											XwaPreciseWorldPoint* out) {
-	Vec3f offset = *local;
-	Math3D_RotateVec3(&offset, (Matrix3x3*)&transform->particle_to_world);
-	offset.x += transform->emitter_offset.x;
-	offset.y += transform->emitter_offset.y;
-	offset.z += transform->emitter_offset.z;
-	const float values[3] = { offset.x, offset.y, offset.z };
-	snapshot_particle_point_set(out, transform->emitter_base, values);
-}
-
-static int snapshot_particle_capture_effect(XwaSnapshot* s, const ParticleEffect* effect,
-											const ObjectRecord* owner, uint16_t owner_slot,
-											int child_effect) {
-	const int object_source = owner != NULL;
-	const int contributes_light = object_source && !child_effect && effect->effectType != 1;
-	if (!effect->particles && !contributes_light) {
-		return 1;
-	}
-	if (s->particle_effect_count >= XWA_SNAP_MAX_PARTICLE_EFFECTS) {
-		s->dropped_records++;
-		return 0;
-	}
-	SnapshotParticleTransform local_transform;
-	memset(&local_transform, 0, sizeof local_transform);
-	if (!effect->useAttachedTransform && !snapshot_particle_transform(owner, effect, &local_transform)) {
-		return 1;
-	}
-
-	XwaParticleEffect* dst = &s->particle_effects[s->particle_effect_count++];
-	memset(dst, 0, sizeof *dst);
-	dst->stable_id = Particle_SnapshotEffectId(effect);
-	dst->owner_slot = object_source ? owner_slot : 0xffffu;
-	dst->owner_signature = object_source ? owner->objectSignature : 0;
-	dst->source_kind = object_source ? XWA_PARTICLE_SOURCE_OBJECT : XWA_PARTICLE_SOURCE_WORLD;
-	if (object_source) {
-		uint8_t owner_slot_class;
-		snapshot_classify_object_slot(owner_slot, (uint8_t)g_players[g_localPlayer].regionIndex,
-									  &dst->render_region, &owner_slot_class);
-	} else {
-		dst->render_region = (uint8_t)g_players[g_localPlayer].regionIndex;
-	}
-	dst->effect_type = (uint8_t)effect->effectType;
-	dst->billboard_mode = effect->stretchedBillboard
-							  ? (effect->useAttachedTransform ? XWA_PARTICLE_BILLBOARD_STRETCHED
-															  : XWA_PARTICLE_BILLBOARD_STRETCHED_LOCAL)
-							  : XWA_PARTICLE_BILLBOARD_FACING;
-	dst->hide_owner_external = (uint8_t)(!child_effect && !effect->useAttachedTransform);
-	dst->hide_owner_film = dst->hide_owner_external;
-	dst->point_light = (uint8_t)contributes_light;
-	dst->age_ticks = effect->ageTicks;
-	dst->lifetime_ticks = effect->lifetimeTicks;
-	dst->texture_object_type =
-		effect->textureFrameCount ? effect->textureObjectType : effect->def->textureObjectType;
-	dst->render_flags = effect->def->renderFlags;
-	dst->first_particle = s->particle_count;
-	if (effect->useAttachedTransform) {
-		if (!Particle_SnapshotEffectPoint(effect, dst->emitter_world_pos.base,
-										  dst->emitter_world_pos.offset)) {
-			snapshot_particle_point_set_float(&dst->emitter_world_pos, effect->world.x, effect->world.y,
-											  effect->world.z);
-		}
-	} else if (object_source) {
-		SnapshotParticleTransform emitter_transform;
-		if (snapshot_particle_transform(owner, effect, &emitter_transform)) {
-			const float offset[3] = { emitter_transform.emitter_offset.x, emitter_transform.emitter_offset.y,
-									  emitter_transform.emitter_offset.z };
-			snapshot_particle_point_set(&dst->emitter_world_pos, emitter_transform.emitter_base, offset);
-		}
-	} else {
-		snapshot_particle_point_set_float(&dst->emitter_world_pos, effect->world.x, effect->world.y,
-										  effect->world.z);
-	}
-
-	const ParticleRecord* src = effect->particles;
-	uint32_t walked = 0;
-	while (src && walked++ < (uint32_t)effect->maxParticles) {
-		if (s->particle_count >= XWA_SNAP_MAX_PARTICLES) {
-			s->dropped_records++;
-			break;
-		}
-		XwaParticle* p = &s->particles[s->particle_count++];
-		memset(p, 0, sizeof *p);
-		p->stable_id = Particle_SnapshotRecordId(src);
-		p->argb_color = src->argbColor;
-		p->size_scale = src->size * (float)effect->def->billboardScale;
-		if (effect->textureFrameCount) {
-			int frame = (int)((float)src->ageTicks * effect->def->colorDeltaScale * effect->textureAnimRate);
-			frame %= effect->textureFrameCount;
-			if (frame < 0) {
-				frame += effect->textureFrameCount;
-			}
-			p->texture_frame = (uint16_t)(frame + 1);
-		} else {
-			p->texture_frame = 1;
-		}
-		if (effect->useAttachedTransform) {
-			if (!Particle_SnapshotRecordPoint(src, p->world_pos.base, p->world_pos.offset))
-				snapshot_particle_point_set_float(&p->world_pos, src->world.x, src->world.y, src->world.z);
-			const float tail_offset[3] = { -src->vel.x * 0.5f, -src->vel.y * 0.5f, -src->vel.z * 0.5f };
-			snapshot_particle_point_add(&p->tail_world_pos, &p->world_pos, tail_offset);
-		} else {
-			const Vec3f head = src->world;
-			snapshot_particle_resolve_local(&local_transform, &head, &p->world_pos);
-			Vec3f tail = { src->world.x - src->vel.x * 0.1f, src->world.y - src->vel.y * 0.1f,
-						   src->world.z - src->vel.z * 0.1f };
-			snapshot_particle_resolve_local(&local_transform, &tail, &p->tail_world_pos);
-		}
-		dst->particle_count++;
-		src = src->next;
-	}
-	if (src) {
-		s->dropped_records++;
-	}
-	return 1;
-}
-
-static int snapshot_particle_capture_dispatch(XwaSnapshot* s, const ParticleEffect* effect,
-											  const ObjectRecord* owner, uint16_t owner_slot) {
-	if (effect->particleSpawnCallback) {
-		const ParticleRecord* parent = effect->particles;
-		uint32_t walked = 0;
-		while (parent && walked++ < (uint32_t)effect->maxParticles) {
-			const ParticleEffect* child = parent->childEffects;
-			if (child && child->particles &&
-				!snapshot_particle_capture_effect(s, child, owner, owner_slot, 1)) {
-				return 0;
-			}
-			parent = parent->next;
-		}
-	}
-	return snapshot_particle_capture_effect(s, effect, owner, owner_slot, 0);
 }
 
 /* The slots that the capture walks. The renderer only draws the camera's
@@ -1441,34 +1183,10 @@ static SnapshotCaptureRanges snapshot_capture_ranges(void) {
 	return ranges;
 }
 
-static void snapshot_capture_particles(XwaSnapshot* s, uint32_t slot_start, uint32_t slot_end) {
-	uint32_t walked_effects = 0;
-	for (const ParticleEffect* effect = g_worldParticleEffects;
-		 effect && walked_effects++ < XWA_SNAP_MAX_PARTICLE_EFFECTS; effect = effect->next) {
-		if (!snapshot_particle_capture_dispatch(s, effect, NULL, 0xffffu)) {
-			return;
-		}
-	}
-	for (uint32_t slot = slot_start; slot < slot_end; slot++) {
-		const ObjectRecord* owner = &g_objectTable[slot];
-		if (owner->objectType == OBJ_None) {
-			continue;
-		}
-		uint32_t owner_effects = 0;
-		for (const ParticleEffect* effect = g_objRenderState[slot].particleEffects;
-			 effect && owner_effects++ < XWA_SNAP_MAX_PARTICLE_EFFECTS; effect = effect->next) {
-			if (!snapshot_particle_capture_dispatch(s, effect, owner, (uint16_t)slot)) {
-				return;
-			}
-		}
-	}
-}
-
 void XwaSnapshot_CaptureMission(void) {
 	XwaSnapshot* s = wr();
 	memcpy(s->mission_path, g_currentMissionFile, sizeof s->mission_path);
 	s->mission_path[sizeof s->mission_path - 1] = '\0';
-	s->mission_index = g_selectedMissionListIndex;
 }
 
 /* Makes the slot index of `s` hold `count` slots. It grows when a mission
@@ -1596,6 +1314,11 @@ static int snapshot_reserve_objects(XwaSnapshot* s, uint32_t count) {
 		return 0;
 	}
 	s->flight_objects = objects;
+	XwaExplosionRecord* records = realloc(s->explosion_records, (size_t)count * sizeof *records);
+	if (records == NULL) {
+		return 0;
+	}
+	s->explosion_records = records;
 	for (int list = 0; list < XWA_SNAP_LIST_COUNT; list++) {
 		uint32_t* indices = realloc(s->flight_lists[list], (size_t)count * sizeof *indices);
 		if (indices == NULL) {
@@ -1640,6 +1363,17 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 	 * render walk's slot-range dispatch class. */
 	f->type_specific_0 = o->typeSpecificByte[0];
 	f->type_specific_w = o->typeSpecificWord;
+	if (o->genusId == GENUS_Explosion) {
+		const XwaExplosionRecord* record = XwaEffectRecords_Explosion(i);
+		/* an explosion without a record has a source type after a film from before the records starts */
+		if (record != NULL &&
+			(record->cause != XWA_EFFECT_CAUSE_NONE || record->source_slot != XWA_EFFECT_RECORD_NO_SLOT ||
+			 record->source_type != 0)) {
+			XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];
+			*copy = *record;
+			f->explosion = copy;
+		}
+	}
 	const MobileObject* m = o->mobj;
 	if (m) {
 		f->has_mobj = 1;
@@ -1655,6 +1389,7 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 		}
 		f->source_obj = m->sourceObjIdx;
 		f->speed = m->speed;
+		f->lifetime_ticks = m->lifetimeTimer;
 		f->instance_extent = m->instanceExtent;
 		f->source_object_type = m->sourceObjectType;
 		f->render_offset[0] = (float)m->renderOffsetX;
@@ -1692,6 +1427,30 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 			f->anim_frame = XWA_CRAFT_ANIM_FRAME(cd);
 			/* Engine-glow scale inputs (EngineGlow_RenderObjectGlows). */
 			f->craft_state = cd->craftState;
+			if (cd->craftState == CRAFT_STATE_DYING) {
+				const XwaDyingRecord* dying = XwaEffectRecords_Dying(i);
+				if (dying != NULL) {
+					f->dying_start_tick = dying->start_tick;
+					f->dying_ticks = dying->ticks;
+					if (dying->ticks != 0 && dying->record.effect < XWA_EFFECT_HIDDEN &&
+						o->genusId != GENUS_Explosion &&
+						s->explosion_record_count < s->flight_object_capacity) {
+						XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];
+						*copy = dying->record;
+						f->dying = copy;
+					}
+				}
+			}
+			{
+				const XwaChaffRecord* chaff = XwaEffectRecords_Chaff(i);
+				if (chaff != NULL && chaff->active && chaff->record.effect < XWA_EFFECT_HIDDEN &&
+					o->genusId != GENUS_Explosion && s->explosion_record_count < s->flight_object_capacity) {
+					XwaExplosionRecord* copy = &s->explosion_records[s->explosion_record_count++];
+					*copy = chaff->record;
+					f->chaff = copy;
+					f->chaff_start_tick = chaff->start_tick;
+				}
+			}
 			f->eg_working = (uint8_t)(cd->workingSubsystems != 0);
 			f->eg_shield_redirect = cd->shieldRedirect;
 			f->eg_laser_redirect = cd->laserRedirect;
@@ -1726,8 +1485,12 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->flight_mesh_count = 0;
 	memset(s->flight_list_count, 0, sizeof s->flight_list_count);
 	s->hyperspace_streak_count = 0;
-	s->particle_effect_count = 0;
-	s->particle_count = 0;
+	s->explosion_record_count = 0;
+	s->effect_event_count = 0;
+	s->effect_tick = XwaEffectRecords_Tick();
+	s->trails_enabled = g_trailsEnabled;
+	/* a flight step that stops early, when the mission ends, doesn't pick its explosions' effects */
+	XwaEffectRecords_PickEffects(0);
 	/* Mission_FreeObjectStorageHandles zeroes the storage handles but leaves
 	 * the locked base pointers (g_objectTable, mobile/craft pools) stale, and
 	 * the next launch ticks MAIN_LOOP_INIT before Mission_Init reallocates
@@ -1789,11 +1552,6 @@ void XwaSnapshot_CaptureFlight(void) {
 	s->flight_slot_count = g_objectTableSlotCount;
 	memset(s->flight_slot_index, 0xff, (size_t)g_objectTableSlotCount * sizeof *s->flight_slot_index);
 	const SnapshotCaptureRanges ranges = snapshot_capture_ranges();
-	/* Render state exists for the regions' slots only. */
-	const uint32_t render_start =
-		ranges.region_start < render_state_slot_count ? ranges.region_start : render_state_slot_count;
-	const uint32_t render_end =
-		ranges.region_end < render_state_slot_count ? ranges.region_end : render_state_slot_count;
 	if (!snapshot_reserve_objects(s, (ranges.region_end - ranges.region_start) +
 										 (ranges.local_end - ranges.local_start))) {
 		s->flight_slot_count = 0;
@@ -1823,65 +1581,18 @@ void XwaSnapshot_CaptureFlight(void) {
 		XwaSnapshotFlightMap_CaptureObject(s, slot, index >= 0 ? (uint16_t)index : UINT16_MAX);
 	}
 	XwaSnapshotFlightMap_End(s);
-	/* Object trails are persistent renderer STATE. ObjectTrail_Update has
-	 * already advanced these lists during the classic effects pass; capture
-	 * the linked state here without invoking it again and without trusting
-	 * ObjectTrailEmitter.pointCount (the list is the geometry authority). */
-	if (g_objRenderState != NULL) {
-		for (uint32_t slot = render_start; slot < render_end; slot++) {
-			const ObjectRecord* owner = &g_objectTable[slot];
-			if (owner->objectType == OBJ_None) {
-				continue;
-			}
-			for (const ObjectTrailEmitter* src = g_objRenderState[slot].trailHead; src != NULL;
-				 src = src->next) {
-				if (s->trail_emitter_count >= XWA_SNAP_MAX_TRAIL_EMITTERS) {
-					s->dropped_records++;
-					break;
-				}
-				XwaTrailEmitter* dst = &s->trail_emitters[s->trail_emitter_count++];
-				memset(dst, 0, sizeof *dst);
-				dst->owner_slot = (uint16_t)slot;
-				dst->owner_signature = owner->objectSignature;
-				dst->trail_kind = (uint8_t)src->trailKind;
-				dst->texture_object_type = (uint16_t)src->textureObjectType;
-				/* Every recovered trail initializer uses the non-animated path.
-				 * Keep the resolved field in the POD contract so animated emitters
-				 * have an explicit frame value. */
-				dst->texture_frame = 1;
-				dst->argb_color = src->argbColor;
-				dst->ribbon_width = src->ribbonWidth;
-				dst->start_alpha_bias = src->startAlphaBias;
-				dst->alpha_fade_start = src->alphaFadeStart;
-				dst->alpha_fade_rate = src->alphaFadeRate;
-				dst->forward_offset = src->forwardOffset;
-				dst->first_point = s->trail_point_count;
-
-				const ObjectTrailPoint* point = src->pointHead;
-				while (point != NULL && dst->point_count < XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER &&
-					   s->trail_point_count < XWA_SNAP_MAX_TRAIL_POINTS) {
-					XwaTrailPoint* out = &s->trail_points[s->trail_point_count++];
-					memcpy(out->world_pos, point->preciseWorld, sizeof out->world_pos);
-					out->spawn_time_ms = point->spawnTime;
-					out->age_fade = point->ageFade;
-					out->tex_v = point->texV;
-					dst->point_count++;
-					point = point->next;
-				}
-				if (point != NULL) {
-					/* Retain the newest, most visible contiguous prefix. One
-					 * truncation record is sufficient even if a corrupt/cyclic list
-					 * follows the cap. */
-					s->dropped_records++;
-				}
+	/* The events since the last capture, in the camera's region; the other
+	 * regions aren't drawn. */
+	{
+		const uint32_t region = (uint32_t)g_players[g_localPlayer].regionIndex;
+		const uint32_t events = XwaEffectRecords_EventCount();
+		for (uint32_t i = 0; i < events; i++) {
+			const XwaExplosionEvent* event = XwaEffectRecords_EventAt(i);
+			if (event->region == region && s->effect_event_count < XWA_SNAP_MAX_EFFECT_EVENTS) {
+				s->effect_events[s->effect_event_count++] = *event;
 			}
 		}
-	}
-
-	/* Particle lists are persistent renderer state. Capture the already-updated
-	 * records without advancing them or consuming the game RNG. */
-	if (g_objRenderState != NULL) {
-		snapshot_capture_particles(s, render_start, render_end);
+		s->dropped_records += XwaEffectRecords_TakePending();
 	}
 
 	/* Active legacy surface-projector state. Pool records persist across
@@ -2024,7 +1735,6 @@ void XwaSnapshot_CaptureFlight(void) {
 		s->suns.brightness = sun_options.brightness;
 		s->suns.core_brightness = sun_options.core_brightness;
 	}
-	XwaParticleLights_Capture(s);
 
 	/* The player's cockpit (see XwaCockpit). The model comes from the
 	 * loaded model handles: seat 0 uses g_cockpitModel, which includes the

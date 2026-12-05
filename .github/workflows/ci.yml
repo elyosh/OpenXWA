@@ -148,13 +148,17 @@ jobs:
         env:
           XWA_BUILD_TYPE: ${{ matrix.build-type }}
           XWA_VERSION: ${{ steps.sha.outputs.short }}
+          XWA_MACOS_BUILD_TOOLS: ${{ matrix.build-type == 'Release' && '1' || '0' }}
         run: ./packaging/macos/build-package.sh
 
+      # The zip is the tools package, which Release builds make.
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
           name: openxwa-macos-arm64-${{ matrix.build-type == 'Debug' && 'debug' || 'release' }}
-          path: build/artifacts/*.dmg
+          path: |
+            build/artifacts/*.dmg
+            build/artifacts/*.zip
           if-no-files-found: error
 
   # Puts this build's packages on the "development" prerelease. The release is
@@ -209,9 +213,9 @@ jobs:
 
           [All changes since ${stable}](${url}/compare/${stable}...${GITHUB_SHA})
 
-          Download the \`-release\` file for your platform. The \`-debug\` and \`-symbols\` files are for diagnosing problems.
+          Download the \`-release\` file for your platform. The \`-tools-\` file holds the modding tools and the Blender add-on. The \`-debug\` and \`-symbols\` files are for diagnosing problems.
 
-          **macOS:** this build isn't signed by Apple, so macOS blocks it the first time you open it. To allow it, click **Open Anyway** in **System Settings** > **Privacy & Security**.
+          **macOS:** this build isn't signed by Apple, so macOS blocks the app and each tool the first time you open them. To allow one, click **Open Anyway** in **System Settings** > **Privacy & Security**.
           NOTES
           )"
 

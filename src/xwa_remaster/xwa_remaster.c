@@ -23,11 +23,14 @@
 #include "aeron/scene/blend_ramp.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/view_rig.h"
+#include "aeron/scene/volume_effect.h"
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/captured_lighting.h"
 #include "xwa_remaster/cockpit_buttons.h"
 #include "xwa_remaster/cutscene.h"
 #include "xwa_remaster/debug_tools.h"
+#include "xwa_remaster/effect_editor_mode.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/env_capture.h"
 #include "xwa_remaster/environment.h"
 #include "xwa_remaster/flight.h"
@@ -312,7 +315,8 @@ static int XwaRemaster_VideoOptionsValid(const XwaModernVideoOptions* options) {
 		   options->motion_blur_quality >= XWA_MODERN_MOTION_BLUR_OFF &&
 		   options->motion_blur_quality <= XWA_MODERN_MOTION_BLUR_HIGH &&
 		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_VERY_HIGH &&
-		   isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
+		   options->explosion_quality >= XWA_MODERN_EXPLOSIONS_PERFORMANCE &&
+		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH && isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
 		   options->motion_blur_amount <= 1.0f && isfinite(options->bloom_amount) &&
 		   options->bloom_amount >= 0.0f && options->bloom_amount <= XWA_MODERN_BLOOM_AMOUNT_MAX &&
 		   options->sdr_gamma >= XWA_MODERN_SDR_GAMMA_2_2 &&
@@ -347,6 +351,7 @@ void XwaRemaster_GetVideoOptions(XwaModernVideoOptions* out) {
 	out->motion_blur_quality = (XwaModernMotionBlurQuality)motion_blur.quality;
 	out->motion_blur_amount = motion_blur.shutter;
 	out->fog_quality = (XwaModernFogQuality)AeronScene_FogQuality();
+	out->explosion_quality = (XwaModernExplosionQuality)AeronScene_VolumeEffectQuality();
 	out->bloom_amount = XwaRemasterFlight_BloomAmount();
 	out->hdr_output = XwaRemaster_GetHdrDesired();
 	out->sdr_gamma = XwaRemaster_SdrGammaFromDecode(Aeron_OutputSdrContentGamma());
@@ -389,6 +394,7 @@ void XwaRemaster_SetVideoOptions(const XwaModernVideoOptions* options) {
 	XwaRemasterFlight_SetMotionBlur(&motion_blur);
 	XwaRemasterFlight_SetBloomAmount(options->bloom_amount);
 	AeronScene_SetFogQuality((int)options->fog_quality);
+	AeronScene_SetVolumeEffectQuality((AeronVolumeEffectQuality)options->explosion_quality);
 
 	g.msaa_samples = XwaRemaster_ToSampleCount(options->msaa);
 	XwaRemasterFlight_GetTemporal(&temporal);
@@ -473,6 +479,9 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	 * user configuration. This happens before any scene render so the present
 	 * chains select the correct shader and swapchain format. Classic layers
 	 * remain SDR content when composed onto an scRGB swapchain. */
+	/* The game's default explosion quality. Aeron's is High, so that its
+	 * captures don't depend on the GPU's speed. */
+	AeronScene_SetVolumeEffectQuality(AERON_VOLUME_EFFECT_QUALITY_AUTOMATIC);
 	XwaRemaster_GetVideoOptions(&video_options);
 	video_override_mask = options->video_options_override_mask;
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_SSAO) {
@@ -504,6 +513,9 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_FOG_QUALITY) {
 		video_options.fog_quality = options->video_options.fog_quality;
+	}
+	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY) {
+		video_options.explosion_quality = options->video_options.explosion_quality;
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_HDR) {
 		video_options.hdr_output = options->video_options.hdr_output;
@@ -558,7 +570,7 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	}
 	Aeron_LogInfo("xwa.remaster", "HDR output: desired %s, %s (headroom %.2f)", g.hdr_desired ? "on" : "off",
 				  Aeron_OutputHdrStatusName(Aeron_OutputHdrStatus()), (double)Aeron_OutputHdrHeadroom());
-	g.assets = XwaRemasterAssets_Create(Aeron_ModRoot(), options->prefer_original_2d);
+	g.assets = XwaRemasterAssets_Create(Aeron_ModRoot());
 	Aeron_BlendRampInit(&g.ramp);
 	g.last_tick = UINT64_MAX; /* Snapshot zero has not been rendered yet. */
 	g.mode = RM_VIEW_HD;
@@ -578,9 +590,7 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	if (!g.assets) {
 		Aeron_LogError("xwa.remaster", "asset resolver init failed");
 	}
-#ifdef AERON_DEBUG_UI
 	XwaRemasterDebugTools_Register();
-#endif
 	return g.assets != NULL;
 }
 
@@ -763,8 +773,9 @@ static void XwaRemaster_DebugHeadPose(AeronViewPose* out) {
  * to go back to the centre when it stops. */
 #define RM_HEAD_BLEND_US 250000.0f
 
-/* Gives the head pose that moves the flight view: the debug UI's test head,
- * or the head tracker's. Returns 0 when there is none. `shown` says
+/* Gives the head pose that moves the flight view: the effect editor's camera,
+ * the debug UI's test head, or the head tracker's. Returns 0 when there is
+ * none. `shown` says
  * whether this frame can use a head pose. When the tracker starts or stops,
  * the view follows over a quarter of a second, so that it doesn't jump.
  * Call it once per host frame. */
@@ -775,6 +786,11 @@ static int XwaRemaster_HeadPose(int shown, AeronViewPose* out) {
 	if (!shown) {
 		g.head_weight = 0.0f;
 		return 0;
+	}
+	/* The effect editor's camera, as it is. */
+	if (XwaEffectEditor_ViewPose(out)) {
+		g.head_weight = 0.0f;
+		return 1;
 	}
 	if (g.debug_stereo.flat_head && !g.debug_stereo.enabled) {
 		/* The test head is used as it is, without the blend, so that captures
@@ -1005,17 +1021,12 @@ void XwaRemaster_BeginFrame(const AeronInputSnapshot* input) {
 		}
 	}
 
-	/* Grave, Ctrl+F5 and Ctrl+F2 are host shortcuts (keyboard_mapping.h).
+	/* Ctrl+F5 and Ctrl+F2 are host shortcuts (keyboard_mapping.h).
 	 * Their keys stay suppressed until release, so the game never sees them. */
 	if (!XwaPort_ShortcutsCaptured()) {
-		const int debug_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_DEBUG);
 		const int renderer_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_RENDERER);
 		const int split_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_SPLIT_VIEW);
 
-		if (debug_key >= 0 && Aeron_DebugUiAvailable()) {
-			Aeron_DebugUiToggle();
-			XwaInput_SuppressKey(debug_key);
-		}
 		if (renderer_key >= 0) {
 			XwaRemaster_TogglePrimaryView();
 			XwaInput_SuppressKey(renderer_key);
@@ -1024,6 +1035,9 @@ void XwaRemaster_BeginFrame(const AeronInputSnapshot* input) {
 			XwaInput_SuppressKey(split_key);
 		}
 	}
+
+	/* the effect editor closes with the overlay, and when the flight ends */
+	XwaEffectEditor_Check();
 
 	g.classic_suppressed_this_frame = XwaRemaster_CanSuppressClassicFlight() && !g.pending_mode_valid;
 	XwaPort_SetClassicFlightRenderingEnabled(!g.classic_suppressed_this_frame);
@@ -1111,6 +1125,14 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	/* While the debug overlay is open, a paused flight is drawn on every frame,
 	 * so that changes made in the overlay show at once. */
 	if (Aeron_DebugUiVisible() && snap->scene_kind == XWA_SCENE_FLIGHT) {
+		g.force_scene_render = 1;
+	}
+	/* The effects preview and its particles run on their own clock, so a paused flight is drawn on every frame
+	 * while they show. */
+	XwaEffectParticleCounts particles;
+	XwaEffectLayers_ParticleCounts(&particles);
+	if ((XwaEffectLayers_PreviewShowing() || particles.alive[1] > 0 || XwaEffectLayers_ReloadPending()) &&
+		snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
 	if (g.force_scene_render && snap->scene_kind != XWA_SCENE_FLIGHT &&
@@ -1240,6 +1262,11 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 			if (ship_sync == XWA_REMASTER_SHIP_SYNC_COMPLETE && environment_needs_prepare) {
 				XwaRemasterEnvironment_Prepare(upload_cmd, snap);
 			}
+			/* the effects' flat flipbooks whose pictures come from the new mission's art */
+			if (ship_sync == XWA_REMASTER_SHIP_SYNC_COMPLETE && texture_assets_prepared &&
+				!process_assets_need_prepare) {
+				XwaEffectLayers_PrepareMission(g.assets);
+			}
 		}
 		Aeron_GpuDebugPop(upload_cmd);
 		(void)Aeron_CommandBufferGetUploadUsage(upload_cmd, &upload_usage);
@@ -1328,7 +1355,6 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 				}
 				case XWA_SCENE_FLIGHT:
 					render_output_required = snap->flight_camera_valid;
-					XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 					Aeron_GpuDebugPush(cmd, "OpenXWA flight renderer");
 					next_scene_tex = snap->flight_camera_valid
 										 ? XwaRemasterFlight_Render(cmd, snap, g.assets, g.render_pixel_width,
@@ -1521,7 +1547,6 @@ static int rm_benchmark_run(const XwaSnapshot* snap, int count, uint64_t* wall_u
 			break;
 		}
 		const uint64_t cpu_start_us = Aeron_NowUs();
-		XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		if (!cmd) {
 			ok = 0;
@@ -1706,7 +1731,7 @@ static int rm_read_rgb(AeronRenderTarget* target, int width, int height, uint16_
 	return 1;
 }
 
-int XwaRemaster_CaptureFlightFrame(const char* name) {
+int XwaRemaster_CaptureFlightFrame(const char* name, int hdr) {
 	const XwaSnapshot* snap = XwaSnapshot_Current();
 	const char* reason = rm_frozen_frame_problem(snap);
 	/* A headset's frame is in the eye images, which can't be read back. */
@@ -1739,7 +1764,6 @@ int XwaRemaster_CaptureFlightFrame(const char* name) {
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		AeronTexture* texture = NULL;
 		if (cmd) {
-			XwaRemasterAssets_UpdateFrameSets(g.assets, snap);
 			Aeron_GpuDebugPush(cmd, "OpenXWA film capture frame");
 			texture = XwaRemasterFlight_Render(cmd, snap, g.assets, width, height, /*direct_present=*/0);
 			Aeron_GpuDebugPop(cmd);
@@ -1769,7 +1793,7 @@ int XwaRemaster_CaptureFlightFrame(const char* name) {
 	 * composed before the tonemap. */
 	int view_count;
 	XwaRemasterFlight_GetViewLayout(&view_count, NULL, NULL);
-	if (!failure) {
+	if (!failure && hdr) {
 		AeronCommandBuffer* cmd = Aeron_AcquireCommandBuffer();
 		int recorded = 0;
 		if (cmd && view_count > 1) {
@@ -1796,6 +1820,10 @@ int XwaRemaster_CaptureFlightFrame(const char* name) {
 	if (failure) {
 		Aeron_LogError("xwa.benchmark", "film capture: %s", failure);
 		return 0;
+	}
+	if (!hdr) {
+		Aeron_LogInfo("xwa.benchmark", "film capture: wrote %s in the user folder", png_path);
+		return 1;
 	}
 	char exposure_text[64];
 	rm_exposure_text(exposure_text, sizeof exposure_text);

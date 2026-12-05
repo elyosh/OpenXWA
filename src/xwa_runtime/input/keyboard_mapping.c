@@ -17,7 +17,6 @@ typedef struct KeyboardPress {
 static struct {
 	uint16_t actions[AERON_KEY_COUNT][16];
 	KeyboardPress pressed[AERON_KEY_COUNT];
-	bool debug_available;
 	bool enabled;
 	uint16_t holds[2];
 	uint16_t look_holds[XWA_INPUT_LOOK_COUNT];
@@ -33,16 +32,12 @@ static struct {
 	uint8_t roll_observed;
 } g_keyboard;
 
-void XwaKeyboardMapping_SetPolicy(bool debug_available) { g_keyboard.debug_available = debug_available; }
-
 XwaKeyboardShortcut XwaKeyboardMapping_Shortcut(AeronKeyChord source) {
 	const bool ctrl = (source.modifiers & AERON_KEY_MOD_CTRL) != 0;
 	const bool alt = (source.modifiers & AERON_KEY_MOD_ALT) != 0;
 	const bool gui = (source.modifiers & AERON_KEY_MOD_GUI) != 0;
 	if (source.key == AERON_KEY_ESCAPE)
 		return XWA_KEYBOARD_SHORTCUT_OPTIONS;
-	if (source.key == AERON_KEY_GRAVE && g_keyboard.debug_available)
-		return XWA_KEYBOARD_SHORTCUT_DEBUG;
 	if (source.key == AERON_KEY_F1 + 4 && source.modifiers == AERON_KEY_MOD_CTRL)
 		return XWA_KEYBOARD_SHORTCUT_RENDERER;
 	if (source.key == AERON_KEY_F1 + 1 && source.modifiers == AERON_KEY_MOD_CTRL)
@@ -86,7 +81,10 @@ int XwaKeyboardMapping_ActionTrigger(const AeronInputSnapshot* input, XwaInputAc
 			event->chord.modifiers & 15u & (uint8_t)~AeronKey_Modifier((AeronKey)event->chord.key);
 		if (g_keyboard.actions[event->chord.key][modifiers] != (uint16_t)action)
 			continue;
-		if (g_keyboard.enabled || (modifiers & (AERON_KEY_MOD_CTRL | AERON_KEY_MOD_ALT | AERON_KEY_MOD_GUI)))
+		/* The debug overlay's key works on every screen, even where keys can be text. */
+		if (g_keyboard.enabled ||
+			(modifiers & (AERON_KEY_MOD_CTRL | AERON_KEY_MOD_ALT | AERON_KEY_MOD_GUI)) ||
+			action == XWA_INPUT_ACTION_TOGGLE_DEBUG_OVERLAY)
 			return event->chord.key;
 	}
 	return -1;

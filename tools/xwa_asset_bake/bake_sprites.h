@@ -22,12 +22,15 @@ typedef struct BakeSpriteOptions {
 	const char* list_filter; /* only frontres files matching this */
 	int group_filter;        /* only this DAT group (-1 = all) */
 	bool dat_only;           /* skip the frontres pass */
+	/* The frames' rgba is premultiplied (the sRGB encoding of the premultiplied linear colour), not straight: the KTX2
+	 * pages store it as it is. The PNG pages are written as they are too. */
+	bool premultiplied;
 } BakeSpriteOptions;
 
 /* A frame of an atlas. `size`, `offset` and `bounds` are in the atlas's
  * units (BakeAtlasHeader). */
 typedef struct BakeFrame {
-	uint8_t* rgba; /* straight alpha */
+	uint8_t* rgba; /* straight alpha (premultiplied with BakeSpriteOptions.premultiplied) */
 	int w, h;      /* in pixels */
 	int has_id;
 	int id;           /* the DAT image id */
@@ -61,7 +64,6 @@ typedef struct BakeAtlasHeader {
 	double bounds[4];
 	const BakeRegion* regions;
 	int region_count;
-	const char* extra; /* more keys, written as they are, such as `frame_sets` */
 } BakeAtlasHeader;
 
 typedef struct BakeStats {

@@ -760,8 +760,8 @@ can't use its environment, the line says why, for example
 `fallback: environment not ready` when a texture can't be loaded. Earlier
 lines name the texture and the reason.
 
-In the debug packages, the **Environment** tool of the debug overlay shows
-the region's environment. **Reload** reads `environments.yaml` and the
+The **Environment** tool of the debug overlay shows the region's
+environment. **Reload** reads `environments.yaml` and the
 images again without a restart. The tool also has sliders for the values
 of the environment, its fog included, and **Copy YAML** copies the changed
 environment, ready to paste into the file.

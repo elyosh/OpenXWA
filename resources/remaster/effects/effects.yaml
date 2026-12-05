@@ -1,0 +1,3174 @@
+# OpenXWA's stock effects and rules. tools/xwa_stock_effects.c writes this file from the
+# original game's values: don't edit it, run the tool again. The format is the same as a mod's
+# flight/effects/effects.yaml (modding/effects.md). A mod's effect replaces the stock effect
+# with the same name, and a mod's rule for a cause comes before the stock rule. This file uses
+# the stock names of object types and weapons, even when a mod renames them.
+#
+# Each effect draws the images of the groups that the original game picks from, one variant each,
+# at the original's size, with its light and lens flare. It keeps the original's timing: with
+# lifetime_ms: flipbook and only image groups, an explosion ends after the last image of the
+# group that the game picked.
+# The emitters are the original's particle types, with the original's values, and the effects
+# draw them where the original makes them, with the same odds. The lights are the original's
+# lights of the particle effects. The warheads' trails are the original's, as ribbon layers.
+lights:
+  craft_damage:
+    # the original's light of a particle effect on an object
+    color: [1, 1, 0.522522]
+    power_w: 158192
+  cockpit_sparks:
+    # the sparks in the cockpit after a hit through the shields
+    color: [1, 1, 0.522522]
+    power_w: 30
+  cockpit_smoke:
+    # the smoke in the cockpit after a hit through the shields: no light
+    color: [1, 1, 0.522522]
+    power_w: 0
+emitters:
+  debris_chips:
+    # type 0: 7 to 16 debris chips thrown out at once
+    look: {flipbook: [4000, 4001, 4002, 4003]}
+    play: {life: 0.5}
+    burst: [7, 16]
+    emit_ms: 0
+    max_alive: 16
+    lifetime_ms: 944
+    birth_age_ms: [0, 156]
+    speed_m_per_s: [11.6381, 34.9142]
+    birth_distance_m: [0.366211, 1.09863]
+    drag_per_s: 0.0127119
+    size_m: [0.507813, 0.976563]
+    opacity: {start: 1, end: 0.5}
+    color: {start: [1, 1, 1], end: [1, 1, 1]}
+    light: craft_damage
+  wreck_smoke:
+    # type 1: grey smoke streaming behind a spinning wreck
+    look: {flipbook: 3006}
+    play: {frames_per_s: 0}
+    rate_per_s: 62.5
+    emit_ms: whole_life
+    max_alive: 100
+    direction: [0, 0, -1]
+    cone_degrees: [30, 30]
+    lifetime_ms: 628
+    speed_m_per_s: [27.1555, 34.9142]
+    birth_distance_m: [0.854492, 1.09863]
+    drag_per_s: 0.0423729
+    size_m: {start: 4.0625, end: 24.9654, power: 2}
+    opacity: {start: 0.75, end: 0.2}
+    color: {start: [[0.214041, 1], [0.214041, 1], [0.214041, 1]], end: [0.0331048, 0.0331048, 0.0331048]}
+  cockpit_smoke:
+    # type 2: faint smoke rising in the cockpit after a hit through the shields
+    look: {flipbook: 3006}
+    play: {frames_per_s: 0}
+    rate_per_s: 125
+    emit_ms: 312
+    max_alive: 100
+    direction: [0, 1, 0]
+    cone_degrees: [25, 25]
+    lifetime_ms: 1572
+    birth_age_ms: [0, 1100]
+    speed_m_per_s: [0.364659, 0.411211]
+    birth_distance_m: [0.0114746, 0.0129395]
+    drag_per_s: 0.0423729
+    acceleration_m_per_s2: [0, 0.000342457, 0]
+    size_m: {start: 0.0203125, end: 0.528963, power: 2}
+    opacity: {start: 1, end: 0}
+    color: {start: [[0.318547, 1], [0.318547, 1], [0.318547, 1]], end: [0, 0, 0]}
+    light: cockpit_smoke
+  part_sparks:
+    # type 3: sparks from a part that broke off, while it lasts
+    look: {flipbook: 3004}
+    rate_per_s: 62.5
+    emit_ms: whole_life
+    max_alive: 25
+    lifetime_ms: 312
+    speed_m_per_s: [13.9657, 24.8279]
+    birth_distance_m: [0.439453, 0.78125]
+    drag_per_s: 0.0423729
+    size_m: {start: 3.28125, end: 8.27761, power: 2}
+    opacity: {start: 1, end: 0}
+    color: {start: [1, 1, 1], end: [1, 1, 1]}
+    light: craft_damage
+  cockpit_sparks:
+    # type 4: a shower of stretched sparks falling in the cockpit after a hit through the shields
+    look: {flipbook: 22007}
+    rate_per_s: 468.75
+    emit_ms: 188
+    max_alive: 100
+    direction: [0, 1, 0]
+    cone_degrees: [25, 25]
+    inherit_velocity: 0
+    lifetime_ms: 2832
+    birth_age_ms: [0, 944]
+    speed_m_per_s: [0.543109, 0.775871]
+    birth_distance_m: [0.0170898, 0.0244141]
+    drag_per_s: 0.00529661
+    acceleration_m_per_s2: [0, -0.547931, 0]
+    size_m: 0.03125
+    opacity: {start: 1, end: 1}
+    color: {start: [1, 1, 1], end: [1, 1, 1]}
+    stretch_ms: 94
+    light: cockpit_sparks
+  breach_fire:
+    # type 5: a narrow jet of fire turning to smoke
+    look: {flipbook: 1000}
+    play: {frames_per_s: 0}
+    rate_per_s: 156.25
+    emit_ms: [944, 2204]
+    max_alive: 100
+    direction: normal
+    cone_degrees: [10, 10]
+    spread: {shape: disc, metres: 0.610352}
+    lifetime_ms: 628
+    speed_m_per_s: [7.75871, 38.7935]
+    birth_distance_m: [0.244141, 1.2207]
+    size_m: {start: 0.53125, end: 5.67658, power: 2}
+    opacity: {start: [0.65, 0.95], end: 0}
+    color: {start: [[0.603827, 1], [0.100482, 0.692071], [0.00393594, 0.100482]], end: [0.0331048, 0.0331048, 0.0331048]}
+    light: craft_damage
+  fighter_cloud:
+    # type 6: a cloud of 49 large puffs where a fighter blew up
+    look: {flipbook: 22000}
+    rate_per_s: 312.5
+    emit_ms: 156
+    max_alive: 49
+    lifetime_ms: 1572
+    birth_age_ms: [0, 156]
+    speed_m_per_s: [31.0348, 93.1045]
+    birth_distance_m: [0.976563, 2.92969]
+    drag_per_s: 0.317797
+    size_m: [1.25, 3.125]
+    opacity: {start: 1, end: 1}
+    color: {start: [1, 1, 1], end: [1, 1, 1]}
+  hit_sparks:
+    # type 7: large sparks at a hit point
+    look: {flipbook: 3004}
+    rate_per_s: 93.75
+    emit_ms: 2204
+    max_alive: 50
+    inherit_velocity: 0.75
+    lifetime_ms: 312
+    birth_age_ms: [0, 60]
+    speed_m_per_s: [6.98284, 12.4139]
+    birth_distance_m: [0.219727, 0.390625]
+    drag_per_s: 0.0211864
+    size_m: {start: 7.03125, end: 0.351563, power: 2}
+    opacity: {start: 1, end: 0}
+    color: {start: [1, 1, 1], end: [0.522522, 0.522522, 0.522522]}
+    light: craft_damage
+  burning_fragment:
+    # type 8: one burning fragment, yellow to black, with a trail of fire
+    look: {flipbook: 3004}
+    burst: 1
+    emit_ms: 0
+    max_alive: 1
+    lifetime_ms: 2516
+    birth_age_ms: [0, 628]
+    speed_m_per_s: [15.5174, 46.5522]
+    birth_distance_m: [0.488281, 1.46484]
+    drag_per_s: 0.00264831
+    size_m: 0.585938
+    opacity: {start: 1, end: 0.8}
+    color: {start: [1, 0.447988, 0], end: [0, 0, 0]}
+    light: craft_damage
+    trail: fragment_trail
+  fragment_trail:
+    # type 9: the trail of fire of a burning fragment
+    look: {flipbook: 1000}
+    play: {frames_per_s: 0}
+    rate_per_s: 156.25
+    emit_ms: 1576
+    max_alive: 50
+    inherit_velocity: 0.5
+    lifetime_ms: 312
+    birth_age_ms: [0, 60]
+    speed_m_per_s: [6.98284, 12.4139]
+    birth_distance_m: [0.219727, 0.390625]
+    drag_per_s: 0.0211864
+    size_m: {start: 1.5625, end: 0.078125, power: 2}
+    opacity: {start: 1, end: 0.1}
+    color: {start: [1, 0.447988, 0.0331048], end: [0.214041, 0, 0]}
+  chaff:
+    # type 10: cyan streaks behind a craft that drops chaff
+    look: {flipbook: 3006}
+    play: {frames_per_s: 0}
+    rate_per_s: 1250
+    emit_ms: whole_life
+    max_alive: 400
+    inherit_velocity: 0
+    lifetime_ms: 312
+    birth_age_ms: [0, 60]
+    speed_m_per_s: [11.6381, 19.3968]
+    birth_distance_m: [0.366211, 0.610352]
+    drag_per_s: 0.105932
+    size_m: 1.01563
+    opacity: {start: [0.8, 1], end: 0}
+    color: {start: [[0, 0.132868], 0.603827, 1], end: [0, 0.214041, 0]}
+    stretch_ms: 472
+    light: craft_damage
+  flare_glow:
+    # type 12: a magenta glow trail behind a flare
+    look: {flipbook: 3006}
+    play: {frames_per_s: 0}
+    rate_per_s: 31.25
+    emit_ms: whole_life
+    max_alive: 50
+    inherit_velocity: 0.8
+    lifetime_ms: 944
+    birth_age_ms: [0, 312]
+    speed_m_per_s: [4.65522, 10.8622]
+    birth_distance_m: [0.146484, 0.341797]
+    drag_per_s: 0.00264831
+    size_m: {start: 6.50391, end: 7.61973, power: 2}
+    opacity: {start: 0.8, end: 0.2}
+    color: {start: [0.787412, 0, 0.787412], end: [0, 0, 0]}
+    light: craft_damage
+effects:
+  craft_fighter:
+    # a fighter, or another craft that blows up at once: as long as the craft
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - particles: fighter_cloud
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: fighter_cloud
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: fighter_cloud
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: fighter_cloud
+  craft_small:
+    # a utility craft, a buoy, a pilot or an emplacement: a quarter of its length
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00173611, per_pixel: true}
+            min_distance: {of: source, scale: 0.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.00173611, per_pixel: true}
+            min_distance: {of: source, scale: 0.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  craft_large:
+    # a transport, a freighter, a container, a starship or a station: an eighth of its length
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {of: source, scale: 0.000868056, per_pixel: true}
+            min_distance: {of: source, scale: 0.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.000868056, per_pixel: true}
+            min_distance: {of: source, scale: 0.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.000868056, per_pixel: true}
+            min_distance: {of: source, scale: 0.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.000868056, per_pixel: true}
+            min_distance: {of: source, scale: 0.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  rubble:
+    # rubble: half its length
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00347222, per_pixel: true}
+            min_distance: {of: source, scale: 1}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.00347222, per_pixel: true}
+            min_distance: {of: source, scale: 1}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  part:
+    # a part that broke off a craft: as long as its mesh. The original draws nothing: it gives it a size of 0
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  warhead:
+    # a warhead that detonates, or that a shot hits: as long as the warhead
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  shot:
+    # a shot that runs out, or a laser that hits a shot: as long as the shot
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [64, [1, 0.132868, 0.0100228], 121491]
+            - [128, [1, 0.132868, 0.0100228], 242983]
+            - [192, [1, 0.132868, 0.0100228], 323977]
+            - [256, [1, 0.132868, 0.0100228], 485965]
+            - [448, [1, 0.132868, 0.0100228], 485965]
+            - [512, [1, 0.132868, 0.0100228], 323977]
+            - [576, [1, 0.132868, 0.0100228], 242983]
+            - [640, [1, 0.132868, 0.0100228], 161988]
+            - [704, [1, 0.132868, 0.0100228], 80994.2]
+            - [768, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  ion_shot:
+    # an ion shot that hits a shot: as long as the shot
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  breakup_cloud:
+    # a dying ship's 1 to 4 explosions along its length, or 6 for the Super Star Destroyer: its length divided by their count
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0], 253107]
+            - [64, [0.787412, 0.132868, 0], 506214]
+            - [128, [0.787412, 0.132868, 0], 759321]
+            - [192, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [256, [0.787412, 0.132868, 0], 1.26553e+06]
+            - [320, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2368, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2432, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [2496, [0.787412, 0.132868, 0], 759321]
+            - [2560, [0.787412, 0.132868, 0], 506214]
+            - [2624, [0.787412, 0.132868, 0], 506214]
+        layers:
+          - flipbook: 2006
+            size: {of: source, shared: true, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, shared: true, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            offset: {along: camera, of: source, scale: 0.5}
+          - flash:
+              delay_ms: 1984
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  hull_explosion:
+    # a dying ship's explosion at a point of its hull: a sixteenth of its length
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {of: source, scale: 0.000434028, per_pixel: true}
+            min_distance: {of: source, scale: 0.125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - variants:
+              - weight: 1
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 5
+                layers: [{particles: breach_fire, motion: source}]
+              - weight: 4
+                layers: [{particles: debris_chips, motion: source}]
+              - weight: 6
+                layers: []
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.000434028, per_pixel: true}
+            min_distance: {of: source, scale: 0.125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - variants:
+              - weight: 1
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 5
+                layers: [{particles: breach_fire, motion: source}]
+              - weight: 4
+                layers: [{particles: debris_chips, motion: source}]
+              - weight: 6
+                layers: []
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.000434028, per_pixel: true}
+            min_distance: {of: source, scale: 0.125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - variants:
+              - weight: 1
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 5
+                layers: [{particles: breach_fire, motion: source}]
+              - weight: 4
+                layers: [{particles: debris_chips, motion: source}]
+              - weight: 6
+                layers: []
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.000434028, per_pixel: true}
+            min_distance: {of: source, scale: 0.125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - variants:
+              - weight: 1
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 5
+                layers: [{particles: breach_fire, motion: source}]
+              - weight: 4
+                layers: [{particles: debris_chips, motion: source}]
+              - weight: 6
+                layers: []
+  fragment:
+    # a burning fragment thrown off a dying craft or a part
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3002
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 50621.4]
+            - [832, [1, 0.132868, 0], 50621.4]
+        layers:
+          - flipbook: 3003
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  component:
+    # a destroyed component: as long as the component
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: burning_fragment
+            motion: source
+            when: {surface: true}
+            emitter: {direction: normal, cone_degrees: [30, 30]}
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: burning_fragment
+            motion: source
+            when: {surface: true}
+            emitter: {direction: normal, cone_degrees: [30, 30]}
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: burning_fragment
+            motion: source
+            when: {surface: true}
+            emitter: {direction: normal, cone_degrees: [30, 30]}
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - particles: burning_fragment
+            motion: source
+            when: {surface: true}
+            emitter: {direction: normal, cone_degrees: [30, 30]}
+  warhead_hit:
+    # a warhead that hits a craft
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+  warhead_hit_shields:
+    # a warhead that hits a craft's shields: half the size
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            when: {object: true}
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            when: {object: true}
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            when: {object: true}
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            when: {object: true}
+            size: {metres: 0.217014, per_pixel: true}
+            min_distance: {metres: 62.5}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  laser_spark:
+    # a laser that hits a hull without shields
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [32, [1, 0.132868, 0.0100228], 121491]
+            - [64, [1, 0.132868, 0.0100228], 242983]
+            - [96, [1, 0.132868, 0.0100228], 323977]
+            - [128, [1, 0.132868, 0.0100228], 485965]
+            - [224, [1, 0.132868, 0.0100228], 485965]
+            - [256, [1, 0.132868, 0.0100228], 323977]
+            - [288, [1, 0.132868, 0.0100228], 242983]
+            - [320, [1, 0.132868, 0.0100228], 161988]
+            - [352, [1, 0.132868, 0.0100228], 80994.2]
+            - [384, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: [{particles: debris_chips, motion: source, emitter: {direction: normal, cone_degrees: [90, 90]}}]
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+          - particles: debris_chips
+            motion: source
+            when: {hull_mark: true}
+  mag_pulse_spark:
+    # a mag pulse that hits a craft
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 2007
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: [{particles: debris_chips, motion: source, emitter: {direction: normal, cone_degrees: [90, 90]}}]
+              - weight: 80
+                layers: [{particles: breach_fire, motion: source}]
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+  static_hit:
+    # a shot that hits a mine, an asteroid or a Death Star segment
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [64, [1, 0.132868, 0.0100228], 121491]
+            - [128, [1, 0.132868, 0.0100228], 242983]
+            - [192, [1, 0.132868, 0.0100228], 323977]
+            - [256, [1, 0.132868, 0.0100228], 485965]
+            - [448, [1, 0.132868, 0.0100228], 485965]
+            - [512, [1, 0.132868, 0.0100228], 323977]
+            - [576, [1, 0.132868, 0.0100228], 242983]
+            - [640, [1, 0.132868, 0.0100228], 161988]
+            - [704, [1, 0.132868, 0.0100228], 80994.2]
+            - [768, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  static_hit_ion:
+    # an ion shot that hits a mine, an asteroid or a Death Star segment
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3001
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  static_destroyed:
+    # a shot that destroys a mine or an asteroid
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  emplacement_collision:
+    # an emplacement that hits a craft: four times its length
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.0277778, per_pixel: true}
+            min_distance: {of: source, scale: 8}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.0277778, per_pixel: true}
+            min_distance: {of: source, scale: 8}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.0277778, per_pixel: true}
+            min_distance: {of: source, scale: 8}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            size: {of: source, scale: 0.0277778, per_pixel: true}
+            min_distance: {of: source, scale: 8}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  death_star_node:
+    # a destroyed power node or power source of the Death Star
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {metres: 0.108507, per_pixel: true}
+            min_distance: {metres: 31.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {metres: 0.108507, per_pixel: true}
+            min_distance: {metres: 31.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {metres: 0.108507, per_pixel: true}
+            min_distance: {metres: 31.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {metres: 0.108507, per_pixel: true}
+            min_distance: {metres: 31.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {metres: 0.108507, per_pixel: true}
+            min_distance: {metres: 31.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  death_star_reactor_hit:
+    # a shot that hits the Death Star's reactor
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0], 253107]
+            - [64, [0.787412, 0.132868, 0], 506214]
+            - [128, [0.787412, 0.132868, 0], 759321]
+            - [192, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [256, [0.787412, 0.132868, 0], 1.26553e+06]
+            - [320, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2368, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2432, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [2496, [0.787412, 0.132868, 0], 759321]
+            - [2560, [0.787412, 0.132868, 0], 506214]
+            - [2624, [0.787412, 0.132868, 0], 506214]
+        layers:
+          - flipbook: 2006
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 1984
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [64, [1, 0.132868, 0.0100228], 121491]
+            - [128, [1, 0.132868, 0.0100228], 242983]
+            - [192, [1, 0.132868, 0.0100228], 323977]
+            - [256, [1, 0.132868, 0.0100228], 485965]
+            - [448, [1, 0.132868, 0.0100228], 485965]
+            - [512, [1, 0.132868, 0.0100228], 323977]
+            - [576, [1, 0.132868, 0.0100228], 242983]
+            - [640, [1, 0.132868, 0.0100228], 161988]
+            - [704, [1, 0.132868, 0.0100228], 80994.2]
+            - [768, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3001
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  death_star_reactor_blast:
+    # the 36 explosions of the Death Star's reactor. The original makes them grow over time; here each picks a size in the same range. Two of them, of group 2006, are much larger
+    lifetime_ms: flipbook
+    variants:
+      - weight: 6.8
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {metres: [0.108507, 1.19358], per_pixel: true}
+            min_distance: {metres: [31.25, 343.75]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+      - weight: 6.8
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {metres: [0.108507, 1.19358], per_pixel: true}
+            min_distance: {metres: [31.25, 343.75]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 6.8
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {metres: [0.108507, 1.19358], per_pixel: true}
+            min_distance: {metres: [31.25, 343.75]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 6.8
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {metres: [0.108507, 1.19358], per_pixel: true}
+            min_distance: {metres: [31.25, 343.75]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 6.8
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {metres: [0.108507, 1.19358], per_pixel: true}
+            min_distance: {metres: [31.25, 343.75]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+      - weight: 2
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0], 253107]
+            - [64, [0.787412, 0.132868, 0], 506214]
+            - [128, [0.787412, 0.132868, 0], 759321]
+            - [192, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [256, [0.787412, 0.132868, 0], 1.26553e+06]
+            - [320, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2368, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2432, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [2496, [0.787412, 0.132868, 0], 759321]
+            - [2560, [0.787412, 0.132868, 0], 506214]
+            - [2624, [0.787412, 0.132868, 0], 506214]
+        layers:
+          - flipbook: 2006
+            size: {metres: [13.8889, 30.3819], per_pixel: true}
+            min_distance: {metres: [4000, 8750]}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 1984
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  death_star_shockwave:
+    # a ring of the Death Star's shockwave, with the light of the four rings that don't flicker
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [0.318547, 0.073239, 0], 5.06214e+06]
+            - [600000, [0.318547, 0.073239, 0], 5.06214e+06]
+        layers:
+          - flipbook: 17002
+            size: {metres: 0.847711, per_pixel: true}
+            min_distance: {metres: 244.141}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            loop: true
+  laser_spark_plain:
+    # a laser that hits shields, or an ion shot: no particles
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [32, [1, 0.132868, 0.0100228], 121491]
+            - [64, [1, 0.132868, 0.0100228], 242983]
+            - [96, [1, 0.132868, 0.0100228], 323977]
+            - [128, [1, 0.132868, 0.0100228], 485965]
+            - [224, [1, 0.132868, 0.0100228], 485965]
+            - [256, [1, 0.132868, 0.0100228], 323977]
+            - [288, [1, 0.132868, 0.0100228], 242983]
+            - [320, [1, 0.132868, 0.0100228], 161988]
+            - [352, [1, 0.132868, 0.0100228], 80994.2]
+            - [384, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+  mag_pulse_spark_plain:
+    # a mag pulse that hits shields: no particles
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 2007
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+  laser_spark_smelting:
+    # a laser that hits the Smelting Room, with its own odds
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [32, [1, 0.132868, 0.0100228], 121491]
+            - [64, [1, 0.132868, 0.0100228], 242983]
+            - [96, [1, 0.132868, 0.0100228], 323977]
+            - [128, [1, 0.132868, 0.0100228], 485965]
+            - [224, [1, 0.132868, 0.0100228], 485965]
+            - [256, [1, 0.132868, 0.0100228], 323977]
+            - [288, [1, 0.132868, 0.0100228], 242983]
+            - [320, [1, 0.132868, 0.0100228], 161988]
+            - [352, [1, 0.132868, 0.0100228], 80994.2]
+            - [384, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: [{particles: debris_chips, motion: source, emitter: {direction: normal, cone_degrees: [90, 90]}}]
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+          - particles: debris_chips
+            motion: source
+            when: {hull_mark: true}
+  mag_pulse_spark_smelting:
+    # a mag pulse that hits the Smelting Room, with its own odds
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 2007
+            when: {object: true}
+            size: {metres: 0.282118, per_pixel: true}
+            min_distance: {metres: 81.25}
+            frames_per_s: 31.25
+            color: [10, 10, 10]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: [{particles: debris_chips, motion: source, emitter: {direction: normal, cone_degrees: [90, 90]}}]
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+  warhead_hit_smelting:
+    # a warhead that hits the Smelting Room, with its own odds
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            when: {object: true}
+            size: {metres: 0.434028, per_pixel: true}
+            min_distance: {metres: 125}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              when: {object: true}
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+          - when: {surface: true}
+            variants:
+              - weight: 16
+                layers: [{particles: burning_fragment, motion: source}]
+              - weight: 160
+                layers: []
+              - weight: 20
+                layers: [{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}]
+              - weight: 20
+                layers: [{particles: wreck_smoke, motion: source, emitter: {emit_ms: 472, direction: [1, 0, 0]}}]
+              - weight: 40
+                layers: []
+          - when: {surface: false}
+            variants:
+              - weight: 1
+                layers: [{particles: hit_sparks, motion: source}]
+              - weight: 3
+                layers: [{particles: debris_chips, motion: source}]
+  flare_launched:
+    # a flare's glow trail, while the flare lasts
+    layers:
+      - particles: flare_glow
+        motion: source
+  part_detached:
+    # sparks from a part that broke off, at a vertex of its mesh, while the part lasts
+    layers:
+      - particles: part_sparks
+        motion: source
+  scrape:
+    # fire where a craft scrapes a surface, for half the life of a jet of fire
+    layers:
+      - {particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}
+  cockpit_hit:
+    # smoke, or 1 time in 4 sparks, at a spark hardpoint of the cockpit
+    variants:
+      - weight: 3
+        layers: [{particles: cockpit_smoke}]
+      - weight: 1
+        layers: [{particles: cockpit_sparks}]
+  chaff:
+    # cyan streaks behind a craft while it drops chaff; the original picks a place across the craft's
+    # width and height, 1.25 times its front half behind it
+    layers:
+      - particles: chaff
+        motion: source
+        emitter: {offset_m: [0, 0, -6], spread: {shape: disc, along: forward, metres: 4}}
+  torpedo_launched:
+    # the original's trail of the torpedo: a ribbon of group 21000 while it flies
+    layers:
+      - ribbon: {image_group: 21000, lifetime_ms: 500, repeat: 5,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.0949436}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  advanced_torpedo_launched:
+    # the original's trail of the advanced_torpedo: a ribbon of group 21015 while it flies
+    layers:
+      - ribbon: {image_group: 21015, lifetime_ms: 500,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.759549}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  missile_launched:
+    # the original's trail of the missile: a ribbon of group 21020 while it flies
+    layers:
+      - ribbon: {image_group: 21020, lifetime_ms: 300,
+                 size: {metres: 0.379774}, fade_out_ms: 240}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  advanced_missile_launched:
+    # the original's trail of the advanced_missile: a ribbon of group 21025 while it flies
+    layers:
+      - ribbon: {image_group: 21025, lifetime_ms: 300,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.759549}}, fade_out_ms: 240}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  heavy_rocket_launched:
+    # the original's trail of the heavy_rocket: a ribbon of group 21020 while it flies
+    layers:
+      - ribbon: {image_group: 21020, lifetime_ms: 700,
+                 size: {start: {metres: 1.08507}, end: {metres: 1.89887}}, fade_out_ms: 560}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  mag_pulse_launched:
+    # the original's trail of the mag_pulse: a ribbon of group 21005 while it flies
+    layers:
+      - ribbon: {image_group: 21005, lifetime_ms: 500, repeat: 5,
+                 size: {start: {metres: 0.390625}, end: {metres: 0.195313}}, fade_out_ms: 400}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  ion_pulse_launched:
+    # the original's trail of the ion_pulse: a ribbon of group 21010 while it flies
+    layers:
+      - ribbon: {image_group: 21010, lifetime_ms: 400, repeat: 5,
+                 size: {start: {metres: 0.379774}, end: {metres: 0.189887}}, fade_out_ms: 320}
+        motion: source
+        offset_m: [0, 0, -7.32422]
+  unrecorded_2000:
+    # an explosion of group 2000 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_2001:
+    # an explosion of group 2001 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 75932.1]
+            - [64, [1, 0.132868, 0.0100228], 506214]
+            - [128, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [192, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [384, [1, 0.132868, 0.0100228], 1.51864e+06]
+            - [448, [1, 0.132868, 0.0100228], 1.26553e+06]
+            - [512, [1, 0.132868, 0.0100228], 1.01243e+06]
+            - [576, [1, 0.132868, 0.0100228], 759321]
+            - [640, [1, 0.132868, 0.0100228], 379660]
+            - [704, [1, 0.132868, 0.0100228], 126553]
+            - [768, [1, 0.132868, 0.0100228], 126553]
+        layers:
+          - flipbook: 2001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_2002:
+    # an explosion of group 2002 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0.0331048], 75932.1]
+            - [64, [0.787412, 0.132868, 0.0331048], 506214]
+            - [128, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [192, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [384, [0.787412, 0.132868, 0.0331048], 1.51864e+06]
+            - [448, [0.787412, 0.132868, 0.0331048], 1.26553e+06]
+            - [512, [0.787412, 0.132868, 0.0331048], 1.01243e+06]
+            - [576, [0.787412, 0.132868, 0.0331048], 759321]
+            - [640, [0.787412, 0.132868, 0.0331048], 379660]
+            - [704, [0.787412, 0.132868, 0.0331048], 126553]
+            - [768, [0.787412, 0.132868, 0.0331048], 126553]
+        layers:
+          - flipbook: 2002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_2003:
+    # an explosion of group 2003 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [1, 0.132868, 0], 75932.1]
+            - [64, [1, 0.132868, 0], 506214]
+            - [128, [1, 0.132868, 0], 1.26553e+06]
+            - [192, [1, 0.132868, 0], 1.51864e+06]
+            - [384, [1, 0.132868, 0], 1.51864e+06]
+            - [448, [1, 0.132868, 0], 1.26553e+06]
+            - [512, [1, 0.132868, 0], 1.01243e+06]
+            - [576, [1, 0.132868, 0], 759321]
+            - [640, [1, 0.132868, 0], 379660]
+            - [704, [1, 0.132868, 0], 126553]
+            - [768, [1, 0.132868, 0], 126553]
+        layers:
+          - flipbook: 2003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 128
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_2004:
+    # an explosion of group 2004 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.073239, 0], 75932.1]
+            - [64, [0.603827, 0.073239, 0], 506214]
+            - [128, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [192, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [384, [0.603827, 0.073239, 0], 1.77175e+06]
+            - [448, [0.603827, 0.073239, 0], 1.51864e+06]
+            - [512, [0.603827, 0.073239, 0], 1.61988e+06]
+            - [576, [0.603827, 0.073239, 0], 1.26553e+06]
+            - [640, [0.603827, 0.073239, 0], 971930]
+            - [704, [0.603827, 0.073239, 0], 971930]
+        layers:
+          - flipbook: 2004
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 64
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_2005:
+    # an explosion of group 2005 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.603827, 0.100482, 0.0331048], 75932.1]
+            - [64, [0.603827, 0.100482, 0.0331048], 506214]
+            - [128, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [192, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [384, [0.603827, 0.100482, 0.0331048], 1.77175e+06]
+            - [448, [0.603827, 0.100482, 0.0331048], 1.51864e+06]
+            - [512, [0.603827, 0.100482, 0.0331048], 1.61988e+06]
+            - [576, [0.603827, 0.100482, 0.0331048], 1.26553e+06]
+            - [640, [0.603827, 0.100482, 0.0331048], 971930]
+            - [704, [0.603827, 0.100482, 0.0331048], 485965]
+            - [768, [0.603827, 0.100482, 0.0331048], 242983]
+            - [832, [0.603827, 0.100482, 0.0331048], 242983]
+        layers:
+          - flipbook: 2005
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+          - flash:
+              delay_ms: 192
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_2006:
+    # an explosion of group 2006 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          power_w_per_m: 933053
+          curve:
+            - [0, [0.787412, 0.132868, 0], 253107]
+            - [64, [0.787412, 0.132868, 0], 506214]
+            - [128, [0.787412, 0.132868, 0], 759321]
+            - [192, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [256, [0.787412, 0.132868, 0], 1.26553e+06]
+            - [320, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2368, [0.787412, 0.132868, 0], 2.02485e+06]
+            - [2432, [0.787412, 0.132868, 0], 1.01243e+06]
+            - [2496, [0.787412, 0.132868, 0], 759321]
+            - [2560, [0.787412, 0.132868, 0], 506214]
+            - [2624, [0.787412, 0.132868, 0], 506214]
+        layers:
+          - flipbook: 2006
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            offset: {along: camera, of: source, scale: 0.5}
+          - flash:
+              delay_ms: 1984
+              duration_ms: 384
+              max_distance_m: 400
+              lens_flare: [[0, 0.0862745], [63, 0.0862745], [64, 0.0862745], [127, 0.0862745], [128, 0.196078], [191, 0.196078], [192, 0.196078], [255, 0.196078], [256, 0.0862745], [319, 0.0862745], [320, 0.0313725], [383, 0.0313725]]
+  unrecorded_3000:
+    # an explosion of group 3000 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0.0100228], 80994.2]
+            - [64, [1, 0.132868, 0.0100228], 121491]
+            - [128, [1, 0.132868, 0.0100228], 242983]
+            - [192, [1, 0.132868, 0.0100228], 323977]
+            - [256, [1, 0.132868, 0.0100228], 485965]
+            - [448, [1, 0.132868, 0.0100228], 485965]
+            - [512, [1, 0.132868, 0.0100228], 323977]
+            - [576, [1, 0.132868, 0.0100228], 242983]
+            - [640, [1, 0.132868, 0.0100228], 161988]
+            - [704, [1, 0.132868, 0.0100228], 80994.2]
+            - [768, [1, 0.132868, 0.0100228], 80994.2]
+        layers:
+          - flipbook: 3000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_3001:
+    # an explosion of group 3001 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3001
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_3002:
+    # an explosion of group 3002 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 80994.2]
+            - [768, [1, 0.132868, 0], 80994.2]
+        layers:
+          - flipbook: 3002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_3003:
+    # an explosion of group 3003 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [1, 0.132868, 0], 80994.2]
+            - [64, [1, 0.132868, 0], 121491]
+            - [128, [1, 0.132868, 0], 242983]
+            - [192, [1, 0.132868, 0], 323977]
+            - [256, [1, 0.132868, 0], 485965]
+            - [448, [1, 0.132868, 0], 485965]
+            - [512, [1, 0.132868, 0], 323977]
+            - [576, [1, 0.132868, 0], 242983]
+            - [640, [1, 0.132868, 0], 161988]
+            - [704, [1, 0.132868, 0], 50621.4]
+            - [832, [1, 0.132868, 0], 50621.4]
+        layers:
+          - flipbook: 3003
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_3004:
+    # an explosion of group 3004 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 3004
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            loop: true
+  unrecorded_3005:
+    # an explosion of group 3005 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 3005
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            loop: true
+  unrecorded_3006:
+    # an explosion of group 3006 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 3006
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_2007:
+    # an explosion of group 2007 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 2007
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_2008:
+    # an explosion of group 2008 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        layers:
+          - flipbook: 2008
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_5000:
+    # an explosion of group 5000 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [0.0331048, 0.0331048, 1], 25310.7]
+            - [256, [0.0331048, 0.0331048, 1], 25310.7]
+        layers:
+          - flipbook: 5000
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+  unrecorded_17002:
+    # an explosion of group 17002 that was playing when a film from an older OpenXWA starts
+    lifetime_ms: flipbook
+    variants:
+      - weight: 1
+        light:
+          from: curve
+          radius_m: 0.25
+          curve:
+            - [0, [0.318547, 0.073239, 0], 5.06214e+06]
+            - [600000, [0.318547, 0.073239, 0], 5.06214e+06]
+        layers:
+          - flipbook: 17002
+            size: {of: source, scale: 0.00694444, per_pixel: true}
+            min_distance: {of: source, scale: 2}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            loop: true
+  wreck_flames:
+    # the flames over a dying craft, one sprite per fuselage mesh, on 3 dying craft in 8
+    variants:
+      - weight: 3
+        layers:
+          - flipbook: 2008
+            count: {per_mesh: fuselage}
+            size: {metres: 0.0352648, per_pixel: true}
+            min_distance: {metres: 10.1563}
+            frames_per_s: 15.625
+            color: [10, 10, 10]
+            linger: false
+      - weight: 5
+        layers:
+          - particles: wreck_smoke
+            motion: source
+rules:
+  # explosions that were playing when a film from an older OpenXWA starts, by their own type
+  unrecorded:
+    type:
+      explosion_group_2000: unrecorded_2000
+      explosion_group_2001: unrecorded_2001
+      explosion_group_2002: unrecorded_2002
+      explosion_group_2003: unrecorded_2003
+      explosion_group_2004: unrecorded_2004
+      explosion_group_2005: unrecorded_2005
+      explosion_group_2006: unrecorded_2006
+      spark_group_3000: unrecorded_3000
+      spark_group_3001: unrecorded_3001
+      spark_group_3002: unrecorded_3002
+      spark_group_3003: unrecorded_3003
+      spark_group_3004: unrecorded_3004
+      animation_group_3005: unrecorded_3005
+      animation_group_3006_sprite_0: unrecorded_3006
+      animation_group_2007: unrecorded_2007
+      animation_group_2008: unrecorded_2008
+      chaff: unrecorded_5000
+      death_star_ii_group_17002: unrecorded_17002
+  craft_destroyed:
+    default: craft_fighter
+    genus:
+      utility: craft_small
+      satellite_buoy: craft_small
+      pilot_droid: craft_small
+      weapon_emplacement: craft_small
+      transport: craft_large
+      freighter: craft_large
+      container: craft_large
+      starship: craft_large
+      platform: craft_large
+    draw_dropped: false
+  hull_explosion:
+    default: hull_explosion
+    draw_dropped: false
+  dying_fragment:
+    default: fragment
+    draw_dropped: false
+  part_fragment:
+    default: fragment
+    draw_dropped: false
+  breakup_cloud:
+    default: breakup_cloud
+    draw_dropped: false
+  component_destroyed:
+    default: component
+    draw_dropped: false
+  part_destroyed:
+    default: part
+    draw_dropped: false
+  rubble_destroyed:
+    default: rubble
+    draw_dropped: false
+  warhead_hit:
+    default: warhead_hit
+    shielded: warhead_hit_shields
+    type:
+      smelting_room: warhead_hit_smelting
+    draw_dropped: true
+  warhead_detonated:
+    default: warhead
+    draw_dropped: false
+  shot_destroyed:
+    default: shot
+    draw_dropped: false
+  shot_hit_shot:
+    default: shot
+    type:
+      ion_cannon: ion_shot
+      ion_cannon_turbo: ion_shot
+      torpedo: warhead
+      missile: warhead
+      advanced_torpedo: warhead
+      advanced_missile: warhead
+      space_bomb: warhead
+      heavy_rocket: warhead
+      mag_pulse: warhead
+      ion_pulse: warhead
+      flare: warhead
+      spark_projectile: warhead
+    draw_dropped: false
+  laser_spark:
+    default: laser_spark
+    shielded: laser_spark_plain
+    type:
+      smelting_room: laser_spark_smelting
+    weapon:
+      ion_cannon: laser_spark_plain
+      ion_cannon_turbo: laser_spark_plain
+    draw_dropped: true
+  mag_pulse_spark:
+    default: mag_pulse_spark
+    shielded: mag_pulse_spark_plain
+    type:
+      smelting_room: mag_pulse_spark_smelting
+    draw_dropped: true
+  static_hit:
+    default: static_hit
+    weapon:
+      ion_cannon: static_hit_ion
+      ion_cannon_turbo: static_hit_ion
+    draw_dropped: false
+  static_destroyed:
+    default: static_destroyed
+    draw_dropped: false
+  emplacement_collision:
+    default: emplacement_collision
+    draw_dropped: false
+  chaff:
+    default: chaff
+  death_star_node:
+    default: death_star_node
+    draw_dropped: false
+  death_star_reactor_hit:
+    default: death_star_reactor_hit
+    draw_dropped: false
+  death_star_reactor_blast:
+    default: death_star_reactor_blast
+    draw_dropped: false
+  death_star_shockwave:
+    default: death_star_shockwave
+    draw_dropped: false
+  launched:
+    weapon:
+      flare: flare_launched
+      torpedo: torpedo_launched
+      advanced_torpedo: advanced_torpedo_launched
+      missile: missile_launched
+      advanced_missile: advanced_missile_launched
+      heavy_rocket: heavy_rocket_launched
+      mag_pulse: mag_pulse_launched
+      ion_pulse: ion_pulse_launched
+  part_detached:
+    default: part_detached
+  scrape:
+    default: scrape
+  cockpit_hit:
+    default: cockpit_hit
+  dying:
+    default: wreck_flames

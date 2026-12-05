@@ -30,6 +30,7 @@
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/model_roles.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/timing/host_clock.h"
@@ -1315,6 +1316,24 @@ void DeathStar_HandleReactorHit(unsigned int projectileObjIdx, unsigned int reac
 			g_objectTable[projectileObjIdx].world_z = g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ;
 			g_objectTable[projectileObjIdx].mobj->speed = 0;
 			g_objectTable[projectileObjIdx].mobj->speedRemainder = 0;
+#ifdef XWA_MODERN
+			{
+				const XwaExplosionRecord* converted = XwaEffectRecords_Explosion(projectileObjIdx);
+				/* Turning the projectile into an explosion recorded the projectile as the source. Keep its
+				   type as the weapon: the source is the reactor. */
+				const uint16_t weaponType = converted != NULL ? converted->source_type : 0;
+				XwaExplosionRecord* record = XwaEffectRecords_StartExplosion(
+					projectileObjIdx, XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_HIT);
+
+				if (record != NULL) {
+					XwaEffectRecords_SetSource(record, reactorObjIdx);
+					record->weapon_type = weaponType;
+					XwaEffectRecords_SetPointFromWorld(record, g_objectTable[projectileObjIdx].world_x,
+													   g_objectTable[projectileObjIdx].world_y,
+													   g_objectTable[projectileObjIdx].world_z);
+				}
+			}
+#endif
 		}
 	}
 }
@@ -4195,6 +4214,17 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 				g_objectTable[newIdx].world_z = (int)(int64_t)(dirZ * g_deathStarReactorShockwaveDistance) +
 												(uint16_t)GameRand() % 8000 +
 												g_deathStarReactorExplosionOriginZ - 4000;
+#ifdef XWA_MODERN
+				{
+					XwaExplosionRecord* record =
+						XwaEffectRecords_StartExplosion(newIdx, XWA_EFFECT_CAUSE_DEATH_STAR_REACTOR_BLAST);
+
+					if (record != NULL) {
+						record->index = (uint8_t)spawnCount;
+						record->count = 36;
+					}
+				}
+#endif
 				++g_deathStarReactorExplosionSpawnCount;
 				++spawnCount;
 			}
@@ -4206,6 +4236,17 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 					unsigned int newIdx = DeathStarTunnel_SpawnExplosionEffectObject(
 						OBJ_DeathStarIITextureGroup17002, g_objectTypes[321].maxBoundsExtent);
 					g_deathStarReactorShockwaveObjIdx[i] = newIdx;
+#ifdef XWA_MODERN
+					if (newIdx != 0xFFFF) {
+						XwaExplosionRecord* record =
+							XwaEffectRecords_StartExplosion(newIdx, XWA_EFFECT_CAUSE_DEATH_STAR_SHOCKWAVE);
+
+						if (record != NULL) {
+							record->index = (uint8_t)i;
+							record->count = 5;
+						}
+					}
+#endif
 					if (newIdx != 0xFFFF) {
 						g_objectTable[newIdx].typeSpecificByte[0] =
 							(uint8_t)(frame %

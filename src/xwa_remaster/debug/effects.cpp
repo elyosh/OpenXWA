@@ -1,10 +1,19 @@
 /*
- * Effects menu: the hyperspace jump and tunnel, and far laser bolts.
+ * The Effects menu: hyperspace, far laser bolts and explosions. The effect
+ * editor is in effect_editor.cpp.
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
 
+#include "aeron/scene/volume_effect.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/flight.h"
+#include "xwa_remaster/volume_explosions.h"
+#include "xwa_runtime/models/effects.h"
+#include "xwa_runtime/snapshot/snapshot.h"
+
+#include <stdio.h>
+#include <string.h>
 
 static const ImGuiColorEditFlags k_hdr_color = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
 
@@ -327,8 +336,315 @@ static void xwa_window_laser_bolts(void*) {
 	}
 }
 
+/* ---- Explosions ------------------------------------------------------------- */
+
+/* The game's records of its explosions and events (effect_records.h): the explosions of the camera's region
+ * with their cause, and the counts of the events since the window opened. */
+static uint32_t s_events_seen[XWA_EFFECT_CAUSE_COUNT];
+static const XwaSnapshot* s_last_counted;
+
+static void xwa_explosions_closed(void*) {
+	memset(s_events_seen, 0, sizeof s_events_seen);
+	s_last_counted = nullptr;
+}
+
+static void xwa_explosion_causes(const XwaSnapshot* snap) {
+	if (snap != s_last_counted) {
+		s_last_counted = snap;
+		for (uint32_t i = 0; i < snap->effect_event_count; i++) {
+			const uint8_t cause = snap->effect_events[i].record.cause;
+			s_events_seen[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
+		}
+	}
+	uint32_t by_cause[XWA_EFFECT_CAUSE_COUNT] = {};
+	uint32_t explosions = 0;
+	for (uint32_t i = 0; i < snap->flight_object_count; i++) {
+		const XwaFlightObject* o = &snap->flight_objects[i];
+		if (o->genus == XWA_SNAP_GENUS_EXPLOSION) {
+			const uint8_t cause = o->explosion != nullptr ? o->explosion->cause : 0;
+			explosions++;
+			by_cause[cause < XWA_EFFECT_CAUSE_COUNT ? cause : 0]++;
+		}
+	}
+	ImGui::Text("%u explosions in the camera's region; tick %u", explosions, snap->effect_tick);
+	{
+		int effects = 0, lingering = 0, items = 0, dropped = 0;
+		XwaEffectLayers_Counts(&effects, &lingering, &items, &dropped);
+		ImGui::Text("%d effects drawn, %d lingering; %d sprites and shockwaves; %d copies dropped", effects,
+					lingering, items, dropped);
+		ImGui::SetItemTooltip(
+			"Effects: the effects (effects.yaml) being drawn.\n"
+			"Lingering: effects still playing after their explosion ended.\n"
+			"Sprites and shockwaves: what the effects drew this frame.\n"
+			"Copies dropped: copies left out since the flight started, because a limit was reached.");
+		ImGui::Text("%d dying craft with a dying effect", XwaEffectLayers_SequenceCount());
+		ImGui::SetItemTooltip(
+			"Craft whose dying rule gives them an effect: its layers on the craft, and the\n"
+			"effects of its while_dying entries.");
+		int ribbons = 0, ribbon_points = 0, ribbons_hidden = 0;
+		XwaEffectLayers_RibbonCounts(&ribbons, &ribbon_points, &ribbons_hidden);
+		if (ribbons_hidden > 0)
+			ImGui::Text("%d ribbons with %d points; %d hidden by the Missile Trails option", ribbons, ribbon_points,
+						ribbons_hidden);
+		else
+			ImGui::Text("%d ribbons with %d points", ribbons, ribbon_points);
+		ImGui::SetItemTooltip(
+			"Ribbons: the ribbon layers drawn this frame, such as the warheads' trails, and their\n"
+			"points. The game's Missile Trails option hides them.");
+		XwaEffectParticleCounts particles;
+		XwaEffectLayers_ParticleCounts(&particles);
+		if (particles.rings) {
+			ImGui::Text("Particles: %d alive, %d in the preview, %d in the cockpit; %d born by %d emitters; %d carry "
+						"a trail",
+						particles.alive[0], particles.alive[1], particles.alive[2], particles.births,
+						particles.emitters, particles.carriers);
+			ImGui::SetItemTooltip(
+				"Alive: the particles of the game's ring that may still be alive, of the preview's and of the\n"
+				"cockpit's.\n"
+				"Born: this frame's births, and the emitters that made them.\n"
+				"Carry a trail: the particles whose trail is being made, moved on the CPU.");
+			if (particles.births_dropped != 0 || particles.carriers_dropped != 0) {
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%d births and %d trails left out",
+								   particles.births_dropped, particles.carriers_dropped);
+				ImGui::SetItemTooltip("Since the flight started: births beyond a frame's limit, and trails\n"
+									  "beyond the limit of particles that carry one.");
+			}
+		}
+	}
+	if (by_cause[0] != 0) {
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%u without a cause", by_cause[0]);
+		ImGui::SetItemTooltip("Made by a site that writes no record: a spawn site is missing.");
+	}
+	if (ImGui::BeginTable("explosion_causes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+		ImGui::TableSetupColumn("Cause");
+		ImGui::TableSetupColumn("Now");
+		ImGui::TableSetupColumn("Events");
+		ImGui::TableHeadersRow();
+		for (int c = 1; c < XWA_EFFECT_CAUSE_COUNT; c++) {
+			if (by_cause[c] == 0 && s_events_seen[c] == 0) {
+				continue;
+			}
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(XwaEffectCause_Name(c));
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", by_cause[c]);
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", s_events_seen[c]);
+		}
+		ImGui::EndTable();
+	}
+	ImGui::SetItemTooltip("Events, since this window opened: the explosions that the game didn't make because it\n"
+						  "had no free slot, and for the causes without an explosion, the events.");
+	if (ImGui::TreeNode("Explosions")) {
+		if (ImGui::BeginTable("explosion_list", 10,
+							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+								  ImGuiTableFlags_ScrollY,
+							  ImVec2(0.0f, 240.0f))) {
+			ImGui::TableSetupScrollFreeze(0, 1);
+			ImGui::TableSetupColumn("Slot");
+			ImGui::TableSetupColumn("Type");
+			ImGui::TableSetupColumn("Cause");
+			ImGui::TableSetupColumn("Age");
+			/* empty when the explosion ends after the last image of its image group */
+			ImGui::TableSetupColumn("Lifetime");
+			ImGui::TableSetupColumn("Source");
+			ImGui::TableSetupColumn("Weapon");
+			ImGui::TableSetupColumn("Mesh");
+			ImGui::TableSetupColumn("Effect");
+			ImGui::TableSetupColumn("Rule");
+			ImGui::TableHeadersRow();
+			for (uint32_t i = 0; i < snap->flight_object_count; i++) {
+				const XwaFlightObject* o = &snap->flight_objects[i];
+				if (o->genus != XWA_SNAP_GENUS_EXPLOSION) {
+					continue;
+				}
+				const XwaExplosionRecord* r = o->explosion;
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				ImGui::Text("%u", o->slot);
+				ImGui::TableNextColumn();
+				ImGui::Text("%u", o->object_type);
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(XwaEffectCause_Name(r != nullptr ? r->cause : 0));
+				if (r == nullptr) {
+					continue;
+				}
+				ImGui::TableNextColumn();
+				ImGui::Text("%u ms", 4u * (snap->effect_tick - r->start_tick));
+				ImGui::TableNextColumn();
+				if (r->lifetime_ticks != 0) {
+					ImGui::Text("%u ms", 4u * r->lifetime_ticks);
+				}
+				ImGui::TableNextColumn();
+				if (r->source_type != 0) {
+					ImGui::Text("%u", r->source_type);
+				}
+				ImGui::TableNextColumn();
+				if (r->weapon_type != 0) {
+					ImGui::Text("%u", r->weapon_type);
+				}
+				ImGui::TableNextColumn();
+				if (r->component != XWA_EFFECT_RECORD_NO_MESH) {
+					ImGui::Text("%u", r->component);
+				}
+				/* the effect that the rules picked, its variant, and which entry of the rule picked it */
+				ImGui::TableNextColumn();
+				const XwaEffect* e = XwaEffects_Effect(r->effect);
+				if (r->effect == XWA_EFFECT_HIDDEN) {
+					ImGui::TextUnformatted("none");
+				} else if (e != nullptr) {
+					ImGui::Text(e->variant_count > 1 ? "%s (%u)" : "%s", e->name, r->variant + 1u);
+				}
+				ImGui::TableNextColumn();
+				const XwaEffectPick pick = XwaEffects_Pick(r, o->slot);
+				static const char* const kRuleEntryNames[] = { "", "default", "genus", "type", "weapon" };
+				const int entry = pick.rule_entry & ~(XWA_EFFECT_RULE_SHIELDED | XWA_EFFECT_RULE_MODEL);
+				if (entry != XWA_EFFECT_RULE_NONE) {
+					ImGui::Text("%s%s%s", pick.rule_entry & XWA_EFFECT_RULE_MODEL ? "model " : "",
+								pick.rule_entry & XWA_EFFECT_RULE_SHIELDED ? "shielded " : "",
+								kRuleEntryNames[entry]);
+				}
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TreePop();
+	}
+}
+
+/* Reads the effect files again, for files changed outside the game. The effect editor (Effects > Effect
+   Editor) makes and changes effects in the game. */
+static void xwa_explosion_files(void) {
+	ImGui::BeginDisabled(XwaEffectLayers_ReloadPending() != 0 || !XwaEffectLayers_CanReload());
+	if (ImGui::Button("Reload")) {
+		XwaEffectLayers_RequestReload();
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Reads the effect files, flipbooks and volumes again.%s",
+						  XwaEffectLayers_CanReload() ? "" : "\nNot available in multiplayer.");
+	const char* message = "";
+	const int problems = XwaEffectLayers_ReloadProblems(&message);
+	if (problems != 0 && message[0] != '\0') {
+		ImGui::PushStyleColor(ImGuiCol_Text, problems < 0 ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+		ImGui::TextWrapped("%s", message);
+		ImGui::PopStyleColor();
+	}
+}
+
+static void xwa_explosion_lighting(void);
+static void xwa_explosion_volumes(void);
+
+static void xwa_window_explosions(void*) {
+	const XwaSnapshot* snap = XwaSnapshot_Current();
+	if (ImGui::CollapsingHeader("Causes", ImGuiTreeNodeFlags_DefaultOpen)) {
+		if (snap != nullptr && snap->scene_kind == XWA_SCENE_FLIGHT && snap->flight_slot_count != 0) {
+			xwa_explosion_causes(snap);
+		} else {
+			ImGui::TextDisabled("Not in flight.");
+		}
+	}
+	if (ImGui::CollapsingHeader("Files")) {
+		xwa_explosion_files();
+	}
+	if (ImGui::CollapsingHeader("Lighting")) {
+		xwa_explosion_lighting();
+	}
+	if (ImGui::CollapsingHeader("Volumes")) {
+		xwa_explosion_volumes();
+	}
+}
+
+static void xwa_explosion_lighting(void) {
+	ImGui::TextDisabled("Applies to volumes and six-way flipbooks.");
+	XwaLitExplosionParams p;
+	XwaRemasterFlight_GetLitExplosions(&p);
+	bool changed = ImGui::SliderFloat("Authored look at EV100", &p.authored_ev100, 9.0f, 20.0f, "%.2f");
+	ImGui::SetItemTooltip("At this exposure, the explosions look as their author made them: their fire,\n"
+						  "their lit smoke and their light on ships. Higher makes them brighter.\n"
+						  "15 is the game's usual sunlit exposure.");
+	changed |= ImGui::SliderFloat("Smoke lighting", &p.smoke_lighting, 0.01f, 100.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip("How brightly lights brighten the smoke: 1 lights it with the key light as it was baked.\n"
+						  "The sun, the point lights and the ambient light keep their proportions.");
+	changed |= ImGui::SliderFloat("Explosion light", &p.light, 0.0f, 4.0f, "%.2f");
+	ImGui::SetItemTooltip("Their light on ships relative to their fire as drawn: 1 matches the fire.");
+	ImGui::SeparatorText("Light on the smoke");
+	changed |= ImGui::SliderFloat("Sun", &p.sun, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip("The key light, which counts as the light the explosions were baked under.");
+	changed |= ImGui::SliderFloat("Point lights", &p.point_lights, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip(
+		"The scene's point lights (ship lights, bolts, other explosions), relative to the key light.\n"
+		"An effect's own light doesn't light its smoke.");
+	changed |= ImGui::SliderFloat("Ambient", &p.ambient, 0.0f, 2.0f, "%.2f");
+	ImGui::SetItemTooltip("The environment's light, relative to the key light.");
+	{
+		float sun[3] = { 0.0f, 0.0f, 0.0f }, fitted = 0.0f;
+		XwaLitExplosions_Lighting(sun, &fitted);
+		ImGui::TextDisabled("Key light %.3g %.3g %.3g W/m2; fitted light %.3g W/m2", sun[0], sun[1], sun[2], fitted);
+	}
+	if (XwaDebug_ResetButton("Reset##lighting")) {
+		XwaRemasterFlight_GetLitExplosionsDefault(&p);
+		changed = true;
+	}
+	if (changed) {
+		XwaRemasterFlight_SetLitExplosions(&p);
+	}
+}
+
+static void xwa_explosion_volumes(void) {
+	XwaFlightVolumeExplosionParams p;
+	XwaRemasterFlight_GetVolumeExplosions(&p);
+	bool changed = XwaDebug_Checkbox("Draw as volumes", &p.enabled);
+	ImGui::SetItemTooltip("Draws the volume layers of the effects as volumes.\n"
+						  "Off, they draw their fallback. Only the drawing changes.");
+	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip("Scales the volumes. At 1, they have the size that their layer gives them.");
+	if (XwaDebug_ResetButton("Reset##volumes")) {
+		XwaRemasterFlight_GetVolumeExplosionsDefault(&p);
+		changed = true;
+	}
+	if (changed) {
+		XwaRemasterFlight_SetVolumeExplosions(&p);
+	}
+	const int assets = XwaVolumeExplosions_AssetCount();
+	if (!assets) {
+		ImGui::TextDisabled("The effects use no volumes.");
+		return;
+	}
+	ImGui::SeparatorText("Loaded volumes");
+	for (int i = 0; i < assets; i++) {
+		ImGui::BulletText("%s", XwaVolumeExplosions_AssetName(i));
+	}
+	int volumes = 0, fallbacks = 0;
+	XwaVolumeExplosions_FrameCounts(&volumes, &fallbacks);
+	ImGui::Text("This frame: %d volumes", volumes);
+	ImGui::Text("Drawn as their fallback (over %d): %d", AERON_SCENE_MAX_VOLUME_EFFECTS, fallbacks);
+	ImGui::SeparatorText("Streaming");
+	AeronVolumeEffectStreamingStats st;
+	AeronVolumeEffect_GetStreamingStats(&st);
+	static const char* const atlases[2] = { "Level 0 density and flames", "Level 1 density and temperature" };
+	for (int a = 0; a < 2; a++) {
+		const float used = st.rows[a] ? (float)st.rows_used[a] / (float)st.rows[a] : 0.0f;
+		char label[64];
+		snprintf(label, sizeof label, "%d / %d rows", st.rows_used[a], st.rows[a]);
+		ImGui::ProgressBar(used, ImVec2(160.0f, 0.0f), label);
+		ImGui::SameLine();
+		ImGui::TextUnformatted(atlases[a]);
+	}
+	ImGui::Text("Index regions: %d / %d", st.regions_used, st.regions);
+	ImGui::Text("Levels on the GPU: %d, waiting: %d", st.resident, st.waiting);
+	ImGui::Text("Copied this frame: %u copies, %.2f MB", st.copies, st.copied_bytes / 1e6);
+	ImGui::Text("Since the start: %llu overflows, %llu late, %.0f MB copied", (unsigned long long)st.overflows,
+				(unsigned long long)st.late, st.copied_total / 1e6);
+	ImGui::SetItemTooltip("Overflows: levels that didn't fit in the pool (drawn coarser meanwhile).\n"
+						  "Late: explosions shown on the frame before, as the next one wasn't on the GPU yet.");
+}
+
 void XwaDebugEffects_Register(void) {
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Hyperspace", xwa_window_hyperspace, 460, 640,
 					   xwa_hyperspace_closed);
 	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Laser Bolts", xwa_window_laser_bolts, 400, 0);
+	XwaDebug_AddWindow(XWA_DEBUG_MENU_EFFECTS, "Explosions", xwa_window_explosions, 440, 0,
+					   xwa_explosions_closed);
+	XwaDebugEffectEditor_Register();
 }

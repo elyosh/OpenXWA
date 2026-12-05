@@ -58,6 +58,8 @@
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/craft_weapons.h"
 #include "xwa_runtime/models/docking.h"
+#include "xwa_runtime/models/effects.h"
+#include "xwa_runtime/models/explosions.h"
 #include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/formations.h"
 #include "xwa_runtime/models/hangar_crafts.h"
@@ -68,7 +70,6 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/object_limits.h"
-#include "xwa_runtime/models/particle_lights.h"
 #include "xwa_runtime/models/projectiles.h"
 #include "xwa_runtime/models/shield_recharge.h"
 #include "xwa_runtime/models/turret_ignore.h"
@@ -205,7 +206,6 @@ int XwaPort_Init(void) {
 	XwaOptionSection_ReadMod(XwaModernCameraShakeOptions_Section(), XwaFlightConfig_Root());
 	XwaCockpitLights_Init();
 	XwaVrHands_Init();
-	XwaParticleLights_Init();
 	XwaModelSource_Init();
 	XwaHangars_Init();
 	XwaHangarCrafts_Init();
@@ -219,6 +219,8 @@ int XwaPort_Init(void) {
 	XwaWarheadLock_Init();
 	XwaAiAttack_Init();
 	XwaMagPulse_Init();
+	XwaExplosions_Init();
+	XwaEffects_Init();
 	XwaSoundBanks_Init();
 	if (SpriteResource_LoadCatalog("Resdata.txt") != 0) {
 		Aeron_LogError("xwa.assets", "Failed to load required sprite catalog 'Resdata.txt'");
@@ -323,6 +325,28 @@ int XwaPort_InNetworkSession(void) {
 
 int XwaPort_OptionsWindowPausesGame(void) {
 	return g_xwaPortOptionsWindowOpen && !XwaPort_InNetworkSession();
+}
+
+static int g_xwaPortDebugPause;
+
+void XwaPort_SetDebugPause(int pause) { g_xwaPortDebugPause = pause != 0; }
+
+int XwaPort_DebugPausesGame(void) { return g_xwaPortDebugPause && !XwaPort_InNetworkSession(); }
+
+int XwaPort_CapturePausedFlight(void) {
+	const XwaSnapshot* last = XwaSnapshot_Current();
+	if (!XwaPort_DebugPausesGame() || !XwaFlightTask_IsActive() || !last ||
+		last->scene_kind != XWA_SCENE_FLIGHT) {
+		return 0;
+	}
+	/* The calls of a flight frame around the game's frame (XwaPort_TickBody). The capture takes the game's
+	   pending explosion events, and the game made none since the last capture. */
+	XwaSnapshot_BeginTick();
+	XwaSnapshot_SetSceneKind(XWA_SCENE_FLIGHT);
+	XwaSnapshot_CaptureMission();
+	XwaSnapshot_CaptureFlight();
+	XwaSnapshot_Commit();
+	return 1;
 }
 
 int XwaPort_InFlight(void) { return XwaFlightTask_IsActive(); }

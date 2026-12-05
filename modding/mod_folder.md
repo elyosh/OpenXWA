@@ -17,7 +17,9 @@ my-mod/
     object_types/       one file per object type
     craft_types/        one file per craft type
     models/             3D models (.glb) and their settings (.yaml)
-    effects/            effect libraries for animated materials
+    effects/            effect libraries for animated materials, the hull
+                        surface effects (surface_effects.yaml), and the
+                        effects: effects.yaml, flipbooks/ and volumes/
     environments/       environments.yaml and the sky images
     missions/           one file per mission
     fonts/              fonts in flight
@@ -44,14 +46,14 @@ Every file and folder is optional. A mod only needs the files it changes.
 ## mod.yaml
 
 ```yaml
-version: 8
+version: 9
 name: "Rebel Fleet Refit"
 complete: true
 ```
 
 | Key | Meaning |
 |-|-|
-| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 8. |
+| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 9. |
 | `name` | The name that the **Mods** screen shows. The default is the folder name. |
 | `complete` | `false` marks a mod that isn't ready to play. The default is `true`. |
 
@@ -192,7 +194,11 @@ the keys that switch to classic graphics do nothing.
   shields and damage keep the game's own points. See
   [Craft](craft.md#units). Two values of a model still use the game's
   units: `hangar_doors.distance`, in game units of 1/40.96 metre, and
-  `step_ticks`, in ticks of 4 ms.
+  `step_ticks`, in ticks of 4 ms. Effects aren't craft or shots, so their
+  speeds are in metres per second (`speed_m_per_s`), their accelerations in
+  metres per second per second (`acceleration_m_per_s2`), and rates in
+  something per second (`roll_rate_degrees` per second, `frames_per_s`,
+  `drag_per_s`).
 - **Models** use the glTF axes: +Y is up and the nose points along +Z.
   Lengths are in metres.
 - **Screen positions and sizes** in the `frontend/` and `resdata/` files are
@@ -229,5 +235,5 @@ a new file, named after the date and time.
 | macOS | `~/Library/Application Support/TotallyOpen/OpenXWA` |
 | Linux | `~/.local/share/TotallyOpen/OpenXWA` |
 
-The debug packages of OpenXWA also have a debug overlay. The key to the
-left of 1 opens it.
+OpenXWA also has a debug overlay. The key to the left of 1 opens it. To
+use another key, change Toggle Debug Overlay in the keyboard options.

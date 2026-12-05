@@ -49,6 +49,8 @@
 
 /* names.c */
 #define XwaNames_Find StockNames_Find
+#define XwaNames_FindStock StockNames_FindStock
+#define XwaNames_FormatUnknown StockNames_FormatUnknown
 #define XwaNames_LogUnknown StockNames_LogUnknown
 #define XwaNames_Name StockNames_Name
 #define XwaNames_Read StockNames_Read

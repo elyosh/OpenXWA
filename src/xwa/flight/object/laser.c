@@ -31,6 +31,7 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
@@ -2156,6 +2157,20 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 		guidance->targetComponentIdx = 0xffffu;
 		guidance->sourcePlayerIdx = -1;
 
+#ifdef XWA_MODERN
+		/* A warhead's `launched` event, for its effect, such as its trail: before the classic trail's tests, so
+		   the trail option and the region decide only the classic trail. Its point is the warhead's centre. A
+		   flare has its own event, where countermeasures are launched. */
+		if (g_projectileWarheadClassByType[projectileTypeIdx] && projectileType != OBJ_WarheadFlare) {
+			XwaExplosionRecord launched;
+
+			XwaEffectRecords_InitEvent(&launched, XWA_EFFECT_CAUSE_LAUNCHED, projectileObjIdx);
+			launched.weapon_type = (uint16_t)projectileType;
+			launched.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+			launched.local_position[0] = launched.local_position[1] = launched.local_position[2] = 0.0f;
+			XwaEffectRecords_AddEvent(&launched);
+		}
+#endif
 		if (g_useHardware3D && g_projectileWarheadClassByType[projectileTypeIdx] &&
 			g_players[g_localPlayer].regionIndex == g_objectTable[projectileObjIdx].regionIdx) {
 			ObjectTrail_CreateEmitter(projectileObjIdx, projectileType);
@@ -3540,6 +3555,15 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			int validTarget;
 			int flareTargetingThisProjectileCount;
 
+#ifdef XWA_MODERN
+			{
+				XwaExplosionRecord launched;
+
+				XwaEffectRecords_InitEvent(&launched, XWA_EFFECT_CAUSE_LAUNCHED, projectileObjIdx);
+				launched.weapon_type = (uint16_t)projectileObjectType;
+				XwaEffectRecords_AddEvent(&launched);
+			}
+#endif
 			if (g_useHardware3D) {
 				Particle_AttachEffectToObject(12, projectileObjIdx, NULL, NULL);
 			}

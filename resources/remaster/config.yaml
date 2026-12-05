@@ -360,6 +360,9 @@ input:
       - {key: "F", modifiers: [shift]}
     cycle_force_feedback_strength:
       - {key: "F", modifiers: [alt]}
+    # The key left of 1.
+    toggle_debug_overlay:
+      - {key: "`"}
 models:
   smooth_angle_degrees: 90
   # true: original OPT models for simulation and rendering.
@@ -373,7 +376,45 @@ models:
   opt_projectile_emissive_strength: 20.0
   engine_emissive_strength: 10.0
 effects:
+  # The superlaser's glow is drawn this many times brighter than a white
+  # classic image. tools/xwa_stock_effects.c also uses this value as the
+  # colour of the stock explosion sprites, so a change here only reaches
+  # them when the tool runs again.
   explosion_genus_emissive_strength: 10.0
+  # Draws the volume layers of the explosion effects as volumes. Off, they
+  # draw their fallback instead. Only the drawing changes: a film plays back
+  # the same either way. The debug UI can switch it (Effects > Explosions >
+  # Volumes).
+  volume_explosions: false
+  # Scales the volumes. At 1, the largest box their smoke fills over their life
+  # is the size that their layer gives them. Their fallbacks keep their size.
+  volume_explosion_size: 1.0
+  # The GPU memory, in MB, for the finest detail of the explosions on
+  # screen (32 to 2048). It's all taken when the first volume explosion
+  # appears. When the explosions need more, the smallest on screen are drawn
+  # with less detail. 256 held a battle of 30 close explosions at full
+  # detail; lower it for graphics cards with little memory.
+  volume_explosion_pool_mb: 256
+  # Lit explosions are the volumes and six-way flipbooks: the scene lights
+  # their smoke. They look as their author made them (fire, lit smoke and
+  # light on ships) when the scene exposure is this EV100. Higher makes them
+  # brighter against the scene. 15 is the game's usual sunlit exposure
+  # (exposure.ev100).
+  lit_explosion_authored_ev100: 15.0
+  # How bright lights make the smoke of lit explosions. At 1, the key light
+  # lights it as it was baked; 2 makes it twice as bright. The sun, point
+  # lights and environment light keep their proportions.
+  lit_explosion_smoke_lighting: 0.2
+  # How much lit explosions light ships and the scene, relative to how bright
+  # their fire looks. 1 matches the fire, 0 turns their light off.
+  lit_explosion_light: 2.0
+  # Scales on each light that reaches the smoke of lit explosions: the sun,
+  # the point lights (ship lights, laser bolts, other explosions) and the
+  # environment's light. They don't change how these lights light ships.
+  # 1 leaves a light as it is, 0 removes it.
+  lit_explosion_sun: 1.0
+  lit_explosion_point_lights: 1.5
+  lit_explosion_ambient: 1.0
   glow_mark_emissive_strength: 20.0
   # The same, for the hit marks on the cockpit model. 0 hides them.
   cockpit_glow_mark_emissive_strength: 1.0
@@ -395,7 +436,6 @@ dynamic_cockpit:
   display_emissive_strength: 0.7
   hologram_emissive_strength: 0.7
 assets:
-  prefer_original_2d: false
   # Play the original movies even when the mod folder has replacements
   # (frontend/movies/<name>.mp4).
   prefer_original_movies: false
@@ -828,12 +868,13 @@ point_lights:
   # Multiplies the distance where a light falls under 1/250 of a unit of
   # illuminance after the exposure, and ends.
   range_scale: 1.0
-  # A hit on the player's craft puts an explosion on the hull, a metre or
-  # two from the eye, and its light washes out the cockpit. While the
-  # cockpit is shown, the light of an explosion up to
+  # A hit on the player's craft puts an explosion and its sparks and fire
+  # on the hull, a metre or two from the eye, and their light washes out
+  # the cockpit. While the cockpit is shown, an effect's light up to
   # cockpit_explosion_distance_m from the eye is multiplied by
   # cockpit_explosion_light_scale (0 to 1). From there to twice that
   # distance, the scale goes back up to 1. A distance of 0 turns this off.
+  # The lights of the cockpit's own sparks and smoke aren't dimmed.
   cockpit_explosion_light_scale: 0.02
   cockpit_explosion_distance_m: 10.0
   # Turns on the lights that are set in candela: the lights in models (such
@@ -857,25 +898,6 @@ point_lights:
     warhead_lock:
       power_w: 400
     beam_warning:
-      power_w: 400
-  # The lights of the particle effects on craft. cockpit_sparks and
-  # cockpit_smoke are the sparks and smoke in the cockpit when a hit gets
-  # through the shields. player_craft_damage is every other effect on the
-  # player's craft, and craft_damage is every other effect on the other
-  # objects. power_w and color work as above. fade: true dims the light
-  # over the effect's life. A mod can change them in the particle_lights
-  # section of its flight/flight.yaml. 158,000 W matches the game's light
-  # with the default match_distance_m and classic_lighting.illuminance.
-  # On the player's craft, the light is about a metre from the eye in the
-  # cockpit, so that power would wash out the screen.
-  particle_lights:
-    cockpit_sparks:
-      power_w: 30
-    cockpit_smoke:
-      power_w: 0
-    craft_damage:
-      power_w: 158000
-    player_craft_damage:
       power_w: 400
   # The headlights of the player's craft. They are a Blender area light of
   # power_w watts (0 turns them off), at position_m from the pilot's eye

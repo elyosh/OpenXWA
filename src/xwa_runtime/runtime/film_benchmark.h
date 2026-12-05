@@ -29,12 +29,17 @@ extern "C" {
 	 (--film-pause-at), or -1. The film fast-forwards to it.
    - `captureName`: when not empty, the frozen frame is saved to files with
 	 this name in the user folder, then the game quits (--film-capture).
+   - `frames`: with a capture, how many consecutive film steps to save from
+	 the frozen one, each as <name>_NNNN (--film-frames); 0 for just the
+	 frozen frame. After each capture the film plays one more step and
+	 freezes again, so the frames are the film's steps however long the
+	 captures take.
    - `measure`: measure the GPU time of the frozen frame, then quit
 	 (--film-benchmark).
    When both a capture and a measurement are asked for, the capture runs
    first. */
 void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const char* recordPath,
-								int32_t pauseAt, const char* captureName, int measure);
+								int32_t pauseAt, const char* captureName, int frames, int measure);
 int XwaFilmBenchmark_IsRequested(void);
 
 /* The first screen when a film is asked for: it starts the film's flight. */
@@ -70,11 +75,15 @@ void XwaFilmBenchmark_NoteFlightCommit(void);
    commits no snapshot. */
 int XwaFilmBenchmark_FastForward(void);
 /* Whether --film-capture should capture now: the film is frozen and its
-   frame was presented. XwaFilmBenchmark_CaptureName gives the file name. */
+   frame was presented. XwaFilmBenchmark_CaptureName gives the file name, and
+   XwaFilmBenchmark_CaptureWantsHdr whether the image before the tonemap is
+   saved too (not for --film-frames). */
 int XwaFilmBenchmark_CaptureDue(void);
 const char* XwaFilmBenchmark_CaptureName(void);
-/* Call when the capture is done. The game then quits, unless a measurement
-   follows. The exit code is 1 if `ok` is 0. */
+int XwaFilmBenchmark_CaptureWantsHdr(void);
+/* Call when the capture is done. With --film-frames, the film then plays
+   its next step, until the count is reached. The game then quits, unless a
+   measurement follows. The exit code is 1 if `ok` is 0. */
 void XwaFilmBenchmark_CaptureDone(int ok);
 /* Whether --film-benchmark should measure now: the film is frozen, its
    frame was presented, and any capture is done. */

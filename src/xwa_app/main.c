@@ -608,8 +608,6 @@ int main(int argc, char** argv) {
 	Aeron_LogInfo("xwa.config", "engine emissive strength: %.3g",
 				  (double)host_config.model_engine_emissive_strength);
 	Aeron_LogInfo("xwa.config", "force OPT models: %s", host_config.force_opt_models ? "yes" : "no");
-	Aeron_LogInfo("xwa.config", "prefer original 2D assets: %s",
-				  host_config.prefer_original_2d ? "yes" : "no");
 	Aeron_LogInfo("xwa.config", "prefer original movies: %s",
 				  host_config.prefer_original_movies ? "yes" : "no");
 	Aeron_LogInfo("xwa.config", "environment maps: %s (manifest %s, sun max radiance %.4g)",
@@ -623,7 +621,6 @@ int main(int argc, char** argv) {
 		.opt_emissive_strength = host_config.model_opt_emissive_strength,
 		.opt_projectile_emissive_strength = host_config.model_opt_projectile_emissive_strength,
 		.engine_emissive_strength = host_config.model_engine_emissive_strength,
-		.prefer_original_2d = host_config.prefer_original_2d,
 		.environment_maps_enabled = host_config.environment_maps_enabled,
 		.environment_maps_manifest = host_config.environment_maps_manifest,
 		.environment_maps_sun_max_radiance = host_config.environment_maps_sun_max_radiance,
@@ -695,7 +692,6 @@ int main(int argc, char** argv) {
 		XwaModernAudioOptions_SetClassic2DSound(1);
 		Aeron_LogInfo("xwa.config", "3D sound is off for this run (--classic-2d-sound)");
 	}
-	XwaKeyboardMapping_SetPolicy(Aeron_DebugUiAvailable() != 0);
 	XwaControllerMapping_Init(&host_config.input_options.controllers);
 	XwaModernInputOptions_Configure(&host_config.input_defaults, &host_config.controller_defaults,
 									&host_config.input_options, apply_modern_input_options,
@@ -721,7 +717,7 @@ int main(int argc, char** argv) {
 	XwaModernFlightTiming_Configure(host_config.flight_simulation_step_ticks);
 	XwaFilmState_Configure(selected_mod);
 	XwaFilmBenchmark_Configure(launch.play_film, launch.benchmark_out, launch.record_audio,
-							   launch.film_pause_at, launch.film_capture, launch.film_benchmark);
+							   launch.film_pause_at, launch.film_capture, launch.film_frames, launch.film_benchmark);
 	/* XwaRemaster_Init succeeded above, so the HD renderer is available. */
 	XwaModelSource_Configure(!host_config.force_opt_models);
 	XwaMovieTask_Configure(host_config.prefer_original_movies);
@@ -754,6 +750,8 @@ int main(int argc, char** argv) {
 		 * network session (XwaPort_OptionsWindowPausesGame). */
 		int options_paused = 0;
 		int headset_paused = 0;
+		/* The debug overlay can pause the game too (XwaPort_DebugPausesGame). */
+		int debug_paused = 0;
 		AeronWindowMode last_window_mode = Aeron_WindowMode();
 		while (!Aeron_QuitRequested() && !XwaPort_ShouldQuit()) {
 			const uint64_t frame_start_us = Aeron_NowUs();
@@ -817,7 +815,7 @@ int main(int argc, char** argv) {
 			if (host_shortcut_pressed(in, XWA_KEYBOARD_SHORTCUT_HOST_PAUSE)) {
 				paused = !paused;
 				toggled = 1;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 				Aeron_LogInfo("xwa", "%s", paused ? "paused" : "resumed");
 			}
 			/* Ctrl+Alt+L is a portable alias for the original Scroll Lock cockpit
@@ -872,6 +870,9 @@ int main(int argc, char** argv) {
 			if (host_action_pressed(in, XWA_INPUT_ACTION_TOGGLE_VR_KEYBOARD) && Aeron_XrEnabled()) {
 				XwaVrKeyboard_Toggle();
 			}
+			if (host_action_pressed(in, XWA_INPUT_ACTION_TOGGLE_DEBUG_OVERLAY) && Aeron_DebugUiAvailable()) {
+				Aeron_DebugUiToggle();
+			}
 			XwaRemaster_BeginFrame(in);
 			if (Aeron_QuitRequested() || XwaPort_ShouldQuit()) {
 				break;
@@ -880,21 +881,25 @@ int main(int argc, char** argv) {
 			 * the frame that closes it runs, and the datapad sees it closed. */
 			if (XwaPort_OptionsWindowPausesGame() != options_paused) {
 				options_paused = !options_paused;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
+			}
+			if (XwaPort_DebugPausesGame() != debug_paused) {
+				debug_paused = !debug_paused;
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 			}
 			/* In VR, the game waits while the headset doesn't have the
 			   focus: the user took it off, or a system menu covers the
 			   game. A network session can't wait for one player. */
 			if ((Aeron_XrEnabled() && !Aeron_XrFocused() && !XwaPort_InNetworkSession()) != headset_paused) {
 				headset_paused = !headset_paused;
-				Aeron_AudioSetPaused(paused || options_paused || headset_paused);
+				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
 				Aeron_LogInfo("xwa", "%s", headset_paused ? "paused: the headset doesn't have the focus"
 														  : "resumed: the headset has the focus");
 			}
 			/* A frozen film runs no film steps either (film_benchmark.h). */
 			const int film_frozen = XwaFilmBenchmark_IsFrozen();
 			const uint64_t tick_start_us = benchmark_frame ? Aeron_NowUs() : 0;
-			if (paused || toggled || film_frozen || options_paused || headset_paused) {
+			if (paused || toggled || film_frozen || options_paused || headset_paused || debug_paused) {
 				XwaPort_PausedFrame();
 			} else {
 				XwaPort_Tick(delta_us);
@@ -941,13 +946,14 @@ int main(int argc, char** argv) {
 			   render, which can wait for models or for the headset. */
 			const int frozen_frame_ready = !XwaRemaster_FrameWaits();
 			if (frozen_frame_ready && XwaFilmBenchmark_CaptureDue()) {
-				XwaFilmBenchmark_CaptureDone(XwaRemaster_CaptureFlightFrame(XwaFilmBenchmark_CaptureName()));
+				XwaFilmBenchmark_CaptureDone(
+					XwaRemaster_CaptureFlightFrame(XwaFilmBenchmark_CaptureName(), XwaFilmBenchmark_CaptureWantsHdr()));
 			}
 			if (frozen_frame_ready && XwaFilmBenchmark_MeasurementDue()) {
 				XwaFilmBenchmark_MeasurementDone(XwaRemaster_BenchmarkFlightFrames());
 			}
 			uint64_t wake_us = presentation_interval_us();
-			if (!paused && !film_frozen && !options_paused) {
+			if (!paused && !film_frozen && !options_paused && !debug_paused) {
 				const uint64_t task_us = XwaPort_NextWakeDelayUs();
 				if (task_us < wake_us)
 					wake_us = task_us;

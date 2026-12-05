@@ -62,6 +62,7 @@
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/opt_synth.h"
@@ -1577,6 +1578,31 @@ void FlightObject_InitMeshAnimationDefaults(int objIdx) {
 	}
 }
 
+#ifdef XWA_MODERN
+/* The explosions of the local transient slots that their effect gives a lifetime (effect_records.h). The game
+   doesn't count the timers of these slots, so this counts it on every step, and ends the explosion when it's
+   up. */
+static void FlightObject_CountTransientLifetimes(void) {
+	uint32_t slot;
+
+	for (slot = g_localTransientSlotStart; slot < g_localTransientSlotEnd; ++slot) {
+		ObjectRecord* object = &g_objectTable[slot];
+
+		if (object->mobj == NULL || object->objectType == OBJ_None || object->genusId != GENUS_Explosion ||
+			object->mobj->lifetimeTimer == 0 || !XwaEffectRecords_LifetimeCounting(slot)) {
+			continue;
+		}
+		if (object->mobj->lifetimeTimer > (uint16_t)g_elapsedTicks) {
+			object->mobj->lifetimeTimer -= (uint16_t)g_elapsedTicks;
+		} else {
+			object->mobj->lifetimeTimer = 0;
+			object->typeSpecificByte[0] = 0;
+			object->objectType = OBJ_None;
+		}
+	}
+}
+#endif
+
 // FUNCTION: XWA 0x402D20
 void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	if (g_debrisEnabled && !g_provingGroundsModeActive &&
@@ -1684,6 +1710,7 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	}
 
 #ifdef XWA_MODERN
+	FlightObject_CountTransientLifetimes();
 	if (XwaModernFlightTiming_AdvanceTransientAnimation((uint16_t)g_elapsedTicks)) {
 #else
 	{
@@ -1713,7 +1740,15 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 						if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
 							if ((modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0) {
 								g_flightObjectAnimFrameScratch = 1;
-							} else {
+							}
+#ifdef XWA_MODERN
+							else if (g_objectTable[currentObjIdx].genusId == GENUS_Explosion &&
+									 XwaEffectRecords_EndsByLifetime(currentObjIdx)) {
+								/* its effect's lifetime ends it (FlightObject_CountTransientLifetimes) */
+								g_flightObjectAnimFrameScratch = modelInfo->frameCount;
+							}
+#endif
+							else {
 								g_flightObjectAnimFrameScratch = 0;
 								g_objectTable[currentObjIdx].objectType = OBJ_None;
 								if (currentObjIdx >= g_activeRegionObjectSlotStart &&
@@ -2008,7 +2043,16 @@ void FlightObject_UpdateSpecialBehavior(void) {
 							if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
 								if ((modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0) {
 									g_flightObjectAnimFrameScratch = 1;
-								} else {
+								}
+#ifdef XWA_MODERN
+								else if (genusId == GENUS_Explosion &&
+										 XwaEffectRecords_EndsByLifetime((uint16_t)objIdx)) {
+									/* Its effect's lifetime ends it (Object_UpdateLifetimeAndMovement). Until
+									   then the classic renderer shows the last image. */
+									g_flightObjectAnimFrameScratch = modelInfo->frameCount;
+								}
+#endif
+								else {
 									g_flightObjectAnimFrameScratch = 0;
 									g_objectTable[(uint16_t)objIdx].objectType = OBJ_None;
 									if (objIdx >= g_activeRegionObjectSlotStart &&
@@ -2204,6 +2248,10 @@ void FlightObject_UpdateSpecialBehavior(void) {
 			// Chaff cloud particles while chaff is active.
 			if (g_curCraft->craftState == CRAFT_STATE_NORMAL && g_curCraft->cmTypeId == 1 &&
 				g_curCraft->chaffActiveTimer) {
+#ifdef XWA_MODERN
+				/* The craft's chaff state, before the classic code tests whether it was drawn. */
+				XwaEffectRecords_DropChaff((uint16_t)objIdx);
+#endif
 				if (g_useHardware3D && g_objRenderState[(uint16_t)objIdx].drawnThisFrame) {
 					if ((g_gameTime & 0xFFF) != 0) {
 						Vec3f localOffset;
@@ -6608,6 +6656,12 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				}
 				currentGameTime = (uint16_t)g_elapsedTicks + g_gameTime;
 				g_gameTime = currentGameTime;
+#ifdef XWA_MODERN
+				/* pick the effects and lifetimes of the explosions made in this step, now that their records
+				   are complete */
+				XwaEffectRecords_PickEffects((uint16_t)g_elapsedTicks);
+				XwaEffectRecords_AdvanceTicks((uint16_t)g_elapsedTicks);
+#endif
 				if (currentGameTime < targetTimestamp) {
 					continue;
 				}

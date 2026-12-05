@@ -496,15 +496,17 @@ static XwaGeometryAtlas* geometry_read_video(const char* path) {
 
 /* The geometry for `key`: the video at `video_path` when there is one (not
  * for DAT groups), else the atlas at `path`. */
-static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_path, const char* path,
-											 int needs_id) {
+/* The cache's entry for `key`: *found is 1 if it was there, else it's a new entry (NULL without memory). */
+static XwaGeometryEntry* geometry_entry(const char* key, int* found) {
 	XwaGeometryEntry* entry;
 
 	for (int i = 0; i < g_geometryEntryCount; ++i) {
 		if (strcmp(g_geometryEntries[i].key, key) == 0) {
-			return g_geometryEntries[i].atlas;
+			*found = 1;
+			return &g_geometryEntries[i];
 		}
 	}
+	*found = 0;
 	if (g_geometryEntryCount == g_geometryEntryCapacity) {
 		const int capacity = g_geometryEntryCapacity ? g_geometryEntryCapacity * 2 : 256;
 		XwaGeometryEntry* grown =
@@ -515,9 +517,21 @@ static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_
 		g_geometryEntries = grown;
 		g_geometryEntryCapacity = capacity;
 	}
-	geometry_load_design();
 	entry = &g_geometryEntries[g_geometryEntryCount++];
 	snprintf(entry->key, sizeof(entry->key), "%s", key);
+	entry->atlas = NULL;
+	return entry;
+}
+
+static const XwaGeometryAtlas* geometry_find(const char* key, const char* video_path, const char* path,
+											 int needs_id) {
+	int found;
+	XwaGeometryEntry* entry = geometry_entry(key, &found);
+
+	if (entry == NULL || found) {
+		return entry ? entry->atlas : NULL;
+	}
+	geometry_load_design();
 	entry->atlas = video_path != NULL ? geometry_read_video(video_path) : NULL;
 	if (entry->atlas != NULL) {
 		Aeron_LogVerbose("xwa.frontend", "%s: video for %s, %d frames", video_path, key,
@@ -573,7 +587,7 @@ const XwaGeometryAtlas* XwaFrontendGeometry_FindFile(const char* fileName) {
 const XwaGeometryAtlas* XwaFrontendGeometry_FindGroup(int group) {
 	static int fontReported;
 	char key[XWA_GEOMETRY_KEY_SIZE];
-	char path[96];
+	char path[160];
 	const XwaGeometryAtlas* atlas;
 	const char* art;
 

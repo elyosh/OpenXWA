@@ -1856,10 +1856,11 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 
 #ifdef XWA_MODERN
 	/* This ribbon only goes to the classic back buffer, and the HD renderer
-	   draws trails from the emitters in the snapshot, so the ribbon is skipped
-	   when the classic frame won't be shown. The skip doesn't select the
-	   texture frame, set trail->curTexLevel, add the texture to the cache or
-	   set the clip scratch values. ObjectTrail_Update still runs. */
+	   draws the warheads' trails as ribbon layers of their effects, so the
+	   ribbon is skipped when the classic frame won't be shown. The skip
+	   doesn't select the texture frame, set trail->curTexLevel, add the
+	   texture to the cache or set the clip scratch values.
+	   ObjectTrail_Update still runs. */
 	if (XwaPort_IsClassicFlightFrameDiscarded()) {
 		return;
 	}

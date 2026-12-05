@@ -43,6 +43,8 @@
 #include "xwa_runtime/models/component_strength.h"
 #include "xwa_runtime/models/craft_definitions.h"
 #include "xwa_runtime/models/craft_names.h"
+#include "xwa_runtime/models/effect_records.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/headlights.h"
@@ -7815,6 +7817,8 @@ uint16_t Mission_Init(char* fileName) {
 	XwaStatsProfiles_LoadMission(fileName);
 	XwaShieldRecharge_LoadMission();
 	XwaCraftHyperspace_LoadMission();
+	XwaEffectRecords_LoadMission();
+	XwaEffects_LoadMission();
 	XwaCraftNames_LoadMission(fileName);
 	XwaCraftNames_Apply();
 	XwaHeadlights_LoadMission(fileName);

@@ -5,6 +5,8 @@
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/effect_records.h"
+#include "xwa_runtime/models/effects.h"
 #include "xwa_runtime/models/engine_glows.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/stats_profiles.h"
@@ -1425,6 +1427,24 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 		}
 	}
 
+#ifdef XWA_MODERN
+	/* The hit seen from the cockpit, at one of the cockpit's spark hardpoints, picked by a hash rather than the
+	   classic code's random number. Its point is in the cockpit's space, and its normal is up. */
+	if (g_cockpitSparkHardpointCount != 0) {
+		XwaExplosionRecord hit;
+		const uint32_t pick =
+			XwaEffectHash(objectIndex, XwaEffectRecords_Tick(), 0, 0, XWA_EFFECT_KEY_HARDPOINT) %
+			g_cockpitSparkHardpointCount;
+
+		XwaEffectRecords_InitEvent(&hit, XWA_EFFECT_CAUSE_COCKPIT_HIT, objectIndex);
+		hit.local_position[0] = (float)g_cockpitSparkHardpoints[pick].localX;
+		hit.local_position[1] = (float)-g_cockpitSparkHardpoints[pick].localY;
+		hit.local_position[2] = (float)g_cockpitSparkHardpoints[pick].localZ;
+		hit.normal[2] = 1.0f;
+		hit.flags |= XWA_EXPLOSION_RECORD_HAS_POINT | XWA_EXPLOSION_RECORD_HAS_NORMAL;
+		XwaEffectRecords_AddEvent(&hit);
+	}
+#endif
 	{
 		sparkIndex = (uint8_t)((uint16_t)GameRand2() % (int)g_cockpitSparkHardpointCount);
 		g_glowMarkPlaneScratch.center.y = -g_cockpitSparkHardpoints[sparkIndex].localY;

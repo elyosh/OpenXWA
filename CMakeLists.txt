@@ -54,9 +54,8 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
-# In-game debug UI (ImGui overlay, backquote to toggle).
-option(XWA_ENABLE_DEBUG_UI "Build the Aeron ImGui debug overlay" ON)
-set(AERON_DEBUG_UI ${XWA_ENABLE_DEBUG_UI})
+# The debug overlay (Dear ImGui), in every build. The toggle_debug_overlay action shows it.
+set(AERON_DEBUG_UI ON)
 add_subdirectory(aeron)
 
 add_library(xwa_2d_formats STATIC
@@ -262,7 +261,6 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/headlights.c
     src/xwa_runtime/models/cockpit_lights.c
     src/xwa_runtime/models/vr_hands.c
-    src/xwa_runtime/models/particle_lights.c
     src/xwa_runtime/models/mission_backdrops.c
     src/xwa_runtime/models/mission_file.c
     src/xwa_runtime/models/mission_tie.c
@@ -296,6 +294,11 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/projectiles.c
     src/xwa_runtime/models/mod_files.c
     src/xwa_runtime/models/mag_pulse.c
+    src/xwa_runtime/models/effect_keys.c
+    src/xwa_runtime/models/effect_settings.c
+    src/xwa_runtime/models/effect_records.c
+    src/xwa_runtime/models/effects.c
+    src/xwa_runtime/models/explosions.c
     src/xwa_runtime/models/units.c
     src/xwa_runtime/models/jamming.c
     src/xwa_runtime/models/names.c
@@ -316,6 +319,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/movie_task.c
     src/xwa_runtime/runtime/port.c
     src/xwa_runtime/runtime/presentation.c
+    src/xwa_runtime/runtime/test_craft.c
     src/xwa_runtime/snapshot/snapshot.c
     src/xwa_runtime/snapshot/snapshot_camera.c
     src/xwa_runtime/snapshot/snapshot_export.c
@@ -379,6 +383,11 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/sky_stars.c
     src/xwa_remaster/speed_effect.c
     src/xwa_remaster/suns.c
+    src/xwa_remaster/billboard_roll.c
+    src/xwa_remaster/effect_editor_mode.c
+    src/xwa_remaster/effect_layers.c
+    src/xwa_remaster/lit_explosions.c
+    src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
     src/xwa_remaster/cockpit_buttons.c
     src/xwa_remaster/menu_beam.c
@@ -387,28 +396,46 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/assets.c
     src/xwa_remaster/text.c
 )
-if(XWA_ENABLE_DEBUG_UI)
-    target_sources(xwa_remaster PRIVATE
-        src/xwa_remaster/debug/cockpit.cpp
-        src/xwa_remaster/debug/debug_tools.cpp
-        src/xwa_remaster/debug/debug_view.cpp
-        src/xwa_remaster/debug/diagnostics.cpp
-        src/xwa_remaster/debug/display.cpp
-        src/xwa_remaster/debug/effects.cpp
-        src/xwa_remaster/debug/image.cpp
-        src/xwa_remaster/debug/lighting.cpp
-        src/xwa_remaster/debug/models.cpp)
-endif()
+target_sources(xwa_remaster PRIVATE
+    src/xwa_remaster/debug/cockpit.cpp
+    src/xwa_remaster/debug/debug_tools.cpp
+    src/xwa_remaster/debug/debug_view.cpp
+    src/xwa_remaster/debug/diagnostics.cpp
+    src/xwa_remaster/debug/display.cpp
+    src/xwa_remaster/debug/effect_editor.cpp
+    src/xwa_remaster/debug/effect_editor_assets.c
+    src/xwa_remaster/debug/effect_editor_bars.cpp
+    src/xwa_remaster/debug/effect_editor_doc.c
+    src/xwa_remaster/debug/effect_editor_inspector.cpp
+    src/xwa_remaster/debug/effect_editor_library.cpp
+    src/xwa_remaster/debug/effect_editor_light.cpp
+    src/xwa_remaster/debug/effect_editor_lists.cpp
+    src/xwa_remaster/debug/effect_editor_preview.cpp
+    src/xwa_remaster/debug/effect_editor_rule.cpp
+    src/xwa_remaster/debug/effect_editor_rows.cpp
+    src/xwa_remaster/debug/effect_editor_timeline.cpp
+    src/xwa_remaster/debug/effect_editor_values.cpp
+    src/xwa_remaster/debug/effect_editor_view.cpp
+    src/xwa_remaster/debug/effect_editor_write.cpp
+    src/xwa_remaster/debug/effects.cpp
+    src/xwa_remaster/debug/image.cpp
+    src/xwa_remaster/debug/lighting.cpp
+    src/xwa_remaster/debug/models.cpp
+    src/xwa_remaster/debug/widgets.cpp)
 target_include_directories(xwa_remaster
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(xwa_remaster
     PUBLIC
+        xwa_core
         aeron
         aeron_scene
         aeron_asset
         xwa_2d_formats
+    PRIVATE
+        # the BC7 encoder, for the original game's pictures in the effects' flat flipbooks
+        imgbake
 )
 
 # OpenXWA-owned scene shaders use Aeron's cross-platform shader pipeline and
@@ -540,6 +567,12 @@ if(APPLE)
         HEADER_FILE_ONLY TRUE
         MACOSX_PACKAGE_LOCATION Resources/resources/remaster)
 
+    set(XWA_MACOS_EFFECT_FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/effects/effects.yaml")
+    target_sources(xwa PRIVATE ${XWA_MACOS_EFFECT_FILES})
+    set_source_files_properties(${XWA_MACOS_EFFECT_FILES} PROPERTIES
+        HEADER_FILE_ONLY TRUE
+        MACOSX_PACKAGE_LOCATION Resources/resources/remaster/effects)
+
     target_sources(xwa PRIVATE "${XWA_AERON_SCENE3D_DEFAULTS}")
     set_source_files_properties("${XWA_AERON_SCENE3D_DEFAULTS}" PROPERTIES
         HEADER_FILE_ONLY TRUE
@@ -662,6 +695,12 @@ if(XWA_BUILD_TOOLS)
     # libraries because the name tables are there.
     add_executable(xwa_mod_tables tools/xwa_mod_tables.c)
     target_link_libraries(xwa_mod_tables PRIVATE xwa_core xwa_remaster)
+
+    # Writes OpenXWA's stock effects,
+    # resources/remaster/effects/effects.yaml, from the original
+    # game's values: its image groups, its light law and its lens flare.
+    add_executable(xwa_stock_effects tools/xwa_stock_effects.c)
+    target_link_libraries(xwa_stock_effects PRIVATE xwa_core xwa_remaster xwa_asset_bake_lib)
 endif()
 
 if(XWA_BUILD_MOD_IMPORTER)
@@ -673,6 +712,8 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/bake_xwau_flight.c
         tools/mod_importer/copies.c
         tools/mod_importer/effects.c
+        tools/mod_importer/flipbook_effects.c
+        tools/mod_importer/flipbooks.c
         tools/mod_importer/import.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
@@ -695,7 +736,7 @@ if(XWA_BUILD_MOD_IMPORTER)
     target_link_libraries(xwa_mod_import_lib
         PUBLIC aeron_tool_log xwau_files aeron_yaml_json aeron
         PRIVATE xwa_asset_bake_lib opt2gltf_tool xwau_import_lib aeron_gltf_cook_tool aeron_effect_library
-            aeron_environment_bake_lib aeron_cjson)
+            aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake)
 
     # The importer's command line, for development. It isn't packaged, so it
     # falls back on the source tree's resources.

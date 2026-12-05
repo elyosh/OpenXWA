@@ -619,11 +619,7 @@ int XwaRemasterEnvironment_PrepareProcess(AeronCommandBuffer* cmd) {
 					   "environment maps: environment library creation failed; classic path only");
 		return 1;
 	}
-#ifdef AERON_DEBUG_UI
 	AeronEnvironmentLibrary_RegisterDebugTool(s_env.library, XwaRemasterDebugTools_EnvironmentRows, NULL);
-#else
-	AeronEnvironmentLibrary_RegisterDebugTool(s_env.library, NULL, NULL);
-#endif
 	env_clear_prepared();
 	return 1;
 }

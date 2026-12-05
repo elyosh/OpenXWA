@@ -17,7 +17,7 @@ architecture="${XWA_MACOS_ARCHITECTURE:-$(uname -m)}"
 application_version="${XWA_VERSION:-0.0.0-dev}"
 build_version="${XWA_MACOS_BUILD_VERSION:-1}"
 build_type="${XWA_BUILD_TYPE:-Release}"
-cooker_enabled="${XWA_MACOS_BUILD_COOKER:-0}"
+tools_enabled="${XWA_MACOS_BUILD_TOOLS:-0}"
 bundle_identifier="${XWA_MACOS_BUNDLE_IDENTIFIER:-org.openxwa.openxwa}"
 sign_identity="${XWA_MACOS_SIGN_IDENTITY:--}"
 notary_profile="${XWA_MACOS_NOTARY_PROFILE:-}"
@@ -28,13 +28,13 @@ notary_key="${XWA_MACOS_NOTARY_KEY:-}"
 notary_key_id="${XWA_MACOS_NOTARY_KEY_ID:-}"
 notary_issuer="${XWA_MACOS_NOTARY_ISSUER:-}"
 
-# The Debug variant enables the in-game debug UI and packages an OpenXWA.dSYM
-# debug-symbol bundle beside the application. Dependencies are always built in
-# Release mode; only OpenXWA changes configuration, so both variants share the
-# dependency and shader-tool build trees.
+# The Debug variant packages an OpenXWA.dSYM debug-symbol bundle beside the
+# application. Dependencies are always built in Release mode; only OpenXWA
+# changes configuration, so both variants share the dependency and shader-tool
+# build trees.
 case "${build_type}" in
-    Release) build_variant=release; debug_ui=OFF ;;
-    Debug) build_variant=debug; debug_ui=ON ;;
+    Release) build_variant=release ;;
+    Debug) build_variant=debug ;;
     *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;;
 esac
 
@@ -50,9 +50,10 @@ dmg="${artifact_dir}/openxwa-${application_version}-macos-${architecture}-${buil
 dmg_volume_name="OpenXWA"
 dmg_extras="${script_dir}/dmg"
 dsym_bundle=""
-cooker_prefix="${work_root}/cooker-dependencies"
 ispc_kernel_dir=""
-cooker_dir="${artifact_dir}/aeron_gltf_cook-macos"
+tools_name="openxwa-${application_version}-tools-macos-${architecture}"
+tools_stage="${work_root}/tools-stage"
+tools_zip="${artifact_dir}/${tools_name}.zip"
 
 jobs=""
 # Set in main: the SDK that xcrun reports. Its path is the MacOSX.sdk link,
@@ -151,7 +152,7 @@ build_dependencies() {
         "-DCMAKE_INSTALL_PREFIX=${dependency_prefix}" \
         -DZSTD_BUILD_PROGRAMS=OFF \
         -DZSTD_BUILD_SHARED=ON \
-        -DZSTD_BUILD_STATIC=OFF \
+        -DZSTD_BUILD_STATIC=ON \
         -DZSTD_BUILD_TESTS=OFF
     cmake --build "${build_root}/zstd" --parallel "${jobs}"
     cmake --install "${build_root}/zstd"
@@ -265,7 +266,6 @@ build_application() {
         "-DAERON_SHADERCROSS_EXECUTABLE=${build_root}/shadercross/shadercross" \
         "-DAERON_ISPC_KERNEL_DIR=${ispc_kernel_dir}" \
         -DXWA_BUILD_TOOLS=ON \
-        "-DXWA_ENABLE_DEBUG_UI=${debug_ui}" \
         "-DXWA_MACOS_BUILD_VERSION=${build_version}" \
         "-DXWA_MACOS_BUNDLE_IDENTIFIER=${bundle_identifier}" \
         "-DXWA_VERSION=${application_version}"
@@ -282,69 +282,127 @@ build_application() {
     fi
 }
 
-# aeron_gltf_cook and opt2gltf for the Blender add-on's macOS package (with
-# XWA_MACOS_BUILD_COOKER=1, as the release does): universal binaries, with
-# zstd linked statically and no SDL (aeron/tools/gltf_cook/CMakeLists.txt).
-# Configuring Aeron needs SDL for both architectures, so the tools have their
-# own universal dependencies.
+# Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
+# add-on, with the game's dependencies. They link zstd's static library
+# (aeron/tools/gltf_cook/CMakeLists.txt). They still load SDL, which aeron's
+# libraries call, so the package puts SDL next to them.
 build_cooker() {
-    local universal=(
-        -G Ninja
-        -DCMAKE_BUILD_TYPE=Release
-        "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deployment_target}"
-        "-DCMAKE_OSX_SYSROOT=${sdk_path}"
-        "-DCMAKE_INSTALL_PREFIX=${cooker_prefix}"
-    )
-    local arch
-
-    # The checkout is the one that build_dependencies made.
-    SDL_VERSION="${sdl_version}" CMAKE_BUILD_PARALLEL_LEVEL="${jobs}" \
-        "${dependency_dir}/build-sdl.sh" \
-        --source "${source_root}/SDL-${sdl_version}" \
-        --build "${build_root}/cooker-sdl" \
-        "${cooker_prefix}" \
-        "${universal[@]}" \
-        -DSDL_HIDAPI_LIBUSB=OFF
-
-    cmake -S "${source_root}/zstd-${zstd_version}/build/cmake" \
-        -B "${build_root}/cooker-zstd" \
-        "${universal[@]}" \
-        -DZSTD_BUILD_PROGRAMS=OFF \
-        -DZSTD_BUILD_SHARED=OFF \
-        -DZSTD_BUILD_STATIC=ON \
-        -DZSTD_BUILD_TESTS=OFF
-    cmake --build "${build_root}/cooker-zstd" --parallel "${jobs}"
-    cmake --install "${build_root}/cooker-zstd"
+    local cooker="${build_root}/cooker-${architecture}"
+    local tool
 
     cmake -S "${repo_root}/aeron" \
-        -B "${build_root}/cooker" \
-        "${universal[@]}" \
+        -B "${cooker}" \
+        -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        "-DCMAKE_OSX_ARCHITECTURES=${architecture}" \
+        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deployment_target}" \
+        "-DCMAKE_OSX_SYSROOT=${sdk_path}" \
         "-DAERON_ALLOW_OTHER_SDL=${SDL_VERSION:+ON}" \
-        "-DCMAKE_PREFIX_PATH=${cooker_prefix}" \
+        "-DCMAKE_PREFIX_PATH=${dependency_prefix}" \
         "-DAERON_SHADERCROSS_EXECUTABLE=${build_root}/shadercross/shadercross" \
+        "-DAERON_ISPC_KERNEL_DIR=${ispc_kernel_dir}" \
         -DAERON_BUILD_TOOLS=ON \
         -DAERON_ENABLE_VIDEO=OFF \
         -DAERON_GLTF_COOK_STANDALONE=ON
-    cmake --build "${build_root}/cooker" --target aeron_gltf_cook opt2gltf --parallel "${jobs}"
+    cmake --build "${cooker}" --target aeron_gltf_cook opt2gltf --parallel "${jobs}"
 
-    cmake -E remove_directory "${cooker_dir}"
-    mkdir -p "${cooker_dir}"
-    cp "${build_root}/cooker/aeron_gltf_cook" "${build_root}/cooker/opt2gltf" "${cooker_dir}/"
-    cp "${source_root}/zstd-${zstd_version}/LICENSE" "${cooker_dir}/zstd.txt"
-
-    local tool
     for tool in aeron_gltf_cook opt2gltf; do
-        for arch in arm64 x86_64; do
-            lipo "${cooker_dir}/${tool}" -verify_arch "${arch}"
-        done
-        # Per architecture, a "<file> (architecture <arch>):" line, then its
-        # libraries.
-        if otool -L "${cooker_dir}/${tool}" | grep -v -E ':$|^[[:space:]]+/usr/lib/'; then
-            echo "${tool} links libraries outside the system's" >&2
+        if otool -L "${cooker}/${tool}" | tail -n +2 |
+                grep -v -E '^[[:space:]]+(/usr/lib/|@rpath/libSDL3\.0\.dylib)'; then
+            echo "${tool} links libraries other than the system's and SDL" >&2
             exit 1
         fi
     done
+}
+
+# Makes the tools package (with XWA_MACOS_BUILD_TOOLS=1, in Release builds):
+# the tools from the game build and the cooker, with SDL and zstd in lib/,
+# the shaders and the Blender add-on (packaging/tools/stage_tools.py).
+build_tools() {
+    local build="${build_root}/xwa-${build_variant}"
+    local cooker="${build_root}/cooker-${architecture}"
+    local folder="${tools_stage}/${tools_name}"
+    local program
+    local rpath
+    local rpaths
+    local item
+    local invalid=0
+
+    cmake --build "${build}" --target effect_bake environment_bake xwa_image_cook --parallel "${jobs}"
+    build_cooker
+
+    rm -rf "${tools_stage}"
+    mkdir -p "${tools_stage}"
+    python3 "${tools_script}" stage --platform "macos-${architecture}" --out "${folder}" \
+        --program "${build}/effect_bake" \
+        --program "${build}/environment_bake" \
+        --program "${build}/xwa_image_cook" \
+        --program "${cooker}/aeron_gltf_cook" \
+        --program "${cooker}/opt2gltf" \
+        --library "${dependency_prefix}/lib/libSDL3.0.dylib" \
+        --library "${dependency_prefix}/lib/libzstd.1.dylib" \
+        --shaders "${build}/shaders" --shader-suffix .msl \
+        --license "SDL3=${source_root}/SDL-${sdl_version}/LICENSE.txt" \
+        --license "zstd=${source_root}/zstd-${zstd_version}/LICENSE"
+
+    # The build's rpaths point into the dependency prefix. Replaces them, so
+    # that the programs look for their libraries in lib/. The cooker and
+    # opt2gltf also look in their own folder, where the add-on puts SDL.
+    for program in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf; do
+        rpaths=()
+        while IFS= read -r rpath; do
+            rpaths+=("${rpath}")
+        done < <(otool -l "${folder}/${program}" |
+            awk '/cmd LC_RPATH/ {
+                getline; getline; sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print
+            }')
+        for rpath in "${rpaths[@]+"${rpaths[@]}"}"; do
+            install_name_tool -delete_rpath "${rpath}" "${folder}/${program}"
+        done
+        install_name_tool -add_rpath @executable_path/lib "${folder}/${program}"
+    done
+    for program in aeron_gltf_cook opt2gltf; do
+        install_name_tool -add_rpath @executable_path "${folder}/${program}"
+    done
+
+    while IFS= read -r item; do
+        if file "${item}" | grep -q "Mach-O"; then
+            # Skips otool's first line, which is the file's own path.
+            if otool -L "${item}" | tail -n +2 |
+                    grep -E -q "${dependency_prefix}|${tool_prefix}|${build_root}|/opt/homebrew|/usr/local" ||
+                    otool -l "${item}" | grep -A2 "cmd LC_RPATH" | grep " path " |
+                    grep -v -q "@executable_path"; then
+                echo "Non-relocatable library reference in ${item}:" >&2
+                otool -L "${item}" >&2
+                invalid=1
+            fi
+        fi
+    done < <(find "${folder}" -type f -print)
+    if [[ "${invalid}" -ne 0 ]]; then
+        exit 1
+    fi
+
+    python3 "${tools_script}" addon --platform "macos-${architecture}" --package "${folder}" \
+        --library libSDL3.0.dylib
+    sign_tools "${folder}"
+
+    # Checks that each program starts: it finds its libraries, and its
+    # signature is valid.
+    for program in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf; do
+        if "${folder}/${program}" >/dev/null 2>"${work_root}/tool-start.log"; then
+            :
+        elif [[ $? -gt 128 ]] || grep -q "Library not loaded" "${work_root}/tool-start.log"; then
+            echo "${program} doesn't start:" >&2
+            cat "${work_root}/tool-start.log" >&2
+            exit 1
+        fi
+    done
+
+    rm -f "${tools_zip}"
+    ditto -c -k --keepParent "${folder}" "${tools_zip}"
+    if [[ "${notarize_enabled}" -eq 1 ]]; then
+        notarize_tools "${tools_zip}"
+    fi
 }
 
 stage_licenses() {
@@ -359,6 +417,7 @@ stage_licenses() {
     cp "${repo_root}/aeron/third_party/fidelityfx-fsr3/LICENSE.txt" \
         "${license_dir}/FidelityFX-FSR3.txt"
     cp "${repo_root}/aeron/third_party/libyaml/License" "${license_dir}/libyaml.txt"
+    cp "${repo_root}/aeron/third_party/imgui/LICENSE.txt" "${license_dir}/Dear-ImGui.txt"
     # Code that the mod importer uses.
     cp "${repo_root}/aeron/third_party/ispc_texcomp/LICENSE" \
         "${license_dir}/ISPC-Texture-Compressor.txt"
@@ -396,8 +455,13 @@ main() {
             ninja otool pkg-config plutil sysctl xcrun; do
         require_command "${command}"
     done
-    if [[ "${cooker_enabled}" == 1 ]]; then
-        require_command lipo
+    if [[ "${tools_enabled}" == 1 ]]; then
+        require_command install_name_tool
+        require_command python3
+        if [[ "${architecture}" != arm64 ]]; then
+            echo "The tools package is for Apple silicon only." >&2
+            exit 1
+        fi
     fi
     if [[ "${build_type}" == Debug ]]; then
         require_command dsymutil
@@ -422,9 +486,6 @@ main() {
     build_shadercross
     build_ispc_kernel
     build_application
-    if [[ "${cooker_enabled}" == 1 ]]; then
-        build_cooker
-    fi
     stage_licenses
 
     test -x "${application}/Contents/MacOS/OpenXWA"
@@ -461,10 +522,16 @@ main() {
         notarize_dmg
     fi
 
+    if [[ "${tools_enabled}" == 1 && "${build_type}" == Debug ]]; then
+        echo "Debug builds make no tools package."
+    elif [[ "${tools_enabled}" == 1 ]]; then
+        build_tools
+    fi
+
     echo "Created ${dmg}"
     echo "Application bundle: ${application}"
-    if [[ "${cooker_enabled}" == 1 ]]; then
-        echo "Add-on tools: ${cooker_dir}"
+    if [[ "${tools_enabled}" == 1 && "${build_type}" == Release ]]; then
+        echo "Created ${tools_zip}"
     fi
 }
 

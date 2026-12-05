@@ -271,11 +271,6 @@ struct ObjectTrailPoint {
 	float ageFade;
 	float texV;
 	ObjectTrailPoint* next;
-#ifdef XWA_MODERN
-	/* `world` as exact integers, saved before the original code converts it to
-	   float. */
-	int32_t preciseWorld[3];
-#endif
 };
 
 struct ObjectTrailEmitter {

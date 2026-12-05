@@ -469,6 +469,7 @@ keeps the game's values for that subject.
 | [`ai_attack`](#ai_attack) | how close the AI gets before it breaks off, and from how far it fires lasers |
 | [`mag_pulse`](#mag_pulse) | what a mag pulse hit does to the craft |
 | [`cockpit_view`](#cockpit_view) | the wide field of view of the cockpit |
+| [`effects`](#effects) | the model's own explosion effects, and the size of its explosions |
 
 The settings belong to the model, and every object type that loads the
 model in a mission uses them. When a mission swaps a model for another, the
@@ -1247,6 +1248,22 @@ A craft without the view that the setting needs keeps the view of the
 original game. The [models page](models.md#the-pilots-eye) describes the
 cockpit camera.
 This group only changes what you see.
+
+### effects
+
+`effects` gives the model its own explosion effects: a rule for each cause
+that it changes, and its effect while it dies. `scale` makes all its
+explosions bigger or smaller.
+
+```yaml
+effects:
+  craft_destroyed: tie_blast
+  laser_spark: {default: green_spark, weapon: {ion_cannon: ion_spark}}
+  dying: fighter_death
+  scale: 1.5
+```
+
+See [A model's own effects](effects.md#a-models-own-effects).
 
 ## Adding a new ship
 

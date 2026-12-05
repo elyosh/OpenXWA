@@ -39,6 +39,8 @@
 #include "xwa_runtime/models/collision_bvh.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/effect_records.h"
+#include "xwa_runtime/models/explosions.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/jamming.h"
@@ -2925,6 +2927,11 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 	float worldVelocity[3];
 	float worldPos[3];
 
+#ifdef XWA_MODERN
+	/* The record of the explosion, with the object as its source, before it changes. The caller sets the
+	   cause. */
+	XwaEffectRecords_SetSource(XwaEffectRecords_StartExplosion(objIdx, XWA_EFFECT_CAUSE_NONE), objIdx);
+#endif
 	if (g_useHardware3D && g_flightSideEffectsEnabled) {
 		if (g_objRenderState[objIdx].particleEffects) {
 			Particle_FreeObjectEffects((uint16_t)objIdx);
@@ -2977,6 +2984,29 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 		}
 	}
 
+#ifdef XWA_MODERN
+	/* A craft, debris or rubble (not a projectile) that blows up: its explosion
+	 * stops, at once or over a time (explosions.h). */
+	{
+		MobileObject* mobj = g_objectTable[objIdx].mobj;
+		const int genus = g_objectTable[objIdx].genusId;
+		uint16_t stopTicks;
+
+		mobj->explosionStopTicks = 0;
+		if (genus != GENUS_PlayerProjectile && genus != GENUS_NpcProjectile &&
+			XwaExplosions_DestroyedObjectStopTicks(&stopTicks)) {
+			if (stopTicks == 0) {
+				mobj->speed = 0;
+			} else {
+				mobj->explosionStartSpeed = mobj->speed;
+				mobj->explosionStopTicks = stopTicks;
+				mobj->explosionAgeTicks = 0;
+			}
+		}
+	}
+#endif
+	/* For a broken-off part (OBJ_NoAsset_222) this is 0, as in the original: type 222 has no model, so nothing
+	   sets its maxBoundsExtent. The part's explosion then has no sprite. */
 	g_objectTable[objIdx].mobj->instanceExtent =
 		g_objectTypes[(uint16_t)g_objectTable[objIdx].objectType].maxBoundsExtent;
 	g_objectTable[objIdx].objectType = explosionObjectType;
@@ -4390,6 +4420,11 @@ static __inline void collide_HandleCraftDestruction(unsigned int targetObjIdx, C
 				if (frames >= 0)
 					g_objectTable[targetObjIdx].mobj->lifetimeTimer = 236 * frames;
 			}
+#ifdef XWA_MODERN
+			if (targetCraft->craftState == CRAFT_STATE_DYING) {
+				XwaEffectRecords_StartDying(targetObjIdx, g_objectTable[targetObjIdx].mobj->lifetimeTimer);
+			}
+#endif
 
 			if (g_objectTable[targetObjIdx].mobj->orientMatrixDirty ||
 				g_objectTable[targetObjIdx].mobj->moveVectorDirty) {
@@ -4461,6 +4496,9 @@ static __inline void collide_HandleCraftDestruction(unsigned int targetObjIdx, C
 				g_objectTable[targetObjIdx].mobj->lifetimeTimer = 708;
 			else
 				g_objectTable[targetObjIdx].mobj->lifetimeTimer = (uint16_t)GameRand() % 944 + 118;
+#ifdef XWA_MODERN
+			XwaEffectRecords_StartDying(targetObjIdx, g_objectTable[targetObjIdx].mobj->lifetimeTimer);
+#endif
 			if (g_useHardware3D && g_flightSideEffectsEnabled &&
 				g_objRenderState[targetObjIdx].drawnThisFrame) {
 				Vec3f direction;
@@ -4865,8 +4903,14 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 												(uint16_t)componentId - 1)) {
 					savedCurCraft = g_curCraft;
 					g_curCraft = targetCraft;
+#ifdef XWA_MODERN
+					XwaEffectRecords_BeginDamage(damageSourceObjIdx);
+#endif
 					damage =
 						Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage, attackerSrcIdx);
+#ifdef XWA_MODERN
+					XwaEffectRecords_EndDamage();
+#endif
 					g_curCraft = savedCurCraft;
 				}
 			}
@@ -4883,7 +4927,13 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 											(uint16_t)componentId - 1)) {
 				savedCurCraft = g_curCraft;
 				g_curCraft = targetCraft;
+#ifdef XWA_MODERN
+				XwaEffectRecords_BeginDamage(damageSourceObjIdx);
+#endif
 				damage = Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage, attackerSrcIdx);
+#ifdef XWA_MODERN
+				XwaEffectRecords_EndDamage();
+#endif
 				g_curCraft = savedCurCraft;
 			}
 		}
@@ -5166,8 +5216,14 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 															 (uint16_t)componentId - 1)) {
 						savedCurCraft = g_curCraft;
 						g_curCraft = targetCraft;
+#ifdef XWA_MODERN
+						XwaEffectRecords_BeginDamage(damageSourceObjIdx);
+#endif
 						damage = Craft_DamageComponent((uint16_t)targetObjIdx, componentId, damage,
 													   attackerSrcIdx);
+#ifdef XWA_MODERN
+						XwaEffectRecords_EndDamage();
+#endif
 						g_curCraft = savedCurCraft;
 					}
 				}
@@ -5882,6 +5938,46 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 			g_objectTable[effectSlot].mobj->orientMatrixDirty = 1;
 			g_objectTable[effectSlot].mobj->moveVectorDirty = 1;
 		}
+#ifdef XWA_MODERN
+		/* The record of the spark or the warhead's explosion. A transient slot can stay empty: with the hit
+		   effects option, ion shots, mag pulses and hits on shields make no object. Without a free transient
+		   slot, the spark that the game would have made is an unplaced explosion. A hit on a hull without
+		   shields, not with an ion weapon, always gets a record, as an event without an object when there's
+		   none: the classic code makes its particles even when it makes no spark. */
+		{
+			const int cause = effectClass == 0   ? XWA_EFFECT_CAUSE_WARHEAD_HIT
+							  : effectClass == 1 ? XWA_EFFECT_CAUSE_LASER_SPARK
+												 : XWA_EFFECT_CAUSE_MAG_PULSE_SPARK;
+			const int madeObject = effectSlot != 0xFFFF && g_objectTable[effectSlot].objectType != OBJ_None;
+			const int wouldMake = effectClass == 0 || !(g_useHardware3D && g_hitEffectsEnabled) ||
+								  (shieldTotal == 0 && effectClass == 1 && !ionFlag);
+			const int onHull = shieldTotal == 0 && !ionFlag;
+
+			if (madeObject || (effectSlot == 0xFFFF && wouldMake) || onHull) {
+				XwaExplosionRecord unplaced;
+				XwaExplosionRecord* record =
+					madeObject ? XwaEffectRecords_StartExplosion(effectSlot, cause) : NULL;
+
+				if (record == NULL) {
+					XwaEffectRecords_InitRecord(&unplaced, cause);
+					record = &unplaced;
+				}
+				XwaEffectRecords_SetSource(record, targetObjIdx);
+				record->weapon_type = (uint16_t)projType;
+				if (shieldTotal) {
+					record->flags |= XWA_EXPLOSION_RECORD_SHIELDED;
+				}
+				XwaEffectRecords_SetPointFromHit(record);
+				if (record == &unplaced) {
+					record = XwaEffectRecords_AddUnplaced(record,
+														  g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+														  g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+														  g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+				}
+				XwaEffectRecords_NoteHit(targetObjIdx, record);
+			}
+		}
+#endif
 
 		// Trailing impact SFX / force feedback when a hit was registered.
 #ifdef XWA_MODERN
@@ -6103,11 +6199,45 @@ int collide_ApplyDefaultProximityDamage(unsigned int sourceObjIdx, unsigned int 
 // TIE's static_laserhitstatic): update mission flight-group outcome stats, handle mine
 // retaliation and DeathStar power nodes, select ion vs normal impact effects, apply
 // warhead proximity damage, and spawn the impact effect object with SFX/force feedback.
+#ifdef XWA_MODERN
+/* The record of the explosion of a hit on a static object, which the hit may have destroyed: the static's
+   type and the projectile's are taken before the hit. */
+static void collide_ModernRecordStaticHit(XwaExplosionRecord* record, unsigned int staticObjIdx,
+										  uint16_t staticType, uint16_t weaponType) {
+	if (record == NULL) {
+		return;
+	}
+	XwaEffectRecords_SetSource(record, staticObjIdx);
+	record->source_type = staticType;
+	record->source_length = g_objectTypes[staticType].maxBoundsExtent;
+	record->weapon_type = weaponType;
+	XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+									   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+									   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+}
+
+static int collide_ModernStaticHitCause(unsigned int staticObjIdx, uint16_t staticType, uint16_t genusId) {
+	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
+
+	if (genusId == GENUS_DeathStarTunnelSegment) {
+		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
+	}
+	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
+}
+#endif
+
 void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 						   unsigned int hitComponentId) {
 	uint16_t effectType;
 	uint16_t genusId;
 	unsigned int genus;
+#ifdef XWA_MODERN
+	const uint16_t modernStaticType = g_objectTable[staticObjIdx].objectType;
+	const uint16_t modernWeaponType = g_objectTable[sourceObjIdx].genusId == GENUS_PlayerProjectile ||
+											  g_objectTable[sourceObjIdx].genusId == GENUS_NpcProjectile
+										  ? g_objectTable[sourceObjIdx].objectType
+										  : 0;
+#endif
 
 	genusId = g_objectTable[staticObjIdx].genusId;
 	genus = genusId;
@@ -6166,8 +6296,19 @@ void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 		if (sourceObjIdx >= g_activeRegionObjectSlotStart &&
 			sourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
 			sourceObjIdx = (uint16_t)Object_AllocSlotForGenus(GENUS_Explosion);
-			if (sourceObjIdx == 0xFFFF)
+			if (sourceObjIdx == 0xFFFF) {
+#ifdef XWA_MODERN
+				XwaExplosionRecord unplaced;
+
+				XwaEffectRecords_InitRecord(
+					&unplaced, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId));
+				collide_ModernRecordStaticHit(&unplaced, staticObjIdx, modernStaticType, modernWeaponType);
+				XwaEffectRecords_AddUnplaced(&unplaced, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+											 g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+											 g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+#endif
 				return;
+			}
 			g_objectTable[sourceObjIdx].objectType = OBJ_LaserRebel;
 		}
 
@@ -6194,6 +6335,12 @@ void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 			(uint16_t)effectType >= OBJ_ExplosionTextureGroup2000 &&
 			(uint16_t)effectType <= OBJ_ExplosionTextureGroup2005)
 			*(unsigned int*)&g_objectTable[sourceObjIdx].mobj->instanceExtent >>= 2;
+#ifdef XWA_MODERN
+		collide_ModernRecordStaticHit(
+			XwaEffectRecords_StartExplosion(
+				sourceObjIdx, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId)),
+			staticObjIdx, modernStaticType, modernWeaponType);
+#endif
 
 		if (effectType == OBJ_SparkTextureGroup3000 || effectType == OBJ_SparkTextureGroup3001) {
 			fsfx_PlaySound(34, sourceObjIdx, g_localPlayer);
@@ -6523,6 +6670,28 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 		fsfx_PlaySound((uint16_t)GameRand2() % 3 + 45, objectObjIdx,
 					   g_objectTable[objectObjIdx].playerOwnerIdx);
 
+#ifdef XWA_MODERN
+	/* The scrape's event, on what was scraped, before the classic code's tests of the view below. */
+	if (g_objectTable[objectObjIdx].mobj->speed > 0x32u) {
+		XwaExplosionRecord scrape;
+		const double length = sqrt((double)g_collisionImpactEffectNormal.x * g_collisionImpactEffectNormal.x +
+								   (double)g_collisionImpactEffectNormal.y * g_collisionImpactEffectNormal.y +
+								   (double)g_collisionImpactEffectNormal.z * g_collisionImpactEffectNormal.z);
+
+		XwaEffectRecords_InitEvent(&scrape, XWA_EFFECT_CAUSE_SCRAPE, hitAgainstObjIdx);
+		scrape.local_position[0] = g_collisionImpactEffectCenter.x;
+		scrape.local_position[1] = g_collisionImpactEffectCenter.y;
+		scrape.local_position[2] = g_collisionImpactEffectCenter.z;
+		scrape.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+		if (length > 0.0) {
+			scrape.normal[0] = (float)(g_collisionImpactEffectNormal.x / length);
+			scrape.normal[1] = (float)(g_collisionImpactEffectNormal.y / length);
+			scrape.normal[2] = (float)(g_collisionImpactEffectNormal.z / length);
+			scrape.flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
+		}
+		XwaEffectRecords_AddEvent(&scrape);
+	}
+#endif
 	if (g_useHardware3D && (g_players[g_localPlayer].viewState.externalCameraActive ||
 							objectObjIdx != (unsigned int)g_players[g_localPlayer].objectIndex ||
 							(g_filmPlaybackMode != 0 && g_filmOverlayActive == 1))) {
@@ -7447,6 +7616,9 @@ void collide_collisions(void) {
 															 (ObjectTypeId)((GameRand() & 3) + 266), 1);
 							obj->mobj->speed = 0;
 							obj->mobj->instanceExtent *= 4;
+#ifdef XWA_MODERN
+							XwaEffectRecords_SetCause(sourceObjIdx, XWA_EFFECT_CAUSE_EMPLACEMENT_COLLISION);
+#endif
 						}
 						goto finalize;
 
@@ -7650,6 +7822,9 @@ void collide_collisions(void) {
 									}
 									collide_ConvertObjectToExplosion(
 										shooter, (ObjectTypeId)((GameRand() & 3) + 266), 1);
+#ifdef XWA_MODERN
+									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+#endif
 								} else {
 									Mission_RecordProjectileHitStats(shooter, 1);
 									if (obj->objectType == OBJ_LaserIon ||
@@ -7661,9 +7836,15 @@ void collide_collisions(void) {
 										collide_ConvertObjectToExplosion(shooter, OBJ_SparkTextureGroup3000,
 																		 1);
 									}
+#ifdef XWA_MODERN
+									XwaEffectRecords_SetCause(shooter, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+#endif
 								}
 								collide_ConvertObjectToExplosion(candIdx,
 																 (ObjectTypeId)((GameRand() & 3) + 266), 1);
+#ifdef XWA_MODERN
+								XwaEffectRecords_SetCause(candIdx, XWA_EFFECT_CAUSE_SHOT_HIT_SHOT);
+#endif
 							}
 
 							// LABEL_418: glow-mark / particle effects.
@@ -7752,6 +7933,11 @@ void collide_collisions(void) {
 																  -1.0f);
 #endif
 										}
+#ifdef XWA_MODERN
+										/* the hit's chips come with the mark, as the classic code makes them
+										   here */
+										XwaEffectRecords_SetHullMark(candIdx);
+#endif
 										if (g_glowMarkWorldSegmentMode) {
 											Particle_AttachEffectToObject(0, candIdx, NULL, NULL);
 										} else {

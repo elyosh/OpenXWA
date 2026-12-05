@@ -2996,11 +2996,6 @@ void ObjectTrail_Update(ObjectTrailEmitter* trail) {
 	point->world.x = (float)(offsetX + g_objectTable[trail->objectIndex].world_x);
 	point->world.y = (float)(offsetY + g_objectTable[trail->objectIndex].world_y);
 	point->world.z = (float)(offsetZ + g_objectTable[trail->objectIndex].world_z);
-#ifdef XWA_MODERN
-	point->preciseWorld[0] = offsetX + g_objectTable[trail->objectIndex].world_x;
-	point->preciseWorld[1] = offsetY + g_objectTable[trail->objectIndex].world_y;
-	point->preciseWorld[2] = offsetZ + g_objectTable[trail->objectIndex].world_z;
-#endif
 	point->spawnTime = g_gameTime;
 	point->ageFade = 0.0f;
 

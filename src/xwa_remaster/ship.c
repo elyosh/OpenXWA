@@ -101,7 +101,7 @@ static int g_ship_occlusion = 0;
  * toggle, not persisted. */
 static int g_floor_reflection = 1;
 static AeronEffectAtlas* s_effect_atlas;
-/* effects.yaml in the atlas (energy effects, animated blast marks), loaded
+/* surface_effects.yaml in the atlas (energy effects, animated blast marks), loaded
  * with the first mesh; NULL without it. */
 static AeronEffectData* s_effect_data;
 static int s_effect_data_tried;

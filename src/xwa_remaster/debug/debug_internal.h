@@ -2,8 +2,7 @@
 #define XWA_REMASTER_DEBUG_INTERNAL_H
 
 /*
- * Shared by the debug UI files of src/xwa_remaster/debug. C++ only, built
- * only with the debug UI.
+ * Shared by the debug UI files of src/xwa_remaster/debug. C++ only.
  */
 
 #include "aeron/debug.h"
@@ -46,6 +45,8 @@ void XwaDebugImage_Register(void);
 void XwaDebugLighting_Register(void);
 void XwaDebugModels_Register(void);
 void XwaDebugEffects_Register(void);
+/* The effect editor's menu item and its mode's callbacks (effect_editor.cpp). */
+void XwaDebugEffectEditor_Register(void);
 void XwaDebugCockpit_Register(void);
 void XwaDebugDiagnostics_Register(void);
 void XwaDebugView_Register(void);

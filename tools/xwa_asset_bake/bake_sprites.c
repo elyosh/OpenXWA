@@ -129,8 +129,12 @@ static int emit_now(const BakeSpriteOptions* opt, const char* base_path, const u
 	}
 	if (opt->write_ktx2) {
 		snprintf(path, sizeof path, "%s.ktx2", base_path);
-		if (!write_ktx2_bc7_with_generated_mips(path, w, h, rgba, opt->bc7_quality, KTX2_TF_SRGB,
-												opt->zstd)) {
+		const bool written =
+			opt->premultiplied
+				? write_ktx2_bc7_premultiplied_with_generated_mips(path, w, h, rgba, opt->bc7_quality, KTX2_TF_SRGB,
+																   opt->zstd)
+				: write_ktx2_bc7_with_generated_mips(path, w, h, rgba, opt->bc7_quality, KTX2_TF_SRGB, opt->zstd);
+		if (!written) {
 			ToolLog_Write(TOOL_LOG_ERROR, "  KTX2 write failed: %s", path);
 			ok = 0;
 		}
@@ -388,8 +392,6 @@ static int write_atlas_yaml(const char* path, const BakeAtlasHeader* header, con
 			fputs("}\n", fp);
 		}
 	}
-	if (header->extra)
-		fputs(header->extra, fp);
 	fputs("frames:\n", fp);
 	for (int i = 0; i < count; ++i) {
 		const BakeFrame* f = &frames[i];

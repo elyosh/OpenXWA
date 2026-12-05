@@ -227,8 +227,8 @@ ENV LD_LIBRARY_PATH=/opt/xwa-tools/lib:/opt/xwa-linux/lib
 ENV PKG_CONFIG_PATH=/opt/xwa-linux/lib/pkgconfig
 
 RUN case "${XWA_BUILD_TYPE}" in \
-        Release) xwa_debug_ui=OFF; xwa_release_flags="-O3 -DNDEBUG -g" ;; \
-        Debug) xwa_debug_ui=ON; xwa_release_flags="-O3 -DNDEBUG" ;; \
+        Release) xwa_release_flags="-O3 -DNDEBUG -g" ;; \
+        Debug) xwa_release_flags="-O3 -DNDEBUG" ;; \
         *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;; \
     esac \
     && cmake -S /src -B /build/xwa -G Ninja \
@@ -241,9 +241,13 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DAERON_SHADERCROSS_EXECUTABLE=/opt/xwa-tools/bin/shadercross \
         -DAERON_ISPC_KERNEL_DIR=/opt/ispc-kernel \
         -DXWA_BUILD_TOOLS=ON \
-        -DXWA_ENABLE_DEBUG_UI="${xwa_debug_ui}" \
         -DXWA_VERSION="${XWA_VERSION}" \
-    && cmake --build /build/xwa --target xwa --parallel
+    && targets=xwa \
+    # Release builds also build the three tools for the tools-package stage.
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        targets="xwa effect_bake environment_bake xwa_image_cook"; \
+    fi \
+    && cmake --build /build/xwa --target ${targets} --parallel
 
 RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/lib \
@@ -264,6 +268,8 @@ RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/licenses/ISPC-Texture-Compressor.txt \
     && cp /src/aeron/third_party/bcdec/LICENSE \
         /build/package/openxwa-linux-x86_64/licenses/bcdec.txt \
+    && cp /src/aeron/third_party/imgui/LICENSE.txt \
+        /build/package/openxwa-linux-x86_64/licenses/Dear-ImGui.txt \
     && cp -L /opt/xwa-linux/lib/libSDL3.so.0 \
         /build/package/openxwa-linux-x86_64/lib/ \
     && cp -L /opt/xwa-linux/lib/libavcodec.so.62 \
@@ -386,11 +392,25 @@ RUN test -f /build/package/openxwa-linux-x86_64/shaders/hyperspace_streak.vert.s
         && tar -tJf "/build/artifacts/${package_name}-symbols.tar.xz"; \
     fi
 
-# aeron_gltf_cook and opt2gltf for the Blender add-on's Linux package: zstd
-# linked statically, no SDL (aeron/tools/gltf_cook/CMakeLists.txt).
-# The game's own zstd links the shared library; the static one is the
-# tools'.
+# The files that the tools-package stage takes from this build: the tools,
+# their libraries, the shaders and the libraries' licences. In Debug builds
+# the folder stays empty.
+RUN mkdir -p /build/tools-input \
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        cp /build/xwa/effect_bake /build/xwa/environment_bake /build/xwa/xwa_image_cook \
+            /opt/xwa-licenses/SDL3.txt /opt/xwa-licenses/zstd.txt /build/tools-input/ \
+        && cp -L /opt/xwa-linux/lib/libSDL3.so.0 /opt/xwa-linux/lib/libzstd.so.1 /build/tools-input/ \
+        && cp -a /build/xwa/shaders /build/tools-input/shaders; \
+    fi
+
+# Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
+# add-on. They link zstd's static library (aeron/tools/gltf_cook/
+# CMakeLists.txt), while the game links the shared one. They still load SDL,
+# which aeron's libraries call, so the package puts SDL next to them. Debug
+# builds make no tools package, so they build nothing here.
 FROM build-base AS cooker-build
+
+ARG XWA_BUILD_TYPE=Release
 
 COPY --from=sdl-build /opt/xwa-linux /opt/xwa-linux
 COPY --from=zstd-build /opt/xwa-linux /opt/xwa-linux
@@ -400,7 +420,8 @@ COPY aeron /src/aeron
 
 ENV LD_LIBRARY_PATH=/opt/xwa-tools/lib:/opt/xwa-linux/lib
 
-RUN cmake -S /src/aeron -B /build/cooker -G Ninja \
+RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && cmake -S /src/aeron -B /build/cooker -G Ninja \
         -DAERON_ALLOW_OTHER_SDL="${SDL_VERSION:+ON}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH=/opt/xwa-linux \
@@ -411,12 +432,14 @@ RUN cmake -S /src/aeron -B /build/cooker -G Ninja \
     && cmake --build /build/cooker --target aeron_gltf_cook opt2gltf --parallel \
     && cp /build/cooker/aeron_gltf_cook /build/cooker/opt2gltf /build/artifacts/
 
-# Only system libraries (no SDL or zstd), within the game's host baseline
-# (glibc 2.35 without DT_RELR, the GCC 12 runtime).
-RUN for tool in aeron_gltf_cook opt2gltf; do \
+# Checks that the programs load only SDL and system libraries, not zstd, and
+# need nothing newer than the game's host baseline (glibc 2.35 without
+# DT_RELR, the GCC 12 runtime).
+RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && for tool in aeron_gltf_cook opt2gltf; do \
         env -u LD_LIBRARY_PATH ldd /build/artifacts/$tool \
         && ! env -u LD_LIBRARY_PATH ldd /build/artifacts/$tool \
-            | grep -E 'not found|SDL|zstd' \
+            | grep -E 'not found|zstd' \
         && ! readelf -V /build/artifacts/$tool | grep -q 'GLIBC_ABI_' \
         || exit 1; \
         for bound in GLIBC_2.35 GLIBCXX_3.4.30 CXXABI_1.3.13; do \
@@ -430,8 +453,101 @@ RUN for tool in aeron_gltf_cook opt2gltf; do \
         done; \
     done
 
-FROM scratch AS cooker-artifact
-COPY --from=cooker-build /build/artifacts/ /
+# Makes the tools package in Release builds: the tools from the game build
+# and the cooker stage, with their libraries, the shaders and the Blender
+# add-on (packaging/tools/stage_tools.py).
+FROM build-base AS tools-package
+
+ARG XWA_BUILD_TYPE=Release
+ARG XWA_VERSION=0.0.0-dev
+
+COPY --from=xwa-build /build/tools-input /build/tools-input
+COPY --from=cooker-build /build/artifacts /build/cooker
+COPY aeron/third_party /src/aeron/third_party
+COPY aeron/tools/gltf_cook /src/aeron/tools/gltf_cook
+COPY packaging/tools /src/packaging/tools
+
+RUN mkdir -p /build/artifacts \
+    && if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
+    && package_name="openxwa-${XWA_VERSION}-tools-linux-x86_64" \
+    && input=/build/tools-input \
+    && python3 /src/packaging/tools/stage_tools.py stage --platform linux-x64 \
+        --out "/build/package/${package_name}" \
+        --program "${input}/effect_bake" \
+        --program "${input}/environment_bake" \
+        --program "${input}/xwa_image_cook" \
+        --program /build/cooker/aeron_gltf_cook \
+        --program /build/cooker/opt2gltf \
+        --library "${input}/libSDL3.so.0" \
+        --library "${input}/libzstd.so.1" \
+        --shaders "${input}/shaders" --shader-suffix .spv \
+        --license "SDL3=${input}/SDL3.txt" \
+        --license "zstd=${input}/zstd.txt" \
+    && cd "/build/package/${package_name}" \
+    # The game build compiles with -g, but the tools ship without debug
+    # information. The programs look for their libraries in lib/, as the game
+    # does. The cooker and opt2gltf also look in their own folder, where the
+    # add-on puts SDL.
+    && for program in effect_bake environment_bake xwa_image_cook; do \
+        objcopy --strip-debug "$program" \
+        && patchelf --set-rpath '$ORIGIN/lib' "$program" \
+        || exit 1; \
+    done \
+    && for program in aeron_gltf_cook opt2gltf; do \
+        patchelf --set-rpath '$ORIGIN/lib:$ORIGIN' "$program" || exit 1; \
+    done \
+    && for library in lib/*.so*; do \
+        objcopy --strip-debug "$library" \
+        && patchelf --set-rpath '$ORIGIN' "$library" \
+        || exit 1; \
+    done \
+    # The same checks as for the game: every library is found, the GCC
+    # runtime comes from the host, and nothing needs more than the host
+    # baseline (glibc 2.35 without DT_RELR, the GCC 12 runtime).
+    && for object in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf lib/*.so*; do \
+        file "$object" \
+        && env -u LD_LIBRARY_PATH ldd "$object" \
+        && ! env -u LD_LIBRARY_PATH ldd "$object" | grep -q "not found" \
+        && ! env -u LD_LIBRARY_PATH ldd "$object" \
+            | grep -E 'libstdc[+][+]|libgcc_s' | grep -q '/build/package' \
+        && ! readelf -V "$object" | grep -q 'GLIBC_ABI_' \
+        && ! readelf --sections "$object" | grep -q '\.debug_info' \
+        || exit 1; \
+        for bound in GLIBC_2.35 GLIBCXX_3.4.30 CXXABI_1.3.13; do \
+            required=$(readelf -V "$object" \
+                | grep -oE "${bound%_*}_[0-9][0-9.]*" | sort -uV | tail -n 1); \
+            if [ -n "$required" ] && \
+                [ "$(printf '%s\n%s\n' "$required" "$bound" | sort -V | tail -n 1)" != "$bound" ]; then \
+                echo "$object requires $required, above the $bound host baseline" >&2; \
+                exit 1; \
+            fi; \
+        done; \
+    done \
+    && python3 /src/packaging/tools/stage_tools.py addon --platform linux-x64 \
+        --package . --library libSDL3.so.0 \
+    # Checks that the add-on's programs find SDL in their folder.
+    && mkdir /tmp/addon \
+    && cd /tmp/addon \
+    && python3 -m zipfile -e "/build/package/${package_name}"/blender/aeron_flight_model-*-linux-x64.zip . \
+    && chmod +x bin/aeron_gltf_cook bin/opt2gltf \
+    && for program in bin/aeron_gltf_cook bin/opt2gltf; do \
+        env -u LD_LIBRARY_PATH ldd "$program" \
+        && ! env -u LD_LIBRARY_PATH ldd "$program" | grep -q "not found" \
+        || exit 1; \
+    done \
+    && cd "/build/package/${package_name}" \
+    && test -f shaders/scene_volume_march.frag.spv \
+    && tar \
+        --sort=name \
+        --mtime="@0" \
+        --owner=0 \
+        --group=0 \
+        --numeric-owner \
+        -C /build/package \
+        -cJf "/build/artifacts/${package_name}.tar.xz" \
+        "${package_name}" \
+    && tar -tJf "/build/artifacts/${package_name}.tar.xz"
 
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /
+COPY --from=tools-package /build/artifacts/ /

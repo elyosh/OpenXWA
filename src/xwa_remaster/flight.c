@@ -12,14 +12,19 @@
 #include "aeron/scene/bloom.h"
 #include "aeron/scene/environment.h"
 #include "aeron/scene/image_cache.h"
+#include "aeron/scene/mesh_overlay.h"
 #include "aeron/scene/present.h"
+#include "aeron/scene/ribbons.h"
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
 #include "aeron/scene/view_rig.h"
+#include "aeron/scene/volume_effect.h"
 #include "aeron/scene/world.h"
+#include "xwa_remaster/billboard_roll.h"
 #include "xwa_remaster/captured_lighting.h"
 #include "xwa_remaster/cockpit_buttons.h"
 #include "xwa_remaster/color.h"
+#include "xwa_remaster/effect_layers.h"
 #include "xwa_remaster/effects.h"
 #include "xwa_remaster/environment.h"
 #include "xwa_remaster/flight_map.h"
@@ -28,19 +33,21 @@
 #include "xwa_remaster/hud_planes.h"
 #include "xwa_remaster/hud_reproject_math.h"
 #include "xwa_remaster/hyperspace.h"
+#include "xwa_remaster/lit_explosions.h"
 #include "xwa_remaster/probe_outlines.h"
 #include "xwa_remaster/ship.h"
 #include "xwa_remaster/skins.h"
 #include "xwa_remaster/sky_stars.h"
 #include "xwa_remaster/speed_effect.h"
 #include "xwa_remaster/suns.h"
+#include "xwa_remaster/volume_explosions.h"
 #include "xwa_remaster/vr_hands.h"
 #include "xwa_remaster/xwa_remaster.h"
 #include "xwa_runtime/config/modern_camera_shake_options.h"
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/models/cockpit_view.h"
 #include "xwa_runtime/models/model_source.h"
-#include "xwa_runtime/models/particle_lights.h"
+#include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/runtime/presentation.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -82,6 +89,7 @@ enum {
 	FL_FSR_RESET_COCKPIT_ANCHOR_ID = 1u << 19,
 	FL_FSR_RESET_RENDER_RESUMED = 1u << 20,
 	FL_FSR_RESET_UNSPECIFIED = 1u << 21,
+	FL_FSR_RESET_EDITOR_CAMERA = 1u << 22,
 };
 
 /* The resets that are cuts for the eye too, where the metered exposure
@@ -102,8 +110,11 @@ typedef struct FlBackdropQuad {
 	int sun;
 } FlBackdropQuad;
 
+/* The sprites' rolls, kept steady from frame to frame (billboard_roll.h). */
+static XwaBillboardRolls fl_rolls;
+
 /* One state-derived scene billboard (explosion/spark/debris/chaff
- * sprite, wreck flame), resolved before AeronScene_Begin (atlas
+ * sprite, or an effect's item), resolved before AeronScene_Begin (atlas
  * uploads precede the passes) and submitted back-to-front. */
 typedef struct FlBillboard {
 	float center[3];         /* view space; [2] is the adjusted depth */
@@ -121,6 +132,14 @@ typedef struct FlBillboard {
 	uint8_t has_prev;
 	/* The build view (s.build) that the billboard faces. */
 	uint8_t build;
+	/* A six-way sprite of an effect: its flipbook and the moment shown; NULL for a textured sprite.
+	 */
+	const AeronSixwayFlipbook* sixway;
+	float sixway_time;
+	/* An item of an effect (effect_layers.h), or NULL. Its sprite is coloured by `tint`
+	 * (linear and premultiplied) instead of argb, and a shockwave builds its own corners from the item. */
+	const XwaEffectItem* item;
+	float tint[4];
 } FlBillboard;
 
 /* One lens-flare source (classic LensFlare_QueueSource): the anchored
@@ -215,7 +234,6 @@ typedef struct FlBuildView {
 	 * vectors. Without camera blur it is the current camera. */
 	float history_crows[9];
 	float history_offset[3];
-	XwaRemasterEffectView history_effect_view;
 } FlBuildView;
 
 /* The scene owns the pass topology (prepass / SSAO / forward color /
@@ -231,9 +249,6 @@ static struct {
 	uint64_t scene_serial;
 	uint64_t prepared_scene_serial;
 	uint64_t prepared_mesh_generation;
-	/* One set of trails and particles for each build view. */
-	XwaRemasterTrails* trails[AERON_MAX_VIEWS];
-	XwaRemasterParticles* particles[AERON_MAX_VIEWS];
 	XwaRemasterHyperspace* hyperspace;
 	XwaRemasterSkyStars* sky_stars;
 	XwaRemasterSpeedEffect* speed_effect;
@@ -399,6 +414,9 @@ static struct {
 	XwaFlightPointLightParams plight;
 	XwaFlightPointLightParams plight_default;
 	float explosion_genus_emissive_strength;
+	/* effects.volume_explosions (volume_explosions.h) */
+	XwaFlightVolumeExplosionParams volume_explosions, volume_explosions_default;
+	XwaLitExplosionParams lit_explosions, lit_explosions_default;
 	float glow_mark_emissive_strength;
 	float cockpit_glow_mark_emissive_strength;
 	/* The same, for the marks in world segment mode on the cockpit model:
@@ -620,6 +638,12 @@ static struct {
 	XwaHudThreats threats;
 	int map_present;
 	int suppress_hud;
+	/* the effect editor is open: no HUD and no cockpit (XwaRemasterFlight_SetEditorHides) */
+	uint8_t editor_hides;
+	/* the effect editor's camera is outside the craft it sits in (XwaRemasterFlight_SetEditorShowsCraft) */
+	uint8_t editor_shows_craft;
+	/* the last frame drew the world, from s.center_view (XwaRemasterFlight_GetMainView) */
+	uint8_t world_drawn;
 } s;
 
 static int fl_set_scene_views(int several);
@@ -799,6 +823,7 @@ static void fl_format_fsr_reset_reasons(uint32_t reasons, char* text, size_t cap
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_COCKPIT_ANCHOR_ID, "cockpit anchor identity changed");
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_RENDER_RESUMED, "flight rendering resumed");
 	FL_APPEND_FSR_REASON(FL_FSR_RESET_UNSPECIFIED, "unspecified caller request");
+	FL_APPEND_FSR_REASON(FL_FSR_RESET_EDITOR_CAMERA, "effect editor camera jumped");
 #undef FL_APPEND_FSR_REASON
 }
 
@@ -962,6 +987,14 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.emissive_scale",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
+		"effects.volume_explosion_size",
+		"effects.volume_explosion_pool_mb",
+		"effects.lit_explosion_authored_ev100",
+		"effects.lit_explosion_smoke_lighting",
+		"effects.lit_explosion_light",
+		"effects.lit_explosion_sun",
+		"effects.lit_explosion_point_lights",
+		"effects.lit_explosion_ambient",
 		"effects.glow_mark_emissive_strength",
 		"effects.cockpit_glow_mark_emissive_strength",
 		"effects.cockpit_hit_flash_emissive_strength",
@@ -979,14 +1012,23 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"texture_filtering.max_anisotropy",
 	};
 	static const char* bools[] = {
-		"presentation.hdr_output",       "point_lights.enabled",
-		"point_lights.cluster_debug",    "motion_blur.camera_blur",
-		"motion_blur.pause_keep_blur",   "motion_blur.velocity_viz",
-		"texture_filtering.anisotropic", "hangar_lighting.enabled",
-		"dynamic_cockpit.enabled",       "dynamic_cockpit.classic_hud",
-		"dynamic_cockpit.holograms",     "point_lights.model_lights",
-		"presentation.latency_pacing",   "hyperspace_jump.exit_forward",
-		"hyperspace_jump.warp_sky_half_resolution", "point_lights.merge_spot_lights",
+		"presentation.hdr_output",
+		"point_lights.enabled",
+		"point_lights.cluster_debug",
+		"motion_blur.camera_blur",
+		"motion_blur.pause_keep_blur",
+		"motion_blur.velocity_viz",
+		"texture_filtering.anisotropic",
+		"hangar_lighting.enabled",
+		"dynamic_cockpit.enabled",
+		"dynamic_cockpit.classic_hud",
+		"dynamic_cockpit.holograms",
+		"point_lights.model_lights",
+		"presentation.latency_pacing",
+		"hyperspace_jump.exit_forward",
+		"hyperspace_jump.warp_sky_half_resolution",
+		"point_lights.merge_spot_lights",
+		"effects.volume_explosions",
 	};
 	static const char* strings[] = {
 		"presentation.cockpit_fov", "presentation.msaa_depth_prepass",
@@ -1232,77 +1274,6 @@ static int fl_load_headlight_config(const AeronConfigFile* cf, const char* path)
 			Aeron_LogError("xwa.remaster",
 						   "%s:%d: point_lights.headlights.angle_degrees must be from 0 to 90", path,
 						   AeronConfigNode_Line(angle));
-			return 0;
-		}
-	}
-	return 1;
-}
-
-/* Every group needs power_w. Logs an error and returns 0 when the section
-   is wrong. */
-static int fl_load_particle_lights_config(const AeronConfigFile* cf, const char* path) {
-	const AeronConfigNode* section = AeronConfigFile_GetNode(cf, "point_lights.particle_lights");
-	uint32_t found = 0;
-	memset(s.plight.particle_lights, 0, sizeof s.plight.particle_lights);
-	if (AeronConfigNode_Type(section) != AERON_CONFIG_MAP) {
-		Aeron_LogError("xwa.remaster", "%s: point_lights.particle_lights must be a map of the four groups",
-					   path);
-		return 0;
-	}
-	for (size_t i = 0; i < AeronConfigNode_MapCount(section); i++) {
-		const char* name = AeronConfigNode_MapKeyAt(section, i);
-		const AeronConfigNode* entry = AeronConfigNode_MapValueAt(section, i);
-		const int group = XwaParticleLights_Find(name);
-		if (group < 0) {
-			Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights: unknown group %s", path,
-						   AeronConfigNode_Line(entry), name ? name : "");
-			return 0;
-		}
-		if (AeronConfigNode_Type(entry) != AERON_CONFIG_MAP) {
-			Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights.%s must be a map", path,
-						   AeronConfigNode_Line(entry), name);
-			return 0;
-		}
-		for (size_t k = 0; k < AeronConfigNode_MapCount(entry); k++) {
-			const char* key = AeronConfigNode_MapKeyAt(entry, k);
-			if (!key ||
-				(strcmp(key, "color") != 0 && strcmp(key, "power_w") != 0 && strcmp(key, "fade") != 0)) {
-				Aeron_LogError("xwa.remaster", "%s:%d: point_lights.particle_lights.%s: unknown key %s", path,
-							   AeronConfigNode_Line(AeronConfigNode_MapValueAt(entry, k)), name,
-							   key ? key : "");
-				return 0;
-			}
-		}
-		XwaFlightParticleLight* light = &s.plight.particle_lights[group];
-		const AeronConfigNode* power = AeronConfigNode_MapGet(entry, "power_w");
-		const AeronConfigNodeType power_type = AeronConfigNode_Type(power);
-		light->power_w = (float)AeronConfigNode_Float(power, -1.0);
-		if ((power_type != AERON_CONFIG_INT && power_type != AERON_CONFIG_FLOAT) ||
-			!isfinite(light->power_w) || light->power_w < 0.0f) {
-			Aeron_LogError(
-				"xwa.remaster",
-				"%s:%d: point_lights.particle_lights.%s.power_w must be a number of watts, 0 or more", path,
-				AeronConfigNode_Line(power ? power : entry), name);
-			return 0;
-		}
-		const AeronConfigNode* fade = AeronConfigNode_MapGet(entry, "fade");
-		if (fade && AeronConfigNode_Type(fade) != AERON_CONFIG_BOOL) {
-			Aeron_LogError("xwa.remaster",
-						   "%s:%d: point_lights.particle_lights.%s.fade must be true or false", path,
-						   AeronConfigNode_Line(fade), name);
-			return 0;
-		}
-		light->fade = AeronConfigNode_Bool(fade, 0);
-		if (!fl_read_light_vector(entry, path, "particle_lights", name, "color", 1, light->color,
-								  &light->has_color)) {
-			return 0;
-		}
-		found |= 1u << (uint32_t)group;
-	}
-	for (int group = 0; group < XWA_PARTICLE_LIGHT_GROUP_COUNT; group++) {
-		if (!(found & (1u << (uint32_t)group))) {
-			Aeron_LogError("xwa.remaster", "%s: point_lights.particle_lights.%s is missing", path,
-						   XwaParticleLights_Name(group));
 			return 0;
 		}
 	}
@@ -1927,8 +1898,7 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
-	if (!fl_load_cockpit_lights_config(cf, path) || !fl_load_particle_lights_config(cf, path) ||
-		!fl_load_headlight_config(cf, path)) {
+	if (!fl_load_cockpit_lights_config(cf, path) || !fl_load_headlight_config(cf, path)) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
@@ -2057,6 +2027,50 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	s.volume_explosions.enabled = AeronConfigFile_GetBool(cf, "effects.volume_explosions", 0);
+	s.volume_explosions.size = (float)AeronConfigFile_GetFloat(cf, "effects.volume_explosion_size", 1.0);
+	if (!isfinite(s.volume_explosions.size) || s.volume_explosions.size <= 0.0f) {
+		Aeron_LogError("xwa.remaster", "%s: effects.volume_explosion_size must be above 0", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	s.volume_explosions_default = s.volume_explosions;
+	XwaLitExplosionParams* lit = &s.lit_explosions;
+	lit->authored_ev100 = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_authored_ev100", 15.0);
+	lit->smoke_lighting = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_smoke_lighting", 1.0);
+	lit->light = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_light", 1.0);
+	if (!isfinite(lit->authored_ev100) || lit->authored_ev100 < 0.0f || lit->authored_ev100 > 24.0f ||
+		!isfinite(lit->smoke_lighting) || lit->smoke_lighting <= 0.0f || !isfinite(lit->light) ||
+		lit->light < 0.0f) {
+		Aeron_LogError(
+			"xwa.remaster",
+			"%s: effects.lit_explosion_authored_ev100 must be from 0 to 24, lit_explosion_smoke_lighting "
+			"above 0, lit_explosion_light 0 or more",
+			path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	lit->sun = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_sun", 1.0);
+	lit->point_lights = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_point_lights", 1.0);
+	lit->ambient = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_ambient", 1.0);
+	if (!isfinite(lit->sun) || lit->sun < 0.0f || !isfinite(lit->point_lights) || lit->point_lights < 0.0f ||
+		!isfinite(lit->ambient) || lit->ambient < 0.0f) {
+		Aeron_LogError(
+			"xwa.remaster",
+			"%s: effects.lit_explosion_sun, lit_explosion_point_lights and lit_explosion_ambient must be "
+			"0 or more",
+			path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	s.lit_explosions_default = *lit;
+	const double pool_mb = AeronConfigFile_GetFloat(cf, "effects.volume_explosion_pool_mb", 256.0);
+	if (!isfinite(pool_mb) || pool_mb < 32.0 || pool_mb > 2048.0) {
+		Aeron_LogError("xwa.remaster", "%s: effects.volume_explosion_pool_mb must be from 32 to 2048", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	AeronVolumeEffect_SetStreaming(&(AeronVolumeEffectStreaming) { .pool_mb = (int)pool_mb });
 	s.glow_mark_emissive_strength =
 		(float)AeronConfigFile_GetFloat(cf, "effects.glow_mark_emissive_strength", 0.0);
 	if (!isfinite(s.glow_mark_emissive_strength) || s.glow_mark_emissive_strength < 1.0f) {
@@ -2245,6 +2259,13 @@ int XwaRemasterFlight_PrepareProcessAssets(AeronCommandBuffer* cmd, XwaRemasterA
 	Aeron_LogInfo("xwa.remaster", "flight HUD fonts: %d/3 tiers loaded", loaded_font_tiers);
 	if (loaded_font_tiers != 3) {
 		return 0;
+	}
+	/* The volume explosions' assets, shaders and streaming pool, so that the
+	 * first explosion doesn't wait for them. They're optional: a failure
+	 * leaves the classic explosions. */
+	(void)XwaEffectLayers_Load(assets);
+	if (s.volume_explosions.enabled && XwaVolumeExplosions_AssetCount() > 0) {
+		(void)AeronVolumeEffect_PrepareGpu();
 	}
 	/* Authored environments are optional: failures leave the classic path. */
 	return XwaRemasterEnvironment_PrepareProcess(cmd);
@@ -2583,10 +2604,6 @@ void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in) {
 			const float power = in->cockpit_lights[p].power_w;
 			s.plight.cockpit_lights[p].power_w = isfinite(power) ? fminf(fmaxf(power, 0.0f), 1.0e7f) : 0.0f;
 		}
-		for (int g = 0; g < XWA_PARTICLE_LIGHT_GROUP_COUNT; g++) {
-			const float power = in->particle_lights[g].power_w;
-			s.plight.particle_lights[g].power_w = isfinite(power) ? fminf(fmaxf(power, 0.0f), 1.0e7f) : 0.0f;
-		}
 		const float headlight_power = in->headlight.power_w;
 		s.plight.headlight.power_w =
 			isfinite(headlight_power) ? fminf(fmaxf(headlight_power, 0.0f), 1.0e8f) : 0.0f;
@@ -2648,6 +2665,54 @@ static int fl_apply_texture_filtering(const XwaFlightTextureFilteringParams* in)
 	s.mesh_sampler_configured = 1;
 	s.texture_filtering = *in;
 	return 1;
+}
+
+void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.volume_explosions;
+	}
+}
+
+void XwaRemasterFlight_GetVolumeExplosionsDefault(XwaFlightVolumeExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.volume_explosions_default;
+	}
+}
+
+void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams* in) {
+	if (!in || !fl_cfg_ensure())
+		return;
+	s.volume_explosions.enabled = in->enabled != 0;
+	s.volume_explosions.size = isfinite(in->size) && in->size > 0.0f ? in->size : s.volume_explosions.size;
+}
+
+void XwaRemasterFlight_GetLitExplosions(XwaLitExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.lit_explosions;
+	}
+}
+
+void XwaRemasterFlight_GetLitExplosionsDefault(XwaLitExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.lit_explosions_default;
+	}
+}
+
+void XwaRemasterFlight_SetLitExplosions(const XwaLitExplosionParams* in) {
+	if (!in || !fl_cfg_ensure())
+		return;
+	XwaLitExplosionParams* lit = &s.lit_explosions;
+	lit->authored_ev100 =
+		isfinite(in->authored_ev100) && in->authored_ev100 >= 0.0f && in->authored_ev100 <= 24.0f
+			? in->authored_ev100
+			: lit->authored_ev100;
+	lit->smoke_lighting =
+		isfinite(in->smoke_lighting) && in->smoke_lighting > 0.0f ? in->smoke_lighting : lit->smoke_lighting;
+	lit->light = isfinite(in->light) && in->light >= 0.0f ? in->light : lit->light;
+	lit->sun = isfinite(in->sun) && in->sun >= 0.0f ? in->sun : lit->sun;
+	lit->point_lights =
+		isfinite(in->point_lights) && in->point_lights >= 0.0f ? in->point_lights : lit->point_lights;
+	lit->ambient = isfinite(in->ambient) && in->ambient >= 0.0f ? in->ambient : lit->ambient;
 }
 
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out) {
@@ -3164,6 +3229,8 @@ static void fl_destroy_sized_resources(void) {
 	s.mb_enabled = 0;
 	s.mb_prev_snap = NULL;
 	s.snap = NULL;
+	XwaEffectLayers_Reset();
+	XwaBillboardRolls_Reset(&fl_rolls);
 	s.fsr_prev_host_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RESOURCES_RECREATED);
 }
@@ -3176,20 +3243,6 @@ static int fl_ensure(int target_w, int target_h) {
 	}
 	if (target_w <= 0 || target_h <= 0) {
 		return 0;
-	}
-	/* A rig without shared sprites builds them for each view. */
-	const int build_views = s.rig_active && !s.rig.shared_sprites ? s.rig.count : 1;
-	for (int i = 0; i < build_views; i++) {
-		if (!s.trails[i]) {
-			s.trails[i] = XwaRemasterTrails_Create();
-		}
-		if (!s.particles[i]) {
-			s.particles[i] = XwaRemasterParticles_Create();
-		}
-		if (!s.trails[i] || !s.particles[i]) {
-			Aeron_LogError("xwa.remaster", "flight: trail or particle renderer create failed");
-			return 0;
-		}
 	}
 	if (!s.hyperspace) {
 		s.hyperspace = XwaRemasterHyperspace_Create(&s.hyperspace_params, &s.hyperspace_jump);
@@ -3628,7 +3681,6 @@ static void fl_set_build_view(FlBuildView* build, const XwaRemasterFlightView* v
 	}
 	memcpy(build->history_crows, build->crows, sizeof build->history_crows);
 	memcpy(build->history_offset, build->offset, sizeof build->history_offset);
-	build->history_effect_view = build->effect_view;
 }
 
 /* Sets the frame's cameras from the game camera's view `seat`. With `rig`,
@@ -3724,10 +3776,6 @@ static void fl_set_frame_history(const XwaFlightCamera* previous_cam,
 		for (int axis = 0; axis < 3; axis++) {
 			build->history_offset[axis] = previous.camera.pos[axis] - previous_seat->camera.pos[axis];
 		}
-		XwaRemasterEffectView_Main(&build->history_effect_view, &previous, build->history_crows);
-		build->history_effect_view.view_mask = build->view_mask;
-		build->history_effect_view.focal_x_px =
-			rig ? build->history_effect_view.focal_y_px : build->history_effect_view.focal_x_px;
 	}
 }
 
@@ -3760,6 +3808,49 @@ int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const i
 		return 0;
 	AeronWorld_LocalI32(view->origin_world, world, local);
 	return XwaRemasterFlight_ProjectLocal(view, local, out_x, out_y, out_depth);
+}
+
+void XwaRemasterFlight_SetEditorHides(int hide) { s.editor_hides = hide != 0; }
+
+void XwaRemasterFlight_SetEditorShowsCraft(int show) { s.editor_shows_craft = show != 0; }
+
+void XwaRemasterFlight_ResetUpscalerHistory(void) { fl_request_fsr_reset(FL_FSR_RESET_EDITOR_CAMERA); }
+
+int XwaRemasterFlight_GetSeatView(XwaRemasterFlightView* out) {
+	if (!s.world_drawn)
+		return 0;
+	*out = s.seat_view;
+	return 1;
+}
+
+int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out) {
+	if (!s.world_drawn)
+		return 0;
+	*out = s.center_view;
+	return 1;
+}
+
+int XwaRemasterFlight_PixelRay(const XwaRemasterFlightView* view, float x, float y, double origin_world[3],
+							   float direction[3]) {
+	if (!view || view->viewport.width <= 0 || view->viewport.height <= 0)
+		return 0;
+	const float ndc_x = 2.0f * (x - (float)view->viewport.x) / (float)view->viewport.width - 1.0f;
+	const float ndc_y = 1.0f - 2.0f * (y - (float)view->viewport.y) / (float)view->viewport.height;
+	/* XwaRemasterFlight_ProjectView, the other way */
+	const float eye[3] = { (ndc_x - view->camera.proj_x_offset) * tanf(view->camera.h_half_rad),
+						   -(ndc_y - view->camera.proj_y_offset) * tanf(view->camera.v_half_rad), 1.0f };
+	float rows[9], length = 0.0f;
+	fl_quat_to_mat3(view->camera.ori, rows);
+	for (int axis = 0; axis < 3; axis++) {
+		direction[axis] = rows[axis] * eye[0] + rows[3 + axis] * eye[1] + rows[6 + axis] * eye[2];
+		length += direction[axis] * direction[axis];
+	}
+	length = sqrtf(length);
+	for (int axis = 0; axis < 3; axis++) {
+		direction[axis] /= length;
+		origin_world[axis] = (double)view->origin_world[axis] + (double)view->camera.pos[axis];
+	}
+	return 1;
 }
 
 int XwaRemasterFlight_ProjectView(const XwaRemasterFlightView* view, const float eye[3], float* out_x,
@@ -4126,7 +4217,7 @@ static const XwaFlightObject* fl_cockpit_anchor(const XwaSnapshot* snap, const X
 }
 
 static int fl_cockpit_drawn(const XwaSnapshot* snap, const XwaFlightCamera* cam) {
-	if (!snap || !cam || !snap->cockpit_valid || cam->external || cam->film_overlay) {
+	if (!snap || !cam || !snap->cockpit_valid || cam->external || cam->film_overlay || s.editor_hides) {
 		return 0;
 	}
 	if (cam->in_hangar) {
@@ -4654,6 +4745,9 @@ static void fl_bb_push(const FlBuildView* build, const FlBillboardGeometry* g, c
 	if (b->has_prev)
 		memcpy(b->prev_corners, prev_corners, sizeof b->prev_corners);
 	b->build = (uint8_t)(build - s.build);
+	b->sixway = NULL;
+	b->sixway_time = 0.0f;
+	b->item = NULL;
 }
 
 static const XwaFlightObject* fl_bb_previous_object(uint32_t snap_index) {
@@ -4672,9 +4766,11 @@ static int fl_object_billboard_candidate(const XwaFlightObject* f, const XwaFlig
 }
 
 static float fl_object_billboard_emissive_strength(const XwaFlightObject* f) {
-	/* The map has no bloom pass, so retain its established LDR appearance. */
-	if (!s.map_present && f->genus == XWA_SNAP_GENUS_EXPLOSION)
+	/* Only the superlaser's glow gets here: the effects draw the other objects of the explosion genus. The
+	 * map has no bloom pass, so retain its established LDR appearance. */
+	if (!s.map_present && f->genus == XWA_SNAP_GENUS_EXPLOSION) {
 		return s.explosion_genus_emissive_strength;
+	}
 	return 1.0f;
 }
 
@@ -4700,38 +4796,21 @@ static int fl_object_billboard_geometry(const XwaFlightObject* f, const XwaFligh
 					 delta_world[2] - offset[2], v);
 	if (v[2] < 1.0f)
 		return 0;
-	float z = v[2];
-	if (type == XWA_SNAP_TYPE_EXPLOSION_2006) {
-		z -= (float)f->type_specific_w;
-		if (z <= 0.0f)
-			z = 1.0f;
-	}
-	uint16_t base;
-	if (f->source_object_type == XWA_SNAP_TYPE_SSD && type == XWA_SNAP_TYPE_EXPLOSION_2006) {
-		base = 0xffffu;
-	} else {
-		base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
-		if (base == 0)
-			return 0;
-	}
+	/* debris and the superlaser's glow; the explosions are drawn by their effects (effect_layers.h) */
+	const float z = v[2];
+	const uint16_t base = XwaRemasterFlight_ClassicBillboardBaseSize(f->instance_extent, type, maxb);
+	if (base == 0)
+		return 0;
 	float proj = (float)maxb * (float)base / z;
-	if (!(cam->death_star_mode && type == XWA_SNAP_TYPE_EXPLOSION_2006) && proj > 1024.0f)
+	if (proj > 1024.0f)
 		proj = 1024.0f;
 	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
 	const float px2vw = z / ps;
 	out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
 	out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
-	const float zs = z / v[2];
-	out->center[0] = v[0] * zs;
-	out->center[1] = v[1] * zs;
-	out->center[2] = z;
+	memcpy(out->center, v, sizeof out->center);
 	out->rot = fl_billboard_roll(f, f->slot_class == XWA_SNAP_SLOT_TRANSIENT, world_to_view);
 	out->depth_bias = 0.0f;
-	if (type >= XWA_SNAP_TYPE_EXPLOSION_2000 && type < XWA_SNAP_TYPE_EXPLOSION_2006) {
-		const float pull = (float)((w > h ? w : h) << 8);
-		if (pull < z)
-			out->depth_bias = pull;
-	}
 	return 1;
 }
 
@@ -4746,9 +4825,16 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 	FlBillboardGeometry geometry;
 	if (!fl_object_billboard_geometry(f, cam, build->crows, build->offset, &geometry))
 		return;
+	/* the roll, steady from frame to frame, and the one it had on the frame before */
+	float previous_roll = 0.0f;
+	int has_previous_roll = 0;
+	geometry.rot = XwaBillboardRolls_Follow(&fl_rolls, f->slot, f->signature, f->object_type, (int)(build - s.build),
+											build->crows, geometry.rot, history_cam ? history_world_to_view : NULL,
+											&previous_roll, &has_previous_roll);
 	XwaAssetRef ref;
-	if (!fl_resolve_type_frame(assets, f->object_type, f->type_specific_0, &ref))
+	if (!fl_resolve_type_frame(assets, f->object_type, f->type_specific_0, &ref)) {
 		return;
+	}
 	float previous_corners[4][3];
 	const float (*previous_corners_ptr)[3] = NULL;
 	const XwaFlightObject* pf = fl_bb_previous_object(snap_index);
@@ -4757,6 +4843,9 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 		FlBillboardGeometry previous_geometry;
 		if (fl_object_billboard_geometry(pf, history_cam, history_world_to_view, build->history_offset,
 										 &previous_geometry)) {
+			if (has_previous_roll) {
+				previous_geometry.rot = previous_roll;
+			}
 			fl_bb_geometry_corners_local(&previous_geometry, history_cam, history_world_to_view,
 										 build->history_offset, previous_corners);
 			previous_corners_ptr = previous_corners;
@@ -4768,110 +4857,47 @@ static void fl_derive_object_billboard(const FlBuildView* build, const XwaFlight
 			   fl_object_billboard_emissive_strength(f));
 }
 
-static int fl_wreck_flame_base_geometry(const XwaFlightObject* f, const XwaFlightCamera* cam,
-										const float world_to_view[9], const float offset[3],
-										FlBillboardGeometry* out, uint8_t mesh_types[XWA_SNAP_MAX_MESH_SLOTS],
-										int* mesh_count) {
-	if (!f->has_craft || f->anim_frame == 0)
-		return 0;
-	*mesh_count = XwaSnapshotExport_ModelMeshTypes(f->object_type, mesh_types);
-	if (*mesh_count == 0)
-		return 0;
-	int w = 0, h = 0, maxb = 0;
-	if (!XwaSnapshotExport_ModelTexFrame(XWA_SNAP_TYPE_FLAME_2008, f->anim_frame, &w, &h, &maxb) ||
-		maxb <= 0) {
-		return 0;
-	}
-	float delta_world[3];
-	AeronWorld_DeltaI32(f->world_pos, cam->world_pos, delta_world);
-	fl_world_to_view(world_to_view, delta_world[0] - offset[0], delta_world[1] - offset[1],
-					 delta_world[2] - offset[2], out->center);
-	if (out->center[2] < 1.0f)
-		return 0;
-	float proj = (float)maxb * 256.0f / out->center[2];
-	if (proj > 1024.0f)
-		proj = 1024.0f;
-	const float ps = cam->proj_scale > 0.0f ? cam->proj_scale : 512.0f;
-	const float px2vw = out->center[2] / ps;
-	out->half_w = (float)w * proj * (1.0f / 512.0f) * px2vw;
-	out->half_h = (float)h * proj * (1.0f / 512.0f) * px2vw;
-	out->rot = fl_billboard_roll(f, 0, world_to_view);
-	out->depth_bias = 0.0f;
-	return 1;
-}
-
-/* Wreck flames (Damage_QueueCraftBillboards mirror): one type-2008
- * sprite per destroyed MESH_Fuselage slot, all at the object center,
- * the object's roll accumulating onto the billboard angle per flame,
- * frame from the anim_frame byte (componentState[49] originally), base size 256. */
-static void fl_derive_wreck_flames(const FlBuildView* build, const XwaFlightObject* f, uint32_t snap_index,
-								   XwaRemasterAssets* assets, const XwaFlightCamera* history_cam) {
-	const XwaFlightCamera* cam = &s.snap->flight_camera;
-	const float* history_world_to_view = build->history_crows;
-	uint8_t mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
-	int mesh_count = 0;
-	FlBillboardGeometry base_geometry;
-	if (!fl_wreck_flame_base_geometry(f, cam, build->crows, build->offset, &base_geometry, mesh_types,
-									  &mesh_count))
-		return;
-	XwaAssetRef ref;
-	if (!fl_resolve_type_frame(assets, XWA_SNAP_TYPE_FLAME_2008, f->anim_frame, &ref))
-		return;
-
-	FlBillboardGeometry previous_base;
-	uint8_t previous_mesh_types[XWA_SNAP_MAX_MESH_SLOTS];
-	float previous_rot[XWA_SNAP_MAX_MESH_SLOTS];
-	uint8_t previous_flame[XWA_SNAP_MAX_MESH_SLOTS] = { 0 };
-	int previous_mesh_count = 0;
-	const XwaFlightObject* pf = fl_bb_previous_object(snap_index);
-	const int have_previous_base =
-		pf && pf->object_type == f->object_type && history_cam && pf->slot_class == XWA_SNAP_SLOT_MAIN &&
-		pf->genus == XWA_SNAP_GENUS_SALVAGE_JUNK &&
-		fl_wreck_flame_base_geometry(pf, history_cam, history_world_to_view, build->history_offset,
-									 &previous_base, previous_mesh_types, &previous_mesh_count);
-	if (have_previous_base) {
-		float rot = previous_base.rot;
-		const float roll_rad = (float)(int16_t)pf->roll * FL_Q16_TO_RAD;
-		for (int mesh = 0; mesh < previous_mesh_count; mesh++) {
-			if (previous_mesh_types[mesh] == XWA_SNAP_MESH_FUSELAGE &&
-				XwaFlightObject_ComponentState(pf, mesh) == 0) {
-				rot += roll_rad;
-				previous_rot[mesh] = rot;
-				previous_flame[mesh] = 1;
-			}
-		}
-	}
-
-	const float roll_rad = (float)(int16_t)f->roll * FL_Q16_TO_RAD;
-	float rot = base_geometry.rot;
-	for (int mesh = 0; mesh < mesh_count; mesh++) {
-		if (mesh_types[mesh] != XWA_SNAP_MESH_FUSELAGE || XwaFlightObject_ComponentState(f, mesh) != 0) {
-			continue;
-		}
-		rot += roll_rad; /* classic: billboardAngle += roll per queued flame */
-		FlBillboardGeometry geometry = base_geometry;
-		geometry.rot = rot;
-		float previous_corners[4][3];
-		const float (*previous_corners_ptr)[3] = NULL;
-		if (have_previous_base && mesh < previous_mesh_count && previous_flame[mesh]) {
-			FlBillboardGeometry previous_geometry = previous_base;
-			previous_geometry.rot = previous_rot[mesh];
-			fl_bb_geometry_corners_local(&previous_geometry, history_cam, history_world_to_view,
-										 build->history_offset, previous_corners);
-			previous_corners_ptr = previous_corners;
-		}
-		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous_corners_ptr, 1.0f);
-	}
-}
-
 static int fl_bb_depth_cmp(const void* pa, const void* pb) {
 	const float za = ((const FlBillboard*)pa)->center[2];
 	const float zb = ((const FlBillboard*)pb)->center[2];
 	return za < zb ? 1 : (za > zb ? -1 : 0);
 }
 
-/* Derives the billboards of entry `i`: a transient object, or an explosion,
- * debris or salvage of the main slots. */
+static void fl_view_frustums(float frustums[][5][4]);
+
+void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]) {
+	XwaLitExplosions_SetFixedLight(scene, world_to_view, &s.lit_explosions);
+}
+
+/* Picks the volume layers of the effects that are drawn as
+ * volumes (the nearest, up to the scene's limit). Off on the map, or when the
+ * setting is off or the effects have no volumes. */
+static void fl_select_volume_explosions(const XwaSnapshot* snap) {
+	if (!s.volume_explosions.enabled || s.map_present || !XwaVolumeExplosions_AssetCount()) {
+		XwaVolumeExplosions_Skip();
+		return;
+	}
+	const XwaFlightCamera* cam = &snap->flight_camera;
+	float camera_local[3];
+	AeronWorld_LocalI32(s.origin_world, cam->world_pos, camera_local);
+	/* only explosions some view sees get volumes */
+	float frustums[AERON_MAX_VIEWS][5][4];
+	fl_view_frustums(frustums);
+	XwaVolumeExplosions_Begin(s.origin_world, camera_local, (const float (*)[5][4])frustums, s.view_count,
+							  s.volume_explosions.size);
+	/* a layer that gets no volume draws its fallback instead */
+	for (int i = 0; i < XwaEffectLayers_VolumeCount(); i++) {
+		const XwaEffectVolumeLayer* v = XwaEffectLayers_Volume(i);
+		const int32_t world[3] = { (int32_t)lround(v->world[0]), (int32_t)lround(v->world[1]),
+								   (int32_t)lround(v->world[2]) };
+		XwaVolumeExplosions_AddLayer(v->id, v->asset, world, v->half_size, v->volume_frame, v->rotation);
+	}
+	XwaVolumeExplosions_Select();
+}
+
+/* Derives the billboards of entry `i`: a transient object, or an explosion
+ * or debris of the main slots. A dying craft's flames (group 2008) come
+ * from the stock `dying` effect. */
 static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapshot* snap, uint32_t i,
 									   XwaRemasterAssets* assets, const XwaFlightCamera* history_cam) {
 	const XwaFlightObject* f = &snap->flight_objects[i];
@@ -4881,17 +4907,113 @@ static void fl_derive_billboard_object(const FlBuildView* build, const XwaSnapsh
 	if (!fl_object_in_render_region(f, cam->region)) {
 		return;
 	}
+	if (XwaEffectLayers_Draws(f)) {
+		return; /* drawn by its effect (fl_derive_effect_items) */
+	}
 	if (f->slot_class == XWA_SNAP_SLOT_TRANSIENT) {
 		if (f->genus == XWA_SNAP_GENUS_DEBRIS && cam->external) {
 			return; /* classic hides transient debris externally */
 		}
 		fl_derive_object_billboard(build, f, i, assets, history_cam);
-	} else if (f->slot_class == XWA_SNAP_SLOT_MAIN) {
-		if (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS) {
-			fl_derive_object_billboard(build, f, i, assets, history_cam);
-		} else if (f->genus == XWA_SNAP_GENUS_SALVAGE_JUNK) {
-			fl_derive_wreck_flames(build, f, i, assets, history_cam);
+	} else if (f->slot_class == XWA_SNAP_SLOT_MAIN &&
+			   (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS)) {
+		fl_derive_object_billboard(build, f, i, assets, history_cam);
+	}
+}
+
+/* Adds the items of the effects (effect_layers.h) for build
+ * view `build`: six-way sprites, flat sprites and shockwaves. They're sorted
+ * by depth with the other billboards. The six-way sprites, and the flat
+ * sprites that come from the pool, are drawn in that order into the
+ * six-way sprites' off-screen buffer (fl_submit_sixway, fl_submit_flat_sprite). `history_cam`
+ * is as for fl_derive_billboards. */
+static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* assets,
+								   const XwaFlightCamera* history_cam) {
+	const XwaFlightCamera* cam = &s.snap->flight_camera;
+	float camera_local[3], history_local[3];
+	AeronWorld_LocalI32(s.origin_world, cam->world_pos, camera_local);
+	if (history_cam) {
+		AeronWorld_LocalI32(s.origin_world, history_cam->world_pos, history_local);
+	}
+	for (int axis = 0; axis < 3; axis++) {
+		camera_local[axis] += build->offset[axis];
+		history_local[axis] = history_cam ? history_local[axis] + build->history_offset[axis] : 0.0f;
+	}
+	for (int i = 0; i < XwaEffectLayers_ItemCount(); i++) {
+		const XwaEffectItem* item = XwaEffectLayers_Item(i);
+		if (s.map_present && item->kind == XWA_EFFECT_ITEM_SHOCKWAVE) {
+			continue; /* the map draws no shockwaves */
 		}
+		if (!s.map_present && item->fallback_for_volume &&
+			XwaVolumeExplosions_LayerDrawn(item->fallback_for_volume)) {
+			continue; /* the volume itself is drawn */
+		}
+		FlBillboardGeometry geometry;
+		memset(&geometry, 0, sizeof geometry);
+		fl_world_to_view(build->crows, item->scene_pos[0] - camera_local[0],
+						 item->scene_pos[1] - camera_local[1], item->scene_pos[2] - camera_local[2],
+						 geometry.center);
+		if (geometry.center[2] < 1.0f && item->kind != XWA_EFFECT_ITEM_SHOCKWAVE) {
+			continue;
+		}
+		geometry.half_w = item->half_width;
+		geometry.half_h = item->half_height;
+		geometry.rot = item->roll;
+		if (item->kind != XWA_EFFECT_ITEM_SIXWAY_SPRITE && item->flat < 0) {
+			continue;
+		}
+		XwaAssetRef ref;
+		memset(&ref, 0, sizeof ref);
+		/* for motion blur: its corners on the frame before, facing that frame's camera */
+		float previous_corners[4][3];
+		const float (*previous)[3] = NULL;
+		if (item->has_previous && history_cam && item->kind != XWA_EFFECT_ITEM_SHOCKWAVE) {
+			FlBillboardGeometry before = geometry;
+			fl_world_to_view(build->history_crows, item->previous_scene_pos[0] - history_local[0],
+							 item->previous_scene_pos[1] - history_local[1],
+							 item->previous_scene_pos[2] - history_local[2], before.center);
+			before.half_w = item->previous_half_width;
+			before.half_h = item->previous_half_height;
+			before.rot = item->previous_roll;
+			if (before.center[2] >= 1.0f) {
+				fl_bb_geometry_corners_local(&before, history_cam, build->history_crows,
+											 build->history_offset, previous_corners);
+				previous = previous_corners;
+			}
+		}
+		/* A volume's own flipbook is as bright as its volume. aeron multiplies a texel by the flipbook's
+		 * brightness, which gives the volume's radiance, and the lit explosions' brightness scales it to
+		 * the scene's. A flat sprite shows a texel of 1 at the classic image radiance times the emissive
+		 * scale (billboards3d.c), so the strength divides by that. The map has no bloom pass, so it shows the
+		 * stored texels, without the brightness. */
+		float strength = 1.0f;
+		const float image = XwaRemaster_ClassicRadiance() * AeronScene_EmissiveScale();
+		if (!s.map_present && item->volume_flipbook && image > 0.0f) {
+			strength = XwaLitExplosions_Brightness(&s.lit_explosions) / image;
+		}
+		/* The map has no bloom pass, so a colour above 1 is scaled down until its brightest channel is 1,
+		 * which keeps its hue. The item's colour already includes its opacity. */
+		const float brightest = fmaxf(fmaxf(item->color[0], item->color[1]), item->color[2]);
+		if (s.map_present && brightest > item->opacity && brightest > 0.0f) {
+			strength = item->opacity / brightest;
+		}
+		if (s.map_present && item->kind != XWA_EFFECT_ITEM_SIXWAY_SPRITE) {
+			strength /= AeronFlipbookPool_Brightness(XwaEffectLayers_Pool(), item->flat);
+		}
+		const uint32_t index = s.bb_count;
+		fl_bb_push(build, &geometry, &ref, 0xffffffffu, previous, strength);
+		if (s.bb_count == index) {
+			continue;
+		}
+		FlBillboard* b = &s.bb[index];
+		b->item = item;
+		b->sixway = item->sixway;
+		b->sixway_time = item->time;
+		/* an effect's sprite takes its brightness from its tint, not from the billboard's strength */
+		for (int c = 0; c < 3; c++) {
+			b->tint[c] = item->color[c] * strength;
+		}
+		b->tint[3] = item->opacity;
 	}
 }
 
@@ -4903,6 +5025,7 @@ static void fl_derive_billboards(const XwaSnapshot* snap, XwaRemasterAssets* ass
 	static const XwaFlightObjectList lists[] = { XWA_SNAP_LIST_EXPLOSION, XWA_SNAP_LIST_DEBRIS,
 												 XWA_SNAP_LIST_TRANSIENT };
 	s.bb_count = 0;
+	s.bb_count = 0;
 	for (uint32_t b = 0; b < s.build_count; b++) {
 		const uint32_t first = s.bb_count;
 		for (uint32_t li = 0; li < sizeof lists / sizeof lists[0]; li++) {
@@ -4911,6 +5034,7 @@ static void fl_derive_billboards(const XwaSnapshot* snap, XwaRemasterAssets* ass
 										   history_cam);
 			}
 		}
+		fl_derive_effect_items(&s.build[b], assets, history_cam);
 		/* Classic flush order: back-to-front across the whole set. A view
 		 * only draws the billboards of its own build view. */
 		qsort(s.bb + first, s.bb_count - first, sizeof s.bb[0], fl_bb_depth_cmp);
@@ -4939,10 +5063,6 @@ static void fl_derive_billboards(const XwaSnapshot* snap, XwaRemasterAssets* ass
 
 static const int fl_lens_frame[FL_LENS_RINGS] = { 3, 4, 5, 4, 7, 8, 7 };
 static const float fl_lens_size[FL_LENS_RINGS] = { 256.0f, 160.0f, 128.0f, 96.0f, 256.0f, 256.0f, 96.0f };
-/* flareSpriteOrColor (renderer.c @ 0x5FF538): faint white overrides
- * for the explosion-flash window, indexed by flare frame. */
-static const uint32_t fl_lens_flash_argb[6] = { 0x08ffffffu, 0x16ffffffu, 0x32ffffffu,
-												0x32ffffffu, 0x16ffffffu, 0x16ffffffu };
 
 /* Adds a flare source to `view`, if the source is on that view's screen. */
 static void fl_lens_add_source(int view, const float anchor_local[3], uint32_t argb) {
@@ -5027,34 +5147,15 @@ static void fl_derive_view_lens_sources(const XwaSnapshot* snap, int view,
 		 * with it -> opaque white (the sprite as authored). */
 		fl_lens_add_source(view, anchor, 0xffffffffu);
 	}
+}
 
-	/* Explosion flashes: the render walk's case-13 window (current-region
-	 * MAIN slots only — transient sparks never queue flares). */
-	for (uint32_t k = 0; k < snap->flight_list_count[XWA_SNAP_LIST_EXPLOSION] && *count < FL_MAX_LENS_SOURCES;
-		 k++) {
-		const XwaFlightObject* f = &snap->flight_objects[snap->flight_lists[XWA_SNAP_LIST_EXPLOSION][k]];
-		if (!fl_object_in_render_region(f, cam->region) || f->slot_class != XWA_SNAP_SLOT_MAIN ||
-			f->genus != XWA_SNAP_GENUS_EXPLOSION) {
-			continue;
-		}
-		if (f->object_type <= XWA_SNAP_TYPE_EXPLOSION_2000 || f->object_type > XWA_SNAP_TYPE_EXPLOSION_2006) {
-			continue;
-		}
-		const int flare_frame =
-			XwaSnapshotExport_ModelFrameCount(f->object_type) - 4 - (int)f->type_specific_0;
-		if (flare_frame < 0 || flare_frame > 5) {
-			continue;
-		}
-		float v[3];
-		float delta_world[3];
-		AeronWorld_DeltaI32(f->world_pos, cam->world_pos, delta_world);
-		fl_world_to_view(crows, delta_world[0], delta_world[1], delta_world[2], v);
-		if (v[2] <= 0.0f || v[2] >= 16384.0f) {
-			continue; /* classic viewZ < 0x4000 */
-		}
-		float local[3];
-		fl_object_local(f, local);
-		fl_lens_add_source(view, local, fl_lens_flash_argb[flare_frame]);
+/* Adds the lens flares of the effects' flashes to view `view`. A
+ * strength of 1 gives a flare as bright as a sun's. */
+static void fl_derive_effect_lens_sources(int view) {
+	for (int i = 0; i < XwaEffectLayers_FlareCount() && s.lens_src_count[view] < FL_MAX_LENS_SOURCES; i++) {
+		const XwaEffectFlare* flare = XwaEffectLayers_Flare(i);
+		const float alpha = fminf(flare->strength, 1.0f) * 255.0f + 0.5f;
+		fl_lens_add_source(view, flare->scene_pos, ((uint32_t)alpha << 24) | 0x00ffffffu);
 	}
 }
 
@@ -5067,6 +5168,7 @@ static void fl_derive_lens_flares(const XwaSnapshot* snap, XwaRemasterAssets* as
 	uint32_t total = 0;
 	for (int view = 0; enabled && view < s.view_count; view++) {
 		fl_derive_view_lens_sources(snap, view, authored);
+		fl_derive_effect_lens_sources(view);
 		total += s.lens_src_count[view];
 	}
 	if (total == 0) {
@@ -5218,17 +5320,12 @@ static void fl_submit_lens_flares(const XwaSnapshot* snap) {
 /* Start the frame's light pool for the frame's views: the frustum planes of
  * each view (as the scene's culling, without the far plane; dot(xyz, p) + w
  * is the signed distance, positive inside) and the centre view's position. */
-static void fl_begin_point_lights(void) {
-	s.pl_cand_count = 0;
-	s.pl_cand_dropped = 0;
-	s.pl_invalid_count = 0;
-	s.pl_pool_count = 0;
-	s.pl_model_count = 0;
-	memset(s.pl_culled, 0, sizeof s.pl_culled);
-	memset(s.pl_dropped, 0, sizeof s.pl_dropped);
-	s.pl_view_count = s.view_count;
+/* The views' frustums, five planes each (no far plane), normalised so a
+ * point's signed distance is in world units: a sphere is outside a view
+ * when it lies wholly behind one of its planes. */
+static void fl_view_frustums(float frustums[][5][4]) {
 	for (int view = 0; view < s.view_count; view++) {
-		float (*frustum)[4] = s.pl_frustum[view];
+		float (*frustum)[4] = frustums[view];
 		const float* m = s.views[view].view_proj;
 		for (int k = 0; k < 4; k++) {
 			const float w = m[12 + k];
@@ -5247,6 +5344,18 @@ static void fl_begin_point_lights(void) {
 			}
 		}
 	}
+}
+
+static void fl_begin_point_lights(void) {
+	s.pl_cand_count = 0;
+	s.pl_cand_dropped = 0;
+	s.pl_invalid_count = 0;
+	s.pl_pool_count = 0;
+	s.pl_model_count = 0;
+	memset(s.pl_culled, 0, sizeof s.pl_culled);
+	memset(s.pl_dropped, 0, sizeof s.pl_dropped);
+	s.pl_view_count = s.view_count;
+	fl_view_frustums(s.pl_frustum);
 	memcpy(s.pl_eye, s.center_view.camera.pos, sizeof s.pl_eye);
 }
 
@@ -5388,40 +5497,13 @@ static int fl_is_player_craft(const XwaSnapshot* snap, uint16_t slot, uint16_t s
 		   signature == snap->hud.player_signature;
 }
 
-/* The group of a particle effect's light (XwaParticleLightGroup): only
- * the cockpit hits create effects 4 and 2. */
-static XwaParticleLightGroup fl_particle_light_group(const XwaSnapshot* snap,
-													 const XwaParticleEffect* effect) {
-	if (effect->effect_type == 4) {
-		return XWA_PARTICLE_LIGHT_COCKPIT_SPARKS;
-	}
-	if (effect->effect_type == 2) {
-		return XWA_PARTICLE_LIGHT_COCKPIT_SMOKE;
-	}
-	return effect->source_kind == XWA_PARTICLE_SOURCE_OBJECT &&
-				   fl_is_player_craft(snap, effect->owner_slot, effect->owner_signature)
-			   ? XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE
-			   : XWA_PARTICLE_LIGHT_CRAFT_DAMAGE;
-}
-
-/* A group's light is a Blender point light: P watts give P * 683 / (4 pi)
- * candela, which the scene takes at 683 lm/W (AERON_SCENE_LUMENS_PER_WATT).
- * With fade, it dims linearly over the effect's life. */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaParticleEffect* effect,
-									const float pos[3], float exposure, AeronSceneLight* out) {
-	if (!s.plight.model_lights) {
-		return -1;
-	}
-	const XwaParticleLightGroup index = fl_particle_light_group(snapshot, effect);
-	const XwaParticleLight* mod = &snapshot->particle_lights[index];
-	const XwaFlightParticleLight* d = &s.plight.particle_lights[index];
-	const float power_w = mod->has_power ? mod->power_w : d->power_w;
-	float fade = 1.0f;
-	if ((mod->has_fade ? mod->fade : d->fade) && effect->lifetime_ticks > 0) {
-		fade = 1.0f - (float)effect->age_ticks / (float)effect->lifetime_ticks;
-		fade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
-	}
-	if (!(power_w > 0.0f) || !(fade > 0.0f)) {
+/* A light of `watts` per channel times `scale`, at `pos` in scene units, with a radius of `radius` scene units:
+ * a Blender point light, where P watts give P * 683 / (4 pi) candela, which the scene takes at 683 lm/W
+ * (AERON_SCENE_LUMENS_PER_WATT). Returns 0 when it gives no light. */
+static int fl_watts_light(const float watts[3], float radius, float scale, const float pos[3], float exposure,
+						  AeronSceneLight* out) {
+	const float peak = fmaxf(fmaxf(watts[0], watts[1]), watts[2]) * scale;
+	if (!(peak > 0.0f)) {
 		return 0;
 	}
 	const float u = AERON_OPT_UNITS_PER_METER;
@@ -5431,17 +5513,23 @@ int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaPartic
 		transform[r * 4 + 3] = pos[r];
 	}
 	transform[15] = 1.0f;
-	AeronFlightLight light;
-	memset(&light, 0, sizeof light);
+	AeronFlightLight source;
+	memset(&source, 0, sizeof source);
 	for (int c = 0; c < 3; c++) {
-		light.color[c] = mod->has_color ? mod->color[c]
-						 : d->has_color ? d->color[c]
-										: XwaRemaster_SrgbToLinear(c < 2 ? 1.0f : 0.75f);
+		source.color[c] = watts[c] * scale / peak;
 	}
-	light.intensity = power_w * 683.0f / (4.0f * 3.14159265f) * fade;
-	light.shape = AERON_FLIGHT_LIGHT_POINT;
-	const float scale = 1.0f / AERON_SCENE_LUMENS_PER_WATT;
-	return AeronScene_FlightLight(&light, transform, u, scale, exposure, out) ? 1 : 0;
+	source.intensity = peak * 683.0f / (4.0f * 3.14159265f);
+	source.source_radius = radius / u;
+	source.shape = AERON_FLIGHT_LIGHT_POINT;
+	return AeronScene_FlightLight(&source, transform, u, 1.0f / AERON_SCENE_LUMENS_PER_WATT, exposure, out) ? 1 : 0;
+}
+
+int XwaRemasterFlight_EmitterLight(const XwaEffectPointLight* light, const float pos[3], float scale, float exposure,
+								   AeronSceneLight* out) {
+	if (!s.plight.model_lights) {
+		return -1;
+	}
+	return fl_watts_light(light->rgb, light->radius, scale, pos, exposure, out);
 }
 
 /* The scale of the light of an explosion at `local`. While the cockpit is
@@ -5465,6 +5553,57 @@ static float fl_cockpit_explosion_light_scale(int cockpit_drawn, const float loc
 		return 1.0f;
 	}
 	return scale + (1.0f - scale) * (distance_m - near_m) / near_m;
+}
+
+/* Adds the lights of the effects. Each light carries its effect's id, so it doesn't light that effect's own
+ * six-way sprites. A light from a six-way flipbook or a volume is scaled by the brightness and light settings
+ * of lit explosions. A light from a curve is in watts, like a particle light. An emitter's light in a
+ * cockpit's effect lights the cockpit: it's there only while the cockpit is drawn, it isn't dimmed near the
+ * eye, and the pool always keeps it. The other lights are dimmed near the eye while the cockpit is drawn
+ * (fl_cockpit_explosion_light_scale). */
+static void fl_add_effect_lights(int cockpit_drawn) {
+	const float exposure = XwaRemasterFlight_Exposure();
+	const float flipbook_strength = XwaLitExplosions_Brightness(&s.lit_explosions) * s.lit_explosions.light;
+	for (int i = 0; i < XwaEffectLayers_LightCount(); i++) {
+		const XwaEffectPointLight* l = XwaEffectLayers_Light(i);
+		if (l->cockpit && !cockpit_drawn) {
+			continue;
+		}
+		const float near_scale = l->cockpit ? 1.0f : fl_cockpit_explosion_light_scale(cockpit_drawn, l->scene_pos);
+		AeronSceneLight light;
+		memset(&light, 0, sizeof light);
+		if (l->kind == XWA_EFFECT_POINT_LIGHT_FLIPBOOK) {
+			float peak = 0.0f;
+			for (int c = 0; c < 3; c++) {
+				light.color[c] = l->rgb[c] * flipbook_strength * near_scale;
+				peak = fmaxf(peak, light.color[c]);
+			}
+			if (!(peak > 0.0f)) {
+				continue;
+			}
+			memcpy(light.pos, l->scene_pos, sizeof light.pos);
+			light.source_radius = l->radius > 0.01f ? l->radius : 0.01f;
+			light.radius = sqrtf(peak * exposure / AERON_SCENE_LIGHT_CUTOFF);
+			if (!(light.radius > light.source_radius)) {
+				continue;
+			}
+		} else if (l->kind == XWA_EFFECT_POINT_LIGHT_PARTICLES) {
+			const int lit = XwaRemasterFlight_EmitterLight(l, l->scene_pos, near_scale, exposure, &light);
+			if (lit < 0) {
+				/* without model lights, the original game's light of a particle effect */
+				const float intensity = 125.0f;
+				const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
+				fl_pl_push(l->scene_pos, cxi);
+			}
+			if (lit <= 0) {
+				continue;
+			}
+		} else if (!fl_watts_light(l->rgb, l->radius, near_scale, l->scene_pos, exposure, &light)) {
+			continue;
+		}
+		light.effect = l->effect_id;
+		fl_pool_add(&light, 0, l->cockpit);
+	}
 }
 
 static void fl_derive_point_lights(const XwaSnapshot* snap) {
@@ -5501,6 +5640,9 @@ static void fl_derive_point_lights(const XwaSnapshot* snap) {
 			(f->object_type == XWA_SNAP_TYPE_FALCON2 && cam->death_star_mode && snap->dir_light_count == 0);
 		if (!gate) {
 			continue;
+		}
+		if (XwaEffectLayers_Draws(f)) {
+			continue; /* its effect has its own light (fl_add_effect_lights) */
 		}
 		float color[3];
 		float intensity = 0.0f;
@@ -5553,32 +5695,7 @@ static void fl_derive_point_lights(const XwaSnapshot* snap) {
 			}
 		}
 	}
-	/* The lights of the particle effects on objects
-	 * (Particle_AppendObjectEffectPointLights). The pool always keeps the
-	 * cockpit sparks and smoke. */
-	const float exposure = XwaRemasterFlight_Exposure();
-	for (uint32_t i = 0; i < snap->particle_effect_count; i++) {
-		const XwaParticleEffect* effect = &snap->particle_effects[i];
-		if (!effect->point_light || effect->source_kind != XWA_PARTICLE_SOURCE_OBJECT ||
-			effect->render_region != cam->region) {
-			continue;
-		}
-		float local[3];
-		AeronWorld_LocalPointI32F32(s.origin_world, effect->emitter_world_pos.base,
-									effect->emitter_world_pos.offset, local);
-		AeronSceneLight light;
-		const int mod_light = XwaRemasterFlight_ParticleLight(snap, effect, local, exposure, &light);
-		if (mod_light > 0) {
-			const XwaParticleLightGroup group = fl_particle_light_group(snap, effect);
-			fl_pool_add(&light, 0,
-						group == XWA_PARTICLE_LIGHT_COCKPIT_SPARKS ||
-							group == XWA_PARTICLE_LIGHT_COCKPIT_SMOKE);
-		} else if (mod_light < 0) {
-			const float intensity = 125.0f;
-			const float cxi[3] = { intensity, intensity, XwaRemaster_SrgbToLinear(0.75f) * intensity };
-			fl_pl_push(local, cxi);
-		}
-	}
+	fl_add_effect_lights(cockpit_drawn);
 }
 
 /* Metres from the eye of the player's seat, along the craft's right, up
@@ -5981,6 +6098,105 @@ static void fl_submit_engine_glows(const AeronSceneMesh* mesh, const float model
 	}
 }
 
+/* A six-way sprite of an effect from its billboard's view-space
+ * corners. The default uvs put the picture's top left at corner 2, its top
+ * right at 3, its bottom right at 0 and its bottom left at 1. */
+static void fl_submit_sixway(const FlBillboard* b, const float corners[4][3]) {
+	static const int order[4] = { 2, 3, 0, 1 };
+	const FlBuildView* build = &s.build[b->build];
+	const FlQuadTarget target = fl_build_target(build);
+	float local[4][3];
+	fl_view_corners_to_local(&target, corners, local);
+	float prev[4][3];
+	AeronSceneSixwaySpriteDesc d;
+	memset(&d, 0, sizeof d);
+	d.asset = b->sixway;
+	d.time = b->sixway_time;
+	d.smoke_lighting = 1.0f;
+	d.view_mask = target.view_mask;
+	if (b->item) {
+		/* a sprite of an effect: its look, the light list it shares with the effect's other
+		 * sprites, and the effect's own light, which doesn't light it */
+		d.smoke_lighting = b->item->smoke_lighting;
+		d.look = &b->item->look;
+		d.loop = b->item->loop;
+		d.group = b->item->effect_id;
+		d.own_light = b->item->effect_id;
+	}
+	for (int c = 0; c < 4; c++) {
+		memcpy(d.corners[c], local[order[c]], sizeof d.corners[c]);
+		memcpy(prev[c], b->prev_corners[order[c]], sizeof prev[c]);
+	}
+	if (b->has_prev)
+		d.prev_corners = prev;
+	AeronScene_AddSixwaySprite(s.scene, &d);
+}
+
+/* The effects' ribbons (XwaEffectLayers_Ribbon), in the flight scene's own space, as its particles are: every view
+ * draws them, each turned toward its own camera. */
+static void fl_submit_ribbons(void) {
+	static AeronSceneRibbonPoint points[AERON_SCENE_RIBBON_MAX_POINTS];
+	const XwaEffectRibbonPoint* from = XwaEffectLayers_RibbonPoints();
+	for (int i = 0; i < XwaEffectLayers_RibbonCount(); i++) {
+		const XwaEffectRibbon* r = XwaEffectLayers_Ribbon(i);
+		const int n = r->point_count < AERON_SCENE_RIBBON_MAX_POINTS ? r->point_count : AERON_SCENE_RIBBON_MAX_POINTS;
+		for (int k = 0; k < n; k++) {
+			const XwaEffectRibbonPoint* p = &from[r->first_point + k];
+			memcpy(points[k].pos, p->scene_pos, sizeof points[k].pos);
+			points[k].half_width = p->half_width;
+			points[k].v = p->v;
+			memcpy(points[k].color, p->color, sizeof points[k].color);
+		}
+		const AeronSceneRibbonDesc d = {
+			.pool = XwaEffectLayers_Pool(), .flipbook = r->flat, .picture = r->image, .points = points, .point_count = n
+		};
+		AeronScene_AddRibbon(s.scene, &d);
+	}
+}
+
+/* A flat picture of an effect, from a flat flipbook of the effects' pool,
+ * drawn with the six-way sprites into their off-screen buffer. A sprite faces the
+ * camera: its corners are its billboard's view-space `corners`, in the order
+ * fl_submit_sixway takes them. A shockwave lies in its plane, fixed in the
+ * world, with no motion vectors. The billboard's tint is its colour and
+ * opacity. */
+static void fl_submit_flat_sprite(const FlBillboard* b, const float corners[4][3]) {
+	static const int order[4] = { 2, 3, 0, 1 };
+	const XwaEffectItem* item = b->item;
+	const FlQuadTarget target = fl_build_target(&s.build[b->build]);
+	AeronSceneFlatSpriteDesc d;
+	memset(&d, 0, sizeof d);
+	d.pool = XwaEffectLayers_Pool();
+	d.flipbook = item->flat;
+	d.time = item->time;
+	d.loop = item->loop;
+	d.frames_per_s = item->frames_per_s;
+	d.mirror = item->mirror;
+	d.view_mask = target.view_mask;
+	memcpy(d.color, b->tint, sizeof d.color);
+	float prev[4][3];
+	if (item->kind == XWA_EFFECT_ITEM_SHOCKWAVE) {
+		/* its top left, top right, bottom right and bottom left along its plane's axes */
+		static const float su[4] = { -1.0f, 1.0f, 1.0f, -1.0f }, sv[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
+		for (int c = 0; c < 4; c++) {
+			for (int j = 0; j < 3; j++) {
+				d.corners[c][j] =
+					item->scene_pos[j] + (su[c] * item->plane_u[j] + sv[c] * item->plane_v[j]) * item->half_width;
+			}
+		}
+	} else {
+		float local[4][3];
+		fl_view_corners_to_local(&target, corners, local);
+		for (int c = 0; c < 4; c++) {
+			memcpy(d.corners[c], local[order[c]], sizeof d.corners[c]);
+			memcpy(prev[c], b->prev_corners[order[c]], sizeof prev[c]);
+		}
+		if (b->has_prev)
+			d.prev_corners = prev;
+	}
+	AeronScene_AddFlatSprite(s.scene, &d);
+}
+
 /* Submit the derived set as OVERLAY billboards (corner build shared
  * with the retired capture path: rotated view-plane axes, (+h+w, +h-w,
  * -h-w, -h+w) loop matching the default UV order). */
@@ -5998,6 +6214,14 @@ static void fl_submit_billboards(void) {
 			corners[c][0] = b->center[0] + sw * ax[0] + sh * ay[0];
 			corners[c][1] = b->center[1] + sw * ax[1] + sh * ay[1];
 			corners[c][2] = b->center[2];
+		}
+		if (b->sixway) {
+			fl_submit_sixway(b, corners);
+			continue;
+		}
+		if (b->item) {
+			fl_submit_flat_sprite(b, corners);
+			continue;
 		}
 		fl_submit_view_quad_ex(&s.build[b->build], AERON_SCENE_BILLBOARD_STAGE_OVERLAY, corners,
 							   fl_default_uvs, &b->ref, b->argb, NULL, b->depth_bias,
@@ -6245,10 +6469,31 @@ static void fl_prepare_meshes(void) {
 	const uint64_t start_us = Aeron_NowUs();
 	uint32_t failed = 0;
 	const uint32_t models = XwaRemasterShip_PrepareMeshes(s.scene, &failed);
-	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s) prepared in %.1f ms", models,
-				  (double)(Aeron_NowUs() - start_us) / 1000.0);
+	/* The glow marks' overlays (glow_marks.c) depend on the scene too. Made
+	 * at the first mark instead, they held up its frame by 3 to 8 ms. */
+	const int overlays = AeronScene_PrepareMeshOverlays(s.scene);
+	/* So do the effects' six-way sprites, particles and ribbons. Made at the
+	 * first explosion instead, they held up its frame, by 185 ms when the
+	 * shaders weren't in the system's cache yet. */
+	const int sixway = !XwaEffectLayers_DrawsFlipbooks() || AeronScene_PrepareSprites(s.scene);
+	const int particles = !XwaEffectLayers_DrawsParticles() || AeronScene_PrepareParticles(s.scene);
+	const int ribbons = AeronScene_PrepareRibbons(s.scene);
+	Aeron_LogInfo("xwa.remaster", "flight: pipelines of %u model(s), the glow marks and the effects prepared in %.1f ms",
+				  models, (double)(Aeron_NowUs() - start_us) / 1000.0);
 	if (failed) {
 		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of %u model(s) couldn't all be created", failed);
+	}
+	if (!overlays) {
+		Aeron_LogWarn("xwa.remaster", "flight: the glow marks' pipelines couldn't be created");
+	}
+	if (!sixway) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' six-way sprites couldn't be created");
+	}
+	if (!particles) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' particles couldn't be created");
+	}
+	if (!ribbons) {
+		Aeron_LogWarn("xwa.remaster", "flight: the pipelines of the effects' ribbons couldn't be created");
 	}
 }
 
@@ -6389,6 +6634,9 @@ static int fl_map_submit_object(const XwaFlightMapObject* map_object, const XwaF
 	if (!context || !context->cmd || !context->assets || !map_object || !f)
 		return 0;
 
+	if (XwaEffectLayers_Draws(f)) {
+		return 1; /* drawn by its effect, after the map's objects */
+	}
 	if (map_object->render_kind == XWA_FLIGHT_MAP_RENDER_SCENE_OBJECT) {
 		const uint32_t old_count = s.bb_count;
 		fl_derive_object_billboard(&s.build[0], f, snapshot_index, context->assets, NULL);
@@ -6428,8 +6676,6 @@ static int fl_map_submit_object(const XwaFlightMapObject* map_object, const XwaF
 	if (!is_bolt && f->object_type != XWA_SNAP_TYPE_DEBRIS_CHUNK) {
 		XwaRemasterGlowMarks_SubmitObject(s.scene, context->cmd, context->assets, s.snap, f, prepared.mesh,
 										  model_matrix, prepared.table, 1.0f, 1.0f, 1);
-		if (map_object->render_kind == XWA_FLIGHT_MAP_RENDER_CRAFT)
-			fl_derive_wreck_flames(&s.build[0], f, snapshot_index, context->assets, NULL);
 		if (s.glow_ok) {
 			fl_submit_engine_glows(prepared.mesh, model_matrix, prepared.table, f->eg_knockout_mask,
 								   f->eg_hidden_mask,
@@ -7140,6 +7386,8 @@ void XwaRemasterFlight_InvalidateHistory(void) {
 	s.mb_velocity_span_us = 0;
 	s.mb_enabled = 0;
 	s.mb_prev_snap = NULL;
+	XwaEffectLayers_Reset();
+	XwaBillboardRolls_Reset(&fl_rolls);
 	s.rig_previous_valid = 0;
 	s.rendered_tick_valid = 0;
 	fl_request_fsr_reset(FL_FSR_RESET_RENDER_RESUMED);
@@ -8419,14 +8667,15 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 	s.glow_ok = XwaRemasterAssets_FlightAtlasFrame(assets, 1000, 0, &s.glow_ref);
 	fl_set_temporal(host_time_us, 0);
 
-	const XwaRemasterEffectView* effect_view = &s.build[0].effect_view;
-	XwaRemasterParticles_Prepare(s.particles[0], cmd, snap, NULL, assets, effect_view, NULL);
-	XwaRemasterTrails_Prepare(s.trails[0], cmd, snap, assets, effect_view);
-
 	fl_set_animation_time(snap);
 	if (!fl_begin_scene(&view->camera)) {
 		s.snap = NULL;
 		return NULL;
+	}
+	XwaBillboardRolls_Begin(&fl_rolls);
+	/* the effects' six-way sprites: a fixed light, as the map has no sun */
+	if (XwaEffectLayers_ItemCount() > 0) {
+		XwaRemasterFlight_SetFixedExplosionLight(s.scene, s.crows);
 	}
 	AeronScene_SetPassHook(s.scene, AERON_SCENE_HOOK_BEFORE_OPAQUE, NULL, NULL);
 	AeronScene_SetPost(s.scene, NULL);
@@ -8445,8 +8694,15 @@ static AeronTexture* fl_render_map(AeronCommandBuffer* cmd, const XwaSnapshot* s
 		s.snap = NULL;
 		return NULL;
 	}
-	XwaRemasterParticles_SubmitRegion(s.particles[0], s.scene, snap, snap->flight_camera.region);
-	XwaRemasterTrails_SubmitRegion(s.trails[0], s.scene, snap->flight_camera.region);
+	/* the effects' particles, in the flight scene's own space */
+	for (int i = 0; i < XwaEffectLayers_ParticleRingCount(); i++) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
+	}
+	fl_submit_ribbons();
+	/* the effects' sprites, sorted back to front with the other sprites (on the map,
+	 * fl_derive_effect_items skips the shockwaves) */
+	fl_derive_effect_items(&s.build[0], assets, NULL);
+	qsort(s.bb, s.bb_count, sizeof s.bb[0], fl_bb_depth_cmp);
 	fl_submit_billboards();
 	XwaRemasterDirLight lights[XWA_SNAP_MAX_DIR_LIGHTS];
 	const uint32_t light_count =
@@ -8780,7 +9036,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	float previous_view_rotation[9];
 	const float* previous_rotation = NULL;
 	int preview_rotation_changed = 0;
-	const XwaSnapshot* prev = XwaSnapshot_Previous();
+	/* While the debug pause holds, as when the effect editor is open, the game makes no snapshot: the last
+	 * two are the last frames that the game ran, and their motion would be drawn again on every frame. The
+	 * current snapshot is then its own previous one, so nothing of the game moves. */
+	const int debug_paused = XwaPort_DebugPausesGame();
+	const XwaSnapshot* prev = debug_paused ? snap : XwaSnapshot_Previous();
 	if (hyperspace && !cam->hyperspace_phase) {
 		if (s.hyperspace_preview_rotation_valid &&
 			s.hyperspace_preview_rotation_phase == hyperspace_moment.phase) {
@@ -8827,6 +9087,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	}
 	const int head_moved = head && memcmp(head, &s.head_previous_pose, sizeof *head) != 0;
 	fl_set_frame_views(cam, &flight_view, rig, head);
+	s.world_drawn = 1;
 	s.rig_composed = 0;
 	s.view_targets_rendered = 0;
 	/* A tracked rig renders a snapshot again when the head moved before the
@@ -8865,6 +9126,33 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 								 ? XwaRemasterShip_MeshForName(snap->cockpit.model_name)
 								 : NULL,
 							 hud_w, hud_h);
+	/* Update the effects before the targeting computer draws them. */
+	if (XwaEffectLayers_Load(assets)) {
+		float frustums[AERON_MAX_VIEWS][5][4];
+		fl_view_frustums(frustums);
+		const AeronSceneCamera* main_camera = &s.views[0].camera;
+		const float tan_half = tanf(main_camera->v_half_rad);
+		XwaEffectLayersFrame layers = {
+			.snap = snap,
+			.assets = assets,
+			.frustums = (const float (*)[5][4])frustums,
+			.views = cam->map_mode ? 0 : s.view_count,
+			.focal_px = tan_half > 0.0f ? 0.5f * (float)main_camera->viewport.height / tan_half : 1000.0f,
+		};
+		memcpy(layers.origin_world, s.origin_world, sizeof layers.origin_world);
+		memcpy(layers.camera_scene_pos, main_camera->pos, sizeof layers.camera_scene_pos);
+		/* the near plane faces into the view, and its normal is unit length */
+		if (s.view_count > 0) {
+			memcpy(layers.camera_forward, frustums[0][4], sizeof layers.camera_forward);
+		}
+		/* the rows of the camera's rotation are its right, down and forward */
+		float camera_rows[9];
+		fl_quat_to_mat3(main_camera->ori, camera_rows);
+		for (int axis = 0; axis < 3; axis++) {
+			layers.camera_up[axis] = -camera_rows[3 + axis];
+		}
+		XwaEffectLayers_Update(&layers);
+	}
 	XwaRemasterHud_PrepareFrame(cmd, snap, assets, hud_view, hud_w, hud_h);
 	/* The dots and labels of the cockpit buttons are drawn with the HUD's
 	 * markers, on planes in each eye's image. */
@@ -8873,6 +9161,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 											 s.seat_crows, s.seat_view.camera.pos, hud_w, hud_h);
 	XwaRemasterDc_Prepare(cmd, snap, hud_w, hud_h);
 	if (cam->map_mode) {
+		s.world_drawn = 0;
 		s.suppress_hud = 0;
 		return fl_render_map(cmd, snap, assets, &flight_view, host_time_us, direct_present);
 	}
@@ -8887,14 +9176,15 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * normal flight scene, so it stays on screen until the white-out covers
 	 * it and comes back as the white fades. */
 	if (tunnel) {
-		s.suppress_hud = !cam->hyperspace_phase;
+		s.world_drawn = 0;
+		s.suppress_hud = !cam->hyperspace_phase || s.editor_hides;
 		return fl_render_hyperspace(cmd, snap, assets, host_time_us, direct_present, &hyperspace_moment);
 	}
 	if (hyperspace) {
 		s.hyperspace_world_moment = hyperspace_moment;
 		s.hyperspace_world_pending = 1;
 	}
-	s.suppress_hud = 0;
+	s.suppress_hud = s.editor_hides;
 	s.snap = snap;
 	/* The hook persists on the scene object; explicitly clear it when
 	 * returning to the ordinary world path. */
@@ -8942,11 +9232,16 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 			 * panning and cockpit articulation can still change with frozen sim
 			 * time, and must regenerate velocity for both temporal consumers. */
 			paused = snap->game_time_ticks == prev->game_time_ticks;
-			mb_regen =
-				!paused || fl_temporal_pose_changed(snap, prev) || preview_rotation_changed || head_moved;
-			/* Prev lookup by stable identity: objectSignature is unique
-			 * per spawn (slot reuse bumps it), so signature + slot pins
-			 * the same live object across the pair. */
+			mb_regen = !paused || fl_temporal_pose_changed(snap, prev) || preview_rotation_changed ||
+					   head_moved || (debug_paused && XwaEffectLayers_PreviewStep() > 0.0f);
+			/* Find each object in the previous snapshot by slot and
+			 * objectSignature. Only objects made by Object_Create get a new
+			 * signature (object.c). Slots taken with
+			 * Object_AllocSlotForGenus keep the old one, or get 1 in
+			 * multiplayer and films, and an object that turns into an
+			 * explosion keeps its own. So the match can be another object
+			 * that took the same slot. Users that care check the type too,
+			 * as fl_derive_object_billboard does. */
 			if (fl_reserve_prev_index(snap->flight_object_count)) {
 				for (uint32_t i = 0; i < snap->flight_object_count; i++) {
 					const XwaFlightObject* f = &snap->flight_objects[i];
@@ -9022,6 +9317,8 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * open); point-light candidates start with the accessor-law
 	 * sources (glow lights and cockpit lights append during/after the
 	 * walk). */
+	fl_select_volume_explosions(snap);
+	XwaBillboardRolls_Begin(&fl_rolls);
 	fl_derive_billboards(snap, assets, billboard_history_cam);
 	/* An environment with a sky replaces all of these together: its sky,
 	 * suns, lights and flares replace the starfield, the recovered
@@ -9047,15 +9344,6 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	fl_derive_lens_flares(snap, assets, lens_flares, replacing_sky);
 	fl_begin_point_lights();
 	fl_derive_point_lights(snap);
-	for (uint32_t b = 0; b < s.build_count; b++) {
-		const FlBuildView* build = &s.build[b];
-		/* With camera blur the history is the previous camera's. Without it,
-		 * it is the current camera, which leaves only the particles' own
-		 * motion in the velocity stamp. */
-		XwaRemasterParticles_Prepare(s.particles[b], cmd, snap, s.mb_prev_snap, assets, &build->effect_view,
-									 s.mb_enabled ? &build->history_effect_view : NULL);
-		XwaRemasterTrails_Prepare(s.trails[b], cmd, snap, assets, &build->effect_view);
-	}
 	/* Engine glows sample LightingEffects group 1000 frame 1 (classic
 	 * FeDiskIo_SelectTextureFrame(1000, 1, 256)) — frame index 0 in the
 	 * baked atlas. */
@@ -9107,6 +9395,21 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		Aeron_CommandBufferSetFailure(cmd, "Flight scene initialization failed");
 		s.snap = NULL;
 		return NULL;
+	}
+	{
+		/* volumes were picked before the billboards, so a layer drawn as a volume skips its fallback */
+		const XwaRemasterDirLight* key =
+			fl_key_light(scene_lighting.lights, scene_lighting.light_count, scene_lighting.key_index);
+		XwaLitExplosions_SetKeyLight(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL,
+									 &s.lit_explosions);
+		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
+	}
+	/* the effects' particles, and the cockpit's while the cockpit is drawn */
+	for (int i = 0; !cam->map_mode && i < XwaEffectLayers_ParticleRingCount(); i++) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_ParticleRing(i));
+	}
+	if (!cam->map_mode && XwaEffectLayers_CockpitRing() && fl_cockpit_drawn(snap, cam)) {
+		AeronScene_AddParticles(s.scene, XwaEffectLayers_CockpitRing());
 	}
 	XwaRemasterDc_ApplyToScene(s.scene);
 	if (shadows_active) {
@@ -9222,7 +9525,14 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * XWA's original 32 ms logical frame before applying the shutter
 	 * fraction. This preserves the calibrated step-8 appearance. */
 	const int mb_allow = (!paused || s.mb_pause_keep_blur) && !snapshot_repeated;
-	const float mb_shutter = mb_allow ? fl_mb_logical_frame_shutter() : 0.0f;
+	float mb_shutter = mb_allow ? fl_mb_logical_frame_shutter() : 0.0f;
+	if (debug_paused) {
+		/* Only the effect editor's preview moves, on its own clock. Its movement is blurred as in the game:
+		 * the shutter comes from the time that its step covers. Nothing is blurred while the camera moves. */
+		const float step_us = XwaEffectLayers_PreviewStep() * 1e6f;
+		mb_shutter =
+			!head_moved && step_us > 0.0f ? s.mb_shutter * (float)FL_MB_REFERENCE_FRAME_US / step_us : 0.0f;
+	}
 	AeronScene_SetPost(s.scene, &(AeronScenePostDesc) {
 									.ssao_quality = s.ssao.ssao_quality,
 									.ssao_method = s.ssao.ssao_method,
@@ -9275,6 +9585,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	/* Cockpit anchor: the classic hangar loop anchors the cockpit to
 	 * the PLAYER object; the flight loop to the camera FOCUS object. */
 	const int32_t anchor_slot = cam->in_hangar ? cam->player_obj_idx : cam->focus_obj_idx;
+	/* The external view, or the effect editor's camera outside the craft: the craft the camera sits in
+	 * shows, with its exterior model. */
+	const int exterior = cam->external || (s.editor_hides && s.editor_shows_craft);
 	const XwaFlightObject* player_f = NULL;
 	float player_bw[9];
 	float player_local[3];
@@ -9344,7 +9657,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		/* Classic internal view hides the anchor exterior. Keep deriving it
 		 * while directional shadows are active so it can enter the
 		 * shadow-only queue without becoming visible. */
-		const int hide_object_model = !cam->external && !cam->film_overlay && (int32_t)f->slot == anchor_slot;
+		const int hide_object_model = !exterior && !cam->film_overlay && (int32_t)f->slot == anchor_slot;
 		if (hide_object_model && !shadows_active) {
 			continue;
 		}
@@ -9352,8 +9665,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		 * "<name>Exterior.opt" variant (the flyable OPT has no cockpit
 		 * detail); flight and hangar loops both apply it. */
 		const char* model_name_override = NULL;
-		if (cam->external && (int32_t)f->slot == cam->player_obj_idx &&
-			snap->cockpit.exterior_name[0] != '\0') {
+		if (exterior && (int32_t)f->slot == cam->player_obj_idx && snap->cockpit.exterior_name[0] != '\0') {
 			model_name_override = snap->cockpit.exterior_name;
 		}
 		FlPreparedMesh prepared;
@@ -9600,18 +9912,17 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	/* Every light is in the pool once the cockpit's are. */
 	fl_submit_point_lights();
 
-	/* Classic effects order: particles, persistent warhead trails, then
-	 * queued scene billboards. */
-	for (uint32_t b = 0; b < s.build_count; b++) {
-		XwaRemasterParticles_SubmitRegion(s.particles[b], s.scene, snap, cam->region);
-		XwaRemasterTrails_SubmitRegion(s.trails[b], s.scene, cam->region);
+	/* The effects' ribbons, such as the warheads' trails; the particles are the effects' rings. */
+	if (!cam->map_mode) {
+		fl_submit_ribbons();
 	}
 
-	/* State-derived explosion/debris/spark sprites and wreck flames
+	/* State-derived explosion/debris/spark sprites and the effects' items
 	 * (OVERLAY stage, back-to-front; engine glows submit per instance
 	 * above, in the classic per-object order). */
 	fl_submit_billboards();
-	for (uint32_t b = 0; b < s.build_count; b++) {
+	/* The speed effect's streaks would hide the effects that the editor shows. */
+	for (uint32_t b = 0; b < s.build_count && !s.editor_hides; b++) {
 		XwaRemasterSpeedEffect_Submit(s.speed_effect, s.scene, snap, &s.build[b].effect_view);
 	}
 	/* Lens-flare trains (LENS stage — the scene draws them after its
@@ -9670,6 +9981,9 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 }
 
 void XwaRemasterFlight_Shutdown(void) {
+	XwaVolumeExplosions_Shutdown();
+	XwaEffectLayers_Shutdown();
+	XwaBillboardRolls_Free(&fl_rolls);
 	fl_pool_free(&s.table_pool);
 	fl_pool_free(&s.anim_pool);
 	free(s.bolts);
@@ -9685,10 +9999,6 @@ void XwaRemasterFlight_Shutdown(void) {
 	s.sky_stars = NULL;
 	XwaRemasterSpeedEffect_Destroy(s.speed_effect);
 	s.speed_effect = NULL;
-	for (int i = 0; i < AERON_MAX_VIEWS; i++) {
-		XwaRemasterParticles_Destroy(s.particles[i]);
-		XwaRemasterTrails_Destroy(s.trails[i]);
-	}
 	AeronDrawList_Destroy(s.hud_composite);
 	XwaRemasterGlowMarks_Shutdown();
 	if (s.present_sampler) {

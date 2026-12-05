@@ -26,10 +26,11 @@
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
 #include "aeron/scene/view_rig.h"
-#include "aeron/xr.h"
 #include "aeron/vfs.h"
+#include "aeron/xr.h"
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/environment.h"
+#include "xwa_remaster/lit_explosions.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #ifdef __cplusplus
@@ -135,6 +136,8 @@ void XwaRemasterFlight_GetExposureDefault(XwaFlightExposureParams* out);
  * (AeronScenePresent_ExposureFromEv100): the fixed one, or the newest the
  * meter read back. 1 before the configuration loads. */
 float XwaRemasterFlight_Exposure(void);
+/* XwaLitExplosions_SetFixedLight with the current settings. */
+void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]);
 /* Logs how many instances and triangles the last frame drew at each level
  * of detail (the film benchmark). */
 void XwaRemasterFlight_LogLodStats(void);
@@ -174,16 +177,6 @@ typedef struct XwaFlightCockpitLight {
 	float color[3];
 	float power_w; /* 0 turns the light off */
 } XwaFlightCockpitLight;
-
-/* The default light of a particle effect group, from
- * point_lights.particle_lights. The mod's values replace these
- * (XwaParticleLight). Without `has_color`, the light has the game's colour. */
-typedef struct XwaFlightParticleLight {
-	int has_color;
-	float color[3];
-	float power_w; /* 0 turns the light off */
-	int fade;
-} XwaFlightParticleLight;
 
 /* The default headlight, from point_lights.headlights. It is a Blender
  * area light of `power_w` watts, at `position_m` from the seat's eye along
@@ -226,8 +219,6 @@ typedef struct XwaFlightPointLightParams {
 	/* The cockpit lights, by slot. They are only used when
 	 * model_lights is on. When it is off, the game's own lights are used. */
 	XwaFlightCockpitLight cockpit_lights[XWA_SNAP_COCKPIT_LIGHT_COUNT];
-	/* By XwaParticleLightGroup. Only used when model_lights is on. */
-	XwaFlightParticleLight particle_lights[XWA_PARTICLE_LIGHT_GROUP_COUNT];
 	/* Only used when model_lights is on. */
 	XwaFlightHeadlight headlight;
 } XwaFlightPointLightParams;
@@ -246,11 +237,13 @@ typedef struct XwaFlightPointLightStats {
 	AeronSceneClusteredLightStats scene;
 } XwaFlightPointLightStats;
 
-/* The light of particle effect `effect` at `pos`, in scene units. Returns
- * -1 when model lights are off and the game's light must be used, 0 when
- * the light is off, and 1 when `out` holds it. */
-int XwaRemasterFlight_ParticleLight(const XwaSnapshot* snapshot, const XwaParticleEffect* effect,
-									const float pos[3], float exposure, AeronSceneLight* out);
+/* The light of an emitter of particles (XWA_EFFECT_POINT_LIGHT_PARTICLES) at
+ * `pos`, in scene units, times `scale`. Returns -1 when model lights are off
+ * and the original game's light must be drawn instead, 0 when it gives no
+ * light, and 1 when `out` holds it. */
+struct XwaEffectPointLight;
+int XwaRemasterFlight_EmitterLight(const struct XwaEffectPointLight* light, const float pos[3], float scale,
+								   float exposure, AeronSceneLight* out);
 
 void XwaRemasterFlight_GetPointLights(XwaFlightPointLightParams* out);
 void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in);
@@ -298,6 +291,23 @@ typedef struct XwaFlightLodParams {
 
 void XwaRemasterFlight_GetLod(XwaFlightLodParams* out);
 void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
+
+/* Volume explosions (volume_explosions.h): whether the volume layers of the
+ * effects are drawn as volumes (effects.volume_explosions), and a
+ * scale on their size (effects.volume_explosion_size). Edits aren't saved. */
+typedef struct XwaFlightVolumeExplosionParams {
+	int enabled;
+	float size;
+} XwaFlightVolumeExplosionParams;
+
+void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out);
+void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams* in);
+void XwaRemasterFlight_GetVolumeExplosionsDefault(XwaFlightVolumeExplosionParams* out);
+
+/* For the debug UI. Edits aren't saved. */
+void XwaRemasterFlight_GetLitExplosions(XwaLitExplosionParams* out);
+void XwaRemasterFlight_SetLitExplosions(const XwaLitExplosionParams* in);
+void XwaRemasterFlight_GetLitExplosionsDefault(XwaLitExplosionParams* out);
 
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out);
 void XwaRemasterFlight_SetProjectiles(const XwaFlightProjectileParams* in);
@@ -590,6 +600,23 @@ typedef struct XwaRemasterFlightView {
 
 int XwaRemasterFlight_BuildView(const XwaFlightCamera* camera, int target_w, int target_h,
 								XwaRemasterFlightView* out);
+/* The main view of the last frame: the one the world was drawn from, in the render target's pixels. Returns 0
+ * when the last frame didn't draw the world, as on the map or in the hyperspace tunnel. */
+int XwaRemasterFlight_GetMainView(XwaRemasterFlightView* out);
+/* The ray from `view`'s camera through pixel (x, y) of its render target: the camera's place in the game's
+ * world, and the ray's unit direction in the world's axes. */
+int XwaRemasterFlight_PixelRay(const XwaRemasterFlightView* view, float x, float y, double origin_world[3],
+							   float direction[3]);
+/* The effect editor is open: the HUD and the cockpit aren't drawn, nor the speed effect. */
+void XwaRemasterFlight_SetEditorHides(int hide);
+/* While the editor is open: its camera is outside the craft the game camera sits in, which then shows, with
+ * its exterior model, as in the external view. */
+void XwaRemasterFlight_SetEditorShowsCraft(int show);
+/* The editor's camera jumped: the upscaler's history starts again on the next frame. */
+void XwaRemasterFlight_ResetUpscalerHistory(void);
+/* The game camera's view of the last frame, which a head pose moves: the seat. Returns 0 when the last frame
+ * didn't draw the world. */
+int XwaRemasterFlight_GetSeatView(XwaRemasterFlightView* out);
 int XwaRemasterFlight_ProjectLocal(const XwaRemasterFlightView* view, const float local[3], float* out_x,
 								   float* out_y, float* out_depth);
 int XwaRemasterFlight_ProjectWorldI32(const XwaRemasterFlightView* view, const int32_t world[3], float* out_x,

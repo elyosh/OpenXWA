@@ -30,7 +30,13 @@ The output is:
 ```text
 build/artifacts/openxwa-0.0.0-dev-windows-x86_64-release.zip
 build/artifacts/openxwa-0.0.0-dev-windows-x86_64-release-symbols.zip
+build/artifacts/openxwa-0.0.0-dev-tools-windows-x86_64.zip
 ```
+
+The last one is the tools package: the modding tools, with the DLLs they
+load, the shaders and the Blender add-on
+([Tools](../../modding/tools.md)). Only Release builds make it, and its
+programs ship without debug information.
 
 ## Build a debug package
 
@@ -50,10 +56,9 @@ build/artifacts/openxwa-0.0.0-dev-windows-x86_64-debug.zip
 ```
 
 `XWA_BUILD_TYPE` defaults to `Release` and accepts only `Release` or `Debug`.
-Debug packages contain MinGW DWARF debug information and enable the in-game
-debug UI. Release packages disable the debug UI. They are compiled with debug
-information too, but it is removed from the programs and the bundled DLLs and
-published in the separate `-symbols` archive. Each shipped file keeps a
+Debug packages contain MinGW DWARF debug information. Release packages are
+compiled with debug information too, but it is removed from the programs and
+the bundled DLLs and published in the separate `-symbols` archive. Each shipped file keeps a
 `.gnu_debuglink` to its `.debug` file.
 
 `XWA_VERSION` sets the version in the package name and defaults to

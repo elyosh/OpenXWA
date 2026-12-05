@@ -9,6 +9,7 @@ models, effect libraries, skies and 2D images.
 | Blender add-on | Imports, edits and exports models |
 | `aeron_gltf_cook` | Cooks glTF models into `.glb` files, and builds effect libraries |
 | `opt2gltf` | Converts an OPT model of the original game into a glTF model |
+| `effect_bake` | Bakes the flipbooks of the effects |
 | `environment_bake` | Bakes the images of a sky |
 | `xwa_image_cook` | Builds an atlas of 2D images from PNG files |
 
@@ -16,25 +17,23 @@ models, effect libraries, skies and 2D images.
 
 Each OpenXWA release on
 [GitHub Releases](https://github.com/elyosh/OpenXWA/releases/latest) has a
-Blender add-on package for each system:
+tools package for each system, next to the game packages:
 
 | System | Package |
 |-|-|
-| Windows | `aeron_flight_model-<version>-windows-x64.zip` |
-| macOS | `aeron_flight_model-<version>-macos.zip` |
-| Linux | `aeron_flight_model-<version>-linux-x64.zip` |
+| Windows | `openxwa-<version>-tools-windows-x86_64.zip` |
+| macOS | `openxwa-<version>-tools-macos-arm64.zip` |
+| Linux | `openxwa-<version>-tools-linux-x86_64.tar.xz` |
 
-The package holds `aeron_gltf_cook` and `opt2gltf` in its `bin` folder. The
-add-on runs them for you, and you can also run them from the command line.
-Use the package from the same release as your game, because the `.glb`
-files that the cooker makes must match the game.
+The development build has them too. A package holds the command-line tools
+and, in its `blender` folder, the Blender add-on. Use the package from the
+same release as your game, because the files that the tools make must match
+the game.
 
-The game packages hold OpenXWA and the OpenXWA Mod Importer, but no other
-tools. `environment_bake` and `xwa_image_cook` are built from source; see
-the build instructions for
-[Windows](../packaging/windows/README.md),
-[macOS](../packaging/macos/README.md) and
-[Linux](../packaging/linux/README.md).
+On macOS, the first time each tool runs, macOS checks it online, so it
+needs an internet connection then. A development build isn't signed: macOS
+blocks each tool the first time, and you allow it with **Open Anyway** in
+**System Settings** > **Privacy & Security**.
 
 ## Projects
 
@@ -47,16 +46,16 @@ layout:
 my-project/
   models/
     xwing/
-      xwing.gltf        the model
-      xwing.bin         its meshes
-      textures/         its PNG textures
-        skins/<skin>/   the images of its skins
-      bake/probes/      its probes, after Bake Probes
+      xwing.gltf          the model
+      xwing.bin           its meshes
+      textures/           its PNG textures
+        skins/<skin>/     the images of its skins
+      bake/probes/        its probes, after Bake Probes
   effects/
-    effects.yaml        the blast marks and energy effects of the game
+    surface_effects.yaml  the blast marks and energy effects of the game
     mycockpit/
-      mycockpit.yaml    an effect library
-      frames/           the PNG images of the library
+      mycockpit.yaml      an effect library
+      frames/             the PNG images of the library
 ```
 
 Each model has its own folder, `models/<key>/`, and its file is
@@ -66,7 +65,7 @@ To replace an original model, use the name of its OPT file:
 
 Effect libraries hold the frames that animated materials play. All the
 models of a project share them. [Materials](materials.md) describes them,
-and `effects.yaml`.
+and `surface_effects.yaml`.
 
 Keep the project in its own folder, apart from the mod. The tools build
 the project into the mod folder.
@@ -79,7 +78,8 @@ later.
 ### Install
 
 1. In Blender, open Edit > Preferences > Get Extensions, then Install from
-   Disk, and choose the add-on package.
+   Disk, and choose the zip file in the tools package's `blender` folder.
+   Don't unzip it.
 2. In the add-on preferences, set **Mod Folder** to the folder of your mod.
 
 The add-on finds its tools in its package. To use other copies, set their
@@ -93,9 +93,9 @@ paths in the preferences. The preferences also set how models are cooked:
 | BC7 Quality | `--quality` | Medium |
 | Zstd Supercompression | `--no-zstd` when off | on |
 
-The add-on package doesn't hold `environment_bake`. Only **Bake Probes**
-needs it. To bake probes, build `environment_bake` and set its path in the
-preferences.
+The add-on doesn't hold `environment_bake`. Only **Bake Probes** needs it.
+To bake probes, set the `environment_bake` preference to the one in the
+tools package.
 
 ### Import a model
 
@@ -172,7 +172,7 @@ them, and checks every frame that the materials play against them. If a
 rebuild removes an image that other models use, or changes its kind, it
 names those models. Their next build fails until you fix them.
 
-Export for Game doesn't copy `effects/effects.yaml` to the mod. Use
+Export for Game doesn't copy `effects/surface_effects.yaml` to the mod. Use
 `aeron_gltf_cook --build-project` for that.
 
 Both exports check the model first. Aeron > Problems lists each problem,
@@ -195,7 +195,7 @@ This builds the whole project into the mod folder:
 1. It builds each `effects/<library>/<library>.yaml` into
    `flight/effects/`. A library whose files haven't changed since the last
    build is left as it is.
-2. It copies `effects/effects.yaml` to `flight/effects/`.
+2. It copies `effects/surface_effects.yaml` to `flight/effects/`.
 3. It checks the materials of each `models/<key>/<key>.gltf` against the
    libraries, then cooks the model into `flight/models/<key>.glb`. When the
    model has a probes bake in `models/<key>/bake/probes/`, the `.glb`
@@ -209,7 +209,7 @@ my-mod/
     models/
       xwing.glb
     effects/
-      effects.yaml
+      surface_effects.yaml
       mycockpit.yaml
       mycockpit.*.ktx2
 ```
@@ -311,6 +311,13 @@ The conversion:
   lit pixels, such as windows and cockpit lights;
 - adds the game's data for the model, such as its pilot eye and moving
   parts.
+
+## effect_bake
+
+`effect_bake` bakes the flipbooks that the effects draw: six-way flipbooks,
+lit by the scene, from EmberGen exports, and flat flipbooks from EmberGen
+exports or PNG pictures. [Effects](effects.md) describes its commands and
+options.
 
 ## environment_bake
 

@@ -1,14 +1,15 @@
 # Shared helpers for the macOS packaging scripts. Sourced by
-# build-package.sh and sign-package.sh after they define the globals used
-# here: application, artifact_dir, dmg, dmg_extras, dmg_volume_name,
-# sign_identity, notary_profile, notary_apple_id, notary_team_id,
-# notary_password, notary_key, notary_key_id, notary_issuer, work_root, and
-# optionally dsym_bundle (a debug-symbol bundle packaged beside the
-# application in the DMG).
+# build-package.sh, sign-package.sh and sign-tools.sh after they define the
+# globals used here: script_dir, application, artifact_dir, dmg, dmg_extras,
+# dmg_volume_name, sign_identity, notary_profile, notary_apple_id,
+# notary_team_id, notary_password, notary_key, notary_key_id, notary_issuer,
+# work_root, and optionally dsym_bundle (a debug-symbol bundle packaged beside
+# the application in the DMG).
 
 notary_arguments=()
 notarize_enabled=0
 dsym_bundle="${dsym_bundle:-}"
+tools_script="${script_dir}/../tools/stage_tools.py"
 
 require_command() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -143,4 +144,45 @@ notarize_dmg() {
     xcrun notarytool submit "${dmg}" "${notary_arguments[@]}" --wait
     xcrun stapler staple "${dmg}"
     xcrun stapler validate "${dmg}"
+}
+
+# Signs the programs and libraries of a tools package folder
+# (packaging/tools/stage_tools.py), the libraries first, then puts the signed
+# files in the Blender add-on's bin/.
+sign_tools() {
+    local folder="$1"
+    local sign_arguments=(--force --sign "${sign_identity}")
+    local item
+
+    if [[ "${sign_identity}" != "-" ]]; then
+        sign_arguments+=(--options runtime --timestamp)
+    fi
+    for item in "${folder}"/lib/*.dylib "${folder}"/*; do
+        if [[ -f "${item}" ]] && file "${item}" | grep -q "Mach-O"; then
+            codesign "${sign_arguments[@]}" "${item}"
+            codesign --verify --strict --verbose=2 "${item}"
+        fi
+    done
+    python3 "${tools_script}" refresh-addon --package "${folder}"
+}
+
+# Sends a tools package zip to the notary service, and prints its log, which
+# lists the files that the ticket covers. A zip can't hold the ticket, so
+# macOS checks each program online the first time it runs.
+notarize_tools() {
+    local zip="$1"
+    local result
+    local status
+    local id
+
+    result="$(xcrun notarytool submit "${zip}" "${notary_arguments[@]}" --wait --output-format json)"
+    status="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' <<<"${result}")"
+    id="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("id", ""))' <<<"${result}")"
+    if [[ -n "${id}" ]]; then
+        xcrun notarytool log "${id}" "${notary_arguments[@]}" || true
+    fi
+    if [[ "${status}" != Accepted ]]; then
+        echo "The notary service didn't accept ${zip}: ${status:-no status}" >&2
+        exit 1
+    fi
 }

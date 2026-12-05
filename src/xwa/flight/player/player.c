@@ -36,6 +36,7 @@
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/craft_sounds.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/opt_synth.h"
@@ -3870,6 +3871,9 @@ int Player_HandleCraftDestruction(unsigned int playerIdx) {
 	MobileObject_SetRandomSpinAxis(altViewObjectIdx);
 	pCraft->craftState = CRAFT_STATE_DYING;
 	g_objectTable[altViewObjectIdx].mobj->lifetimeTimer = 472;
+#ifdef XWA_MODERN
+	XwaEffectRecords_StartDying(altViewObjectIdx, 472);
+#endif
 	mobj = g_objectTable[altViewObjectIdx].mobj;
 	if (mobj->speed < 20u)
 		mobj->speed = 20;

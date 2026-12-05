@@ -56,10 +56,9 @@ are in the first KTX2 file, and the third is in the second file.
 | `draw_adjust` | `[x, y, width, height]`, added to the rectangle where the image is drawn in the menus. The game's own geometry doesn't change. |
 | `bounds` | Atlases in `frontend/frontres` only. `[left, top, right, bottom]`, the bounds of the whole image. The default is the union of the frames' bounds. |
 | `regions` | A list of `{type: <number>, rect: [left, top, right, bottom]}`. Only used by the map icon sheet, see [Regions](#regions). |
-| `frame_sets` | Groups in `resdata/atlas` only. Other sets of images that the group can draw in flight. See [Frame sets](#frame-sets). |
 
 Most keys only work with `game_geometry: true`. Without it, the game only
-uses `atlas`, `units`, `frame_sets`, and the `x`, `y`, `w`, `h`, `page`,
+uses `atlas`, `units`, and the `x`, `y`, `w`, `h`, `page`,
 `id`, `size` and `light` of each frame. When a value is wrong, the log says
 so, and the game uses the atlas as if it had no `game_geometry`.
 
@@ -113,7 +112,8 @@ frames in the order of their `id`.
 
 An image group's atlas with `game_geometry: true` applies to the whole
 game, flight included. The simulation uses its frame counts too, so an
-animation such as an explosion lasts as many frames as the atlas has.
+animation such as an explosion lasts as many frames as the atlas has,
+unless an effect sets how long it lasts ([Effects](effects.md#how-long-an-explosion-lasts)).
 
 The image group of the flight font can't use an atlas, because the game
 reads the pixels of its characters. The log says so, and the game uses the
@@ -197,55 +197,6 @@ frames:
 
 Some files of the mod pick images from a group by `id`, such as the HUD
 icons of `flight/hud.yaml`. See [Flight](flight.md).
-
-### Frame sets
-
-A group used in flight can have other sets of images and change between
-them while the game plays. The explosions use this, so that not every
-explosion looks the same.
-
-```yaml
-game_geometry: true
-units: game
-atlas: {w: 1056, h: 1056}
-frame_sets:
-  shuffle: explosions
-  reroll_seconds: 5
-  sets:
-    - {atlas: group_2000_blue}
-    - {atlas: group_2000_ds2, missions: [52]}
-frames:
-  - {id: 0, x: 8, y: 8, w: 512, h: 512, size: [512, 512]}
-  - {id: 1, x: 536, y: 8, w: 512, h: 512, size: [512, 512]}
-```
-
-| Key | Meaning |
-|-|-|
-| `sets` | Required. A list of 1 to 8 sets. |
-| `reroll_seconds` | Required. How often the group picks a set again, in seconds. Above 0, and at most 3600. |
-| `shuffle` | A name of up to 31 characters. Groups with the same name pick at the same time. |
-
-Each set has these keys:
-
-| Key | Meaning |
-|-|-|
-| `atlas` | Required. The name of another atlas in `resdata/atlas`, without `.yaml`. Only letters, digits, `_` and `-`. |
-| `missions` | A list of up to 8 missions. In these missions, the group always draws this set. A mission is given by its position among the missions of its `MISSION.LST`, counted from 0, not by its mission number. |
-
-A set is an ordinary atlas, such as `resdata/atlas/group_2000_blue.yaml`
-with its pages `group_2000_blue.ktx2` and so on. It doesn't need
-`game_geometry` or `id`. The set's first frame replaces the group's first
-frame, and so on. Each frame is drawn at the size of the group's own frame.
-When the set has fewer frames than the group, the missing frames aren't
-drawn.
-
-The group picks its own images or one of its sets, each with the same
-chance. It picks again every `reroll_seconds`, but only when none of the
-groups with the same `shuffle` name was on screen in the last frame, so
-that an explosion never changes while it plays.
-
-Frame sets only work in `resdata/atlas`, not in mission art. A set that
-can't be read isn't used, and the log says why.
 
 ## Mission art
 
@@ -367,11 +318,9 @@ keys:
 The keys mean the same as in the atlas. The tool stops with an error for
 an unknown key or a wrong value.
 
-The tool doesn't write mission art or frame sets. To make them, cook the
-group, then move or rename its files. The atlas file and its pages need the
-same new name, such as `group_2000_blue.yaml`, `group_2000_blue.ktx2` and
-`group_2000_blue_p1.ktx2`. Then add `frame_sets` to the group's atlas by
-hand.
+The tool doesn't write mission art. To make it, cook the group, then move
+its atlas file and pages into the mission art's folder ([Mission
+art](#mission-art)).
 
 ## Fonts
 
@@ -454,8 +403,3 @@ menus, a TrueType font in `fonts.yaml` is the simpler way.
 - The log gives the file and line of each problem in an atlas.
 - An atlas with `game_geometry: true` whose KTX2 files are missing makes
   the image disappear, and the log says so.
-- The player can set `assets.prefer_original_2d: true` in `config.yaml`.
-  The game then draws the original images first, and only uses the mod's
-  images that have `game_geometry: true` or that have no original. The
-  TrueType fonts aren't used either. Set it to `false` while you test a
-  mod.

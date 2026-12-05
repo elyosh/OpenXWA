@@ -27,12 +27,23 @@
  *     groups is built from the DAT, then the other files, with the first
  *     image winning, as in XWAU (mission_art.h in the game).
  *
+ * A group that the stock effects animate also becomes flat flipbooks,
+ * which the effects play instead of the group, if it has more than one image
+ * and no mission's art replaces it. It gets a flipbook of its own images,
+ * and the explosion groups 2000 to 2006 also get one for each alternative
+ * set of Materials/dat-<g>.mat. If only the effects show the group, it gets
+ * no atlas, and the rest of the game uses the original game's images and
+ * frame counts for it.
+ *
  * Output:
  *   <out>/resdata/atlas/group_<g>.yaml        with group_<g>.ktx2, group_<g>_p<N>.ktx2
- *   <out>/resdata/atlas/group_<g>_alt<n>.yaml the alternative explosion sets of
- *   <out>/resdata/atlas/group_<g>_ds2.yaml    Materials/dat-<g>.mat, with their pages
  *   <out>/resdata/mission_art/<name>/group_<g>.yaml  the groups of a DAT's
  *                                             mission art, with their pages
+ *   <out>/flight/effects/flipbooks/group_<g>.yaml  a group's flipbook,
+ *                                             with its pages
+ *   <out>/flight/effects/flipbooks/group_<g>_<set>.yaml  the flipbook of an
+ *                                             alternative set: alt1 to alt4,
+ *                                             and ds2
  *   <out>/flight/fonts/font_tier_<n>.{ktx2,fnt}  XWAU's flight font
  *   <out>/flight/fonts/fonts.yaml             the TrueType font that XWAU's ddraw
  *                                             draws flight text with
@@ -50,6 +61,7 @@
 #include "bake_xwau_flight.h"
 
 #include "bake_flight_fonts.h"
+#include "flipbooks.h"
 #include "tool_log.h"
 #include "util.h"
 #include "xwa_2d.h"
@@ -82,13 +94,11 @@
  * (Direct3DDevice.cpp: DATGroupId - 2000, MAX_XWA_EXPLOSIONS). */
 #define FLIGHT_FIRST_EXPLOSION_GROUP 2000
 #define FLIGHT_LAST_EXPLOSION_GROUP 2006
-/* The mission in which XWAU's wrapper always uses ds2_frames
- * (DEATH_STAR_MISSION_INDEX, compared with the mission index at 0x9F5E74). */
-#define FLIGHT_DEATH_STAR_MISSION_INDEX 52
-/* XWAU's wrapper picks new explosion sets every 300th frame it presents:
- * 5 seconds at 60 fps. */
-#define FLIGHT_REROLL_SECONDS 5
-/* alt_frames_1 to alt_frames_4, then ds2_frames. */
+/* A flipbook takes about 8 times as long to bake as an atlas with the same
+ * number of pixels. */
+#define FLIGHT_FLIPBOOK_COST 8
+/* alt_frames_1 to alt_frames_4, then ds2_frames. In the Death Star mission,
+ * XWAU's wrapper always picks ds2_frames; the flipbooks don't do that yet. */
 #define FLIGHT_SET_COUNT 5
 /* Addresses in XWINGALLIANCE.EXE. Mission_Init multiplies a backdrop's
  * mission scale by the float at FLIGHT_EXE_BACKDROP_SCALE. The backdrop table
@@ -163,6 +173,7 @@ typedef struct FlightContext {
 	const BakeXwauFlightOptions* opt;
 	BakeXwauFlightStats* stats;
 	char atlas_dir[1100];
+	char flipbook_dir[1100];
 	FlightDat* dats;
 	int dat_count;
 	FlightScale* scales;
@@ -902,11 +913,39 @@ static int flight_fit(BakeFrame* frame, int max_width, int max_height) {
 	return 1;
 }
 
-/* Converts the alternative sets of an explosion group's material into
- * atlases, and writes the `frame_sets` key that lists them into `frame_sets`.
- * A set's images keep their order in the DAT file: XWAU finds the image for
- * a frame by its position. */
-static void flight_bake_frame_sets(FlightContext* ctx, int group, char* frame_sets, size_t frame_sets_size) {
+static int flight_compare_ints(const void* lhs, const void* rhs) {
+	const int a = *(const int*)lhs;
+	const int b = *(const int*)rhs;
+	return (a > b) - (a < b);
+}
+
+/* Returns whether the stock effects animate `group`. */
+static int flight_is_animated(const FlightContext* ctx, int group) {
+	const int count = ctx->opt->animated_group_count;
+	return count > 0 && bsearch(&group, ctx->opt->animated_groups, (size_t)count, sizeof group,
+								flight_compare_ints) != NULL;
+}
+
+/* Returns whether a mission's own art has `group`. Such a group gets no
+ * flipbook: in that mission, the flipbook of the shared images would show
+ * instead of the mission's images. */
+static int flight_mission_art_has(const FlightContext* ctx, int group) {
+	const int* images;
+	for (int k = 0; k < ctx->mission_art_count; ++k) {
+		if (XwauDat_ListGroup(ctx->mission_art[k].file.dat, group, &images) > 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* Bakes a flipbook of each alternative set of an explosion group's material.
+ * A set's images keep their order in the DAT file, because XWAU finds a
+ * frame's image by its position. XWAU draws a set's image i in place of the
+ * group's image i, so it gets that image's size (`own[i]`). XWAU never shows
+ * a set's images past the group's count, so the set is cut to it. */
+static void flight_bake_set_flipbooks(FlightContext* ctx, ImportFlipbookGroup* baked, const BakeFrame* own,
+									  int own_count) {
+	const int group = baked->group;
 	const FlightMaterialFile* file = flight_find_material(ctx, group, -1);
 	if (!file || !file->readable)
 		return;
@@ -922,11 +961,7 @@ static void flight_bake_frame_sets(FlightContext* ctx, int group, char* frame_se
 		ReportUnsupported("XWAU's procedural explosions (ExplosionBlendMode)");
 		return;
 	}
-	size_t used = strlen(frame_sets);
-	used += (size_t)snprintf(frame_sets + used, frame_sets_size - used,
-							 "frame_sets:\n  shuffle: explosions\n  reroll_seconds: %d\n  sets:\n",
-							 FLIGHT_REROLL_SECONDS);
-	for (int set = 0; set < FLIGHT_SET_COUNT; ++set) {
+	for (int set = 0; set < FLIGHT_SET_COUNT && ctx->stats->failures == 0; ++set) {
 		if (!material.has_set[set])
 			continue;
 		char path[1100], error[256];
@@ -939,43 +974,98 @@ static void flight_bake_frame_sets(FlightContext* ctx, int group, char* frame_se
 			continue;
 		}
 		const int* listed;
-		const int count = (int)XwauDat_ListGroup(dat, material.set_group[set], &listed);
-		BakeFrame* frames = (BakeFrame*)calloc(count > 0 ? (size_t)count : 1, sizeof *frames);
-		int ok = count > 0 && frames;
+		const int listed_count = (int)XwauDat_ListGroup(dat, material.set_group[set], &listed);
+		const int count = listed_count < own_count ? listed_count : own_count;
+		XwauDatImage* images = (XwauDatImage*)calloc(count > 0 ? (size_t)count : 1, sizeof *images);
+		ImportFlipbookPicture* pictures =
+			(ImportFlipbookPicture*)calloc(count > 0 ? (size_t)count : 1, sizeof *pictures);
+		int ok = count > 0 && images && pictures;
 		for (int i = 0; ok && i < count; ++i) {
-			XwauDatImage image;
-			ok = XwauDat_LoadImageFrom(dat, material.set_group[set], listed[i], &image, error, sizeof error);
+			ok = XwauDat_LoadImageFrom(dat, material.set_group[set], listed[i], &images[i], error,
+									   sizeof error);
 			if (!ok) {
 				ToolLog_Write(TOOL_LOG_ERROR, "xwau: %s: %s", path, error);
 				break;
 			}
-			frames[i].rgba = image.rgba;
-			frames[i].w = (int)image.width;
-			frames[i].h = (int)image.height;
-			frames[i].has_id = 1;
-			frames[i].id = listed[i];
-			frames[i].size[0] = image.width;
-			frames[i].size[1] = image.height;
+			pictures[i] = (ImportFlipbookPicture) { images[i].rgba, (int)images[i].width,
+													(int)images[i].height, own[i].w, own[i].h };
 		}
-		const BakeAtlasHeader header = { .game_units = 1 };
-		char base[64];
-		snprintf(base, sizeof base, "group_%d_%s", group, g_flightSetNames[set]);
-		if (ok && flight_write_atlas(ctx, base, frames, count, &header)) {
-			ctx->stats->frame_sets++;
-			used += (size_t)snprintf(frame_sets + used, frame_sets_size - used, "    - {atlas: %s", base);
-			if (set == FLIGHT_SET_COUNT - 1)
-				used += (size_t)snprintf(frame_sets + used, frame_sets_size - used, ", missions: [%d]",
-										 FLIGHT_DEATH_STAR_MISSION_INDEX);
-			used += (size_t)snprintf(frame_sets + used, frame_sets_size - used, "}\n");
-			ToolLog_Write(TOOL_LOG_DETAIL, "resdata group %d: %s set, %d images", group,
-						  g_flightSetNames[set], count);
+		char name[64], comment[256];
+		snprintf(name, sizeof name, "group_%d_%s", group, g_flightSetNames[set]);
+		snprintf(comment, sizeof comment,
+				 "%s: the %s set of image group %d (%s), as a flat flipbook written by the OpenXWA mod "
+				 "importer",
+				 name, g_flightSetNames[set], group, g_flightSetKeys[set]);
+		if (ok && ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads,
+									   NULL, NULL)) {
+			ctx->stats->flipbooks++;
+			snprintf(baked->names[baked->count++], sizeof baked->names[0], "%s", name);
 		} else {
 			ToolLog_Write(TOOL_LOG_ERROR, "xwau: group %d: the %s set failed", group, g_flightSetNames[set]);
 			ctx->stats->failures++;
 		}
-		flight_free_frames(frames, frames && count > 0 ? count : 0);
+		for (int i = 0; images && i < count; ++i)
+			XwauDat_FreeImage(&images[i]);
+		free(images);
+		free(pictures);
 		XwauDat_Close(dat);
 	}
+}
+
+/* Returns how many flipbooks `group` gets, each about the size of the group:
+ * one if the stock effects animate it, plus one per alternative set for an
+ * explosion group. The progress bar gives the group a larger share for
+ * them. */
+static int flight_flipbook_count(const FlightContext* ctx, int group) {
+	if (!flight_is_animated(ctx, group) || flight_mission_art_has(ctx, group))
+		return 0;
+	int count = 1;
+	const FlightMaterialFile* file = flight_find_material(ctx, group, -1);
+	if (group >= FLIGHT_FIRST_EXPLOSION_GROUP && group <= FLIGHT_LAST_EXPLOSION_GROUP && file &&
+		file->readable && file->material.blend_mode == 0) {
+		for (int set = 0; set < FLIGHT_SET_COUNT; ++set)
+			count += file->material.has_set[set];
+	}
+	return count;
+}
+
+/* Bakes the flipbooks of a group that the stock effects animate: one from
+ * its `frames`, and for an explosion group, one from each alternative set.
+ * Returns 0 after a failure. */
+static int flight_bake_flipbooks(FlightContext* ctx, int group, const BakeFrame* frames, int count) {
+	ImportFlipbookPicture* pictures = (ImportFlipbookPicture*)calloc((size_t)count, sizeof *pictures);
+	if (!pictures)
+		return 0;
+	for (int i = 0; i < count; ++i)
+		pictures[i] =
+			(ImportFlipbookPicture) { frames[i].rgba, frames[i].w, frames[i].h, frames[i].w, frames[i].h };
+	char name[64], comment[160];
+	int width = 0, box_px = 0;
+	snprintf(name, sizeof name, "group_%d", group);
+	snprintf(comment, sizeof comment,
+			 "%s: image group %d, as a flat flipbook written by the OpenXWA mod importer", name, group);
+	const int ok = ImportFlipbooks_Bake(ctx->flipbook_dir, name, comment, pictures, count, ctx->opt->threads,
+										&width, &box_px);
+	free(pictures);
+	BakeXwauFlightStats* stats = ctx->stats;
+	ImportFlipbookGroup* grown =
+		ok ? (ImportFlipbookGroup*)realloc(stats->flipbook_groups,
+										   (size_t)(stats->flipbook_group_count + 1) * sizeof *grown)
+		   : NULL;
+	if (!grown)
+		return 0;
+	stats->flipbook_groups = grown;
+	ImportFlipbookGroup* baked = &grown[stats->flipbook_group_count++];
+	memset(baked, 0, sizeof *baked);
+	baked->group = group;
+	baked->images = count;
+	baked->width = width;
+	baked->box_px = box_px;
+	snprintf(baked->names[baked->count++], sizeof baked->names[0], "%s", name);
+	stats->flipbooks++;
+	if (group >= FLIGHT_FIRST_EXPLOSION_GROUP && group <= FLIGHT_LAST_EXPLOSION_GROUP)
+		flight_bake_set_flipbooks(ctx, baked, frames, count);
+	return stats->failures == 0;
 }
 
 /* The `light` colour of an image: its own material, else its group's. */
@@ -1022,15 +1112,13 @@ static void flight_bake_group(FlightContext* ctx, int group) {
 		free(images);
 		return;
 	}
-	char frame_sets[4096] = "";
-	/* The alternative frame sets stay with the shared atlases. */
-	if (group >= FLIGHT_FIRST_EXPLOSION_GROUP && group <= FLIGHT_LAST_EXPLOSION_GROUP && !ctx->art_name)
-		flight_bake_frame_sets(ctx, group, frame_sets, sizeof frame_sets);
-	const BakeAtlasHeader header = {
-		.game_geometry = 1,
-		.game_units = 1,
-		.extra = frame_sets[0] ? frame_sets : NULL,
-	};
+	/* A group that the stock effects animate gets flipbooks in the shared
+	   art, not in a mission's art. It gets no atlas if only the effects show
+	   it. */
+	const int flipbooks =
+		!ctx->art_name && count > 1 && flight_is_animated(ctx, group) && !flight_mission_art_has(ctx, group);
+	const int atlas = !flipbooks || !ImportFlipbooks_OnlyEffectsShow(group);
+	const BakeAtlasHeader header = { .game_geometry = 1, .game_units = 1 };
 
 	BakeFrame* frames = (BakeFrame*)calloc((size_t)count, sizeof *frames);
 	const int threads = ctx->opt->threads > 1 ? ctx->opt->threads : 1;
@@ -1080,10 +1168,15 @@ static void flight_bake_group(FlightContext* ctx, int group) {
 	}
 	char base[64];
 	snprintf(base, sizeof base, "group_%d", group);
-	if (ok && flight_write_atlas(ctx, base, frames, count, &header)) {
-		ToolLog_Write(TOOL_LOG_DETAIL, "resdata %s%sgroup %d: %d images%s%s",
+	if (ok && flipbooks)
+		ok = flight_bake_flipbooks(ctx, group, frames, count);
+	if (ok && atlas)
+		ok = flight_write_atlas(ctx, base, frames, count, &header);
+	if (ok) {
+		ToolLog_Write(TOOL_LOG_DETAIL, "resdata %s%sgroup %d: %d images%s%s%s",
 					  ctx->art_name ? ctx->art_name : "", ctx->art_name ? " " : "", group, count,
-					  resized ? ", planets shrunk" : "", fitted ? ", scaled down to fit an atlas page" : "");
+					  atlas ? "" : ", in flipbooks only", resized ? ", planets shrunk" : "",
+					  fitted ? ", scaled down to fit an atlas page" : "");
 	} else {
 		ToolLog_Write(TOOL_LOG_ERROR, "xwau: group %d failed", group);
 		ctx->stats->failures++;
@@ -1279,12 +1372,6 @@ static void flight_write_fonts_yaml(FlightContext* ctx) {
 	fclose(f);
 }
 
-static int flight_compare_ints(const void* lhs, const void* rhs) {
-	const int a = *(const int*)lhs;
-	const int b = *(const int*)rhs;
-	return (a > b) - (a < b);
-}
-
 int BakeXwau_RunFlight(const BakeXwauFlightOptions* opt, BakeXwauFlightStats* stats) {
 	memset(stats, 0, sizeof *stats);
 	FlightContext ctx;
@@ -1292,6 +1379,13 @@ int BakeXwau_RunFlight(const BakeXwauFlightOptions* opt, BakeXwauFlightStats* st
 	ctx.opt = opt;
 	ctx.stats = stats;
 	snprintf(ctx.atlas_dir, sizeof ctx.atlas_dir, "%s/resdata/atlas", opt->sprites->out_root);
+	snprintf(ctx.flipbook_dir, sizeof ctx.flipbook_dir, "%s/flight/effects/flipbooks",
+			 opt->sprites->out_root);
+	if (opt->animated_group_count > 0 && !BakeSprites_MakeDirs(ctx.flipbook_dir)) {
+		ToolLog_Write(TOOL_LOG_ERROR, "xwau: the folder %s can't be created", ctx.flipbook_dir);
+		stats->failures++;
+		return 0;
+	}
 	if (!flight_open_dats(&ctx)) {
 		stats->failures++;
 		return 0;
@@ -1332,13 +1426,15 @@ int BakeXwau_RunFlight(const BakeXwauFlightOptions* opt, BakeXwauFlightStats* st
 	}
 	if (group_count > 1)
 		qsort(groups, (size_t)group_count, sizeof *groups, flight_compare_ints);
-	/* Each group's share of the progress is its pixel count. A few groups,
-	   such as the planets, are much larger than the others. */
+	/* Each group's share of the progress is its pixel count, increased for
+	   its flipbooks. A few groups, such as the planets, are much larger than the
+	   others. */
 	uint64_t* group_pixels = (uint64_t*)calloc((size_t)group_count + 1, sizeof *group_pixels);
 	uint64_t total_pixels = 0, done_pixels = 0;
 	for (int g = 0; group_pixels && g < group_count; ++g) {
 		for (int f = 0; f < ctx.dat_count; ++f)
 			group_pixels[g] += XwauDat_GroupPixels(ctx.dats[f].dat, groups[g]);
+		group_pixels[g] *= 1 + FLIGHT_FLIPBOOK_COST * (uint64_t)flight_flipbook_count(&ctx, groups[g]);
 		total_pixels += group_pixels[g];
 	}
 	/* The bake stops at the first failure, including an image that failed in

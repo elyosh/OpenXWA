@@ -27,8 +27,6 @@ static const char* ReservedShortcutMessage(XwaKeyboardShortcut shortcut) {
 	switch (shortcut) {
 		case XWA_KEYBOARD_SHORTCUT_OPTIONS:
 			return "Escape opens the options and can't be changed.";
-		case XWA_KEYBOARD_SHORTCUT_DEBUG:
-			return "The grave accent key opens the debug menu and can't be changed.";
 		case XWA_KEYBOARD_SHORTCUT_RENDERER:
 			return "Ctrl+F5 switches between modern and classic graphics and can't be changed.";
 		case XWA_KEYBOARD_SHORTCUT_SPLIT_VIEW:

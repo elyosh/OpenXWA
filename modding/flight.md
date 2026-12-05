@@ -37,6 +37,7 @@ sections:
 | `docking` | how craft dock and carry each other |
 | `ai_attack` | how close AI craft get before they break off, and from how far they fire lasers |
 | `mag_pulse` | what a mag pulse hit does to a craft |
+| `explosions` | how explosions move |
 | `warhead_lock` | the AI's warhead lock ranges, by the genus of its craft |
 | `hyperspace` | how fast AI craft arrive and leave by hyperspace |
 | `headlights` | a light on the nose of the player's craft |
@@ -49,7 +50,6 @@ sections:
 | `camera_shake` | the camera's shake and jolt in the player's hyperspace jumps |
 | `cockpit_lights` | the lights that blink in the cockpit |
 | `vr_hands` | the models of the player's hands in VR |
-| `particle_lights` | the lights of sparks, smoke and other effects on craft |
 | `backdrops` | extra planet backdrops for missions |
 | `suns` | the procedural suns and their lens flare |
 | `speed_effect` | streaks of dust that show the player's speed |
@@ -617,6 +617,34 @@ mag_pulse:
 
 The times go from 0 to 262140 milliseconds.
 
+### explosions
+
+`explosions` sets how explosions move.
+
+```yaml
+explosions:
+  destroyed_objects:
+    stop_ms: 500
+```
+
+| Key | Meaning |
+|-|-|
+| `destroyed_objects.stop_ms` | How long the explosion of a destroyed craft, piece of debris or rubble takes to stop. |
+
+When a craft, a piece of debris or rubble is destroyed, it turns into its
+explosion. In the original game, the explosion keeps moving at the
+object's speed until it ends. With `stop_ms`, it slows down evenly and
+stops after that time. With 0, it stops at once.
+
+The time goes from 0 to 262140 milliseconds. Without the key, explosions
+move as in the original game.
+
+Only the explosions move differently, but the game uses their position: a
+homing warhead fired at a craft that blew up flies around its explosion
+until the explosion ends, then detonates, and where the explosion is
+decides where the warhead's splash damage happens. So a film or a
+multiplayer game plays correctly only with the same `stop_ms`.
+
 ### warhead_lock
 
 `warhead_lock` sets the AI's warhead lock ranges against big targets, by
@@ -997,44 +1025,6 @@ all the keys of that hand and writes an error in the log.
 
 The player can hide the hands with **Show Hands**, or keep OpenXWA's own
 hands by turning **Use the Mod's Hands** off, in the VR & Tracking options.
-
-### particle_lights
-
-The game gives the particle effects on objects, such as sparks and smoke,
-a yellow-white light at their emitter. Modern graphics replace those lights
-by group. OpenXWA has default values for each group, and this section
-changes them.
-
-```yaml
-particle_lights:
-  cockpit_sparks:
-    color: [1, 1, 0.522]
-    power_w: 40
-    fade: true
-  craft_damage:
-    power_w: 0
-```
-
-The groups are:
-
-| Group | What it lights |
-|-|-|
-| `cockpit_sparks` | Sparks from a hit through the shields. |
-| `cockpit_smoke` | Smoke from a hit through the shields. |
-| `player_craft_damage` | The other effects on the player's craft, such as sparks and fire where a hit lands on the hull. |
-| `craft_damage` | The other effects on all other objects. |
-
-Each group has these keys:
-
-| Key | Meaning |
-|-|-|
-| `color` | The light's colour, as three linear values of 0 or more. |
-| `power_w` | The light's power in watts, 0 or more, as for a Blender point light. 0 turns the light off. |
-| `fade` | `true` makes the light dim to nothing over the effect's life. `false` keeps it at full strength until the effect ends, as in the original game. |
-
-All the keys are optional. When you leave a key out, the light uses
-OpenXWA's default value for it. If a group has a wrong value, the game
-ignores all the keys of that group and writes an error in the log.
 
 ### backdrops
 

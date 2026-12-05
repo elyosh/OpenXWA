@@ -41,7 +41,7 @@ AeronSceneMesh* XwaRemasterShip_MeshForName(const char* name);
  * their animated materials in; scenes drawing them use it
  * (AeronScene_SetEffectAtlas). Created on first use; NULL when it cannot be. */
 AeronEffectAtlas* XwaRemasterShip_EffectAtlas(void);
-/* The game's effect data (effects.yaml: energy effects, animated blast
+/* The game's effect data (surface_effects.yaml: energy effects, animated blast
  * marks) in that atlas, loaded with the first ship mesh; NULL before or
  * without it. */
 const AeronEffectData* XwaRemasterShip_EffectData(void);

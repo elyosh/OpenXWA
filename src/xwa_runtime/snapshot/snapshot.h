@@ -22,6 +22,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "xwa_runtime/models/effect_records.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -360,6 +362,7 @@ typedef struct XwaDirLight {
 #define XWA_SNAP_TYPE_LIGHTING_1000 237     /* OBJ_LightingEffectTextureGroup1000 (glow / flare sprites) */
 #define XWA_SNAP_TYPE_EXPLOSION_2000 264    /* OBJ_ExplosionTextureGroup2000 */
 #define XWA_SNAP_TYPE_EXPLOSION_2006 270    /* OBJ_ExplosionTextureGroup2006 (capital-ship blast) */
+#define XWA_SNAP_TYPE_SPARK_3000 271        /* OBJ_SparkTextureGroup3000 (a laser hit on a hull) */
 #define XWA_SNAP_TYPE_FLAME_2008 279        /* OBJ_AnimationTextureGroup2008 (wreck fire) */
 #define XWA_SNAP_TYPE_LASER_IMPERIAL_DS 306 /* OBJ_LaserImperialDS */
 /* Backdrop sun sprite range (lens-flare sources; mirrors
@@ -411,6 +414,9 @@ typedef struct XwaFlightObject {
 								  * rule; debris-chunk model resolution). */
 	int16_t source_obj;          /* MobileObject.sourceObjIdx */
 	uint16_t speed;              /* MobileObject.speed (raw) */
+	/* MobileObject.lifetimeTimer: the ticks left before the game ends the
+	 * object, 0 when it has no limit. For a dying craft, its time left. */
+	int32_t lifetime_ticks;
 	int32_t instance_extent;     /* MobileObject.instanceExtent (spawn size;
 								  * preserve the full engine value — billboard
 								  * size narrows only after its classic scaling) */
@@ -418,6 +424,10 @@ typedef struct XwaFlightObject {
 	 * component's focus point in native OPT units, set at detach from the
 	 * mesh descriptor). */
 	float render_offset[3];
+	/* Why the game made this explosion (effect_records.h), in the
+	 * snapshot's explosion_records. Explosions only; NULL when the slot has
+	 * no record. */
+	const XwaExplosionRecord* explosion;
 	/* Only read by the debug dump. */
 	uint8_t fg_idx; /* flight-group index */
 	uint8_t region; /* raw ObjectRecord.regionIdx; not a render-visibility gate */
@@ -452,6 +462,24 @@ typedef struct XwaFlightObject {
 	 * hyperspace use the speed-boost scale formula (speed vs eg_max_speed); everything else the power-
 	 * margin formula (16 - redirects, engineOutputScale, throttle). */
 	uint8_t craft_state;        /* CraftData.craftState, XWA_SNAP_CRAFT_STATE_* */
+	/* A dying craft (XWA_SNAP_CRAFT_STATE_DYING): the tick it started dying
+	 * (XwaSnapshot.effect_tick's counter) and the ticks that the game gave it.
+	 * lifetime_ticks is its time left. dying_ticks is 0 when the game made it
+	 * die before the records began, such as a craft restored by a film from an
+	 * older version. A craft that became its explosion keeps its craft data
+	 * and this state. */
+	uint32_t dying_start_tick;
+	int32_t dying_ticks;
+	/* The effect that the `dying` rule gave the craft, in the snapshot's
+	 * explosion_records (XwaDyingRecord.record): its source is the craft.
+	 * NULL when the rule gives none, or the rule says `none`. */
+	const XwaExplosionRecord* dying;
+	/* A craft that drops chaff: the tick it started (XwaChaffRecord), and the
+	 * effect that the `chaff` rule gave it, in the snapshot's
+	 * explosion_records, with the craft as its source. NULL when it doesn't
+	 * drop chaff, or the rule gives it none. */
+	uint32_t chaff_start_tick;
+	const XwaExplosionRecord* chaff;
 	uint8_t eg_working;         /* CraftData.workingSubsystems != 0 */
 	uint8_t eg_shield_redirect; /* CraftData.shieldRedirect */
 	uint8_t eg_laser_redirect;  /* CraftData.laserRedirect */
@@ -775,28 +803,6 @@ typedef struct XwaSunSettings {
 	float core_brightness;
 } XwaSunSettings;
 
-/* The groups of the particle lights (particle_lights.h). */
-typedef enum XwaParticleLightGroup {
-	XWA_PARTICLE_LIGHT_COCKPIT_SPARKS, /* effect 4 */
-	XWA_PARTICLE_LIGHT_COCKPIT_SMOKE,  /* effect 2 */
-	XWA_PARTICLE_LIGHT_CRAFT_DAMAGE,   /* the other effects on objects */
-	/* The other effects on the local player's craft. */
-	XWA_PARTICLE_LIGHT_PLAYER_CRAFT_DAMAGE,
-	XWA_PARTICLE_LIGHT_GROUP_COUNT
-} XwaParticleLightGroup;
-
-/* The values that the mod's particle_lights section sets for a group
- * (particle_lights.h). The HD renderer uses its defaults for the values
- * without a `has_*` flag. `color` is linear. */
-typedef struct XwaParticleLight {
-	uint8_t has_color;
-	uint8_t has_power;
-	uint8_t has_fade;
-	uint8_t fade;
-	float color[3];
-	float power_w;
-} XwaParticleLight;
-
 /* Snapshot capacity for coordinate strips after the engine aligns the
  * segment count to the texture frame count. The original 32-frame
  * WrapBack group builds 128 segments and therefore needs 129 coords. */
@@ -872,93 +878,6 @@ typedef struct XwaGlowMark {
 	 * n / 64 is mesh n. All zero leaves the overlay unfiltered. */
 	uint64_t mesh_mask[XWA_SNAP_GLOW_MARK_MESH_WORDS];
 } XwaGlowMark;
-
-/* ---- object trails -------------------------------------------------
- * Persistent renderer state captured after the classic flight frame has
- * advanced it. The HD renderer rebuilds the camera-facing ribbon for each
- * view; no projected coordinates or classic draw vertices cross this
- * boundary. Points are stored newest-to-oldest in one flat pool, with each
- * emitter owning a contiguous range. */
-typedef struct XwaTrailPoint {
-	int32_t world_pos[3];
-	int32_t spawn_time_ms;
-	float age_fade; /* classic normalized age accumulator */
-	float tex_v;    /* unwrapped texture V */
-} XwaTrailPoint;
-
-typedef struct XwaTrailEmitter {
-	uint16_t owner_slot;
-	uint16_t owner_signature;
-	uint8_t trail_kind;
-	uint16_t texture_object_type;
-	uint16_t texture_frame;
-	uint32_t argb_color;
-	float ribbon_width;
-	float start_alpha_bias;
-	float alpha_fade_start;
-	float alpha_fade_rate;
-	int32_t forward_offset;
-	uint32_t first_point;
-	uint16_t point_count;
-} XwaTrailEmitter;
-
-/* ---- particles -----------------------------------------------------
- * Persistent particle-system state flattened after the classic effects pass.
- * Local/object-attached coordinates are normalized to world-space points at
- * capture; the HD driver still owns camera-facing geometry and projection. */
-
-typedef enum XwaParticleSourceKind {
-	XWA_PARTICLE_SOURCE_WORLD = 0,
-	XWA_PARTICLE_SOURCE_OBJECT = 1,
-} XwaParticleSourceKind;
-
-typedef enum XwaParticleBillboardMode {
-	XWA_PARTICLE_BILLBOARD_FACING = 0,
-	XWA_PARTICLE_BILLBOARD_STRETCHED = 1,
-	/* Object-local stretched path: tail factor 0.1, 4x width and the
-	 * classic per-axis minimum-width behavior. */
-	XWA_PARTICLE_BILLBOARD_STRETCHED_LOCAL = 2,
-} XwaParticleBillboardMode;
-
-/* Exact large-scale world anchor plus a small float displacement. The HD
- * renderer subtracts its integer origin before converting the sum to float. */
-typedef struct XwaPreciseWorldPoint {
-	int32_t base[3];
-	float offset[3];
-} XwaPreciseWorldPoint;
-
-typedef struct XwaParticle {
-	uint32_t stable_id; /* modern allocation generation; never an engine pointer */
-	XwaPreciseWorldPoint world_pos;
-	XwaPreciseWorldPoint tail_world_pos; /* stretched modes only */
-	uint32_t argb_color;                 /* packed legacy D3D AARRGGBB */
-	float size_scale;                    /* particle.size * template.billboardScale */
-	uint16_t texture_frame;              /* resolved classic frame, 1-based */
-} XwaParticle;
-
-typedef struct XwaParticleEffect {
-	uint32_t stable_id;
-	uint16_t owner_slot;      /* 0xffff for world-list effects */
-	uint16_t owner_signature; /* 0 for world-list effects */
-	uint8_t source_kind;      /* XwaParticleSourceKind */
-	uint8_t render_region;    /* slot-derived for object effects; local for world effects */
-	uint8_t effect_type;
-	uint8_t billboard_mode; /* XwaParticleBillboardMode */
-	/* The classic dispatcher suppresses only the top-level object-local
-	 * path for the local player in external/film views. Child effects are
-	 * camera-facing and do not inherit this gate. */
-	uint8_t hide_owner_external;
-	uint8_t hide_owner_film;
-	uint8_t point_light; /* intended effect-origin light; object effects only */
-	/* The effect's age, and its life in game ticks (-1: no end). */
-	int32_t age_ticks;
-	int32_t lifetime_ticks;
-	uint16_t texture_object_type;
-	uint32_t render_flags; /* legacy material/filter state */
-	XwaPreciseWorldPoint emitter_world_pos;
-	uint32_t first_particle;
-	uint16_t particle_count;
-} XwaParticleEffect;
 
 /* ---- HUD channel --------------------------------------------------- */
 
@@ -1250,13 +1169,7 @@ typedef struct XwaHudState {
 #define XWA_SNAP_MAX_SURFACE_EVENTS 64
 #define XWA_SNAP_MAX_BACKDROPS 32  /* engine: 32 records per region */
 #define XWA_SNAP_MAX_GLOW_MARKS 56 /* exact: 24 animated + 32 blast */
-/* Warheads have trails, and a mod's larger projectile counts can have
- * hundreds of warheads alive in a region. */
-#define XWA_SNAP_MAX_TRAIL_EMITTERS 2048
-#define XWA_SNAP_MAX_TRAIL_POINTS 16384
-#define XWA_SNAP_MAX_TRAIL_POINTS_PER_EMITTER 256
-#define XWA_SNAP_MAX_PARTICLE_EFFECTS 36
-#define XWA_SNAP_MAX_PARTICLES 3600
+#define XWA_SNAP_MAX_EFFECT_EVENTS XWA_EFFECT_RECORDS_MAX_EVENTS
 #define XWA_SNAP_MAX_OPT_ASSETS 1024
 #define XWA_SNAP_OPT_NAME_MAX 64        /* XWA_MODEL_SOURCE_KEY_MAX */
 #define XWA_SNAP_MAX_TEXTURE_ASSETS 720 /* at least OBJ_Count, 709 */
@@ -1426,6 +1339,22 @@ typedef struct XwaSnapshot {
 	/* Entry indices by kind (XwaFlightObjectList). */
 	uint32_t* flight_lists[XWA_SNAP_LIST_COUNT];
 	uint32_t flight_list_count[XWA_SNAP_LIST_COUNT];
+	/* The records of the captured explosions (XwaFlightObject.explosion).
+	 * The array has room for every captured object. */
+	XwaExplosionRecord* explosion_records;
+	uint32_t explosion_record_count;
+	/* The counter of effect_records.h when the flight was captured: the
+	 * ticks since the mission loaded, which the records' times count. */
+	uint32_t effect_tick;
+	/* The events of the camera's region since the last snapshot, oldest first
+	 * (effect_records.h): the explosions that the game tried to make and
+	 * couldn't place, for lack of a slot, and the events without an
+	 * explosion. */
+	XwaExplosionEvent effect_events[XWA_SNAP_MAX_EFFECT_EVENTS];
+	uint32_t effect_event_count;
+	/* The game's Missile Trails option (g_trailsEnabled): without it, the effects'
+	 * ribbon layers aren't drawn, as the classic trails aren't made. */
+	uint8_t trails_enabled;
 	XwaFlightMapState flight_map;
 	XwaFlightCamera flight_camera;
 	uint8_t flight_camera_valid;
@@ -1433,9 +1362,6 @@ typedef struct XwaSnapshot {
 	 * tick; empty otherwise. Read-only transport for HD environment
 	 * preparation and selection. */
 	char mission_path[128];
-	/* g_selectedMissionListIndex during a flight session: the index of the
-	 * mission in the game's mission list. -1 otherwise. */
-	int32_t mission_index;
 	XwaDeathStarBeam death_star_beam;
 	XwaHyperspaceState hyperspace;
 	XwaHyperspaceStreak hyperspace_streaks[XWA_SNAP_MAX_HYPERSPACE_STREAKS];
@@ -1446,19 +1372,10 @@ typedef struct XwaSnapshot {
 	uint8_t cockpit_lights_active;
 	XwaHeadlight headlight;
 	XwaSunSettings suns;
-	XwaParticleLight particle_lights[XWA_PARTICLE_LIGHT_GROUP_COUNT];
 	XwaBackdrop backdrops[XWA_SNAP_MAX_BACKDROPS];
 	uint32_t backdrop_count;
 	XwaGlowMark glow_marks[XWA_SNAP_MAX_GLOW_MARKS];
 	uint32_t glow_mark_count;
-	XwaTrailEmitter trail_emitters[XWA_SNAP_MAX_TRAIL_EMITTERS];
-	uint32_t trail_emitter_count;
-	XwaTrailPoint trail_points[XWA_SNAP_MAX_TRAIL_POINTS];
-	uint32_t trail_point_count;
-	XwaParticleEffect particle_effects[XWA_SNAP_MAX_PARTICLE_EFFECTS];
-	uint32_t particle_effect_count;
-	XwaParticle particles[XWA_SNAP_MAX_PARTICLES];
-	uint32_t particle_count;
 	XwaHudState hud;
 	uint32_t dropped_records; /* emits lost to the caps this tick */
 
@@ -1679,6 +1596,8 @@ int XwaSnapshotExport_ModelMeshTypes(int object_type, uint8_t out_types[XWA_SNAP
  * table value; the explosion lens-flare window law reads it). 0 for
  * out-of-range types. */
 int XwaSnapshotExport_ModelFrameCount(int object_type);
+/* The art group a sprite type is drawn from (ObjectTypeInfo.textureGroup), or -1. */
+int XwaSnapshotExport_ModelTextureGroup(int object_type);
 
 /* Side accessor for the point-light SOURCE laws
  * (FlightLight_AppendScenePointLightForObject): the classic per-type

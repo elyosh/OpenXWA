@@ -20,6 +20,7 @@
 #include "xwa/util/random.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_sounds.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #endif
 
@@ -681,8 +682,35 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 
 		{
 			uint16_t explosionObjIdx;
+#ifdef XWA_MODERN
+			XwaExplosionRecord modernRecord;
+			XwaExplosionRecord* record;
+
+			/* The component's explosion: its record, or without a slot, an unplaced explosion. The centre is
+			   in the model's axes. */
+			XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_COMPONENT_DESTROYED);
+			XwaEffectRecords_SetSource(&modernRecord, relatedObjIdx);
+			modernRecord.weapon_type = XwaEffectRecords_DamageWeapon();
+			modernRecord.component = componentIdx;
+			modernRecord.model_type = g_objectTable[relatedObjIdx].objectType;
+			modernRecord.source_length =
+				ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
+			modernRecord.local_position[0] =
+				(float)ModelMesh_GetCenterX(g_objectTable[relatedObjIdx].objectType, componentIdx);
+			modernRecord.local_position[1] =
+				(float)ModelMesh_GetCenterY(g_objectTable[relatedObjIdx].objectType, componentIdx);
+			modernRecord.local_position[2] =
+				(float)ModelMesh_GetCenterZ(g_objectTable[relatedObjIdx].objectType, componentIdx);
+			modernRecord.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+			record = &modernRecord;
+#endif
 
 			explosionObjIdx = Object_AllocSlotForGenus(GENUS_Explosion);
+#ifdef XWA_MODERN
+			if (explosionObjIdx == 0xffffu) {
+				XwaEffectRecords_AddUnplacedOnSource(&modernRecord);
+			}
+#endif
 			if (explosionObjIdx != 0xffffu) {
 				int centerY;
 				int centerX;
@@ -726,6 +754,12 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 				ForceFeedback_PlayProximityEffectForObject(1, explosionObjIdx);
 				g_objectTable[explosionObjIdx].mobj->instanceExtent =
 					ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
+#ifdef XWA_MODERN
+				record = XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
+				if (record == NULL) {
+					record = &modernRecord;
+				}
+#endif
 
 				if (g_useHardware3D) {
 					int minX;
@@ -803,6 +837,11 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 								g_objectTable[relatedObjIdx].objectType, componentIdx);
 						}
 
+#ifdef XWA_MODERN
+						/* The swept test found the component's surface: the explosion's point and normal, before
+						   the classic code tests whether the craft was drawn. */
+						XwaEffectRecords_SetPointFromHit(record);
+#endif
 						if (g_objRenderState[relatedObjIdx].drawnThisFrame) {
 							ParticleEffect* effect;
 
@@ -951,6 +990,16 @@ void Craft_DetachDamageableComponent(uint16_t sourceObjIdx, int detachAll, uint1
 					}
 				}
 
+#ifdef XWA_MODERN
+				/* The broken-off part's event, before the classic code tests whether the craft was drawn. Its
+				   record has the part's mesh and its craft's model. */
+				{
+					XwaExplosionRecord detached;
+
+					XwaEffectRecords_InitEvent(&detached, XWA_EFFECT_CAUSE_PART_DETACHED, detachedObjIdx);
+					XwaEffectRecords_AddEvent(&detached);
+				}
+#endif
 				if (g_useHardware3D && g_flightSideEffectsEnabled &&
 					g_objRenderState[sourceObjIdx].drawnThisFrame) {
 					Vec3f* outVertex;
@@ -1087,8 +1136,45 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	}
 
 	pai_RotateLocalVectorToWorldScratch(sourceObj, localX, localZ, -localY);
+#ifdef XWA_MODERN
+	/* The hull explosion's record: the vertex, or the mesh's centre, and the vertex's normal, which draws no
+	   random number. localX is overwritten below. */
+	XwaExplosionRecord modernRecord;
+
+	XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_HULL_EXPLOSION);
+	XwaEffectRecords_SetSource(&modernRecord, sourceObjIdx);
+	modernRecord.component = meshIdx;
+	modernRecord.model_type = modernRecord.source_type;
+	modernRecord.local_position[0] = (float)localX;
+	modernRecord.local_position[1] = (float)localY;
+	modernRecord.local_position[2] = (float)localZ;
+	modernRecord.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
+	if (!useRandomVertex) {
+		/* Only the explosion forced at the end of a dying ship takes the mesh's centre. */
+		modernRecord.flags |= XWA_EXPLOSION_RECORD_FINAL;
+	} else {
+		Vec3f* modernNormals = NULL;
+
+		ModelMesh_GetVertexNormalsData(objectType, meshIdx, &modernNormals);
+		if (modernNormals != NULL) {
+			const Vec3f* n = &modernNormals[(uint16_t)selectedVertexIdx];
+			const double length = sqrt((double)n->x * n->x + (double)n->y * n->y + (double)n->z * n->z);
+
+			if (length > 0.0) {
+				modernRecord.normal[0] = (float)(n->x / length);
+				modernRecord.normal[1] = (float)(n->y / length);
+				modernRecord.normal[2] = (float)(n->z / length);
+				modernRecord.flags |= XWA_EXPLOSION_RECORD_HAS_NORMAL;
+			}
+		}
+	}
+#endif
 	explosionObjIdx = Object_AllocSlotForGenus(GENUS_Explosion);
 	if (explosionObjIdx == 0xffffu) {
+#ifdef XWA_MODERN
+		XwaEffectRecords_AddUnplaced(&modernRecord, sourceObj->world_x + g_rotatedX,
+									 sourceObj->world_y + g_rotatedY, sourceObj->world_z + g_rotatedZ);
+#endif
 		return 0xffff;
 	}
 
@@ -1120,6 +1206,9 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	g_objectTable[localX].mobj->spinAngleQ16 = 0;
 	g_objectTable[localX].mobj->orientMatrixDirty = 1;
 	g_objectTable[localX].mobj->moveVectorDirty = 1;
+#ifdef XWA_MODERN
+	(void)XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
+#endif
 
 	if (g_useHardware3D && g_flightSideEffectsEnabled && g_objRenderState[localX].drawnThisFrame) {
 		uint16_t particleRand;
