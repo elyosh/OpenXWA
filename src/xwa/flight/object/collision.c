@@ -2660,6 +2660,13 @@ static const Matrix3x3* collide_RotScaleMatrix(CollideRotScaleEntry* entry, unsi
    the matrix scales lengths a little when the axis isn't exactly a unit
    vector, and each rounding moves the rotated sweep a little.
 
+   When the box around the meshes or a pivot ball touches the sweep, a second
+   test goes through the meshes one by one, as the loop does. It skips the
+   same meshes (destroyed parts, and turned meshes for a player's laser),
+   turns the sweep with the same float steps, and tests each mesh's own box.
+   A pivot ball that the sweep doesn't reach still rules its mesh out without
+   the rotation. The loop is skipped only when no box test passes.
+
    The data of each object type is valid while no memory handle has been
    allocated or freed, like the rotation cache above. */
 #define COLLIDE_MESH_CULL_MARGIN 1.0e-4 /* the rounding allowance, much larger than needed */
@@ -2673,6 +2680,14 @@ typedef struct CollideMeshCullPivot {
 	double lengthScale;
 	double reach;
 } CollideMeshCullPivot;
+
+/* A mesh with a descriptor, which the loop tests. */
+typedef struct CollideMeshCullMesh {
+	Vec3f boxMin;
+	Vec3f boxMax;
+	uint16_t meshIndex;
+	int16_t pivot; /* its pivot ball in `pivots`, or -1 for a mesh without rotation data */
+} CollideMeshCullMesh;
 
 enum {
 	COLLIDE_MESH_CULL_LAST_NONE,       /* no root node */
@@ -2696,9 +2711,25 @@ typedef struct CollideMeshCullEntry {
 	uint16_t pivotCount;
 	uint16_t pivotCapacity;
 	CollideMeshCullPivot* pivots;
+	uint16_t testedCount; /* the meshes with a descriptor, in the loop's order */
+	uint16_t testedCapacity;
+	CollideMeshCullMesh* tested;
 } CollideMeshCullEntry;
 
 static CollideMeshCullEntry s_collideMeshCull[OBJ_Count];
+
+/* Doubles the room of `items`, an array of `*capacity` items of `size`
+   bytes, and updates `*capacity`. Returns NULL when out of memory, and then
+   leaves `items` and `*capacity` as they were. */
+static void* collide_MeshCullGrow(void* items, uint16_t* capacity, size_t size) {
+	const uint16_t grownCapacity = *capacity != 0 ? (uint16_t)(*capacity * 2u) : 16u;
+	void* grown = realloc(items, grownCapacity * size);
+
+	if (grown != NULL) {
+		*capacity = grownCapacity;
+	}
+	return grown;
+}
 
 /* How much Math3D_BuildAxisAngleMatrix's matrix can scale a length, at any
    angle, for an axis of length `axisLength`. The matrix is
@@ -2737,14 +2768,13 @@ static int collide_MeshCullAddPivot(CollideMeshCullEntry* entry, const MeshDescr
 	int corner;
 
 	if (entry->pivotCount == entry->pivotCapacity) {
-		const uint16_t capacity = entry->pivotCapacity != 0 ? (uint16_t)(entry->pivotCapacity * 2u) : 16u;
-		CollideMeshCullPivot* pivots = realloc(entry->pivots, capacity * sizeof *pivots);
+		CollideMeshCullPivot* pivots =
+			collide_MeshCullGrow(entry->pivots, &entry->pivotCapacity, sizeof *entry->pivots);
 
 		if (pivots == NULL) {
 			return 0;
 		}
 		entry->pivots = pivots;
-		entry->pivotCapacity = capacity;
 	}
 	pivot = &entry->pivots[entry->pivotCount++];
 	pivot->pivot[0] = rotScale->pivot.x;
@@ -2817,12 +2847,14 @@ static const CollideMeshCullEntry* collide_MeshCullEntry(unsigned int objectType
 	entry->hasStaticBox = 0;
 	entry->meshCount = 0;
 	entry->pivotCount = 0;
+	entry->testedCount = 0;
 
 	/* The meshes as the loop walks them. */
 	for (i = 0; i < model->rootNodeCount; i++) {
 		const OptNode* node = model->rootNodes[i];
 		const MeshDescriptor* descriptor;
 		const OptRotationScale* rotScale;
+		CollideMeshCullMesh* mesh;
 		int meshIndex;
 
 		if (node->nodeType == OPT_TEXTURE || node->nodeType == OPT_TEXTURE_REF) {
@@ -2844,8 +2876,24 @@ static const CollideMeshCullEntry* collide_MeshCullEntry(unsigned int objectType
 		}
 		entry->lastNode = COLLIDE_MESH_CULL_LAST_DESCRIPTOR;
 
+		if (entry->testedCount == entry->testedCapacity) {
+			CollideMeshCullMesh* tested =
+				collide_MeshCullGrow(entry->tested, &entry->testedCapacity, sizeof *entry->tested);
+
+			if (tested == NULL) {
+				return NULL;
+			}
+			entry->tested = tested;
+		}
+		mesh = &entry->tested[entry->testedCount++];
+		mesh->boxMin = descriptor->boxMin;
+		mesh->boxMax = descriptor->boxMax;
+		mesh->meshIndex = (uint16_t)meshIndex;
+		mesh->pivot = -1;
+
 		rotScale = ModelMesh_GetRotScaleData((int)objectType, meshIndex);
 		if (rotScale != NULL) {
+			mesh->pivot = (int16_t)entry->pivotCount;
 			if (!collide_MeshCullAddPivot(entry, descriptor, rotScale)) {
 				return NULL;
 			}
@@ -2866,6 +2914,97 @@ static const CollideMeshCullEntry* collide_MeshCullEntry(unsigned int objectType
 	return entry;
 }
 
+/* The loop's test of the sweep from `start` to `end` against a mesh box. */
+static int collide_SweepTouchesBox(const Vec3f* start, const Vec3f* end, const Vec3f* boxMin,
+								   const Vec3f* boxMax) {
+	return (end->x >= boxMin->x || start->x >= boxMin->x) && (end->y >= boxMin->y || start->y >= boxMin->y) &&
+		   (end->z >= boxMin->z || start->z >= boxMin->z) && (end->x <= boxMax->x || start->x <= boxMax->x) &&
+		   (end->y <= boxMax->y || start->y <= boxMax->y) && (end->z <= boxMax->z || start->z <= boxMax->z);
+}
+
+/* Whether the sweep, with middle `middle` and half length `halfLength`,
+   doesn't reach the pivot ball, so it misses the mesh's box at any angle.
+   Written so that a NaN gives 0. */
+static int collide_SweepMissesPivotBall(const CollideMeshCullPivot* pivot, const double middle[3],
+										double halfLength) {
+	const double x = middle[0] - pivot->pivot[0];
+	const double y = middle[1] - pivot->pivot[1];
+	const double z = middle[2] - pivot->pivot[2];
+	const double reach = pivot->lengthScale * halfLength + pivot->reach;
+
+	return pivot->sweepScaleSquared * (x * x + y * y + z * z) > reach * reach;
+}
+
+/* Whether the loop would find the sweep inside the box of a mesh, and test
+   the mesh's faces. Goes through the meshes as the loop does. */
+static int collide_SweepTouchesAMeshBox(const CollideMeshCullEntry* entry, unsigned int sourceObjIdx,
+										const ObjectRecord* targetObj, const double middle[3],
+										double halfLength) {
+	const Vec3f start = g_collideSweepWalkerStart;
+	const Vec3f end = g_collideSweepWalkerEnd;
+	const CraftData* craft = targetObj->mobj != NULL ? targetObj->mobj->pCraft : NULL;
+	const int playerLaser = g_objectTable[sourceObjIdx].playerOwnerIdx != -1;
+	uint16_t m;
+
+	for (m = 0; m < entry->testedCount; ++m) {
+		const CollideMeshCullMesh* mesh = &entry->tested[m];
+		unsigned int meshRotation = 0;
+		CollideRotScaleEntry* rotScaleEntry;
+		const OptRotationScale* rotScale;
+		Vec3f meshStart;
+		Vec3f meshEnd;
+
+		if (craft != NULL) {
+			if (craft->componentHp[mesh->meshIndex] == 0) {
+				continue;
+			}
+			meshRotation = craft->meshRotation[mesh->meshIndex];
+			if (meshRotation != 0 && playerLaser) {
+				continue;
+			}
+		}
+		if (meshRotation == 0) {
+			if (collide_SweepTouchesBox(&start, &end, &mesh->boxMin, &mesh->boxMax)) {
+				return 1;
+			}
+			continue;
+		}
+		if (mesh->pivot >= 0 &&
+			collide_SweepMissesPivotBall(&entry->pivots[mesh->pivot], middle, halfLength)) {
+			continue;
+		}
+
+		/* The loop's rotation of the sweep about the mesh's pivot. */
+		meshStart = start;
+		meshEnd = end;
+		rotScaleEntry = collide_RotScaleEntry(targetObj->objectType, mesh->meshIndex);
+		rotScale = rotScaleEntry != NULL ? rotScaleEntry->rotScale : NULL;
+		if (rotScale != NULL) {
+			Matrix3x3 matrix;
+
+			meshStart.x -= rotScale->pivot.x;
+			meshStart.y -= rotScale->pivot.y;
+			meshStart.z -= rotScale->pivot.z;
+			meshEnd.x -= rotScale->pivot.x;
+			meshEnd.y -= rotScale->pivot.y;
+			meshEnd.z -= rotScale->pivot.z;
+			matrix = *collide_RotScaleMatrix(rotScaleEntry, meshRotation);
+			Math3D_RotateVec3(&meshStart, &matrix);
+			Math3D_RotateVec3(&meshEnd, &matrix);
+			meshStart.x += rotScale->pivot.x;
+			meshStart.y += rotScale->pivot.y;
+			meshStart.z += rotScale->pivot.z;
+			meshEnd.x += rotScale->pivot.x;
+			meshEnd.y += rotScale->pivot.y;
+			meshEnd.z += rotScale->pivot.z;
+		}
+		if (collide_SweepTouchesBox(&meshStart, &meshEnd, &mesh->boxMin, &mesh->boxMax)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 /* Whether the sweep misses every mesh box of the target, so the loop of
    collide_TestSweepAgainstModelMeshes would test no faces. When it does,
    leaves the globals as the loop would leave them, and returns 1. Returns 0
@@ -2877,6 +3016,10 @@ static int collide_SweepMissesEveryMesh(unsigned int sourceObjIdx, unsigned int 
 	const Vec3f start = g_collideSweepWalkerStart;
 	const Vec3f end = g_collideSweepWalkerEnd;
 	const MobileObject* targetMobj;
+	double middle[3] = { 0.0, 0.0, 0.0 };
+	double halfLength = 0.0;
+	int missesAll;
+	uint16_t p;
 
 	/* The loop skips some meshes in the proving grounds and when a craft
 	   tests its own model, and its mesh numbers start at the ordinal. */
@@ -2895,37 +3038,26 @@ static int collide_SweepMissesEveryMesh(unsigned int sourceObjIdx, unsigned int 
 		return 0;
 	}
 
-	/* collide_TransformSweepToModelLocal set the walker to the sweep, so
-	   this is the loop's test for a mesh without rotation data. */
-	if (entry->hasStaticBox && (end.x >= entry->staticBoxMin.x || start.x >= entry->staticBoxMin.x) &&
-		(end.y >= entry->staticBoxMin.y || start.y >= entry->staticBoxMin.y) &&
-		(end.z >= entry->staticBoxMin.z || start.z >= entry->staticBoxMin.z) &&
-		(end.x <= entry->staticBoxMax.x || start.x <= entry->staticBoxMax.x) &&
-		(end.y <= entry->staticBoxMax.y || start.y <= entry->staticBoxMax.y) &&
-		(end.z <= entry->staticBoxMax.z || start.z <= entry->staticBoxMax.z)) {
-		return 0;
-	}
 	if (entry->pivotCount != 0) {
-		const double middle[3] = { 0.5 * ((double)start.x + end.x), 0.5 * ((double)start.y + end.y),
-								   0.5 * ((double)start.z + end.z) };
 		const double dx = (double)end.x - start.x;
 		const double dy = (double)end.y - start.y;
 		const double dz = (double)end.z - start.z;
-		const double halfLength = 0.5 * sqrt(dx * dx + dy * dy + dz * dz);
-		uint16_t p;
 
-		for (p = 0; p < entry->pivotCount; ++p) {
-			const CollideMeshCullPivot* pivot = &entry->pivots[p];
-			const double x = middle[0] - pivot->pivot[0];
-			const double y = middle[1] - pivot->pivot[1];
-			const double z = middle[2] - pivot->pivot[2];
-			const double reach = pivot->lengthScale * halfLength + pivot->reach;
+		middle[0] = 0.5 * ((double)start.x + end.x);
+		middle[1] = 0.5 * ((double)start.y + end.y);
+		middle[2] = 0.5 * ((double)start.z + end.z);
+		halfLength = 0.5 * sqrt(dx * dx + dy * dy + dz * dz);
+	}
 
-			/* Written so that a NaN runs the loop. */
-			if (!(pivot->sweepScaleSquared * (x * x + y * y + z * z) > reach * reach)) {
-				return 0;
-			}
-		}
+	/* collide_TransformSweepToModelLocal set the walker to the sweep, so
+	   this is the loop's test for a mesh without rotation data. */
+	missesAll = !entry->hasStaticBox ||
+				!collide_SweepTouchesBox(&start, &end, &entry->staticBoxMin, &entry->staticBoxMax);
+	for (p = 0; missesAll && p < entry->pivotCount; ++p) {
+		missesAll = collide_SweepMissesPivotBall(&entry->pivots[p], middle, halfLength);
+	}
+	if (!missesAll && collide_SweepTouchesAMeshBox(entry, sourceObjIdx, targetObj, middle, halfLength)) {
+		return 0;
 	}
 
 	/* Every mesh misses. The loop would end with the ordinal at the mesh
