@@ -4,6 +4,7 @@
 #include "xwa/assets/model_bounds.h"
 #include "xwa/assets/model_def.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/assets/opt_model.h"
 #include "xwa/audio/fsfx.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
@@ -53,6 +54,7 @@
 #endif
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 // GLOBAL: XWA 0x761E38
@@ -2637,6 +2639,329 @@ static const Matrix3x3* collide_RotScaleMatrix(CollideRotScaleEntry* entry, unsi
 	}
 	return &entry->matrix;
 }
+
+/* An early exit for collide_TestSweepAgainstModelMeshes. Most of its calls
+   come from lasers that pass near a large craft without touching any mesh
+   box. For those, the loop over the meshes does nothing but test boxes, so
+   the early exit tests the sweep against all the meshes at once, and skips
+   the loop when it misses them all.
+
+   The loop tests the sweep's box against each mesh's box. A mesh without
+   rotation data is tested against the sweep as it is, so a sweep that misses
+   a box around all those meshes misses each of them.
+
+   For a mesh with rotation data, the loop first rotates the sweep about the
+   mesh's pivot, by an angle that changes as the mesh turns. The sweep's box
+   is inside the ball around the sweep's middle that has the sweep as its
+   diameter, and the mesh's box is inside a ball around the pivot. A rotation
+   about the pivot doesn't change the sweep's length or its middle's distance
+   to the pivot, so when the two balls are apart, the boxes are apart at any
+   angle. The test allows for the matrix and the float math the loop uses:
+   the matrix scales lengths a little when the axis isn't exactly a unit
+   vector, and each rounding moves the rotated sweep a little.
+
+   The data of each object type is valid while no memory handle has been
+   allocated or freed, like the rotation cache above. */
+#define COLLIDE_MESH_CULL_MARGIN 1.0e-4 /* the rounding allowance, much larger than needed */
+
+/* The pivot ball of a mesh with rotation data. The loop can only reach the
+   mesh's box when
+	 sweepScale * |middle - pivot| <= lengthScale * halfLength + reach. */
+typedef struct CollideMeshCullPivot {
+	double pivot[3];
+	double sweepScaleSquared; /* 0 when the matrix can shrink lengths to 0 */
+	double lengthScale;
+	double reach;
+} CollideMeshCullPivot;
+
+enum {
+	COLLIDE_MESH_CULL_LAST_NONE,       /* no root node */
+	COLLIDE_MESH_CULL_LAST_TEXTURE,    /* the last root node is a texture */
+	COLLIDE_MESH_CULL_LAST_UNTESTED,   /* the last mesh has no descriptor */
+	COLLIDE_MESH_CULL_LAST_DESCRIPTOR, /* the last mesh has a descriptor */
+};
+
+typedef struct CollideMeshCullEntry {
+	uint32_t generation; /* g_handleGeneration + 1, 0 for an empty entry */
+	const OptimizedPolyObject* model;
+	MemoryHandle modelHandle;
+	uint8_t modelLoaded;  /* g_objectTypes[].assetFlags & 1 */
+	int descriptorCount;  /* g_objectTypeMeshCache[].meshCount */
+	uint8_t usable;       /* the early exit can be used for this type */
+	uint8_t lastNode;     /* COLLIDE_MESH_CULL_LAST_* */
+	uint8_t hasStaticBox; /* some meshes without rotation data have a descriptor */
+	uint16_t meshCount;   /* the root nodes that aren't textures */
+	Vec3f staticBoxMin;   /* the box around the meshes without rotation data */
+	Vec3f staticBoxMax;
+	uint16_t pivotCount;
+	uint16_t pivotCapacity;
+	CollideMeshCullPivot* pivots;
+} CollideMeshCullEntry;
+
+static CollideMeshCullEntry s_collideMeshCull[OBJ_Count];
+
+/* How much Math3D_BuildAxisAngleMatrix's matrix can scale a length, at any
+   angle, for an axis of length `axisLength`. The matrix is
+   cos I + sin [a]x + (1 - cos) a a^T. It scales the part of a vector along
+   the axis by 1 + (1 - cos)(L^2 - 1), and the part across it by
+   sqrt(cos^2 + sin^2 L^2). */
+static void collide_AxisAngleScaleRange(double axisLength, double* minScale, double* maxScale) {
+	const double k = axisLength * axisLength - 1.0;
+	const double alongLow = k < 0.0 ? 1.0 + 2.0 * k : 1.0;
+	const double alongHigh = k < 0.0 ? 1.0 : 1.0 + 2.0 * k;
+	const double acrossLow = k < 0.0 ? sqrt(1.0 + k) : 1.0;
+	const double acrossHigh = k < 0.0 ? 1.0 : sqrt(1.0 + k);
+	double alongMin;
+	double alongMax;
+
+	if (alongLow <= 0.0 && alongHigh >= 0.0) {
+		alongMin = 0.0;
+	} else {
+		alongMin = fabs(alongLow) < fabs(alongHigh) ? fabs(alongLow) : fabs(alongHigh);
+	}
+	alongMax = fabs(alongLow) > fabs(alongHigh) ? fabs(alongLow) : fabs(alongHigh);
+	*minScale = alongMin < acrossLow ? alongMin : acrossLow;
+	*maxScale = alongMax > acrossHigh ? alongMax : acrossHigh;
+}
+
+static int collide_MeshCullAddPivot(CollideMeshCullEntry* entry, const MeshDescriptor* descriptor,
+									const OptRotationScale* rotScale) {
+	CollideMeshCullPivot* pivot;
+	float axis[3];
+	double axisLength;
+	double minScale;
+	double maxScale;
+	double margin;
+	double boxRadiusSquared;
+	double pivotLength;
+	int corner;
+
+	if (entry->pivotCount == entry->pivotCapacity) {
+		const uint16_t capacity = entry->pivotCapacity != 0 ? (uint16_t)(entry->pivotCapacity * 2u) : 16u;
+		CollideMeshCullPivot* pivots = realloc(entry->pivots, capacity * sizeof *pivots);
+
+		if (pivots == NULL) {
+			return 0;
+		}
+		entry->pivots = pivots;
+		entry->pivotCapacity = capacity;
+	}
+	pivot = &entry->pivots[entry->pivotCount++];
+	pivot->pivot[0] = rotScale->pivot.x;
+	pivot->pivot[1] = rotScale->pivot.y;
+	pivot->pivot[2] = rotScale->pivot.z;
+
+	/* The axis as the loop gives it to Math3D_BuildAxisAngleMatrix. */
+	axis[0] = rotScale->rotationAxis.x * g_collideQ15ToUnitScale;
+	axis[1] = rotScale->rotationAxis.y * g_collideQ15ToUnitScale;
+	axis[2] = rotScale->rotationAxis.z * g_collideQ15ToUnitScale;
+	axisLength = sqrt((double)axis[0] * axis[0] + (double)axis[1] * axis[1] + (double)axis[2] * axis[2]);
+	collide_AxisAngleScaleRange(axisLength, &minScale, &maxScale);
+	/* Without a rotation, the loop tests the sweep as it is. */
+	if (minScale > 1.0) {
+		minScale = 1.0;
+	}
+	if (maxScale < 1.0) {
+		maxScale = 1.0;
+	}
+
+	boxRadiusSquared = 0.0;
+	for (corner = 0; corner < 8; ++corner) {
+		const double x = ((corner & 1) ? descriptor->boxMax.x : descriptor->boxMin.x) - pivot->pivot[0];
+		const double y = ((corner & 2) ? descriptor->boxMax.y : descriptor->boxMin.y) - pivot->pivot[1];
+		const double z = ((corner & 4) ? descriptor->boxMax.z : descriptor->boxMin.z) - pivot->pivot[2];
+		const double distanceSquared = x * x + y * y + z * z;
+
+		if (distanceSquared > boxRadiusSquared) {
+			boxRadiusSquared = distanceSquared;
+		}
+	}
+	pivotLength = sqrt(pivot->pivot[0] * pivot->pivot[0] + pivot->pivot[1] * pivot->pivot[1] +
+					   pivot->pivot[2] * pivot->pivot[2]);
+
+	/* The rounding moves each rotated end of the sweep by at most
+	   margin * ((maxScale + 1) * |end - pivot| + |pivot|), and
+	   |end - pivot| <= |middle - pivot| + halfLength. */
+	margin = COLLIDE_MESH_CULL_MARGIN * (1.0 + axisLength * axisLength);
+	minScale -= 2.0 * margin * (maxScale + 1.0);
+	pivot->sweepScaleSquared = minScale > 0.0 ? minScale * minScale : 0.0;
+	pivot->lengthScale = maxScale + 2.0 * margin * (maxScale + 1.0);
+	pivot->reach = sqrt(boxRadiusSquared) + 2.0 * margin * pivotLength + 1.0e-3;
+	return 1;
+}
+
+/* The early-exit data of `objectType`, whose model is `model`, or NULL when
+   the early exit can't be used for it. Call it only when
+   ModelMesh_GetObjectTypeMeshDescriptor gives the type's own descriptors. */
+static const CollideMeshCullEntry* collide_MeshCullEntry(unsigned int objectType,
+														 const OptimizedPolyObject* model) {
+	CollideMeshCullEntry* entry;
+	const MemoryHandle modelHandle = g_loadedModels.byObjectType[objectType];
+	const uint8_t modelLoaded = (uint8_t)(g_objectTypes[objectType].assetFlags & 1);
+	int i;
+
+	entry = &s_collideMeshCull[objectType];
+	if (entry->generation == g_handleGeneration + 1u && entry->model == model &&
+		entry->modelHandle == modelHandle && entry->modelLoaded == modelLoaded &&
+		entry->descriptorCount == g_objectTypeMeshCache[objectType].meshCount) {
+		return entry->usable ? entry : NULL;
+	}
+
+	entry->generation = g_handleGeneration + 1u;
+	entry->model = model;
+	entry->modelHandle = modelHandle;
+	entry->modelLoaded = modelLoaded;
+	entry->descriptorCount = g_objectTypeMeshCache[objectType].meshCount;
+	entry->usable = 0;
+	entry->lastNode = COLLIDE_MESH_CULL_LAST_NONE;
+	entry->hasStaticBox = 0;
+	entry->meshCount = 0;
+	entry->pivotCount = 0;
+
+	/* The meshes as the loop walks them. */
+	for (i = 0; i < model->rootNodeCount; i++) {
+		const OptNode* node = model->rootNodes[i];
+		const MeshDescriptor* descriptor;
+		const OptRotationScale* rotScale;
+		int meshIndex;
+
+		if (node->nodeType == OPT_TEXTURE || node->nodeType == OPT_TEXTURE_REF) {
+			entry->lastNode = COLLIDE_MESH_CULL_LAST_TEXTURE;
+			continue;
+		}
+		meshIndex = entry->meshCount;
+		if (meshIndex >= XWA_CRAFT_MESH_SLOT_COUNT) {
+			/* The loop reads craft data past its arrays. */
+			return NULL;
+		}
+		++entry->meshCount;
+		descriptor = OptSynth_MeshCollides(model, meshIndex)
+						 ? ModelMesh_GetObjectTypeMeshDescriptor((int)objectType, meshIndex)
+						 : NULL;
+		if (descriptor == NULL) {
+			entry->lastNode = COLLIDE_MESH_CULL_LAST_UNTESTED;
+			continue;
+		}
+		entry->lastNode = COLLIDE_MESH_CULL_LAST_DESCRIPTOR;
+
+		rotScale = ModelMesh_GetRotScaleData((int)objectType, meshIndex);
+		if (rotScale != NULL) {
+			if (!collide_MeshCullAddPivot(entry, descriptor, rotScale)) {
+				return NULL;
+			}
+		} else if (!entry->hasStaticBox) {
+			entry->hasStaticBox = 1;
+			entry->staticBoxMin = descriptor->boxMin;
+			entry->staticBoxMax = descriptor->boxMax;
+		} else {
+			entry->staticBoxMin.x = fminf(entry->staticBoxMin.x, descriptor->boxMin.x);
+			entry->staticBoxMin.y = fminf(entry->staticBoxMin.y, descriptor->boxMin.y);
+			entry->staticBoxMin.z = fminf(entry->staticBoxMin.z, descriptor->boxMin.z);
+			entry->staticBoxMax.x = fmaxf(entry->staticBoxMax.x, descriptor->boxMax.x);
+			entry->staticBoxMax.y = fmaxf(entry->staticBoxMax.y, descriptor->boxMax.y);
+			entry->staticBoxMax.z = fmaxf(entry->staticBoxMax.z, descriptor->boxMax.z);
+		}
+	}
+	entry->usable = 1;
+	return entry;
+}
+
+/* Whether the sweep misses every mesh box of the target, so the loop of
+   collide_TestSweepAgainstModelMeshes would test no faces. When it does,
+   leaves the globals as the loop would leave them, and returns 1. Returns 0
+   when the loop must run. */
+static int collide_SweepMissesEveryMesh(unsigned int sourceObjIdx, unsigned int targetObjIdx,
+										const ObjectRecord* targetObj, const OptimizedPolyObject* model) {
+	const unsigned int objectType = (uint16_t)targetObj->objectType;
+	const CollideMeshCullEntry* entry;
+	const Vec3f start = g_collideSweepWalkerStart;
+	const Vec3f end = g_collideSweepWalkerEnd;
+	const MobileObject* targetMobj;
+
+	/* The loop skips some meshes in the proving grounds and when a craft
+	   tests its own model, and its mesh numbers start at the ordinal. */
+	if (g_provingGroundsModeActive || sourceObjIdx == targetObjIdx || g_collideSweepCurrentMeshOrdinal != 0 ||
+		objectType >= OBJ_Count) {
+		return 0;
+	}
+	/* ModelMesh_GetObjectTypeMeshDescriptor gives the cockpit's or the
+	   exterior model's descriptors for the local player's craft type. */
+	if (((g_cockpitViewActive && g_cockpitModel != 0) || (g_drawingOwnCraft && g_exteriorModel != 0)) &&
+		g_objectTable[g_players[g_localPlayer].objectIndex].objectType == targetObj->objectType) {
+		return 0;
+	}
+	entry = collide_MeshCullEntry(objectType, model);
+	if (entry == NULL) {
+		return 0;
+	}
+
+	/* collide_TransformSweepToModelLocal set the walker to the sweep, so
+	   this is the loop's test for a mesh without rotation data. */
+	if (entry->hasStaticBox && (end.x >= entry->staticBoxMin.x || start.x >= entry->staticBoxMin.x) &&
+		(end.y >= entry->staticBoxMin.y || start.y >= entry->staticBoxMin.y) &&
+		(end.z >= entry->staticBoxMin.z || start.z >= entry->staticBoxMin.z) &&
+		(end.x <= entry->staticBoxMax.x || start.x <= entry->staticBoxMax.x) &&
+		(end.y <= entry->staticBoxMax.y || start.y <= entry->staticBoxMax.y) &&
+		(end.z <= entry->staticBoxMax.z || start.z <= entry->staticBoxMax.z)) {
+		return 0;
+	}
+	if (entry->pivotCount != 0) {
+		const double middle[3] = { 0.5 * ((double)start.x + end.x), 0.5 * ((double)start.y + end.y),
+								   0.5 * ((double)start.z + end.z) };
+		const double dx = (double)end.x - start.x;
+		const double dy = (double)end.y - start.y;
+		const double dz = (double)end.z - start.z;
+		const double halfLength = 0.5 * sqrt(dx * dx + dy * dy + dz * dz);
+		uint16_t p;
+
+		for (p = 0; p < entry->pivotCount; ++p) {
+			const CollideMeshCullPivot* pivot = &entry->pivots[p];
+			const double x = middle[0] - pivot->pivot[0];
+			const double y = middle[1] - pivot->pivot[1];
+			const double z = middle[2] - pivot->pivot[2];
+			const double reach = pivot->lengthScale * halfLength + pivot->reach;
+
+			/* Written so that a NaN runs the loop. */
+			if (!(pivot->sweepScaleSquared * (x * x + y * y + z * z) > reach * reach)) {
+				return 0;
+			}
+		}
+	}
+
+	/* Every mesh misses. The loop would end with the ordinal at the mesh
+	   count and the walker back on the sweep, and with the rotation angle
+	   that it set for the last root node. */
+	g_collideSweepCurrentMeshOrdinal = entry->meshCount;
+	switch (entry->lastNode) {
+		case COLLIDE_MESH_CULL_LAST_NONE:
+			break;
+
+		case COLLIDE_MESH_CULL_LAST_TEXTURE:
+		case COLLIDE_MESH_CULL_LAST_UNTESTED:
+			g_collideCurrentMeshRotationAngle = 0.0f;
+			break;
+
+		default:
+			g_collideCurrentMeshRotationAngle = 0.0f;
+			targetMobj = targetObj->mobj;
+			if (targetMobj != NULL && targetMobj->pCraft != NULL) {
+				const CraftData* craft = targetMobj->pCraft;
+				const unsigned int lastMesh = entry->meshCount - 1u;
+				unsigned int meshRotation;
+
+				if (craft->componentHp[lastMesh] == 0) {
+					break;
+				}
+				meshRotation = craft->meshRotation[lastMesh];
+				if (meshRotation != 0 && g_objectTable[sourceObjIdx].playerOwnerIdx != -1) {
+					break;
+				}
+				g_collideCurrentMeshRotationAngle = meshRotation * 0.024543673f;
+			}
+			break;
+	}
+	return 1;
+}
 #endif
 
 // FUNCTION: XWA 0x4DF130
@@ -2673,6 +2998,12 @@ void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int
 			}
 		}
 	}
+
+#ifdef XWA_MODERN
+	if (collide_SweepMissesEveryMesh(sourceObjIdx, targetObjIdx, targetObj, model)) {
+		return;
+	}
+#endif
 
 	for (i = 0; i < model->rootNodeCount; i++) {
 		OptNode* node;
