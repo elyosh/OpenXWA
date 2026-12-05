@@ -85,6 +85,12 @@ typedef union LoadedModelHandleTable {
 extern LoadedModelHandleTable g_loadedModels;
 extern uint16_t g_cockpitModel;
 extern uint16_t g_exteriorModel;
+#ifdef XWA_MODERN
+/* Modern port: the number of models that OptModel_FreeHandle has freed. A
+   cache built from a model compares it to tell whether a later model can
+   have the same address and handle. */
+extern uint32_t g_optModelFreeCount;
+#endif
 
 void OptModel_AdjustOptimizedNodePointers(OptNode* node, intptr_t base);
 unsigned int OptModel_GetSerializedNodeSize(OptNode* node, int* parentState, int texturePageCount);

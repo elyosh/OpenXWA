@@ -20,6 +20,50 @@ int g_paifightSearchOriginY;
 // GLOBAL: XWA 0x917E68
 int g_paifightSearchOriginZ;
 
+#ifdef XWA_MODERN
+/* The weapon hardpoint that a turret's sweeps start from, for
+   collide_CheckTurretLineOfFire. The gunner orders note it when they set the
+   sweep's start at a hardpoint. A sweep uses it only when it has the start
+   noted, for the same craft. */
+static struct {
+	uint16_t objIdx;
+	uint8_t noted;
+	int hardpoint[3]; /* in the model's frame */
+	int start[3];     /* the sweep's start in the world */
+} s_paifightTurretSweepOrigin;
+
+static void paifight_NoteTurretSweepOrigin(const ModelWeaponHardpoint* hardpoint) {
+	/* The ISD2's hardpoints are at twice their distance. */
+	const int scale = g_objectTable[g_paiContext.aiObjIdx].objectType == OBJ_ImperialStarDestroyer2 ? 2 : 1;
+
+	s_paifightTurretSweepOrigin.objIdx = (uint16_t)g_paiContext.aiObjIdx;
+	s_paifightTurretSweepOrigin.noted = 1;
+	/* pai_calcrotatedpoint takes x to the side, z up and y forward, and the
+	   model's frame has forward along -y. */
+	s_paifightTurretSweepOrigin.hardpoint[0] = scale * hardpoint->x;
+	s_paifightTurretSweepOrigin.hardpoint[1] = -scale * hardpoint->y;
+	s_paifightTurretSweepOrigin.hardpoint[2] = scale * hardpoint->z;
+	s_paifightTurretSweepOrigin.start[0] = g_collisionSegmentStartWorldX;
+	s_paifightTurretSweepOrigin.start[1] = g_collisionSegmentStartWorldY;
+	s_paifightTurretSweepOrigin.start[2] = g_collisionSegmentStartWorldZ;
+}
+
+/* The sweep of a turret's line of fire against the craft's own hull:
+   collide_CheckSweptModelCollision(aiObjIdx, aiObjIdx), from a map when the
+   start is a noted hardpoint. */
+static int paifight_CheckTurretSweep(void) {
+	if (s_paifightTurretSweepOrigin.noted &&
+		s_paifightTurretSweepOrigin.objIdx == (uint16_t)g_paiContext.aiObjIdx &&
+		s_paifightTurretSweepOrigin.start[0] == g_collisionSegmentStartWorldX &&
+		s_paifightTurretSweepOrigin.start[1] == g_collisionSegmentStartWorldY &&
+		s_paifightTurretSweepOrigin.start[2] == g_collisionSegmentStartWorldZ) {
+		return collide_CheckTurretLineOfFire((uint16_t)g_paiContext.aiObjIdx,
+											 s_paifightTurretSweepOrigin.hardpoint);
+	}
+	return collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx);
+}
+#endif
+
 // GLOBAL: XWA 0x9AF180
 #ifdef XWA_MODERN
 /* Two entries for each slot of the object table, which can have more than
@@ -2097,6 +2141,12 @@ char paifight_gunneroffenseorder(void) {
 				g_collisionSegmentStartWorldY = originY;
 				g_collisionSegmentStartWorldX = originX;
 				g_collisionSegmentStartWorldZ = originZ;
+#ifdef XWA_MODERN
+				if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+					paifight_NoteTurretSweepOrigin(
+						&g_modelDefs[currentCraft->modelDefIndex].weaponHardpoints[state.laserSlot]);
+				}
+#endif
 				currentCraft->warheadData[state.laserSlot].count = 0;
 
 				if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
@@ -2455,6 +2505,9 @@ static __inline void paifight_SetGunnerSelfDefenseSearchOrigin(unsigned int lase
 		g_collisionSegmentStartWorldX = g_paifightSearchOriginX;
 		g_collisionSegmentStartWorldY = g_paifightSearchOriginY;
 		g_collisionSegmentStartWorldZ = g_paifightSearchOriginZ;
+#ifdef XWA_MODERN
+		paifight_NoteTurretSweepOrigin(&g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot]);
+#endif
 	}
 }
 
@@ -2468,7 +2521,11 @@ static __inline int paifight_HasClearTurretSelfDefenseShotYXZ(uint16_t targetObj
 	g_collisionProbeWorldY = worldlocy;
 	g_collisionProbeWorldZ = worldlocz;
 	g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+	if (paifight_CheckTurretSweep()) {
+#else
 	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
+#endif
 		g_collisionStagedModelProbe = 0;
 		return 0;
 	}
@@ -2486,7 +2543,11 @@ static __inline int paifight_HasClearTurretSelfDefenseShotXYZ(uint16_t targetObj
 	g_collisionProbeWorldX = worldlocx;
 	g_collisionProbeWorldZ = worldlocz;
 	g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+	if (paifight_CheckTurretSweep()) {
+#else
 	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
+#endif
 		g_collisionStagedModelProbe = 0;
 		return 0;
 	}
@@ -2504,7 +2565,11 @@ static __inline int paifight_HasClearTurretSelfDefenseShotZXY(uint16_t targetObj
 	g_collisionProbeWorldY = worldlocy;
 	g_collisionProbeWorldZ = worldlocz;
 	g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+	if (paifight_CheckTurretSweep()) {
+#else
 	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
+#endif
 		g_collisionStagedModelProbe = 0;
 		return 0;
 	}
@@ -2615,13 +2680,13 @@ static int paifight_GunnerCandidateHasClearShot(const PaifightTurretCandidate* c
 		g_collisionProbeWorldY = worldlocy;
 		g_collisionProbeWorldZ = worldlocz;
 		g_collisionStagedModelProbe = 1;
-		hasClearSweep = collide_CheckSweptModelCollision(g_paiContext.aiObjIdx, g_paiContext.aiObjIdx) == 0;
+		hasClearSweep = paifight_CheckTurretSweep() == 0;
 		g_collisionStagedModelProbe = 0;
 	} else {
 		g_collisionProbeWorldX = candidate->worldX;
 		g_collisionProbeWorldY = candidate->worldY;
 		g_collisionProbeWorldZ = candidate->worldZ;
-		hasClearSweep = collide_CheckSweptModelCollision(g_paiContext.aiObjIdx, g_paiContext.aiObjIdx) == 0;
+		hasClearSweep = paifight_CheckTurretSweep() == 0;
 	}
 	return hasClearSweep;
 }

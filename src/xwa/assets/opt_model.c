@@ -60,6 +60,9 @@ const float g_optModelBrightnessOffset = -1.0f;
 
 // GLOBAL: XWA 0x74C26C
 uint16_t g_loadOptBufHandle;
+#ifdef XWA_MODERN
+uint32_t g_optModelFreeCount;
+#endif
 // GLOBAL: XWA 0x74C270
 int g_loadOptBufSize;
 
@@ -2002,6 +2005,7 @@ int OptModel_FreeHandle(uint16_t modelHandle) {
 
 #ifdef XWA_MODERN
 	XwaSnapshot_NoteOptFree((uint16_t)(handle | 0x8000u));
+	++g_optModelFreeCount;
 #endif
 	Memory_FreeHandle(0, handle);
 	return 1;
