@@ -428,6 +428,7 @@ target_include_directories(xwa_remaster
 )
 target_link_libraries(xwa_remaster
     PUBLIC
+        xwa_core
         aeron
         aeron_scene
         aeron_asset
