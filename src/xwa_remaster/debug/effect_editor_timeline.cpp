@@ -417,20 +417,27 @@ static void Timeline_LayerRow(const EdPath& path, const AeronConfigNode* layer, 
 		EdBars_Row(layer, min.y, min.y + ImGui::GetTextLineHeight(), Ed_KindColor(kind));
 	if (kind == XWA_EFFECT_LAYER_VARIANTS) {
 		const AeronConfigNode* variants = AeronConfigNode_MapGet(layer, "variants");
-		for (size_t v = 0; v < AeronConfigNode_SequenceCount(variants); ++v) {
-			ImGui::PushID((int)v);
-			const AeronConfigNode* variant = AeronConfigNode_SequenceGet(variants, v);
-			EdPath variant_path = path;
-			EdPath_PushKey(&variant_path, "variants");
-			EdPath_PushIndex(&variant_path, (int)v);
+		const int variant_count = (int)AeronConfigNode_SequenceCount(variants);
+		AeronConfigNode* mutable_variants = Ed_Mutable(variants, read_only);
+		EdPath variants_path = path;
+		EdPath_PushKey(&variants_path, "variants");
+		for (int v = 0; v < variant_count; ++v) {
+			ImGui::PushID(v);
+			const AeronConfigNode* variant = AeronConfigNode_SequenceGet(variants, (size_t)v);
+			EdPath variant_path = variants_path;
+			EdPath_PushIndex(&variant_path, v);
 			float weight = 1.0f;
 			Timeline_Number(variant, "weight", &weight);
 			char variant_label[48], variant_summary[64];
-			snprintf(variant_label, sizeof variant_label, "variant %zu", v + 1);
+			snprintf(variant_label, sizeof variant_label, "variant %d", v + 1);
 			snprintf(variant_summary, sizeof variant_summary, "weight %g", weight);
 			if (Timeline_Row(variant_path, depth + 1, Ed_KindColor(XWA_EFFECT_LAYER_VARIANTS), variant_label,
 							 variant_summary, false))
 				Ed_Select(variant_path);
+			if (!read_only && ImGui::BeginPopupContextItem("variant_menu")) {
+				Timeline_RowMenu(variants_path, mutable_variants, v, variant_count);
+				ImGui::EndPopup();
+			}
 			EdPath layers_path = variant_path;
 			EdPath_PushKey(&layers_path, "layers");
 			Timeline_Layers(layers_path, AeronConfigNode_MapGet(variant, "layers"), depth + 2, read_only);
