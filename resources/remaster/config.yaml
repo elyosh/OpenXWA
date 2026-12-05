@@ -383,7 +383,8 @@ effects:
   explosion_genus_emissive_strength: 10.0
   # Draws the volume layers of the explosion effects as volumes. Off, they
   # draw their fallback instead. Only the drawing changes: a film plays back
-  # the same either way. The debug UI can switch it (Effects > Explosions).
+  # the same either way. The debug UI can switch it (Effects > Explosions >
+  # Volumes).
   volume_explosions: false
   # Scales the volumes. At 1, the largest box their smoke fills over their life
   # is the size that their layer gives them. Their fallbacks keep their size.
@@ -394,19 +395,26 @@ effects:
   # with less detail. 256 held a battle of 30 close explosions at full
   # detail; lower it for graphics cards with little memory.
   volume_explosion_pool_mb: 256
-  # The exposure (EV100) at which the volumes look as their author made them:
-  # their fire, their lit smoke and their light on ships. Higher makes them
+  # Lit explosions are the volumes and six-way flipbooks: the scene lights
+  # their smoke. They look as their author made them (fire, lit smoke and
+  # light on ships) when the scene exposure is this EV100. Higher makes them
   # brighter against the scene. 15 is the game's usual sunlit exposure
-  # (exposure.ev100), so at that exposure they look as authored.
-  volume_explosion_authored_ev100: 15.0
-  # How brightly lights brighten the volumes' smoke: 1 lights it with the
-  # key light as it was baked, 2 twice as bright. The sun, the point lights
-  # and the environment's light keep their proportions. To calibrate.
-  volume_explosion_smoke_lighting: 1.0
-  # The light of the effects that take it from a volume or a six-way
-  # flipbook, on ships and the scene, relative to their fire as drawn: 1
-  # matches the fire, 0 turns it off.
-  volume_explosion_light: 2.0
+  # (exposure.ev100).
+  lit_explosion_authored_ev100: 15.0
+  # How bright lights make the smoke of lit explosions. At 1, the key light
+  # lights it as it was baked; 2 makes it twice as bright. The sun, point
+  # lights and environment light keep their proportions.
+  lit_explosion_smoke_lighting: 0.2
+  # How much lit explosions light ships and the scene, relative to how bright
+  # their fire looks. 1 matches the fire, 0 turns their light off.
+  lit_explosion_light: 2.0
+  # Scales on each light that reaches the smoke of lit explosions: the sun,
+  # the point lights (ship lights, laser bolts, other explosions) and the
+  # environment's light. They don't change how these lights light ships.
+  # 1 leaves a light as it is, 0 removes it.
+  lit_explosion_sun: 1.0
+  lit_explosion_point_lights: 1.5
+  lit_explosion_ambient: 1.0
   glow_mark_emissive_strength: 20.0
   # The same, for the hit marks on the cockpit model. 0 hides them.
   cockpit_glow_mark_emissive_strength: 1.0

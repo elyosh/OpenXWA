@@ -26,10 +26,11 @@
 #include "aeron/scene/scene3d.h"
 #include "aeron/scene/settings.h"
 #include "aeron/scene/view_rig.h"
-#include "aeron/xr.h"
 #include "aeron/vfs.h"
+#include "aeron/xr.h"
 #include "xwa_remaster/assets.h"
 #include "xwa_remaster/environment.h"
+#include "xwa_remaster/lit_explosions.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
 #ifdef __cplusplus
@@ -135,9 +136,7 @@ void XwaRemasterFlight_GetExposureDefault(XwaFlightExposureParams* out);
  * (AeronScenePresent_ExposureFromEv100): the fixed one, or the newest the
  * meter read back. 1 before the configuration loads. */
 float XwaRemasterFlight_Exposure(void);
-/* Lights the six-way sprites of the effects in `scene` with a fixed light from the view's upper
- * left, and no point lights: for the map and the targeting computer. `world_to_view` holds the view's rows.
- */
+/* XwaLitExplosions_SetFixedLight with the current settings. */
 void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]);
 /* Logs how many instances and triangles the last frame drew at each level
  * of detail (the film benchmark). */
@@ -299,21 +298,16 @@ void XwaRemasterFlight_SetLod(const XwaFlightLodParams* in);
 typedef struct XwaFlightVolumeExplosionParams {
 	int enabled;
 	float size;
-	/* The exposure (EV100) at which the volumes and six-way flipbooks look as
-	 * authored: their brightness against the scene, their light included
-	 * (effects.volume_explosion_authored_ev100; higher is brighter); how
-	 * brightly lights brighten their smoke, 1 being the key light as it was
-	 * baked (effects.volume_explosion_smoke_lighting); and their light on
-	 * ships relative to their fire (effects.volume_explosion_light). */
-	float authored_ev100, smoke_lighting, light;
-	/* Scales on the light on the smoke (debug UI only, 1 by default): the
-	 * key light, the point lights and the environment's light. */
-	float sun, point_lights, ambient;
 } XwaFlightVolumeExplosionParams;
 
 void XwaRemasterFlight_GetVolumeExplosions(XwaFlightVolumeExplosionParams* out);
 void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams* in);
 void XwaRemasterFlight_GetVolumeExplosionsDefault(XwaFlightVolumeExplosionParams* out);
+
+/* For the debug UI. Edits aren't saved. */
+void XwaRemasterFlight_GetLitExplosions(XwaLitExplosionParams* out);
+void XwaRemasterFlight_SetLitExplosions(const XwaLitExplosionParams* in);
+void XwaRemasterFlight_GetLitExplosionsDefault(XwaLitExplosionParams* out);
 
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out);
 void XwaRemasterFlight_SetProjectiles(const XwaFlightProjectileParams* in);

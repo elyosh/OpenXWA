@@ -427,9 +427,9 @@ don't have it, so the ramp is ignored, with a warning in the log.
 `light: {from: hull_fire, strength: [0.8, 1.2]}`. Without `from`, as in
 `light: {strength: 2}`, it changes the default light.
 
-Light from a six-way flipbook or a volume follows the volume explosions'
-brightness and light settings (`effects.volume_explosion_authored_ev100`
-and `effects.volume_explosion_light`). An effect's light doesn't light its
+Light from a six-way flipbook or a volume follows the player's brightness
+and light settings for them (`effects.lit_explosion_authored_ev100` and
+`effects.lit_explosion_light`). An effect's light doesn't light its
 own six-way flipbook layers: the fire's glow already does.
 
 ### Volume layers
@@ -1266,7 +1266,7 @@ A volume layer without a `fallback` draws the volume's own flipbook
 instead of the volume:
 
 - when the player turns volume explosions off (`effects.volume_explosions`
-  in the settings, or Effects > Explosions in the debug overlay);
+  in the settings, or Effects > Explosions > Volumes in the debug overlay);
 - past the 64 volumes that the game draws at once;
 - on the map and in the targeting computer.
 
@@ -1274,7 +1274,7 @@ The flipbook is a flat flipbook. It shows the volume from one side, with
 the light of a sun from the upper left baked in. It plays in step with its
 volume, and its smoke is as big and as bright as the volume's. When the
 player makes the volumes brighter or darker with
-`effects.volume_explosion_authored_ev100`, the flipbook follows.
+`effects.lit_explosion_authored_ev100`, the flipbook follows.
 
 `effect_bake volume-flipbook` makes a volume's flipbook, next to the
 volume:

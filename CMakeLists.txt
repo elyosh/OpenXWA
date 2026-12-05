@@ -386,6 +386,7 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/billboard_roll.c
     src/xwa_remaster/effect_editor_mode.c
     src/xwa_remaster/effect_layers.c
+    src/xwa_remaster/lit_explosions.c
     src/xwa_remaster/volume_explosions.c
     src/xwa_remaster/vr_hands.c
     src/xwa_remaster/cockpit_buttons.c

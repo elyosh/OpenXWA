@@ -1,7 +1,6 @@
 /*
- * Effects menu: the hyperspace jump and tunnel, far laser bolts,
- * explosions: why the game made them, reading the effect files again, and
- * the volume explosions; and the effect editor (effect_editor.cpp).
+ * The Effects menu: hyperspace, far laser bolts and explosions. The effect
+ * editor is in effect_editor.cpp.
  */
 
 #include "xwa_remaster/debug/debug_internal.h"
@@ -533,6 +532,9 @@ static void xwa_explosion_files(void) {
 	}
 }
 
+static void xwa_explosion_lighting(void);
+static void xwa_explosion_volumes(void);
+
 static void xwa_window_explosions(void*) {
 	const XwaSnapshot* snap = XwaSnapshot_Current();
 	if (ImGui::CollapsingHeader("Causes", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -545,18 +547,19 @@ static void xwa_window_explosions(void*) {
 	if (ImGui::CollapsingHeader("Files")) {
 		xwa_explosion_files();
 	}
-	if (!ImGui::CollapsingHeader("Volume explosions")) {
-		return;
+	if (ImGui::CollapsingHeader("Lighting")) {
+		xwa_explosion_lighting();
 	}
-	XwaFlightVolumeExplosionParams p;
-	XwaRemasterFlight_GetVolumeExplosions(&p);
-	bool changed = XwaDebug_Checkbox("Volume explosions", &p.enabled);
-	ImGui::SetItemTooltip("Draws the volume layers of the effects as volumes.\n"
-						  "Off, they draw their fallback. Only the drawing changes.");
-	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SetItemTooltip("Scales the volumes. At 1, they have the size that their layer gives them.");
-	ImGui::SeparatorText("Brightness and light");
-	changed |= ImGui::SliderFloat("Authored look at EV100", &p.authored_ev100, 9.0f, 20.0f, "%.2f");
+	if (ImGui::CollapsingHeader("Volumes")) {
+		xwa_explosion_volumes();
+	}
+}
+
+static void xwa_explosion_lighting(void) {
+	ImGui::TextDisabled("Applies to volumes and six-way flipbooks.");
+	XwaLitExplosionParams p;
+	XwaRemasterFlight_GetLitExplosions(&p);
+	bool changed = ImGui::SliderFloat("Authored look at EV100", &p.authored_ev100, 9.0f, 20.0f, "%.2f");
 	ImGui::SetItemTooltip("At this exposure, the explosions look as their author made them: their fire,\n"
 						  "their lit smoke and their light on ships. Higher makes them brighter.\n"
 						  "15 is the game's usual sunlit exposure.");
@@ -565,9 +568,9 @@ static void xwa_window_explosions(void*) {
 						  "The sun, the point lights and the ambient light keep their proportions.");
 	changed |= ImGui::SliderFloat("Explosion light", &p.light, 0.0f, 4.0f, "%.2f");
 	ImGui::SetItemTooltip("Their light on ships relative to their fire as drawn: 1 matches the fire.");
-	ImGui::SeparatorText("Light on the smoke (checks)");
+	ImGui::SeparatorText("Light on the smoke");
 	changed |= ImGui::SliderFloat("Sun", &p.sun, 0.0f, 2.0f, "%.2f");
-	ImGui::SetItemTooltip("The key light, which counts as the light the volumes were baked under.");
+	ImGui::SetItemTooltip("The key light, which counts as the light the explosions were baked under.");
 	changed |= ImGui::SliderFloat("Point lights", &p.point_lights, 0.0f, 2.0f, "%.2f");
 	ImGui::SetItemTooltip(
 		"The scene's point lights (ship lights, bolts, other explosions), relative to the key light.\n"
@@ -576,10 +579,27 @@ static void xwa_window_explosions(void*) {
 	ImGui::SetItemTooltip("The environment's light, relative to the key light.");
 	{
 		float sun[3] = { 0.0f, 0.0f, 0.0f }, fitted = 0.0f;
-		XwaVolumeExplosions_Lighting(sun, &fitted);
+		XwaLitExplosions_Lighting(sun, &fitted);
 		ImGui::TextDisabled("Key light %.3g %.3g %.3g W/m2; fitted light %.3g W/m2", sun[0], sun[1], sun[2], fitted);
 	}
-	if (XwaDebug_ResetButton()) {
+	if (XwaDebug_ResetButton("Reset##lighting")) {
+		XwaRemasterFlight_GetLitExplosionsDefault(&p);
+		changed = true;
+	}
+	if (changed) {
+		XwaRemasterFlight_SetLitExplosions(&p);
+	}
+}
+
+static void xwa_explosion_volumes(void) {
+	XwaFlightVolumeExplosionParams p;
+	XwaRemasterFlight_GetVolumeExplosions(&p);
+	bool changed = XwaDebug_Checkbox("Draw as volumes", &p.enabled);
+	ImGui::SetItemTooltip("Draws the volume layers of the effects as volumes.\n"
+						  "Off, they draw their fallback. Only the drawing changes.");
+	changed |= ImGui::SliderFloat("Size", &p.size, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip("Scales the volumes. At 1, they have the size that their layer gives them.");
+	if (XwaDebug_ResetButton("Reset##volumes")) {
 		XwaRemasterFlight_GetVolumeExplosionsDefault(&p);
 		changed = true;
 	}
@@ -591,7 +611,7 @@ static void xwa_window_explosions(void*) {
 		ImGui::TextDisabled("The effects use no volumes.");
 		return;
 	}
-	ImGui::SeparatorText("Volumes");
+	ImGui::SeparatorText("Loaded volumes");
 	for (int i = 0; i < assets; i++) {
 		ImGui::BulletText("%s", XwaVolumeExplosions_AssetName(i));
 	}

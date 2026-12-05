@@ -33,6 +33,7 @@
 #include "xwa_remaster/hud_planes.h"
 #include "xwa_remaster/hud_reproject_math.h"
 #include "xwa_remaster/hyperspace.h"
+#include "xwa_remaster/lit_explosions.h"
 #include "xwa_remaster/probe_outlines.h"
 #include "xwa_remaster/ship.h"
 #include "xwa_remaster/skins.h"
@@ -415,6 +416,7 @@ static struct {
 	float explosion_genus_emissive_strength;
 	/* effects.volume_explosions (volume_explosions.h) */
 	XwaFlightVolumeExplosionParams volume_explosions, volume_explosions_default;
+	XwaLitExplosionParams lit_explosions, lit_explosions_default;
 	float glow_mark_emissive_strength;
 	float cockpit_glow_mark_emissive_strength;
 	/* The same, for the marks in world segment mode on the cockpit model:
@@ -987,9 +989,12 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
 		"effects.volume_explosion_pool_mb",
-		"effects.volume_explosion_authored_ev100",
-		"effects.volume_explosion_smoke_lighting",
-		"effects.volume_explosion_light",
+		"effects.lit_explosion_authored_ev100",
+		"effects.lit_explosion_smoke_lighting",
+		"effects.lit_explosion_light",
+		"effects.lit_explosion_sun",
+		"effects.lit_explosion_point_lights",
+		"effects.lit_explosion_ambient",
 		"effects.glow_mark_emissive_strength",
 		"effects.cockpit_glow_mark_emissive_strength",
 		"effects.cockpit_hit_flash_emissive_strength",
@@ -2029,19 +2034,36 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
-	s.volume_explosions.authored_ev100 = (float)AeronConfigFile_GetFloat(cf, "effects.volume_explosion_authored_ev100", 15.0);
-	s.volume_explosions.smoke_lighting = (float)AeronConfigFile_GetFloat(cf, "effects.volume_explosion_smoke_lighting", 1.0);
-	s.volume_explosions.light = (float)AeronConfigFile_GetFloat(cf, "effects.volume_explosion_light", 1.0);
-	if (!isfinite(s.volume_explosions.authored_ev100) || s.volume_explosions.authored_ev100 < 0.0f ||
-		s.volume_explosions.authored_ev100 > 24.0f || !isfinite(s.volume_explosions.smoke_lighting) ||
-		s.volume_explosions.smoke_lighting <= 0.0f || !isfinite(s.volume_explosions.light) || s.volume_explosions.light < 0.0f) {
-		Aeron_LogError("xwa.remaster",
-					   "%s: effects.volume_explosion_authored_ev100 must be from 0 to 24, volume_explosion_smoke_lighting "
-					   "above 0, volume_explosion_light 0 or more",
-					   path);
+	s.volume_explosions_default = s.volume_explosions;
+	XwaLitExplosionParams* lit = &s.lit_explosions;
+	lit->authored_ev100 = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_authored_ev100", 15.0);
+	lit->smoke_lighting = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_smoke_lighting", 1.0);
+	lit->light = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_light", 1.0);
+	if (!isfinite(lit->authored_ev100) || lit->authored_ev100 < 0.0f || lit->authored_ev100 > 24.0f ||
+		!isfinite(lit->smoke_lighting) || lit->smoke_lighting <= 0.0f || !isfinite(lit->light) ||
+		lit->light < 0.0f) {
+		Aeron_LogError(
+			"xwa.remaster",
+			"%s: effects.lit_explosion_authored_ev100 must be from 0 to 24, lit_explosion_smoke_lighting "
+			"above 0, lit_explosion_light 0 or more",
+			path);
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	lit->sun = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_sun", 1.0);
+	lit->point_lights = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_point_lights", 1.0);
+	lit->ambient = (float)AeronConfigFile_GetFloat(cf, "effects.lit_explosion_ambient", 1.0);
+	if (!isfinite(lit->sun) || lit->sun < 0.0f || !isfinite(lit->point_lights) || lit->point_lights < 0.0f ||
+		!isfinite(lit->ambient) || lit->ambient < 0.0f) {
+		Aeron_LogError(
+			"xwa.remaster",
+			"%s: effects.lit_explosion_sun, lit_explosion_point_lights and lit_explosion_ambient must be "
+			"0 or more",
+			path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	s.lit_explosions_default = *lit;
 	const double pool_mb = AeronConfigFile_GetFloat(cf, "effects.volume_explosion_pool_mb", 256.0);
 	if (!isfinite(pool_mb) || pool_mb < 32.0 || pool_mb > 2048.0) {
 		Aeron_LogError("xwa.remaster", "%s: effects.volume_explosion_pool_mb must be from 32 to 2048", path);
@@ -2049,8 +2071,6 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		return 0;
 	}
 	AeronVolumeEffect_SetStreaming(&(AeronVolumeEffectStreaming) { .pool_mb = (int)pool_mb });
-	s.volume_explosions.sun = s.volume_explosions.point_lights = s.volume_explosions.ambient = 1.0f;
-	s.volume_explosions_default = s.volume_explosions;
 	s.glow_mark_emissive_strength =
 		(float)AeronConfigFile_GetFloat(cf, "effects.glow_mark_emissive_strength", 0.0);
 	if (!isfinite(s.glow_mark_emissive_strength) || s.glow_mark_emissive_strength < 1.0f) {
@@ -2664,16 +2684,35 @@ void XwaRemasterFlight_SetVolumeExplosions(const XwaFlightVolumeExplosionParams*
 		return;
 	s.volume_explosions.enabled = in->enabled != 0;
 	s.volume_explosions.size = isfinite(in->size) && in->size > 0.0f ? in->size : s.volume_explosions.size;
-	s.volume_explosions.authored_ev100 = isfinite(in->authored_ev100) && in->authored_ev100 >= 0.0f && in->authored_ev100 <= 24.0f
-											 ? in->authored_ev100
-											 : s.volume_explosions.authored_ev100;
-	s.volume_explosions.smoke_lighting =
-		isfinite(in->smoke_lighting) && in->smoke_lighting > 0.0f ? in->smoke_lighting : s.volume_explosions.smoke_lighting;
-	s.volume_explosions.light = isfinite(in->light) && in->light >= 0.0f ? in->light : s.volume_explosions.light;
-	s.volume_explosions.sun = isfinite(in->sun) && in->sun >= 0.0f ? in->sun : s.volume_explosions.sun;
-	s.volume_explosions.point_lights =
-		isfinite(in->point_lights) && in->point_lights >= 0.0f ? in->point_lights : s.volume_explosions.point_lights;
-	s.volume_explosions.ambient = isfinite(in->ambient) && in->ambient >= 0.0f ? in->ambient : s.volume_explosions.ambient;
+}
+
+void XwaRemasterFlight_GetLitExplosions(XwaLitExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.lit_explosions;
+	}
+}
+
+void XwaRemasterFlight_GetLitExplosionsDefault(XwaLitExplosionParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.lit_explosions_default;
+	}
+}
+
+void XwaRemasterFlight_SetLitExplosions(const XwaLitExplosionParams* in) {
+	if (!in || !fl_cfg_ensure())
+		return;
+	XwaLitExplosionParams* lit = &s.lit_explosions;
+	lit->authored_ev100 =
+		isfinite(in->authored_ev100) && in->authored_ev100 >= 0.0f && in->authored_ev100 <= 24.0f
+			? in->authored_ev100
+			: lit->authored_ev100;
+	lit->smoke_lighting =
+		isfinite(in->smoke_lighting) && in->smoke_lighting > 0.0f ? in->smoke_lighting : lit->smoke_lighting;
+	lit->light = isfinite(in->light) && in->light >= 0.0f ? in->light : lit->light;
+	lit->sun = isfinite(in->sun) && in->sun >= 0.0f ? in->sun : lit->sun;
+	lit->point_lights =
+		isfinite(in->point_lights) && in->point_lights >= 0.0f ? in->point_lights : lit->point_lights;
+	lit->ambient = isfinite(in->ambient) && in->ambient >= 0.0f ? in->ambient : lit->ambient;
 }
 
 void XwaRemasterFlight_GetProjectiles(XwaFlightProjectileParams* out) {
@@ -4726,8 +4765,6 @@ static int fl_object_billboard_candidate(const XwaFlightObject* f, const XwaFlig
 		   (f->genus == XWA_SNAP_GENUS_EXPLOSION || f->genus == XWA_SNAP_GENUS_DEBRIS);
 }
 
-static float fl_volume_explosion_brightness(void);
-
 static float fl_object_billboard_emissive_strength(const XwaFlightObject* f) {
 	/* Only the superlaser's glow gets here: the effects draw the other objects of the explosion genus. The
 	 * map has no bloom pass, so retain its established LDR appearance. */
@@ -4828,34 +4865,8 @@ static int fl_bb_depth_cmp(const void* pa, const void* pb) {
 
 static void fl_view_frustums(float frustums[][5][4]);
 
-/* How bright the volume explosions are drawn against the scene: their
- * authored look shows as authored at the scene exposure authored_ev100,
- * and aeron's volumes are authored for a unit exposure. */
-static float fl_volume_explosion_brightness(void) {
-	return exp2f(s.volume_explosions.authored_ev100 - AERON_SCENE_UNIT_EXPOSURE_EV100);
-}
-
 void XwaRemasterFlight_SetFixedExplosionLight(AeronScene3D* scene, const float world_to_view[9]) {
-	/* from the view's upper left, a little in front: x is right and y down in the view, z away from the camera */
-	const float dir_view[3] = { -0.5f, -0.6f, -0.62f };
-	float to_sun[3] = { 0.0f, 0.0f, 0.0f };
-	float norm = 0.0f;
-	for (int j = 0; j < 3; j++) {
-		to_sun[j] = world_to_view[0 * 3 + j] * dir_view[0] + world_to_view[1 * 3 + j] * dir_view[1] +
-					world_to_view[2 * 3 + j] * dir_view[2];
-		norm += to_sun[j] * to_sun[j];
-	}
-	norm = sqrtf(norm);
-	for (int j = 0; j < 3 && norm > 0.0f; j++) {
-		to_sun[j] /= norm;
-	}
-	const float fitted[3] = { 1.0f, 1.0f, 1.0f };
-	const XwaVolumeExplosionLight light = { .sun = s.volume_explosions.sun,
-											.point_lights = 0.0f,
-											.ambient = s.volume_explosions.ambient,
-											.brightness = fl_volume_explosion_brightness(),
-											.smoke_lighting = s.volume_explosions.smoke_lighting };
-	XwaVolumeExplosions_SetLighting(scene, to_sun, fitted, &light);
+	XwaLitExplosions_SetFixedLight(scene, world_to_view, &s.lit_explosions);
 }
 
 /* Picks the volume layers of the effects that are drawn as
@@ -4971,14 +4982,14 @@ static void fl_derive_effect_items(const FlBuildView* build, XwaRemasterAssets* 
 			}
 		}
 		/* A volume's own flipbook is as bright as its volume. aeron multiplies a texel by the flipbook's
-		 * brightness, which gives the volume's radiance, and the volume explosions' brightness scales it to
+		 * brightness, which gives the volume's radiance, and the lit explosions' brightness scales it to
 		 * the scene's. A flat sprite shows a texel of 1 at the classic image radiance times the emissive
 		 * scale (billboards3d.c), so the strength divides by that. The map has no bloom pass, so it shows the
 		 * stored texels, without the brightness. */
 		float strength = 1.0f;
 		const float image = XwaRemaster_ClassicRadiance() * AeronScene_EmissiveScale();
 		if (!s.map_present && item->volume_flipbook && image > 0.0f) {
-			strength = fl_volume_explosion_brightness() / image;
+			strength = XwaLitExplosions_Brightness(&s.lit_explosions) / image;
 		}
 		/* The map has no bloom pass, so a colour above 1 is scaled down until its brightest channel is 1,
 		 * which keeps its hue. The item's colour already includes its opacity. */
@@ -5544,18 +5555,15 @@ static float fl_cockpit_explosion_light_scale(int cockpit_drawn, const float loc
 	return scale + (1.0f - scale) * (distance_m - near_m) / near_m;
 }
 
-/* Adds the lights of the effects (effect_layers.h). Each light
- * carries its effect's id, so it doesn't light that effect's own six-way
- * sprites. A light from a flipbook or a volume follows the volume
- * explosions' brightness and light settings (effects.volume_explosion_*). A
- * light from a curve is in watts, like a particle light. Both are dimmed
- * near the cockpit. */
-/* The effects' lights. An emitter's light in a cockpit's effect lights the cockpit: it's there only while the
- * cockpit is drawn, it isn't dimmed near the eye, and the pool always keeps it. The other lights are dimmed near
- * the eye while the cockpit is drawn (fl_cockpit_explosion_light_scale). */
+/* Adds the lights of the effects. Each light carries its effect's id, so it doesn't light that effect's own
+ * six-way sprites. A light from a six-way flipbook or a volume is scaled by the brightness and light settings
+ * of lit explosions. A light from a curve is in watts, like a particle light. An emitter's light in a
+ * cockpit's effect lights the cockpit: it's there only while the cockpit is drawn, it isn't dimmed near the
+ * eye, and the pool always keeps it. The other lights are dimmed near the eye while the cockpit is drawn
+ * (fl_cockpit_explosion_light_scale). */
 static void fl_add_effect_lights(int cockpit_drawn) {
 	const float exposure = XwaRemasterFlight_Exposure();
-	const float flipbook_strength = fl_volume_explosion_brightness() * s.volume_explosions.light;
+	const float flipbook_strength = XwaLitExplosions_Brightness(&s.lit_explosions) * s.lit_explosions.light;
 	for (int i = 0; i < XwaEffectLayers_LightCount(); i++) {
 		const XwaEffectPointLight* l = XwaEffectLayers_Light(i);
 		if (l->cockpit && !cockpit_drawn) {
@@ -9389,15 +9397,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		return NULL;
 	}
 	{
-		/* the volume explosions chosen before the billboards, lit by the key light */
+		/* volumes were picked before the billboards, so a layer drawn as a volume skips its fallback */
 		const XwaRemasterDirLight* key =
 			fl_key_light(scene_lighting.lights, scene_lighting.light_count, scene_lighting.key_index);
-		const XwaVolumeExplosionLight light = { .sun = s.volume_explosions.sun,
-												.point_lights = s.volume_explosions.point_lights,
-												.ambient = s.volume_explosions.ambient,
-												.brightness = fl_volume_explosion_brightness(),
-												.smoke_lighting = s.volume_explosions.smoke_lighting };
-		XwaVolumeExplosions_SetLighting(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL, &light);
+		XwaLitExplosions_SetKeyLight(s.scene, key ? key->world_dir : NULL, key ? key->color : NULL,
+									 &s.lit_explosions);
 		XwaVolumeExplosions_Submit(s.scene, s.volume_explosions.size);
 	}
 	/* the effects' particles, and the cockpit's while the cockpit is drawn */
