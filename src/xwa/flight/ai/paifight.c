@@ -7,6 +7,8 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+
+#include <stdlib.h>
 #endif
 
 // GLOBAL: XWA 0x917E60
@@ -2510,6 +2512,309 @@ static __inline int paifight_HasClearTurretSelfDefenseShotZXY(uint16_t targetObj
 	return 1;
 }
 
+#ifdef XWA_MODERN
+/* Turret target searches, nearest first.
+
+   A turret's target search scans the candidates in slot order. It sweeps the
+   line of fire to each candidate that is nearer than the best one so far, and
+   keeps the candidate when the sweep is clear. So it ends with the nearest
+   candidate whose line of fire is clear, and among candidates at the same
+   range, with the first one in the scan. A sweep against a large model costs
+   a lot, and the scan runs about ten of them for each turret, most of them
+   for candidates that end up beaten by a nearer one.
+
+   The modern searches score the candidates in one scan, with the same calls
+   in the same order, then sweep them from the nearest, in scan order among
+   equal ranges, and stop at the first clear one. That is the same target,
+   with fewer sweeps. The sweeps leave their scratch globals (the probe, the
+   hit offsets, the glow-mark scratch) from another sweep than the original
+   scan's last one. */
+typedef struct PaifightTurretCandidate {
+	uint32_t rangeScore;
+	uint16_t objectIdx;
+	uint8_t group;        /* the search can keep a best target for each group */
+	uint8_t staticObject; /* found by the scan of the static objects */
+	uint8_t swept;
+	int worldX; /* the position of a static object, which the scan resolves */
+	int worldY;
+	int worldZ;
+} PaifightTurretCandidate;
+
+static PaifightTurretCandidate* s_turretCandidates;
+static size_t s_turretCandidateCapacity;
+
+/* The number of slots that a scan from `start` to `end` visits. */
+static size_t paifight_SlotSpan(uint32_t start, uint32_t end) {
+	return end > start ? (size_t)(end - start) : 0;
+}
+
+/* Makes room for `count` candidates. Returns 0 when out of memory: the
+   search then runs its original scan. */
+static int paifight_ReserveTurretCandidates(size_t count) {
+	if (count > s_turretCandidateCapacity) {
+		PaifightTurretCandidate* candidates = realloc(s_turretCandidates, count * sizeof *candidates);
+
+		if (candidates == NULL) {
+			return 0;
+		}
+		s_turretCandidates = candidates;
+		s_turretCandidateCapacity = count;
+	}
+	return 1;
+}
+
+/* Sweeps the candidates of `group` from the nearest, the first scanned
+   first among equal ranges, until one has a clear line of fire. Returns that
+   candidate, or NULL. */
+static const PaifightTurretCandidate*
+paifight_FirstClearTurretCandidate(size_t count, uint8_t group,
+								   int (*hasClearShot)(const PaifightTurretCandidate* candidate)) {
+	for (;;) {
+		PaifightTurretCandidate* nearest = NULL;
+		size_t i;
+
+		for (i = 0; i < count; ++i) {
+			PaifightTurretCandidate* candidate = &s_turretCandidates[i];
+
+			if (candidate->group == group && !candidate->swept &&
+				(nearest == NULL || candidate->rangeScore < nearest->rangeScore)) {
+				nearest = candidate;
+			}
+		}
+		if (nearest == NULL) {
+			return NULL;
+		}
+		nearest->swept = 1;
+		if (hasClearShot(nearest)) {
+			return nearest;
+		}
+	}
+}
+
+static void paifight_AddTurretCandidate(size_t* count, uint16_t objectIdx, uint32_t rangeScore,
+										uint8_t group) {
+	PaifightTurretCandidate* candidate = &s_turretCandidates[(*count)++];
+
+	candidate->rangeScore = rangeScore;
+	candidate->objectIdx = objectIdx;
+	candidate->group = group;
+	candidate->staticObject = 0;
+	candidate->swept = 0;
+	candidate->worldX = 0;
+	candidate->worldY = 0;
+	candidate->worldZ = 0;
+}
+
+/* The sweeps of paifight_FindNearestGunnerTargetInCandidateSet's two scans. */
+static int paifight_GunnerCandidateHasClearShot(const PaifightTurretCandidate* candidate) {
+	int hasClearSweep;
+
+	if (!candidate->staticObject) {
+		Mission_ResolveObjectOrMissionPointWorldLoc(candidate->objectIdx, 0, 0, 0);
+		g_collisionProbeWorldX = worldlocx;
+		g_collisionProbeWorldY = worldlocy;
+		g_collisionProbeWorldZ = worldlocz;
+		g_collisionStagedModelProbe = 1;
+		hasClearSweep = collide_CheckSweptModelCollision(g_paiContext.aiObjIdx, g_paiContext.aiObjIdx) == 0;
+		g_collisionStagedModelProbe = 0;
+	} else {
+		g_collisionProbeWorldX = candidate->worldX;
+		g_collisionProbeWorldY = candidate->worldY;
+		g_collisionProbeWorldZ = candidate->worldZ;
+		hasClearSweep = collide_CheckSweptModelCollision(g_paiContext.aiObjIdx, g_paiContext.aiObjIdx) == 0;
+	}
+	return hasClearSweep;
+}
+
+/* The scans of paifight_FindNearestGunnerTargetInCandidateSet, nearest
+   first. Sets `bestObjIdx` and `bestRangeScore` as the scans would, and
+   returns 1. Returns 0 when the original scans must run: a turret that fires
+   from float hardpoints runs no sweeps. */
+static int paifight_FindNearestGunnerTargetNearestFirst(uint16_t target1Type, uint16_t target1,
+														int16_t target1OrTarget2, uint16_t target2Type,
+														uint16_t target2, int candidateSetIdx,
+														uint16_t* bestObjIdx, uint32_t* bestRangeScore) {
+	const PaifightTurretCandidate* clear;
+	size_t count;
+	uint16_t objectIdx;
+
+	if (g_paiContext.aiSelfModelFiresFromFloatHardpoints ||
+		!paifight_ReserveTurretCandidates(
+			paifight_SlotSpan(g_activeRegionObjectSlotStart, g_activeRegionCraftObjectSlotEnd) +
+			paifight_SlotSpan(g_objScanStart, g_regionStaticObjectSlotEnd))) {
+		return 0;
+	}
+
+	count = 0;
+	objectIdx = (uint16_t)g_activeRegionObjectSlotStart;
+	while ((uint32_t)objectIdx < g_activeRegionCraftObjectSlotEnd) {
+		if (g_paifightGunnerTargetCandidateSet[2u * objectIdx + (uint32_t)candidateSetIdx] != 0) {
+			uint32_t rangeScore;
+
+			if (XwaTurretIgnore_Skips(objectIdx)) {
+				++objectIdx;
+				continue;
+			}
+			rangeScore =
+				(uint32_t)collide_roughdistance3d(g_objectTable[objectIdx].world_x - g_paifightSearchOriginX,
+												  g_objectTable[objectIdx].world_y - g_paifightSearchOriginY,
+												  g_objectTable[objectIdx].world_z - g_paifightSearchOriginZ);
+			g_targetRangeScore = (int)rangeScore;
+
+			if ((g_paiContext.aiTargetSearchFlags != 0x50u ||
+				 (g_objectTable[objectIdx].genusId != GENUS_Fighter &&
+				  g_objectTable[objectIdx].genusId != GENUS_Transport) ||
+				 rangeScore >= 0x10000u) &&
+				rangeScore < *bestRangeScore) {
+				paifight_AddTurretCandidate(&count, objectIdx, rangeScore, 0);
+			}
+		}
+
+		++objectIdx;
+	}
+
+	objectIdx = (uint16_t)g_objScanStart;
+	while ((uint32_t)objectIdx < g_regionStaticObjectSlotEnd) {
+		if (g_objectTable[objectIdx].objectType != OBJ_None &&
+			(g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags & 2u) != 0) {
+			int matchesTarget1;
+			int matchesTarget2;
+
+			if (XwaTurretIgnore_Skips(objectIdx)) {
+				++objectIdx;
+				continue;
+			}
+			matchesTarget1 = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
+			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			if (target1OrTarget2 == 1) {
+				matchesTarget1 |= matchesTarget2;
+			} else {
+				matchesTarget1 &= matchesTarget2;
+			}
+
+			if ((uint16_t)matchesTarget1 && pai_IsObjectTargetable(objectIdx)) {
+				uint32_t rangeScore;
+
+				Mission_ResolveObjectOrMissionPointWorldLoc(objectIdx, 0, 0, 0);
+				rangeScore = (uint32_t)collide_roughdistance3d(worldlocx - g_paifightSearchOriginX,
+															   worldlocy - g_paifightSearchOriginY,
+															   worldlocz - g_paifightSearchOriginZ);
+				g_targetRangeScore = (int)rangeScore;
+				if (rangeScore < *bestRangeScore) {
+					PaifightTurretCandidate* candidate = &s_turretCandidates[count];
+
+					paifight_AddTurretCandidate(&count, objectIdx, rangeScore, 0);
+					candidate->staticObject = 1;
+					candidate->worldX = worldlocx;
+					candidate->worldY = worldlocy;
+					candidate->worldZ = worldlocz;
+				}
+			}
+		}
+
+		++objectIdx;
+	}
+
+	clear = paifight_FirstClearTurretCandidate(count, 0, paifight_GunnerCandidateHasClearShot);
+	if (clear != NULL) {
+		*bestRangeScore = clear->rangeScore;
+		*bestObjIdx = clear->objectIdx;
+	}
+	return 1;
+}
+
+enum {
+	PAIFIGHT_SELF_DEFENSE_LARGE, /* starships, platforms and freighters */
+	PAIFIGHT_SELF_DEFENSE_OTHER,
+};
+
+static int paifight_SelfDefenseLargeHasClearShot(const PaifightTurretCandidate* candidate) {
+	return paifight_HasClearTurretSelfDefenseShotZXY(candidate->objectIdx);
+}
+
+static int paifight_SelfDefenseOtherHasClearShot(const PaifightTurretCandidate* candidate) {
+	return paifight_HasClearTurretSelfDefenseShotYXZ(candidate->objectIdx);
+}
+
+/* The scan of the craft that attack the turret's craft, in
+   paifight_gunnerselfdefenseorder, nearest first. Sets the best targets and
+   ranges as the scan would, and returns 1. Returns 0 when the original scan
+   must run: a turret that fires from float hardpoints runs no sweeps. */
+static int paifight_FindSelfDefenseTargetsNearestFirst(unsigned char weaponType, uint16_t* bestLargeObjIdx,
+													   uint32_t* bestLargeRange, uint16_t* bestOtherObjIdx,
+													   uint32_t* bestOtherRange) {
+	const PaifightTurretCandidate* clear;
+	uint16_t candidateObjIdx;
+	size_t count;
+
+	if (g_paiContext.aiSelfModelFiresFromFloatHardpoints ||
+		!paifight_ReserveTurretCandidates(
+			paifight_SlotSpan(g_activeRegionObjectSlotStart, g_activeRegionCraftObjectSlotEnd))) {
+		return 0;
+	}
+
+	count = 0;
+	for (candidateObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+		 candidateObjIdx < (uint32_t)g_activeRegionCraftObjectSlotEnd; ++candidateObjIdx) {
+		CraftData* candidateCraft;
+		uint32_t rangeScore;
+		ModelGenusId genusId;
+
+		if (g_objectTable[candidateObjIdx].objectType == OBJ_None) {
+			continue;
+		}
+		/* Must come before paifight_IsCraftAttackingSelf, which can clear the
+		   candidate's AI link. */
+		if (XwaTurretIgnore_Skips(candidateObjIdx)) {
+			continue;
+		}
+
+		candidateCraft = g_objectTable[candidateObjIdx].mobj->pCraft;
+		if (!paifight_IsCraftAttackingSelf(candidateObjIdx, candidateCraft)) {
+			continue;
+		}
+		if (!pai_IsObjectTargetable(candidateObjIdx)) {
+			continue;
+		}
+
+		rangeScore = (uint32_t)collide_roughdistance3d(
+			g_objectTable[candidateObjIdx].world_x - g_paifightSearchOriginX,
+			g_objectTable[candidateObjIdx].world_y - g_paifightSearchOriginY,
+			g_objectTable[candidateObjIdx].world_z - g_paifightSearchOriginZ);
+		g_targetRangeScore = (int)rangeScore;
+		if (weaponType == 5u &&
+			(g_objectTable[candidateObjIdx].genusId == GENUS_Fighter ||
+			 g_objectTable[candidateObjIdx].genusId == GENUS_Transport) &&
+			rangeScore < 0x10000u) {
+			continue;
+		}
+
+		genusId = g_objectTable[candidateObjIdx].genusId;
+		if (genusId == GENUS_Starship || genusId == GENUS_Platform || genusId == GENUS_Freighter) {
+			if (rangeScore < *bestLargeRange) {
+				paifight_AddTurretCandidate(&count, candidateObjIdx, rangeScore, PAIFIGHT_SELF_DEFENSE_LARGE);
+			}
+		} else if (rangeScore < *bestOtherRange) {
+			paifight_AddTurretCandidate(&count, candidateObjIdx, rangeScore, PAIFIGHT_SELF_DEFENSE_OTHER);
+		}
+	}
+
+	clear = paifight_FirstClearTurretCandidate(count, PAIFIGHT_SELF_DEFENSE_LARGE,
+											   paifight_SelfDefenseLargeHasClearShot);
+	if (clear != NULL) {
+		*bestLargeRange = clear->rangeScore;
+		*bestLargeObjIdx = clear->objectIdx;
+	}
+	clear = paifight_FirstClearTurretCandidate(count, PAIFIGHT_SELF_DEFENSE_OTHER,
+											   paifight_SelfDefenseOtherHasClearShot);
+	if (clear != NULL) {
+		*bestOtherRange = clear->rangeScore;
+		*bestOtherObjIdx = clear->objectIdx;
+	}
+	return 1;
+}
+#endif
+
 static __inline int paifight_GunnerSelfDefenseTargetIsAlreadyCovered(uint16_t targetObjIdx) {
 	WarheadInventoryEntry* weapon;
 	unsigned int coveredCount;
@@ -3367,6 +3672,12 @@ char paifight_gunnerselfdefenseorder(void) {
 				}
 #endif
 
+#ifdef XWA_MODERN
+				if (paifight_FindSelfDefenseTargetsNearestFirst(weaponType, &bestLargeObjIdx, &bestLargeRange,
+																&bestOtherObjIdx, &bestOtherRange)) {
+					goto selfDefenseScanDone;
+				}
+#endif
 				for (candidateObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
 					 candidateObjIdx < (uint32_t)g_activeRegionCraftObjectSlotEnd; ++candidateObjIdx) {
 					CraftData* candidateCraft;
@@ -3424,6 +3735,9 @@ char paifight_gunnerselfdefenseorder(void) {
 					}
 				}
 
+#ifdef XWA_MODERN
+			selfDefenseScanDone:
+#endif
 				if (bestOtherObjIdx == 0xffffu && bestLargeObjIdx == 0xffffu) {
 					craft = g_curCraft;
 					continue;
@@ -3560,6 +3874,13 @@ int16_t paifight_FindNearestGunnerTargetInCandidateSet(uint16_t target1Type, uin
 							  .maxBoundsExtent;
 	}
 
+#ifdef XWA_MODERN
+	if (paifight_FindNearestGunnerTargetNearestFirst(target1Type, target1, target1OrTarget2, target2Type,
+													 target2, candidateSetIdx, &bestObjIdx,
+													 &bestRangeScore)) {
+		goto scansDone;
+	}
+#endif
 	objectIdx = (uint16_t)g_activeRegionObjectSlotStart;
 	while ((uint32_t)objectIdx < g_activeRegionCraftObjectSlotEnd) {
 		if (g_paifightGunnerTargetCandidateSet[2u * objectIdx + (uint32_t)candidateSetIdx] != 0) {
@@ -3699,6 +4020,9 @@ int16_t paifight_FindNearestGunnerTargetInCandidateSet(uint16_t target1Type, uin
 		++objectIdx;
 	}
 
+#ifdef XWA_MODERN
+scansDone:
+#endif
 	if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints &&
 		bestRangeScore > g_paiContext.aiTargetSearchRangeLimit) {
 		bestObjIdx = 0xffffu;

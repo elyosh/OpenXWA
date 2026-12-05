@@ -261,6 +261,7 @@ static const XwaOptSynthMesh* CollisionBvh_FindMesh(OptimizedPolyObject* model, 
 void CollisionBvh_TestFaceData(OptimizedPolyObject* model, OptNode* faceDataNode) {
 	const XwaOptSynthMesh* mesh;
 	const float* vertexBase;
+	Vec3f queryEnd;
 	uint32_t count;
 	uint32_t index;
 
@@ -270,12 +271,33 @@ void CollisionBvh_TestFaceData(OptimizedPolyObject* model, OptNode* faceDataNode
 		return;
 	}
 	vertexBase = (const float*)g_collideCurrentMeshVertsNode->param2;
+	/* collide_TestSweepFace keeps a hit only when it comes before the nearest
+	   hit so far (g_collideSweepHitFraction, 2.0 before the first hit), and
+	   does nothing else for a face. Its hit point is on the sweep at the hit's
+	   fraction, which is between 0 and 1. So the query only needs the part of
+	   the sweep before the nearest hit, and nothing when that hit is at the
+	   start. The faces it returns are still in ascending order. Most of the
+	   AI's line-of-fire sweeps from turrets hit their own hull in the first
+	   tenth of the line, so this skips most of the faces of the meshes after
+	   that hit. */
+	if (!(g_collideSweepHitFraction > g_collideZeroFloat)) {
+		return;
+	}
+	queryEnd = g_collideSweepWalkerEnd;
+	if (g_collideSweepHitFraction < 1.0f) {
+		queryEnd.x = (g_collideSweepWalkerEnd.x - g_collideSweepWalkerStart.x) * g_collideSweepHitFraction +
+					 g_collideSweepWalkerStart.x;
+		queryEnd.y = (g_collideSweepWalkerEnd.y - g_collideSweepWalkerStart.y) * g_collideSweepHitFraction +
+					 g_collideSweepWalkerStart.y;
+		queryEnd.z = (g_collideSweepWalkerEnd.z - g_collideSweepWalkerStart.z) * g_collideSweepHitFraction +
+					 g_collideSweepWalkerStart.z;
+	}
 	/* The query uses the plane epsilon of the current sweep: 10.0 for the
 	   swept test and 1e-4 for the local one. Both callers set it before they
 	   walk the model, and the negative epsilon always has the same size. With
 	   the larger value, the local sweep would get many faces that can't pass
 	   collide_IntersectSegmentWithFacePlane. */
-	count = AeronFaceBvh_Collect(mesh->bvh, &g_collideSweepWalkerStart.x, &g_collideSweepWalkerEnd.x,
+	count = AeronFaceBvh_Collect(mesh->bvh, &g_collideSweepWalkerStart.x, &queryEnd.x,
 								 g_collidePlaneEpsilonPos, &s_scratch);
 	if (count == UINT32_MAX) {
 		/* Out of memory for candidates: every face, in order, gives the same
