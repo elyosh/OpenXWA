@@ -24,7 +24,8 @@
 
 namespace {
 
-/* The width of the label column, and of the eye at the start of a layer's row, in points. */
+/* The width of the label column, and of the eye at the start of a layer's row, in points at 100% display
+   scaling. */
 const float COLUMN_W = 400.0f;
 const float EYE_W = 20.0f;
 
@@ -319,13 +320,15 @@ bool Timeline_Row(const EdPath& path, int depth, ImU32 color, const char* label,
 										   ImVec2(0.0f, ImGui::GetTextLineHeight()));
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const float line = ImGui::GetTextLineHeight();
-	const float x = min.x + EYE_W + 16.0f * (float)depth;
+	const float s = XwaDebug_Scale();
+	const float x = min.x + (EYE_W + 16.0f * (float)depth) * s;
 	if (dim)
 		color = (color & 0x00ffffffu) | 0x70000000u;
-	list->PushClipRect(min, ImVec2(min.x + COLUMN_W - 8.0f, min.y + line), true);
-	list->AddRectFilled(ImVec2(x, min.y + 2.0f), ImVec2(x + 4.0f, min.y + line - 2.0f), color, 1.0f);
-	list->AddText(ImVec2(x + 10.0f, min.y), color, label);
-	list->AddText(ImVec2(x + 10.0f + fmaxf(150.0f, ImGui::CalcTextSize(label).x + 12.0f), min.y),
+	list->PushClipRect(min, ImVec2(min.x + (COLUMN_W - 8.0f) * s, min.y + line), true);
+	list->AddRectFilled(ImVec2(x, min.y + 2.0f * s), ImVec2(x + 4.0f * s, min.y + line - 2.0f * s), color,
+						1.0f * s);
+	list->AddText(ImVec2(x + 10.0f * s, min.y), color, label);
+	list->AddText(ImVec2(x + 10.0f * s + fmaxf(150.0f * s, ImGui::CalcTextSize(label).x + 12.0f * s), min.y),
 				  ImGui::GetColorU32(dim ? ImGuiCol_TextDisabled : ImGuiCol_Text), summary);
 	list->PopClipRect();
 	ImGui::PopID();
@@ -339,17 +342,18 @@ bool Timeline_Row(const EdPath& path, int depth, ImU32 color, const char* label,
    shows it again. */
 void Timeline_Eye(const AeronConfigNode* layer, ImVec2 min) {
 	const float line = ImGui::GetTextLineHeight();
+	const float eye_w = (EYE_W - 2.0f) * XwaDebug_Scale();
 	const bool muted = EdMute_Has(layer);
 	ImGui::SetCursorScreenPos(min);
-	if (ImGui::InvisibleButton("##eye", ImVec2(EYE_W - 2.0f, line)))
+	if (ImGui::InvisibleButton("##eye", ImVec2(eye_w, line)))
 		EdMute_Toggle(layer);
 	const bool hovered = ImGui::IsItemHovered();
 	ImGui::SetItemTooltip("%s", muted ? "Show in the preview" : "Hide in the preview");
 	const ImU32 color = hovered ? ImGui::GetColorU32(ImGuiCol_Text)
 						: muted ? EdW::COLOR_ACCENT
 								: ImGui::GetColorU32(ImGuiCol_TextDisabled);
-	EdW::DrawIcon(ImGui::GetWindowDrawList(), ImVec2(min.x + (EYE_W - 2.0f) * 0.5f, min.y + line * 0.5f),
-				  line * 0.85f, muted ? EdW::ICON_EYE_CLOSED : EdW::ICON_EYE, color);
+	EdW::DrawIcon(ImGui::GetWindowDrawList(), ImVec2(min.x + eye_w * 0.5f, min.y + line * 0.5f), line * 0.85f,
+				  muted ? EdW::ICON_EYE_CLOSED : EdW::ICON_EYE, color);
 }
 
 } /* namespace */
@@ -565,11 +569,13 @@ void EdTimeline_Draw(void) {
 	   where the rows' scroll bar would start, so they line up with the ruler whether or not it shows. */
 	const ImVec2 top = ImGui::GetCursorScreenPos();
 	const float line_h = ImGui::GetFrameHeight();
-	const float bars_x0 = top.x + COLUMN_W;
-	const float bars_x1 = top.x + ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 6.0f;
+	const float s = XwaDebug_Scale();
+	const float bars_x0 = top.x + COLUMN_W * s;
+	const float bars_x1 =
+		top.x + ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 6.0f * s;
 	EdBars_Update(bars_x0, bars_x1);
 	if (has_variants) {
-		if (ImGui::BeginChild("tabs", ImVec2(COLUMN_W - 8.0f, line_h + 3.0f), 0,
+		if (ImGui::BeginChild("tabs", ImVec2((COLUMN_W - 8.0f) * s, line_h + 3.0f * s), 0,
 							  ImGuiWindowFlags_NoScrollbar))
 			Timeline_VariantTabs(effect_path, effect, read_only);
 		ImGui::EndChild();
@@ -589,7 +595,7 @@ void EdTimeline_Draw(void) {
 	const AeronConfigNode* layers = AeronConfigNode_MapGet(owner, "layers");
 
 	if (ImGui::BeginChild("rows", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing()))) {
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 3.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * s, 3.0f * s));
 		if (layers || has_variants)
 			Timeline_Layers(list_path, layers, 0, read_only);
 		const AeronConfigNode* dying = AeronConfigNode_MapGet(effect, "while_dying");
@@ -628,10 +634,10 @@ void EdTimeline_Draw(void) {
 
 	if (read_only) {
 		EdW::DrawIcon(ImGui::GetWindowDrawList(),
-					  ImVec2(ImGui::GetCursorScreenPos().x + 8.0f,
+					  ImVec2(ImGui::GetCursorScreenPos().x + 8.0f * s,
 							 ImGui::GetCursorScreenPos().y + ImGui::GetFrameHeight() * 0.5f),
-					  12.0f, EdW::ICON_LOCK, EdW::COLOR_STOCK);
-		ImGui::Dummy(ImVec2(18.0f, ImGui::GetFrameHeight()));
+					  12.0f * s, EdW::ICON_LOCK, EdW::COLOR_STOCK);
+		ImGui::Dummy(ImVec2(18.0f * s, ImGui::GetFrameHeight()));
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("A stock effect can't be changed.");

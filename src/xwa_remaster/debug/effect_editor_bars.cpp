@@ -81,8 +81,9 @@ float RulerStep(float min_px) {
 
 /* Draws a vertical dashed line. */
 void Dashes(ImDrawList* list, float x, float y0, float y1, ImU32 color) {
-	for (float y = y0; y < y1; y += 6.0f)
-		list->AddLine(ImVec2(x, y), ImVec2(x, std::min(y + 3.0f, y1)), color, 1.0f);
+	const float s = XwaDebug_Scale();
+	for (float y = y0; y < y1; y += 6.0f * s)
+		list->AddLine(ImVec2(x, y), ImVec2(x, std::min(y + 3.0f * s, y1)), color, s);
 }
 
 const ImU32 PLAYHEAD_COLOR = IM_COL32(255, 255, 255, 220);
@@ -151,23 +152,24 @@ void EdBars_Ruler(ImVec2 min, ImVec2 max) {
 	list->AddRectFilled(min, max, IM_COL32(34, 37, 43, 255));
 
 	/* the labels, and a shorter tick halfway between them */
-	const float step = RulerStep(64.0f);
+	const float s = XwaDebug_Scale();
+	const float step = RulerStep(64.0f * s);
 	const ImU32 tick = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 	for (int i = 0;; ++i) {
 		const float t = step * (float)i;
 		if (t > s_axis.length_s)
 			break;
 		const float x = X(t), half = X(t + 0.5f * step);
-		list->AddLine(ImVec2(x, max.y - 7.0f), ImVec2(x, max.y), tick, 1.0f);
+		list->AddLine(ImVec2(x, max.y - 7.0f * s), ImVec2(x, max.y), tick, s);
 		if (t + 0.5f * step <= s_axis.length_s)
-			list->AddLine(ImVec2(half, max.y - 4.0f), ImVec2(half, max.y), tick, 1.0f);
+			list->AddLine(ImVec2(half, max.y - 4.0f * s), ImVec2(half, max.y), tick, s);
 		char label[16];
 		if (i == 0)
 			snprintf(label, sizeof label, "0 s");
 		else
 			snprintf(label, sizeof label, step < 0.1f ? "%.2f" : step < 1.0f ? "%.1f" : "%.0f", (double)t);
-		if (x + ImGui::CalcTextSize(label).x + 3.0f <= max.x)
-			list->AddText(ImVec2(x + 3.0f, min.y + 1.0f), tick, label);
+		if (x + ImGui::CalcTextSize(label).x + 3.0f * s <= max.x)
+			list->AddText(ImVec2(x + 3.0f * s, min.y + 1.0f * s), tick, label);
 	}
 	if (!s_axis.shown)
 		return;
@@ -175,9 +177,9 @@ void EdBars_Ruler(ImVec2 min, ImVec2 max) {
 		Dashes(list, X(s_axis.explosion_end_s), min.y, max.y, END_COLOR);
 	/* the playhead: a marker on the ruler, with a line down from it */
 	const float x = X(s_axis.t);
-	list->AddTriangleFilled(ImVec2(x - 5.0f, min.y), ImVec2(x + 5.0f, min.y), ImVec2(x, min.y + 7.0f),
-							PLAYHEAD_COLOR);
-	list->AddLine(ImVec2(x, min.y), ImVec2(x, max.y), PLAYHEAD_COLOR, 1.0f);
+	list->AddTriangleFilled(ImVec2(x - 5.0f * s, min.y), ImVec2(x + 5.0f * s, min.y),
+							ImVec2(x, min.y + 7.0f * s), PLAYHEAD_COLOR);
+	list->AddLine(ImVec2(x, min.y), ImVec2(x, max.y), PLAYHEAD_COLOR, s);
 }
 
 void EdBars_Row(const AeronConfigNode* layer, float y0, float y1, ImU32 color) {
@@ -185,21 +187,23 @@ void EdBars_Row(const AeronConfigNode* layer, float y0, float y1, ImU32 color) {
 	if (!bar)
 		return;
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	const float top = y0 + 2.0f, bottom = y1 - 2.0f;
-	const float start = X(bar->start_s), end = std::max(X(bar->end_s), start + 2.0f);
+	const float s = XwaDebug_Scale();
+	const float top = y0 + 2.0f * s, bottom = y1 - 2.0f * s;
+	const float start = X(bar->start_s), end = std::max(X(bar->end_s), start + 2.0f * s);
 	const ImU32 rgb = color & 0x00ffffffu;
 	if (bar->tail_end_s > bar->end_s)
-		list->AddRectFilled(ImVec2(end, top + 3.0f), ImVec2(std::max(X(bar->tail_end_s), end), bottom - 3.0f),
-							rgb | 0x50000000u, 2.0f);
-	list->AddRectFilled(ImVec2(start, top), ImVec2(end, bottom), rgb | 0xc0000000u, 2.0f);
+		list->AddRectFilled(ImVec2(end, top + 3.0f * s),
+							ImVec2(std::max(X(bar->tail_end_s), end), bottom - 3.0f * s), rgb | 0x50000000u,
+							2.0f * s);
+	list->AddRectFilled(ImVec2(start, top), ImVec2(end, bottom), rgb | 0xc0000000u, 2.0f * s);
 	if (bar->copies < 2)
 		return;
 	/* a tick at each copy's start, so random delays show */
 	for (int i = 0; i < s_start_count; ++i)
 		if (s_starts[i].layer == layer) {
 			const float x = X(s_starts[i].t);
-			list->AddLine(ImVec2(x, top - 1.0f), ImVec2(x, bottom + 1.0f), IM_COL32(255, 255, 255, 170),
-						  1.0f);
+			list->AddLine(ImVec2(x, top - 1.0f * s), ImVec2(x, bottom + 1.0f * s),
+						  IM_COL32(255, 255, 255, 170), s);
 		}
 }
 
@@ -212,9 +216,10 @@ void EdBars_Lines(float y0, float y1) {
 		Dashes(list, x, y0, y1, END_COLOR);
 		const char* label = "explosion ends";
 		const ImVec2 size = ImGui::CalcTextSize(label);
-		if (x + 4.0f + size.x <= s_axis.x1)
-			list->AddText(ImVec2(x + 4.0f, y1 - size.y - 2.0f), END_COLOR, label);
+		const float s = XwaDebug_Scale();
+		if (x + 4.0f * s + size.x <= s_axis.x1)
+			list->AddText(ImVec2(x + 4.0f * s, y1 - size.y - 2.0f * s), END_COLOR, label);
 	}
 	const float x = X(s_axis.t);
-	list->AddLine(ImVec2(x, y0), ImVec2(x, y1), PLAYHEAD_COLOR, 1.0f);
+	list->AddLine(ImVec2(x, y0), ImVec2(x, y1), PLAYHEAD_COLOR, XwaDebug_Scale());
 }

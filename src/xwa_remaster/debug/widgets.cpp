@@ -4,6 +4,8 @@
 
 #include "xwa_remaster/debug/widgets.h"
 
+#include "xwa_remaster/debug/debug_internal.h"
+
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -20,7 +22,8 @@ static const float LABEL_WIDTH = 132.0f;
 static const float ED_PI = 3.14159265f;
 
 void DrawIcon(ImDrawList* list, ImVec2 c, float size, Icon icon, ImU32 color) {
-	const float r = size * 0.5f, t = size > 14.0f ? 1.6f : 1.3f;
+	const float scale = XwaDebug_Scale();
+	const float r = size * 0.5f, t = (size > 14.0f * scale ? 1.6f : 1.3f) * scale;
 	switch (icon) {
 		case ICON_RESET: {
 			/* a circle that turns back to its start, with its arrowhead */
@@ -163,12 +166,13 @@ bool IconButton(const char* id, Icon icon, const char* tooltip, bool on, bool en
 
 void Badge(const char* text, ImU32 color) {
 	const ImVec2 size = ImGui::CalcTextSize(text);
-	const ImVec2 pad(4.0f, 1.0f);
+	const float scale = XwaDebug_Scale();
+	const ImVec2 pad(4.0f * scale, 1.0f * scale);
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	const float y = pos.y + (ImGui::GetTextLineHeight() - size.y) * 0.5f;
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	list->AddRect(ImVec2(pos.x, y - pad.y), ImVec2(pos.x + size.x + 2 * pad.x, y + size.y + pad.y), color,
-				  3.0f);
+				  3.0f * scale);
 	list->AddText(ImVec2(pos.x + pad.x, y), color, text);
 	ImGui::Dummy(ImVec2(size.x + 2 * pad.x, ImGui::GetTextLineHeight()));
 }
@@ -188,7 +192,7 @@ bool BeginProps(const char* id) {
 	if (!ImGui::BeginTable(id, 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
 		return false;
 	const float button = ImGui::GetFrameHeight();
-	ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, LABEL_WIDTH);
+	ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, LABEL_WIDTH * XwaDebug_Scale());
 	ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
 	ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed,
 							button * 2.0f + ImGui::GetStyle().ItemSpacing.x);
@@ -201,8 +205,9 @@ void PropRow(const char* label, const char* help, LabelStyle style, int indent) 
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
 	ImGui::AlignTextToFramePadding();
+	const float scale = XwaDebug_Scale();
 	if (indent > 0)
-		ImGui::Indent(12.0f * (float)indent);
+		ImGui::Indent(12.0f * scale * (float)indent);
 	const ImU32 color = style == LABEL_DEFAULT    ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
 						: style == LABEL_OVERRIDE ? COLOR_ACCENT
 						: style == LABEL_NEEDED   ? COLOR_WARNING
@@ -214,11 +219,12 @@ void PropRow(const char* label, const char* help, LabelStyle style, int indent) 
 		/* a dot after the label marks an override */
 		const ImVec2 max = ImGui::GetItemRectMax();
 		ImGui::GetWindowDrawList()->AddCircleFilled(
-			ImVec2(max.x + 5.0f, (ImGui::GetItemRectMin().y + max.y) * 0.5f), 2.5f, COLOR_ACCENT);
+			ImVec2(max.x + 5.0f * scale, (ImGui::GetItemRectMin().y + max.y) * 0.5f), 2.5f * scale,
+			COLOR_ACCENT);
 	}
 	HelpTooltip(help);
 	if (indent > 0)
-		ImGui::Unindent(12.0f * (float)indent);
+		ImGui::Unindent(12.0f * scale * (float)indent);
 	ImGui::TableNextColumn();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 }
@@ -229,8 +235,9 @@ void PropNote(const char* text, ImU32 color, int indent) {
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
 	ImGui::TableSetColumnIndex(1);
+	const float scale = XwaDebug_Scale();
 	if (indent > 0)
-		ImGui::Indent(12.0f * (float)indent);
+		ImGui::Indent(12.0f * scale * (float)indent);
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	const float size = ImGui::GetTextLineHeight();
 	DrawIcon(ImGui::GetWindowDrawList(), ImVec2(pos.x + size * 0.5f, pos.y + size * 0.5f), size * 0.8f,
@@ -243,7 +250,7 @@ void PropNote(const char* text, ImU32 color, int indent) {
 	ImGui::PopTextWrapPos();
 	ImGui::PopStyleColor();
 	if (indent > 0)
-		ImGui::Unindent(12.0f * (float)indent);
+		ImGui::Unindent(12.0f * scale * (float)indent);
 }
 
 /* ---- values ---- */

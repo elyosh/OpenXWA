@@ -83,7 +83,7 @@ enum EdStage {
 };
 
 struct EdState {
-	/* the sizes of the panels, in points; kept for the run */
+	/* the sizes of the panels, in points at 100% display scaling; kept for the run */
 	float library_w, inspector_w, timeline_h;
 	bool library_folded;
 	int library_tab; /* XwaEffectDocSection */

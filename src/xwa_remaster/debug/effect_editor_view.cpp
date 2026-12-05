@@ -394,10 +394,11 @@ void Outlines(void) {
 			!XwaRemasterFlight_ProjectLocal(&view, edge, &ex, &ey, nullptr) ||
 			!ToPoint(view, x, y, &center) || !ToPoint(view, ex, ey, &side))
 			continue;
-		const float r = std::max(hypotf(side.x - center.x, side.y - center.y), 4.0f);
+		const float s = XwaDebug_Scale();
+		const float r = std::max(hypotf(side.x - center.x, side.y - center.y), 4.0f * s);
 		const ImU32 color = (Ed_KindColor(copy.kind) & 0x00ffffffu) | 0xd0000000u;
-		list->AddCircle(center, r, color, 0, 1.5f);
-		list->AddCircleFilled(center, 2.0f, color);
+		list->AddCircle(center, r, color, 0, 1.5f * s);
+		list->AddCircleFilled(center, 2.0f * s, color);
 	}
 	list->PopClipRect();
 }

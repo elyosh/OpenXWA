@@ -173,10 +173,12 @@ void Inspector_Header(const AeronConfigNode* node, EdSelKind kind) {
 	}
 	if (layer_kind >= 0) {
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		const float s = XwaDebug_Scale();
 		ImGui::GetWindowDrawList()->AddRectFilled(
-			ImVec2(pos.x, pos.y + 3.0f), ImVec2(pos.x + 4.0f, pos.y + ImGui::GetFrameHeight() - 3.0f),
-			Ed_KindColor(layer_kind), 1.0f);
-		ImGui::Dummy(ImVec2(6.0f, ImGui::GetFrameHeight()));
+			ImVec2(pos.x, pos.y + 3.0f * s),
+			ImVec2(pos.x + 4.0f * s, pos.y + ImGui::GetFrameHeight() - 3.0f * s), Ed_KindColor(layer_kind),
+			1.0f * s);
+		ImGui::Dummy(ImVec2(6.0f * s, ImGui::GetFrameHeight()));
 		ImGui::SameLine();
 	}
 	ImGui::AlignTextToFramePadding();

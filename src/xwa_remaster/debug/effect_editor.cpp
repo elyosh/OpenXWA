@@ -558,15 +558,16 @@ static void Ed_LoadFont(void) {
 }
 
 static void Ed_PushStyle(void) {
+	const float s = XwaDebug_Scale();
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 5.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 3.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f * s);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * s, 4.0f * s));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * s, 5.0f * s));
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f * s, 3.0f * s));
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(24, 26, 30, 242));
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(30, 32, 38, 250));
 	ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(44, 48, 56, 255));
@@ -579,7 +580,7 @@ static void Ed_PopStyle(void) {
 	ImGui::PopStyleVar(9);
 }
 
-/* A bar between two panels that drags `value`. */
+/* A bar between two panels that drags `value`, a size in points at 100% display scaling. */
 static void Ed_Splitter(const char* id, ImVec2 pos, ImVec2 size, bool across, float* value, float sign) {
 	ImGui::SetCursorScreenPos(pos);
 	ImGui::InvisibleButton(id, size);
@@ -587,7 +588,8 @@ static void Ed_Splitter(const char* id, ImVec2 pos, ImVec2 size, bool across, fl
 	if (hovered || active)
 		ImGui::SetMouseCursor(across ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
 	if (active)
-		*value += sign * (across ? ImGui::GetIO().MouseDelta.x : ImGui::GetIO().MouseDelta.y);
+		*value +=
+			sign * (across ? ImGui::GetIO().MouseDelta.x : ImGui::GetIO().MouseDelta.y) / XwaDebug_Scale();
 	ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y),
 											  hovered || active ? IM_COL32(90, 130, 190, 255)
 																: IM_COL32(14, 15, 18, 242));
@@ -623,10 +625,10 @@ static void Ed_TopBar(void) {
 	}
 	const int problems = XwaEffectDoc_ProblemCount();
 	if (problems > 0) {
-		ImGui::SameLine(0.0f, 18.0f);
+		ImGui::SameLine(0.0f, 18.0f * XwaDebug_Scale());
 		if (EdW::IconButton("##problems", EdW::ICON_WARNING, "Problems in the effects"))
 			ImGui::OpenPopup("problems");
-		ImGui::SameLine(0.0f, 2.0f);
+		ImGui::SameLine(0.0f, 2.0f * XwaDebug_Scale());
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "%d %s", problems,
 						   problems == 1 ? "problem" : "problems");
@@ -647,12 +649,12 @@ static void Ed_TopBar(void) {
 	}
 	const char* message = "";
 	if (XwaEffectLayers_ReloadProblems(&message) != 0 && message[0]) {
-		ImGui::SameLine(0.0f, 18.0f);
+		ImGui::SameLine(0.0f, 18.0f * XwaDebug_Scale());
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING), "Assets: %s", message);
 	}
 	if (g_ed.status[0] && ImGui::GetTime() < g_ed.status_until) {
-		ImGui::SameLine(0.0f, 18.0f);
+		ImGui::SameLine(0.0f, 18.0f * XwaDebug_Scale());
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(g_ed.status_error ? ImGui::ColorConvertU32ToFloat4(EdW::COLOR_WARNING)
 											 : ImVec4(0.75f, 0.85f, 0.75f, 1.0f),
@@ -771,15 +773,17 @@ static void Ed_Draw(void*) {
 	Ed_Keys();
 
 	const ImVec2 origin = viewport->WorkPos, size = viewport->WorkSize;
-	const float gap = 5.0f;
+	const float s = XwaDebug_Scale();
+	const float gap = 5.0f * s;
 	const float top_h = ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.y * 2.0f;
-	const float folded_w = ImGui::GetFrameHeight() + 8.0f;
-	g_ed.library_w = Ed_Clamp(g_ed.library_w, 180.0f, Ed_Max(180.0f, size.x * 0.4f));
-	g_ed.inspector_w = Ed_Clamp(g_ed.inspector_w, 280.0f, Ed_Max(280.0f, size.x * 0.55f));
-	g_ed.timeline_h = Ed_Clamp(g_ed.timeline_h, 110.0f, Ed_Max(110.0f, size.y * 0.6f));
-	const float library_w = g_ed.library_folded ? folded_w : g_ed.library_w;
+	const float folded_w = ImGui::GetFrameHeight() + 8.0f * s;
+	g_ed.library_w = Ed_Clamp(g_ed.library_w, 180.0f, Ed_Max(180.0f, size.x / s * 0.4f));
+	g_ed.inspector_w = Ed_Clamp(g_ed.inspector_w, 280.0f, Ed_Max(280.0f, size.x / s * 0.55f));
+	g_ed.timeline_h = Ed_Clamp(g_ed.timeline_h, 110.0f, Ed_Max(110.0f, size.y / s * 0.6f));
+	const float library_w = g_ed.library_folded ? folded_w : g_ed.library_w * s;
+	const float inspector_w = g_ed.inspector_w * s, timeline_h = g_ed.timeline_h * s;
 	const float middle_y = origin.y + top_h + gap;
-	const float middle_h = Ed_Max(50.0f, size.y - top_h - g_ed.timeline_h - 2.0f * gap);
+	const float middle_h = Ed_Max(50.0f * s, size.y - top_h - timeline_h - 2.0f * gap);
 	const float timeline_y = middle_y + middle_h + gap;
 
 	ImGui::SetCursorScreenPos(origin);
@@ -788,13 +792,12 @@ static void Ed_Draw(void*) {
 	ImGui::EndChild();
 
 	ImGui::SetCursorScreenPos(ImVec2(origin.x, middle_y));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 8.0f * s));
 	if (ImGui::BeginChild("library", ImVec2(library_w, middle_h), ImGuiChildFlags_AlwaysUseWindowPadding))
 		EdLibrary_Draw();
 	ImGui::EndChild();
-	ImGui::SetCursorScreenPos(ImVec2(origin.x + size.x - g_ed.inspector_w, middle_y));
-	if (ImGui::BeginChild("inspector", ImVec2(g_ed.inspector_w, middle_h),
-						  ImGuiChildFlags_AlwaysUseWindowPadding))
+	ImGui::SetCursorScreenPos(ImVec2(origin.x + size.x - inspector_w, middle_y));
+	if (ImGui::BeginChild("inspector", ImVec2(inspector_w, middle_h), ImGuiChildFlags_AlwaysUseWindowPadding))
 		EdInspector_Draw();
 	ImGui::EndChild();
 	ImGui::SetCursorScreenPos(ImVec2(origin.x, timeline_y));
@@ -808,13 +811,13 @@ static void Ed_Draw(void*) {
 	if (!g_ed.library_folded)
 		Ed_Splitter("##split_library", ImVec2(origin.x + library_w, middle_y), ImVec2(gap, middle_h), true,
 					&g_ed.library_w, 1.0f);
-	Ed_Splitter("##split_inspector", ImVec2(origin.x + size.x - g_ed.inspector_w - gap, middle_y),
+	Ed_Splitter("##split_inspector", ImVec2(origin.x + size.x - inspector_w - gap, middle_y),
 				ImVec2(gap, middle_h), true, &g_ed.inspector_w, -1.0f);
 	Ed_Splitter("##split_timeline", ImVec2(origin.x, middle_y + middle_h), ImVec2(size.x, gap), false,
 				&g_ed.timeline_h, -1.0f);
 
 	const ImVec2 free_min(origin.x + (g_ed.library_folded ? library_w : library_w + gap), middle_y);
-	const ImVec2 free_max(origin.x + size.x - g_ed.inspector_w - gap, middle_y + middle_h);
+	const ImVec2 free_max(origin.x + size.x - inspector_w - gap, middle_y + middle_h);
 	EdView_Draw(free_min, free_max);
 
 	ImGui::End();

@@ -122,7 +122,7 @@ void Library_NamePopup(void) {
 		ImGui::Text("Rename the %s %s to:", singular[s_popup.section], s_popup.from);
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	ImGui::SetNextItemWidth(280.0f);
+	ImGui::SetNextItemWidth(280.0f * XwaDebug_Scale());
 	const bool entered =
 		ImGui::InputText("##name", s_popup.name, sizeof s_popup.name, ImGuiInputTextFlags_EnterReturnsTrue);
 	const bool valid = XwaEffectDoc_ValidName(s_popup.name);
@@ -232,7 +232,8 @@ void Library_Rules(void) {
 	const bool has_selected = EdPath_EntryOf(&g_ed.selection, &selected_section, &selected_name) &&
 							  selected_section == XWA_EFFECT_DOC_RULES;
 	const char* current = nullptr;
-	const float buttons_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
+	const float buttons_h =
+		ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f * XwaDebug_Scale();
 	if (ImGui::BeginChild("entries", ImVec2(0.0f, -buttons_h), ImGuiChildFlags_None)) {
 		int shown = 0, group = -1;
 		for (int i = 0; i < XwaEffects_RuleCount(); ++i) {
@@ -271,11 +272,11 @@ void Library_Rules(void) {
 			if (in_mod)
 				list->AddCircleFilled(ImVec2(start.x + line * 0.5f, start.y + line * 0.5f), line * 0.18f,
 									  EdW::COLOR_MOD);
-			const float x = start.x + line + 4.0f;
+			const float x = start.x + line + 4.0f * XwaDebug_Scale();
 			list->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_Text), rule->name);
 			const char* tag = in_mod ? "mod" : "stock";
 			const float tag_w = ImGui::CalcTextSize(tag).x;
-			if (right - tag_w > x + ImGui::CalcTextSize(rule->name).x + 8.0f)
+			if (right - tag_w > x + ImGui::CalcTextSize(rule->name).x + 8.0f * XwaDebug_Scale())
 				list->AddText(ImVec2(right - tag_w, start.y), in_mod ? EdW::COLOR_MOD : EdW::COLOR_STOCK,
 							  tag);
 			ImGui::PopID();
@@ -353,7 +354,7 @@ void EdLibrary_Draw(void) {
 	const Entry* current = nullptr;
 	/* room for two rows of buttons */
 	const float buttons_h =
-		ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetStyle().ItemSpacing.y + 4.0f;
+		ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetStyle().ItemSpacing.y + 4.0f * XwaDebug_Scale();
 	if (ImGui::BeginChild("entries", ImVec2(0.0f, -buttons_h), ImGuiChildFlags_None)) {
 		int shown = 0;
 		for (const Entry& entry : entries) {
@@ -383,13 +384,13 @@ void EdLibrary_Draw(void) {
 				list->AddCircleFilled(ImVec2(x + line * 0.5f, start.y + line * 0.5f), line * 0.18f,
 									  entry.in_stock ? EdW::COLOR_ACCENT : EdW::COLOR_MOD);
 			}
-			x += line + 4.0f;
+			x += line + 4.0f * XwaDebug_Scale();
 			list->AddText(ImVec2(x, start.y),
 						  ImGui::GetColorU32(entry.in_mod ? ImGuiCol_Text : ImGuiCol_TextDisabled),
 						  entry.name);
 			const char* tag = entry.in_mod ? (entry.in_stock ? "replaces stock" : "mod") : "stock";
 			const float tag_w = ImGui::CalcTextSize(tag).x;
-			if (right - tag_w > x + ImGui::CalcTextSize(entry.name).x + 8.0f)
+			if (right - tag_w > x + ImGui::CalcTextSize(entry.name).x + 8.0f * XwaDebug_Scale())
 				list->AddText(ImVec2(right - tag_w, start.y),
 							  entry.in_mod ? (entry.in_stock ? EdW::COLOR_ACCENT : EdW::COLOR_MOD)
 										   : EdW::COLOR_STOCK,

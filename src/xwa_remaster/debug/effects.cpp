@@ -440,7 +440,7 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		if (ImGui::BeginTable("explosion_list", 10,
 							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
 								  ImGuiTableFlags_ScrollY,
-							  ImVec2(0.0f, 240.0f))) {
+							  ImVec2(0.0f, 240.0f * XwaDebug_Scale()))) {
 			ImGui::TableSetupScrollFreeze(0, 1);
 			ImGui::TableSetupColumn("Slot");
 			ImGui::TableSetupColumn("Type");
@@ -627,7 +627,7 @@ static void xwa_explosion_volumes(void) {
 		const float used = st.rows[a] ? (float)st.rows_used[a] / (float)st.rows[a] : 0.0f;
 		char label[64];
 		snprintf(label, sizeof label, "%d / %d rows", st.rows_used[a], st.rows[a]);
-		ImGui::ProgressBar(used, ImVec2(160.0f, 0.0f), label);
+		ImGui::ProgressBar(used, ImVec2(160.0f * XwaDebug_Scale(), 0.0f), label);
 		ImGui::SameLine();
 		ImGui::TextUnformatted(atlases[a]);
 	}

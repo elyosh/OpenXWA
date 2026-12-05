@@ -20,6 +20,11 @@
 #define XWA_DEBUG_MENU_VIEW "Debug view"
 #define XWA_DEBUG_MENU_DIAGNOSTICS "Diagnostics"
 
+/* Multiplies the fixed sizes of the debug windows, which are written for 100% display scaling. It's 2 on
+ * Windows at 200%, where ImGui works in pixels, and 1 on a Mac, where it works in points. Aeron's debug UI
+ * sets it in FontScaleDpi. */
+inline float XwaDebug_Scale(void) { return ImGui::GetStyle().FontScaleDpi; }
+
 /* Adds a window to a menu. `closed`, when set, runs when the window closes. */
 void XwaDebug_AddWindow(const char* menu, const char* title, AeronDebugWindowFn draw, float width,
 						float height, AeronDebugWindowFn closed = nullptr);

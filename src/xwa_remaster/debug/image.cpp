@@ -20,7 +20,7 @@ static void xwa_exposure_histogram(const AeronSceneExposureReadout& readout) {
 	char label[48];
 	snprintf(label, sizeof label, "EV100 %.0f to %.0f", (double)first, (double)(first + span));
 	ImGui::PlotHistogram("##exposure_histogram", readout.histogram, AERON_SCENE_EXPOSURE_BINS, 0, label, 0.0f,
-						 FLT_MAX, ImVec2(-FLT_MIN, 80.0f));
+						 FLT_MAX, ImVec2(-FLT_MIN, 80.0f * XwaDebug_Scale()));
 	ImGui::SetItemTooltip("White lines: the range the meter averages. Yellow: the current EV100.");
 	const ImVec2 lo = ImGui::GetItemRectMin();
 	const ImVec2 hi = ImGui::GetItemRectMax();

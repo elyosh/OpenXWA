@@ -162,12 +162,13 @@ void Preview_TestCraftPopup(void) {
 		search[0] = '\0';
 		ImGui::SetKeyboardFocusHere();
 	}
-	ImGui::SetNextItemWidth(280.0f);
+	const float s = XwaDebug_Scale();
+	ImGui::SetNextItemWidth(280.0f * s);
 	ImGui::InputTextWithHint("##search", "Search", search, sizeof search);
 	for (char* c = search; *c; ++c)
 		*c = (char)tolower((unsigned char)*c);
 	ImGui::TextDisabled("It appears at the camera's target. Exit removes it.");
-	if (ImGui::BeginChild("types", ImVec2(280.0f, 320.0f))) {
+	if (ImGui::BeginChild("types", ImVec2(280.0f * s, 320.0f * s))) {
 		for (int type : types) {
 			char buffer[32];
 			const char* name = Ed_TypeName(type, buffer, sizeof buffer);
@@ -200,7 +201,8 @@ void Preview_Stage(void) {
 		snprintf(label, sizeof label, "%s", g_ed.stage == ED_STAGE_MOVING ? "Moving" : "In front");
 	}
 	bool test_craft = false;
-	ImGui::SetNextItemWidth(170.0f);
+	const float s = XwaDebug_Scale();
+	ImGui::SetNextItemWidth(170.0f * s);
 	if (ImGui::BeginCombo("##stage", label, ImGuiComboFlags_HeightLarge)) {
 		if (ImGui::Selectable("In front", g_ed.stage == ED_STAGE_FRONT))
 			EdView_StageFront();
@@ -241,7 +243,8 @@ void Preview_Stage(void) {
 	if (g_ed.stage == ED_STAGE_CRAFT) {
 		static const char* const points[] = { "Centre", "On the hull" };
 		int point = g_ed.on_hull ? 1 : 0;
-		if (EdW::Combo("##point", &point, points, 2, nullptr, ImGui::CalcTextSize("On the hull").x + 36.0f)) {
+		if (EdW::Combo("##point", &point, points, 2, nullptr,
+					   ImGui::CalcTextSize("On the hull").x + 36.0f * s)) {
 			g_ed.on_hull = point == 1;
 			EdView_FollowPreview();
 		}
@@ -261,7 +264,7 @@ void Preview_Stage(void) {
 		ImGui::SetItemTooltip("On a craft, the length of what blew up is the craft's length.");
 	} else {
 		if (g_ed.stage == ED_STAGE_MOVING) {
-			ImGui::SetNextItemWidth(100.0f);
+			ImGui::SetNextItemWidth(100.0f * s);
 			ImGui::DragFloat("##move_speed", &g_ed.move_speed, fmaxf(0.5f, g_ed.move_speed * 0.01f), 1.0f,
 							 5000.0f, "%.0f m/s", ImGuiSliderFlags_AlwaysClamp);
 			if (ImGui::IsItemDeactivatedAfterEdit())
@@ -270,7 +273,7 @@ void Preview_Stage(void) {
 				"How fast it moves. The preview restarts when it reaches the end of the line.");
 			ImGui::SameLine();
 		}
-		ImGui::SetNextItemWidth(130.0f);
+		ImGui::SetNextItemWidth(130.0f * s);
 		ImGui::DragFloat("##source", &g_ed.source_m, fmaxf(0.05f, g_ed.source_m * 0.01f), 0.5f, 20000.0f,
 						 "source %.1f m", ImGuiSliderFlags_AlwaysClamp);
 		if (ImGui::IsItemDeactivatedAfterEdit())
@@ -279,7 +282,7 @@ void Preview_Stage(void) {
 			"The length of what blew up, in metres. Lengths in \xC3\x97 source scale with it.");
 	}
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(120.0f);
+	ImGui::SetNextItemWidth(120.0f * s);
 	ImGui::DragFloat("##distance", &g_ed.distance_m, fmaxf(0.5f, g_ed.distance_m * 0.01f), 1.0f, 200000.0f,
 					 "camera %.0f m", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SetItemTooltip(
@@ -292,9 +295,10 @@ void Preview_Stage(void) {
 void EdPreview_Controls(void) {
 	Preview_Stage();
 
-	ImGui::SameLine(0.0f, 24.0f);
+	const float s = XwaDebug_Scale();
+	ImGui::SameLine(0.0f, 24.0f * s);
 	int seed = (int)XwaEffectLayers_PreviewSeed();
-	ImGui::SetNextItemWidth(100.0f);
+	ImGui::SetNextItemWidth(100.0f * s);
 	if (ImGui::DragInt("##seed", &seed, 0.2f, 0, 1000000, "seed %d"))
 		XwaEffectLayers_SetPreviewSeed((uint32_t)seed);
 	ImGui::SetItemTooltip(
@@ -306,7 +310,7 @@ void EdPreview_Controls(void) {
 	if (ImGui::Checkbox("New seed each run", &g_ed.new_seed))
 		XwaEffectLayers_SetPreviewNewSeed(g_ed.new_seed);
 
-	ImGui::SameLine(0.0f, 24.0f);
+	ImGui::SameLine(0.0f, 24.0f * s);
 	if (EdW::IconButton("##play", g_ed.playing ? EdW::ICON_PAUSE : EdW::ICON_PLAY,
 						g_ed.playing ? "Pause (Space)" : "Play (Space)"))
 		EdPreview_TogglePlay();
@@ -336,7 +340,7 @@ void EdPreview_Controls(void) {
 		if (fabsf(g_ed.speed - speeds[i]) < 1e-4f)
 			speed = i;
 	if (EdW::Combo("##speed", &speed, speed_labels, 5, nullptr,
-				   ImGui::CalcTextSize("0.25\xC3\x97").x + 36.0f)) {
+				   ImGui::CalcTextSize("0.25\xC3\x97").x + 36.0f * s)) {
 		g_ed.speed = speeds[speed];
 		XwaEffectLayers_SetPreviewSpeed(g_ed.playing ? g_ed.speed : 0.0f);
 	}

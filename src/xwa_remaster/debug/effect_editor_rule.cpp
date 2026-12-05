@@ -416,13 +416,14 @@ bool Add_Popup(int kind, const AeronConfigNode* map, std::string* out) {
 		search[0] = '\0';
 		ImGui::SetKeyboardFocusHere();
 	}
-	ImGui::SetNextItemWidth(260.0f);
+	const float s = XwaDebug_Scale();
+	ImGui::SetNextItemWidth(260.0f * s);
 	ImGui::InputTextWithHint("##search", "Search", search, sizeof search);
 	for (char* c = search; *c; ++c)
 		*c = (char)tolower((unsigned char)*c);
 	bool picked = false;
 	const XwaNameTable* table = Names_Table(kind);
-	if (table && ImGui::BeginChild("names", ImVec2(260.0f, 320.0f))) {
+	if (table && ImGui::BeginChild("names", ImVec2(260.0f * s, 320.0f * s))) {
 		for (int value = table->first; value < table->first + table->count; ++value) {
 			const char* name = XwaNames_Name(table, value);
 			/* object type 0 is none */

@@ -95,8 +95,8 @@ static void xwa_window_dynamic_cockpit(void*) {
 	ImGui::TextDisabled("Pick a source to highlight its box in the Debug view menu's boxes.");
 	if (ImGui::BeginTable("dc_sources", 3,
 						  ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV,
-						  ImVec2(0, 300))) {
-		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 24);
+						  ImVec2(0.0f, 300.0f * XwaDebug_Scale()))) {
+		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 24.0f * XwaDebug_Scale());
 		ImGui::TableSetupColumn("Source");
 		ImGui::TableSetupColumn("Box (x0, y0, x1, y1)");
 		ImGui::TableHeadersRow();

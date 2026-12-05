@@ -235,14 +235,15 @@ void XwaDebugView_DrawFalseColorLegend(void) {
 	};
 	static const char* const labels[13] = { "< -5", "-5", "-4", "-3", "-2", "-1",  "grey",
 											"+1",   "+2", "+3", "+4", "+5", "clip" };
+	const float s = XwaDebug_Scale();
 	for (int i = 0; i < 13; i++) {
 		const ImVec4 color(powf(bands[i][0], 1.0f / 2.2f), powf(bands[i][1], 1.0f / 2.2f),
 						   powf(bands[i][2], 1.0f / 2.2f), 1.0f);
 		if (i > 0) {
-			ImGui::SameLine(0.0f, 2.0f);
+			ImGui::SameLine(0.0f, 2.0f * s);
 		}
 		ImGui::PushID(i);
-		ImGui::ColorButton("##band", color, ImGuiColorEditFlags_NoTooltip, ImVec2(28.0f, 16.0f));
+		ImGui::ColorButton("##band", color, ImGuiColorEditFlags_NoTooltip, ImVec2(28.0f * s, 16.0f * s));
 		ImGui::PopID();
 		ImGui::SetItemTooltip("%s", labels[i]);
 	}
