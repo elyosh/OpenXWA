@@ -66,6 +66,13 @@ int16_t paifight_FindNearestGunnerTargetInCandidateSet(uint16_t target1Type, uin
 													   uint16_t target2, int candidateSetIdx);
 char paifight_CanCountMagPulseAsRocket(uint16_t sourceObjIdx, ObjectTypeId warheadType,
 									   int desiredWarheadClass, int ignoreFireInhibit);
+#ifdef XWA_MODERN
+/* Checks of the gunner orders that the original inlines, for the searches of
+   xwa_runtime/ai/turret_search.h. */
+int paifight_ModernHasClearSelfDefenseShotYXZ(uint16_t targetObjIdx);
+int paifight_ModernHasClearSelfDefenseShotZXY(uint16_t targetObjIdx);
+int paifight_ModernIsCraftAttackingSelf(uint16_t candidateObjIdx, CraftData* candidateCraft);
+#endif
 
 #ifdef __cplusplus
 }

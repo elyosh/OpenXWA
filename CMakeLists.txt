@@ -254,6 +254,9 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/cockpit_view.c
     src/xwa_runtime/models/craft_definitions.c
     src/xwa_runtime/models/collision_bvh.c
+    src/xwa_runtime/collision/sweep_cull.c
+    src/xwa_runtime/collision/turret_lof.c
+    src/xwa_runtime/ai/turret_search.c
     src/xwa_runtime/models/geometry_textures.c
     src/xwa_runtime/models/craft_hud.c
     src/xwa_runtime/models/craft_weapons.c

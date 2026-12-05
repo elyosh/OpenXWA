@@ -127,15 +127,6 @@ int collide_CheckLocalSweepAgainstObjectModel(unsigned int sourceObjIdx, unsigne
 											  float* localSegmentEnd, float* localSegmentStart,
 											  int skipRootNodeIndex, char useExactFaceHit);
 int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetObjIdx);
-#ifdef XWA_MODERN
-/* The AI's check of a turret's line of fire against the craft's own hull:
-   collide_CheckSweptModelCollision(objIdx, objIdx), with the sweep's start at
-   the weapon hardpoint `hardpoint`, in the model's frame. Answers most checks
-   from a map of the directions around the hardpoint, which differs from the
-   sweep only near small parts of the hull. Doesn't set the sweep's hit
-   globals when it uses the map. Returns 0 for a clear line. */
-int collide_CheckTurretLineOfFire(uint16_t objIdx, const int hardpoint[3]);
-#endif
 void collide_ApplyHostileProximityWeaponDisruption(int ownerObjIdx, int hostileObjIdx);
 char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, unsigned int damageSourceObjIdx,
 						 unsigned int shieldSide, unsigned int damageDirection);
