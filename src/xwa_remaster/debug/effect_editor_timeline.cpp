@@ -2,7 +2,7 @@
  * The effect editor's timeline, at the bottom of the window. It shows the preview's controls, the effect's
  * variants as tabs, and a row for each layer and while_dying entry. Rows can be added, moved, duplicated and
  * removed. A fixed column on the left holds each row's label and, for a layer, an eye that hides it in the
- * preview. The bars and the ruler are on the right (effect_editor_bars.cpp). Built only with the debug UI.
+ * preview. The bars and the ruler are on the right (effect_editor_bars.cpp).
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

@@ -1,7 +1,7 @@
 /*
  * XWA debug UI: the menus of the Aeron debug overlay and the helpers its
- * windows share. The grave key shows the overlay (see xwa_remaster.c).
- * Built only with the debug UI (XWA_ENABLE_DEBUG_UI).
+ * windows share. The toggle_debug_overlay action shows the overlay (see
+ * main.c).
  *
  * The windows change the renderer's settings through the public accessors.
  * Their changes last until the game quits; remaster/config.yaml holds the

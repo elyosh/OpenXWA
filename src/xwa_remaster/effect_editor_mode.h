@@ -11,8 +11,8 @@
  * It closes with its Exit button, when the overlay is hidden, or when the flight ends or shows the map.
  * Closing removes the test craft (test_craft.h) before the game goes on.
  *
- * The editor's UI is in src/xwa_remaster/debug, built only with the debug UI. It gives its callbacks with
- * XwaEffectEditor_SetHooks; without them, the editor can't open. */
+ * The editor's UI is in src/xwa_remaster/debug. It gives its callbacks with XwaEffectEditor_SetHooks;
+ * without them, the editor can't open. */
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,7 +27,8 @@ typedef struct XwaEffectEditorHooks {
 } XwaEffectEditorHooks;
 
 void XwaEffectEditor_SetHooks(const XwaEffectEditorHooks* hooks);
-/* Whether it can open now: in flight, with the overlay shown, and not on the map or in hyperspace. */
+/* Returns whether it can open now: in flight, with the overlay shown, not on the map or in hyperspace, and not
+   in a network session, where the debug pause doesn't pause and the test craft would change the game. */
 int XwaEffectEditor_CanOpen(void);
 int XwaEffectEditor_Open(void);
 void XwaEffectEditor_Close(void);

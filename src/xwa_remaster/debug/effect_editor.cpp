@@ -1,7 +1,6 @@
 /*
  * Draws the effect editor's window, with the layout of its panels and the top bar, and handles the keys and
  * the selection. The mode, which pauses the game and hides the HUD, is src/xwa_remaster/effect_editor_mode.c.
- * Built only with the debug UI.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"
@@ -800,7 +799,8 @@ static void Ed_MenuItems(void*) {
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip(
 			"Creates and edits the explosion effects. The game is paused while the editor is open.%s",
-			XwaEffectEditor_CanOpen() ? "" : "\nAvailable in flight, outside the map.");
+			XwaEffectEditor_CanOpen() ? ""
+									  : "\nAvailable in flight, outside the map, and not in multiplayer.");
 }
 
 void XwaDebugEffectEditor_Register(void) {

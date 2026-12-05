@@ -2,7 +2,7 @@
  * The effect editor's library, on the left: the effects, the emitters and the lights of both files, each
  * marked stock, mod, or mod replacing stock, with a search, and new, duplicate, rename, delete and Edit in
  * mod. Its Rules tab lists every rule instead, marked mod when the mod has a rule for it, and its only action
- * is Back to stock. Built only with the debug UI.
+ * is Back to stock.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

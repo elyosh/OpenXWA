@@ -1231,7 +1231,7 @@ A volume layer without a `fallback` draws the volume's sprite flipbook
 instead of the volume:
 
 - when the player turns volume explosions off (`effects.volume_explosions`
-  in the settings, or Effects > Explosions in the debug menu);
+  in the settings, or Effects > Explosions in the debug overlay);
 - past the 64 volumes that the game draws at once;
 - on the map and in the targeting computer.
 
@@ -1261,7 +1261,7 @@ draws the volume with the game's renderer, and takes a few seconds.
 The log lists the mistakes in `effects.yaml`, with their lines,
 and how many effects, rules, flipbooks and volumes the game loaded.
 
-In the debug menu, the Explosions window (Effects > Explosions) lists the
+In the debug overlay, the Explosions window (Effects > Explosions) lists the
 explosions of the camera's region with their cause, their effect and
 variant, how long the effect makes them last, and the part of the rule
 that picked the effect. It also counts the effects drawn, those lingering,
@@ -1271,14 +1271,27 @@ of the frame and the emitters that made them, the particles that carry a
 trail, and the births and trails left out because a limit was reached.
 
 Turn volume explosions on in the settings (`effects.volume_explosions:
-true`), or in the debug menu under Effects > Explosions.
+true`), or in the debug overlay under Effects > Explosions.
 
-### Previewing an effect
+After you edit `effects.yaml` by hand, or bake a flipbook or a volume
+again, press Reload in the Explosions window to see the new version.
+Changes to a model's settings file need a new mission.
 
-In a flight, open Preview in the Explosions window, pick an effect and
-press Spawn. It plays in a loop in front of the camera, even while the
-game is paused, with its particles.
+### The effect editor
 
-After you edit `effects.yaml` or bake a flipbook or a volume
-again, press Reload to see the new version. Changes to a model's settings
-file need a new mission.
+The effect editor makes and changes the effects, emitters, lights and
+rules of `effects.yaml` in the game, and plays the effect you work on in
+front of the camera.
+
+To open it, fly a mission, show the debug overlay (the key left of 1 by
+default), and pick Effects > Effect Editor. The game pauses, and the HUD
+and the cockpit hide. The editor can't open on the map, in hyperspace or
+in multiplayer. It shows on the computer's screen only, not in a VR
+headset.
+
+- The library on the left lists the stock entries and the mod's. Stock
+  entries are read-only: Edit in mod copies one into the mod, where it
+  replaces the stock one.
+- Save writes the changes into the mod's `flight/effects/effects.yaml`.
+  Without a mod, the changes last until the game quits.
+- Revert discards the changes that aren't saved.

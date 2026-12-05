@@ -30,7 +30,8 @@ static int XwaEffectEditor_InFlight(void) {
 }
 
 int XwaEffectEditor_CanOpen(void) {
-	return s_hooks.draw && Aeron_DebugUiVisible() && XwaEffectEditor_InFlight();
+	return s_hooks.draw && Aeron_DebugUiVisible() && XwaEffectEditor_InFlight() &&
+		   !XwaPort_InNetworkSession();
 }
 
 int XwaEffectEditor_Open(void) {

@@ -692,7 +692,6 @@ int main(int argc, char** argv) {
 		XwaModernAudioOptions_SetClassic2DSound(1);
 		Aeron_LogInfo("xwa.config", "3D sound is off for this run (--classic-2d-sound)");
 	}
-	XwaKeyboardMapping_SetPolicy(Aeron_DebugUiAvailable() != 0);
 	XwaControllerMapping_Init(&host_config.input_options.controllers);
 	XwaModernInputOptions_Configure(&host_config.input_defaults, &host_config.controller_defaults,
 									&host_config.input_options, apply_modern_input_options,
@@ -870,6 +869,9 @@ int main(int argc, char** argv) {
 			XwaVrKeyboard_SetUiTextEdit(XwaOptionsWindow_EditsText());
 			if (host_action_pressed(in, XWA_INPUT_ACTION_TOGGLE_VR_KEYBOARD) && Aeron_XrEnabled()) {
 				XwaVrKeyboard_Toggle();
+			}
+			if (host_action_pressed(in, XWA_INPUT_ACTION_TOGGLE_DEBUG_OVERLAY) && Aeron_DebugUiAvailable()) {
+				Aeron_DebugUiToggle();
 			}
 			XwaRemaster_BeginFrame(in);
 			if (Aeron_QuitRequested() || XwaPort_ShouldQuit()) {

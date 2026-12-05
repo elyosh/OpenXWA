@@ -2,8 +2,7 @@
  * The rows under a setting whose value is a list (effect_editor_inspector.h): a curve's points, a ramp's
  * stops, a colour's channels when one is a random range, and a look's choices. Each item has a row of its
  * own, with a button that removes it while the list keeps another; a last row adds one. A change of an item
- * writes through the map's target: in a particles layer, the list starts as a copy of the emitter's. Built
- * only with the debug UI.
+ * writes through the map's target: in a particles layer, the list starts as a copy of the emitter's.
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"

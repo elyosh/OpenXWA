@@ -12,7 +12,7 @@
  * - effect_editor_light.cpp: an effect's or a variant's light;
  * - effect_editor_inspector.cpp: the page.
  *
- * C++ only, built only with the debug UI.
+ * C++ only.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

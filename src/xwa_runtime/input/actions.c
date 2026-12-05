@@ -257,6 +257,8 @@ static const XwaActionDefinition g_actions[XWA_INPUT_ACTION_COUNT] = {
 	  XWA_INPUT_ACTION_KIND_COMMAND },
 	{ "cycle_force_feedback_strength", "Cycle Rumble Strength", XWA_INPUT_ACTION_CATEGORY_SYSTEM, KEY_ALT_F,
 	  XWA_INPUT_ACTION_KIND_COMMAND },
+	{ "toggle_debug_overlay", "Toggle Debug Overlay", XWA_INPUT_ACTION_CATEGORY_SYSTEM, KEY_NONE,
+	  XWA_INPUT_ACTION_KIND_HOST },
 };
 
 XwaInputAction XwaInputActions_FromName(const char* name) {

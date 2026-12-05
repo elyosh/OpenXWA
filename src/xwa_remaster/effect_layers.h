@@ -350,7 +350,10 @@ typedef struct XwaEffectParticleCounts {
 } XwaEffectParticleCounts;
 void XwaEffectLayers_ParticleCounts(XwaEffectParticleCounts* out);
 
-/* Reloads the effect files, flipbooks and volumes on the next frame. */
+/* Returns whether the effect files can be reloaded now: not in a network session, as the effects set the
+   explosions' lifetimes, which every player's game must agree on. */
+int XwaEffectLayers_CanReload(void);
+/* Reloads the effect files, flipbooks and volumes on the next frame, if XwaEffectLayers_CanReload. */
 void XwaEffectLayers_RequestReload(void);
 /* Drops what was made from the old tables on the next frame, before anything else. Call it after
    XwaEffects_Rebuild. While the effects' assets stay the same, the flipbooks, rings and volumes are kept;

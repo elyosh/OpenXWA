@@ -360,6 +360,9 @@ input:
       - {key: "F", modifiers: [shift]}
     cycle_force_feedback_strength:
       - {key: "F", modifiers: [alt]}
+    # The key left of 1.
+    toggle_debug_overlay:
+      - {key: "`"}
 models:
   smooth_angle_degrees: 90
   # true: original OPT models for simulation and rendering.

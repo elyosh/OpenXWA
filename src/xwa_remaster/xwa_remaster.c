@@ -590,9 +590,7 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	if (!g.assets) {
 		Aeron_LogError("xwa.remaster", "asset resolver init failed");
 	}
-#ifdef AERON_DEBUG_UI
 	XwaRemasterDebugTools_Register();
-#endif
 	return g.assets != NULL;
 }
 
@@ -1023,17 +1021,12 @@ void XwaRemaster_BeginFrame(const AeronInputSnapshot* input) {
 		}
 	}
 
-	/* Grave, Ctrl+F5 and Ctrl+F2 are host shortcuts (keyboard_mapping.h).
+	/* Ctrl+F5 and Ctrl+F2 are host shortcuts (keyboard_mapping.h).
 	 * Their keys stay suppressed until release, so the game never sees them. */
 	if (!XwaPort_ShortcutsCaptured()) {
-		const int debug_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_DEBUG);
 		const int renderer_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_RENDERER);
 		const int split_key = XwaKeyboardMapping_Trigger(input, XWA_KEYBOARD_SHORTCUT_SPLIT_VIEW);
 
-		if (debug_key >= 0 && Aeron_DebugUiAvailable()) {
-			Aeron_DebugUiToggle();
-			XwaInput_SuppressKey(debug_key);
-		}
 		if (renderer_key >= 0) {
 			XwaRemaster_TogglePrimaryView();
 			XwaInput_SuppressKey(renderer_key);

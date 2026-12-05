@@ -7,7 +7,7 @@
  * Under the sections come the blocks that are special on purpose: the settings of the variant that an effect
  * shows, a particles layer's emitter, where a change applies to that layer only, and a volume's fallback. The
  * title shows where the selection is and the problems of the last rebuild. Stock entries show the same rows,
- * read-only, with "Edit in mod". Built only with the debug UI.
+ * read-only, with "Edit in mod".
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"

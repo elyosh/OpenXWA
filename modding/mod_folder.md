@@ -235,5 +235,5 @@ a new file, named after the date and time.
 | macOS | `~/Library/Application Support/TotallyOpen/OpenXWA` |
 | Linux | `~/.local/share/TotallyOpen/OpenXWA` |
 
-The debug packages of OpenXWA also have a debug overlay. The key to the
-left of 1 opens it.
+OpenXWA also has a debug overlay. The key to the left of 1 opens it. To
+use another key, change Toggle Debug Overlay in the keyboard options.

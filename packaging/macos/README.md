@@ -61,12 +61,12 @@ XWA_BUILD_TYPE=Debug ./packaging/macos/build-package.sh
 ```
 
 The Debug output is `build/artifacts/openxwa-<version>-macos-arm64-debug.dmg`.
-Debug packages enable the in-game debug UI and include an `OpenXWA.dSYM`
-debug-symbol bundle beside the application in the DMG; on Apple platforms
-DWARF stays in the object files, so the dSYM — validated against the
-executable's UUID — is what makes crash reports symbolizable. Dependencies are
-always built in Release mode; only OpenXWA changes configuration, so both
-variants share the cached dependency builds.
+Debug packages include an `OpenXWA.dSYM` debug-symbol bundle beside the
+application in the DMG; on Apple platforms DWARF stays in the object files, so
+the dSYM — validated against the executable's UUID — is what makes crash
+reports symbolizable. Dependencies are always built in Release mode; only
+OpenXWA changes configuration, so both variants share the cached dependency
+builds.
 
 The script intentionally builds only the native architecture. Build the arm64
 package on an Apple silicon Mac and the x86-64 package on an Intel Mac. This

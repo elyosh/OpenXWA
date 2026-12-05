@@ -45,6 +45,7 @@
 #include "xwa_remaster/volume_explosions.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/models/effects.h"
+#include "xwa_runtime/runtime/port.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -4538,7 +4539,12 @@ static void lx_reload(const XwaEffectLayersFrame* frame) {
 			 lx_split_line(log.last_problem, category, sizeof category));
 }
 
-void XwaEffectLayers_RequestReload(void) { g.reload_requested = 1; }
+int XwaEffectLayers_CanReload(void) { return !XwaPort_InNetworkSession(); }
+
+void XwaEffectLayers_RequestReload(void) {
+	if (XwaEffectLayers_CanReload())
+		g.reload_requested = 1;
+}
 
 int XwaEffectLayers_ReloadPending(void) { return g.reload_requested; }
 

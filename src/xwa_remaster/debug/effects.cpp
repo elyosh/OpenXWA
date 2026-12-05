@@ -516,12 +516,14 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 /* Reads the effect files again, for files changed outside the game. The effect editor (Effects > Effect
    Editor) makes and changes effects in the game. */
 static void xwa_explosion_files(void) {
-	ImGui::BeginDisabled(XwaEffectLayers_ReloadPending() != 0);
+	ImGui::BeginDisabled(XwaEffectLayers_ReloadPending() != 0 || !XwaEffectLayers_CanReload());
 	if (ImGui::Button("Reload")) {
 		XwaEffectLayers_RequestReload();
 	}
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Reads the effect files, flipbooks and volumes again.");
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Reads the effect files, flipbooks and volumes again.%s",
+						  XwaEffectLayers_CanReload() ? "" : "\nNot available in multiplayer.");
 	const char* message = "";
 	const int problems = XwaEffectLayers_ReloadProblems(&message);
 	if (problems != 0 && message[0] != '\0') {

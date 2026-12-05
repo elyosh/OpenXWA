@@ -21,7 +21,6 @@ typedef struct XwaKeyboardBindings {
 typedef enum XwaKeyboardShortcut {
 	XWA_KEYBOARD_SHORTCUT_NONE,
 	XWA_KEYBOARD_SHORTCUT_OPTIONS,    /* Escape: the options datapad, AeronUi cancel */
-	XWA_KEYBOARD_SHORTCUT_DEBUG,      /* Grave, when the debug UI is available */
 	XWA_KEYBOARD_SHORTCUT_RENDERER,   /* Ctrl+F5: modern or classic renderer */
 	XWA_KEYBOARD_SHORTCUT_SPLIT_VIEW, /* Ctrl+F2: split view */
 	XWA_KEYBOARD_SHORTCUT_MOUSE,      /* Ctrl+Alt+M: release or recapture the mouse */
@@ -30,11 +29,11 @@ typedef enum XwaKeyboardShortcut {
 	XWA_KEYBOARD_SHORTCUT_FULLSCREEN, /* GUI+Ctrl+F on macOS, Alt+Return elsewhere */
 } XwaKeyboardShortcut;
 
-void XwaKeyboardMapping_SetPolicy(bool debug_available);
 int XwaKeyboardMapping_Trigger(const AeronInputSnapshot* input, XwaKeyboardShortcut shortcut);
 /* Returns the key of a press in `input` that is bound to the host action
  * `action`, or -1. It works in the menus too. Outside flight, where keys
- * can be text, only a binding with Ctrl, Alt or the GUI key counts. */
+ * can be text, only a binding with Ctrl, Alt or the GUI key counts, except
+ * for the debug overlay's action. */
 int XwaKeyboardMapping_ActionTrigger(const AeronInputSnapshot* input, XwaInputAction action);
 XwaKeyboardShortcut XwaKeyboardMapping_Shortcut(AeronKeyChord source);
 bool XwaKeyboardMapping_SourceValid(AeronKeyChord source);

@@ -55,10 +55,9 @@ build/artifacts/openxwa-0.0.0-dev-linux-x86_64-debug.tar.xz
 ```
 
 `XWA_BUILD_TYPE` defaults to `Release` and accepts only `Release` or `Debug`.
-Debug packages contain compiler debug information and enable the in-game debug
-UI. Release packages disable the debug UI. They are compiled with debug
-information too, but it is removed from the programs and published in the
-separate `-symbols` archive. Each program keeps a `.gnu_debuglink` to its
+Debug packages contain compiler debug information. Release packages are
+compiled with debug information too, but it is removed from the programs and
+published in the separate `-symbols` archive. Each program keeps a `.gnu_debuglink` to its
 `.debug` file, and a build ID that matches the two.
 
 `XWA_VERSION` sets the version in the package name and defaults to

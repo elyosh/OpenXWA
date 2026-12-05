@@ -5,7 +5,7 @@
  * The effect editor's widgets, so that every row works the same way: a property row has its label on the
  * left, which shows the setting's help when hovered, its value in the middle, with its unit, and its buttons
  * on the right. A value is dragged to change it, and double-clicked to type it. The icons are drawn with
- * shapes, so they need no icon font. C++ only, built only with the debug UI.
+ * shapes, so they need no icon font. C++ only.
  */
 
 #include <imgui.h>

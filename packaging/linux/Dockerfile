@@ -227,8 +227,8 @@ ENV LD_LIBRARY_PATH=/opt/xwa-tools/lib:/opt/xwa-linux/lib
 ENV PKG_CONFIG_PATH=/opt/xwa-linux/lib/pkgconfig
 
 RUN case "${XWA_BUILD_TYPE}" in \
-        Release) xwa_debug_ui=OFF; xwa_release_flags="-O3 -DNDEBUG -g" ;; \
-        Debug) xwa_debug_ui=ON; xwa_release_flags="-O3 -DNDEBUG" ;; \
+        Release) xwa_release_flags="-O3 -DNDEBUG -g" ;; \
+        Debug) xwa_release_flags="-O3 -DNDEBUG" ;; \
         *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;; \
     esac \
     && cmake -S /src -B /build/xwa -G Ninja \
@@ -241,7 +241,6 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DAERON_SHADERCROSS_EXECUTABLE=/opt/xwa-tools/bin/shadercross \
         -DAERON_ISPC_KERNEL_DIR=/opt/ispc-kernel \
         -DXWA_BUILD_TOOLS=ON \
-        -DXWA_ENABLE_DEBUG_UI="${xwa_debug_ui}" \
         -DXWA_VERSION="${XWA_VERSION}" \
     && cmake --build /build/xwa --target xwa --parallel
 
@@ -264,6 +263,8 @@ RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/licenses/ISPC-Texture-Compressor.txt \
     && cp /src/aeron/third_party/bcdec/LICENSE \
         /build/package/openxwa-linux-x86_64/licenses/bcdec.txt \
+    && cp /src/aeron/third_party/imgui/LICENSE.txt \
+        /build/package/openxwa-linux-x86_64/licenses/Dear-ImGui.txt \
     && cp -L /opt/xwa-linux/lib/libSDL3.so.0 \
         /build/package/openxwa-linux-x86_64/lib/ \
     && cp -L /opt/xwa-linux/lib/libavcodec.so.62 \

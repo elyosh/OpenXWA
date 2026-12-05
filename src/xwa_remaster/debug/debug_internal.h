@@ -2,8 +2,7 @@
 #define XWA_REMASTER_DEBUG_INTERNAL_H
 
 /*
- * Shared by the debug UI files of src/xwa_remaster/debug. C++ only, built
- * only with the debug UI.
+ * Shared by the debug UI files of src/xwa_remaster/debug. C++ only.
  */
 
 #include "aeron/debug.h"

@@ -9,7 +9,7 @@
  * them: On shields, By weapon, By object type, By genus, Otherwise, and Draw dropped. A "By" row
  * lists its entries: a genus, an object type or a weapon, and its effect. The stock file names object types
  * and weapons with their stock names; the page shows them, and copies them, with the names that the mod uses.
- * Each change writes the mod's rule in its shortest form. Built only with the debug UI.
+ * Each change writes the mod's rule in its shortest form.
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"

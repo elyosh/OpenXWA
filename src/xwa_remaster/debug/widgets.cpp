@@ -1,5 +1,5 @@
 /*
- * The effect editor's widgets (widgets.h). Built only with the debug UI.
+ * The effect editor's widgets (widgets.h).
  */
 
 #include "xwa_remaster/debug/widgets.h"

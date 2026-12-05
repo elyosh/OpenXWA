@@ -28,13 +28,13 @@ notary_key="${XWA_MACOS_NOTARY_KEY:-}"
 notary_key_id="${XWA_MACOS_NOTARY_KEY_ID:-}"
 notary_issuer="${XWA_MACOS_NOTARY_ISSUER:-}"
 
-# The Debug variant enables the in-game debug UI and packages an OpenXWA.dSYM
-# debug-symbol bundle beside the application. Dependencies are always built in
-# Release mode; only OpenXWA changes configuration, so both variants share the
-# dependency and shader-tool build trees.
+# The Debug variant packages an OpenXWA.dSYM debug-symbol bundle beside the
+# application. Dependencies are always built in Release mode; only OpenXWA
+# changes configuration, so both variants share the dependency and shader-tool
+# build trees.
 case "${build_type}" in
-    Release) build_variant=release; debug_ui=OFF ;;
-    Debug) build_variant=debug; debug_ui=ON ;;
+    Release) build_variant=release ;;
+    Debug) build_variant=debug ;;
     *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;;
 esac
 
@@ -265,7 +265,6 @@ build_application() {
         "-DAERON_SHADERCROSS_EXECUTABLE=${build_root}/shadercross/shadercross" \
         "-DAERON_ISPC_KERNEL_DIR=${ispc_kernel_dir}" \
         -DXWA_BUILD_TOOLS=ON \
-        "-DXWA_ENABLE_DEBUG_UI=${debug_ui}" \
         "-DXWA_MACOS_BUILD_VERSION=${build_version}" \
         "-DXWA_MACOS_BUNDLE_IDENTIFIER=${bundle_identifier}" \
         "-DXWA_VERSION=${application_version}"
@@ -359,6 +358,7 @@ stage_licenses() {
     cp "${repo_root}/aeron/third_party/fidelityfx-fsr3/LICENSE.txt" \
         "${license_dir}/FidelityFX-FSR3.txt"
     cp "${repo_root}/aeron/third_party/libyaml/License" "${license_dir}/libyaml.txt"
+    cp "${repo_root}/aeron/third_party/imgui/LICENSE.txt" "${license_dir}/Dear-ImGui.txt"
     # Code that the mod importer uses.
     cp "${repo_root}/aeron/third_party/ispc_texcomp/LICENSE" \
         "${license_dir}/ISPC-Texture-Compressor.txt"

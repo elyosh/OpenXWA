@@ -2,7 +2,7 @@
 #define XWA_REMASTER_DEBUG_EFFECT_EDITOR_INTERNAL_H
 
 /*
- * Shared by the effect editor's files (effect_editor*.cpp). C++ only, built only with the debug UI.
+ * Shared by the effect editor's files (effect_editor*.cpp). C++ only.
  *
  * The editor draws one full-screen window: the top bar, the library on the left, the inspector on the right,
  * the timeline at the bottom, and the game's view in the free area between them.

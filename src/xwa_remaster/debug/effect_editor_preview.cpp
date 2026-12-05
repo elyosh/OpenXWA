@@ -1,7 +1,6 @@
 /*
  * Controls the effect editor's preview: where it plays (its stage), its seed, play and pause, its speed,
- * seeking, and which layers it hides. The controls are on the timeline's top line. Built only with the debug
- * UI.
+ * seeking, and which layers it hides. The controls are on the timeline's top line.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

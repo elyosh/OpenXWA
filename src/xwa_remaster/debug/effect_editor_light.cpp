@@ -7,8 +7,7 @@
  * curve of its own.
  *
  * After each change, the light is written in its shortest form (Light_Tidy), through the target's tidy. A
- * named light becomes a map with `from` when its strength changes (Light_ToMap). Built only with the debug
- * UI.
+ * named light becomes a map with `from` when its strength changes (Light_ToMap).
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"

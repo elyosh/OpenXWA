@@ -2,7 +2,7 @@
  * The time axis of the effect editor's timeline. Each layer has a bar, made from the preview's copies of that
  * layer. Above the rows, a ruler shows the time, and clicking or dragging on it moves the preview to that
  * time. A playhead marks the preview's time. The bars show the preview's current run, so they change with its
- * seed when a layer has random delays or counts. Built only with the debug UI.
+ * seed when a layer has random delays or counts.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

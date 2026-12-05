@@ -7,7 +7,7 @@
  * is on the ray through the free area's centre and the camera is the game camera, so the view doesn't jump.
  *
  * The view also draws a circle around each copy of the selected layer, shows the player's craft once the
- * camera is outside it, and gives the preview its stage. Built only with the debug UI.
+ * camera is outside it, and gives the preview its stage.
  */
 
 #include "xwa_remaster/debug/effect_editor_internal.h"

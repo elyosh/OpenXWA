@@ -3,8 +3,7 @@
 
 /*
  * The XWA windows and menus of the Aeron debug overlay (aeron/debug.h). The
- * code is in src/xwa_remaster/debug and is built only with the debug UI
- * (XWA_ENABLE_DEBUG_UI). Callers check the same define.
+ * code is in src/xwa_remaster/debug.
  */
 
 #ifdef __cplusplus

@@ -2,7 +2,7 @@
  * How the inspector writes to the mod's tree, through targets (effect_editor_inspector.h). Each write is one
  * queued edit, which runs after the window is drawn. It finds the target's map from the selected node and
  * makes the maps that are missing on the way. Then it makes its change, removes the maps that the change left
- * empty if an empty map means the same as none, and runs the target's tidy. Built only with the debug UI.
+ * empty if an empty map means the same as none, and runs the target's tidy.
  */
 
 #include "xwa_remaster/debug/effect_editor_inspector.h"

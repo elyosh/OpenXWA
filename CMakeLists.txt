@@ -54,9 +54,8 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
-# In-game debug UI (ImGui overlay, backquote to toggle).
-option(XWA_ENABLE_DEBUG_UI "Build the Aeron ImGui debug overlay" ON)
-set(AERON_DEBUG_UI ${XWA_ENABLE_DEBUG_UI})
+# The debug overlay (Dear ImGui), in every build. The toggle_debug_overlay action shows it.
+set(AERON_DEBUG_UI ON)
 add_subdirectory(aeron)
 
 add_library(xwa_2d_formats STATIC
@@ -396,34 +395,32 @@ add_library(xwa_remaster STATIC
     src/xwa_remaster/assets.c
     src/xwa_remaster/text.c
 )
-if(XWA_ENABLE_DEBUG_UI)
-    target_sources(xwa_remaster PRIVATE
-        src/xwa_remaster/debug/cockpit.cpp
-        src/xwa_remaster/debug/debug_tools.cpp
-        src/xwa_remaster/debug/debug_view.cpp
-        src/xwa_remaster/debug/diagnostics.cpp
-        src/xwa_remaster/debug/display.cpp
-        src/xwa_remaster/debug/effect_editor.cpp
-        src/xwa_remaster/debug/effect_editor_assets.c
-        src/xwa_remaster/debug/effect_editor_bars.cpp
-        src/xwa_remaster/debug/effect_editor_doc.c
-        src/xwa_remaster/debug/effect_editor_inspector.cpp
-        src/xwa_remaster/debug/effect_editor_library.cpp
-        src/xwa_remaster/debug/effect_editor_light.cpp
-        src/xwa_remaster/debug/effect_editor_lists.cpp
-        src/xwa_remaster/debug/effect_editor_preview.cpp
-        src/xwa_remaster/debug/effect_editor_rule.cpp
-        src/xwa_remaster/debug/effect_editor_rows.cpp
-        src/xwa_remaster/debug/effect_editor_timeline.cpp
-        src/xwa_remaster/debug/effect_editor_values.cpp
-        src/xwa_remaster/debug/effect_editor_view.cpp
-        src/xwa_remaster/debug/effect_editor_write.cpp
-        src/xwa_remaster/debug/effects.cpp
-        src/xwa_remaster/debug/image.cpp
-        src/xwa_remaster/debug/lighting.cpp
-        src/xwa_remaster/debug/models.cpp
-        src/xwa_remaster/debug/widgets.cpp)
-endif()
+target_sources(xwa_remaster PRIVATE
+    src/xwa_remaster/debug/cockpit.cpp
+    src/xwa_remaster/debug/debug_tools.cpp
+    src/xwa_remaster/debug/debug_view.cpp
+    src/xwa_remaster/debug/diagnostics.cpp
+    src/xwa_remaster/debug/display.cpp
+    src/xwa_remaster/debug/effect_editor.cpp
+    src/xwa_remaster/debug/effect_editor_assets.c
+    src/xwa_remaster/debug/effect_editor_bars.cpp
+    src/xwa_remaster/debug/effect_editor_doc.c
+    src/xwa_remaster/debug/effect_editor_inspector.cpp
+    src/xwa_remaster/debug/effect_editor_library.cpp
+    src/xwa_remaster/debug/effect_editor_light.cpp
+    src/xwa_remaster/debug/effect_editor_lists.cpp
+    src/xwa_remaster/debug/effect_editor_preview.cpp
+    src/xwa_remaster/debug/effect_editor_rule.cpp
+    src/xwa_remaster/debug/effect_editor_rows.cpp
+    src/xwa_remaster/debug/effect_editor_timeline.cpp
+    src/xwa_remaster/debug/effect_editor_values.cpp
+    src/xwa_remaster/debug/effect_editor_view.cpp
+    src/xwa_remaster/debug/effect_editor_write.cpp
+    src/xwa_remaster/debug/effects.cpp
+    src/xwa_remaster/debug/image.cpp
+    src/xwa_remaster/debug/lighting.cpp
+    src/xwa_remaster/debug/models.cpp
+    src/xwa_remaster/debug/widgets.cpp)
 target_include_directories(xwa_remaster
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
