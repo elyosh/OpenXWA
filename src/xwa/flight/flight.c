@@ -8511,6 +8511,50 @@ static __inline void FlightAction_PlayEngineClick(unsigned int playerIdx) {
 	fsfx_PlaySound(68, 0xffffu, playerIdx);
 }
 
+/* A throttle step uses the game's own presets, so their message shows, or
+ * adds or subtracts a third silently. */
+static __inline void FlightAction_StepThrottle(unsigned int playerIdx, CraftData* craft, int up) {
+	static const uint16_t presets[] = { 0, 21845, 43690, 0xffffu };
+	uint16_t oldSpeed;
+	int i;
+
+	if (Config_ThrottleFlickPresets()) {
+		if (up) {
+			for (i = 0; i < 4 && craft->throttleSpeed >= presets[i]; ++i)
+				;
+			if (i < 4)
+				craft->throttleSpeed = presets[i];
+		} else {
+			for (i = 3; i >= 0 && craft->throttleSpeed <= presets[i]; --i)
+				;
+			if (i >= 0)
+				craft->throttleSpeed = presets[i];
+		}
+		FlightAction_PlayEngineClick(playerIdx);
+		switch (craft->throttleSpeed) {
+		case 0:
+			msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
+			break;
+		case 21845:
+			msg_emitInFlightMessage(MSG_ENGINE_13, (int)playerIdx);
+			break;
+		case 43690:
+			msg_emitInFlightMessage(MSG_ENGINE_23, (int)playerIdx);
+			break;
+		default:
+			msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)playerIdx);
+			break;
+		}
+		return;
+	}
+	oldSpeed = craft->throttleSpeed;
+	craft->throttleSpeed = (uint16_t)(craft->throttleSpeed + (up ? 21845 : -21845));
+	if (up ? craft->throttleSpeed < oldSpeed : craft->throttleSpeed > oldSpeed) {
+		craft->throttleSpeed = up ? 0xffffu : 0;
+	}
+	FlightAction_PlayEngineClick(playerIdx);
+}
+
 static __inline void FlightAction_PlayAcceptedClick(unsigned int playerIdx) {
 	fsfx_PlaySound(67, 0xffffu, playerIdx);
 }
@@ -10697,6 +10741,14 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 				}
 				break;
 			}
+			case KEY_THROTTLE_STEP_UP:
+				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
+					FlightAction_StepThrottle(currentPlayerIdx, craft, 1);
+				break;
+			case KEY_THROTTLE_STEP_DOWN:
+				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
+					FlightAction_StepThrottle(currentPlayerIdx, craft, 0);
+				break;
 			case KEY_SHIFT_B:
 				if (!g_players[currentPlayerIdx].aiControlledFlag)
 					Player_HandleResupplyCommand(currentPlayerIdx, 0xffff);

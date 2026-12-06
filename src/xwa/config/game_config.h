@@ -181,6 +181,9 @@ int Config_Write(void);
 struct XwaModernInputOptions;
 void Config_ApplyModernInputOptions(const struct XwaModernInputOptions* options);
 #endif
+/* A throttle step uses the preset keys and messages, or numeric steps. */
+void Config_SetThrottleFlickPresets(int enabled);
+int Config_ThrottleFlickPresets(void);
 
 #ifdef __cplusplus
 }

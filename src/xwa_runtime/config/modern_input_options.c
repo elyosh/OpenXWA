@@ -85,6 +85,8 @@ static void XwaModernInputOptions_Normalize(XwaModernInputOptions* options) {
 	options->vr_menu_controllers = options->vr_menu_controllers != 0;
 	options->vr_stick_hand = options->vr_stick_hand != 0;
 	options->vr_throttle = options->vr_throttle != 0;
+	options->vr_throttle_flick = options->vr_throttle_flick != 0;
+	options->vr_throttle_flick_messages = options->vr_throttle_flick_messages != 0;
 	options->vr_cockpit_buttons = options->vr_cockpit_buttons != 0;
 	XwaKeyboardMapping_Sort(&options->keyboard);
 }
@@ -97,7 +99,9 @@ int XwaModernInputOptions_Equal(const XwaModernInputOptions* a, const XwaModernI
 		   a->vr_show_hands == b->vr_show_hands && a->vr_mod_hands == b->vr_mod_hands &&
 		   a->vr_mod_keyboard == b->vr_mod_keyboard && a->vr_menu_controllers == b->vr_menu_controllers &&
 		   a->vr_stick == b->vr_stick && a->vr_stick_hand == b->vr_stick_hand &&
-		   a->vr_throttle == b->vr_throttle && a->vr_stick_range == b->vr_stick_range &&
+		   a->vr_throttle == b->vr_throttle && a->vr_throttle_flick == b->vr_throttle_flick &&
+		   a->vr_throttle_flick_messages == b->vr_throttle_flick_messages &&
+		   a->vr_stick_range == b->vr_stick_range &&
 		   a->vr_cockpit_buttons == b->vr_cockpit_buttons && a->vr_button_mode == b->vr_button_mode &&
 		   a->vr_button_ray_m == b->vr_button_ray_m &&
 		   XwaControllerOptions_Equals(&a->controllers, &b->controllers) &&
