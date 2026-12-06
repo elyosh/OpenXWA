@@ -520,6 +520,7 @@ set(XWA_APP_SOURCES
 
 add_executable(xwa ${XWA_APP_SOURCES})
 set_target_properties(xwa PROPERTIES OUTPUT_NAME "OpenXWA")
+add_dependencies(xwa aeron_shaders)
 
 target_link_libraries(xwa
     PRIVATE

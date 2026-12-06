@@ -408,8 +408,9 @@ RUN mkdir -p /build/tools-input \
 # Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
 # add-on. They link zstd's static library (aeron/tools/gltf_cook/
 # CMakeLists.txt), while the game links the shared one. They still load SDL,
-# which aeron's libraries call, so the package puts SDL next to them. Debug
-# builds make no tools package, so they build nothing here.
+# which aeron's libraries call, so the package puts SDL next to them. The
+# cooker's BC6H encoder uses the ISPC kernel. Debug builds make no tools
+# package, so they build nothing here.
 FROM build-base AS cooker-build
 
 ARG XWA_BUILD_TYPE=Release
@@ -418,6 +419,7 @@ COPY --from=sdl-build /opt/xwa-linux /opt/xwa-linux
 COPY --from=zstd-build /opt/xwa-linux /opt/xwa-linux
 COPY --from=zstd-build /deps/zstd/LICENSE /build/artifacts/zstd.txt
 COPY --from=shader-tools /opt/xwa-tools /opt/xwa-tools
+COPY --from=ispc-kernel /opt/ispc-kernel /opt/ispc-kernel
 COPY aeron /src/aeron
 
 ENV LD_LIBRARY_PATH=/opt/xwa-tools/lib:/opt/xwa-linux/lib
@@ -428,6 +430,7 @@ RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH=/opt/xwa-linux \
         -DAERON_SHADERCROSS_EXECUTABLE=/opt/xwa-tools/bin/shadercross \
+        -DAERON_ISPC_KERNEL_DIR=/opt/ispc-kernel \
         -DAERON_BUILD_TOOLS=ON \
         -DAERON_ENABLE_VIDEO=OFF \
         -DAERON_GLTF_COOK_STANDALONE=ON \
