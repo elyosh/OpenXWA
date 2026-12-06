@@ -23,6 +23,7 @@ static void fill_options(bool replace) {
 		.authoring = p->keep_authoring ? p->authoring : NULL,
 		.resources = p->resources,
 		.replace = replace,
+		.bake_cockpit_light = p->bake_cockpit_light != 0,
 	};
 }
 
@@ -253,6 +254,9 @@ static void draw_form(void) {
 		if (p->staged)
 			AeronUi_Help(ui, "The new import is made beside the current one, so it needs as much free space "
 							 "as the mod.");
+		AeronUi_Toggle(ui, "Bake Cockpit Light", &p->bake_cockpit_light);
+		AeronUi_Help(ui, "Screens and lamps in cockpits and gunner seats light up the area around them. "
+						 "Baking this light can take around 10 minutes.");
 		if (AeronUi_Toggle(ui, "Keep Authoring Files", &p->keep_authoring))
 			p->checked = 0;
 		AeronUi_Help(ui,

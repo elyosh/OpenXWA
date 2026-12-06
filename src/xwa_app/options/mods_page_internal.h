@@ -89,6 +89,7 @@ typedef struct XwaModsPage {
 	char mod[XWA_MODS_PATH_CAP];
 	char authoring[XWA_MODS_PATH_CAP];
 	int keep_authoring;
+	int bake_cockpit_light;
 	int name_edited, authoring_edited;
 	int checked; /* the fields were checked since they last changed */
 	int source_ok;

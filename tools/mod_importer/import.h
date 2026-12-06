@@ -43,6 +43,7 @@ typedef struct XwaModImportOptions {
 	const char* authoring;   /* the authoring folder, or NULL */
 	const char* resources;   /* OpenXWA's resource folder, which holds assets/fonts */
 	bool replace;            /* clear a mod folder that the importer made */
+	bool bake_cockpit_light; /* bake the light from cockpit screens and lamps (slow) */
 	int jobs;                /* models converted at once; 0: half the CPU cores */
 	int zstd_level;          /* of the models' textures; 0: the cook's default */
 	const char* const* only; /* only import these models (lower-case keys) */

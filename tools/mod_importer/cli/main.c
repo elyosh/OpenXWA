@@ -6,7 +6,8 @@
  * Usage:
  *   xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]
  *                  [--authoring DIR] [--replace] [--details]
- *                  [--jobs N] [--zstd-level N] [--only KEY]...
+ *                  [--skip-cockpit-light] [--jobs N] [--zstd-level N]
+ *                  [--only KEY]...
  *
  *   --source DIR     the installation
  *   --mod DIR        the mod folder. If it isn't empty, it must hold a mod
@@ -20,6 +21,10 @@
  *   --replace        replace the mod in the mod folder
  *   --details        also log the details of the work, such as a line for
  *                    each converted model
+ *   --skip-cockpit-light
+ *                    don't bake the light from the screens and lamps in
+ *                    cockpits and gunner seats. This is the slowest part of
+ *                    the import
  *   --jobs N         models converted at once (default: half the CPU cores)
  *   --zstd-level N   zstd level of the models' textures, 1 to 22 (default 9)
  *   --only KEY       only import this model, named by its OPT name in lower
@@ -49,7 +54,8 @@
 static int usage(void) {
 	fprintf(stderr, "usage: xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]\n"
 					"                      [--authoring DIR] [--replace] [--details]\n"
-					"                      [--jobs N] [--zstd-level N] [--only KEY]...\n");
+					"                      [--skip-cockpit-light] [--jobs N] [--zstd-level N]\n"
+					"                      [--only KEY]...\n");
 	return 2;
 }
 
@@ -108,7 +114,7 @@ static bool parse_int(const char* text, int low, int high, int* out) {
 }
 
 int main(int argc, char** argv) {
-	XwaModImportOptions options = { .echo = echo };
+	XwaModImportOptions options = { .bake_cockpit_light = true, .echo = echo };
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
 	char game[4096], resources[4096], name[256];
@@ -125,6 +131,10 @@ int main(int argc, char** argv) {
 		}
 		if (strcmp(arg, "--details") == 0) {
 			ToolLog_SetDetails(1);
+			continue;
+		}
+		if (strcmp(arg, "--skip-cockpit-light") == 0) {
+			options.bake_cockpit_light = false;
 			continue;
 		}
 		if (!value) {

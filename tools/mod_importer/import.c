@@ -812,7 +812,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_MODELS] = (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
-		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = lit_models * COST_LIGHT_MS,
+		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = ctx->options->bake_cockpit_light ? lit_models * COST_LIGHT_MS : 0,
 		[XWA_MOD_IMPORT_CRAFT] = COST_CRAFT_MS,
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
@@ -1039,9 +1039,11 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EFFECTS, 0);
 		effects(ctx, models, count, options->authoring ? authoring : NULL);
 	}
-	if (converted && !Import_ShouldStop(ctx)) {
+	if (converted && !Import_ShouldStop(ctx) && options->bake_cockpit_light) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EMISSIVE_LIGHT, 0);
 		ImportEmissiveLight_Run(ctx, models, count);
+	} else if (converted && !Import_ShouldStop(ctx)) {
+		ToolLog_Write(TOOL_LOG_INFO, "The cockpit light bake is turned off, so it was skipped.");
 	}
 	ImportModels_Free(models, count);
 	if (!converted)
