@@ -150,6 +150,10 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 void ImportEffects_Build(ImportContext* ctx, const char* const* gltfs, size_t count, const char* out,
 						 size_t checks);
 
+/* Bakes the emissive light of the cooked models whose root asks for it
+ * (emissive_light.c). Sets the phase's total to these models. */
+void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
+
 /* Copies the videos, sounds, movies and fonts that the mod's files name. */
 void ImportCopies_Run(ImportContext* ctx);
 

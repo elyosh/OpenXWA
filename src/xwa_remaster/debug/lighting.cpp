@@ -116,6 +116,42 @@ static void xwa_window_probes(void*) {
 						  "ceiling's probe light whichever way they face. Off: only when they face\n"
 						  "the light.");
 
+	ImGui::SeparatorText("Emissive light");
+	XwaFlightEmissiveLightParams light;
+	XwaRemasterFlight_GetEmissiveLight(&light);
+	bool changed = XwaDebug_Checkbox("Emissive light", &light.enabled);
+	ImGui::SetItemTooltip("The light that the cockpit's lit surfaces (lit panels, blinking lights and\n"
+						  "screens) cast on the cockpit, when the cooker has baked it.");
+	changed |= ImGui::SliderFloat("Strength", &light.strength, 0.0f, 4.0f, "%.2f");
+	ImGui::SetItemTooltip("1 is the light that the surfaces give out.");
+	if (changed) {
+		XwaRemasterFlight_SetEmissiveLight(&light);
+	}
+	if (XwaDebug_ResetButton("Reset##emissive_light")) {
+		XwaFlightEmissiveLightParams defaults;
+		XwaRemasterFlight_GetEmissiveLightDefault(&defaults);
+		XwaRemasterFlight_SetEmissiveLight(&defaults);
+	}
+	AeronSceneEmissiveLightStats stats;
+	XwaRemasterFlight_GetEmissiveLightStats(&stats);
+	static const char* const states[] = {
+		"no cockpit with a baked light",
+		"off (strength 0)",
+		"the bake holds no light",
+		"failed (see the log)",
+		"on",
+	};
+	const char* state = !light.enabled                                 ? "off"
+						: (unsigned)stats.state < IM_ARRAYSIZE(states) ? states[stats.state]
+																	   : "?";
+	if (stats.emitter_count == 0 && stats.width == 0) {
+		ImGui::TextDisabled("%s", state);
+	} else {
+		ImGui::BulletText("%s: %u emitters, lightmap %u x %u, texels of %.2f cm, %.1f MiB", state,
+						  stats.emitter_count, stats.width, stats.height, (double)stats.texel_size * 100.0,
+						  (double)stats.bytes / (1024.0 * 1024.0));
+	}
+
 	ImGui::SeparatorText("Captured lighting");
 	XwaRemasterCapturedLightingInfo captured;
 	XwaRemasterCapturedLighting_Info(&captured);

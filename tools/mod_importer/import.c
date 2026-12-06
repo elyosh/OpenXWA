@@ -20,6 +20,7 @@
 #include "flipbooks.h"
 #include "import_internal.h"
 #include "material_checks.h"
+#include "model_conversion.h"
 #include "stock_tables.h"
 #include "xwa_app/mod_format.h"
 #include "xwau_awards.h"
@@ -47,6 +48,7 @@
 enum {
 	COST_MODEL_MS = 113,     /* models phase, per model */
 	COST_EFFECTS_MS = 36,    /* effects phase, per model */
+	COST_LIGHT_MS = 2300,    /* emissive light phase, per cockpit or gunner seat */
 	COST_SKYBOX_MS = 3050,   /* per line of the skybox list (one sky or overlay) */
 	COST_MENU_ART_MS = 41,   /* per MB of the .dat files of Frontres */
 	COST_FLIGHT_ART_MS = 25, /* per MB of the .dat files of Resdata, flipbooks included */
@@ -65,6 +67,7 @@ static const char* const kPhaseNames[XWA_MOD_IMPORT_PHASE_COUNT] = {
 	[XWA_MOD_IMPORT_PREPARE] = "Preparing",
 	[XWA_MOD_IMPORT_MODELS] = "Converting models",
 	[XWA_MOD_IMPORT_EFFECTS] = "Converting effects",
+	[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = "Baking cockpit light",
 	[XWA_MOD_IMPORT_CRAFT] = "Importing craft settings",
 	[XWA_MOD_IMPORT_MISSIONS] = "Importing missions",
 	[XWA_MOD_IMPORT_SKYBOXES] = "Converting skyboxes",
@@ -787,9 +790,9 @@ static long long dat_bytes(const char* dir, bool recursive) {
 	return bytes;
 }
 
-/* Sets the estimated cost of each phase, from the number of models, the
- * skybox list, and the size of the art files. See the COST_ rates. */
-static void estimate_costs(ImportContext* ctx, size_t model_count, bool skyboxes) {
+/* Sets the estimated cost of each phase, from the models, the skybox list,
+ * and the size of the art files. See the COST_ rates. */
+static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes) {
 	const char* source = ctx->options->source;
 	char path[IMPORT_PATH_CAP];
 	int skybox_lines = 0;
@@ -803,9 +806,13 @@ static void estimate_costs(ImportContext* ctx, size_t model_count, bool skyboxes
 		Xwau_FindDir(source, "Frontres", path, sizeof path) ? dat_bytes(path, true) / 1000000 : 0;
 	const long long flight_mb =
 		Xwau_FindDir(source, "Resdata", path, sizeof path) ? dat_bytes(path, false) / 1000000 : 0;
+	long long lit_models = 0;
+	for (size_t i = 0; i < model_count; ++i)
+		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_MODELS] = (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
+		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = lit_models * COST_LIGHT_MS,
 		[XWA_MOD_IMPORT_CRAFT] = COST_CRAFT_MS,
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
@@ -1011,7 +1018,7 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		ImportModels_Free(models, count);
 		return XWA_MOD_IMPORT_STOPPED;
 	}
-	estimate_costs(ctx, count, skyboxes);
+	estimate_costs(ctx, models, count, skyboxes);
 
 	Import_BeginPhase(ctx, XWA_MOD_IMPORT_MODELS, (int)count);
 	const bool converted = ImportModels_Run(ctx, models, count, options->authoring ? authoring : NULL);
@@ -1031,6 +1038,10 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	if (converted && !Import_ShouldStop(ctx)) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EFFECTS, 0);
 		effects(ctx, models, count, options->authoring ? authoring : NULL);
+	}
+	if (converted && !Import_ShouldStop(ctx)) {
+		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EMISSIVE_LIGHT, 0);
+		ImportEmissiveLight_Run(ctx, models, count);
 	}
 	ImportModels_Free(models, count);
 	if (!converted)

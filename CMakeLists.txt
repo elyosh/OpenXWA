@@ -722,6 +722,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/bake_xwau_flight.c
         tools/mod_importer/copies.c
         tools/mod_importer/effects.c
+        tools/mod_importer/emissive_light.c
         tools/mod_importer/flipbook_effects.c
         tools/mod_importer/flipbooks.c
         tools/mod_importer/import.c
