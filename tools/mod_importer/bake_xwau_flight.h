@@ -8,6 +8,13 @@
 #include "bake_sprites.h"
 #include "flipbooks.h"
 
+/* Version number of the flight art's output. Raise it when a change,
+ * including to the sprite baker, the image encoder, the flight art options
+ * in import.c or the effects file writer, changes the files made from the
+ * same installation. The importer then converts the flight art again instead
+ * of reusing the files from the previous import. */
+#define FLIGHT_ART_BAKE_VERSION 1
+
 typedef struct BakeXwauFlightOptions {
 	const BakeSpriteOptions* sprites; /* out_root, formats, BC7 quality and group_filter */
 	const char* xwau_root;            /* the XWAU install */

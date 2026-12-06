@@ -15,9 +15,14 @@
  * The import stops at the first failure. The importer writes a mod.yaml with
  * the mod format version (xwa_app/mod_format.h) and `complete: false` at the
  * start, and sets `complete: true` when every phase has run. The game doesn't
- * use a mod that isn't complete. The importer only clears a folder that
+ * use a mod that isn't complete. The importer only replaces a folder that
  * isn't empty when its mod.yaml comes from the importer and `replace` is
  * set. The work files go in <mod>/.import/, which is deleted at the end.
+ *
+ * The slow steps reuse the previous import's files when their inputs
+ * haven't changed (reuse.c). The previous import is either `previous` or the
+ * mod that the import replaces in its own folder. That mod is moved to
+ * <mod>/.import/previous until the import completes.
  *
  * With an authoring folder ("Keep authoring files"), the glTF models and the
  * effect library sources are kept there for editing, and the mod is cooked
@@ -42,7 +47,8 @@ typedef struct XwaModImportOptions {
 	const char* name;        /* the mod's name, for mod.yaml */
 	const char* authoring;   /* the authoring folder, or NULL */
 	const char* resources;   /* OpenXWA's resource folder, which holds assets/fonts */
-	bool replace;            /* clear a mod folder that the importer made */
+	bool replace;            /* replace a mod folder that the importer made */
+	const char* previous;    /* an earlier import of the mod in another folder, or NULL */
 	bool bake_cockpit_light; /* bake the light from cockpit screens and lamps (slow) */
 	int jobs;                /* models converted at once; 0: half the CPU cores */
 	int zstd_level;          /* of the models' textures; 0: the cook's default */

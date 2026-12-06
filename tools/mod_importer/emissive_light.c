@@ -71,6 +71,18 @@ static void bake(const BakeQueue* queue, const char* key) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", key, path);
 		return;
 	}
+	char step[IMPORT_PATH_CAP], rel[IMPORT_PATH_CAP];
+	uint64_t hash[2];
+	const bool hashed = PathFormat(step, sizeof step, "light/%s", key) &&
+						PathFormat(rel, sizeof rel, "flight/models/%s.glb", key) &&
+						aeron_emissive_light_input_hash((const uint8_t*)bytes, size, queue->effects_dir,
+														&hints, queue->gpu != NULL, false, hash);
+	const ImportHash inputs = { hash[0], hash[1] };
+	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
+		free(bytes);
+		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light reused from the previous import", key);
+		return;
+	}
 	uint8_t* out = NULL;
 	size_t out_size = 0;
 	AeronEmissiveLightReport report;
@@ -83,6 +95,13 @@ static void bake(const BakeQueue* queue, const char* key) {
 	if (result == AERON_EMISSIVE_LIGHT_BAKED && !aeron_gltf_cook_replace_file(path, out, out_size))
 		result = AERON_EMISSIVE_LIGHT_FAILED;
 	free(out);
+	/* A model that gets no light keeps its cooked file, so its step
+	   records no files. */
+	const char* const files[] = { rel };
+	if (hashed && result == AERON_EMISSIVE_LIGHT_BAKED)
+		ImportReuse_Record(ctx, step, inputs, files, 1, NULL);
+	else if (hashed && result == AERON_EMISSIVE_LIGHT_EMPTY)
+		ImportReuse_Record(ctx, step, inputs, NULL, 0, NULL);
 	if (result == AERON_EMISSIVE_LIGHT_BAKED && report.missing_frames)
 		ToolLog_Write(TOOL_LOG_WARNING,
 					  "%s: %u flipbook frames aren't in their effect library, so the bake used their "

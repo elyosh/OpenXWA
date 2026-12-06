@@ -18,6 +18,8 @@
 /* How the messages of the effect library builder start. */
 #define IMPORT_LIBRARY_TAG "[aeron_gltf_cook] library"
 
+typedef struct ImportReuse ImportReuse;
+
 /* One import. */
 typedef struct ImportContext {
 	const XwaModImportOptions* options;
@@ -30,6 +32,7 @@ typedef struct ImportContext {
 	XwauNames names;
 	/* Stock values. The writers only write values that differ from them. */
 	XwauStockValues stock_values;
+	ImportReuse* reuse; /* reuse.c */
 } ImportContext;
 
 /* Whether the import was cancelled. */
@@ -115,6 +118,73 @@ bool ImportAuthoring_Save(const ImportAuthoring* authoring);
 /* Whether a file is left out of an entry: the folder files of the OS, and
  * the swap, lock and backup files of editors. */
 bool ImportAuthoring_Ignored(const char* name);
+
+/* ---- Reusing the previous import (reuse.c) ------------------------------ */
+
+/* A hash of a step's inputs. */
+typedef struct ImportHash {
+	uint64_t low, high;
+} ImportHash;
+
+typedef struct ImportHasher ImportHasher;
+
+/* Returns NULL when out of memory. */
+ImportHasher* ImportHasher_Create(void);
+void ImportHasher_Add(ImportHasher* hasher, const void* bytes, size_t size);
+/* Adds `text` with its terminating zero, so that two texts in a row can't
+ * hash like one. */
+void ImportHasher_AddText(ImportHasher* hasher, const char* text);
+/* Adds the size and contents of `path`, or a size of -1 if the file doesn't
+ * exist. Returns false on a read error. */
+bool ImportHasher_AddFile(ImportHasher* hasher, const char* path);
+/* Returns the hash, and frees the hasher. */
+ImportHash ImportHasher_Finish(ImportHasher* hasher);
+
+/* Reads the import_hashes.json of the previous imports: the one in
+ * XwaModImportOptions.previous, and the one in `kept`, the folder that holds
+ * the mod that this import replaces in its own folder (or NULL). Returns
+ * false when out of memory. */
+bool ImportReuse_Open(ImportContext* ctx, const char* kept);
+void ImportReuse_Close(ImportContext* ctx);
+
+/* Returns whether a previous import made `step`, which means the step will
+ * probably be reused. Used to estimate the phases' costs. */
+bool ImportReuse_Has(ImportContext* ctx, const char* step);
+
+/* If a previous import made `step` from inputs with hash `hash`, and the
+ * files it made haven't changed since, copies or moves these files into the
+ * mod and returns true. With `tracked`, the installation files that the step
+ * read last time are hashed again and combined with `hash` first. Can be
+ * called from several threads at once. */
+bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, bool tracked);
+
+/* Records that `step` made `files` (paths in the mod) from inputs with hash
+ * `hash`. When `inputs` isn't NULL, it is the list from
+ * ImportReuse_StopTracking: the hash of these files is combined with `hash`,
+ * and the function takes ownership of the list. Can be called from several
+ * threads at once. */
+void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, const char* const* files,
+						size_t count, cJSON* inputs);
+
+/* Writes this import's steps to <mod>/import_hashes.json. */
+bool ImportReuse_Save(ImportContext* ctx);
+
+/* Starts listing the files and folders that Xwau_FindFile and Xwau_FindDir
+ * look up in the installation, for a step that doesn't know its inputs in
+ * advance. */
+void ImportReuse_TrackInputs(ImportContext* ctx);
+/* Stops listing them, and returns the list for ImportReuse_Record, or NULL
+ * when the step also looked up files outside the installation. */
+cJSON* ImportReuse_StopTracking(ImportContext* ctx);
+
+/* Returns the mod's files with their size and modification time, to pass
+ * to ImportReuse_NewFiles after a step. Returns NULL when out of memory. */
+cJSON* ImportReuse_ListMod(ImportContext* ctx);
+/* Sets `*names` to the files that are new since `before`. The caller frees
+ * them with FreeList. Returns false if a file in `before` changed: the step
+ * then changed a file made by an earlier step, and reusing the step would
+ * put back the old version of that file. */
+bool ImportReuse_NewFiles(ImportContext* ctx, const cJSON* before, char*** names, size_t* count);
 
 /* ---- The phases --------------------------------------------------------- */
 

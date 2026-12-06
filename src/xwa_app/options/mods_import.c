@@ -23,6 +23,9 @@ static void fill_options(bool replace) {
 		.authoring = p->keep_authoring ? p->authoring : NULL,
 		.resources = p->resources,
 		.replace = replace,
+		/* A staged import leaves the mod that it replaces in place until it
+		   completes, so the import can reuse that mod's files. */
+		.previous = p->staged ? p->mod : NULL,
 		.bake_cockpit_light = p->bake_cockpit_light != 0,
 	};
 }

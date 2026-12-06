@@ -40,6 +40,8 @@
 #include "xwau_text.h"
 
 #define MOD_YAML_HEADER "# Made by the OpenXWA mod importer."
+/* Name of the flight art step in import_hashes.json (reuse.c). */
+#define FLIGHT_ART_STEP "flight art"
 
 /* How long the phases take, in ms, for each unit of work. They were measured
  * on the TFTC-R and XWAU2025 imports. Only the ratios between them change the
@@ -482,14 +484,55 @@ static bool write_mod_yaml(ImportContext* ctx, bool complete) {
 	return fclose(f) == 0;
 }
 
-/* Deletes what the mod folder holds. */
-static bool clear_folder(const char* dir) {
+/* Returns whether `name` is in `names`, a NULL-terminated list. */
+static bool is_listed(const char* name, const char* const* names) {
+	while (*names && strcmp(*names, name) != 0)
+		++names;
+	return *names != NULL;
+}
+
+/* Deletes everything in `dir` except the entries named in `keep`, a
+ * NULL-terminated list. */
+static bool clear_folder(const char* dir, const char* const* keep) {
 	size_t count = 0;
 	char** names = ListDir(dir, false, &count);
 	bool ok = true;
 	for (size_t i = 0; i < count; ++i) {
 		char path[IMPORT_PATH_CAP];
-		ok = PathFormat(path, sizeof path, "%s/%s", dir, names[i]) && RemoveTree(path) && ok;
+		if (!is_listed(names[i], keep))
+			ok = PathFormat(path, sizeof path, "%s/%s", dir, names[i]) && RemoveTree(path) && ok;
+	}
+	FreeList(names, count);
+	return ok;
+}
+
+/* What an import that doesn't finish leaves in <work>: the mod that it
+ * replaced, for the next import to reuse. */
+static const char* const kKeptWork[] = { "previous", NULL };
+
+/* Moves the files of the mod being replaced into <work>/previous, so that
+ * the import can reuse them. They are deleted when the import completes.
+ * mod.yaml stays in place, so the folder is still seen as an imported mod if
+ * the import stops. If an earlier import stopped after moving its old mod
+ * there, that old mod is kept, and the earlier import's own files are
+ * deleted instead. Writes the folder's path to `previous`. */
+static bool keep_old_mod(ImportContext* ctx, char* previous, size_t cap) {
+	static const char* const stay[] = { ".import", "mod.yaml", NULL };
+	const char* mod = ctx->options->mod;
+	if (!PathFormat(previous, cap, "%s/previous", ctx->work))
+		return false;
+	if (IsDir(previous))
+		return clear_folder(mod, stay) && clear_folder(ctx->work, kKeptWork);
+	if (!RemoveTree(ctx->work) || !MakeDirs(previous))
+		return false;
+	size_t count = 0;
+	char** names = ListDir(mod, false, &count);
+	bool ok = true;
+	for (size_t i = 0; ok && i < count; ++i) {
+		char from[IMPORT_PATH_CAP], to[IMPORT_PATH_CAP];
+		if (!is_listed(names[i], stay))
+			ok = PathFormat(from, sizeof from, "%s/%s", mod, names[i]) &&
+				 PathFormat(to, sizeof to, "%s/%s", previous, names[i]) && Import_Rename(from, to);
 	}
 	FreeList(names, count);
 	return ok;
@@ -503,10 +546,16 @@ static bool prepare(ImportContext* ctx) {
 		Import_Failed(ctx, "%s", error);
 		return false;
 	}
-	if (folder_state(options->mod) == FOLDER_IMPORTED) {
-		ToolLog_Write(TOOL_LOG_INFO, "Deleting the mod in %s", options->mod);
-		if (!clear_folder(options->mod)) {
-			Import_Failed(ctx, "The old mod in %s can't be deleted.", options->mod);
+	if (!PathFormat(ctx->work, sizeof ctx->work, "%s/.import", options->mod)) {
+		Import_Failed(ctx, "The mod folder's path is too long.");
+		return false;
+	}
+	char previous[IMPORT_PATH_CAP];
+	const bool replace = folder_state(options->mod) == FOLDER_IMPORTED;
+	if (replace) {
+		ToolLog_Write(TOOL_LOG_INFO, "Replacing the mod in %s", options->mod);
+		if (!keep_old_mod(ctx, previous, sizeof previous)) {
+			Import_Failed(ctx, "The old mod in %s can't be replaced.", options->mod);
 			return false;
 		}
 	}
@@ -517,9 +566,12 @@ static bool prepare(ImportContext* ctx) {
 	if (!PathFormat(path, sizeof path, "%s/import.log", options->mod) ||
 		!ImportLog_SetFile(ctx->progress, path))
 		ToolLog_Write(TOOL_LOG_WARNING, "Can't write %s", path);
-	if (!PathFormat(ctx->work, sizeof ctx->work, "%s/.import", options->mod) || !RemoveTree(ctx->work) ||
-		!MakeDirs(ctx->work)) {
+	if ((!replace && !RemoveTree(ctx->work)) || !MakeDirs(ctx->work)) {
 		Import_Failed(ctx, "The folder %s can't be created.", ctx->work);
+		return false;
+	}
+	if (!ImportReuse_Open(ctx, replace ? previous : NULL)) {
+		Import_Failed(ctx, "The computer ran out of memory.");
 		return false;
 	}
 	ToolLog_Write(TOOL_LOG_INFO, "Importing %s into %s", options->source, options->mod);
@@ -790,25 +842,44 @@ static long long dat_bytes(const char* dir, bool recursive) {
 	return bytes;
 }
 
+/* Writes to `out` the step name of skybox list line `line`: "sky/" and the
+ * line's last field, the texture folder. */
+static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
+	size_t start = length;
+	while (start && line[start - 1] != '\t')
+		--start;
+	return start && PathFormat(out, cap, "sky/%.*s", (int)(length - start), line + start);
+}
+
 /* Sets the estimated cost of each phase, from the models, the skybox list,
- * and the size of the art files. See the COST_ rates. */
+ * and the size of the art files. See the COST_ rates. Steps that the
+ * previous import made cost nothing, as they will probably be reused. */
 static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes) {
 	const char* source = ctx->options->source;
-	char path[IMPORT_PATH_CAP];
+	char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP];
 	int skybox_lines = 0;
 	if (skyboxes && PathFormat(path, sizeof path, "%s/skybox_folders.txt", ctx->work)) {
 		size_t size = 0;
 		char* text = ReadWholeFile(path, &size);
-		skybox_lines = count_lines(text);
+		for (const char* line = text; line && *line;) {
+			const char* end = strchr(line, '\n');
+			const size_t length = end ? (size_t)(end - line) : strlen(line);
+			skybox_lines += !sky_step(line, length, step, sizeof step) || !ImportReuse_Has(ctx, step);
+			line = end ? end + 1 : NULL;
+		}
 		free(text);
 	}
 	const long long menu_mb =
 		Xwau_FindDir(source, "Frontres", path, sizeof path) ? dat_bytes(path, true) / 1000000 : 0;
 	const long long flight_mb =
-		Xwau_FindDir(source, "Resdata", path, sizeof path) ? dat_bytes(path, false) / 1000000 : 0;
+		Xwau_FindDir(source, "Resdata", path, sizeof path) && !ImportReuse_Has(ctx, FLIGHT_ART_STEP)
+			? dat_bytes(path, false) / 1000000
+			: 0;
 	long long lit_models = 0;
 	for (size_t i = 0; i < model_count; ++i)
-		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
+		lit_models +=
+			ModelConversion_GetsEmissiveLight(models[i].key) &&
+			(!PathFormat(step, sizeof step, "light/%s", models[i].key) || !ImportReuse_Has(ctx, step));
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_MODELS] = (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
@@ -836,6 +907,45 @@ static int sky_face_size(int source_size) {
 	return size;
 }
 
+/* Computes the hash of a sky or overlay's inputs: its six face files, its
+ * kind, its environment name and SKY_BAKE_VERSION. Returns false when the
+ * faces aren't found. */
+static bool sky_inputs(char* const fields[4], ImportHash* out) {
+	char paths[6][XWAU_CUBE_FACE_PATH_MAX];
+	ImportHasher* hasher = XwauCubeFaces_Find(fields[1], paths) ? ImportHasher_Create() : NULL;
+	if (!hasher)
+		return false;
+	const uint32_t numbers[] = { SKY_BAKE_VERSION, SKY_MAX_FACE_SIZE };
+	ImportHasher_Add(hasher, numbers, sizeof numbers);
+	ImportHasher_AddText(hasher, fields[0]);
+	ImportHasher_AddText(hasher, fields[2]);
+	bool ok = true;
+	for (int i = 0; ok && i < 6; ++i)
+		ok = ImportHasher_AddFile(hasher, paths[i]);
+	const ImportHash hash = ImportHasher_Finish(hasher);
+	if (ok)
+		*out = hash;
+	return ok;
+}
+
+/* Records the files of a sky or overlay converted into the mod's texture
+ * folder `folder`, for the next import to reuse. */
+static void record_sky(ImportContext* ctx, const char* step, ImportHash inputs, const char* folder,
+					   bool is_overlay) {
+	static const char* const sky_files[] = { "sky.ktx2", "diffuse.ktx2", "specular.ktx2" };
+	static const char* const overlay_files[] = { "overlay.ktx2" };
+	const char* const* names = is_overlay ? overlay_files : sky_files;
+	const size_t count = is_overlay ? 1 : 3;
+	char rel[3][IMPORT_PATH_CAP];
+	const char* files[3];
+	for (size_t i = 0; i < count; ++i) {
+		if (!PathFormat(rel[i], sizeof rel[i], "%s/%s", folder, names[i]))
+			return;
+		files[i] = rel[i];
+	}
+	ImportReuse_Record(ctx, step, inputs, files, count, NULL);
+}
+
 /* Converts each sky and overlay folder of the skybox list. Each line is
  * "sky" or "overlay", the source folder, the environment name ("-" for an
  * overlay) and the texture folder in the mod folder, separated by tabs. */
@@ -844,7 +954,7 @@ static void bake_skyboxes(ImportContext* ctx) {
 	size_t size = 0;
 	char* text =
 		PathFormat(path, sizeof path, "%s/skybox_folders.txt", ctx->work) ? ReadWholeFile(path, &size) : NULL;
-	int baked = 0;
+	int baked = 0, reused = 0;
 	Aeron_AtomicStore(&ctx->progress->total, count_lines(text));
 	const int jobs = ctx->cores < ENVMAP_MAX_JOBS ? ctx->cores : ENVMAP_MAX_JOBS;
 	for (char* line = text; line && *line && !Import_ShouldStop(ctx);) {
@@ -866,6 +976,16 @@ static void bake_skyboxes(ImportContext* ctx) {
 			PathFormat(overlay, sizeof overlay, "%s/overlay.ktx2", textures) && MakeDirs(textures)) {
 			const bool is_overlay = strcmp(fields[0], "overlay") == 0;
 			const char* folder = strrchr(fields[3], '/') ? strrchr(fields[3], '/') + 1 : fields[3];
+			char step[IMPORT_PATH_CAP];
+			ImportHash inputs;
+			const bool hashed =
+				PathFormat(step, sizeof step, "sky/%s", fields[3]) && sky_inputs(fields, &inputs);
+			if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
+				reused++;
+				Import_Advance(ctx, 1, -1);
+				line = end ? end + 1 : NULL;
+				continue;
+			}
 			/* The bake reads the XWAU faces in its own face layout. */
 			XwauCubeFaces faces;
 			char err[512];
@@ -889,9 +1009,11 @@ static void bake_skyboxes(ImportContext* ctx) {
 				bake.specular_out = specular;
 				bake.jobs = jobs;
 			}
-			if (read && (is_overlay ? EnvBake_Overlay(&bake) : EnvBake_Sky(&bake)) == ENV_BAKE_OK)
+			if (read && (is_overlay ? EnvBake_Overlay(&bake) : EnvBake_Sky(&bake)) == ENV_BAKE_OK) {
 				baked++;
-			else
+				if (hashed)
+					record_sky(ctx, step, inputs, fields[3], is_overlay);
+			} else
 				Import_Failed(ctx,
 							  is_overlay ? "The overlay %s couldn't be converted."
 										 : "The skybox %s couldn't be converted.",
@@ -904,7 +1026,12 @@ static void bake_skyboxes(ImportContext* ctx) {
 		line = end ? end + 1 : NULL;
 	}
 	free(text);
-	ToolLog_Write(TOOL_LOG_INFO, "Converted %d skybox and overlay folders", baked);
+	if (reused)
+		ToolLog_Write(TOOL_LOG_INFO,
+					  "Converted %d skybox and overlay folders, and reused %d from the previous import",
+					  baked, reused);
+	else
+		ToolLog_Write(TOOL_LOG_INFO, "Converted %d skybox and overlay folders", baked);
 }
 
 /* Sets how far the menu art or flight art phase is. */
@@ -936,6 +1063,35 @@ static void bake_frontend(ImportContext* ctx) {
 		Import_Failed(ctx, "The menu art couldn't be converted.");
 }
 
+/* Computes the hash of the flight art's inputs outside the installation:
+ * the stock effects file and FLIGHT_ART_BAKE_VERSION. reuse.c adds the
+ * installation files that the flight art reads (ImportReuse_TrackInputs). */
+static bool flight_inputs(const char* stock_effects, ImportHash* out) {
+	ImportHasher* hasher = ImportHasher_Create();
+	if (!hasher)
+		return false;
+	const uint32_t version = FLIGHT_ART_BAKE_VERSION;
+	ImportHasher_Add(hasher, &version, sizeof version);
+	const bool ok = ImportHasher_AddFile(hasher, stock_effects);
+	const ImportHash hash = ImportHasher_Finish(hasher);
+	if (ok)
+		*out = hash;
+	return ok;
+}
+
+/* Records the files that the flight art made, which are the mod's files
+ * that are new since `before`. */
+static void record_flight(ImportContext* ctx, ImportHash inputs_hash, const cJSON* before, cJSON* inputs) {
+	char** files = NULL;
+	size_t count = 0;
+	if (!before || !inputs || !ImportReuse_NewFiles(ctx, before, &files, &count)) {
+		cJSON_Delete(inputs);
+		return;
+	}
+	ImportReuse_Record(ctx, FLIGHT_ART_STEP, inputs_hash, (const char* const*)files, count, inputs);
+	FreeList(files, count);
+}
+
 static void bake_flight(ImportContext* ctx) {
 	char stock_effects[IMPORT_PATH_CAP];
 	int* animated = NULL;
@@ -946,6 +1102,16 @@ static void bake_flight(ImportContext* ctx) {
 		Import_Failed(ctx, "The stock effects file %s can't be read.", stock_effects);
 		return;
 	}
+	ImportHash inputs_hash;
+	const bool hashed = flight_inputs(stock_effects, &inputs_hash);
+	if (hashed && ImportReuse_Take(ctx, FLIGHT_ART_STEP, inputs_hash, true)) {
+		free(animated);
+		ToolLog_Write(TOOL_LOG_INFO, "Flight art: reused from the previous import");
+		return;
+	}
+	cJSON* before = hashed ? ImportReuse_ListMod(ctx) : NULL;
+	if (before)
+		ImportReuse_TrackInputs(ctx);
 	BakeSpriteOptions sprites = { .out_root = ctx->options->mod,
 								  .write_ktx2 = true,
 								  .zstd = true,
@@ -964,6 +1130,7 @@ static void bake_flight(ImportContext* ctx) {
 	BakeSprites_BeginQueue(ctx->cores);
 	const int baked = BakeXwau_RunFlight(&options, &stats);
 	stats.failures += BakeSprites_EndQueue();
+	cJSON* inputs = before ? ImportReuse_StopTracking(ctx) : NULL;
 	free(animated);
 	int ok = baked && stats.failures == 0;
 	char effects[IMPORT_PATH_CAP];
@@ -973,6 +1140,11 @@ static void bake_flight(ImportContext* ctx) {
 									   stats.flipbook_group_count)))
 		ok = 0;
 	free(stats.flipbook_groups);
+	if (ok)
+		record_flight(ctx, inputs_hash, before, inputs);
+	else
+		cJSON_Delete(inputs);
+	cJSON_Delete(before);
 	ToolLog_Write(TOOL_LOG_INFO,
 				  "Flight art: %d atlases with %d images, %d flat flipbooks, %d mission art folders, %d "
 				  "flight font tiers, %d failures",
@@ -1087,6 +1259,8 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	if (Import_ShouldStop(ctx))
 		return XWA_MOD_IMPORT_STOPPED;
 	Import_BeginPhase(ctx, XWA_MOD_IMPORT_FINISH, 0);
+	if (!ImportReuse_Save(ctx))
+		ToolLog_Write(TOOL_LOG_WARNING, "Can't write the list of files that the next import can reuse");
 	if (!write_mod_yaml(ctx, true)) {
 		Import_Failed(ctx, "%s/mod.yaml can't be written.", options->mod);
 		return XWA_MOD_IMPORT_STOPPED;
@@ -1120,8 +1294,12 @@ XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModIm
 		Import_Advance(&ctx, 0, 1000);
 	else if (result == XWA_MOD_IMPORT_STOPPED && Import_Cancelled(&ctx))
 		result = XWA_MOD_IMPORT_CANCELLED;
+	ImportReuse_Close(&ctx);
 	Xwau_SetFolderCache(false);
-	if (ctx.work[0] && !RemoveTree(ctx.work))
+	/* An import that doesn't finish keeps the mod that it replaced, for the
+	   next import to reuse. */
+	if (ctx.work[0] &&
+		!(result == XWA_MOD_IMPORT_OK ? RemoveTree(ctx.work) : clear_folder(ctx.work, kKeptWork)))
 		ToolLog_Write(TOOL_LOG_WARNING, "Can't delete %s", ctx.work);
 	ImportAuthoring_Free(&authoring);
 	XwauObjects_FreeRenames(&ctx.names);

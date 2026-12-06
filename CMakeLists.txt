@@ -729,6 +729,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/import.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
+        tools/mod_importer/reuse.c
         tools/mod_importer/stock_formations.c
         tools/mod_importer/stock_keys.c
         tools/mod_importer/vr_hands.c
@@ -744,7 +745,8 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/stock_object_type_info.c
     )
     target_include_directories(xwa_mod_import_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/mod_importer)
-    target_include_directories(xwa_mod_import_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(xwa_mod_import_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/aeron/third_party/xxhash)
     target_link_libraries(xwa_mod_import_lib
         PUBLIC aeron_tool_log xwau_files aeron_yaml_json aeron
         PRIVATE xwa_asset_bake_lib opt2gltf_tool xwau_import_lib aeron_gltf_cook_tool aeron_effect_library
