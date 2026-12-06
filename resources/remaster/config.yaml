@@ -38,6 +38,12 @@ input:
   # While the virtual stick is on, hold the grip of the other hand and move
   # the hand forward and back to move the throttle.
   vr_throttle: true
+  # A quick flick of the throttle stick up or down jumps a third of the
+  # range, and holding it steps finely. When false, each push steps finely.
+  vr_throttle_flick: true
+  # A flick uses the throttle preset keys, so its message shows. When false,
+  # it adds or subtracts a third without a message.
+  vr_throttle_flick_messages: true
   # Multiplies how far the hand moves for the stick's full travel, from 0.5
   # to 2. At 1, that is 30 degrees of tilt, 40 degrees of twist and 12 cm.
   vr_stick_range: 1.0
@@ -81,8 +87,9 @@ input:
       roll: {source: thumbstickx, invert: false, deadzone: 0.15}
     buttons:
       target_in_sights: [trigger]
-      throttle_up: [{axis: thumbsticky, direction: positive, threshold: 0.5}]
-      throttle_down: [{axis: thumbsticky, direction: negative, threshold: 0.5}]
+      # Quick flick up or down: step a third. Hold it: fine 3% steps.
+      throttle_step_up: [{axis: thumbsticky, direction: positive, threshold: 0.9}]
+      throttle_step_down: [{axis: thumbsticky, direction: negative, threshold: 0.9}]
       throttle_full: [thumbstick_click]
       target_nearest_fighter: [primary]
       target_my_attackers: [secondary]
@@ -205,6 +212,8 @@ input:
       - {key: "]"}
     throttle_full:
       - {key: "Backspace"}
+    throttle_step_up: []
+    throttle_step_down: []
     match_speed_or_type_message:
       - {key: "Return"}
     power_preset_recall_1:

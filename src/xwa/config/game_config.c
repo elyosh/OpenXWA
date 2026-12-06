@@ -54,6 +54,14 @@
 
 // GLOBAL: XWA 0xB0C7A0
 GameConfig g_gameConfig;
+
+/* Set by Config_ApplyModernInputOptions; read by the flight's throttle step. */
+static int g_throttleFlickPresets = 1;
+
+void Config_SetThrottleFlickPresets(int enabled) { g_throttleFlickPresets = enabled != 0; }
+
+int Config_ThrottleFlickPresets(void) { return g_throttleFlickPresets; }
+
 // GLOBAL: XWA 0xB0CE20
 int g_configRestrictedOptionsModalActive;
 // GLOBAL: XWA 0xABD7C0
@@ -5355,6 +5363,7 @@ void Config_ApplyModernInputOptions(const XwaModernInputOptions* options) {
 	g_gameConfig.ffEnabled = (uint8_t)options->rumble_enabled;
 	g_gameConfig.ffStrength = (uint8_t)options->rumble_strength;
 	g_gameConfig.ffCenter = 0;
+	Config_SetThrottleFlickPresets(options->vr_throttle_flick_messages);
 	if (configured && previousRumbleStrength != options->rumble_strength && !reconfigureRumble) {
 		ForceFeedback_SetStrength(1250u * (unsigned int)options->rumble_strength);
 	}

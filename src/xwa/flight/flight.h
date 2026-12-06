@@ -186,6 +186,9 @@ typedef enum GameActionKey {
 	KEY_THROTTLE_13 = 0x0e5,
 	KEY_THROTTLE_14 = 0x0e6,
 	KEY_THROTTLE_15 = 0x0e7,
+	/* One third of the throttle range, for a controller flick. */
+	KEY_THROTTLE_STEP_UP = 0x0ea,
+	KEY_THROTTLE_STEP_DOWN = 0x0eb,
 	KEY_MFD_OVERLAY = 0x12d,
 	KEY_HUD_TOGGLE = 0x12c,
 	KEY_CONSOLE_TOGGLE = 0x111,
