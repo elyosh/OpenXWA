@@ -268,6 +268,8 @@ RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/licenses/ISPC-Texture-Compressor.txt \
     && cp /src/aeron/third_party/bcdec/LICENSE \
         /build/package/openxwa-linux-x86_64/licenses/bcdec.txt \
+    && cp /src/aeron/third_party/oidn-weights/LICENSE.Apache-2.0.txt \
+        /build/package/openxwa-linux-x86_64/licenses/Open-Image-Denoise.txt \
     && cp /src/aeron/third_party/imgui/LICENSE.txt \
         /build/package/openxwa-linux-x86_64/licenses/Dear-ImGui.txt \
     && cp -L /opt/xwa-linux/lib/libSDL3.so.0 \

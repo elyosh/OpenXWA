@@ -4,8 +4,10 @@
  * baked into the cooked models whose root has the `emissiveLight` key, which
  * opt2gltf writes for these models.
  *
- * The models are baked one at a time, each on every core. So the messages of
- * a bake come just before the line of its model.
+ * Each model is baked on every core. With a GPU, two models are baked at a
+ * time: while one bakes its light on the GPU, the other does the steps that
+ * only use the CPU. Each worker holds its messages until its model is done,
+ * then writes them just before the line of its model.
  */
 
 #include <stdlib.h>
@@ -38,14 +40,23 @@ static void craft_hints(const char* models_dir, const char* key, AeronEmissiveLi
 	free(bytes);
 }
 
-/* The warnings and errors logged so far. */
-static int messages(const ImportContext* ctx) {
-	return Aeron_AtomicLoad(&ctx->progress->warnings) + Aeron_AtomicLoad(&ctx->progress->errors);
-}
+typedef struct BakeQueue {
+	ImportContext* ctx;
+	const char* models_dir;
+	const char* effects_dir;
+	const char** keys;
+	int count;
+	volatile int next; /* the next model to take */
+	AeronEmissiveLightGpu* gpu;
+	/* Taken to write a model's held messages, so that they stay together. */
+	AeronMutex* log_lock;
+} BakeQueue;
 
-/* Bakes the light of model `key` into its GLB, and logs a line about it. */
-static void bake(ImportContext* ctx, const char* models_dir, const char* effects_dir, const char* key) {
-	const int earlier = messages(ctx);
+/* Bakes the light of model `key` into its GLB, and logs a line about it.
+ * The calling thread holds its messages. */
+static void bake(const BakeQueue* queue, const char* key) {
+	ImportContext* ctx = queue->ctx;
+	const char* models_dir = queue->models_dir;
 	char path[IMPORT_PATH_CAP];
 	if (!PathFormat(path, sizeof path, "%s/%s.glb", models_dir, key)) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the path of its model is too long", key);
@@ -63,9 +74,9 @@ static void bake(ImportContext* ctx, const char* models_dir, const char* effects
 	uint8_t* out = NULL;
 	size_t out_size = 0;
 	AeronEmissiveLightReport report;
-	AeronEmissiveLightResult result =
-		aeron_gltf_cook_emissive_light((const uint8_t*)bytes, size, effects_dir, &hints,
-									   ctx->cores > 0 ? ctx->cores : 1, false, &out, &out_size, &report);
+	AeronEmissiveLightResult result = aeron_gltf_cook_emissive_light(
+		(const uint8_t*)bytes, size, queue->effects_dir, &hints, ctx->cores > 0 ? ctx->cores : 1, queue->gpu,
+		false, &out, &out_size, &report);
 	free(bytes);
 	/* The model was just cooked, so it has no old block to remove when no
 	 * surface gets light. */
@@ -77,7 +88,7 @@ static void bake(ImportContext* ctx, const char* models_dir, const char* effects
 					  "%s: %u flipbook frames aren't in their effect library, so the bake used their "
 					  "material's static emission for them",
 					  key, report.missing_frames);
-	const char* above = messages(ctx) != earlier ? ", with the messages above" : "";
+	const char* above = ToolLog_HeldMessages() ? ", with the messages above" : "";
 	switch (result) {
 		case AERON_EMISSIVE_LIGHT_BAKED:
 			ToolLog_Write(TOOL_LOG_INFO,
@@ -100,12 +111,32 @@ static void bake(ImportContext* ctx, const char* models_dir, const char* effects
 	}
 }
 
+static int bake_worker(void* user) {
+	BakeQueue* queue = user;
+	while (!Import_ShouldStop(queue->ctx)) {
+		const int i = Aeron_AtomicAdd(&queue->next, 1);
+		if (i >= queue->count)
+			break;
+		ToolLog_Hold();
+		bake(queue, queue->keys[i]);
+		Aeron_MutexLock(queue->log_lock);
+		ToolLog_Release();
+		Aeron_MutexUnlock(queue->log_lock);
+		Import_Advance(queue->ctx, 1, -1);
+	}
+	return 0;
+}
+
 void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count) {
 	char models_dir[IMPORT_PATH_CAP], effects_dir[IMPORT_PATH_CAP];
 	const char** keys = calloc(count ? count : 1, sizeof *keys);
-	if (!keys || !PathFormat(models_dir, sizeof models_dir, "%s/flight/models", ctx->options->mod) ||
+	AeronMutex* log_lock = Aeron_MutexCreate();
+	if (!keys || !log_lock ||
+		!PathFormat(models_dir, sizeof models_dir, "%s/flight/models", ctx->options->mod) ||
 		!PathFormat(effects_dir, sizeof effects_dir, "%s/flight/effects", ctx->options->mod)) {
 		free(keys);
+		if (log_lock)
+			Aeron_MutexDestroy(log_lock);
 		Import_Failed(ctx,
 					  "The emissive light can't be baked: out of memory, or the mod's path is too long.");
 		return;
@@ -121,9 +152,20 @@ void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 		free(json);
 	}
 	Aeron_AtomicStore(&ctx->progress->total, (int)wanted);
-	for (size_t i = 0; i < wanted && !Import_ShouldStop(ctx); ++i) {
-		bake(ctx, models_dir, effects_dir, keys[i]);
-		Import_Advance(ctx, 1, -1);
-	}
+	BakeQueue queue = { .ctx = ctx,
+						.models_dir = models_dir,
+						.effects_dir = effects_dir,
+						.keys = keys,
+						.count = (int)wanted,
+						.log_lock = log_lock };
+	queue.gpu = wanted ? aeron_emissive_light_gpu_open() : NULL;
+	/* One worker runs on this thread, and with a GPU, another on its own. */
+	AeronThread* other =
+		queue.gpu && wanted > 1 ? Aeron_ThreadCreate("emissive light", bake_worker, &queue) : NULL;
+	bake_worker(&queue);
+	if (other)
+		Aeron_ThreadJoin(other);
+	aeron_emissive_light_gpu_close(queue.gpu);
+	Aeron_MutexDestroy(log_lock);
 	free(keys);
 }

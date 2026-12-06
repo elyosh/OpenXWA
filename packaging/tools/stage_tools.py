@@ -50,6 +50,7 @@ LICENSES = {
     "lzma": "lzma/LICENSE",
     "meshoptimizer": "meshoptimizer/LICENSE.md",
     "mikktspace": "mikktspace/LICENSE",
+    "Open-Image-Denoise": "oidn-weights/LICENSE.Apache-2.0.txt",
     "OpenAL-Soft-HRTF": "openal-soft-hrtf/LICENSE.Apache-2.0.txt",
     "stb": "stb/LICENSE",
     "tinyexr": "tinyexr/LICENSE",

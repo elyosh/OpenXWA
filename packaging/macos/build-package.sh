@@ -422,6 +422,8 @@ stage_licenses() {
     cp "${repo_root}/aeron/third_party/ispc_texcomp/LICENSE" \
         "${license_dir}/ISPC-Texture-Compressor.txt"
     cp "${repo_root}/aeron/third_party/bcdec/LICENSE" "${license_dir}/bcdec.txt"
+    cp "${repo_root}/aeron/third_party/oidn-weights/LICENSE.Apache-2.0.txt" \
+        "${license_dir}/Open-Image-Denoise.txt"
     cp "${repo_root}/packaging/macos/PACKAGE-README.md" \
         "${application}/Contents/Resources/README.md"
 }
