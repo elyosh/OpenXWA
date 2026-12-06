@@ -306,7 +306,7 @@ static char* glove_buttons(const char* settings_path, int hand, const XwauNames*
 			const int result =
 				XwauActiveCockpit_ParseAction(value, width, height, false, names, &buttons[count], key);
 			if (result == 0)
-				ToolLog_Write(TOOL_LOG_INFO,
+				ToolLog_Write(TOOL_LOG_DETAIL,
 							  "VR gloves: the key %s has no action in the game's default key bindings, so "
 							  "its button is left out",
 							  key);
