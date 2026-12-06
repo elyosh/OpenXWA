@@ -2158,9 +2158,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 		guidance->sourcePlayerIdx = -1;
 
 #ifdef XWA_MODERN
-		/* A warhead's `launched` event, for its effect, such as its trail: before the classic trail's tests, so
-		   the trail option and the region decide only the classic trail. Its point is the warhead's centre. A
-		   flare has its own event, where countermeasures are launched. */
+		/* A warhead's `launched` event, for its effect, such as its trail: before the classic trail's tests,
+		   so the trail option and the region decide only the classic trail. Its point is the warhead's
+		   centre. A flare has its own event, where countermeasures are launched. */
 		if (g_projectileWarheadClassByType[projectileTypeIdx] && projectileType != OBJ_WarheadFlare) {
 			XwaExplosionRecord launched;
 

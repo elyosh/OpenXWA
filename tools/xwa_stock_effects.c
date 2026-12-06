@@ -26,9 +26,9 @@
  * with the same odds: see "the classic particles" below.
  *
  * The warheads' trails are ribbon layers of the effects that the `launched` rule gives the warheads: see "the
- * warheads' trails" below. Left out: the original draws a trail's whole width at the distance of its newest point,
- * turns each joint along the newer of its two segments, and adds a point each frame, so its points follow the frame
- * rate.
+ * warheads' trails" below. Left out: the original draws a trail's whole width at the distance of its newest
+ * point, turns each joint along the newer of its two segments, and adds a point each frame, so its points
+ * follow the frame rate.
  *
  * Where the values come from:
  *   - how many images each group has, and how wide they are, from the game's DAT files;
@@ -575,23 +575,24 @@ static void WriteFlash(const Group* group, const char* indent, int needs_object)
 /* ---- the classic particles ----
 
    The classic particle types become stock emitters, and the stock effects of the causes where the game makes
-   them draw them as particles layers. The values come from the original's templates (Particle_InitEffectTemplates)
-   and each type's init function (Particle_InitEffectType0 to 12), in the emitters' units:
-     - times: ticks of 4 ms;
-     - speeds: a classic speed of 1 is 30 game units per 236 ticks, so 30 * 250 / 236 game units a second, and a
-       particle is born that many game units out along its direction;
-     - drag: the damping per 236 ticks, so damping * 250 / 236 a second;
-     - acceleration: per 236 ticks, on a speed already 30 times larger, so a * (250 / 236)^2 game units a second
-       squared;
-     - rates: the batch of each 8-tick update, 31.25 updates a second;
-     - sizes: a particle of size s, with its template's billboard multiplier m and an image w pixels wide, is
-       w * s * m / 256 game units wide (the widest image of its group); its size grows by growth * age on each
-       8-tick update, which adds up to growth * a * (a + 8) / 16 at age a, written with power 2;
-     - colours: from sRGB to linear, and the alpha is the opacity.
-   Left out: type 11, which never emits; types 7 and 9 shrink through zero and grow again, flipped, as they fade,
-   and here they shrink to a twentieth of their size instead; a type 3 effect's particles leave around a random
-   direction, and here in every direction;
-   type 5's random disc is across the normal here; type 4's spread of 20 to 30 degrees is 25. */
+   them draw them as particles layers. The values come from the original's templates
+   (Particle_InitEffectTemplates) and each type's init function (Particle_InitEffectType0 to 12), in the
+   emitters' units:
+	 - times: ticks of 4 ms;
+	 - speeds: a classic speed of 1 is 30 game units per 236 ticks, so 30 * 250 / 236 game units a second, and
+   a particle is born that many game units out along its direction;
+	 - drag: the damping per 236 ticks, so damping * 250 / 236 a second;
+	 - acceleration: per 236 ticks, on a speed already 30 times larger, so a * (250 / 236)^2 game units a
+   second squared;
+	 - rates: the batch of each 8-tick update, 31.25 updates a second;
+	 - sizes: a particle of size s, with its template's billboard multiplier m and an image w pixels wide, is
+	   w * s * m / 256 game units wide (the widest image of its group); its size grows by growth * age on each
+	   8-tick update, which adds up to growth * a * (a + 8) / 16 at age a, written with power 2;
+	 - colours: from sRGB to linear, and the alpha is the opacity.
+   Left out: type 11, which never emits; types 7 and 9 shrink through zero and grow again, flipped, as they
+   fade, and here they shrink to a twentieth of their size instead; a type 3 effect's particles leave around a
+   random direction, and here in every direction; type 5's random disc is across the normal here; type 4's
+   spread of 20 to 30 degrees is 25. */
 
 #define TICK_MS 4.0
 #define CLASSIC_STEPS_PER_S (250.0 / 236.0)
@@ -606,23 +607,87 @@ typedef struct Template {
 	double multiplier; /* the billboard multiplier */
 } Template;
 
-/* g_particleEffectTemplates, as Particle_InitEffectTemplates sets them; their pictures are in kParticleTypes */
+/* g_particleEffectTemplates, as Particle_InitEffectTemplates sets them; their pictures are in kParticleTypes
+ */
 static const Template kTemplates[PARTICLE_TEMPLATE_COUNT] = {
 	{ 0.005, 0.85, 0.15, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, 0.005, 0, 0, 708, 236, 512 },
-	{ 0, 30, 20, { 0.8, 0.9, 0.6, 0.2 }, { 0.15, 0.1, 0.25, 0.15 }, { 0, 0.2, 0.2, 0.2 }, 0.085, 0.00050847459, 0,
-	  157, 0, 512 },
-	{ 0.04, 0.5, 0.03, { 1, 0.8, 0.8, 0.8 }, { 0, 0.2, 0.2, 0.2 }, { 0, 0, 0, 0 }, 0.001, 0.0000025423728, 0, 393,
-	  275, 1664 },
+	{ 0,
+	  30,
+	  20,
+	  { 0.8, 0.9, 0.6, 0.2 },
+	  { 0.15, 0.1, 0.25, 0.15 },
+	  { 0, 0.2, 0.2, 0.2 },
+	  0.085,
+	  0.00050847459,
+	  0,
+	  157,
+	  0,
+	  512 },
+	{ 0.04,
+	  0.5,
+	  0.03,
+	  { 1, 0.8, 0.8, 0.8 },
+	  { 0, 0.2, 0.2, 0.2 },
+	  { 0, 0, 0, 0 },
+	  0.001,
+	  0.0000025423728,
+	  0,
+	  393,
+	  275,
+	  1664 },
 	{ 0.012, 30, 15, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 0.5, 1, 1, 1 }, 0.95, 0, 0.3, 236, 39, 512 },
 	{ 0.0025, 40, 20, { 1, 1, 0.7, 0 }, { 0, 0, 0, 0 }, { 0.8, 0, 0, 0 }, 0.075, 0, 0, 629, 157, 2560 },
 	{ 0.3, 80, 40, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, 1.4, 0, 0.6, 393, 39, 512 },
 	{ 0.009, 30, 10, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, 2.0, 0, 1.0, 236, 157, 1024 },
-	{ 0.02, 12.5, 3.5, { 1, 1, 0.7, 0.2 }, { 0, 0, 0, 0 }, { 0.1, 0.5, 0, 0 }, 0.25, -0.0025423728, 0, 78, 15, 512 },
-	{ 0.0025, 10, 4, { 0.8, 0.9, 0, 0.9 }, { 0, 0, 0, 0 }, { 0.2, 0, 0, 0 }, 0.2, 0.0000095338992, 0, 236, 78, 2664 },
-	{ 0.02, 12.5, 3.5, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 0, 0.75, 0.75, 0.75 }, 4.5, -0.031779662, 0, 78, 15, 512 },
+	{ 0.02,
+	  12.5,
+	  3.5,
+	  { 1, 1, 0.7, 0.2 },
+	  { 0, 0, 0, 0 },
+	  { 0.1, 0.5, 0, 0 },
+	  0.25,
+	  -0.0025423728,
+	  0,
+	  78,
+	  15,
+	  512 },
+	{ 0.0025,
+	  10,
+	  4,
+	  { 0.8, 0.9, 0, 0.9 },
+	  { 0, 0, 0, 0 },
+	  { 0.2, 0, 0, 0 },
+	  0.2,
+	  0.0000095338992,
+	  0,
+	  236,
+	  78,
+	  2664 },
+	{ 0.02,
+	  12.5,
+	  3.5,
+	  { 1, 1, 1, 1 },
+	  { 0, 0, 0, 0 },
+	  { 0, 0.75, 0.75, 0.75 },
+	  4.5,
+	  -0.031779662,
+	  0,
+	  78,
+	  15,
+	  512 },
 	{ 0.04, 25, 7, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 0, 1, 1, 1 }, 1.05, 0.0038135592, 0, 78, 0, 1024 },
-	{ 0.04, 40, 5, { 0.75, 0.75, 0.75, 0.75 }, { 0, 0.25, 0.25, 0.25 }, { 0.2, 0.2, 0.2, 0.2 }, 0.2, 0.0006355932, 0,
-	  157, 0, 1664 },
+	{ 0.04,
+	  40,
+	  5,
+	  { 0.75, 0.75, 0.75, 0.75 },
+	  { 0, 0.25, 0.25, 0.25 },
+	  { 0.2, 0.2, 0.2, 0.2 },
+	  0.2,
+	  0.0006355932,
+	  0,
+	  157,
+	  0,
+	  1664 },
 	{ 0.1, 20, 5, { 1, 0.2, 0.8, 1 }, { 0.2, 0.2, 0, 0 }, { 0, 0, 0.5, 0 }, 0.05, 0, 0, 78, 15, 1664 },
 };
 
@@ -630,11 +695,11 @@ static const Template kTemplates[PARTICLE_TEMPLATE_COUNT] = {
 enum { LEAVE_EVERY_WAY = 0, LEAVE_AFT, LEAVE_UP, LEAVE_NORMAL };
 
 typedef struct ParticleType {
-	int type; /* the classic type */
+	int type;         /* the classic type */
 	const char* name; /* its stock emitter */
 	const char* comment;
 	int template_index;
-	int pictures_type; /* the object type of its pictures */
+	int pictures_type;    /* the object type of its pictures */
 	int pictures_choices; /* how many groups it picks from: the object types from pictures_type on */
 	/* how much of the group plays over a particle's life: 1 all of it, 0.5 half, 0 only its first picture */
 	double play;
@@ -652,37 +717,286 @@ typedef struct ParticleType {
 	const char* trail;
 } ParticleType;
 
-/* Each type's init function (Particle_InitEffectType0 to 12), and the stock emitter it becomes. Type 10 is the
-   chaff, which the original makes anew on every 8-tick step, each one making 2 batches: as a state, its rate is
-   theirs. */
+/* Each type's init function (Particle_InitEffectType0 to 12), and the stock emitter it becomes. Type 10 is
+   the chaff, which the original makes anew on every 8-tick step, each one making 2 batches: as a state, its
+   rate is theirs. */
 static const ParticleType kParticleTypes[] = {
-	{ 0, "debris_chips", "7 to 16 debris chips thrown out at once", 3, OBJ_DebrisTextureGroup4000, 4, 0.5, 7, 16, 0, 0, 0,
-	  16, LEAVE_EVERY_WAY, 180, 180, 0, 1, 0, 0, 1, "craft_damage", NULL },
-	{ 1, "wreck_smoke", "grey smoke streaming behind a spinning wreck", 11, OBJ_AnimationTextureGroup3006_Sprite000, 1, 0,
-	  0, 0, 2, -1, -1, 100, LEAVE_AFT, 30, 30, 0, 1, 0, 0, 1, NULL, NULL },
-	{ 2, "cockpit_smoke", "faint smoke rising in the cockpit after a hit through the shields", 2,
-	  OBJ_AnimationTextureGroup3006_Sprite000, 1, 0, 0, 0, 4, 78, 78, 100, LEAVE_UP, 25, 25, 0.0125, 1, 0, 0, 1,
-	  "cockpit_smoke", NULL },
-	{ 3, "part_sparks", "sparks from a part that broke off, while it lasts", 10, OBJ_SparkTextureGroup3004, 1, 1, 0, 0, 2,
-	  -1, -1, 25, LEAVE_EVERY_WAY, 180, 180, 0, 1, 0, 0, 1, "craft_damage", NULL },
-	{ 4, "cockpit_sparks", "a shower of stretched sparks falling in the cockpit after a hit through the shields", 0,
-	  OBJ_ParticleTextureGroup22007, 1, 1, 0, 0, 15, 47, 47, 100, LEAVE_UP, 25, 25, -20, 0, 0, 94, 4, "cockpit_sparks",
+	{ 0,
+	  "debris_chips",
+	  "7 to 16 debris chips thrown out at once",
+	  3,
+	  OBJ_DebrisTextureGroup4000,
+	  4,
+	  0.5,
+	  7,
+	  16,
+	  0,
+	  0,
+	  0,
+	  16,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  1,
+	  0,
+	  0,
+	  1,
+	  "craft_damage",
 	  NULL },
-	{ 5, "breach_fire", "a narrow jet of fire turning to smoke", 1, OBJ_LightingEffectTextureGroup1000, 1, 0, 0, 0, 5, 236,
-	  551, 100, LEAVE_NORMAL, 10, 10, 0, 1, 25, 0, 1, "craft_damage", NULL },
-	{ 6, "fighter_cloud", "a cloud of 49 large puffs where a fighter blew up", 5, OBJ_ParticleTextureGroup22000, 1, 1, 0,
-	  0, 10, 39, 39, 49, LEAVE_EVERY_WAY, 180, 180, 0, 1, 0, 0, 1, NULL, NULL },
-	{ 7, "hit_sparks", "large sparks at a hit point", 9, OBJ_SparkTextureGroup3004, 1, 1, 0, 0, 3, 551, 551, 50,
-	  LEAVE_EVERY_WAY, 180, 180, 0, 0.75, 0, 0, 1, "craft_damage", NULL },
-	{ 8, "burning_fragment", "one burning fragment, yellow to black, with a trail of fire", 4,
-	  OBJ_SparkTextureGroup3004, 1, 1, 1, 1, 0, 0, 0, 1, LEAVE_EVERY_WAY, 180, 180, 0, 1, 0, 0, 1, "craft_damage",
+	{ 1,
+	  "wreck_smoke",
+	  "grey smoke streaming behind a spinning wreck",
+	  11,
+	  OBJ_AnimationTextureGroup3006_Sprite000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  2,
+	  -1,
+	  -1,
+	  100,
+	  LEAVE_AFT,
+	  30,
+	  30,
+	  0,
+	  1,
+	  0,
+	  0,
+	  1,
+	  NULL,
+	  NULL },
+	{ 2,
+	  "cockpit_smoke",
+	  "faint smoke rising in the cockpit after a hit through the shields",
+	  2,
+	  OBJ_AnimationTextureGroup3006_Sprite000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  4,
+	  78,
+	  78,
+	  100,
+	  LEAVE_UP,
+	  25,
+	  25,
+	  0.0125,
+	  1,
+	  0,
+	  0,
+	  1,
+	  "cockpit_smoke",
+	  NULL },
+	{ 3,
+	  "part_sparks",
+	  "sparks from a part that broke off, while it lasts",
+	  10,
+	  OBJ_SparkTextureGroup3004,
+	  1,
+	  1,
+	  0,
+	  0,
+	  2,
+	  -1,
+	  -1,
+	  25,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  1,
+	  0,
+	  0,
+	  1,
+	  "craft_damage",
+	  NULL },
+	{ 4,
+	  "cockpit_sparks",
+	  "a shower of stretched sparks falling in the cockpit after a hit through the shields",
+	  0,
+	  OBJ_ParticleTextureGroup22007,
+	  1,
+	  1,
+	  0,
+	  0,
+	  15,
+	  47,
+	  47,
+	  100,
+	  LEAVE_UP,
+	  25,
+	  25,
+	  -20,
+	  0,
+	  0,
+	  94,
+	  4,
+	  "cockpit_sparks",
+	  NULL },
+	{ 5,
+	  "breach_fire",
+	  "a narrow jet of fire turning to smoke",
+	  1,
+	  OBJ_LightingEffectTextureGroup1000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  5,
+	  236,
+	  551,
+	  100,
+	  LEAVE_NORMAL,
+	  10,
+	  10,
+	  0,
+	  1,
+	  25,
+	  0,
+	  1,
+	  "craft_damage",
+	  NULL },
+	{ 6,
+	  "fighter_cloud",
+	  "a cloud of 49 large puffs where a fighter blew up",
+	  5,
+	  OBJ_ParticleTextureGroup22000,
+	  1,
+	  1,
+	  0,
+	  0,
+	  10,
+	  39,
+	  39,
+	  49,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  1,
+	  0,
+	  0,
+	  1,
+	  NULL,
+	  NULL },
+	{ 7,
+	  "hit_sparks",
+	  "large sparks at a hit point",
+	  9,
+	  OBJ_SparkTextureGroup3004,
+	  1,
+	  1,
+	  0,
+	  0,
+	  3,
+	  551,
+	  551,
+	  50,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  0.75,
+	  0,
+	  0,
+	  1,
+	  "craft_damage",
+	  NULL },
+	{ 8,
+	  "burning_fragment",
+	  "one burning fragment, yellow to black, with a trail of fire",
+	  4,
+	  OBJ_SparkTextureGroup3004,
+	  1,
+	  1,
+	  1,
+	  1,
+	  0,
+	  0,
+	  0,
+	  1,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  1,
+	  0,
+	  0,
+	  1,
+	  "craft_damage",
 	  "fragment_trail" },
-	{ 9, "fragment_trail", "the trail of fire of a burning fragment", 7, OBJ_LightingEffectTextureGroup1000, 1, 0, 0, 0, 5,
-	  394, 394, 50, LEAVE_EVERY_WAY, 180, 180, 0, 0.5, 0, 0, 1, NULL, NULL },
-	{ 10, "chaff", "cyan streaks behind a craft that drops chaff", 12, OBJ_AnimationTextureGroup3006_Sprite000, 1, 0, 0, 0,
-	  40, -1, -1, 400, LEAVE_EVERY_WAY, 180, 180, 0, 0, 0, 472, 1, "craft_damage", NULL },
-	{ 12, "flare_glow", "a magenta glow trail behind a flare", 8, OBJ_AnimationTextureGroup3006_Sprite000, 1, 0, 0, 0, 1,
-	  -1, -1, 50, LEAVE_EVERY_WAY, 180, 180, 0, 0.8, 0, 0, 1, "craft_damage", NULL },
+	{ 9,
+	  "fragment_trail",
+	  "the trail of fire of a burning fragment",
+	  7,
+	  OBJ_LightingEffectTextureGroup1000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  5,
+	  394,
+	  394,
+	  50,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  0.5,
+	  0,
+	  0,
+	  1,
+	  NULL,
+	  NULL },
+	{ 10,
+	  "chaff",
+	  "cyan streaks behind a craft that drops chaff",
+	  12,
+	  OBJ_AnimationTextureGroup3006_Sprite000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  40,
+	  -1,
+	  -1,
+	  400,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  0,
+	  0,
+	  472,
+	  1,
+	  "craft_damage",
+	  NULL },
+	{ 12,
+	  "flare_glow",
+	  "a magenta glow trail behind a flare",
+	  8,
+	  OBJ_AnimationTextureGroup3006_Sprite000,
+	  1,
+	  0,
+	  0,
+	  0,
+	  1,
+	  -1,
+	  -1,
+	  50,
+	  LEAVE_EVERY_WAY,
+	  180,
+	  180,
+	  0,
+	  0.8,
+	  0,
+	  0,
+	  1,
+	  "craft_damage",
+	  NULL },
 };
 
 static void WriteRange(double low, double high) {
@@ -712,8 +1026,8 @@ static void WriteEmitter(const ParticleType* t) {
 	}
 	fprintf(s_out, "  %s:\n    # type %d: %s\n", t->name, t->type, t->comment);
 	if (t->pictures_choices > 1) {
-		/* the original picks one group for each effect: each copy of the layer picks one. They play the same share
-		   of their pictures over a particle's life, at one size, so the groups must be as wide. */
+		/* the original picks one group for each effect: each copy of the layer picks one. They play the same
+		   share of their pictures over a particle's life, at one size, so the groups must be as wide. */
 		fputs("    look: {flipbook: [", s_out);
 		for (int c = 0; c < t->pictures_choices; ++c) {
 			const Group* choice = GroupOf(t->pictures_type + c);
@@ -797,7 +1111,8 @@ static void WriteEmitter(const ParticleType* t) {
 	}
 	if (t->acceleration_up != 0.0) {
 		fputs("    acceleration_m_per_s2: [0, ", s_out);
-		WriteNumber(t->acceleration_up * CLASSIC_STEPS_PER_S * CLASSIC_STEPS_PER_S / AERON_OPT_UNITS_PER_METER);
+		WriteNumber(t->acceleration_up * CLASSIC_STEPS_PER_S * CLASSIC_STEPS_PER_S /
+					AERON_OPT_UNITS_PER_METER);
 		fputs(", 0]\n", s_out);
 	}
 	/* the size: start, and end after the growth of its life */
@@ -875,7 +1190,7 @@ static void WriteEmitters(void) {
 /* The particles layers that an effect adds to each of its variants, from the classic call sites. */
 enum {
 	PARTICLES_NONE = 0,
-	PARTICLES_FIGHTER_CLOUD, /* collide_ConvertObjectToExplosion, for a fighter */
+	PARTICLES_FIGHTER_CLOUD,  /* collide_ConvertObjectToExplosion, for a fighter */
 	PARTICLES_HULL_EXPLOSION, /* Craft_SpawnExplosionObjectAtMesh */
 	PARTICLES_COMPONENT,      /* a destroyed component, when the swept test found its surface */
 	/* a hit on a hull without shields (collide_laserhitcraft), and for a laser the hull mark's chips */
@@ -888,8 +1203,8 @@ enum {
 	PARTICLES_HIT_WARHEAD_SMELTING,
 };
 
-/* The breach fire of a scrape or of a hit on the Smelting Room: half its classic life, so it emits for half its
-   life less a particle's life, or a tick */
+/* The breach fire of a scrape or of a hit on the Smelting Room: half its classic life, so it emits for half
+   its life less a particle's life, or a tick */
 #define HALF_BREACH_FIRE "{particles: breach_fire, motion: source, emitter: {emit_ms: [156, 788]}}"
 
 static void WriteParticleLayers(int set) {
@@ -921,8 +1236,9 @@ static void WriteParticleLayers(int set) {
 		return;
 	const int smelting = set >= PARTICLES_HIT_LASER_SMELTING;
 	const int kind = smelting ? set - PARTICLES_HIT_LASER_SMELTING : set - PARTICLES_HIT_LASER;
-	/* on a face: 1 in 16 a burning fragment; 10 in 16 debris chips around the normal for a laser or a mag pulse,
-	   nothing for a warhead; 5 in 16 a jet of fire, or on the Smelting Room, a short one, short smoke or nothing */
+	/* on a face: 1 in 16 a burning fragment; 10 in 16 debris chips around the normal for a laser or a mag
+	   pulse, nothing for a warhead; 5 in 16 a jet of fire, or on the Smelting Room, a short one, short smoke
+	   or nothing */
 	fprintf(s_out,
 			"%s- when: {surface: true}\n%s  variants:\n"
 			"%s    - weight: 16\n%s      layers: [{particles: burning_fragment, motion: source}]\n",
@@ -935,8 +1251,8 @@ static void WriteParticleLayers(int set) {
 	else
 		fprintf(s_out, "%s    - weight: 160\n%s      layers: []\n", indent, indent);
 	if (!smelting)
-		fprintf(s_out, "%s    - weight: 80\n%s      layers: [{particles: breach_fire, motion: source}]\n", indent,
-				indent);
+		fprintf(s_out, "%s    - weight: 80\n%s      layers: [{particles: breach_fire, motion: source}]\n",
+				indent, indent);
 	else
 		fprintf(s_out,
 				"%s    - weight: 20\n%s      layers: [" HALF_BREACH_FIRE "]\n"
@@ -952,8 +1268,8 @@ static void WriteParticleLayers(int set) {
 			indent, indent, indent, indent, indent, indent);
 	/* a laser's hull mark comes with debris chips */
 	if (kind == 0)
-		fprintf(s_out, "%s- particles: debris_chips\n%s  motion: source\n%s  when: {hull_mark: true}\n", indent,
-				indent, indent);
+		fprintf(s_out, "%s- particles: debris_chips\n%s  motion: source\n%s  when: {hull_mark: true}\n",
+				indent, indent, indent);
 }
 
 /* Writes the effects of the events without an explosion and of the chaff state, which draw particles. */
@@ -980,7 +1296,8 @@ static void WriteEventEffects(void) {
 		  "      - weight: 1\n"
 		  "        layers: [{particles: cockpit_sparks}]\n"
 		  "  chaff:\n"
-		  "    # cyan streaks behind a craft while it drops chaff; the original picks a place across the craft's\n"
+		  "    # cyan streaks behind a craft while it drops chaff; the original picks a place across the "
+		  "craft's\n"
 		  "    # width and height, 1.25 times its front half behind it\n"
 		  "    layers:\n"
 		  "      - particles: chaff\n"
@@ -992,14 +1309,15 @@ static void WriteEventEffects(void) {
 /* ---- the warheads' trails ---- */
 
 /* The trails that the original gives warheads (ObjectTrail_CreateEmitter, 0x4CB8F0), with the values of their
-   ObjectTrail_Init*Emitter functions (0x4CBC60 to 0x4CC080): how long a point lives, in ticks (lifetimeTicks); the
-   ribbon's width (ribbonWidth) and its change over a point's life, the width being times 1 + change * age
-   (startAlphaBias); the image; and how many times it repeats over a point's life (texVRate times the point life).
-   Every trail starts 300 game units behind its warhead (forwardOffset), is white (argbColor), and fades out from a
-   fifth of a point's life to its end (alphaFadeStart 0.2, alphaFadeRate 1.25). The original draws half the
-   ribbon's width as 256 * width / distance pixels of the classic projection, at the distance of its newest point,
-   so it's 2 * 256 * width / XWA_FLIGHT_SCREEN_PROJ_SCALE game units wide. The stock ribbon has that width at every
-   point's own distance. */
+   ObjectTrail_Init*Emitter functions (0x4CBC60 to 0x4CC080): how long a point lives, in ticks
+   (lifetimeTicks); the ribbon's width (ribbonWidth) and its change over a point's life, the width being times
+   1 + change * age (startAlphaBias); the image; and how many times it repeats over a point's life (texVRate
+   times the point life). Every trail starts 300 game units behind its warhead (forwardOffset), is white
+   (argbColor), and fades out from a fifth of a point's life to its end (alphaFadeStart 0.2,
+   alphaFadeRate 1.25). The original draws half the ribbon's width as 256 * width / distance pixels of the
+   classic projection, at the distance of its newest point, so it's 2 * 256 * width /
+   XWA_FLIGHT_SCREEN_PROJ_SCALE game units wide. The stock ribbon has that width at every point's own
+   distance. */
 typedef struct ClassicTrail {
 	int weapon, life_ticks;
 	double width, change;
@@ -1026,7 +1344,8 @@ static void WriteTrailEffects(void) {
 		const double life_ms = t->life_ticks * 4.0;
 		const double width_m =
 			2.0 * 256.0 * t->width / (double)XWA_FLIGHT_SCREEN_PROJ_SCALE / (double)AERON_OPT_UNITS_PER_METER;
-		fprintf(s_out, "  %s_launched:\n    # the original's trail of the %s: a ribbon of group %d while it flies\n",
+		fprintf(s_out,
+				"  %s_launched:\n    # the original's trail of the %s: a ribbon of group %d while it flies\n",
 				weapon, weapon, group);
 		fprintf(s_out, "    layers:\n      - ribbon: {image_group: %d, lifetime_ms: ", group);
 		WriteNumber(life_ms);
@@ -1054,7 +1373,8 @@ static void WriteTrailEffects(void) {
 
 /* Writes a variant. With `needs_object`, its flipbook layer and flash are drawn only when the game made an
    explosion object, so a hit without one shows only its particles; `particles` adds those (PARTICLES_*). */
-static void WriteVariant(const Pick* pick, int transient, double toward_camera, int needs_object, int particles) {
+static void WriteVariant(const Pick* pick, int transient, double toward_camera, int needs_object,
+						 int particles) {
 	const Group* group = GroupOf(pick->type);
 	const double step_ms = transient ? TRANSIENT_STEP_MS : MAIN_STEP_MS;
 	const int loops = (g_objectTypes[pick->type].flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0;
@@ -1101,8 +1421,8 @@ static int ParticlesOf(const char* name) {
 		const char* name;
 		int particles;
 	} kParticles[] = {
-		{ "craft_fighter", PARTICLES_FIGHTER_CLOUD },  { "hull_explosion", PARTICLES_HULL_EXPLOSION },
-		{ "component", PARTICLES_COMPONENT },          { "laser_spark", PARTICLES_HIT_LASER },
+		{ "craft_fighter", PARTICLES_FIGHTER_CLOUD },   { "hull_explosion", PARTICLES_HULL_EXPLOSION },
+		{ "component", PARTICLES_COMPONENT },           { "laser_spark", PARTICLES_HIT_LASER },
 		{ "mag_pulse_spark", PARTICLES_HIT_MAG_PULSE }, { "warhead_hit", PARTICLES_HIT_WARHEAD },
 	};
 	for (size_t i = 0; i < sizeof kParticles / sizeof kParticles[0]; ++i)
@@ -1256,10 +1576,11 @@ static void WriteRules(void) {
 			"laser_spark_plain\n    draw_dropped: true\n",
 			TypeName(OBJ_SmeltingRoom), XwaNames_StockName(&g_xwaWeaponTypeNames, OBJ_LaserIon),
 			XwaNames_StockName(&g_xwaWeaponTypeNames, OBJ_LaserIonTurbo));
-	fprintf(s_out,
-			"  mag_pulse_spark:\n    default: mag_pulse_spark\n    shielded: mag_pulse_spark_plain\n    type:\n"
-			"      %s: mag_pulse_spark_smelting\n    draw_dropped: true\n",
-			TypeName(OBJ_SmeltingRoom));
+	fprintf(
+		s_out,
+		"  mag_pulse_spark:\n    default: mag_pulse_spark\n    shielded: mag_pulse_spark_plain\n    type:\n"
+		"      %s: mag_pulse_spark_smelting\n    draw_dropped: true\n",
+		TypeName(OBJ_SmeltingRoom));
 	fprintf(s_out,
 			"  static_hit:\n    default: static_hit\n    weapon:\n      %s: static_hit_ion\n      %s: "
 			"static_hit_ion\n"
@@ -1361,10 +1682,12 @@ int main(int argc, char** argv) {
 					kEffects[i].picks, kEffects[i].pick_count, ParticlesOf(kEffects[i].name));
 	WriteHitEffect("laser_spark", "_plain", "a laser that hits shields, or an ion shot: no particles",
 				   PARTICLES_NONE);
-	WriteHitEffect("mag_pulse_spark", "_plain", "a mag pulse that hits shields: no particles", PARTICLES_NONE);
+	WriteHitEffect("mag_pulse_spark", "_plain", "a mag pulse that hits shields: no particles",
+				   PARTICLES_NONE);
 	WriteHitEffect("laser_spark", "_smelting", "a laser that hits the Smelting Room, with its own odds",
 				   PARTICLES_HIT_LASER_SMELTING);
-	WriteHitEffect("mag_pulse_spark", "_smelting", "a mag pulse that hits the Smelting Room, with its own odds",
+	WriteHitEffect("mag_pulse_spark", "_smelting",
+				   "a mag pulse that hits the Smelting Room, with its own odds",
 				   PARTICLES_HIT_MAG_PULSE_SMELTING);
 	WriteHitEffect("warhead_hit", "_smelting", "a warhead that hits the Smelting Room, with its own odds",
 				   PARTICLES_HIT_WARHEAD_SMELTING);
@@ -1378,7 +1701,8 @@ int main(int argc, char** argv) {
 		snprintf(comment, sizeof comment,
 				 "an explosion of group %d that was playing when a film from an older OpenXWA starts",
 				 g_objectTypes[type].textureGroup);
-		WriteEffect(name, comment, 0, type == OBJ_ExplosionTextureGroup2006 ? 0.5 : 0.0, &pick, 1, PARTICLES_NONE);
+		WriteEffect(name, comment, 0, type == OBJ_ExplosionTextureGroup2006 ? 0.5 : 0.0, &pick, 1,
+					PARTICLES_NONE);
 	}
 	WriteWreckFlames();
 	WriteRules();

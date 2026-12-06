@@ -271,8 +271,8 @@ void XwaCameraMotion_CockpitSway(float out[3]) {
 	XwaModernCameraOptions_Get(&options);
 	limit = (float)XwaUnits_ToGame(XWA_UNIT_METRES, options.cockpit_sway_max_m);
 	if (XwaPort_CockpitLookSuppressed() || !options.enabled || !options.cockpit_sway || limit <= 0.0f ||
-		!s_cameraMotion.valid ||
-		s_cameraMotion.objectIdx != player->objectIndex || player->viewState.externalCameraActive ||
+		!s_cameraMotion.valid || s_cameraMotion.objectIdx != player->objectIndex ||
+		player->viewState.externalCameraActive ||
 		player->viewState.cameraFocusObjIdx != player->objectIndex || player->mapCameraState ||
 		g_inHangarReady || (g_filmPlaybackMode && g_filmOverlayActive == 1)) {
 		return;

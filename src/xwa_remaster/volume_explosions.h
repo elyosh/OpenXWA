@@ -19,9 +19,9 @@ extern "C" {
  * when it can't be loaded. XwaVolumeExplosions_NamedAsset returns the loaded volume, or NULL. */
 int XwaVolumeExplosions_LoadNamed(const char* name);
 const struct AeronVolumeEffectAsset* XwaVolumeExplosions_NamedAsset(const char* name);
-int         XwaVolumeExplosions_AssetCount(void);
+int XwaVolumeExplosions_AssetCount(void);
 const char* XwaVolumeExplosions_AssetName(int index);
-void        XwaVolumeExplosions_Shutdown(void);
+void XwaVolumeExplosions_Shutdown(void);
 
 /* The frame's volume layers:
  *   - Begin, with `origin_world` the scene's origin in the game's world, `camera_local` the camera in the

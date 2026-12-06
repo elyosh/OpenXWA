@@ -417,9 +417,9 @@ typedef struct XwaFlightObject {
 	/* MobileObject.lifetimeTimer: the ticks left before the game ends the
 	 * object, 0 when it has no limit. For a dying craft, its time left. */
 	int32_t lifetime_ticks;
-	int32_t instance_extent;     /* MobileObject.instanceExtent (spawn size;
-								  * preserve the full engine value — billboard
-								  * size narrows only after its classic scaling) */
+	int32_t instance_extent; /* MobileObject.instanceExtent (spawn size;
+							  * preserve the full engine value — billboard
+							  * size narrows only after its classic scaling) */
 	/* Debris-chunk spin pivot (MobileObject.renderOffset* — the detached
 	 * component's focus point in native OPT units, set at detach from the
 	 * mesh descriptor). */
@@ -461,7 +461,7 @@ typedef struct XwaFlightObject {
 	 * flight-model engine glows). Craft states entering and leaving
 	 * hyperspace use the speed-boost scale formula (speed vs eg_max_speed); everything else the power-
 	 * margin formula (16 - redirects, engineOutputScale, throttle). */
-	uint8_t craft_state;        /* CraftData.craftState, XWA_SNAP_CRAFT_STATE_* */
+	uint8_t craft_state; /* CraftData.craftState, XWA_SNAP_CRAFT_STATE_* */
 	/* A dying craft (XWA_SNAP_CRAFT_STATE_DYING): the tick it started dying
 	 * (XwaSnapshot.effect_tick's counter) and the ticks that the game gave it.
 	 * lifetime_ticks is its time left. dying_ticks is 0 when the game made it
@@ -1450,7 +1450,7 @@ void XwaSnapshot_EmitAtlasSprite(int group_id, int index, int x, int y, int img_
 /* Emits a frontend video record: the current frame of the player in `slot`,
  * stretched over the rectangle x, y, width, height in 640x480 units. */
 void XwaSnapshot_EmitVideo(int slot, unsigned serial, float x, float y, float width, float height,
-							int keep_height);
+						   int keep_height);
 /* Moves the next sprite record by `frac_x`, `frac_y` 1/256 units, the
  * fractional part of a position that the game rounds to whole units. */
 void XwaSnapshot_SetNextSpriteFraction(int frac_x, int frac_y);

@@ -838,8 +838,8 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned in
 						}
 
 #ifdef XWA_MODERN
-						/* The swept test found the component's surface: the explosion's point and normal, before
-						   the classic code tests whether the craft was drawn. */
+						/* The swept test found the component's surface: the explosion's point and normal,
+						   before the classic code tests whether the craft was drawn. */
 						XwaEffectRecords_SetPointFromHit(record);
 #endif
 						if (g_objRenderState[relatedObjIdx].drawnThisFrame) {

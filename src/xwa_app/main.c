@@ -717,8 +717,8 @@ int main(int argc, char** argv) {
 	XwaModernFlightTiming_Configure(host_config.flight_simulation_step_ticks);
 	XwaFilmState_Configure(selected_mod);
 	XwaFilmBenchmark_Configure(launch.play_film, launch.benchmark_out, launch.record_audio,
-							   launch.film_pause_at, launch.film_capture, launch.film_frames, launch.film_benchmark,
-							   launch.state_hash_out);
+							   launch.film_pause_at, launch.film_capture, launch.film_frames,
+							   launch.film_benchmark, launch.state_hash_out);
 	XwaFilmBenchmark_RecordFlightFrames(launch.frame_times_out);
 	/* XwaRemaster_Init succeeded above, so the HD renderer is available. */
 	XwaModelSource_Configure(!host_config.force_opt_models);
@@ -896,8 +896,9 @@ int main(int argc, char** argv) {
 			if ((Aeron_XrEnabled() && !Aeron_XrFocused() && !XwaPort_InNetworkSession()) != headset_paused) {
 				headset_paused = !headset_paused;
 				Aeron_AudioSetPaused(paused || options_paused || headset_paused || debug_paused);
-				Aeron_LogInfo("xwa", "%s", headset_paused ? "paused: the headset doesn't have the focus"
-														  : "resumed: the headset has the focus");
+				Aeron_LogInfo("xwa", "%s",
+							  headset_paused ? "paused: the headset doesn't have the focus"
+											 : "resumed: the headset has the focus");
 			}
 			/* A frozen film runs no film steps either (film_benchmark.h). */
 			const int film_frozen = XwaFilmBenchmark_IsFrozen();
@@ -949,8 +950,8 @@ int main(int argc, char** argv) {
 			   render, which can wait for models or for the headset. */
 			const int frozen_frame_ready = !XwaRemaster_FrameWaits();
 			if (frozen_frame_ready && XwaFilmBenchmark_CaptureDue()) {
-				XwaFilmBenchmark_CaptureDone(
-					XwaRemaster_CaptureFlightFrame(XwaFilmBenchmark_CaptureName(), XwaFilmBenchmark_CaptureWantsHdr()));
+				XwaFilmBenchmark_CaptureDone(XwaRemaster_CaptureFlightFrame(
+					XwaFilmBenchmark_CaptureName(), XwaFilmBenchmark_CaptureWantsHdr()));
 			}
 			if (frozen_frame_ready && XwaFilmBenchmark_MeasurementDue()) {
 				XwaFilmBenchmark_MeasurementDone(XwaRemaster_BenchmarkFlightFrames());

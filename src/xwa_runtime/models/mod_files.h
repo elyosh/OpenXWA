@@ -34,8 +34,8 @@ XwaModFileResult XwaModFiles_Load(const char* path, int allowEmpty, AeronConfigF
 XwaModFileResult XwaModFiles_LoadWithBytes(const char* path, int allowEmpty, AeronConfigFile** out,
 										   uint8_t** bytes, size_t* size);
 
-/* Checks the mod file `path` like XwaModFiles_Load, without stopping the game. Returns 1 if the file is usable
-   or missing, and 0 with the reason in `message` otherwise. */
+/* Checks the mod file `path` like XwaModFiles_Load, without stopping the game. Returns 1 if the file is
+   usable or missing, and 0 with the reason in `message` otherwise. */
 int XwaModFiles_Check(const char* path, int allowEmpty, char* message, size_t messageSize);
 
 /* Stops the game because the mod's file `path` can't be used: `message` says why, at `line` (0: no line). */

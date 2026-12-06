@@ -62,7 +62,8 @@ static int XwaModernVideoOptions_IsValid(const XwaModernVideoOptions* options) {
 		   options->motion_blur_quality <= XWA_MODERN_MOTION_BLUR_HIGH &&
 		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_VERY_HIGH &&
 		   options->explosion_quality >= XWA_MODERN_EXPLOSIONS_PERFORMANCE &&
-		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH && isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
+		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH &&
+		   isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
 		   options->motion_blur_amount <= 1.0f && isfinite(options->bloom_amount) &&
 		   options->bloom_amount >= 0.0f && options->bloom_amount <= XWA_MODERN_BLOOM_AMOUNT_MAX &&
 		   options->sdr_gamma >= XWA_MODERN_SDR_GAMMA_2_2 &&

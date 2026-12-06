@@ -290,9 +290,10 @@ static float cmd_classic_rotation(const float transform[16]) {
 }
 
 /* The roll of `object`'s sprite in the CMD, whose rows are `rows`. */
-static float cmd_billboard_rotation(const XwaFlightObject* object, const float rows[9], const float transform[16]) {
-	return XwaBillboardRolls_Follow(&s_cmd_rolls, object->slot, object->signature, object->object_type, 0, rows,
-									cmd_classic_rotation(transform), NULL, NULL, NULL);
+static float cmd_billboard_rotation(const XwaFlightObject* object, const float rows[9],
+									const float transform[16]) {
+	return XwaBillboardRolls_Follow(&s_cmd_rolls, object->slot, object->signature, object->object_type, 0,
+									rows, cmd_classic_rotation(transform), NULL, NULL, NULL);
 }
 
 static void cmd_add_billboard(const XwaFlightObject* object, const float center[3], float rotation, int frame,
@@ -384,8 +385,8 @@ static void cmd_add_object_billboard(const XwaFlightObject* object, const XwaHud
 	if (!cmd_eye_matrix(crt, rows, target, object, 0, transform))
 		return;
 	const float center[3] = { transform[3], transform[7], transform[11] };
-	cmd_add_billboard(object, center, cmd_billboard_rotation(object, rows, transform), object->type_specific_0,
-					  object->object_type, 0, assets, crt);
+	cmd_add_billboard(object, center, cmd_billboard_rotation(object, rows, transform),
+					  object->type_specific_0, object->object_type, 0, assets, crt);
 }
 
 static int cmd_billboard_compare(const void* lhs, const void* rhs) {
@@ -394,10 +395,11 @@ static int cmd_billboard_compare(const void* lhs, const void* rhs) {
 	return a < b ? 1 : (a > b ? -1 : 0);
 }
 
-/* The corners of a sprite of an effect, from its billboard: its picture's top left, top right, bottom right and
-   bottom left. The default uvs put the picture's top left at the billboard's corner 2, its top right at 3, its
-   bottom right at 0. */
-static void cmd_sprite_corners(const CmdBillboard* b, const float right[2], const float up[2], float corners[4][3]) {
+/* The corners of a sprite of an effect, from its billboard: its picture's top left, top right, bottom right
+   and bottom left. The default uvs put the picture's top left at the billboard's corner 2, its top right at
+   3, its bottom right at 0. */
+static void cmd_sprite_corners(const CmdBillboard* b, const float right[2], const float up[2],
+							   float corners[4][3]) {
 	static const int order[4] = { 2, 3, 0, 1 };
 	for (int corner = 0; corner < 4; corner++) {
 		const int k = order[corner];
@@ -409,8 +411,8 @@ static void cmd_sprite_corners(const CmdBillboard* b, const float right[2], cons
 	}
 }
 
-/* An effect's colour without bloom: a colour above 1 is scaled down until its brightest channel is 1, which keeps
-   its hue. The item's colour already includes its opacity. */
+/* An effect's colour without bloom: a colour above 1 is scaled down until its brightest channel is 1, which
+   keeps its hue. The item's colour already includes its opacity. */
 static void cmd_effect_color(const XwaEffectItem* item, float out[3]) {
 	const float brightest = fmaxf(fmaxf(item->color[0], item->color[1]), item->color[2]);
 	const float scale = brightest > item->opacity && brightest > 0.0f ? item->opacity / brightest : 1.0f;
@@ -499,8 +501,8 @@ static void cmd_add_point_light(const XwaSnapshot* snapshot, const XwaFlightObje
 		light->color[i] = XwaRemaster_SrgbToLinear(color[i]) * intensity;
 }
 
-/* The lights of the emitters of the effects on the object in `owner_slot` (XWA_EFFECT_POINT_LIGHT_PARTICLES), in
-   the CMD's eye space, each once. */
+/* The lights of the emitters of the effects on the object in `owner_slot` (XWA_EFFECT_POINT_LIGHT_PARTICLES),
+   in the CMD's eye space, each once. */
 static void cmd_add_particle_lights(const XwaSnapshot* snapshot, const float rows[9],
 									const XwaFlightObject* target, uint16_t owner_slot) {
 	for (int i = 0; i < XwaEffectLayers_LightCount(); i++) {
@@ -541,7 +543,8 @@ static void cmd_add_particle_lights(const XwaSnapshot* snapshot, const float row
 
 /* The effects' rings of particles, moved into the CMD's eye space: a point of the world goes to
    rows * (point - target) + (0, 0, camera distance). */
-static void cmd_add_particle_rings(const XwaSnapshot* snapshot, const float rows[9], const XwaFlightObject* target) {
+static void cmd_add_particle_rings(const XwaSnapshot* snapshot, const float rows[9],
+								   const XwaFlightObject* target) {
 	for (int i = 0; i < XwaEffectLayers_ParticleRingCount(); i++) {
 		AeronSceneParticlesDesc desc = *XwaEffectLayers_ParticleRing(i);
 		double origin[3];
@@ -563,9 +566,10 @@ static void cmd_add_particle_rings(const XwaSnapshot* snapshot, const float rows
 	}
 }
 
-/* The effects' ribbons on the object in slot `slot`, such as a warhead's trail, moved into the CMD's eye space as
-   cmd_add_particle_rings moves the particles. */
-static void cmd_add_ribbons(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target, uint16_t slot) {
+/* The effects' ribbons on the object in slot `slot`, such as a warhead's trail, moved into the CMD's eye
+   space as cmd_add_particle_rings moves the particles. */
+static void cmd_add_ribbons(const XwaHudCrt* crt, const float rows[9], const XwaFlightObject* target,
+							uint16_t slot) {
 	static AeronSceneRibbonPoint points[AERON_SCENE_RIBBON_MAX_POINTS];
 	const XwaEffectRibbonPoint* from = XwaEffectLayers_RibbonPoints();
 	const float distance = cmd_camera_distance(crt);
@@ -573,22 +577,26 @@ static void cmd_add_ribbons(const XwaHudCrt* crt, const float rows[9], const Xwa
 		const XwaEffectRibbon* r = XwaEffectLayers_Ribbon(i);
 		if (r->source_slot != slot)
 			continue;
-		const int n = r->point_count < AERON_SCENE_RIBBON_MAX_POINTS ? r->point_count : AERON_SCENE_RIBBON_MAX_POINTS;
+		const int n =
+			r->point_count < AERON_SCENE_RIBBON_MAX_POINTS ? r->point_count : AERON_SCENE_RIBBON_MAX_POINTS;
 		for (int k = 0; k < n; k++) {
 			const XwaEffectRibbonPoint* p = &from[r->first_point + k];
 			const float delta[3] = { (float)(p->world[0] - (double)target->world_pos[0]),
 									 (float)(p->world[1] - (double)target->world_pos[1]),
 									 (float)(p->world[2] - (double)target->world_pos[2]) };
 			for (int a = 0; a < 3; a++)
-				points[k].pos[a] = rows[a * 3] * delta[0] + rows[a * 3 + 1] * delta[1] + rows[a * 3 + 2] * delta[2];
+				points[k].pos[a] =
+					rows[a * 3] * delta[0] + rows[a * 3 + 1] * delta[1] + rows[a * 3 + 2] * delta[2];
 			points[k].pos[2] += distance;
 			points[k].half_width = p->half_width;
 			points[k].v = p->v;
 			memcpy(points[k].color, p->color, sizeof points[k].color);
 		}
-		const AeronSceneRibbonDesc d = {
-			.pool = XwaEffectLayers_Pool(), .flipbook = r->flat, .picture = r->image, .points = points, .point_count = n
-		};
+		const AeronSceneRibbonDesc d = { .pool = XwaEffectLayers_Pool(),
+										 .flipbook = r->flat,
+										 .picture = r->image,
+										 .points = points,
+										 .point_count = n };
 		AeronScene_AddRibbon(s_cmd.scene, &d);
 	}
 }
@@ -864,7 +872,8 @@ void XwaRemasterHudCmd_Prepare(AeronCommandBuffer* cmd, const XwaSnapshot* snaps
 	uint32_t light_count =
 		XwaRemaster_ReadGameDirLights(snapshot->dir_lights, snapshot->dir_light_count, lights);
 	const XwaTargetDisplay* display = XwaCraftHud_TargetDisplay();
-	/* With edges, the display is empty while the target is dying (cmd_draw_edges): no effects are drawn then. */
+	/* With edges, the display is empty while the target is dying (cmd_draw_edges): no effects are drawn then.
+	 */
 	const int dying = target->has_craft && target->craft_state == XWA_SNAP_CRAFT_STATE_DYING;
 	const int effects = !(display->style == XWA_TARGET_DISPLAY_EDGES && dying);
 	if (display->style == XWA_TARGET_DISPLAY_EDGES) {

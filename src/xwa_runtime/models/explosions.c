@@ -31,14 +31,16 @@ static void Explosions_ReadDestroyedObjects(const AeronConfigNode* group) {
 		int32_t ticks;
 
 		if (strcmp(key, "stop_ms") != 0) {
-			Aeron_LogWarn("xwa.models", "%s:%d: explosions.destroyed_objects.%s isn't a setting. It is ignored",
+			Aeron_LogWarn("xwa.models",
+						  "%s:%d: explosions.destroyed_objects.%s isn't a setting. It is ignored",
 						  XWA_FLIGHT_CONFIG_PATH, AeronConfigNode_Line(child), key);
 		} else if (!XwaUnits_Read(child, XWA_UNIT_MILLISECONDS, 0, EXPLOSIONS_MAX_TICKS, &ticks)) {
-			Aeron_LogWarn("xwa.models",
-						  "%s:%d: explosions.destroyed_objects.stop_ms must be a number of milliseconds from 0 "
-						  "to %.0f. It is ignored",
-						  XWA_FLIGHT_CONFIG_PATH, AeronConfigNode_Line(child),
-						  XwaUnits_FromGame(XWA_UNIT_MILLISECONDS, (double)EXPLOSIONS_MAX_TICKS));
+			Aeron_LogWarn(
+				"xwa.models",
+				"%s:%d: explosions.destroyed_objects.stop_ms must be a number of milliseconds from 0 "
+				"to %.0f. It is ignored",
+				XWA_FLIGHT_CONFIG_PATH, AeronConfigNode_Line(child),
+				XwaUnits_FromGame(XWA_UNIT_MILLISECONDS, (double)EXPLOSIONS_MAX_TICKS));
 		} else {
 			s_hasStop = 1;
 			s_stopTicks = (uint16_t)ticks;

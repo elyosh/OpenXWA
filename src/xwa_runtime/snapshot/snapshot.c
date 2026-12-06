@@ -1064,7 +1064,7 @@ void XwaSnapshot_EmitAtlasSprite(int group_id, int index, int x, int y, int img_
 }
 
 void XwaSnapshot_EmitVideo(int slot, unsigned serial, float x, float y, float width, float height,
-							int keep_height) {
+						   int keep_height) {
 	XwaSnapshot* s = wr();
 	if (s->draw_2d_count >= XWA_SNAP_MAX_DRAWS_2D) {
 		s->dropped_records++;

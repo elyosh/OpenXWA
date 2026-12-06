@@ -22,8 +22,8 @@ typedef struct BakeSpriteOptions {
 	const char* list_filter; /* only frontres files matching this */
 	int group_filter;        /* only this DAT group (-1 = all) */
 	bool dat_only;           /* skip the frontres pass */
-	/* The frames' rgba is premultiplied (the sRGB encoding of the premultiplied linear colour), not straight: the KTX2
-	 * pages store it as it is. The PNG pages are written as they are too. */
+	/* The frames' rgba is premultiplied (the sRGB encoding of the premultiplied linear colour), not straight:
+	 * the KTX2 pages store it as it is. The PNG pages are written as they are too. */
 	bool premultiplied;
 } BakeSpriteOptions;
 

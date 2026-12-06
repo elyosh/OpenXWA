@@ -27,8 +27,8 @@ typedef struct XwaEffectEditorHooks {
 } XwaEffectEditorHooks;
 
 void XwaEffectEditor_SetHooks(const XwaEffectEditorHooks* hooks);
-/* Returns whether it can open now: in flight, with the overlay shown, not on the map or in hyperspace, and not
-   in a network session, where the debug pause doesn't pause and the test craft would change the game. */
+/* Returns whether it can open now: in flight, with the overlay shown, not on the map or in hyperspace, and
+   not in a network session, where the debug pause doesn't pause and the test craft would change the game. */
 int XwaEffectEditor_CanOpen(void);
 int XwaEffectEditor_Open(void);
 void XwaEffectEditor_Close(void);

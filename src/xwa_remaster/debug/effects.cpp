@@ -384,8 +384,8 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		int ribbons = 0, ribbon_points = 0, ribbons_hidden = 0;
 		XwaEffectLayers_RibbonCounts(&ribbons, &ribbon_points, &ribbons_hidden);
 		if (ribbons_hidden > 0)
-			ImGui::Text("%d ribbons with %d points; %d hidden by the Missile Trails option", ribbons, ribbon_points,
-						ribbons_hidden);
+			ImGui::Text("%d ribbons with %d points; %d hidden by the Missile Trails option", ribbons,
+						ribbon_points, ribbons_hidden);
 		else
 			ImGui::Text("%d ribbons with %d points", ribbons, ribbon_points);
 		ImGui::SetItemTooltip(
@@ -394,12 +394,14 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		XwaEffectParticleCounts particles;
 		XwaEffectLayers_ParticleCounts(&particles);
 		if (particles.rings) {
-			ImGui::Text("Particles: %d alive, %d in the preview, %d in the cockpit; %d born by %d emitters; %d carry "
-						"a trail",
-						particles.alive[0], particles.alive[1], particles.alive[2], particles.births,
-						particles.emitters, particles.carriers);
+			ImGui::Text(
+				"Particles: %d alive, %d in the preview, %d in the cockpit; %d born by %d emitters; %d carry "
+				"a trail",
+				particles.alive[0], particles.alive[1], particles.alive[2], particles.births,
+				particles.emitters, particles.carriers);
 			ImGui::SetItemTooltip(
-				"Alive: the particles of the game's ring that may still be alive, of the preview's and of the\n"
+				"Alive: the particles of the game's ring that may still be alive, of the preview's and of "
+				"the\n"
 				"cockpit's.\n"
 				"Born: this frame's births, and the emitters that made them.\n"
 				"Carry a trail: the particles whose trail is being made, moved on the CPU.");
@@ -434,8 +436,9 @@ static void xwa_explosion_causes(const XwaSnapshot* snap) {
 		}
 		ImGui::EndTable();
 	}
-	ImGui::SetItemTooltip("Events, since this window opened: the explosions that the game didn't make because it\n"
-						  "had no free slot, and for the causes without an explosion, the events.");
+	ImGui::SetItemTooltip(
+		"Events, since this window opened: the explosions that the game didn't make because it\n"
+		"had no free slot, and for the causes without an explosion, the events.");
 	if (ImGui::TreeNode("Explosions")) {
 		if (ImGui::BeginTable("explosion_list", 10,
 							  ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
@@ -526,7 +529,8 @@ static void xwa_explosion_files(void) {
 	const char* message = "";
 	const int problems = XwaEffectLayers_ReloadProblems(&message);
 	if (problems != 0 && message[0] != '\0') {
-		ImGui::PushStyleColor(ImGuiCol_Text, problems < 0 ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, problems < 0 ? ImVec4(1.0f, 0.4f, 0.4f, 1.0f)
+														  : ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
 		ImGui::TextWrapped("%s", message);
 		ImGui::PopStyleColor();
 	}
@@ -563,9 +567,11 @@ static void xwa_explosion_lighting(void) {
 	ImGui::SetItemTooltip("At this exposure, the explosions look as their author made them: their fire,\n"
 						  "their lit smoke and their light on ships. Higher makes them brighter.\n"
 						  "15 is the game's usual sunlit exposure.");
-	changed |= ImGui::SliderFloat("Smoke lighting", &p.smoke_lighting, 0.01f, 100.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SetItemTooltip("How brightly lights brighten the smoke: 1 lights it with the key light as it was baked.\n"
-						  "The sun, the point lights and the ambient light keep their proportions.");
+	changed |= ImGui::SliderFloat("Smoke lighting", &p.smoke_lighting, 0.01f, 100.0f, "%.3f",
+								  ImGuiSliderFlags_Logarithmic);
+	ImGui::SetItemTooltip(
+		"How brightly lights brighten the smoke: 1 lights it with the key light as it was baked.\n"
+		"The sun, the point lights and the ambient light keep their proportions.");
 	changed |= ImGui::SliderFloat("Explosion light", &p.light, 0.0f, 4.0f, "%.2f");
 	ImGui::SetItemTooltip("Their light on ships relative to their fire as drawn: 1 matches the fire.");
 	ImGui::SeparatorText("Light on the smoke");
@@ -580,7 +586,8 @@ static void xwa_explosion_lighting(void) {
 	{
 		float sun[3] = { 0.0f, 0.0f, 0.0f }, fitted = 0.0f;
 		XwaLitExplosions_Lighting(sun, &fitted);
-		ImGui::TextDisabled("Key light %.3g %.3g %.3g W/m2; fitted light %.3g W/m2", sun[0], sun[1], sun[2], fitted);
+		ImGui::TextDisabled("Key light %.3g %.3g %.3g W/m2; fitted light %.3g W/m2", sun[0], sun[1], sun[2],
+							fitted);
 	}
 	if (XwaDebug_ResetButton("Reset##lighting")) {
 		XwaRemasterFlight_GetLitExplosionsDefault(&p);
@@ -634,10 +641,11 @@ static void xwa_explosion_volumes(void) {
 	ImGui::Text("Index regions: %d / %d", st.regions_used, st.regions);
 	ImGui::Text("Levels on the GPU: %d, waiting: %d", st.resident, st.waiting);
 	ImGui::Text("Copied this frame: %u copies, %.2f MB", st.copies, st.copied_bytes / 1e6);
-	ImGui::Text("Since the start: %llu overflows, %llu late, %.0f MB copied", (unsigned long long)st.overflows,
-				(unsigned long long)st.late, st.copied_total / 1e6);
-	ImGui::SetItemTooltip("Overflows: levels that didn't fit in the pool (drawn coarser meanwhile).\n"
-						  "Late: explosions shown on the frame before, as the next one wasn't on the GPU yet.");
+	ImGui::Text("Since the start: %llu overflows, %llu late, %.0f MB copied",
+				(unsigned long long)st.overflows, (unsigned long long)st.late, st.copied_total / 1e6);
+	ImGui::SetItemTooltip(
+		"Overflows: levels that didn't fit in the pool (drawn coarser meanwhile).\n"
+		"Late: explosions shown on the frame before, as the next one wasn't on the GPU yet.");
 }
 
 void XwaDebugEffects_Register(void) {

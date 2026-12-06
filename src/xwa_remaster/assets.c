@@ -104,8 +104,8 @@ typedef struct GroupSlot {
 	AeronSpriteAtlas atlas;
 	AeronRuntimeAtlas frontend_original_atlas;
 	AeronRuntimeAtlas flight_original_atlas;
-	/* The flight image cache's entry of each page of its mod atlas, kept once found while the group is resident
-	   (assets_kept_page), and cleared when it's released. NULL until the first lookup. */
+	/* The flight image cache's entry of each page of its mod atlas, kept once found while the group is
+	   resident (assets_kept_page), and cleared when it's released. NULL until the first lookup. */
 	const AeronImageCacheEntry** flight_pages;
 } GroupSlot;
 
@@ -500,12 +500,13 @@ static int assets_frontend_group_frame(XwaRemasterAssets* a, GroupSlot* s, int f
 	return assets_find_texture(a->frontend_images, path, out) && apply_atlas_frame(&s->atlas, frame, out);
 }
 
-/* Where the flight image cache's entry of page `page` of an atlas of `page_count` pages is kept, in `*kept`, which is
- * made on first use; NULL for a page out of range or when there's no memory. Drawing looks up an image for every
- * particle and sprite of every frame, and finding a page by its path means building the path and comparing it with
- * every path in the cache: keeping the entry saves both. An entry is only kept while its pages stay loaded, so the
- * caller clears `*kept` when it invalidates them. */
-static const AeronImageCacheEntry** assets_kept_page(const AeronImageCacheEntry*** kept, int page_count, int page) {
+/* Where the flight image cache's entry of page `page` of an atlas of `page_count` pages is kept, in `*kept`,
+ * which is made on first use; NULL for a page out of range or when there's no memory. Drawing looks up an
+ * image for every particle and sprite of every frame, and finding a page by its path means building the path
+ * and comparing it with every path in the cache: keeping the entry saves both. An entry is only kept while
+ * its pages stay loaded, so the caller clears `*kept` when it invalidates them. */
+static const AeronImageCacheEntry** assets_kept_page(const AeronImageCacheEntry*** kept, int page_count,
+													 int page) {
 	if (page < 0 || page >= page_count)
 		return NULL;
 	if (!*kept)
@@ -977,7 +978,6 @@ void XwaRemasterAssets_CommitFlightTextures(XwaRemasterAssets* a, uint64_t gener
 	Aeron_LogVerbose("xwa.remaster", "flight texture assets committed: generation=%llu",
 					 (unsigned long long)a->texture_asset_generation);
 }
-
 
 const char* XwaRemasterAssets_GroupArt(const XwaRemasterAssets* a, int group) {
 	return a ? assets_group_source(a, group) : "";

@@ -75,8 +75,8 @@ typedef struct XwaEffectRange {
 typedef struct XwaEffectLength {
 	uint8_t of_source;
 	/* a flat flipbook's size only: the length is per pixel of its pictures, of an image group's widest image
-	   at its atlas size (classic_w), so a mod's bigger images draw bigger. XwaEffectCopyTiming.size_m, and so the speed that
-	   follows the size and the light's power_w_per_m, leave this factor out. */
+	   at its atlas size (classic_w), so a mod's bigger images draw bigger. XwaEffectCopyTiming.size_m, and so
+	   the speed that follows the size and the light's power_w_per_m, leave this factor out. */
 	uint8_t per_pixel;
 	/* for of_source: the source's length is divided by the count of the explosion's series
 	   (XwaExplosionRecord.count). A breakup cloud's 1 to 4 explosions, or 6 for the Super Star Destroyer,
@@ -113,8 +113,8 @@ typedef enum XwaEffectLayerKind {
 	XWA_EFFECT_LAYER_VARIANTS,
 } XwaEffectLayerKind;
 
-/* A fact of a layer's `when` (XwaEffectLayer.when): the layer is drawn whatever it is, only when it's true, or
- * only when it's false. */
+/* A fact of a layer's `when` (XwaEffectLayer.when): the layer is drawn whatever it is, only when it's true,
+ * or only when it's false. */
 typedef enum XwaEffectWhen {
 	XWA_EFFECT_WHEN_ALWAYS = 0,
 	XWA_EFFECT_WHEN_TRUE,
@@ -124,8 +124,8 @@ typedef enum XwaEffectWhen {
 /* The facts that a layer's `when` tests (XwaEffectLayer.when). */
 typedef enum XwaEffectFact {
 	XWA_EFFECT_FACT_OBJECT = 0, /* the game placed an explosion object for the event */
-	/* the game found the face where it happened, with its normal (XWA_EXPLOSION_RECORD_HAS_NORMAL): false for a
-	   hit on the model's box, and for a component whose swept test found nothing */
+	/* the game found the face where it happened, with its normal (XWA_EXPLOSION_RECORD_HAS_NORMAL): false for
+	   a hit on the model's box, and for a component whose swept test found nothing */
 	XWA_EFFECT_FACT_SURFACE,
 	XWA_EFFECT_FACT_HULL_MARK, /* the hit left a new mark on the hull */
 	XWA_EFFECT_FACT_COUNT
@@ -186,9 +186,9 @@ typedef struct XwaEffectLayer {
 	/* a flat flipbook: the image group, or 0 for a flat flipbook file; flash, shockwave and ribbon: the image
 	   group (0 for none) and the image in it, from 1 */
 	int image_group, frame;
-	/* a flat flipbook, and flash, shockwave or ribbon with an image: the flat flipbook it shows; volume without a
-	   `fallback`: its flat flipbook, which it draws where it gets no volume. An index for XwaEffects_FlatAt, or
-	   -1. */
+	/* a flat flipbook, and flash, shockwave or ribbon with an image: the flat flipbook it shows; volume
+	   without a `fallback`: its flat flipbook, which it draws where it gets no volume. An index for
+	   XwaEffects_FlatAt, or -1. */
 	int flat;
 	XwaEffectRange count; /* how many copies, whole numbers */
 	/* -1, or a mesh type (AERON_FLIGHT_MESH_TYPES): then the layer has one copy per mesh of that type in its
@@ -267,9 +267,9 @@ typedef struct XwaEffectLayer {
 } XwaEffectLayer;
 
 /* A light's colour, power and size: a light of the `lights` section, or one written in an effect's or an
- * emitter's `light`. Its time starts when the effect starts, or for an emitter's light, when the emitter starts.
- * An emitter's light ends when the emitter's last particle dies. An effect's light without a curve ends when the
- * effect's last layer ends. */
+ * emitter's `light`. Its time starts when the effect starts, or for an emitter's light, when the emitter
+ * starts. An emitter's light ends when the emitter's last particle dies. An effect's light without a curve
+ * ends when the effect's last layer ends. */
 typedef struct XwaEffectLightDefinition {
 	/* Without a curve (curve_count 0): power_w watts of the linear colour `color`, until the light ends. With
 	   `fade`, the power drops to 0 at the end. With a curve: the linear colour and the power in watts at
@@ -287,7 +287,7 @@ typedef struct XwaEffectLightDefinition {
 
 /* What an emitter's particles look like. */
 typedef enum XwaEffectLookKind {
-	XWA_EFFECT_LOOK_NONE = 0, /* nothing: its particles only carry their trails */
+	XWA_EFFECT_LOOK_NONE = 0,        /* nothing: its particles only carry their trails */
 	XWA_EFFECT_LOOK_SIXWAY_FLIPBOOK, /* six-way flipbooks, named in look_assets */
 	/* flat flipbooks: image groups of look_groups, or where it's 0, the flat flipbook
 	   flipbooks/<look_assets>.yaml */
@@ -303,14 +303,15 @@ typedef enum XwaEffectEmitDirection {
 
 /* How a particle plays its look. */
 typedef enum XwaEffectPlay {
-	XWA_EFFECT_PLAY_LIFE = 0,     /* play_rate times the flipbook or the pictures over its life: once with 1 */
-	XWA_EFFECT_PLAY_SPEED,        /* a flipbook file at play_rate times its speed */
+	XWA_EFFECT_PLAY_LIFE = 0, /* play_rate times the flipbook or the pictures over its life: once with 1 */
+	XWA_EFFECT_PLAY_SPEED,    /* a flipbook file at play_rate times its speed */
 	XWA_EFFECT_PLAY_FRAMES_PER_S, /* an image group's pictures at play_rate a second */
 } XwaEffectPlay;
 
 /* An emitter of particles, as the file gives it (15.3 and 15.4 of the effects' keys). Times are in
- * milliseconds and angles in degrees. Vectors are in the effect's axes: x right, y up, z forward. Each range is
- * drawn for each copy of its layer (the emitter's own values) or for each particle (the particles' values). */
+ * milliseconds and angles in degrees. Vectors are in the effect's axes: x right, y up, z forward. Each range
+ * is drawn for each copy of its layer (the emitter's own values) or for each particle (the particles'
+ * values). */
 typedef struct XwaEffectEmitter {
 	char name[XWA_EFFECT_NAME_MAX]; /* "" for a layer's own emitter */
 	/* the look: its kind, its flipbook, whether it loops (a flipbook file: from loop_from_ms to
@@ -376,8 +377,8 @@ typedef struct XwaEffectEmitter {
 typedef enum XwaEffectLightFrom {
 	XWA_EFFECT_LIGHT_NONE = 0,
 	XWA_EFFECT_LIGHT_FLIPBOOK, /* `from: flipbook`: the light curve of the effect's first six-way flipbook */
-	XWA_EFFECT_LIGHT_VOLUME, /* the light curve of the effect's first volume */
-	XWA_EFFECT_LIGHT_DEFINED, /* `definition`: the effect's own curve, or a light of the `lights` section */
+	XWA_EFFECT_LIGHT_VOLUME,   /* the light curve of the effect's first volume */
+	XWA_EFFECT_LIGHT_DEFINED,  /* `definition`: the effect's own curve, or a light of the `lights` section */
 } XwaEffectLightFrom;
 
 /* The light of an effect, placed at the explosion. */
@@ -431,8 +432,8 @@ typedef struct XwaEffect {
 	char name[XWA_EFFECT_NAME_MAX];
 	/* `lifetime_ms`: how long the game keeps the explosion. Without it, the explosion lasts as long as its
 	   layers play (XwaEffects_LifetimeTicks). With `lifetime_ms: flipbook`, lifetime_flipbook is 1, and the
-	   explosion lasts as long as its six-way and flat flipbook files play. An effect that shows none ends after
-	   the last image of the image group that the game picked, as in the original. */
+	   explosion lasts as long as its six-way and flat flipbook files play. An effect that shows none ends
+	   after the last image of the image group that the game picked, as in the original. */
 	uint8_t has_lifetime, lifetime_flipbook;
 	XwaEffectRange lifetime_ms;
 	XwaEffectLight light;
@@ -475,8 +476,9 @@ typedef struct XwaEffectPick {
  * flipbooks and volumes that the effects use. */
 void XwaEffects_Init(void);
 void XwaEffects_Shutdown(void);
-/* Counts the images of the image groups that the flat flipbook layers show, for a mission: the mission can bring its
- * own images for an image group (mission_art.h). Call it when a mission loads, after its art is known. */
+/* Counts the images of the image groups that the flat flipbook layers show, for a mission: the mission can
+ * bring its own images for an image group (mission_art.h). Call it when a mission loads, after its art is
+ * known. */
 void XwaEffects_LoadMission(void);
 /* Reads the effect files again during a flight (the debug window's Reload). Model rules are resolved again,
  * and living explosions and dying craft get their effects picked again. Their lifetimes don't change. If the
@@ -578,8 +580,8 @@ void XwaEffects_ReadModelSettings(unsigned int objectType, const char* path,
 
 /* Returns how many game ticks (4 ms) the game keeps the explosion that `record` describes, from its start:
  * the effect's `lifetime_ms`, or else the time until its last layer that doesn't loop ends. With
- * `lifetime_ms: flipbook`, only the layers that play a six-way or flat flipbook file count. Returns 0 when the
- * record has no effect or no such layer ends: the explosion then ends after the last image of its image
+ * `lifetime_ms: flipbook`, only the layers that play a six-way or flat flipbook file count. Returns 0 when
+ * the record has no effect or no such layer ends: the explosion then ends after the last image of its image
  * group, as in the original game. `explosion_id` is as for XwaEffects_Pick. The game calls it when the
  * explosion starts. */
 uint32_t XwaEffects_LifetimeTicks(const XwaExplosionRecord* record, uint32_t explosion_id);
@@ -633,8 +635,8 @@ int XwaEffects_LayerWhen(int layer_index, const XwaExplosionRecord* record, int 
 
 /* These list what the effects use, each once, so that it can be loaded with a mission: the six-way
  * flipbooks of the six-way flipbook layers and of the emitters' looks; the flat flipbooks of the flat
- * flipbook layers, of the flash, shockwave and ribbon layers' images, of the volume layers without a `fallback` and of the
- * emitters' looks; and the volumes. */
+ * flipbook layers, of the flash, shockwave and ribbon layers' images, of the volume layers without a
+ * `fallback` and of the emitters' looks; and the volumes. */
 int XwaEffects_SixwayCount(void);
 const char* XwaEffects_SixwayAt(int index);
 

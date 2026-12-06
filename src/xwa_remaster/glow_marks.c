@@ -466,7 +466,8 @@ static void flash_projection(const XwaGlowMark* mark, const AeronSceneMesh* mesh
 		const double scale = (double)inv_scales[axis] * uv_xform[2 + axis];
 		/* Mesh vertices are in metres and the mark is in OPT units. */
 		for (int coordinate_axis = 0; coordinate_axis < 3; coordinate_axis++) {
-			rows[axis][coordinate_axis] = (float)(on_plane[coordinate_axis] * AERON_OPT_UNITS_PER_METER * scale);
+			rows[axis][coordinate_axis] =
+				(float)(on_plane[coordinate_axis] * AERON_OPT_UNITS_PER_METER * scale);
 		}
 		rows[axis][3] = (float)(uv_xform[axis] - center * scale);
 	}

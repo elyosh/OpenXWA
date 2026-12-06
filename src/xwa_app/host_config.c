@@ -672,7 +672,8 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 	value = 0;
 	if (!host_config_named_value(config, "video.explosion_quality", explosion_quality_names,
 								 sizeof explosion_quality_names / sizeof explosion_quality_names[0], &value,
-								 XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY, override_mask, error, error_size)) {
+								 XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY, override_mask, error,
+								 error_size)) {
 		return 0;
 	}
 	out->explosion_quality = (XwaModernExplosionQuality)value;
@@ -1202,9 +1203,10 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 		options->motion_blur_quality > XWA_MODERN_MOTION_BLUR_HIGH ||
 		options->fog_quality < XWA_MODERN_FOG_LOW || options->fog_quality > XWA_MODERN_FOG_VERY_HIGH ||
 		options->explosion_quality < XWA_MODERN_EXPLOSIONS_PERFORMANCE ||
-		options->explosion_quality > XWA_MODERN_EXPLOSIONS_HIGH || !isfinite(options->motion_blur_amount) || options->motion_blur_amount < 0.0f ||
-		options->motion_blur_amount > 1.0f || !isfinite(options->bloom_amount) ||
-		options->bloom_amount < 0.0f || options->bloom_amount > XWA_MODERN_BLOOM_AMOUNT_MAX ||
+		options->explosion_quality > XWA_MODERN_EXPLOSIONS_HIGH || !isfinite(options->motion_blur_amount) ||
+		options->motion_blur_amount < 0.0f || options->motion_blur_amount > 1.0f ||
+		!isfinite(options->bloom_amount) || options->bloom_amount < 0.0f ||
+		options->bloom_amount > XWA_MODERN_BLOOM_AMOUNT_MAX ||
 		options->sdr_gamma < XWA_MODERN_SDR_GAMMA_2_2 || options->sdr_gamma > XWA_MODERN_SDR_GAMMA_SRGB ||
 		options->paper_white < XWA_MODERN_PAPER_WHITE_AUTO ||
 		options->paper_white > XWA_MODERN_PAPER_WHITE_400 || !isfinite(options->hud_scale) ||

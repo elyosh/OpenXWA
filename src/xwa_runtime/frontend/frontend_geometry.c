@@ -390,8 +390,8 @@ static XwaGeometryAtlas* geometry_read_atlas(const char* path, int needs_id) {
 /* Reads a video's YAML file. Returns NULL when the file is missing or has an
  * error, which is logged. */
 static XwaGeometryAtlas* geometry_read_video(const char* path) {
-	static const char* const keys[] = { "video",       "size",   "offset", "classic_frames", "fps", "layout",
-										"keep_aspect", NULL };
+	static const char* const keys[] = { "video", "size",   "offset",      "classic_frames",
+										"fps",   "layout", "keep_aspect", NULL };
 	AeronConfigFile* file = NULL;
 	const AeronConfigNode* root;
 	const AeronConfigNode* value;

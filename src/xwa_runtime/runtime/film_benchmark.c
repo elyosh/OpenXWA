@@ -278,8 +278,10 @@ void XwaFilmBenchmark_NoteSimStep(void) {
 	record = &s_stateHashes[s_stateHashCount++];
 	record->gameTime = g_gameTime;
 	record->objects = Aeron_Xxh64(s_stateBuffer, sections.objectsEnd, 0);
-	record->mission = Aeron_Xxh64(s_stateBuffer + sections.objectsEnd, sections.missionEnd - sections.objectsEnd, 0);
-	record->players = Aeron_Xxh64(s_stateBuffer + sections.missionEnd, sections.playersEnd - sections.missionEnd, 0);
+	record->mission =
+		Aeron_Xxh64(s_stateBuffer + sections.objectsEnd, sections.missionEnd - sections.objectsEnd, 0);
+	record->players =
+		Aeron_Xxh64(s_stateBuffer + sections.missionEnd, sections.playersEnd - sections.missionEnd, 0);
 	record->extension = Aeron_Xxh64(s_stateBuffer + sections.playersEnd, size - sections.playersEnd, 0);
 	record->all = Aeron_Xxh64(s_stateBuffer, size, 0);
 }
@@ -484,10 +486,10 @@ static void FilmBenchmark_WriteStateHashes(void) {
 								 (unsigned long long)record->mission, (unsigned long long)record->players,
 								 (unsigned long long)record->extension, (unsigned long long)record->all);
 	}
-	Aeron_LogInfo("xwa.benchmark", "film benchmark: state hash of %zu film steps, game time %d to %d: %016llx",
-				  s_stateHashCount, (int)s_stateHashes[0].gameTime,
-				  (int)s_stateHashes[s_stateHashCount - 1].gameTime,
-				  (unsigned long long)Aeron_Xxh64(stepHashes, s_stateHashCount * sizeof *stepHashes, 0));
+	Aeron_LogInfo(
+		"xwa.benchmark", "film benchmark: state hash of %zu film steps, game time %d to %d: %016llx",
+		s_stateHashCount, (int)s_stateHashes[0].gameTime, (int)s_stateHashes[s_stateHashCount - 1].gameTime,
+		(unsigned long long)Aeron_Xxh64(stepHashes, s_stateHashCount * sizeof *stepHashes, 0));
 	if (AeronVfs_WriteAllAtomic(Aeron_GetVfs(), AERON_VFS_ROOT_USER, s_stateHashPath, text, used)) {
 		Aeron_LogInfo("xwa.benchmark", "film benchmark: wrote %s", s_stateHashPath);
 	} else {
@@ -754,8 +756,8 @@ void XwaFilmBenchmark_CaptureDone(int ok) {
 			s_freezeRequested = 1;
 			return;
 		}
-		Aeron_LogInfo("xwa.benchmark", "film benchmark: captured %d film steps, film time %d to %d", s_frameIndex,
-					  (int)s_firstFrameTime, (int)g_filmStepInputTimestamp);
+		Aeron_LogInfo("xwa.benchmark", "film benchmark: captured %d film steps, film time %d to %d",
+					  s_frameIndex, (int)s_firstFrameTime, (int)g_filmStepInputTimestamp);
 	}
 	s_captured = 1;
 	if (!s_measure) {

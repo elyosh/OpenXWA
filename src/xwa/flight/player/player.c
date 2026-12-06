@@ -3623,7 +3623,8 @@ void Player_UpdateParticipationState(void) {
 							Mission_ProcessFlightGroupWaveCompletion(pl->boundFlightGroupIdx);
 #ifdef XWA_MODERN
 							if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&
-								 !XwaMissionSettings_PlayerWavesAnyMission() && !g_provingGroundsModeActive) ||
+								 !XwaMissionSettings_PlayerWavesAnyMission() &&
+								 !g_provingGroundsModeActive) ||
 								Player_BindToAvailableCraft(p, 0xFFFFu, 0, 0)) {
 #else
 							if ((g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH &&

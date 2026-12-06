@@ -157,8 +157,9 @@ static bool XwaVideoPage_FlightRendering(AeronUiContext* ui, XwaModernVideoOptio
 		options->explosion_quality = (XwaModernExplosionQuality)index;
 		changed = true;
 	}
-	AeronUi_Help(ui, "Automatic draws the explosions a little less sharp in heavy scenes, so the frame rate holds. "
-					 "Performance does it sooner. High always draws them at full detail.");
+	AeronUi_Help(
+		ui, "Automatic draws the explosions a little less sharp in heavy scenes, so the frame rate holds. "
+			"Performance does it sooner. High always draws them at full detail.");
 	/* As for the motion blur amount, a config.yaml value between two steps
 	   is kept until the player moves the slider. */
 	int bloom = (int)lroundf(options->bloom_amount * 100.0f);

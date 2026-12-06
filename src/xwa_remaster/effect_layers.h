@@ -3,8 +3,8 @@
 
 /* Draws the effects (xwa_runtime/models/effects.h) in the HD renderer. Each frame, this
  * module works out where each layer of each effect is, how big it is and what it shows, and gives the flight
- * renderer a list of items to draw, the effects' lights, their lens flares, their volume layers and their rings
- * of particles.
+ * renderer a list of items to draw, the effects' lights, their lens flares, their volume layers and their
+ * rings of particles.
  *
  * An effect starts when its explosion first appears in a snapshot. Its layers' copies and their random values
  * are made then, once, from a hash of the explosion's slot and start tick, so a film always looks the same.
@@ -25,12 +25,12 @@
  *
  * A particles layer's emitters write each particle once, when it's born, into a ring of particles
  * (aeron/scene/particles.h), which moves and draws them on the GPU: one ring for the game's effects, on the
- * game's clock, and one for the debug window's preview, on its clock. The births are worked out once per frame
- * for every view. An emitter keeps emitting while no view sees it; one far away emits less.
+ * game's clock, and one for the debug window's preview, on its clock. The births are worked out once per
+ * frame for every view. An emitter keeps emitting while no view sees it; one far away emits less.
  *
  * A ribbon layer keeps a point every 8 ms of its effect's clock, where its copy was then, for as long as its
- * effect lasts, and while its source is there for `motion: source`. Its points live their life after that. Each
- * frame gives the flight renderer its points and their looks (XwaEffectLayers_Ribbon), drawn with
+ * effect lasts, and while its source is there for `motion: source`. Its points live their life after that.
+ * Each frame gives the flight renderer its points and their looks (XwaEffectLayers_Ribbon), drawn with
  * aeron/scene/ribbons.h. The game's trail option hides them. */
 
 #include <stdint.h>
@@ -46,11 +46,11 @@ extern "C" {
 struct AeronConfigNode;
 struct XwaRemasterAssets;
 
-/* Loads the flipbooks and the volumes that the effects use, the first time it's called: the six-way flipbooks,
- * and the flat flipbooks of the emitters' looks into the same pool. An image group's pictures come from where the
- * flight view takes them (`assets`): a mod's atlas, a mission's own art, or the original game's pictures, which
- * are encoded to BC7 once for the run. Call it once the render device exists, on the loading screen: nothing is
- * loaded in flight. Returns the number of effects. */
+/* Loads the flipbooks and the volumes that the effects use, the first time it's called: the six-way
+ * flipbooks, and the flat flipbooks of the emitters' looks into the same pool. An image group's pictures come
+ * from where the flight view takes them (`assets`): a mod's atlas, a mission's own art, or the original
+ * game's pictures, which are encoded to BC7 once for the run. Call it once the render device exists, on the
+ * loading screen: nothing is loaded in flight. Returns the number of effects. */
 int XwaEffectLayers_Load(struct XwaRemasterAssets* assets);
 /* Reloads the flat flipbooks whose pictures now come from elsewhere, such as a mission's own art. Call it
  * on each mission's loading screen, once the mission's art is known. */
@@ -114,8 +114,9 @@ typedef struct XwaEffectItem {
 	float previous_scene_pos[3];
 	uint8_t has_previous;
 	/* Half its width and height, its roll, and its up direction in the world (unit length); the same for the
-	   previous frame. The roll is measured from `up` as a view sees it, not from the screen's up, so the sprite
-	   keeps its roll in the world. Call XwaEffectLayers_ItemRoll to get the roll on a view's screen. */
+	   previous frame. The roll is measured from `up` as a view sees it, not from the screen's up, so the
+	   sprite keeps its roll in the world. Call XwaEffectLayers_ItemRoll to get the roll on a view's screen.
+	 */
 	float half_width, half_height, roll, up[3];
 	float previous_half_width, previous_half_height, previous_roll, previous_up[3];
 	/* The moment its flipbook shows, in the flipbook's seconds, and the stretch that loops (all zero for
@@ -149,10 +150,10 @@ typedef struct XwaEffectItem {
 
 int XwaEffectLayers_ItemCount(void);
 const XwaEffectItem* XwaEffectLayers_Item(int index);
-/* Returns a sprite item's roll on the screen of a view. `world_to_view` holds the view's rows, which turn world axes
-   into view axes (x right, y down, z away from the camera). XwaEffectLayers_ItemPreviousRoll returns the previous
-   frame's roll, for the previous frame's rows. When the item's up points almost straight at the camera, the roll is
-   measured from the view's up instead. */
+/* Returns a sprite item's roll on the screen of a view. `world_to_view` holds the view's rows, which turn
+   world axes into view axes (x right, y down, z away from the camera). XwaEffectLayers_ItemPreviousRoll
+   returns the previous frame's roll, for the previous frame's rows. When the item's up points almost straight
+   at the camera, the roll is measured from the view's up instead. */
 float XwaEffectLayers_ItemRoll(const XwaEffectItem* item, const float world_to_view[9]);
 float XwaEffectLayers_ItemPreviousRoll(const XwaEffectItem* item, const float world_to_view[9]);
 
@@ -171,8 +172,8 @@ typedef enum XwaEffectPointLightKind {
 	   scaled by the layer's size and the light's strength. The flight renderer still applies the volume
 	   explosions' brightness and light settings. */
 	XWA_EFFECT_POINT_LIGHT_FLIPBOOK = 0,
-	/* rgb is in watts per channel, from the effect's own curve or a light of the `lights` section, already scaled
-	   by its strength and its fade */
+	/* rgb is in watts per channel, from the effect's own curve or a light of the `lights` section, already
+	   scaled by its strength and its fade */
 	XWA_EFFECT_POINT_LIGHT_WATTS,
 	/* an emitter's light (XwaEffectEmitter.light): rgb is in watts per channel, with its fade, and may be 0.
 	   Without model lights, the flight renderer draws the original game's light in its place. */
@@ -181,9 +182,9 @@ typedef enum XwaEffectPointLightKind {
 
 /* An effect's light, at the explosion's position. */
 typedef struct XwaEffectPointLight {
-	uint8_t kind; /* XwaEffectPointLightKind */
-	uint16_t source_slot;  /* what the effect is on, XWA_EFFECT_RECORD_NO_SLOT for nothing */
-	uint8_t cockpit;       /* in the cockpit, from a hit seen from the cockpit */
+	uint8_t kind;         /* XwaEffectPointLightKind */
+	uint16_t source_slot; /* what the effect is on, XWA_EFFECT_RECORD_NO_SLOT for nothing */
+	uint8_t cockpit;      /* in the cockpit, from a hit seen from the cockpit */
 	uint32_t effect_id;
 	double world[3];
 	float scene_pos[3];
@@ -355,7 +356,7 @@ const AeronSceneParticlesDesc* XwaEffectLayers_CockpitRing(void);
 
 /* For the debug window. */
 typedef struct XwaEffectParticleCounts {
-	int rings;            /* 1 when an emitter draws something, so the rings exist */
+	int rings;    /* 1 when an emitter draws something, so the rings exist */
 	int alive[3]; /* the particles that may be alive in the game's ring, the preview's and the cockpit's */
 	int births, emitters; /* this frame: the particles born, and the emitters that made them */
 	int carriers;         /* the particles that carry a trail */

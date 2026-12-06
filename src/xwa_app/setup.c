@@ -273,7 +273,8 @@ int XwaLaunchOptions_Parse(int argc, char** argv, XwaLaunchOptions* out, char* e
 			}
 			count = strtol(value, &end, 10);
 			if (!value[0] || *end || count < 1 || count > 100000) {
-				return setup_error(error, error_size, "%s requires a count of frames, 1 to 100000", "--film-frames");
+				return setup_error(error, error_size, "%s requires a count of frames, 1 to 100000",
+								   "--film-frames");
 			}
 			out->film_frames = (int)count;
 			continue;
@@ -398,8 +399,8 @@ int XwaLaunchOptions_Parse(int argc, char** argv, XwaLaunchOptions* out, char* e
 		}
 		value = pass_through ? NULL : setup_option_value(argv[i], "--stereo-hand-buttons");
 		if (!pass_through && (value || strcmp(argv[i], "--stereo-hand-buttons") == 0)) {
-			static const char usage[] =
-				"%s requires the buttons of the left hand, then of the right hand, such as trigger+squeeze,none";
+			static const char usage[] = "%s requires the buttons of the left hand, then of the right hand, "
+										"such as trigger+squeeze,none";
 			if (!value) {
 				if (++i >= argc) {
 					return setup_error(error, error_size, usage, "--stereo-hand-buttons");

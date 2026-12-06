@@ -23,28 +23,28 @@
 
 typedef struct VxAsset {
 	AeronVolumeEffectAsset* asset;
-	char                    name[64];
-	float                   extent; /* AeronVolumeEffect_Extent */
-	int                     frames;
+	char name[64];
+	float extent; /* AeronVolumeEffect_Extent */
+	int frames;
 } VxAsset;
 
 /* A volume layer of the frame. */
 typedef struct VxCandidate {
 	uint32_t layer; /* its id */
-	int      asset;
+	int asset;
 	float frame, rotation[4];
-	float    pos[3], half_size, distance;
-	int      visible; /* some view sees it */
+	float pos[3], half_size, distance;
+	int visible; /* some view sees it */
 } VxCandidate;
 
 static struct {
-	VxAsset  assets[VX_MAX_ASSETS];
-	int      asset_count;
-	int32_t  origin_world[3];
-	float    camera_local[3];
-	float    frustums[8][5][4];
-	int      views;
-	float    size;
+	VxAsset assets[VX_MAX_ASSETS];
+	int asset_count;
+	int32_t origin_world[3];
+	float camera_local[3];
+	float frustums[8][5][4];
+	int views;
+	float size;
 	/* the ids of the volume layers that Select kept, so they're drawn as volumes */
 	uint32_t* layers_drawn;
 	int layers_drawn_count, layers_drawn_cap;
@@ -96,9 +96,7 @@ const AeronVolumeEffectAsset* XwaVolumeExplosions_NamedAsset(const char* name) {
 	return i >= 0 ? g.assets[i].asset : NULL;
 }
 
-int XwaVolumeExplosions_AssetCount(void) {
-	return g.asset_count;
-}
+int XwaVolumeExplosions_AssetCount(void) { return g.asset_count; }
 
 const char* XwaVolumeExplosions_AssetName(int index) {
 	return index >= 0 && index < g.asset_count ? g.assets[index].name : "";
@@ -206,7 +204,7 @@ int XwaVolumeExplosions_Submit(AeronScene3D* scene, float size) {
 	int added = 0;
 	for (int i = 0; i < g.volume_count; ++i) {
 		const VxCandidate* c = &g.candidates[i];
-		const VxAsset*     v = &g.assets[c->asset];
+		const VxAsset* v = &g.assets[c->asset];
 		AeronSceneVolumeEffectDesc d = { .asset = v->asset,
 										 .time = c->frame,
 										 .scale = 2.0f * c->half_size * size / v->extent,

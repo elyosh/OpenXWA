@@ -485,10 +485,9 @@ char ModelPreview_LoadModel(const char* modelName, int craftType) {
 	   ship-info flight group. Otherwise no profile is selected, since the tech
 	   library has no mission. The model is in slot 0 of g_loadedModels, not
 	   in the slot of its object type. */
-	XwaObjectProfiles_Apply(0,
-							g_briefingPlaybackActive ? (int)(uint16_t)g_briefingMapPrimaryHighlightIconIndex
-													 : 0xFFFF,
-							0, &g_modelPreviewCraftData);
+	XwaObjectProfiles_Apply(
+		0, g_briefingPlaybackActive ? (int)(uint16_t)g_briefingMapPrimaryHighlightIconIndex : 0xFFFF, 0,
+		&g_modelPreviewCraftData);
 #endif
 	g_modelPreviewAngleD = 0;
 

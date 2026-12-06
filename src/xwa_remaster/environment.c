@@ -331,9 +331,14 @@ static int env_read_backdrops(const AeronConfigNode* node, const char* what,
  * optional `fog` that replaces the environment's, and the optional backdrop
  * fields. */
 static int env_add_reference(const AeronConfigNode* node, const char* what, int32_t* out_index) {
-	static const char* const fields[] = { "environment",         "rotation_degrees", "backdrops",
-										  "hide_backdrops",      "show_backdrops",   "hidden_backdrop_lights",
-										  "backdrop_light_scale", "fog" };
+	static const char* const fields[] = { "environment",
+										  "rotation_degrees",
+										  "backdrops",
+										  "hide_backdrops",
+										  "show_backdrops",
+										  "hidden_backdrop_lights",
+										  "backdrop_light_scale",
+										  "fog" };
 	const AeronConfigNode* name_node = node;
 	const AeronConfigNode* rotation_node = NULL;
 	const AeronConfigNode* fog_node = NULL;

@@ -316,7 +316,8 @@ static int XwaRemaster_VideoOptionsValid(const XwaModernVideoOptions* options) {
 		   options->motion_blur_quality <= XWA_MODERN_MOTION_BLUR_HIGH &&
 		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_VERY_HIGH &&
 		   options->explosion_quality >= XWA_MODERN_EXPLOSIONS_PERFORMANCE &&
-		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH && isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
+		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH &&
+		   isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&
 		   options->motion_blur_amount <= 1.0f && isfinite(options->bloom_amount) &&
 		   options->bloom_amount >= 0.0f && options->bloom_amount <= XWA_MODERN_BLOOM_AMOUNT_MAX &&
 		   options->sdr_gamma >= XWA_MODERN_SDR_GAMMA_2_2 &&
@@ -1127,8 +1128,8 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	if (Aeron_DebugUiVisible() && snap->scene_kind == XWA_SCENE_FLIGHT) {
 		g.force_scene_render = 1;
 	}
-	/* The effects preview and its particles run on their own clock, so a paused flight is drawn on every frame
-	 * while they show. */
+	/* The effects preview and its particles run on their own clock, so a paused flight is drawn on every
+	 * frame while they show. */
 	XwaEffectParticleCounts particles;
 	XwaEffectLayers_ParticleCounts(&particles);
 	if ((XwaEffectLayers_PreviewShowing() || particles.alive[1] > 0 || XwaEffectLayers_ReloadPending()) &&
@@ -1207,8 +1208,7 @@ static void XwaRemaster_FrameScene(int32_t delta_us) {
 	 * images. Without them, the frame is rendered on a later host frame. */
 	const int headset_waits =
 		g.rig_kind == RM_RIG_HEADSET && !g.xr_views_ready && snap->scene_kind == XWA_SCENE_FLIGHT;
-	const int render_snapshot =
-		!headset_waits && (snap->tick_index != g.last_tick || g.force_scene_render);
+	const int render_snapshot = !headset_waits && (snap->tick_index != g.last_tick || g.force_scene_render);
 	const int frontend_scene = snap->scene_kind == XWA_SCENE_FRONTEND ||
 							   snap->scene_kind == XWA_SCENE_FRONTEND_MODAL ||
 							   snap->scene_kind == XWA_SCENE_LOADING;

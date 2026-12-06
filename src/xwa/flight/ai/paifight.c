@@ -1,10 +1,10 @@
 #include "xwa/flight/ai/ai_internal.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/ai/turret_search.h"
 #include "xwa_runtime/models/ai_attack.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/turret_ignore.h"
-#include "xwa_runtime/ai/turret_search.h"
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
@@ -3391,7 +3391,7 @@ char paifight_gunnerselfdefenseorder(void) {
 
 #ifdef XWA_MODERN
 				if (XwaTurretSearch_FindSelfDefenseTargets(weaponType, &bestLargeObjIdx, &bestLargeRange,
-																&bestOtherObjIdx, &bestOtherRange)) {
+														   &bestOtherObjIdx, &bestOtherRange)) {
 					goto selfDefenseScanDone;
 				}
 #endif
@@ -3592,9 +3592,8 @@ int16_t paifight_FindNearestGunnerTargetInCandidateSet(uint16_t target1Type, uin
 	}
 
 #ifdef XWA_MODERN
-	if (XwaTurretSearch_FindGunnerTarget(target1Type, target1, target1OrTarget2, target2Type,
-													 target2, candidateSetIdx, &bestObjIdx,
-													 &bestRangeScore)) {
+	if (XwaTurretSearch_FindGunnerTarget(target1Type, target1, target1OrTarget2, target2Type, target2,
+										 candidateSetIdx, &bestObjIdx, &bestRangeScore)) {
 		goto scansDone;
 	}
 #endif

@@ -446,7 +446,8 @@ void XwaEffectRecords_SetSource(XwaExplosionRecord* record, uint32_t sourceSlot)
 	if (source->objectType == OBJ_NoAsset_222 && mobj != NULL) {
 		/* A broken-off part draws a mesh of its craft (typeSpecificByte[0] is twice the mesh), and its own
 		   type has no length. */
-		EffectRecords_SetComponent(record, (uint16_t)(source->typeSpecificByte[0] >> 1), mobj->sourceObjectType);
+		EffectRecords_SetComponent(record, (uint16_t)(source->typeSpecificByte[0] >> 1),
+								   mobj->sourceObjectType);
 		record->source_length = ModelMesh_GetComponentMaxExtent(mobj->sourceObjectType, record->component);
 	}
 	if (mobj != NULL) {
@@ -540,7 +541,8 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 				Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
 			const int fwd =
 				Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
-			const int up = Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+			const int up =
+				Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 
 			EffectRecords_SetComponent(
 				record, (uint16_t)ModelMesh_FindNearestByBounds((uint16_t)source->objectType, side, -fwd, up),
@@ -682,7 +684,9 @@ void XwaEffectRecords_DropChaff(uint32_t slot) {
 	chaff->seen_tick = s_tick;
 }
 
-XwaChaffRecord* XwaEffectRecords_Chaff(uint32_t slot) { return slot < XWA_MAX_OBJECTS ? &s_chaff[slot] : NULL; }
+XwaChaffRecord* XwaEffectRecords_Chaff(uint32_t slot) {
+	return slot < XWA_MAX_OBJECTS ? &s_chaff[slot] : NULL;
+}
 
 void XwaEffectRecords_StartDying(uint32_t slot, int32_t ticks) {
 	XwaDyingRecord* record = XwaEffectRecords_Dying(slot);

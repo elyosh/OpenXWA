@@ -586,8 +586,8 @@ typedef struct XwauVideo {
 	char webm[64];          /* the video's name in Resdata */
 	double size[2];         /* design pixels; 0 means the standard image's size */
 	double offset[2];
-	int keep_height;  /* keep the height and the video's shape, as XWAU keeps the logo square */
-	double logo_x;    /* a squadron logo's PositionX in units, or -1 */
+	int keep_height; /* keep the height and the video's shape, as XWAU keeps the logo square */
+	double logo_x;   /* a squadron logo's PositionX in units, or -1 */
 } XwauVideo;
 
 static double door_value(const char* doors, const char* key, int fallback);

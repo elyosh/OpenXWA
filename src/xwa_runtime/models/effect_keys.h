@@ -90,7 +90,7 @@ typedef enum XwaEffectNameKind {
 	/* a flipbook, flight/effects/flipbooks/<name>.yaml, six-way or flat, or an image group */
 	XWA_EFFECT_NAMES_FLIPBOOK_OR_GROUP,
 	XWA_EFFECT_NAMES_VOLUME, /* flight/effects/volumes/<name>.volume */
-	XWA_EFFECT_NAMES_GROUP,         /* an image group */
+	XWA_EFFECT_NAMES_GROUP,  /* an image group */
 	XWA_EFFECT_NAMES_EMITTER,
 	XWA_EFFECT_NAMES_LIGHT,
 	XWA_EFFECT_NAMES_EFFECT,
@@ -196,10 +196,10 @@ typedef struct XwaEffectKeyInfo {
 	const char* unit; /* "ms", "m", "m/s", "deg" ..., or NULL */
 	/* the widget's limits and how fast a drag changes the value; the loader has its own checks */
 	float min, max, speed;
-	const char* default_yaml; /* the default, as YAML text, or NULL when there's none */
-	const char* unset_text;   /* for XWA_EFFECT_UNSET_AUTO and _OFF: what the game does, for the editor */
+	const char* default_yaml;   /* the default, as YAML text, or NULL when there's none */
+	const char* unset_text;     /* for XWA_EFFECT_UNSET_AUTO and _OFF: what the game does, for the editor */
 	const XwaEffectWord* words; /* words it accepts instead of a value, ending with a NULL word, or NULL */
-	int8_t sub_table;         /* XwaEffectKeyTableId of its keys, for a map, or XWA_EFFECT_KEYS_NONE */
+	int8_t sub_table;           /* XwaEffectKeyTableId of its keys, for a map, or XWA_EFFECT_KEYS_NONE */
 	const char* help;
 
 	/* The rest is for the editor (effect_settings.h). The rules follow what the loader does. */

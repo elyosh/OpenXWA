@@ -12,7 +12,8 @@ static int reproject_invert3(const float m[9], float out[9]) {
 	const double co1 = f * g - d * i;
 	const double co2 = d * h - e * g;
 	const double det = a * co0 + b * co1 + c * co2;
-	const double size = fabs(a) + fabs(b) + fabs(c) + fabs(d) + fabs(e) + fabs(f) + fabs(g) + fabs(h) + fabs(i);
+	const double size =
+		fabs(a) + fabs(b) + fabs(c) + fabs(d) + fabs(e) + fabs(f) + fabs(g) + fabs(h) + fabs(i);
 	if (fabs(det) <= 1e-6 * size * size * size) {
 		return 0;
 	}

@@ -59,7 +59,6 @@
 #include "xwa_runtime/models/model_roles.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/input/flight_controls.h"
-#include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/effect_records.h"
@@ -75,6 +74,7 @@
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/original_film.h"
+#include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
@@ -3377,7 +3377,8 @@ static void FlightWorldState_WriteExtensionRecord(FlightWorldStateWriter* writer
 	FlightWorldState_Write(writer, &objectSlot, sizeof objectSlot);
 	for (range = 0; range < sizeof g_flightWorldExtensionRanges / sizeof g_flightWorldExtensionRanges[0];
 		 ++range) {
-		FlightWorldState_Write(writer, (const uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset,
+		FlightWorldState_Write(writer,
+							   (const uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset,
 							   g_flightWorldExtensionRanges[range].size);
 	}
 }
@@ -4206,7 +4207,7 @@ size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldS
 
 				if (mobj->pCharData != NULL) {
 					FlightWorldState_Write(&writer, mobj->pCharData,
-												sizeof(FlightSerializedMobileObjectCharData));
+										   sizeof(FlightSerializedMobileObjectCharData));
 				}
 			}
 		}
@@ -4221,17 +4222,16 @@ size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldS
 
 	FlightWorldState_BuildMissionStateBlock(&g_flightSerializedMissionStateBlock);
 	FlightWorldState_Write(&writer, &g_flightSerializedMissionStateBlock,
-								sizeof(g_flightSerializedMissionStateBlock));
+						   sizeof(g_flightSerializedMissionStateBlock));
 
 	if (g_provingGroundsModeActive != 0) {
 		memset(g_flightSerializedYardContextBlock, 0, sizeof(g_flightSerializedYardContextBlock));
 		memcpy(g_flightSerializedYardContextBlock, &g_yardContext, sizeof(g_yardContext));
 		FlightWorldState_Write(&writer, g_flightSerializedYardContextBlock,
-									sizeof(g_flightSerializedYardContextBlock));
+							   sizeof(g_flightSerializedYardContextBlock));
 	}
 
-	FlightWorldState_Write(&writer, g_flightGlobalCountdownTimers,
-								sizeof(g_flightGlobalCountdownTimers));
+	FlightWorldState_Write(&writer, g_flightGlobalCountdownTimers, sizeof(g_flightGlobalCountdownTimers));
 
 	FlightWorldState_Write(&writer, &g_flightPlayerCount, sizeof(g_flightPlayerCount));
 	FlightWorldState_Write(&writer, &g_craftObjectSlotsTotal, sizeof(g_craftObjectSlotsTotal));
@@ -4239,16 +4239,14 @@ size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldS
 	FlightWorldState_Write(&writer, &g_projectileObjectSlotsTotal, sizeof(g_projectileObjectSlotsTotal));
 	FlightWorldState_Write(&writer, &g_debrisObjectSlotsTotal, sizeof(g_debrisObjectSlotsTotal));
 	FlightWorldState_Write(&writer, &g_explosionObjectSlotsTotal, sizeof(g_explosionObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_localDebrisObjectSlotsTotal,
-								sizeof(g_localDebrisObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_localDebrisObjectSlotsTotal, sizeof(g_localDebrisObjectSlotsTotal));
 	FlightWorldState_Write(&writer, &g_regionMainObjectSlotsTotal, sizeof(g_regionMainObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_regionStaticObjectSlotsTotal,
-								sizeof(g_regionStaticObjectSlotsTotal));
+	FlightWorldState_Write(&writer, &g_regionStaticObjectSlotsTotal, sizeof(g_regionStaticObjectSlotsTotal));
 
 	FlightWorldState_Write(&writer, g_planTable, sizeof(g_planTable));
 	FlightWorldState_Write(&writer, &g_planCount, sizeof(g_planCount));
 	FlightWorldState_Write(&writer, &g_unusedWorldStateSerializedDword,
-								sizeof(g_unusedWorldStateSerializedDword));
+						   sizeof(g_unusedWorldStateSerializedDword));
 	FlightWorldState_Write(&writer, g_builtinPlanIdByNameIndex, PAI_BUILTIN_PLAN_ID_CACHE_COUNT);
 
 	randSeed = GameRand_GetPrimarySeed();

@@ -53,6 +53,6 @@ void XwaEmailBody_Draw(const char* body, int email, FrontendRect* rect) {
 	} else {
 		s_line = 0;
 	}
-	FrontendText_DrawWrappedClipped(EMAIL_BODY_FONT, body, &textRect, g_colorLightBlue, EMAIL_BODY_LINE_SPACING,
-									s_line);
+	FrontendText_DrawWrappedClipped(EMAIL_BODY_FONT, body, &textRect, g_colorLightBlue,
+									EMAIL_BODY_LINE_SPACING, s_line);
 }

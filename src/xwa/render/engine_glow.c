@@ -1428,8 +1428,8 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 	}
 
 #ifdef XWA_MODERN
-	/* The hit seen from the cockpit, at one of the cockpit's spark hardpoints, picked by a hash rather than the
-	   classic code's random number. Its point is in the cockpit's space, and its normal is up. */
+	/* The hit seen from the cockpit, at one of the cockpit's spark hardpoints, picked by a hash rather than
+	   the classic code's random number. Its point is in the cockpit's space, and its normal is up. */
 	if (g_cockpitSparkHardpointCount != 0) {
 		XwaExplosionRecord hit;
 		const uint32_t pick =

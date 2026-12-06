@@ -189,7 +189,8 @@ void XwaModelSettings_ReadGroupAgain(const char* key) {
 		ModelSettings_Path(modelKey, path, sizeof path);
 		for (index = 0; index < sizeof s_groups / sizeof s_groups[0]; ++index) {
 			if (strcmp(s_groups[index].key, key) == 0) {
-				s_groups[index].read(objectType, path, AeronConfigNode_MapGet(AeronConfigFile_Root(file), key));
+				s_groups[index].read(objectType, path,
+									 AeronConfigNode_MapGet(AeronConfigFile_Root(file), key));
 			}
 		}
 	}

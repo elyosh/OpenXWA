@@ -114,8 +114,8 @@ typedef struct XwaExplosionRecord {
 							 target. XWA_EFFECT_RECORD_NO_SLOT when there's none */
 	uint16_t source_type; /* its object type when the explosion started, 0 when there's no source */
 	uint16_t weapon_type; /* the projectile's type, for hits and detonations; 0 otherwise */
-	uint16_t component; /* the mesh, for component and hull explosions, broken-off parts and box hits;
-						   XWA_EFFECT_RECORD_NO_MESH otherwise */
+	uint16_t component;   /* the mesh, for component and hull explosions, broken-off parts and box hits;
+							 XWA_EFFECT_RECORD_NO_MESH otherwise */
 	/* The model that `component` is a mesh of: the source's type, or for a broken-off part, its craft's. 0
 	   without a component. A part_detached event's rules match this type. */
 	uint16_t model_type;
@@ -142,8 +142,8 @@ typedef struct XwaExplosionRecord {
 } XwaExplosionRecord;
 
 /* An event that has an effect but no explosion object: an explosion that the game tried to make and couldn't,
- * because no slot was free, or an event without an explosion (XwaEffectCause_HasExplosion is 0 for its cause).
- * start_tick is when it happened. */
+ * because no slot was free, or an event without an explosion (XwaEffectCause_HasExplosion is 0 for its
+ * cause). start_tick is when it happened. */
 typedef struct XwaExplosionEvent {
 	XwaExplosionRecord record;
 	int32_t world_pos[3];
@@ -161,8 +161,8 @@ typedef struct XwaDyingRecord {
 } XwaDyingRecord;
 
 /* When a craft started dropping chaff. The `chaff` rule picked `record`'s effect then, with the craft as its
- * source. The state lasts while the game makes the chaff's particles: from the first step that the craft drops
- * chaff to the last one, or until it stops flying normally. */
+ * source. The state lasts while the game makes the chaff's particles: from the first step that the craft
+ * drops chaff to the last one, or until it stops flying normally. */
 typedef struct XwaChaffRecord {
 	uint32_t start_tick;
 	uint32_t seen_tick; /* the last step's tick that dropped chaff */
@@ -192,8 +192,8 @@ void XwaEffectRecords_PickEffects(uint16_t stepTicks);
    position for an explosion without a slot. A record with no cause, no source slot and no source type
    belongs to an empty slot, and gets no effect. */
 void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id);
-/* Picks the effect of every slot's explosion, dying craft and craft dropping chaff again: after a film restores the
-   records, or after the effect files are reloaded or rebuilt. Lifetimes don't change. */
+/* Picks the effect of every slot's explosion, dying craft and craft dropping chaff again: after a film
+   restores the records, or after the effect files are reloaded or rebuilt. Lifetimes don't change. */
 void XwaEffectRecords_PickAllEffects(void);
 /* Returns whether the explosion in `slot` ends by its lifetime instead of after the last image of its
    image group. The frame advance calls it, so it picks the effect at once if the slot is still waiting for

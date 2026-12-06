@@ -2710,7 +2710,7 @@ void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int
 						XwaSweepCullRotScale* rotScaleEntry;
 
 						rotScaleEntry = XwaSweepCull_RotScaleEntry(targetObj->objectType,
-															  g_collideSweepCurrentMeshOrdinal - 1);
+																   g_collideSweepCurrentMeshOrdinal - 1);
 						rotScale = rotScaleEntry != NULL ? rotScaleEntry->rotScale : NULL;
 #else
 						rotScale = ModelMesh_GetRotScaleData(targetObj->objectType,
@@ -2944,8 +2944,8 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 		}
 	}
 #endif
-	/* For a broken-off part (OBJ_NoAsset_222) this is 0, as in the original: type 222 has no model, so nothing
-	   sets its maxBoundsExtent. The part's explosion then has no sprite. */
+	/* For a broken-off part (OBJ_NoAsset_222) this is 0, as in the original: type 222 has no model, so
+	   nothing sets its maxBoundsExtent. The part's explosion then has no sprite. */
 	g_objectTable[objIdx].mobj->instanceExtent =
 		g_objectTypes[(uint16_t)g_objectTable[objIdx].objectType].maxBoundsExtent;
 	g_objectTable[objIdx].objectType = explosionObjectType;
@@ -5908,10 +5908,10 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 				}
 				XwaEffectRecords_SetPointFromHit(record);
 				if (record == &unplaced) {
-					record = XwaEffectRecords_AddUnplaced(record,
-														  g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-														  g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-														  g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+					record = XwaEffectRecords_AddUnplaced(
+						record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+						g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+						g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
 				}
 				XwaEffectRecords_NoteHit(targetObjIdx, record);
 			}
