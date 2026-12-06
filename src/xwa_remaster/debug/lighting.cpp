@@ -116,27 +116,28 @@ static void xwa_window_probes(void*) {
 						  "ceiling's probe light whichever way they face. Off: only when they face\n"
 						  "the light.");
 
-	ImGui::SeparatorText("Emissive light");
-	XwaFlightEmissiveLightParams light;
-	XwaRemasterFlight_GetEmissiveLight(&light);
-	bool changed = XwaDebug_Checkbox("Emissive light", &light.enabled);
-	ImGui::SetItemTooltip("The light that the cockpit's lit surfaces (lit panels, blinking lights and\n"
-						  "screens) cast on the cockpit, when the cooker has baked it.");
-	changed |= ImGui::SliderFloat("Strength", &light.strength, 0.0f, 4.0f, "%.2f");
-	ImGui::SetItemTooltip("1 is the light that the surfaces give out.");
+	ImGui::SeparatorText("Cockpit light");
+	XwaFlightCockpitLightParams light;
+	XwaRemasterFlight_GetCockpitLight(&light);
+	bool changed = XwaDebug_Checkbox("Cockpit light", &light.enabled);
+	ImGui::SetItemTooltip("The light that the screens and lamps of cockpits and gunner seats cast\n"
+						  "around them, if the import baked it.");
+	changed |= ImGui::SliderFloat("Brightness", &light.brightness, 0.0f,
+								  AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH, "%.2f");
+	ImGui::SetItemTooltip("1 is physically correct for the screens and lamps as they are drawn.");
 	if (changed) {
-		XwaRemasterFlight_SetEmissiveLight(&light);
+		XwaRemasterFlight_SetCockpitLight(&light);
 	}
-	if (XwaDebug_ResetButton("Reset##emissive_light")) {
-		XwaFlightEmissiveLightParams defaults;
-		XwaRemasterFlight_GetEmissiveLightDefault(&defaults);
-		XwaRemasterFlight_SetEmissiveLight(&defaults);
+	if (XwaDebug_ResetButton("Reset##cockpit_light")) {
+		XwaFlightCockpitLightParams defaults;
+		XwaRemasterFlight_GetCockpitLightDefault(&defaults);
+		XwaRemasterFlight_SetCockpitLight(&defaults);
 	}
 	AeronSceneEmissiveLightStats stats;
-	XwaRemasterFlight_GetEmissiveLightStats(&stats);
+	XwaRemasterFlight_GetCockpitLightStats(&stats);
 	static const char* const states[] = {
 		"no cockpit with a baked light",
-		"off (strength 0)",
+		"off (brightness 0)",
 		"the bake holds no light",
 		"failed (see the log)",
 		"on",

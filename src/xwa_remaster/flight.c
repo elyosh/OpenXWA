@@ -413,7 +413,7 @@ static struct {
 	/* Point-light calibration knobs (same lifecycle as ssao). */
 	XwaFlightPointLightParams plight;
 	XwaFlightPointLightParams plight_default;
-	XwaFlightEmissiveLightParams emissive_light, emissive_light_default;
+	XwaFlightCockpitLightParams cockpit_light, cockpit_light_default;
 	float explosion_genus_emissive_strength;
 	/* effects.volume_explosions (volume_explosions.h) */
 	XwaFlightVolumeExplosionParams volume_explosions, volume_explosions_default;
@@ -994,7 +994,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.death_star_ambient_g",
 		"lighting.death_star_ambient_b",
 		"lighting.emissive_scale",
-		"emissive_light.strength",
+		"cockpit_light.brightness",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
@@ -1039,7 +1039,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"hyperspace_jump.warp_sky_half_resolution",
 		"point_lights.merge_spot_lights",
 		"effects.volume_explosions",
-		"emissive_light.enabled",
+		"cockpit_light.enabled",
 	};
 	static const char* strings[] = {
 		"presentation.cockpit_fov", "presentation.msaa_depth_prepass",
@@ -2016,10 +2016,11 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		return 0;
 	}
 	AeronScene_SetEmissiveScale(emissive_scale);
-	s.emissive_light.enabled = AeronConfigFile_GetBool(cf, "emissive_light.enabled", 0);
-	s.emissive_light.strength = (float)AeronConfigFile_GetFloat(cf, "emissive_light.strength", 0.0);
-	if (!fl_in_range(s.emissive_light.strength, 0.0f, 4.0f)) {
-		Aeron_LogError("xwa.remaster", "%s: emissive_light.strength must be between 0 and 4", path);
+	s.cockpit_light.enabled = AeronConfigFile_GetBool(cf, "cockpit_light.enabled", 0);
+	s.cockpit_light.brightness = (float)AeronConfigFile_GetFloat(cf, "cockpit_light.brightness", 0.0);
+	if (!fl_in_range(s.cockpit_light.brightness, 0.0f, AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)) {
+		Aeron_LogError("xwa.remaster", "%s: cockpit_light.brightness must be between 0 and %g", path,
+					   (double)AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH);
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
@@ -2218,7 +2219,7 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 	s.hangar_lighting_default = s.hangar_lighting;
 	s.exposure_default = s.exposure;
 	s.plight_default = s.plight;
-	s.emissive_light_default = s.emissive_light;
+	s.cockpit_light_default = s.cockpit_light;
 	s.texture_filtering_default = s.texture_filtering;
 	s.hyperspace_params_default = s.hyperspace_params;
 	s.hyperspace_jump_default = s.hyperspace_jump;
@@ -2630,26 +2631,28 @@ void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in) {
 	}
 }
 
-void XwaRemasterFlight_GetEmissiveLight(XwaFlightEmissiveLightParams* out) {
+void XwaRemasterFlight_GetCockpitLight(XwaFlightCockpitLightParams* out) {
 	if (out && fl_cfg_ensure()) {
-		*out = s.emissive_light;
+		*out = s.cockpit_light;
 	}
 }
 
-void XwaRemasterFlight_SetEmissiveLight(const XwaFlightEmissiveLightParams* in) {
+void XwaRemasterFlight_SetCockpitLight(const XwaFlightCockpitLightParams* in) {
 	if (in && fl_cfg_ensure()) {
-		s.emissive_light.enabled = in->enabled ? 1 : 0;
-		s.emissive_light.strength = isfinite(in->strength) ? fminf(fmaxf(in->strength, 0.0f), 4.0f) : 1.0f;
+		s.cockpit_light.enabled = in->enabled ? 1 : 0;
+		s.cockpit_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
+																	  AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
+															  : 1.0f;
 	}
 }
 
-void XwaRemasterFlight_GetEmissiveLightDefault(XwaFlightEmissiveLightParams* out) {
+void XwaRemasterFlight_GetCockpitLightDefault(XwaFlightCockpitLightParams* out) {
 	if (out && fl_cfg_ensure()) {
-		*out = s.emissive_light_default;
+		*out = s.cockpit_light_default;
 	}
 }
 
-void XwaRemasterFlight_GetEmissiveLightStats(AeronSceneEmissiveLightStats* out) {
+void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out) {
 	if (out) {
 		memset(out, 0, sizeof *out);
 		if (s.scene) {
@@ -6581,7 +6584,7 @@ static int fl_begin_scene(const AeronSceneCamera* camera) {
 	}
 	AeronScene_SetImageRadiance(s.scene, XwaRemaster_ClassicRadiance());
 	AeronScene_SetEmissiveLightSettings(
-		s.scene, &(AeronSceneEmissiveLightSettings) { .strength = s.emissive_light.strength });
+		s.scene, &(AeronSceneEmissiveLightSettings) { .strength = s.cockpit_light.brightness });
 	if (!AeronScene_Begin(s.scene, camera)) {
 		return 0;
 	}
@@ -6907,7 +6910,7 @@ static void fl_submit_hyperspace_cockpit(AeronCommandBuffer* cmd, XwaRemasterAss
 	memcpy(inst.prev_transform, m, sizeof m);
 	inst.zero_velocity = 1;
 	inst.cull_mode = AERON_CULL_BACK;
-	inst.emissive_light = s.emissive_light.enabled ? 1 : 0;
+	inst.emissive_light = s.cockpit_light.enabled ? 1 : 0;
 	inst.anim = player_f ? fl_object_anim(player_f) : NULL;
 	AeronSceneMeshTable* tb = fl_table_peek();
 	XwaRemasterCockpitControls controls;
@@ -9923,7 +9926,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 			inst.screens_to_layer = s.hyperspace_in_world ? 1 : 0;
 			/* The light of its lit surfaces. Gunner seats draw here too, with
 			 * their own model. */
-			inst.emissive_light = s.emissive_light.enabled ? 1 : 0;
+			inst.emissive_light = s.cockpit_light.enabled ? 1 : 0;
 			inst.anim = player_f ? fl_object_anim(player_f) : NULL;
 			AeronSceneMeshTable* tb = fl_table_peek();
 			XwaRemasterCockpitControls controls;

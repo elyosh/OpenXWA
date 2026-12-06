@@ -27,9 +27,9 @@ static const char* const k_material_terms[] = {
 	"N.V signed",
 	"Environment diffuse",
 	"Environment specular",
-	"Emissive light",
-	"Emissive light texels",
-	"Emissive light alone",
+	"Cockpit light",
+	"Cockpit light texels",
+	"Cockpit light alone",
 };
 
 /* Turns off every view drawn in place of the image. */

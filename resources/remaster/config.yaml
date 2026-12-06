@@ -945,13 +945,13 @@ lighting:
   # glows, explosions). Emitters far brighter than lit surfaces are what
   # visibly glow through bloom.
   emissive_scale: 1.0
-emissive_light:
-  # The light that the cockpit's lit surfaces (lit panels, blinking lights
-  # and screens) cast on the cockpit. A cockpit model only gets it when the
-  # cooker has baked it (aeron_gltf_cook --emissive-light).
+cockpit_light:
+  # The light that the screens and lamps of cockpits and gunner seats cast
+  # around them, if the import baked it.
   enabled: true
-  # 1 is the light that the surfaces give out. 0 to 4.
-  strength: 1.0
+  # Multiplies that light. 1 is physically correct for the screens and lamps
+  # as they are drawn. 0 to 16.
+  brightness: 8.0
 exposure:
   # Camera exposure in EV100: the image shows the scene (W/m^2 at 683 lm/W)
   # as a camera at ISO 100 would. A higher value makes the image darker.

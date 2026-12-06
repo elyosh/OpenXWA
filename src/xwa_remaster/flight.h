@@ -250,19 +250,19 @@ void XwaRemasterFlight_SetPointLights(const XwaFlightPointLightParams* in);
 void XwaRemasterFlight_GetPointLightsDefault(XwaFlightPointLightParams* out);
 void XwaRemasterFlight_GetPointLightStats(XwaFlightPointLightStats* out);
 
-/* The light that the cockpit's lit surfaces cast on the cockpit
- * (`emissive_light:` in remaster/config.yaml). The debug UI can change it
- * while the game runs. */
-typedef struct XwaFlightEmissiveLightParams {
+/* The light that the screens and lamps of cockpits and gunner seats cast
+ * around them (`cockpit_light:` in remaster/config.yaml). The debug UI can
+ * change it while the game runs. */
+typedef struct XwaFlightCockpitLightParams {
 	int enabled;
-	float strength; /* 0 to 4 */
-} XwaFlightEmissiveLightParams;
+	float brightness; /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
+} XwaFlightCockpitLightParams;
 
-void XwaRemasterFlight_GetEmissiveLight(XwaFlightEmissiveLightParams* out);
-void XwaRemasterFlight_SetEmissiveLight(const XwaFlightEmissiveLightParams* in);
-void XwaRemasterFlight_GetEmissiveLightDefault(XwaFlightEmissiveLightParams* out);
-/* The cockpit's emissive light in the last flight frame. */
-void XwaRemasterFlight_GetEmissiveLightStats(AeronSceneEmissiveLightStats* out);
+void XwaRemasterFlight_GetCockpitLight(XwaFlightCockpitLightParams* out);
+void XwaRemasterFlight_SetCockpitLight(const XwaFlightCockpitLightParams* in);
+void XwaRemasterFlight_GetCockpitLightDefault(XwaFlightCockpitLightParams* out);
+/* The cockpit light in the last flight frame. */
+void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out);
 
 /* Mesh-texture filtering shared by the base-color, normal,
  * metallic-roughness and emissive atlases. Loaded from remaster/config.yaml's
