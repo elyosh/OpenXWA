@@ -5363,7 +5363,7 @@ void Config_ApplyModernInputOptions(const XwaModernInputOptions* options) {
 	g_gameConfig.ffEnabled = (uint8_t)options->rumble_enabled;
 	g_gameConfig.ffStrength = (uint8_t)options->rumble_strength;
 	g_gameConfig.ffCenter = 0;
-	Config_SetThrottleFlickPresets(options->vr_throttle_flick_messages);
+	Config_SetThrottleFlickPresets(options->throttle_flick_messages);
 	if (configured && previousRumbleStrength != options->rumble_strength && !reconfigureRumble) {
 		ForceFeedback_SetStrength(1250u * (unsigned int)options->rumble_strength);
 	}

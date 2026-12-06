@@ -178,7 +178,7 @@ static void apply_modern_input_options(const XwaModernInputOptions* options) {
 		XwaKeyboardMapping_Install(&options->keyboard);
 	}
 	XwaControllerMapping_SetRumbleEnabled(options->rumble_enabled);
-	XwaControllerMapping_SetThrottleFlick(options->vr_throttle_flick);
+	XwaControllerMapping_SetThrottleFlick(options->throttle_flick);
 	/* Aeron treats a kind that this build doesn't support as none. */
 	Aeron_SetHeadTracker(
 		options->head_tracking == XWA_MODERN_HEAD_TRACKING_TRACKIR     ? AERON_HEAD_TRACKER_TRACKIR

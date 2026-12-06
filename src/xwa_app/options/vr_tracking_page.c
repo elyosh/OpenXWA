@@ -230,13 +230,6 @@ static void XwaVrTrackingPage_VrControls(AeronUiContext* ui) {
 	changed |= AeronUi_Selector(ui, "Stick Hand", &options.vr_stick_hand, hand_names, 2) != 0;
 	changed |= AeronUi_Toggle(ui, "Virtual Throttle", &options.vr_throttle) != 0;
 	AeronUi_Help(ui, "Hold the grip of your other hand and move it forward or back.");
-	changed |= AeronUi_Toggle(ui, "Throttle Quick Flick", &options.vr_throttle_flick) != 0;
-	AeronUi_Help(ui, "A quick flick up or down steps a third of the range. When off, each push steps finely.");
-	if (options.vr_throttle_flick) {
-		changed |= AeronUi_Toggle(ui, "Throttle Flick Messages", &options.vr_throttle_flick_messages) != 0;
-		AeronUi_Help(ui, "The flick snaps to 0%, 1/3, 2/3 or full throttle and shows its message. "
-						 "When off, it steps a third silently.");
-	}
 	int range_percent = (int)lroundf(options.vr_stick_range * 100.0f);
 	if (AeronUi_SliderInt(ui, "Stick Range", &range_percent, (int)(XWA_MODERN_VR_STICK_RANGE_MIN * 100.0f),
 						  (int)(XWA_MODERN_VR_STICK_RANGE_MAX * 100.0f), 10, "%d%%")) {

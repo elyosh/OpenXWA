@@ -8,6 +8,13 @@ input:
   mouse_invert_y: true
   rumble_enabled: true
   rumble_strength: 6
+  # A quick flick of a controller's throttle step binding jumps a third of
+  # the range, and holding it steps finely. When false, each push steps
+  # finely.
+  throttle_flick: true
+  # A flick uses the throttle preset keys, so its message shows. When false,
+  # it adds or subtracts a third without a message.
+  throttle_flick_messages: true
   # Head tracking on a screen: the player's head moves the flight view. One
   # of 'off', 'trackir' or 'opentrack'. 'trackir' reads the TrackIR software,
   # or OpenTrack's "freetrack 2.0 Enhanced" output, and only works on
@@ -38,12 +45,6 @@ input:
   # While the virtual stick is on, hold the grip of the other hand and move
   # the hand forward and back to move the throttle.
   vr_throttle: true
-  # A quick flick of the throttle stick up or down jumps a third of the
-  # range, and holding it steps finely. When false, each push steps finely.
-  vr_throttle_flick: true
-  # A flick uses the throttle preset keys, so its message shows. When false,
-  # it adds or subtracts a third without a message.
-  vr_throttle_flick_messages: true
   # Multiplies how far the hand moves for the stick's full travel, from 0.5
   # to 2. At 1, that is 30 degrees of tilt, 40 degrees of twist and 12 cm.
   vr_stick_range: 1.0
