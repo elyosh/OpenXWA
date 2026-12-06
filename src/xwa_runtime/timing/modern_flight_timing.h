@@ -47,6 +47,9 @@ void XwaModernFlightTiming_BeginAdvance(uint16_t elapsed_ticks);
 void XwaModernFlightTiming_RestartCadence(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_IsLegacyCadenceDue(void);
 XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks);
+/* Number of AI steps started by XwaModernFlightTiming_BeginAiAdvance since
+   the game started. */
+uint32_t XwaModernFlightTiming_AiStepCount(void);
 int XwaModernFlightTiming_AdvanceTransientAnimation(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_AdvanceGlowMarkAnimation(uint16_t elapsed_ticks);
 int XwaModernFlightTiming_ScaleStepTicks(int step_start_time, uint16_t elapsed_ticks, uint32_t rate,

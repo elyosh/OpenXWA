@@ -45,8 +45,21 @@ void XwaFilmBenchmark_Configure(const char* filmName, const char* csvPath, const
 								const char* stateHashPath);
 int XwaFilmBenchmark_IsRequested(void);
 
-/* Call at the end of each simulation step. With --state-hash-out, while the
-   film plays, hashes the world state that multiplayer games send to resync
+/* --frame-times-out: times each host frame of the player's flights (not
+   films), with the same measures as the film benchmark. When a flight ends,
+   logs a summary and writes the records of all flights so far to `csvPath`,
+   a CSV file in the user folder. */
+void XwaFilmBenchmark_RecordFlightFrames(const char* csvPath);
+/* Returns 1 when host frames are timed: while a film benchmark plays, or
+   with --frame-times-out. */
+int XwaFilmBenchmark_TimesFrames(void);
+/* Call when the game quits. With --frame-times-out, writes the records of
+   a flight that is still running. */
+void XwaFilmBenchmark_Shutdown(void);
+
+/* Call at the end of each simulation step. Counts the steps of each host
+   frame for the frame records. With --state-hash-out, while the film plays,
+   hashes the world state that multiplayer games send to resync
    (Flight_SerializeWorldState): the objects with their mobile objects and
    craft, the mission state, the random seed and the players. Two builds
    that simulate the same way give the same hashes for the same film. */

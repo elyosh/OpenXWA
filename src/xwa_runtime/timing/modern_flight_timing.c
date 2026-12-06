@@ -16,6 +16,8 @@ static XwaModernFlightTimingReason g_timingReason = XWA_MODERN_TIMING_CONFIGURED
 static uint16_t g_pendingLegacyCadenceTicks;
 static int g_legacyCadenceDue;
 static uint16_t g_pendingAiTicks;
+/* AI steps since the game started, for --frame-times-out. */
+static uint32_t g_aiStepCount;
 static uint16_t g_pendingTransientAnimationTicks;
 static uint16_t g_pendingGlowMarkAnimationTicks;
 
@@ -142,6 +144,7 @@ XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks) 
 	if (!XwaModernFlightTiming_IsHighRate()) {
 		cadence.elapsed_ticks = elapsed_ticks;
 		cadence.due = 1;
+		++g_aiStepCount;
 		return cadence;
 	}
 
@@ -149,6 +152,7 @@ XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks) 
 	if (g_pendingAiTicks >= XWA_MODERN_COMPATIBILITY_STEP_TICKS) {
 		cadence.elapsed_ticks = XWA_MODERN_COMPATIBILITY_STEP_TICKS;
 		cadence.due = 1;
+		++g_aiStepCount;
 		g_pendingAiTicks -= XWA_MODERN_COMPATIBILITY_STEP_TICKS;
 	} else {
 		cadence.elapsed_ticks = 0;
@@ -204,3 +208,5 @@ int XwaModernFlightTiming_ScaleStepTicks(int step_start_time, uint16_t elapsed_t
 	start_time = step_start_time;
 	return (int)((start_time + elapsed_ticks) * rate / divisor - start_time * rate / divisor);
 }
+
+uint32_t XwaModernFlightTiming_AiStepCount(void) { return g_aiStepCount; }

@@ -20,6 +20,7 @@
 #include "xwa/util/time.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot.h"
+#include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -48,13 +49,22 @@ typedef enum FilmBenchmarkState {
 	FILM_BENCHMARK_FAILED,
 } FilmBenchmarkState;
 
-/* One host frame while the film plays. FILM_BENCHMARK_NONE: not measured in
-   that frame. The film time is the recorded time of the last step played; it
-   doesn't depend on the host's timing. */
+/* One host frame of a film benchmark, or of a player's flight with
+   --frame-times-out. FILM_BENCHMARK_NONE: not measured in that frame. The
+   film time is the recorded time of the last step played; it doesn't depend
+   on the host's timing. */
 typedef struct FilmBenchmarkRecord {
 	int32_t filmTime;
-	uint32_t beginUs; /* Aeron_BeginFrame */
-	uint32_t tickUs;  /* the whole port tick, with the flight frame and the capture */
+	uint32_t flight;        /* flight number from 0 with --frame-times-out, 0 for a film */
+	uint32_t timeUs;        /* end of the present, counted from the flight's first record */
+	int32_t gameTime;       /* g_gameTime after the tick */
+	int32_t inputTime;      /* g_inputTimestamp after the tick: the real clock, in game ticks */
+	uint32_t simSteps;      /* simulation steps run by the tick */
+	uint32_t aiSteps;       /* how many of these steps ran the AI */
+	uint32_t paused;        /* g_pauseState != 0 */
+	uint32_t filmRecording; /* g_filmRecording */
+	uint32_t beginUs;       /* Aeron_BeginFrame */
+	uint32_t tickUs;        /* the whole port tick, with the flight frame and the capture */
 	uint32_t flightUs;
 	uint32_t captureUs;
 	uint32_t remasterUs;
@@ -72,6 +82,20 @@ static size_t s_recordCount;
 static size_t s_recordCapacity;
 static uint32_t s_pendingFlightUs = FILM_BENCHMARK_NONE;
 static uint32_t s_pendingCaptureUs = FILM_BENCHMARK_NONE;
+/* Simulation steps since the last record, and the AI step count at the last
+   record. */
+static uint32_t s_pendingSimSteps;
+static uint32_t s_lastAiStepCount;
+/* Index and time of the current flight's first record. */
+static size_t s_flightStart;
+static uint64_t s_flightOriginUs;
+
+/* --frame-times-out: the CSV path and the current flight number. A flight's
+   records start at its first simulation step, so its loading isn't
+   recorded. */
+static char s_liveCsvPath[1024];
+static uint32_t s_liveFlight;
+static int s_liveFlightStarted;
 
 /* The film time to freeze at (-1 for none), the file name for the capture
    of the frozen frame (empty for none), and whether to measure the frozen
@@ -161,6 +185,16 @@ int XwaFilmBenchmark_IsRequested(void) { return s_state != FILM_BENCHMARK_OFF; }
 
 int XwaFilmBenchmark_IsPlaying(void) { return s_state == FILM_BENCHMARK_PLAYING; }
 
+void XwaFilmBenchmark_RecordFlightFrames(const char* csvPath) {
+	snprintf(s_liveCsvPath, sizeof s_liveCsvPath, "%s", csvPath != NULL ? csvPath : "");
+}
+
+int XwaFilmBenchmark_TimesFrames(void) {
+	return s_state == FILM_BENCHMARK_PLAYING || s_liveCsvPath[0] != '\0';
+}
+
+static const char* FilmBenchmark_LogName(void) { return s_liveCsvPath[0] ? "frame times" : "film benchmark"; }
+
 static void FilmBenchmark_Fail(const char* reason) {
 	Aeron_LogError("xwa.benchmark", "film benchmark: %s: %s", s_filmPath, reason);
 	s_state = FILM_BENCHMARK_FAILED;
@@ -213,6 +247,7 @@ void XwaFilmBenchmark_NoteSimStep(void) {
 	FilmStateHashRecord* record;
 	size_t size;
 
+	++s_pendingSimSteps;
 	if (!s_stateHashPath[0] || s_state != FILM_BENCHMARK_PLAYING || g_filmPlaybackMode != 2) {
 		return;
 	}
@@ -254,7 +289,13 @@ void XwaFilmBenchmark_NoteHostFrame(uint64_t beginUs, uint64_t tickUs, uint64_t 
 	FilmBenchmarkRecord* record;
 	AeronPacingStats pacing;
 	const int fastForwardFrame = s_fastForwardFrame;
+	const uint32_t simSteps = s_pendingSimSteps;
+	const uint32_t aiStepCount = XwaModernFlightTiming_AiStepCount();
+	const uint32_t aiSteps = aiStepCount - s_lastAiStepCount;
+	uint64_t nowUs;
 
+	s_pendingSimSteps = 0;
+	s_lastAiStepCount = aiStepCount;
 	s_fastForwardFrame = 0;
 	if (s_frozen && s_frozenFramesPresented < UINT32_MAX) {
 		++s_frozenFramesPresented;
@@ -265,8 +306,17 @@ void XwaFilmBenchmark_NoteHostFrame(uint64_t beginUs, uint64_t tickUs, uint64_t 
 		s_pendingCaptureUs = FILM_BENCHMARK_NONE;
 		return;
 	}
-	/* Only the frames of the film itself, not its loading. */
-	if (s_state != FILM_BENCHMARK_PLAYING || !XwaFlightTask_IsActive() || g_filmPlaybackMode != 2) {
+	/* Record only the film's frames, not its loading. With --frame-times-out,
+	   record the player's flights from their first simulation step, and skip
+	   films. */
+	if (s_liveCsvPath[0]) {
+		s_liveFlightStarted |= XwaFlightTask_IsActive() && g_filmPlaybackMode == 0 && simSteps != 0;
+		if (!s_liveFlightStarted || !XwaFlightTask_IsActive() || g_filmPlaybackMode != 0) {
+			s_pendingFlightUs = FILM_BENCHMARK_NONE;
+			s_pendingCaptureUs = FILM_BENCHMARK_NONE;
+			return;
+		}
+	} else if (s_state != FILM_BENCHMARK_PLAYING || !XwaFlightTask_IsActive() || g_filmPlaybackMode != 2) {
 		s_pendingFlightUs = FILM_BENCHMARK_NONE;
 		s_pendingCaptureUs = FILM_BENCHMARK_NONE;
 		return;
@@ -281,8 +331,20 @@ void XwaFilmBenchmark_NoteHostFrame(uint64_t beginUs, uint64_t tickUs, uint64_t 
 		s_records = records;
 		s_recordCapacity = capacity;
 	}
+	nowUs = Aeron_NowUs();
+	if (s_recordCount == s_flightStart) {
+		s_flightOriginUs = nowUs;
+	}
 	record = &s_records[s_recordCount++];
 	record->filmTime = g_filmStepInputTimestamp;
+	record->flight = s_liveFlight;
+	record->timeUs = FilmBenchmark_Clamp(nowUs - s_flightOriginUs);
+	record->gameTime = g_gameTime;
+	record->inputTime = g_inputTimestamp;
+	record->simSteps = simSteps;
+	record->aiSteps = aiSteps;
+	record->paused = g_pauseState != 0;
+	record->filmRecording = g_filmRecording;
 	record->beginUs = FilmBenchmark_Clamp(beginUs);
 	record->tickUs = FilmBenchmark_Clamp(tickUs);
 	record->flightUs = s_pendingFlightUs;
@@ -314,7 +376,7 @@ static void FilmBenchmark_LogMeasure(const char* name, size_t offset) {
 	if (values == NULL) {
 		return;
 	}
-	for (i = 0; i < s_recordCount; ++i) {
+	for (i = s_flightStart; i < s_recordCount; ++i) {
 		uint32_t value;
 
 		memcpy(&value, (const uint8_t*)&s_records[i] + offset, sizeof value);
@@ -323,14 +385,13 @@ static void FilmBenchmark_LogMeasure(const char* name, size_t offset) {
 		}
 	}
 	if (count == 0) {
-		Aeron_LogInfo("xwa.benchmark", "film benchmark: %s: no frames", name);
+		Aeron_LogInfo("xwa.benchmark", "%s: %s: no frames", FilmBenchmark_LogName(), name);
 	} else {
 		qsort(values, count, sizeof *values, FilmBenchmark_CompareU32);
-		Aeron_LogInfo(
-			"xwa.benchmark",
-			"film benchmark: %s: %zu frames, median %.3f ms, 95th percentile %.3f ms, worst %.3f ms", name,
-			count, values[count / 2] / 1000.0, values[(count - 1) * 95 / 100] / 1000.0,
-			values[count - 1] / 1000.0);
+		Aeron_LogInfo("xwa.benchmark",
+					  "%s: %s: %zu frames, median %.3f ms, 95th percentile %.3f ms, worst %.3f ms",
+					  FilmBenchmark_LogName(), name, count, values[count / 2] / 1000.0,
+					  values[(count - 1) * 95 / 100] / 1000.0, values[count - 1] / 1000.0);
 	}
 	free(values);
 }
@@ -345,26 +406,31 @@ static void FilmBenchmark_AppendValue(char* line, size_t size, uint32_t value) {
 	}
 }
 
-static void FilmBenchmark_WriteCsv(void) {
-	static const char header[] = "frame,film_time,begin_us,tick_us,flight_us,capture_us,remaster_us,present_"
-								 "us,acquire_us,gpu_busy,host_frame_us\n";
+static void FilmBenchmark_WriteCsv(const char* path) {
+	static const char header[] =
+		"frame,flight,film_time,time_us,game_time,input_time,sim_steps,ai_steps,paused,"
+		"film_recording,begin_us,tick_us,flight_us,capture_us,remaster_us,present_us,"
+		"acquire_us,gpu_busy,host_frame_us\n";
 	char* text;
 	size_t used;
 	size_t i;
 
-	/* At most 11 characters per value, 11 values, separators and a newline. */
-	text = malloc(sizeof header + s_recordCount * 136);
+	/* At most 11 characters per value, 19 values, separators and a newline. */
+	text = malloc(sizeof header + s_recordCount * 240);
 	if (text == NULL) {
-		Aeron_LogError("xwa.benchmark", "film benchmark: %s: out of memory", s_csvPath);
+		Aeron_LogError("xwa.benchmark", "%s: %s: out of memory", FilmBenchmark_LogName(), path);
 		return;
 	}
 	memcpy(text, header, sizeof header);
 	used = sizeof header - 1;
 	for (i = 0; i < s_recordCount; ++i) {
 		const FilmBenchmarkRecord* record = &s_records[i];
-		char line[136];
+		char line[240];
 
-		snprintf(line, sizeof line, "%zu,%d", i, (int)record->filmTime);
+		snprintf(line, sizeof line, "%zu,%u,%d,%u,%d,%d,%u,%u,%u,%u", i, (unsigned int)record->flight,
+				 (int)record->filmTime, (unsigned int)record->timeUs, (int)record->gameTime,
+				 (int)record->inputTime, (unsigned int)record->simSteps, (unsigned int)record->aiSteps,
+				 (unsigned int)record->paused, (unsigned int)record->filmRecording);
 		FilmBenchmark_AppendValue(line, sizeof line, record->beginUs);
 		FilmBenchmark_AppendValue(line, sizeof line, record->tickUs);
 		FilmBenchmark_AppendValue(line, sizeof line, record->flightUs);
@@ -376,10 +442,10 @@ static void FilmBenchmark_WriteCsv(void) {
 		FilmBenchmark_AppendValue(line, sizeof line, record->hostFrameUs);
 		used += (size_t)snprintf(text + used, sizeof line, "%s\n", line);
 	}
-	if (AeronVfs_WriteAllAtomic(Aeron_GetVfs(), AERON_VFS_ROOT_USER, s_csvPath, text, used)) {
-		Aeron_LogInfo("xwa.benchmark", "film benchmark: wrote %s", s_csvPath);
+	if (AeronVfs_WriteAllAtomic(Aeron_GetVfs(), AERON_VFS_ROOT_USER, path, text, used)) {
+		Aeron_LogInfo("xwa.benchmark", "%s: wrote %s", FilmBenchmark_LogName(), path);
 	} else {
-		Aeron_LogError("xwa.benchmark", "film benchmark: could not write %s", s_csvPath);
+		Aeron_LogError("xwa.benchmark", "%s: could not write %s", FilmBenchmark_LogName(), path);
 	}
 	free(text);
 }
@@ -441,11 +507,56 @@ static void FilmBenchmark_FreeStateHashes(void) {
 	s_stateBufferSize = 0;
 }
 
+/* --frame-times-out: logs a summary of the flight that ended, and writes the
+   records of all flights so far. */
+static void FilmBenchmark_EndLiveFlight(void) {
+	size_t late = 0;
+	size_t i;
+
+	s_liveFlightStarted = 0;
+	if (s_recordCount == s_flightStart) {
+		return;
+	}
+	/* Count the late frames: those shown more than 1.5 refreshes of a 120 Hz
+	   display after the previous frame. */
+	for (i = s_flightStart + 1; i < s_recordCount; ++i) {
+		late += s_records[i].timeUs - s_records[i - 1].timeUs > 12500u;
+	}
+	Aeron_LogInfo(
+		"xwa.benchmark",
+		"frame times: flight %u: %zu frames, game time %d to %d, %zu frames more than 12.5 ms after "
+		"the previous frame",
+		(unsigned int)s_liveFlight, s_recordCount - s_flightStart, (int)s_records[s_flightStart].gameTime,
+		(int)s_records[s_recordCount - 1].gameTime, late);
+	FilmBenchmark_LogMeasure("flight frame", offsetof(FilmBenchmarkRecord, flightUs));
+	FilmBenchmark_LogMeasure("remaster frame", offsetof(FilmBenchmarkRecord, remasterUs));
+	FilmBenchmark_LogMeasure("present", offsetof(FilmBenchmarkRecord, presentUs));
+	FilmBenchmark_LogMeasure("host frame", offsetof(FilmBenchmarkRecord, hostFrameUs));
+	FilmBenchmark_WriteCsv(s_liveCsvPath);
+	++s_liveFlight;
+	s_flightStart = s_recordCount;
+}
+
+void XwaFilmBenchmark_Shutdown(void) {
+	if (s_liveCsvPath[0]) {
+		FilmBenchmark_EndLiveFlight();
+		free(s_records);
+		s_records = NULL;
+		s_recordCount = 0;
+		s_recordCapacity = 0;
+		s_flightStart = 0;
+	}
+}
+
 void XwaFilmBenchmark_FlightEnded(void) {
 	s_frozen = 0;
 	s_freezeRequested = 0;
 	s_flightCommits = 0;
 	s_lastCommitValid = 0;
+	if (s_liveCsvPath[0]) {
+		FilmBenchmark_EndLiveFlight();
+		return;
+	}
 	if (s_state != FILM_BENCHMARK_PLAYING) {
 		return;
 	}
@@ -465,7 +576,7 @@ void XwaFilmBenchmark_FlightEnded(void) {
 	FilmBenchmark_LogMeasure("present", offsetof(FilmBenchmarkRecord, presentUs));
 	FilmBenchmark_LogMeasure("host frame", offsetof(FilmBenchmarkRecord, hostFrameUs));
 	if (s_csvPath[0]) {
-		FilmBenchmark_WriteCsv();
+		FilmBenchmark_WriteCsv(s_csvPath);
 	}
 	if (s_stateHashPath[0]) {
 		FilmBenchmark_WriteStateHashes();

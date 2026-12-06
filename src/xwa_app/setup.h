@@ -37,6 +37,9 @@ typedef struct XwaLaunchOptions {
 	/* --state-hash-out: the CSV file, in the user folder, that gets a hash of
 	   the game's state after each film step. */
 	char state_hash_out[XWA_INSTALL_PATH_CAPACITY];
+	/* --frame-times-out: the CSV file in the user folder where the frame
+	   times of the player's flights are written. */
+	char frame_times_out[XWA_INSTALL_PATH_CAPACITY];
 	/* --film-pause-at: the film time, in game ticks, where the film freezes,
 	   or -1. --film-capture: the file name, in the user folder, for the
 	   capture of the frozen frame. --film-frames: with --film-capture, how
