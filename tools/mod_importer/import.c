@@ -44,13 +44,13 @@
 #define FLIGHT_ART_STEP "flight art"
 
 /* How long the phases take, in ms, for each unit of work. They were measured
- * on the TFTC-R and XWAU2025 imports. Only the ratios between them change the
- * progress bar, so they also work on other computers. The import log shows
- * each phase's estimate next to its time. */
+ * on the TFTC-R and XWAU2025 imports. During an import, time_left_ms adjusts
+ * them to the computer's speed. The import log shows each phase's estimate
+ * next to its time. */
 enum {
 	COST_MODEL_MS = 113,     /* models phase, per model */
 	COST_EFFECTS_MS = 36,    /* effects phase, per model */
-	COST_LIGHT_MS = 2300,    /* emissive light phase, per cockpit or gunner seat */
+	COST_LIGHT_MS = 13500,   /* emissive light phase, per cockpit or gunner seat */
 	COST_SKYBOX_MS = 3050,   /* per line of the skybox list (one sky or overlay) */
 	COST_MENU_ART_MS = 41,   /* per MB of the .dat files of Frontres */
 	COST_FLIGHT_ART_MS = 25, /* per MB of the .dat files of Resdata, flipbooks included */
@@ -60,10 +60,13 @@ enum {
 	COST_COPIES_MS = 1500,   /* the whole phase */
 };
 
-/* XwaModImport_Remaining gives no estimate before 2% of the import, or
-   before 10 seconds. */
-#define REMAINING_MIN_FRACTION 0.02
+/* XwaModImport_Remaining gives no estimate before 10 seconds. */
 #define REMAINING_MIN_US 10000000u
+
+/* A phase's time left comes from its own speed once it is 5% done and has
+   run for 10 seconds. */
+#define OWN_SPEED_MIN_WEIGHT 50
+#define OWN_SPEED_MIN_MS 10000.0
 
 static const char* const kPhaseNames[XWA_MOD_IMPORT_PHASE_COUNT] = {
 	[XWA_MOD_IMPORT_PREPARE] = "Preparing",
@@ -84,34 +87,69 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
 	return phase >= 0 && phase < XWA_MOD_IMPORT_PHASE_COUNT ? kPhaseNames[phase] : "";
 }
 
-/* Returns the overall progress, from 0 to 1. */
-static double overall_fraction(XwaModImportProgress* progress) {
-	if (Aeron_AtomicLoad(&progress->finished))
-		return 1.0;
+/* Returns the estimated time left, in ms, from the time since the import
+ * started, or -1 before the costs are set. The costs of the phases still to
+ * come are scaled by how fast the phases so far ran compared to their costs.
+ * The light bake runs on the GPU, so its speed is left out of that scale.
+ * The current phase uses its own speed once it is far enough along. */
+static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	const int phase = Aeron_AtomicLoad(&progress->phase);
-	long long total = 0, done = 0;
-	for (int i = 0; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i) {
-		const long long cost = Aeron_AtomicLoad(&progress->phase_cost[i]);
-		total += cost;
-		if (i < phase)
-			done += cost;
-		else if (i == phase)
-			done += cost * Aeron_AtomicLoad(&progress->weight) / 1000;
-	}
+	double spent = elapsed_ms, measured = 0.0, estimated = 0.0;
+	bool costs = false;
+	for (int i = 0; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i)
+		costs |= Aeron_AtomicLoad(&progress->phase_cost[i]) > 0;
 	/* The costs are 0 until the models phase starts. */
-	return total > 0 ? (double)done / (double)total : 0.0;
+	if (!costs)
+		return -1.0;
+	for (int i = 0; i < phase; ++i) {
+		const int ms = Aeron_AtomicLoad(&progress->phase_ms[i]);
+		const int cost = Aeron_AtomicLoad(&progress->phase_cost[i]);
+		spent -= ms;
+		if (i != XWA_MOD_IMPORT_EMISSIVE_LIGHT && cost > 0) {
+			measured += ms;
+			estimated += cost;
+		}
+	}
+	/* `spent` is the time in the current phase. */
+	spent = spent > 0.0 ? spent : 0.0;
+	const int weight = Aeron_AtomicLoad(&progress->weight);
+	const double cost = Aeron_AtomicLoad(&progress->phase_cost[phase]);
+	const double fraction = weight / 1000.0;
+	const bool own_speed = weight >= OWN_SPEED_MIN_WEIGHT && spent >= OWN_SPEED_MIN_MS;
+	if (own_speed && phase != XWA_MOD_IMPORT_EMISSIVE_LIGHT && cost > 0.0) {
+		measured += spent;
+		estimated += cost * fraction;
+	}
+	/* Before any phase is measured, the costs are taken as they are. */
+	const double scale = estimated > 0.0 ? measured / estimated : 1.0;
+	double left = own_speed ? spent * (1.0 - fraction) / fraction : cost * (1.0 - fraction) * scale;
+	for (int i = phase + 1; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i)
+		left += Aeron_AtomicLoad(&progress->phase_cost[i]) * scale;
+	return left;
 }
 
-int XwaModImport_Overall(XwaModImportProgress* progress) {
-	return (int)(overall_fraction(progress) * 1000.0);
+int XwaModImport_Overall(XwaModImportProgress* progress, uint64_t elapsed_us) {
+	if (Aeron_AtomicLoad(&progress->finished))
+		return 1000;
+	const double elapsed_ms = elapsed_us / 1000.0;
+	const double left = time_left_ms(progress, elapsed_ms);
+	int overall =
+		left >= 0.0 && elapsed_ms + left > 0.0 ? (int)(1000.0 * elapsed_ms / (elapsed_ms + left)) : 0;
+	/* When the estimate grows, the bar waits instead of going back. */
+	if (overall < progress->overall_shown)
+		overall = progress->overall_shown;
+	progress->overall_shown = overall;
+	return overall;
 }
 
 long long XwaModImport_Remaining(XwaModImportProgress* progress, uint64_t elapsed_us) {
-	const double fraction = overall_fraction(progress);
+	if (Aeron_AtomicLoad(&progress->finished))
+		return 0;
 	/* Early on, a few seconds of work give a poor estimate. */
-	if (fraction < REMAINING_MIN_FRACTION || elapsed_us < REMAINING_MIN_US)
+	if (elapsed_us < REMAINING_MIN_US)
 		return -1;
-	return (long long)((double)elapsed_us * (1.0 - fraction) / fraction);
+	const double left = time_left_ms(progress, elapsed_us / 1000.0);
+	return left >= 0.0 ? (long long)(left * 1000.0) : -1;
 }
 
 /* ---- Shared helpers ----------------------------------------------------- */
@@ -125,7 +163,7 @@ bool Import_ShouldStop(ImportContext* ctx) {
 static void end_phase(ImportContext* ctx) {
 	const int phase = Aeron_AtomicLoad(&ctx->progress->phase);
 	const uint64_t now = Aeron_NowUs();
-	ctx->progress->phase_ms[phase] += (int)((now - ctx->phase_start) / 1000);
+	Aeron_AtomicAdd(&ctx->progress->phase_ms[phase], (int)((now - ctx->phase_start) / 1000));
 	ctx->phase_start = now;
 }
 
@@ -1164,11 +1202,12 @@ static void summary(ImportContext* ctx, XwaModImportResult result, uint64_t star
 				  seconds % 60, Aeron_AtomicLoad(&progress->failures), Aeron_AtomicLoad(&progress->warnings));
 	for (int i = 0; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i) {
 		const int cost = Aeron_AtomicLoad(&progress->phase_cost[i]);
-		if (progress->phase_ms[i] && cost)
-			ToolLog_Write(TOOL_LOG_INFO, "  %s: %.1f s (estimated %.1f s)", kPhaseNames[i],
-						  progress->phase_ms[i] / 1000.0, cost / 1000.0);
-		else if (progress->phase_ms[i])
-			ToolLog_Write(TOOL_LOG_INFO, "  %s: %.1f s", kPhaseNames[i], progress->phase_ms[i] / 1000.0);
+		const int ms = Aeron_AtomicLoad(&progress->phase_ms[i]);
+		if (ms && cost)
+			ToolLog_Write(TOOL_LOG_INFO, "  %s: %.1f s (estimated %.1f s)", kPhaseNames[i], ms / 1000.0,
+						  cost / 1000.0);
+		else if (ms)
+			ToolLog_Write(TOOL_LOG_INFO, "  %s: %.1f s", kPhaseNames[i], ms / 1000.0);
 	}
 	if (progress->failed_count)
 		ToolLog_Write(TOOL_LOG_INFO, "Failed:");

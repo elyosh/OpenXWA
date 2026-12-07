@@ -306,8 +306,8 @@ static void draw_running(void) {
 	else
 		snprintf(line, sizeof line, "%s", XwaModImport_PhaseName(phase));
 	AeronUi_Header(ui, line);
-	AeronUi_PercentageMeter(ui, "Progress", (float)XwaModImport_Overall(&p->progress) / 1000.0f);
 	const uint64_t elapsed_us = Aeron_NowUs() - p->start_us;
+	AeronUi_PercentageMeter(ui, "Progress", (float)XwaModImport_Overall(&p->progress, elapsed_us) / 1000.0f);
 	format_time(elapsed, sizeof elapsed, elapsed_us);
 	snprintf(line, sizeof line, "Elapsed: %s", elapsed);
 	AeronUi_Label(ui, line);
