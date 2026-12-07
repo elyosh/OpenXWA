@@ -995,6 +995,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.death_star_ambient_b",
 		"lighting.emissive_scale",
 		"cockpit_light.brightness",
+		"cockpit_light.sky_occlusion",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
@@ -2024,6 +2025,12 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	s.cockpit_light.sky_occlusion = (float)AeronConfigFile_GetFloat(cf, "cockpit_light.sky_occlusion", 0.0);
+	if (!fl_in_range(s.cockpit_light.sky_occlusion, 0.0f, 1.0f)) {
+		Aeron_LogError("xwa.remaster", "%s: cockpit_light.sky_occlusion must be between 0 and 1", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
 
 	AeronScenePresent_ApplySettings(&tonemap);
 
@@ -2643,6 +2650,8 @@ void XwaRemasterFlight_SetCockpitLight(const XwaFlightCockpitLightParams* in) {
 		s.cockpit_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
 																	  AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
 															  : 1.0f;
+		s.cockpit_light.sky_occlusion =
+			isfinite(in->sky_occlusion) ? fminf(fmaxf(in->sky_occlusion, 0.0f), 1.0f) : 1.0f;
 	}
 }
 
@@ -6584,7 +6593,8 @@ static int fl_begin_scene(const AeronSceneCamera* camera) {
 	}
 	AeronScene_SetImageRadiance(s.scene, XwaRemaster_ClassicRadiance());
 	AeronScene_SetEmissiveLightSettings(
-		s.scene, &(AeronSceneEmissiveLightSettings) { .strength = s.cockpit_light.brightness });
+		s.scene, &(AeronSceneEmissiveLightSettings) { .strength = s.cockpit_light.brightness,
+													  .sky_occlusion = s.cockpit_light.sky_occlusion });
 	if (!AeronScene_Begin(s.scene, camera)) {
 		return 0;
 	}

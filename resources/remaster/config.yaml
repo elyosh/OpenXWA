@@ -952,6 +952,11 @@ cockpit_light:
   # Multiplies that light. 1 is physically correct for the screens and lamps
   # as they are drawn. 0 to 16.
   brightness: 8.0
+  # How much the cockpit's walls hide the light from outside: the sky, its
+  # reflections and the ambient light. 1 hides all the light that the walls
+  # block, and 0 turns it off. 0 to 1. Like the light, it needs `enabled`
+  # and the bake.
+  sky_occlusion: 1.0
 exposure:
   # Camera exposure in EV100: the image shows the scene (W/m^2 at 683 lm/W)
   # as a camera at ISO 100 would. A higher value makes the image darker.

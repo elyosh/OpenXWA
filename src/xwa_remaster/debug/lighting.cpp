@@ -125,6 +125,9 @@ static void xwa_window_probes(void*) {
 	changed |= ImGui::SliderFloat("Brightness", &light.brightness, 0.0f,
 								  AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH, "%.2f");
 	ImGui::SetItemTooltip("1 is physically correct for the screens and lamps as they are drawn.");
+	changed |= ImGui::SliderFloat("Sky occlusion", &light.sky_occlusion, 0.0f, 1.0f, "%.2f");
+	ImGui::SetItemTooltip("How much the cockpit's walls hide the light from outside: the sky, its\n"
+						  "reflections and the ambient light. 1 hides all the light that the walls block.");
 	if (changed) {
 		XwaRemasterFlight_SetCockpitLight(&light);
 	}

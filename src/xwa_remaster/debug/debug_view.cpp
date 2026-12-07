@@ -30,6 +30,7 @@ static const char* const k_material_terms[] = {
 	"Cockpit light",
 	"Cockpit light texels",
 	"Cockpit light alone",
+	"Cockpit sky visibility",
 };
 
 /* Turns off every view drawn in place of the image. */
