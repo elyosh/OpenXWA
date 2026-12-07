@@ -76,7 +76,7 @@ static void bake(const BakeQueue* queue, const char* key) {
 	const bool hashed = PathFormat(step, sizeof step, "light/%s", key) &&
 						PathFormat(rel, sizeof rel, "flight/models/%s.glb", key) &&
 						aeron_emissive_light_input_hash((const uint8_t*)bytes, size, queue->effects_dir,
-														&hints, queue->gpu != NULL, false, hash);
+														&hints, false, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 		free(bytes);
@@ -170,17 +170,20 @@ void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 			keys[wanted++] = models[i].key;
 		free(json);
 	}
+	/* Without a GPU, the models get no emissive light, as its warning says. */
+	AeronEmissiveLightGpu* gpu = wanted ? aeron_emissive_light_gpu_open() : NULL;
+	if (!gpu)
+		wanted = 0;
 	Aeron_AtomicStore(&ctx->progress->total, (int)wanted);
 	BakeQueue queue = { .ctx = ctx,
 						.models_dir = models_dir,
 						.effects_dir = effects_dir,
 						.keys = keys,
 						.count = (int)wanted,
+						.gpu = gpu,
 						.log_lock = log_lock };
-	queue.gpu = wanted ? aeron_emissive_light_gpu_open() : NULL;
-	/* One worker runs on this thread, and with a GPU, another on its own. */
-	AeronThread* other =
-		queue.gpu && wanted > 1 ? Aeron_ThreadCreate("emissive light", bake_worker, &queue) : NULL;
+	/* One worker runs on this thread, and another on its own. */
+	AeronThread* other = wanted > 1 ? Aeron_ThreadCreate("emissive light", bake_worker, &queue) : NULL;
 	bake_worker(&queue);
 	if (other)
 		Aeron_ThreadJoin(other);
