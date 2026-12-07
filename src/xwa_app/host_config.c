@@ -910,8 +910,8 @@ static int host_config_input_scalars(const AeronConfigFile* config, int required
 								error_size) ||
 		!host_config_input_bool(config, "input.throttle_flick", required, &out->throttle_flick, error,
 								error_size) ||
-		!host_config_input_bool(config, "input.throttle_flick_messages", required,
-								&out->throttle_flick_messages, error, error_size) ||
+		!host_config_input_bool(config, "input.throttle_flick_presets", required,
+								&out->throttle_flick_presets, error, error_size) ||
 		!host_config_input_name(config, "input.vr_stick", required, k_vr_stick_names,
 								XWA_MODERN_VR_STICK_MODE_COUNT, &stick, error, error_size) ||
 		!host_config_input_name(config, "input.vr_stick_hand", required, k_vr_hand_names, 2,
@@ -1310,9 +1310,9 @@ static int host_config_set_input_options(AeronConfigFile* document, const XwaMod
 										defaults->vr_throttle, error) &&
 			 host_config_set_input_bool(document, "input.throttle_flick", options->throttle_flick,
 										defaults->throttle_flick, error) &&
-			 host_config_set_input_bool(document, "input.throttle_flick_messages",
-										options->throttle_flick_messages,
-										defaults->throttle_flick_messages, error) &&
+			 host_config_set_input_bool(document, "input.throttle_flick_presets",
+										options->throttle_flick_presets,
+										defaults->throttle_flick_presets, error) &&
 			 host_config_set_input_bool(document, "input.vr_cockpit_buttons", options->vr_cockpit_buttons,
 										defaults->vr_cockpit_buttons, error) &&
 			 (options->vr_button_mode == defaults->vr_button_mode

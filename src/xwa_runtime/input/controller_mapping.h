@@ -75,9 +75,9 @@ uint32_t XwaControllerMapping_RumbleInstance(void);
 /* Returns 1 once after the rumble device changes. */
 int XwaControllerMapping_ConsumeRumbleChange(void);
 void XwaControllerMapping_SetRumbleEnabled(int enabled);
-/* Quick flick of a throttle step binding jumps a third; when off, each push
- * sends the fine throttle step instead. */
-void XwaControllerMapping_SetThrottleFlick(int enabled);
+/* A quick flick of a throttle up or down binding jumps a third, or snaps to
+ * the presets when presets is set; when off, each push steps finely. */
+void XwaControllerMapping_SetThrottleFlick(int enabled, int presets);
 int XwaControllerMapping_Rumble(uint16_t low_frequency_rumble, uint16_t high_frequency_rumble,
 								uint32_t duration_ms);
 

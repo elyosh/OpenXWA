@@ -506,12 +506,12 @@ static void XwaControllerSettings_ThrottleFlick(AeronUiContext* ui) {
 	AeronUi_Spacer(ui, 8.0f);
 	AeronUi_Header(ui, "Throttle Flick");
 	bool changed = AeronUi_Toggle(ui, "Quick Flick", &options.throttle_flick);
-	AeronUi_Help(ui, "A quick flick of a throttle step binding jumps a third of the range. "
+	AeronUi_Help(ui, "A quick flick of a throttle up or down binding jumps a third of the range. "
 					 "Holding it steps finely.");
 	if (options.throttle_flick) {
-		changed |= AeronUi_Toggle(ui, "Preset Messages", &options.throttle_flick_messages);
+		changed |= AeronUi_Toggle(ui, "Flick Snaps to Presets", &options.throttle_flick_presets);
 		AeronUi_Help(ui, "The flick snaps to 0%, 1/3, 2/3 or full throttle and shows its message. "
-						 "When off, it steps a third silently.");
+						 "When off, it moves a third without a message.");
 	}
 	if (changed && !XwaModernInputOptions_Set(&options))
 		XwaOptionsWindow_ReportError("The throttle flick options are invalid.");

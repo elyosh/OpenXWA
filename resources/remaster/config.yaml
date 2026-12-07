@@ -8,13 +8,13 @@ input:
   mouse_invert_y: true
   rumble_enabled: true
   rumble_strength: 6
-  # A quick flick of a controller's throttle step binding jumps a third of
-  # the range, and holding it steps finely. When false, each push steps
+  # A quick flick of a controller's throttle up or down binding jumps a third
+  # of the range, and holding it steps finely. When false, each push steps
   # finely.
   throttle_flick: true
-  # A flick uses the throttle preset keys, so its message shows. When false,
-  # it adds or subtracts a third without a message.
-  throttle_flick_messages: true
+  # A flick snaps to 0%, 1/3, 2/3 or full throttle and shows its message.
+  # When false, it moves a third without a message.
+  throttle_flick_presets: true
   # Head tracking on a screen: the player's head moves the flight view. One
   # of 'off', 'trackir' or 'opentrack'. 'trackir' reads the TrackIR software,
   # or OpenTrack's "freetrack 2.0 Enhanced" output, and only works on
@@ -88,9 +88,8 @@ input:
       roll: {source: thumbstickx, invert: false, deadzone: 0.15}
     buttons:
       target_in_sights: [trigger]
-      # Quick flick up or down: step a third. Hold it: fine 3% steps.
-      throttle_step_up: [{axis: thumbsticky, direction: positive, threshold: 0.9}]
-      throttle_step_down: [{axis: thumbsticky, direction: negative, threshold: 0.9}]
+      throttle_up: [{axis: thumbsticky, direction: positive, threshold: 0.5}]
+      throttle_down: [{axis: thumbsticky, direction: negative, threshold: 0.5}]
       throttle_full: [thumbstick_click]
       target_nearest_fighter: [primary]
       target_my_attackers: [secondary]
@@ -213,8 +212,6 @@ input:
       - {key: "]"}
     throttle_full:
       - {key: "Backspace"}
-    throttle_step_up: []
-    throttle_step_down: []
     match_speed_or_type_message:
       - {key: "Return"}
     power_preset_recall_1:

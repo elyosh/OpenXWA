@@ -186,9 +186,6 @@ typedef enum GameActionKey {
 	KEY_THROTTLE_13 = 0x0e5,
 	KEY_THROTTLE_14 = 0x0e6,
 	KEY_THROTTLE_15 = 0x0e7,
-	/* One third of the throttle range, for a controller flick. */
-	KEY_THROTTLE_STEP_UP = 0x0ea,
-	KEY_THROTTLE_STEP_DOWN = 0x0eb,
 	KEY_MFD_OVERLAY = 0x12d,
 	KEY_HUD_TOGGLE = 0x12c,
 	KEY_CONSOLE_TOGGLE = 0x111,
@@ -197,6 +194,13 @@ typedef enum GameActionKey {
 	/* Ctrl+L, from the DirectInput Ctrl key table. It is the landing-gear key
 	 * of articulated models. The original ignores it. */
 	KEY_CTRL_L = 0x11a,
+	/* Throttle flick keys, above the highest original key and below 0x200,
+	 * which is all the network input packet carries. A flick either moves a
+	 * third of the range or snaps to the game's presets. */
+	KEY_THROTTLE_STEP_UP = 0x12e,
+	KEY_THROTTLE_STEP_DOWN = 0x12f,
+	KEY_THROTTLE_PRESET_UP = 0x130,
+	KEY_THROTTLE_PRESET_DOWN = 0x131,
 #endif
 } GameActionKey;
 
@@ -270,6 +274,10 @@ enum {
 typedef char xwa_flight_input_frame_record_size[(sizeof(FlightInputFrameRecord) == 0x08) ? 1 : -1];
 typedef char xwa_input_frame_size[(sizeof(InputFrame) == 0x14) ? 1 : -1];
 typedef char xwa_remote_player_render_sample_size[(sizeof(RemotePlayerRenderSample) == 0x30) ? 1 : -1];
+#ifdef XWA_MODERN
+/* The network input packet carries only the low 9 bits of a key. */
+typedef char xwa_throttle_flick_key_fits_network[(KEY_THROTTLE_PRESET_DOWN < 0x200) ? 1 : -1];
+#endif
 typedef char
 	xwa_remote_player_render_sample_world_x_offset[(offsetof(RemotePlayerRenderSample, worldX) == 0x6) ? 1
 																									   : -1];
