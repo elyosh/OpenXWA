@@ -63,7 +63,7 @@ static struct {
 	uint32_t throttle_instance, generation;
 	uint32_t rumble_instance;
 	bool rumble_changed, rumble_enabled;
-	bool throttle_flick, throttle_flick_presets;
+	bool throttle_flick, throttle_flick_presets, throttle_flick_messages;
 	uint16_t queue[ACTION_QUEUE_CAPACITY];
 	unsigned read, write;
 	uint64_t frame;
@@ -143,8 +143,11 @@ static bool IsThrottleFlick(XwaInputAction action) {
 #ifdef XWA_MODERN
 static uint16_t ThrottleFlickKey(XwaInputAction action) {
 	const bool up = action == XWA_INPUT_ACTION_THROTTLE_UP;
-	if (g_controller.throttle_flick_presets)
-		return up ? KEY_THROTTLE_PRESET_UP : KEY_THROTTLE_PRESET_DOWN;
+	if (g_controller.throttle_flick_presets) {
+		if (g_controller.throttle_flick_messages)
+			return up ? KEY_THROTTLE_PRESET_UP : KEY_THROTTLE_PRESET_DOWN;
+		return up ? KEY_THROTTLE_PRESET_SILENT_UP : KEY_THROTTLE_PRESET_SILENT_DOWN;
+	}
 	return up ? KEY_THROTTLE_STEP_UP : KEY_THROTTLE_STEP_DOWN;
 }
 #endif
@@ -213,6 +216,7 @@ void XwaControllerMapping_Init(const XwaControllerOptions* options) {
 	g_controller.rumble_enabled = true;
 	g_controller.throttle_flick = true;
 	g_controller.throttle_flick_presets = true;
+	g_controller.throttle_flick_messages = true;
 	XwaControllerMapping_Install(options);
 }
 
@@ -678,9 +682,10 @@ int XwaControllerMapping_ConsumeRumbleChange(void) {
 
 void XwaControllerMapping_SetRumbleEnabled(int enabled) { g_controller.rumble_enabled = enabled != 0; }
 
-void XwaControllerMapping_SetThrottleFlick(int enabled, int presets) {
+void XwaControllerMapping_SetThrottleFlick(int enabled, int presets, int messages) {
 	g_controller.throttle_flick = enabled != 0;
 	g_controller.throttle_flick_presets = presets != 0;
+	g_controller.throttle_flick_messages = messages != 0;
 }
 
 int XwaControllerMapping_Rumble(uint16_t low_frequency_rumble, uint16_t high_frequency_rumble,

@@ -8513,8 +8513,8 @@ static __inline void FlightAction_PlayEngineClick(unsigned int playerIdx) {
 
 #ifdef XWA_MODERN
 /* A throttle flick moves a third of the range, silently, or snaps to the
- * game's own presets so their message shows. The input side picks which key
- * to send, so replays and multiplayer stay deterministic. */
+ * game's own presets, optionally showing their message. The input side picks
+ * which key to send, so replays and multiplayer stay deterministic. */
 static __inline void FlightAction_MoveThrottleThird(unsigned int playerIdx, CraftData* craft, int up) {
 	uint16_t oldSpeed = craft->throttleSpeed;
 
@@ -8525,7 +8525,8 @@ static __inline void FlightAction_MoveThrottleThird(unsigned int playerIdx, Craf
 	FlightAction_PlayEngineClick(playerIdx);
 }
 
-static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, CraftData* craft, int up) {
+static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, CraftData* craft, int up,
+													 int showMessage) {
 	static const uint16_t presets[] = { 0, 21845, 43690, 0xffffu };
 	int i;
 
@@ -8541,6 +8542,8 @@ static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, Cra
 			craft->throttleSpeed = presets[i];
 	}
 	FlightAction_PlayEngineClick(playerIdx);
+	if (!showMessage)
+		return;
 	switch (craft->throttleSpeed) {
 	case 0:
 		msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
@@ -10755,11 +10758,19 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 				break;
 			case KEY_THROTTLE_PRESET_UP:
 				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 1);
+					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 1, 1);
 				break;
 			case KEY_THROTTLE_PRESET_DOWN:
 				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 0);
+					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 0, 1);
+				break;
+			case KEY_THROTTLE_PRESET_SILENT_UP:
+				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 1, 0);
+				break;
+			case KEY_THROTTLE_PRESET_SILENT_DOWN:
+				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 0, 0);
 				break;
 #endif
 			case KEY_SHIFT_B:
