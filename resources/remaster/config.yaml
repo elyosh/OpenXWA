@@ -951,7 +951,7 @@ cockpit_light:
   enabled: true
   # Multiplies that light. 1 is physically correct for the screens and lamps
   # as they are drawn. 0 to 16.
-  brightness: 8.0
+  brightness: 11.0
   # How much the cockpit's walls hide the light from outside: the sky, its
   # reflections and the ambient light. 1 hides all the light that the walls
   # block, and 0 turns it off. 0 to 1. Like the light, it needs `enabled`
