@@ -11,6 +11,8 @@ PLATFORM is linux-x64, windows-x64 or macos-arm64, as for package_addon.py.
 - the programs at the top: the game build's tools, and the cooker and opt2gltf;
 - the libraries in lib/, or at the top on Windows, where a program only finds its DLLs next to it;
 - the shaders with the given suffixes in shaders/;
+- networks/: the weights files of the networks that the programs use. The programs look for them there
+  (aeron/tools/cnn/cnn.h);
 - licenses/: the licences of the third-party code in the programs, and each --license (SDL3, zstd and,
   on Windows, the MinGW runtime);
 - README.md, from PACKAGE-README.md.
@@ -59,6 +61,10 @@ LICENSES = {
 }
 
 
+# Lists the weights files that the programs load. The cooker's emissive light bake uses the denoiser's.
+NETWORKS = ["oidn-weights/rtlightmap_hdr.tza"]
+
+
 def copy_into(path, folder):
     """Copies a file into folder, keeping its permissions. A symbolic link is copied as the file it points
     to."""
@@ -92,6 +98,8 @@ def stage(args):
         raise SystemExit("no shaders ending in {} in {}".format(", ".join(args.shader_suffix), args.shaders))
     for name in shaders:
         copy_into(os.path.join(args.shaders, name), os.path.join(args.out, "shaders"))
+    for path in NETWORKS:
+        copy_into(os.path.join(THIRD_PARTY, path), os.path.join(args.out, "networks"))
 
     license_folder = os.path.join(args.out, "licenses")
     os.makedirs(license_folder)

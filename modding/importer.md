@@ -61,6 +61,40 @@ The import is a complete mod, with `mod.yaml` and the folders that
 | Flight art | the image groups in `resdata/`, and the flight fonts |
 | Text | `text/strings.yaml` |
 
+## Import options
+
+The **Mod** section of the import has two options for the slowest parts of
+the import. Both are on by default:
+
+- **Restore 8-bit Textures**. Most of the models' textures have only 256
+  colors, so smooth shades show bands, dithering and small color tints. A
+  small neural network removes them and keeps the details
+  ([Restored textures](#restored-textures)). This can take a few minutes.
+- **Bake Cockpit Light**. Screens and lamps in cockpits and gunner seats
+  light up the area around them. Baking this light can take around 10
+  minutes.
+
+Both run on the GPU. Like the game, the import needs a GPU and stops if
+there is none.
+
+## Restored textures
+
+Before the importer converts the models, the network runs on the 8-bit
+textures of the models that the mod uses. A texture that several models
+share is restored only once. Only the colors change: the transparency and
+the lit texels, such as lit windows, still come from the original
+palette. 32-bit
+textures, the effect images, the menu and flight art, and the skies keep
+their colors.
+
+The restored colors are in the mod's models and in the authoring files, and
+the cockpit light bake uses them. To import without them, turn off
+**Restore 8-bit Textures**, or give `--skip-texture-restore` to
+`xwa_mod_import`.
+
+Different GPUs can give slightly different results: about 5% of the texels
+can differ by 1 level out of 255.
+
 ## Explosions
 
 The importer turns the animated image groups that OpenXWA's effects play,
@@ -137,6 +171,22 @@ comes out, or to finish a stopped import. The importer asks before it
 replaces a mod that it made. It never replaces a folder that holds
 something else.
 
+The new import reuses the parts of the old mod that would come out the
+same:
+
+- **The models**, with their restored textures and cockpit light, when the
+  installation has the same version, every OPT file has the same size and
+  date, and **Restore 8-bit Textures** and **Bake Cockpit Light** are set
+  the same way. If a new version of OpenXWA changes how the models are
+  made, the import converts them again.
+- **Each cockpit light**, when its model comes out the same.
+- **Each sky and the flight art**, when the files they come from didn't
+  change.
+
+If the installation's version stays the same, the importer can't detect
+other changes, such as an edited `.ini` file. To convert every model again,
+delete the mod and import it again.
+
 The new import deletes the old mod and makes a new one. Changes that you
 made in the mod folder, such as in its YAML files, are lost. Keep a copy of
 the files that you changed, and copy your changes back after the import.
@@ -175,8 +225,10 @@ xwa_mod_import --source /path/to/XWAU --mod /path/to/mods/my-mod \
 | `--mod <folder>` | Required. The mod folder. When it isn't empty, it must hold a mod that the importer made, and you must give `--replace`. |
 | `--game <folder>` | The original game. The default is the game folder of OpenXWA's settings. |
 | `--name <text>` | The mod's name. The default is the name that the installation gives itself. |
-| `--authoring <folder>` | Keeps the authoring files in this folder, as **Keep authoring files** does. |
+| `--authoring <folder>` | Keeps the authoring files in this folder. Same as **Keep authoring files**. |
 | `--replace` | Replaces the mod in the mod folder. |
+| `--skip-texture-restore` | Keeps the original colors of the models' 8-bit textures. Same as turning off **Restore 8-bit Textures**. |
+| `--skip-cockpit-light` | Doesn't bake the cockpit light. Same as turning off **Bake Cockpit Light**. |
 | `--details` | Writes more detail in the log, such as a line for each model. |
 | `--jobs <N>` | The number of models converted at once. The default is half the processor cores. |
 | `--zstd-level <N>` | The compression level of the models' textures, 1 to 22. The default is 9. |

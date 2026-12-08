@@ -402,6 +402,8 @@ RUN test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_streak.vert
     && test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_tunnel.vert.spv \
     && test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_tunnel.frag.spv \
     && test -f /build/package/openxwa-windows-x86_64/resources/aeron/scene3d_defaults.yaml \
+    && test -f /build/package/openxwa-windows-x86_64/resources/aeron/networks/rtlightmap_hdr.tza \
+    && test -f /build/package/openxwa-windows-x86_64/resources/aeron/networks/texture_restore.tza \
     && test -f /build/package/openxwa-windows-x86_64/resources/remaster/config.yaml \
     && test -f /build/package/openxwa-windows-x86_64/resources/assets/fonts/menu.fnt \
     && test -f /build/package/openxwa-windows-x86_64/resources/assets/fonts/menu.ktx2 \

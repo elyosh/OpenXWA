@@ -3,14 +3,19 @@
 
 #include <SDL3/SDL_filesystem.h>
 
+#include "aeron/asset/flight_emissive_light.h"
 #include "aeron/sync.h"
 #include "aeron/time.h"
 #include "bc7_codec.h"
 #include "cook_model.h"
+#include "effect_library.h"
+#include "emissive_light.h"
 #include "import_internal.h"
 #include "ktx2_writer.h"
 #include "model_conversion.h"
 #include "opt_gltf_write.h"
+#include "texture_restore.h"
+#include "xwau_library.h"
 #include "xwau_used_models.h"
 
 static int compare_keys(const void* a, const void* b) {
@@ -159,11 +164,81 @@ bool ImportModels_List(ImportContext* ctx, ImportModel** models, size_t* count) 
 void ImportModels_Free(ImportModel* models, size_t count) {
 	for (size_t i = 0; i < count; ++i) {
 		free(models[i].opt);
-		free(models[i].gltf);
+		free(models[i].glb);
 		free(models[i].failed);
 		cJSON_Delete(models[i].files);
 	}
 	free(models);
+}
+
+/* ---- Reusing the models of the previous import -------------------------- */
+
+bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t count, ImportHash* out) {
+	const XwaModImportOptions* options = ctx->options;
+	if (options->authoring)
+		return false;
+	ImportHasher* hasher = ImportHasher_Create();
+	if (!hasher)
+		return false;
+	const bool light = options->bake_cockpit_light;
+	const uint32_t numbers[] = { MODEL_CONVERSION_VERSION,
+								 GLTF_COOK_VERSION,
+								 options->restore_textures,
+								 options->restore_textures ? TEXTURE_RESTORE_VERSION : 0,
+								 light,
+								 light ? EMISSIVE_LIGHT_BAKE_VERSION : 0,
+								 light ? AERON_FLIGHT_EMISSIVE_LIGHT_VERSION : 0,
+								 light ? EFFECT_LIBRARY_BAKE_VERSION : 0,
+								 light ? XWAU_LIBRARY_VERSION : 0,
+								 (uint32_t)options->zstd_level };
+	ImportHasher_Add(hasher, numbers, sizeof numbers);
+	/* Add the weights of the networks that the options use, with their
+	   sizes. The import doesn't read the weights of an option that is
+	   off. */
+	const uint64_t sizes[2] = { ctx->restore_weights_size, ctx->denoiser_weights_size };
+	ImportHasher_Add(hasher, sizes, sizeof sizes);
+	if (ctx->restore_weights)
+		ImportHasher_Add(hasher, ctx->restore_weights, ctx->restore_weights_size);
+	if (ctx->denoiser_weights)
+		ImportHasher_Add(hasher, ctx->denoiser_weights, ctx->denoiser_weights_size);
+	bool ok = Import_HashVersion(options->source, hasher);
+	for (size_t i = 0; ok && i < count; ++i) {
+		SDL_PathInfo info;
+		ok = models[i].opt && SDL_GetPathInfo(models[i].opt, &info);
+		if (!ok)
+			break;
+		const int64_t file[2] = { (int64_t)info.size, (int64_t)info.modify_time };
+		ImportHasher_AddText(hasher, models[i].key);
+		ImportHasher_AddText(hasher, models[i].base);
+		ImportHasher_Add(hasher, file, sizeof file);
+	}
+	const ImportHash hash = ImportHasher_Finish(hasher);
+	if (ok)
+		*out = hash;
+	return ok;
+}
+
+bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, ImportHash hash) {
+	if (!ImportReuse_Take(ctx, MODELS_STEP, hash, false))
+		return false;
+	for (size_t i = 0; i < count; ++i) {
+		ImportModel* model = &models[i];
+		char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP];
+		if (!PathFormat(path, sizeof path, "%s/flight/models/%s.glb", ctx->options->mod, model->key) ||
+			!IsFile(path)) {
+			Import_Failed(ctx, "The model %s isn't among the models of the previous import.", model->key);
+			return true;
+		}
+		if (!(model->glb = StrDup(path))) {
+			Import_Failed(ctx, "The computer ran out of memory.");
+			return true;
+		}
+		model->cooked = true;
+		if (PathFormat(step, sizeof step, "light/%s", model->key))
+			ImportReuse_Keep(ctx, step);
+	}
+	ToolLog_Write(TOOL_LOG_INFO, "Models: %zu reused from the previous import", count);
+	return true;
 }
 
 /* ---- The workers -------------------------------------------------------- */
@@ -263,9 +338,8 @@ static bool document_image(void* context, const char* uri, AeronGltfCookImageVie
 	return true;
 }
 
-/* Converts the model in memory, writes its .gltf to `kept` for the effect
- * libraries and the material check, and cooks it into `glb`. */
-static bool import_in_memory(Pool* pool, ImportModel* model, const char* kept, const char* glb) {
+/* Converts the model in memory and cooks it into `glb`. */
+static bool import_in_memory(Pool* pool, ImportModel* model, const char* glb) {
 	ModelConversionModel* built = NULL;
 	if (!ModelConversion_Build(&pool->conversion, model->opt, model->base, &built)) {
 		fail(pool->ctx, model, "the conversion failed");
@@ -276,13 +350,13 @@ static bool import_in_memory(Pool* pool, ImportModel* model, const char* kept, c
 	size_t json_size = 0;
 	char* json = OptGltf_Json(document, &json_size);
 	bool cooked = false;
-	if (!json || !WriteWholeFile(kept, json, json_size))
-		fail(pool->ctx, model, "its .gltf file can't be written");
+	if (!json)
+		fail(pool->ctx, model, "the computer ran out of memory");
 	else {
 		const AeronGltfCookInput input = {
 			.json = json,
 			.json_size = json_size,
-			.label = kept,
+			.label = model->opt,
 			.bin = data->buffers_count ? data->buffers[0].data : NULL,
 			.bin_size = data->buffers_count ? data->buffers[0].size : 0,
 			.images = document_image,
@@ -300,8 +374,7 @@ static void import_model(Pool* pool, ImportModel* model) {
 	ImportContext* ctx = pool->ctx;
 	const uint64_t start = Aeron_NowUs();
 	char gltf[IMPORT_PATH_CAP], glb[IMPORT_PATH_CAP], probes[IMPORT_PATH_CAP] = "";
-	if (!PathFormat(glb, sizeof glb, "%s/%s.glb", pool->glb_dir, model->key) ||
-		(!pool->authoring && !PathFormat(gltf, sizeof gltf, "%s/gltf/%s.gltf", ctx->work, model->key))) {
+	if (!PathFormat(glb, sizeof glb, "%s/%s.glb", pool->glb_dir, model->key)) {
 		fail(ctx, model, "its path is too long");
 		return;
 	}
@@ -311,8 +384,8 @@ static void import_model(Pool* pool, ImportModel* model) {
 		if (!(model->cooked = aeron_gltf_cook_model(gltf, glb, &pool->cook, probes[0] ? probes : NULL)))
 			fail(ctx, model, "it can't be prepared for the game");
 	} else
-		model->cooked = import_in_memory(pool, model, gltf, glb);
-	if (model->cooked && !(model->gltf = StrDup(gltf))) {
+		model->cooked = import_in_memory(pool, model, glb);
+	if (model->cooked && !(model->glb = StrDup(glb))) {
 		fail(ctx, model, "the computer ran out of memory");
 		model->cooked = false;
 	}
@@ -361,10 +434,8 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 	}
 	qsort(pool->order, count, sizeof *pool->order, compare_sizes);
 
-	char gltf_dir[IMPORT_PATH_CAP];
 	bool ok = PathFormat(pool->glb_dir, sizeof pool->glb_dir, "%s/flight/models", ctx->options->mod) &&
-			  PathFormat(gltf_dir, sizeof gltf_dir, "%s/gltf", ctx->work) && MakeDirs(pool->glb_dir) &&
-			  MakeDirs(gltf_dir);
+			  MakeDirs(pool->glb_dir);
 	if (!ok)
 		Import_Failed(ctx, "The folder %s can't be created.", pool->glb_dir);
 	SetReportProgram("opt2gltf");
@@ -373,6 +444,8 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 		ok = false;
 	}
 	pool->conversion.names = &ctx->names;
+	if (ctx->restored)
+		pool->conversion.restore = (OptGltfRestore) { ImportTextures_Restore, ctx->restored };
 
 	if (ok) {
 		aeron_gltf_cook_default_options(&pool->cook);

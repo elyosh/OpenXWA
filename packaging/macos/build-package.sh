@@ -492,6 +492,8 @@ main() {
 
     test -x "${application}/Contents/MacOS/OpenXWA"
     test -f "${application}/Contents/Resources/resources/remaster/config.yaml"
+    test -f "${application}/Contents/Resources/resources/aeron/networks/rtlightmap_hdr.tza"
+    test -f "${application}/Contents/Resources/resources/aeron/networks/texture_restore.tza"
     test -f "${application}/Contents/Resources/resources/assets/fonts/menu.fnt"
     test -f "${application}/Contents/Resources/resources/assets/fonts/menu.ktx2"
     test -f "${application}/Contents/Resources/resources/assets/fonts/DejaVuSans.ttf"

@@ -27,6 +27,7 @@ static void fill_options(bool replace) {
 		   completes, so the import can reuse that mod's files. */
 		.previous = p->staged ? p->mod : NULL,
 		.bake_cockpit_light = p->bake_cockpit_light != 0,
+		.restore_textures = p->restore_textures != 0,
 	};
 }
 
@@ -257,6 +258,9 @@ static void draw_form(void) {
 		if (p->staged)
 			AeronUi_Help(ui, "The new import is made beside the current one, so it needs as much free space "
 							 "as the mod.");
+		AeronUi_Toggle(ui, "Restore 8-bit Textures", &p->restore_textures);
+		AeronUi_Help(ui, "Removes the banding and dithering of the models' 8-bit textures, which have only "
+						 "256 colors. This can take a few minutes.");
 		AeronUi_Toggle(ui, "Bake Cockpit Light", &p->bake_cockpit_light);
 		AeronUi_Help(ui, "Screens and lamps in cockpits and gunner seats light up the area around them. "
 						 "Baking this light can take around 10 minutes.");

@@ -132,9 +132,9 @@ static int worker(void* user) {
 	return 0;
 }
 
-void ImportEffects_Build(ImportContext* ctx, const char* const* gltfs, size_t count, const char* out,
+void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t count, const char* out,
 						 size_t checks) {
-	XwauLibrarySet* set = XwauLibrary_Read(ctx->options->source, gltfs, count, out);
+	XwauLibrarySet* set = XwauLibrary_Read(ctx->options->source, glbs, count, out);
 	if (!set) {
 		Import_Failed(ctx, "The effect libraries can't be read.");
 		return;

@@ -1,13 +1,14 @@
 /*
- * The emissive light of the cockpits and gunner seats: the light that their
- * lit surfaces (lit panels, blinking lights and screens) cast on them. It is
- * baked into the cooked models whose root has the `emissiveLight` key, which
- * opt2gltf writes for these models.
+ * Bakes the emissive light of the cockpits and gunner seats: the light that
+ * their lit surfaces (lit panels, blinking lights and screens) cast on them.
+ * The bake runs on the cooked models whose root has the `emissiveLight` key,
+ * which opt2gltf writes for these models.
  *
- * Each model is baked on every core. With a GPU, two models are baked at a
- * time: while one bakes its light on the GPU, the other does the steps that
- * only use the CPU. Each worker holds its messages until its model is done,
- * then writes them just before the line of its model.
+ * Each bake uses every core, and two models bake at a time: while one uses
+ * the GPU, the other runs the steps that need only the CPU. Like the game,
+ * the bake needs a GPU, and the import stops without one. Each worker holds
+ * back its messages until its model is done, then writes them just before
+ * that model's line.
  */
 
 #include <stdlib.h>
@@ -16,6 +17,7 @@
 #include "aeron/sync.h"
 #include "cook_model.h"
 #include "emissive_light.h"
+#include "gltf_json.h"
 #include "import_internal.h"
 
 /* Sets the hints from the craft model of cockpit `key`: <name>.glb for
@@ -50,17 +52,19 @@ typedef struct BakeQueue {
 	AeronEmissiveLightGpu* gpu;
 	/* Taken to write a model's held messages, so that they stay together. */
 	AeronMutex* log_lock;
+	volatile int failed; /* counts the models whose light couldn't be baked */
 } BakeQueue;
 
 /* Bakes the light of model `key` into its GLB, and logs a line about it.
- * The calling thread holds its messages. */
-static void bake(const BakeQueue* queue, const char* key) {
+ * The calling thread holds back its messages. Returns false if the light
+ * couldn't be baked. */
+static bool bake(const BakeQueue* queue, const char* key) {
 	ImportContext* ctx = queue->ctx;
 	const char* models_dir = queue->models_dir;
 	char path[IMPORT_PATH_CAP];
 	if (!PathFormat(path, sizeof path, "%s/%s.glb", models_dir, key)) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the path of its model is too long", key);
-		return;
+		return false;
 	}
 	AeronEmissiveLightHints hints;
 	memset(&hints, 0, sizeof hints);
@@ -69,19 +73,19 @@ static void bake(const BakeQueue* queue, const char* key) {
 	char* bytes = ReadWholeFile(path, &size);
 	if (!bytes) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", key, path);
-		return;
+		return false;
 	}
 	char step[IMPORT_PATH_CAP], rel[IMPORT_PATH_CAP];
 	uint64_t hash[2];
 	const bool hashed = PathFormat(step, sizeof step, "light/%s", key) &&
 						PathFormat(rel, sizeof rel, "flight/models/%s.glb", key) &&
-						aeron_emissive_light_input_hash((const uint8_t*)bytes, size, queue->effects_dir,
-														&hints, false, hash);
+						aeron_emissive_light_input_hash(queue->gpu, (const uint8_t*)bytes, size,
+														queue->effects_dir, &hints, false, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 		free(bytes);
 		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light reused from the previous import", key);
-		return;
+		return true;
 	}
 	uint8_t* out = NULL;
 	size_t out_size = 0;
@@ -128,6 +132,7 @@ static void bake(const BakeQueue* queue, const char* key) {
 						  above);
 			break;
 	}
+	return result != AERON_EMISSIVE_LIGHT_FAILED;
 }
 
 static int bake_worker(void* user) {
@@ -137,7 +142,8 @@ static int bake_worker(void* user) {
 		if (i >= queue->count)
 			break;
 		ToolLog_Hold();
-		bake(queue, queue->keys[i]);
+		if (!bake(queue, queue->keys[i]))
+			Aeron_AtomicAdd(&queue->failed, 1);
 		Aeron_MutexLock(queue->log_lock);
 		ToolLog_Release();
 		Aeron_MutexUnlock(queue->log_lock);
@@ -146,7 +152,7 @@ static int bake_worker(void* user) {
 	return 0;
 }
 
-void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count) {
+bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count) {
 	char models_dir[IMPORT_PATH_CAP], effects_dir[IMPORT_PATH_CAP];
 	const char** keys = calloc(count ? count : 1, sizeof *keys);
 	AeronMutex* log_lock = Aeron_MutexCreate();
@@ -158,22 +164,28 @@ void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 			Aeron_MutexDestroy(log_lock);
 		Import_Failed(ctx,
 					  "The emissive light can't be baked: out of memory, or the mod's path is too long.");
-		return;
+		return false;
 	}
 	size_t wanted = 0;
 	for (size_t i = 0; i < count; ++i) {
-		if (!models[i].cooked || !models[i].gltf)
+		if (!models[i].cooked || !models[i].glb)
 			continue;
 		size_t size = 0;
-		char* json = ReadWholeFile(models[i].gltf, &size);
+		char* json = GltfJson_Read(models[i].glb, &size);
 		if (json && aeron_emissive_light_wanted(json))
 			keys[wanted++] = models[i].key;
 		free(json);
 	}
-	/* Without a GPU, the models get no emissive light, as its warning says. */
-	AeronEmissiveLightGpu* gpu = wanted ? aeron_emissive_light_gpu_open() : NULL;
-	if (!gpu)
-		wanted = 0;
+	/* Like the game, the import needs a GPU and stops without one. The tool
+	   log gives the reason. */
+	AeronEmissiveLightGpu* gpu =
+		wanted ? aeron_emissive_light_gpu_open(ctx->denoiser_weights, ctx->denoiser_weights_size) : NULL;
+	if (wanted && !gpu) {
+		Import_Failed(ctx, "The GPU can't bake the cockpit light.");
+		Aeron_MutexDestroy(log_lock);
+		free(keys);
+		return false;
+	}
 	Aeron_AtomicStore(&ctx->progress->total, (int)wanted);
 	BakeQueue queue = { .ctx = ctx,
 						.models_dir = models_dir,
@@ -190,4 +202,5 @@ void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 	aeron_emissive_light_gpu_close(queue.gpu);
 	Aeron_MutexDestroy(log_lock);
 	free(keys);
+	return Aeron_AtomicLoad(&queue.failed) == 0;
 }

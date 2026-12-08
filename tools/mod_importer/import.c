@@ -14,7 +14,9 @@
 #include "aeron/time.h"
 #include "bake_xwau.h"
 #include "bake_xwau_flight.h"
+#include "cnn.h"
 #include "effect_library.h"
+#include "emissive_light.h"
 #include "env_bake.h"
 #include "envmap.h"
 #include "flipbooks.h"
@@ -22,6 +24,7 @@
 #include "material_checks.h"
 #include "model_conversion.h"
 #include "stock_tables.h"
+#include "texture_restore.h"
 #include "xwa_app/mod_format.h"
 #include "xwau_awards.h"
 #include "xwau_config.h"
@@ -48,6 +51,7 @@
  * them to the computer's speed. The import log shows each phase's estimate
  * next to its time. */
 enum {
+	COST_TEXTURES_MS = 63,   /* texture restoration, per MB of the OPTs to convert */
 	COST_MODEL_MS = 113,     /* models phase, per model */
 	COST_EFFECTS_MS = 36,    /* effects phase, per model */
 	COST_LIGHT_MS = 13500,   /* emissive light phase, per cockpit or gunner seat */
@@ -70,6 +74,7 @@ enum {
 
 static const char* const kPhaseNames[XWA_MOD_IMPORT_PHASE_COUNT] = {
 	[XWA_MOD_IMPORT_PREPARE] = "Preparing",
+	[XWA_MOD_IMPORT_TEXTURES] = "Restoring 8-bit textures",
 	[XWA_MOD_IMPORT_MODELS] = "Converting models",
 	[XWA_MOD_IMPORT_EFFECTS] = "Converting effects",
 	[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = "Baking cockpit light",
@@ -87,25 +92,32 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
 	return phase >= 0 && phase < XWA_MOD_IMPORT_PHASE_COUNT ? kPhaseNames[phase] : "";
 }
 
+/* Returns whether `phase` runs on the GPU. The CPU's speed doesn't predict
+ * how long these phases take. */
+static bool gpu_phase(int phase) {
+	return phase == XWA_MOD_IMPORT_TEXTURES || phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT;
+}
+
 /* Returns the estimated time left, in ms, from the time since the import
  * started, or -1 before the costs are set. The costs of the phases still to
  * come are scaled by how fast the phases so far ran compared to their costs.
- * The light bake runs on the GPU, so its speed is left out of that scale.
- * The current phase uses its own speed once it is far enough along. */
+ * That scale leaves out the phases that run on the GPU. Once the current
+ * phase is far enough along, it uses its own speed. */
 static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	const int phase = Aeron_AtomicLoad(&progress->phase);
 	double spent = elapsed_ms, measured = 0.0, estimated = 0.0;
 	bool costs = false;
 	for (int i = 0; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i)
 		costs |= Aeron_AtomicLoad(&progress->phase_cost[i]) > 0;
-	/* The costs are 0 until the models phase starts. */
+	/* The costs stay 0 until estimate_costs sets them, just before the first
+	   slow phase. */
 	if (!costs)
 		return -1.0;
 	for (int i = 0; i < phase; ++i) {
 		const int ms = Aeron_AtomicLoad(&progress->phase_ms[i]);
 		const int cost = Aeron_AtomicLoad(&progress->phase_cost[i]);
 		spent -= ms;
-		if (i != XWA_MOD_IMPORT_EMISSIVE_LIGHT && cost > 0) {
+		if (!gpu_phase(i) && cost > 0) {
 			measured += ms;
 			estimated += cost;
 		}
@@ -116,7 +128,7 @@ static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	const double cost = Aeron_AtomicLoad(&progress->phase_cost[phase]);
 	const double fraction = weight / 1000.0;
 	const bool own_speed = weight >= OWN_SPEED_MIN_WEIGHT && spent >= OWN_SPEED_MIN_MS;
-	if (own_speed && phase != XWA_MOD_IMPORT_EMISSIVE_LIGHT && cost > 0.0) {
+	if (own_speed && !gpu_phase(phase) && cost > 0.0) {
 		measured += spent;
 		estimated += cost * fraction;
 	}
@@ -317,6 +329,23 @@ static bool read_tftc_release_name(const char* dir, char* out, size_t cap) {
 	return true;
 }
 
+bool Import_HashVersion(const char* source, ImportHasher* hasher) {
+	/* XwaModImport_Detect reads the name and the version from these
+	   files. */
+	static const char* const files[] = { "Modname.txt", "Mod-version-TFTC-TFTC.txt", "TFTCVersion.txt",
+										 "mod-version-XWAU-XWAU.txt", "XWAUVersion.txt" };
+	bool found = false;
+	for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
+		char path[IMPORT_PATH_CAP];
+		const uint8_t has = Import_FindNoCase(source, files[i], false, path, sizeof path);
+		ImportHasher_Add(hasher, &has, 1);
+		if (has && !ImportHasher_AddFile(hasher, path))
+			return false;
+		found |= has;
+	}
+	return found;
+}
+
 bool XwaModImport_Detect(const char* source, XwaModImportInstall* info, char* error, size_t error_cap) {
 	char path[IMPORT_PATH_CAP];
 	memset(info, 0, sizeof *info);
@@ -412,6 +441,15 @@ static bool inside(const char* path, const char* dir) {
 	return strncmp(path, dir, length) == 0 && (path[length] == '\0' || path[length] == '/');
 }
 
+/* Finds the weights file `name` of a network. Looks in the importer's
+ * resources/aeron/networks/ folder first, then beside the program
+ * (cnn_network_path), where a build folder has it. */
+static bool network_path(const XwaModImportOptions* options, const char* name, char* out, size_t cap) {
+	return (options->resources && PathFormat(out, cap, "%s/aeron/networks/%s", options->resources, name) &&
+			IsFile(out)) ||
+		   cnn_network_path(name, out, cap);
+}
+
 XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* error, size_t error_cap) {
 	XwaModImportInstall install;
 	char path[IMPORT_PATH_CAP], detect[256];
@@ -436,6 +474,16 @@ XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* e
 			error, error_cap,
 			"The importer's resources/remaster/effects/effects.yaml file is missing. Reinstall OpenXWA.");
 		return XWA_MOD_IMPORT_CHECK_INVALID;
+	}
+	const char* const networks[] = { options->restore_textures ? TEXTURE_RESTORE_WEIGHTS : NULL,
+									 options->bake_cockpit_light ? AERON_EMISSIVE_LIGHT_DENOISER : NULL };
+	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
+		if (networks[i] && !network_path(options, networks[i], path, sizeof path)) {
+			snprintf(error, error_cap,
+					 "The importer's resources/aeron/networks/%s file is missing. Reinstall OpenXWA.",
+					 networks[i]);
+			return XWA_MOD_IMPORT_CHECK_INVALID;
+		}
 	}
 	if (!options->mod || !options->mod[0]) {
 		snprintf(error, error_cap, "Choose a mod folder.");
@@ -673,8 +721,6 @@ static void place_libraries(ImportContext* ctx, ImportAuthoring* authoring) {
 	ImportAuthoring_Save(authoring);
 }
 
-/* Builds the effect libraries from the models' .gltf files, then checks the
- * materials of every cooked model against them. */
 /* Builds the libraries from their sources in the authoring folder, after
  * writing there the ones that the imported models name. */
 static void build_sources(ImportContext* ctx, ImportAuthoring* authoring, const char* out, size_t cooked) {
@@ -720,10 +766,10 @@ static void build_sources(ImportContext* ctx, ImportAuthoring* authoring, const 
 
 /* Builds the effect libraries, then checks the materials of every cooked
  * model against them. Without an authoring folder, the libraries are made
- * in memory from the models' .gltf files and built straight into the mod. */
+ * in memory from the cooked models and built directly into the mod. */
 static void effects(ImportContext* ctx, ImportModel* models, size_t count, ImportAuthoring* authoring) {
 	const XwaModImportOptions* options = ctx->options;
-	char out[IMPORT_PATH_CAP], path[IMPORT_PATH_CAP];
+	char out[IMPORT_PATH_CAP];
 	if (!PathFormat(out, sizeof out, "%s/flight/effects", options->mod) || !MakeDirs(out)) {
 		Import_Failed(ctx, "The folder %s can't be created.", out);
 		return;
@@ -737,8 +783,8 @@ static void effects(ImportContext* ctx, ImportModel* models, size_t count, Impor
 		const char** inputs = calloc(count + 1, sizeof *inputs);
 		size_t input_count = 0;
 		for (size_t i = 0; inputs && i < count; ++i)
-			if (models[i].gltf)
-				inputs[input_count++] = models[i].gltf;
+			if (models[i].glb)
+				inputs[input_count++] = models[i].glb;
 		if (inputs)
 			ImportEffects_Build(ctx, inputs, input_count, out, cooked);
 		else
@@ -752,9 +798,8 @@ static void effects(ImportContext* ctx, ImportModel* models, size_t count, Impor
 		ImportModel* model = &models[i];
 		if (!model->cooked)
 			continue;
-		if (!aeron_gltf_cook_check_materials(model->gltf, out, NULL)) {
-			if (PathFormat(path, sizeof path, "%s/flight/models/%s.glb", options->mod, model->key))
-				remove(path);
+		if (!aeron_gltf_cook_check_materials(model->glb, out, NULL)) {
+			remove(model->glb);
 			model->cooked = false;
 			Import_Failed(ctx, "The model %s uses materials that the effect libraries don't have.",
 						  model->key);
@@ -890,9 +935,14 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
 }
 
 /* Sets the estimated cost of each phase, from the models, the skybox list,
- * and the size of the art files. See the COST_ rates. Steps that the
- * previous import made cost nothing, as they will probably be reused. */
-static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes) {
+ * and the size of the art files. See the COST_ rates. The skies, the
+ * overlays and the flight art that the previous import made cost nothing,
+ * as they will probably be reused. The models cost nothing when they were
+ * `reused`. Otherwise the estimate counts every cockpit light as baked
+ * again, because a light is reused only when its model comes out the same,
+ * which isn't known in advance. */
+static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes,
+						   bool reused) {
 	const char* source = ctx->options->source;
 	char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP];
 	int skybox_lines = 0;
@@ -913,13 +963,16 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		Xwau_FindDir(source, "Resdata", path, sizeof path) && !ImportReuse_Has(ctx, FLIGHT_ART_STEP)
 			? dat_bytes(path, false) / 1000000
 			: 0;
+	long long opt_mb = 0;
+	for (size_t i = 0; !reused && ctx->options->restore_textures && i < model_count; ++i)
+		opt_mb += models[i].opt ? models[i].size : 0;
+	opt_mb /= 1000000;
 	long long lit_models = 0;
-	for (size_t i = 0; i < model_count; ++i)
-		lit_models +=
-			ModelConversion_GetsEmissiveLight(models[i].key) &&
-			(!PathFormat(step, sizeof step, "light/%s", models[i].key) || !ImportReuse_Has(ctx, step));
+	for (size_t i = 0; !reused && i < model_count; ++i)
+		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
-		[XWA_MOD_IMPORT_MODELS] = (long long)model_count * COST_MODEL_MS,
+		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
+		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
 		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = ctx->options->bake_cockpit_light ? lit_models * COST_LIGHT_MS : 0,
 		[XWA_MOD_IMPORT_CRAFT] = COST_CRAFT_MS,
@@ -1215,12 +1268,50 @@ static void summary(ImportContext* ctx, XwaModImportResult result, uint64_t star
 		ToolLog_Write(TOOL_LOG_INFO, "  %s", progress->failed[i]);
 }
 
+/* Reads the weights files of the networks that the options use. */
+static bool read_networks(ImportContext* ctx) {
+	const XwaModImportOptions* options = ctx->options;
+	struct {
+		bool used;
+		const char* name;
+		char** bytes;
+		size_t* size;
+	} const networks[] = {
+		{ options->restore_textures, TEXTURE_RESTORE_WEIGHTS, &ctx->restore_weights,
+		  &ctx->restore_weights_size },
+		{ options->bake_cockpit_light, AERON_EMISSIVE_LIGHT_DENOISER, &ctx->denoiser_weights,
+		  &ctx->denoiser_weights_size },
+	};
+	char path[IMPORT_PATH_CAP];
+	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
+		if (!networks[i].used)
+			continue;
+		if (!network_path(options, networks[i].name, path, sizeof path) ||
+			!(*networks[i].bytes = ReadWholeFile(path, networks[i].size))) {
+			Import_Failed(ctx, "The network weights file %s can't be read. Reinstall OpenXWA.",
+						  networks[i].name);
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Returns whether every model was converted and passed the material
+ * check. */
+static bool all_cooked(const ImportModel* models, size_t count) {
+	for (size_t i = 0; i < count; ++i)
+		if (!models[i].cooked)
+			return false;
+	return true;
+}
+
 /* Runs the phases, and returns how the import ended. */
 static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* authoring) {
 	const XwaModImportOptions* options = ctx->options;
 	ImportModel* models = NULL;
 	size_t count = 0;
-	if (!prepare(ctx) || (options->authoring && !ImportAuthoring_Load(authoring, options->authoring)) ||
+	if (!prepare(ctx) || !read_networks(ctx) ||
+		(options->authoring && !ImportAuthoring_Load(authoring, options->authoring)) ||
 		!ImportModels_List(ctx, &models, &count))
 		return XWA_MOD_IMPORT_STOPPED;
 	SetReportProgram("xwau");
@@ -1229,10 +1320,42 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		ImportModels_Free(models, count);
 		return XWA_MOD_IMPORT_STOPPED;
 	}
-	estimate_costs(ctx, models, count, skyboxes);
+	ImportHash models_hash = { 0 };
+	const bool hashed = ImportModels_Hash(ctx, models, count, &models_hash);
+	const bool reused = hashed && ImportModels_Reuse(ctx, models, count, models_hash);
+	if (Import_ShouldStop(ctx)) {
+		ImportModels_Free(models, count);
+		return XWA_MOD_IMPORT_STOPPED;
+	}
+	estimate_costs(ctx, models, count, skyboxes, reused);
 
-	Import_BeginPhase(ctx, XWA_MOD_IMPORT_MODELS, (int)count);
-	const bool converted = ImportModels_Run(ctx, models, count, options->authoring ? authoring : NULL);
+	/* Lists the mod's files before the models phase, to find the files that
+	   the phase makes and record them for the next import. */
+	cJSON* before = hashed && !reused ? ImportReuse_ListMod(ctx) : NULL;
+	bool converted = true;
+	if (!reused && options->restore_textures) {
+		Import_BeginPhase(ctx, XWA_MOD_IMPORT_TEXTURES, 0);
+		if (!ImportTextures_Run(ctx, models, count, options->authoring ? authoring : NULL, &ctx->restored)) {
+			cJSON_Delete(before);
+			ImportModels_Free(models, count);
+			return XWA_MOD_IMPORT_STOPPED;
+		}
+	} else if (!reused) {
+		ToolLog_Write(TOOL_LOG_INFO, "Texture restoration is turned off, so it was skipped.");
+	}
+	if (!reused) {
+		Import_BeginPhase(ctx, XWA_MOD_IMPORT_MODELS, (int)count);
+		converted = ImportModels_Run(ctx, models, count, options->authoring ? authoring : NULL);
+		/* The models now have their restored colors, so the results can
+		   go. */
+		ImportTextures_Free(ctx->restored);
+		ctx->restored = NULL;
+	}
+	char** made = NULL;
+	size_t made_count = 0;
+	bool record = before && converted && all_cooked(models, count) &&
+				  ImportReuse_NewFiles(ctx, before, &made, &made_count);
+	cJSON_Delete(before);
 	for (size_t i = 0; i < count; ++i) {
 		if (models[i].failed)
 			Import_ListFailed(ctx, "The model %s couldn't be imported: %s.", models[i].key, models[i].failed);
@@ -1250,12 +1373,16 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EFFECTS, 0);
 		effects(ctx, models, count, options->authoring ? authoring : NULL);
 	}
-	if (converted && !Import_ShouldStop(ctx) && options->bake_cockpit_light) {
+	if (!reused && converted && !Import_ShouldStop(ctx) && options->bake_cockpit_light) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EMISSIVE_LIGHT, 0);
-		ImportEmissiveLight_Run(ctx, models, count);
-	} else if (converted && !Import_ShouldStop(ctx)) {
+		record = ImportEmissiveLight_Run(ctx, models, count) && record;
+	} else if (!options->bake_cockpit_light && converted && !Import_ShouldStop(ctx)) {
 		ToolLog_Write(TOOL_LOG_INFO, "The cockpit light bake is turned off, so it was skipped.");
 	}
+	/* Record the models step only after the models have their light. */
+	if (record && !Import_ShouldStop(ctx) && all_cooked(models, count))
+		ImportReuse_Record(ctx, MODELS_STEP, models_hash, (const char* const*)made, made_count, NULL);
+	FreeList(made, made_count);
 	ImportModels_Free(models, count);
 	if (!converted)
 		return XWA_MOD_IMPORT_STOPPED;
@@ -1341,6 +1468,8 @@ XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModIm
 		!(result == XWA_MOD_IMPORT_OK ? RemoveTree(ctx.work) : clear_folder(ctx.work, kKeptWork)))
 		ToolLog_Write(TOOL_LOG_WARNING, "Can't delete %s", ctx.work);
 	ImportAuthoring_Free(&authoring);
+	free(ctx.restore_weights);
+	free(ctx.denoiser_weights);
 	XwauObjects_FreeRenames(&ctx.names);
 	end_phase(&ctx);
 	ReportUnsupportedSummary();

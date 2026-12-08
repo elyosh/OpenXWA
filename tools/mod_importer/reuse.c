@@ -1,9 +1,9 @@
 /*
  * Reuses the files of the previous import of a mod.
  *
- * The slow steps of the import (each cockpit light bake, each sky or
- * overlay, and the flight art) record a hash of their inputs and the files
- * that they made in <mod>/import_hashes.json:
+ * The slow steps of the import (the models, each cockpit light bake, each
+ * sky or overlay, and the flight art) record a hash of their inputs and the
+ * files that they made in <mod>/import_hashes.json:
  *
  *   { "version": 1,
  *     "steps": { "<step>": { "hash": "<32 hex digits>",
@@ -16,15 +16,15 @@
  * (ImportReuse_TrackInputs).
  *
  * When an import replaces a mod, a step whose inputs have the same hash as
- * in the previous import takes the files that it made there instead of
- * running, as long as these files haven't changed since. Each hash includes
- * a version number of the code that makes the files, which has to be raised
- * when that code changes its output.
+ * in the previous import doesn't run. It reuses the files that it made
+ * there, as long as they haven't changed since. Each hash includes a version
+ * number of the code that makes the files. Raise that number when the code
+ * changes its output.
  *
- * The previous import is either the mod that a staged import replaces
- * (XwaModImportOptions.previous), whose files are copied, or the mod that an
- * import replaces in its own folder. That one waits in
- * <mod>/.import/previous until the import ends, and its files are moved.
+ * A staged import replaces the mod in XwaModImportOptions.previous, and
+ * copies the reused files from it. An import into the mod's own folder
+ * first moves the old mod to <mod>/.import/previous, where it stays until
+ * the import ends, and moves the reused files from there.
  */
 
 #include <stdio.h>
@@ -402,6 +402,38 @@ void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, c
 		return;
 	}
 	set_step(r, step, hash, records, inputs);
+}
+
+void ImportReuse_Keep(ImportContext* ctx, const char* step) {
+	ImportReuse* r = ctx->reuse;
+	for (int i = 0; r && i < r->previous_count; ++i) {
+		const cJSON* entry = cJSON_GetObjectItemCaseSensitive(r->previous[i].steps, step);
+		if (!entry)
+			continue;
+		cJSON* kept = cJSON_Duplicate(entry, true);
+		cJSON* files = cJSON_CreateObject();
+		bool ok = kept && files;
+		const cJSON* file;
+		cJSON_ArrayForEach(file, cJSON_GetObjectItemCaseSensitive(entry, "files")) {
+			char path[IMPORT_PATH_CAP];
+			cJSON* record = ok && PathFormat(path, sizeof path, "%s/%s", ctx->options->mod, file->string)
+								? file_record(path)
+								: NULL;
+			ok = record != NULL;
+			if (ok)
+				cJSON_AddItemToObject(files, file->string, record);
+		}
+		if (ok && cJSON_ReplaceItemInObjectCaseSensitive(kept, "files", files)) {
+			Aeron_MutexLock(r->lock);
+			cJSON_DeleteItemFromObjectCaseSensitive(r->steps, step);
+			cJSON_AddItemToObject(r->steps, step, kept);
+			Aeron_MutexUnlock(r->lock);
+		} else {
+			cJSON_Delete(files);
+			cJSON_Delete(kept);
+		}
+		return;
+	}
 }
 
 bool ImportReuse_Save(ImportContext* ctx) {

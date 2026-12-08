@@ -533,6 +533,12 @@ target_include_directories(xwa PRIVATE
 
 set(XWA_AERON_SCENE3D_DEFAULTS
     "${CMAKE_CURRENT_SOURCE_DIR}/aeron/config/scene3d_defaults.yaml")
+# The mod importer reads the weights of aeron's networks (aeron/tools/cnn)
+# from resources/aeron/networks.
+set(XWA_AERON_NETWORKS)
+if(XWA_BUILD_MOD_IMPORTER)
+    get_property(XWA_AERON_NETWORKS GLOBAL PROPERTY AERON_NETWORK_FILES)
+endif()
 
 set(XWA_VERSION "0.0.0-dev" CACHE STRING "OpenXWA application version")
 target_compile_definitions(xwa_core PRIVATE
@@ -587,6 +593,12 @@ if(APPLE)
     set_source_files_properties("${XWA_AERON_SCENE3D_DEFAULTS}" PROPERTIES
         HEADER_FILE_ONLY TRUE
         MACOSX_PACKAGE_LOCATION Resources/resources/aeron)
+    if(XWA_AERON_NETWORKS)
+        target_sources(xwa PRIVATE ${XWA_AERON_NETWORKS})
+        set_source_files_properties(${XWA_AERON_NETWORKS} PROPERTIES
+            HEADER_FILE_ONLY TRUE
+            MACOSX_PACKAGE_LOCATION Resources/resources/aeron/networks)
+    endif()
 
     # The font of the OpenXWA Options window, and the fonts that the mod
     # importer gives the mods it makes.
@@ -632,17 +644,24 @@ if(APPLE)
     )
     install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/FixupMacBundle.cmake")
 else()
-    add_custom_target(xwa_aeron_scene3d_defaults
+    set(XWA_AERON_NETWORK_COPIES)
+    foreach(file IN LISTS XWA_AERON_NETWORKS)
+        get_filename_component(name "${file}" NAME)
+        list(APPEND XWA_AERON_NETWORK_COPIES COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${file}" "$<TARGET_FILE_DIR:xwa>/resources/aeron/networks/${name}")
+    endforeach()
+    add_custom_target(xwa_aeron_resources
         COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:xwa>/resources/aeron"
+            "$<TARGET_FILE_DIR:xwa>/resources/aeron/networks"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${XWA_AERON_SCENE3D_DEFAULTS}"
             "$<TARGET_FILE_DIR:xwa>/resources/aeron/scene3d_defaults.yaml"
-        DEPENDS "${XWA_AERON_SCENE3D_DEFAULTS}"
-        COMMENT "Staging Aeron Scene3D defaults for OpenXWA"
+        ${XWA_AERON_NETWORK_COPIES}
+        DEPENDS "${XWA_AERON_SCENE3D_DEFAULTS}" ${XWA_AERON_NETWORKS}
+        COMMENT "Staging Aeron's resources for OpenXWA"
         VERBATIM
     )
-    add_dependencies(xwa xwa_aeron_scene3d_defaults)
+    add_dependencies(xwa xwa_aeron_resources)
     add_custom_command(TARGET xwa POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_CURRENT_SOURCE_DIR}/resources
@@ -712,6 +731,7 @@ if(XWA_BUILD_TOOLS)
     # game's values: its image groups, its light law and its lens flare.
     add_executable(xwa_stock_effects tools/xwa_stock_effects.c)
     target_link_libraries(xwa_stock_effects PRIVATE xwa_core xwa_remaster xwa_asset_bake_lib)
+
 endif()
 
 if(XWA_BUILD_MOD_IMPORTER)
@@ -729,6 +749,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/import.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
+        tools/mod_importer/restore_textures.c
         tools/mod_importer/reuse.c
         tools/mod_importer/stock_formations.c
         tools/mod_importer/stock_keys.c
@@ -750,7 +771,8 @@ if(XWA_BUILD_MOD_IMPORTER)
     target_link_libraries(xwa_mod_import_lib
         PUBLIC aeron_tool_log xwau_files aeron_yaml_json aeron
         PRIVATE xwa_asset_bake_lib opt2gltf_tool xwau_import_lib aeron_gltf_cook_tool aeron_effect_library
-            aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake)
+            aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake aeron_texture_restore_lib aeron_gltf_json
+            ${AERON_ZSTD})
 
     # The importer's command line, for development. It isn't packaged, so it
     # falls back on the source tree's resources.
@@ -760,6 +782,9 @@ if(XWA_BUILD_MOD_IMPORTER)
         XWA_MOD_IMPORT_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     set_target_properties(xwa_mod_import PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    # Copy the networks' weights to networks/ beside the program, where it
+    # finds them (cnn_network_path).
+    add_dependencies(xwa_mod_import aeron_networks)
 
     # The Mods tab of OpenXWA's options window, which imports mods.
     target_sources(xwa PRIVATE src/xwa_app/options/mods_import.c)

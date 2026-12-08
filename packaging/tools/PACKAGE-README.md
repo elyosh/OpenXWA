@@ -14,6 +14,10 @@ release as the game, because the files they write must match it.
 Run them from a terminal. Each one prints its options when you run it
 without any.
 
+`aeron_gltf_cook --emissive-light` uses a neural network to denoise the
+cockpit light that it bakes. The network's weights are in the `networks`
+folder. Keep this folder next to the tools.
+
 ## The Blender add-on
 
 The `blender` folder holds the Blender add-on, which imports, edits and
