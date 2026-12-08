@@ -8176,8 +8176,7 @@ static AeronTexture* fl_render_hyperspace(AeronCommandBuffer* cmd, const XwaSnap
 	fl_finalize_point_lights();
 	const XwaShipAoParams ao = {
 		.intensity = s.ssao.ssao_intensity,
-		/* GTAO applies the power in its own pass. */
-		.power = s.ssao.ssao_method == AERON_SCENE_SSAO_GTAO ? 1.0f : s.ssao.ssao_power,
+		.power = s.ssao.ssao_power,
 		.direct = s.ssao.ssao_direct,
 	};
 	const int ao_on = s.ssao.ssao_quality > 0 && s.ssao.ssao_intensity > 0.0f;
@@ -9636,8 +9635,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 	 * walk can contribute the engine-glow point lights. */
 	const XwaShipAoParams ao = {
 		.intensity = s.ssao.ssao_intensity,
-		/* GTAO applies the power in its own pass. */
-		.power = s.ssao.ssao_method == AERON_SCENE_SSAO_GTAO ? 1.0f : s.ssao.ssao_power,
+		.power = s.ssao.ssao_power,
 		.direct = s.ssao.ssao_direct,
 	};
 	const int ao_on = s.ssao.ssao_quality > 0 && s.ssao.ssao_intensity > 0.0f;

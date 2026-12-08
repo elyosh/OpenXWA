@@ -377,9 +377,9 @@ static void xwa_window_ssao(void*) {
 	int quality = p.ssao_quality;
 	ImGui::RadioButton("Off", &quality, 0);
 	ImGui::SameLine();
-	ImGui::RadioButton("Low (8 taps)", &quality, 1);
+	ImGui::RadioButton("Low", &quality, 1);
 	ImGui::SameLine();
-	ImGui::RadioButton("High (16 taps, blurred)", &quality, 2);
+	ImGui::RadioButton("High", &quality, 2);
 	if (quality != p.ssao_quality) {
 		p.ssao_quality = quality;
 		changed = true;
@@ -396,26 +396,29 @@ static void xwa_window_ssao(void*) {
 
 	changed |= ImGui::SliderFloat("Intensity", &p.ssao_intensity, 0.0f, 1.0f, "%.2f");
 	changed |= xwa_slider_view_metres("Radius", &p.ssao_radius_view, 0.02f, 100.0f);
-	changed |= xwa_slider_view_metres("Bias", &p.ssao_bias_view, 0.0f, 6.25f);
-	ImGui::SetItemTooltip("Keeps surfaces from shading themselves. Keep it near 1/20 of the radius.");
 	ImGui::BeginDisabled(gtao);
-	changed |= ImGui::SliderFloat("Power", &p.ssao_power, 0.25f, 4.0f, "%.2f");
+	changed |= xwa_slider_view_metres("Bias", &p.ssao_bias_view, 0.0f, 6.25f);
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip(gtao ? "Not used by GTAO." : "Raises the contrast.");
+	ImGui::SetItemTooltip(gtao ? "Not used by GTAO."
+							   : "Keeps surfaces from shading themselves. Keep it near 1/20 of the radius.");
+	changed |= ImGui::SliderFloat("Power", &p.ssao_power, 0.25f, 4.0f, "%.2f");
+	ImGui::SetItemTooltip("Raises the contrast.");
 	changed |= ImGui::SliderFloat("Direct light weight", &p.ssao_direct, 0.0f, 1.0f, "%.2f");
 	ImGui::SetItemTooltip("How much the AO also darkens the sun's direct light. 0 darkens only the\n"
 						  "ambient light, which is physically correct.");
 
 	ImGui::SeparatorText("Radius on screen");
 	changed |= ImGui::SliderFloat("Smallest", &p.ssao_min_screen_frac, 0.0f, 0.05f, "%.4f");
-	ImGui::SetItemTooltip("As a share of half the screen's width. Raise it until the grid on far\n"
-						  "hulls disappears. 0 turns it off.");
-	changed |= ImGui::SliderFloat("Largest", &p.ssao_max_screen_frac, 0.0f, 0.25f, "%.4f");
-	ImGui::SetItemTooltip("Lower it until the separate copies of the shadows on near surfaces\n"
-						  "merge. 0 turns it off.");
+	ImGui::SetItemTooltip("Raises the radius on far surfaces, as a share of half the screen's width.\n"
+						  "0 turns it off.");
+	changed |= ImGui::SliderFloat("Largest", &p.ssao_max_screen_frac, 0.0f, 1.0f, "%.4f");
+	ImGui::SetItemTooltip("Caps the radius on near surfaces, as a share of half the screen's width.\n"
+						  "0 turns it off.");
+	ImGui::BeginDisabled(gtao);
 	changed |= ImGui::SliderFloat("Jitter", &p.ssao_sample_jitter, 0.0f, 1.0f, "%.2f");
-	ImGui::SetItemTooltip("Changes the radius from pixel to pixel, which turns the separate copies\n"
-						  "into noise that the blur smooths. Too much adds grain.");
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip(gtao ? "Not used by GTAO."
+							   : "Varies the radius from pixel to pixel. Too much adds grain.");
 
 	if (XwaDebug_ResetButton()) {
 		XwaRemasterFlight_GetSsaoDefault(&p);

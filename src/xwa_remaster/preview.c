@@ -173,8 +173,7 @@ AeronTexture* XwaRemasterPreview_Render(AeronCommandBuffer* cmd, const XwaModelP
 								});
 	const XwaShipAoParams ao = {
 		.intensity = ssao.ssao_intensity,
-		/* GTAO applies the power in its own pass. */
-		.power = ssao.ssao_method == AERON_SCENE_SSAO_GTAO ? 1.0f : ssao.ssao_power,
+		.power = ssao.ssao_power,
 		.direct = ssao.ssao_direct,
 	};
 	const int ao_on = ssao.ssao_quality > 0 && ssao.ssao_intensity > 0.0f;
