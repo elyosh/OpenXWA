@@ -1,0 +1,77 @@
+# Settings of the interior light bake. The mod importer uses it to light the
+# hangars it imports from their own emissive surfaces.
+#
+# light_strength multiplies the light of the emissive surfaces. It can be at
+# most 16. When it changes, the next import updates the hangars without
+# baking them again.
+#
+# Under models, each model name holds a list of entries. An entry is for the
+# model whose geometry hash it gives, so two mods' models with the same name
+# get their own settings. A model whose name has entries, but none for its
+# geometry, gets the defaults, and the importer's log gives its hash.
+# aeron_gltf_cook --interior-light <model.glb> --find-only prints a model's
+# hash and the box that the search finds.
+#
+# An entry can give:
+# - box: the interior's box, which replaces the search. Its center and size
+#   are in the model frame (x right, y back, z up), in metres.
+# - bake: false, to keep the model's light as it is.
+# - floor_reflection: true or false, to force the floor's reflection on or
+#   off. By default, the bake decides from the floor's roughness.
+# - light_strength: the model's own light strength.
+
+light_strength: 10
+
+models:
+  # The search leaves the room through its door, into the covered space in
+  # front of it. The box is the room, from its back wall to where the
+  # ceiling rises at the door.
+  familybase:
+    - geometry: "5848810200d3cce0"
+      box: { center: [0.0, 175.0, -115.3], size: [130.8, 83.0, 21.2] }
+
+  # The search leaves the bay through its open ends, and fills the hall of
+  # the station around it. The box is the bay, between its two walls and
+  # over the length of its floor.
+  impresearchcenterhangar:
+    - geometry: "70373013e26d0cda"
+      box: { center: [0.0, 49.0, 4.0], size: [130.2, 285.0, 50.5] }
+
+  # The search leaves the bay through its door, along the hollow between
+  # the ship's hulls. The box is the bay, from its back wall to its door.
+  venatortftchangar:
+    - geometry: "ef2b82ea20b62006"
+      box: { center: [0.0, -1.8, -21.4], size: [53.0, 286.5, 21.5] }
+
+  # These have no bay: the floor point is outside the ship, or in a docking
+  # tube under its hull.
+  gozantihangar:
+    - geometry: "39e6370ad7e922fb"
+      bake: false
+  gozantitftchangar:
+    - geometry: "605cc0d670edfb21"
+      bake: false
+  containertransporthangar:
+    - geometry: "381a8c0ed8aecc5a"
+      bake: false
+  bulkfreighterhangar:
+    - geometry: "63d56d634cf5d957"
+      bake: false
+  cargoferrytftc-changar:
+    - geometry: "18c2eda7a019839f"
+      bake: false
+  cargoferrytftchangar:
+    - geometry: "18c2eda7a019839f"
+      bake: false
+  corvette2tftc-changar:
+    - geometry: "b192bf62d1c0b02e"
+      bake: false
+  corvette2tftchangar:
+    - geometry: "b192bf62d1c0b02e"
+      bake: false
+  modcorvettetftc-changar:
+    - geometry: "0dddc1e2a510eb12"
+      bake: false
+  modcorvettetftchangar:
+    - geometry: "f445cba4d02e5562"
+      bake: false

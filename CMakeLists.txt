@@ -577,6 +577,7 @@ if(APPLE)
 
     set(XWA_MACOS_RESOURCE_FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/config.yaml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/interior_light.yaml"
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/opt_alpha_overrides.yaml")
     target_sources(xwa PRIVATE ${XWA_MACOS_RESOURCE_FILES})
     set_source_files_properties(${XWA_MACOS_RESOURCE_FILES} PROPERTIES
