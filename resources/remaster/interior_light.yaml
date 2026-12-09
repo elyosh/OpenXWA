@@ -1,50 +1,52 @@
-# Settings of the interior light bake. The mod importer uses it to light the
-# hangars it imports from their own emissive surfaces.
+# Settings for the interior light bake. The mod importer uses them when it
+# lights the hangars it imports with their own emissive surfaces.
 #
-# light_strength multiplies the light of the emissive surfaces. It can be at
-# most 16. When it changes, the next import updates the hangars without
-# baking them again.
+# light_strength multiplies the light from the emissive surfaces. It can be
+# at most 16. Changing it doesn't need a new bake: the next import updates
+# the hangars.
 #
-# Under models, each model name holds a list of entries. An entry is for the
-# model whose geometry hash it gives, so two mods' models with the same name
-# get their own settings. A model whose name has entries, but none for its
-# geometry, gets the defaults, and the importer's log gives its hash.
-# aeron_gltf_cook --interior-light <model.glb> --find-only prints a model's
-# hash and the box that the search finds.
+# Under models, each model name has a list of entries. Each entry has the
+# geometry hash of a model, and only applies to the model with that hash.
+# This way, two mods can ship different models with the same name, and each
+# model gets its own settings. If a model's name has entries but none of
+# them has its hash, the model gets the default settings, and the importer's
+# log shows its hash. aeron_gltf_cook --interior-light <model.glb>
+# --find-only prints the hash of a model and the box that the search finds.
 #
-# An entry can give:
-# - box: the interior's box, which replaces the search. Its center and size
-#   are in the model frame (x right, y back, z up), in metres.
-# - bake: false, to keep the model's light as it is.
-# - floor_reflection: true or false, to force the floor's reflection on or
-#   off. By default, the bake decides from the floor's roughness.
-# - light_strength: the model's own light strength.
+# An entry can set:
+# - box: the box of the interior, which replaces the search. Give its center
+#   and size in metres, in the model frame (x right, y back, z up).
+# - bake: false, to leave the model's lighting as it is.
+# - floor_reflection: true or false, to turn the floor reflection on or off.
+#   By default, the bake decides based on how rough the floor is.
+# - light_strength: a light strength for this model only.
 
 light_strength: 10
 
 models:
-  # The search leaves the room through its door, into the covered space in
-  # front of it. The box is the room, from its back wall to where the
-  # ceiling rises at the door.
+  # The search leaks out through the door, into the covered area in front of
+  # the room. The box covers the room, from the back wall to the door, where
+  # the ceiling gets higher.
   familybase:
     - geometry: "5848810200d3cce0"
       box: { center: [0.0, 175.0, -115.3], size: [130.8, 83.0, 21.2] }
 
-  # The search leaves the bay through its open ends, and fills the hall of
-  # the station around it. The box is the bay, between its two walls and
-  # over the length of its floor.
+  # The search leaks out through the open ends of the bay, and fills the
+  # station hall around it. The box covers the bay: between its two walls,
+  # and along the length of its floor.
   impresearchcenterhangar:
     - geometry: "70373013e26d0cda"
       box: { center: [0.0, 49.0, 4.0], size: [130.2, 285.0, 50.5] }
 
-  # The search leaves the bay through its door, along the hollow between
-  # the ship's hulls. The box is the bay, from its back wall to its door.
+  # The search leaks out through the door, into the hollow space between the
+  # upper and lower hulls. The box covers the bay, from the back wall to the
+  # door.
   venatortftchangar:
     - geometry: "ef2b82ea20b62006"
       box: { center: [0.0, -1.8, -21.4], size: [53.0, 286.5, 21.5] }
 
-  # These have no bay: the floor point is outside the ship, or in a docking
-  # tube under its hull.
+  # These hangars have no bay. The floor point is outside the ship, or in a
+  # docking tube under the hull.
   gozantihangar:
     - geometry: "39e6370ad7e922fb"
       bake: false
