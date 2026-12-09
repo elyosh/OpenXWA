@@ -8,6 +8,16 @@ input:
   mouse_invert_y: true
   rumble_enabled: true
   rumble_strength: 6
+  # A quick flick of a controller's throttle up or down binding jumps a third
+  # of the range, and holding it steps finely. When false, each push steps
+  # finely.
+  throttle_flick: true
+  # A flick snaps to 0%, 1/3, 2/3 or full throttle. When false, it moves a
+  # third instead.
+  throttle_flick_presets: true
+  # A snapping flick shows the throttle message. When false, it snaps
+  # quietly. It has no effect when the flick does not snap.
+  throttle_flick_messages: true
   # Head tracking on a screen: the player's head moves the flight view. One
   # of 'off', 'trackir' or 'opentrack'. 'trackir' reads the TrackIR software,
   # or OpenTrack's "freetrack 2.0 Enhanced" output, and only works on

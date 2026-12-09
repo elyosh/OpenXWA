@@ -95,6 +95,16 @@ typedef struct XwaModernInputOptions {
 	/* The other hand's squeeze holds a virtual throttle, while the virtual
 	 * stick is on. */
 	int vr_throttle;
+	/* A quick flick of a controller's throttle up or down binding jumps a
+	 * third of the range, and a hold steps finely. When off, each push steps
+	 * finely. */
+	int throttle_flick;
+	/* A flick snaps to the game's throttle presets. When off, it moves a
+	 * third instead. */
+	int throttle_flick_presets;
+	/* A snapping flick shows the throttle message. When off, it snaps without
+	 * a message. It has no effect when the flick does not snap. */
+	int throttle_flick_messages;
 	/* Multiplies the hand travel that gives the stick's full deflection. */
 	float vr_stick_range;
 	/* Whether VR hands can press the cockpit's buttons, how they reach them,
