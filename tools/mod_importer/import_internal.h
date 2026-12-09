@@ -188,6 +188,21 @@ void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, c
  * if no previous import has the step. */
 void ImportReuse_Keep(ImportContext* ctx, const char* step);
 
+/* Like ImportReuse_Take, for a step whose files another step already put in
+ * the mod, such as the interior light of a hangar whose model the models
+ * step reused. If a previous import made `step` from inputs with hash
+ * `hash`, keeps its record with the files' new size and time, and returns
+ * true. The files aren't copied or moved. Can be called from several
+ * threads at once. */
+bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash);
+
+/* Updates the size and time of `file` (a path in the mod) in this import's
+ * steps that made it, after a later step changed it. For example, the
+ * interior light bake writes into the hangar models that the models step
+ * made. A step whose file is gone is dropped. Can be called from several
+ * threads at once. */
+void ImportReuse_FileChanged(ImportContext* ctx, const char* file);
+
 /* Writes this import's steps to <mod>/import_hashes.json. */
 bool ImportReuse_Save(ImportContext* ctx);
 
@@ -282,6 +297,16 @@ void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t cou
  * (emissive_light.c). Sets the phase's total to these models. Returns false
  * if the light of a model couldn't be baked. */
 bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
+
+/* Bakes the interior light of the hangar models that flight/hangars.yaml
+ * names, and of the stock hangar (interior_light.c). Each hangar's step
+ * reuses the previous import's bake when its inputs haven't changed.
+ * `models_reused` tells that the models step reused the previous import's
+ * models, which then still have that import's bake. With the bake turned
+ * off, it only removes these old bakes. Sets the phase's total to the
+ * hangars. Reports a failure when the bake can't run at all, such as without
+ * a GPU. A hangar that fails gets a warning and no interior light. */
+void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused);
 
 /* Copies the videos, sounds, movies and fonts that the mod's files name. */
 void ImportCopies_Run(ImportContext* ctx);

@@ -748,6 +748,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/flipbook_effects.c
         tools/mod_importer/flipbooks.c
         tools/mod_importer/import.c
+        tools/mod_importer/interior_light.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
         tools/mod_importer/restore_textures.c

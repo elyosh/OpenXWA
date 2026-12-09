@@ -6,7 +6,7 @@
  * Usage:
  *   xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]
  *                  [--authoring DIR] [--replace] [--previous DIR]
- *                  [--details] [--skip-cockpit-light]
+ *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
  *                  [--skip-texture-restore] [--jobs N] [--zstd-level N]
  *                  [--only KEY]...
  *
@@ -31,6 +31,9 @@
  *                    don't bake the light from the screens and lamps in
  *                    cockpits and gunner seats. This is the slowest part of
  *                    the import
+ *   --skip-interior-light
+ *                    don't bake the light that the lit surfaces of the
+ *                    hangars cast in their bays
  *   --skip-texture-restore
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering
@@ -63,7 +66,7 @@
 static int usage(void) {
 	fprintf(stderr, "usage: xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]\n"
 					"                      [--authoring DIR] [--replace] [--previous DIR]\n"
-					"                      [--details] [--skip-cockpit-light]\n"
+					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
 					"                      [--skip-texture-restore] [--jobs N] [--zstd-level N]\n"
 					"                      [--only KEY]...\n");
 	return 2;
@@ -124,7 +127,9 @@ static bool parse_int(const char* text, int low, int high, int* out) {
 }
 
 int main(int argc, char** argv) {
-	XwaModImportOptions options = { .bake_cockpit_light = true, .restore_textures = true, .echo = echo };
+	XwaModImportOptions options = {
+		.bake_cockpit_light = true, .bake_interior_light = true, .restore_textures = true, .echo = echo
+	};
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
 	char game[4096], resources[4096], name[256];
@@ -145,6 +150,10 @@ int main(int argc, char** argv) {
 		}
 		if (strcmp(arg, "--skip-cockpit-light") == 0) {
 			options.bake_cockpit_light = false;
+			continue;
+		}
+		if (strcmp(arg, "--skip-interior-light") == 0) {
+			options.bake_interior_light = false;
 			continue;
 		}
 		if (strcmp(arg, "--skip-texture-restore") == 0) {

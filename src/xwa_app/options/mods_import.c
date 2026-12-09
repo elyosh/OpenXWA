@@ -27,6 +27,7 @@ static void fill_options(bool replace) {
 		   completes, so the import can reuse that mod's files. */
 		.previous = p->staged ? p->mod : NULL,
 		.bake_cockpit_light = p->bake_cockpit_light != 0,
+		.bake_interior_light = p->bake_interior_light != 0,
 		.restore_textures = p->restore_textures != 0,
 	};
 }
@@ -264,6 +265,9 @@ static void draw_form(void) {
 		AeronUi_Toggle(ui, "Bake Cockpit Light", &p->bake_cockpit_light);
 		AeronUi_Help(ui, "Screens and lamps in cockpits and gunner seats light up the area around them. "
 						 "Baking this light can take around 10 minutes.");
+		AeronUi_Toggle(ui, "Bake Hangar Light", &p->bake_interior_light);
+		AeronUi_Help(ui, "The lit panels of the hangars light up their bays, and the floors of some hangars "
+						 "reflect the ships. Baking this light can take a few minutes.");
 		if (AeronUi_Toggle(ui, "Keep Authoring Files", &p->keep_authoring))
 			p->checked = 0;
 		AeronUi_Help(ui,

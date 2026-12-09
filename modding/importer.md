@@ -63,8 +63,8 @@ The import is a complete mod, with `mod.yaml` and the folders that
 
 ## Import options
 
-The **Mod** section of the import has two options for the slowest parts of
-the import. Both are on by default:
+The **Mod** section of the import has three options for the slowest parts
+of the import. All three are on by default:
 
 - **Restore 8-bit Textures**. Most of the models' textures have only 256
   colors, so smooth shades show bands, dithering and small color tints. A
@@ -73,8 +73,11 @@ the import. Both are on by default:
 - **Bake Cockpit Light**. Screens and lamps in cockpits and gunner seats
   light up the area around them. Baking this light can take around 10
   minutes.
+- **Bake Hangar Light**. The lit panels of the hangars light up their
+  bays, and the floors of some hangars reflect the ships. Baking this light
+  can take a few minutes.
 
-Both run on the GPU. Like the game, the import needs a GPU and stops if
+All three run on the GPU. Like the game, the import needs a GPU and stops if
 there is none.
 
 ## Restored textures
@@ -180,6 +183,9 @@ same:
   the same way. If a new version of OpenXWA changes how the models are
   made, the import converts them again.
 - **Each cockpit light**, when its model comes out the same.
+- **Each hangar's light**, when its model comes out the same and its
+  settings in OpenXWA's `interior_light.yaml` didn't change. A new light
+  strength in that file doesn't need a new bake.
 - **Each sky and the flight art**, when the files they come from didn't
   change.
 
@@ -229,6 +235,7 @@ xwa_mod_import --source /path/to/XWAU --mod /path/to/mods/my-mod \
 | `--replace` | Replaces the mod in the mod folder. |
 | `--skip-texture-restore` | Keeps the original colors of the models' 8-bit textures. Same as turning off **Restore 8-bit Textures**. |
 | `--skip-cockpit-light` | Doesn't bake the cockpit light. Same as turning off **Bake Cockpit Light**. |
+| `--skip-interior-light` | Doesn't bake the hangars' light. Same as turning off **Bake Hangar Light**. |
 | `--details` | Writes more detail in the log, such as a line for each model. |
 | `--jobs <N>` | The number of models converted at once. The default is half the processor cores. |
 | `--zstd-level <N>` | The compression level of the models' textures, 1 to 22. The default is 9. |

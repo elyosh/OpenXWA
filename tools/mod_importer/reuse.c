@@ -436,6 +436,65 @@ void ImportReuse_Keep(ImportContext* ctx, const char* step) {
 	}
 }
 
+bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash) {
+	ImportReuse* r = ctx->reuse;
+	char text[33];
+	hash_text(hash, text);
+	for (int i = 0; r && i < r->previous_count; ++i) {
+		const cJSON* entry = cJSON_GetObjectItemCaseSensitive(r->previous[i].steps, step);
+		const char* recorded = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "hash"));
+		if (!recorded)
+			continue;
+		if (strcmp(text, recorded) != 0) {
+			ToolLog_Write(TOOL_LOG_DETAIL,
+						  "%s: its inputs changed since the previous import, so it runs again", step);
+			continue;
+		}
+		cJSON* files = cJSON_CreateObject();
+		bool ok = files != NULL;
+		const cJSON* file;
+		cJSON_ArrayForEach(file, cJSON_GetObjectItemCaseSensitive(entry, "files")) {
+			char path[IMPORT_PATH_CAP];
+			cJSON* record = ok && PathFormat(path, sizeof path, "%s/%s", ctx->options->mod, file->string)
+								? file_record(path)
+								: NULL;
+			ok = record != NULL;
+			if (ok)
+				cJSON_AddItemToObject(files, file->string, record);
+		}
+		if (!ok) {
+			cJSON_Delete(files);
+			return false;
+		}
+		set_step(r, step, hash, files, NULL);
+		return true;
+	}
+	return false;
+}
+
+void ImportReuse_FileChanged(ImportContext* ctx, const char* file) {
+	ImportReuse* r = ctx->reuse;
+	char path[IMPORT_PATH_CAP];
+	if (!r || !PathFormat(path, sizeof path, "%s/%s", ctx->options->mod, file))
+		return;
+	Aeron_MutexLock(r->lock);
+	cJSON* entry = r->steps->child;
+	while (entry) {
+		cJSON* next = entry->next;
+		cJSON* files = cJSON_GetObjectItemCaseSensitive(entry, "files");
+		if (cJSON_GetObjectItemCaseSensitive(files, file)) {
+			cJSON* record = file_record(path);
+			/* Without the file, the step can't be reused. */
+			if (!record || !cJSON_ReplaceItemInObjectCaseSensitive(files, file, record)) {
+				cJSON_Delete(record);
+				cJSON_DeleteItemFromObjectCaseSensitive(r->steps, entry->string);
+			}
+		}
+		entry = next;
+	}
+	Aeron_MutexUnlock(r->lock);
+}
+
 bool ImportReuse_Save(ImportContext* ctx) {
 	ImportReuse* r = ctx->reuse;
 	char path[IMPORT_PATH_CAP];

@@ -61,6 +61,7 @@ enum {
 	COST_CRAFT_MS = 500,     /* the whole phase */
 	COST_MISSIONS_MS = 4000, /* the whole phase */
 	COST_HANGARS_MS = 500,   /* the whole phase */
+	COST_INTERIOR_MS = 4100, /* interior light phase, per hangar */
 	COST_COPIES_MS = 1500,   /* the whole phase */
 };
 
@@ -82,6 +83,7 @@ static const char* const kPhaseNames[XWA_MOD_IMPORT_PHASE_COUNT] = {
 	[XWA_MOD_IMPORT_MISSIONS] = "Importing missions",
 	[XWA_MOD_IMPORT_SKYBOXES] = "Converting skyboxes",
 	[XWA_MOD_IMPORT_HANGARS] = "Importing hangars",
+	[XWA_MOD_IMPORT_INTERIOR_LIGHT] = "Baking interior light",
 	[XWA_MOD_IMPORT_FRONTEND] = "Converting menu art",
 	[XWA_MOD_IMPORT_FLIGHT] = "Converting flight art",
 	[XWA_MOD_IMPORT_COPIES] = "Copying files",
@@ -95,7 +97,8 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
 /* Returns whether `phase` runs on the GPU. The CPU's speed doesn't predict
  * how long these phases take. */
 static bool gpu_phase(int phase) {
-	return phase == XWA_MOD_IMPORT_TEXTURES || phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT;
+	return phase == XWA_MOD_IMPORT_TEXTURES || phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT ||
+		   phase == XWA_MOD_IMPORT_INTERIOR_LIGHT;
 }
 
 /* Returns the estimated time left, in ms, from the time since the import
@@ -475,8 +478,16 @@ XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* e
 			"The importer's resources/remaster/effects/effects.yaml file is missing. Reinstall OpenXWA.");
 		return XWA_MOD_IMPORT_CHECK_INVALID;
 	}
+	if (options->bake_interior_light &&
+		(!PathFormat(path, sizeof path, "%s/remaster/interior_light.yaml", options->resources) ||
+		 !IsFile(path))) {
+		snprintf(error, error_cap,
+				 "The importer's resources/remaster/interior_light.yaml file is missing. Reinstall OpenXWA.");
+		return XWA_MOD_IMPORT_CHECK_INVALID;
+	}
+	const bool denoiser = options->bake_cockpit_light || options->bake_interior_light;
 	const char* const networks[] = { options->restore_textures ? TEXTURE_RESTORE_WEIGHTS : NULL,
-									 options->bake_cockpit_light ? AERON_EMISSIVE_LIGHT_DENOISER : NULL };
+									 denoiser ? AERON_EMISSIVE_LIGHT_DENOISER : NULL };
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
 		if (networks[i] && !network_path(options, networks[i], path, sizeof path)) {
 			snprintf(error, error_cap,
@@ -940,7 +951,9 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * as they will probably be reused. The models cost nothing when they were
  * `reused`. Otherwise the estimate counts every cockpit light as baked
  * again, because a light is reused only when its model comes out the same,
- * which isn't known in advance. */
+ * which isn't known in advance. The same goes for the interior light of the
+ * hangars, which costs nothing only when the models were reused and the
+ * previous import baked it. */
 static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes,
 						   bool reused) {
 	const char* source = ctx->options->source;
@@ -970,6 +983,16 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	long long lit_models = 0;
 	for (size_t i = 0; !reused && i < model_count; ++i)
 		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
+	/* The hangars phase names the hangar models later. They are the models
+	   named <ship>hangar, the stock hangar and the family base. */
+	long long hangars = 0;
+	for (size_t i = 0; ctx->options->bake_interior_light && i < model_count; ++i) {
+		const char* key = models[i].key;
+		const size_t length = strlen(key);
+		if ((length >= 6 && strcmp(key + length - 6, "hangar") == 0) || strcmp(key, "familybase") == 0)
+			hangars += !(reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
+						 ImportReuse_Has(ctx, step));
+	}
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
@@ -979,6 +1002,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
+		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * COST_INTERIOR_MS,
 		[XWA_MOD_IMPORT_FRONTEND] = menu_mb * COST_MENU_ART_MS,
 		[XWA_MOD_IMPORT_FLIGHT] = flight_mb * COST_FLIGHT_ART_MS,
 		[XWA_MOD_IMPORT_COPIES] = COST_COPIES_MS,
@@ -1279,8 +1303,8 @@ static bool read_networks(ImportContext* ctx) {
 	} const networks[] = {
 		{ options->restore_textures, TEXTURE_RESTORE_WEIGHTS, &ctx->restore_weights,
 		  &ctx->restore_weights_size },
-		{ options->bake_cockpit_light, AERON_EMISSIVE_LIGHT_DENOISER, &ctx->denoiser_weights,
-		  &ctx->denoiser_weights_size },
+		{ options->bake_cockpit_light || options->bake_interior_light, AERON_EMISSIVE_LIGHT_DENOISER,
+		  &ctx->denoiser_weights, &ctx->denoiser_weights_size },
 	};
 	char path[IMPORT_PATH_CAP];
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
@@ -1409,6 +1433,13 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		if (!stock || !XwauHangars_Write(options->source, stock, &ctx->names, options->game, options->mod))
 			Import_Failed(ctx, "The hangars couldn't be imported.");
 		XwauGameTables_Free(stock);
+	}
+	if (!Import_ShouldStop(ctx)) {
+		if (options->bake_interior_light)
+			Import_BeginPhase(ctx, XWA_MOD_IMPORT_INTERIOR_LIGHT, 0);
+		else
+			ToolLog_Write(TOOL_LOG_INFO, "The interior light bake is turned off, so it was skipped.");
+		ImportInteriorLight_Run(ctx, reused);
 	}
 	if (!Import_ShouldStop(ctx)) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_FRONTEND, 0);

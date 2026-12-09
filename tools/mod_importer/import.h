@@ -50,6 +50,7 @@ typedef struct XwaModImportOptions {
 	bool replace;            /* replace a mod folder that the importer made */
 	const char* previous;    /* an earlier import of the mod in another folder, or NULL */
 	bool bake_cockpit_light; /* bake the light from cockpit screens and lamps (slow) */
+	bool bake_interior_light; /* bake the light of the hangars from their lit surfaces */
 	bool restore_textures;   /* restore the colors of the models' 8-bit textures on the GPU */
 	int jobs;                /* models converted at once; 0: half the CPU cores */
 	int zstd_level;          /* of the models' textures; 0: the cook's default */
@@ -71,6 +72,7 @@ typedef enum XwaModImportPhase {
 	XWA_MOD_IMPORT_MISSIONS,
 	XWA_MOD_IMPORT_SKYBOXES,
 	XWA_MOD_IMPORT_HANGARS,
+	XWA_MOD_IMPORT_INTERIOR_LIGHT,
 	XWA_MOD_IMPORT_FRONTEND,
 	XWA_MOD_IMPORT_FLIGHT,
 	XWA_MOD_IMPORT_COPIES,

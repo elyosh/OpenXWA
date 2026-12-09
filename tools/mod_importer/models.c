@@ -192,14 +192,15 @@ bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t cou
 								 light ? XWAU_LIBRARY_VERSION : 0,
 								 (uint32_t)options->zstd_level };
 	ImportHasher_Add(hasher, numbers, sizeof numbers);
-	/* Add the weights of the networks that the options use, with their
-	   sizes. The import doesn't read the weights of an option that is
-	   off. */
-	const uint64_t sizes[2] = { ctx->restore_weights_size, ctx->denoiser_weights_size };
+	/* Add the weights of the networks that the models use, with their
+	   sizes. The import doesn't read the weights of an option that is off.
+	   The interior light also reads the denoiser's weights, but only the
+	   cockpit light puts them in the models. */
+	const uint64_t sizes[2] = { ctx->restore_weights_size, light ? ctx->denoiser_weights_size : 0 };
 	ImportHasher_Add(hasher, sizes, sizeof sizes);
 	if (ctx->restore_weights)
 		ImportHasher_Add(hasher, ctx->restore_weights, ctx->restore_weights_size);
-	if (ctx->denoiser_weights)
+	if (light && ctx->denoiser_weights)
 		ImportHasher_Add(hasher, ctx->denoiser_weights, ctx->denoiser_weights_size);
 	bool ok = Import_HashVersion(options->source, hasher);
 	for (size_t i = 0; ok && i < count; ++i) {
