@@ -83,15 +83,27 @@ static void xwa_window_probes(void*) {
 		XwaRemasterFlight_SetProbes(probes);
 	}
 	ImGui::SetItemTooltip("Off: the models' probes don't light the scene.");
+	float probe_light = XwaRemasterFlight_ProbeLight();
+	if (ImGui::SliderFloat("Probe light", &probe_light, 0.0f, AERON_SCENE_PROBE_LIGHT_MAX_SCALE, "%.2f")) {
+		XwaRemasterFlight_SetProbeLight(probe_light);
+	}
+	ImGui::SetItemTooltip("Multiplies the light of every probe set: its diffuse light and its reflections.\n"
+						  "For a hangar from the interior light bake, write the intensity it shows\n"
+						  "below as light_strength in interior_light.yaml, and bake again.");
+	ImGui::SameLine();
+	if (XwaDebug_ResetButton("Reset##probe_light")) {
+		XwaRemasterFlight_SetProbeLight(1.0f);
+	}
 	const XwaFlightProbeSetInfo* sets = nullptr;
 	const uint32_t set_count = XwaRemasterFlight_ProbeSets(&sets);
 	if (set_count == 0) {
 		ImGui::TextDisabled("No probe sets.");
 	}
 	for (uint32_t i = 0; i < set_count; ++i) {
-		ImGui::BulletText("%s, object %u: %u probes, %ux%ux%u grid, %.1f MiB", sets[i].model,
+		ImGui::BulletText("%s, object %u: %u probes, %ux%ux%u grid, intensity %.2f, %.1f MiB", sets[i].model,
 						  (unsigned)sets[i].slot, sets[i].probe_count, sets[i].grid_resolution[0],
 						  sets[i].grid_resolution[1], sets[i].grid_resolution[2],
+						  (double)(sets[i].intensity * probe_light),
 						  (double)sets[i].bytes / (1024.0 * 1024.0));
 	}
 

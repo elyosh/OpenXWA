@@ -79,6 +79,11 @@ int XwaRemasterFlight_Probes(void);
 void XwaRemasterFlight_SetShowProbes(int show);
 int XwaRemasterFlight_ShowProbes(void);
 
+/* Debug control: multiplies the light of every probe set, 1 by default
+ * (AeronScene_SetProbeLight). */
+void XwaRemasterFlight_SetProbeLight(float scale);
+float XwaRemasterFlight_ProbeLight(void);
+
 /* A probe set placed by the last flight frame, for the debug rows. It is a
  * copy, so it stays valid after the model's mesh is released. */
 typedef struct XwaFlightProbeSetInfo {
@@ -86,6 +91,7 @@ typedef struct XwaFlightProbeSetInfo {
 	uint16_t slot; /* the owner object's slot */
 	uint32_t probe_count;
 	uint32_t grid_resolution[3];
+	float intensity; /* the set's own, without the probe light scale */
 	uint64_t bytes;
 } XwaFlightProbeSetInfo;
 

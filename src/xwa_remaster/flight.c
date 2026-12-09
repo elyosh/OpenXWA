@@ -2388,6 +2388,7 @@ void XwaRemasterFlight_GetShadowAtlasDebug(int* enabled, int* cascade) {
 /* Debug switches. They keep their value across flight sessions. */
 static int s_probes_enabled = 1;
 static int s_show_probes;
+static float s_probe_light = 1.0f;
 
 void XwaRemasterFlight_SetProbes(int enabled) { s_probes_enabled = enabled != 0; }
 
@@ -2396,6 +2397,12 @@ int XwaRemasterFlight_Probes(void) { return s_probes_enabled; }
 void XwaRemasterFlight_SetShowProbes(int show) { s_show_probes = show != 0; }
 
 int XwaRemasterFlight_ShowProbes(void) { return s_show_probes; }
+
+void XwaRemasterFlight_SetProbeLight(float scale) {
+	s_probe_light = isfinite(scale) ? fminf(fmaxf(scale, 0.0f), AERON_SCENE_PROBE_LIGHT_MAX_SCALE) : 1.0f;
+}
+
+float XwaRemasterFlight_ProbeLight(void) { return s_probe_light; }
 
 uint32_t XwaRemasterFlight_ProbeSets(const XwaFlightProbeSetInfo** out) {
 	if (out) {
@@ -5963,6 +5970,7 @@ static void fl_place_probe_sets(AeronCommandBuffer* cmd, const XwaSnapshot* snap
 			}
 		}
 	}
+	AeronScene_SetProbeLight(s.scene, s_probe_light);
 	for (uint32_t k = 0; k < count; k++) {
 		const XwaFlightObject* f = &snap->flight_objects[s.probe_set_object[k]];
 		XwaProbeOutlineSet* set = &s.probe_sets[s.probe_set_count];
@@ -5979,6 +5987,7 @@ static void fl_place_probe_sets(AeronCommandBuffer* cmd, const XwaSnapshot* snap
 		info->slot = f->slot;
 		info->probe_count = sets[k]->layout.probe_count;
 		memcpy(info->grid_resolution, sets[k]->layout.grid_resolution, sizeof info->grid_resolution);
+		info->intensity = sets[k]->layout.intensity;
 		info->bytes = sets[k]->bytes;
 		s.probe_set_object[s.probe_set_count++] = s.probe_set_object[k];
 	}
