@@ -5924,6 +5924,35 @@ static void fl_finalize_point_lights(void) {
 	}
 }
 
+static int fl_is_default_hangar_lighting(const XwaSnapshot* snap);
+
+/* The colour of the probe light (AeronScene_SetProbeTint). During a
+ * hangar's alarm (Hangar_UpdateLaunch), red lights replace the white
+ * hangar light. Inside a probe grid, directional lights don't light
+ * anything, so the baked light takes the colour and strength of the red
+ * lights instead, over those of the white light (0.75). Only lights that
+ * the hangar sets count: at launch, the region's suns replace them while
+ * the camera is still in the hangar. */
+static void fl_probe_tint(const XwaSnapshot* snap, float rgb[3]) {
+	rgb[0] = rgb[1] = rgb[2] = 1.0f;
+	if (!snap->flight_camera.in_hangar || snap->dir_light_count == 0 || fl_is_default_hangar_lighting(snap)) {
+		return;
+	}
+	float sum[3] = { 0.0f, 0.0f, 0.0f };
+	for (uint32_t i = 0; i < snap->dir_light_count; i++) {
+		const XwaDirLight* light = &snap->dir_lights[i];
+		if (light->source_backdrop_object_type != 0) {
+			return;
+		}
+		for (int channel = 0; channel < 3; channel++) {
+			sum[channel] += light->intensity * light->color[channel];
+		}
+	}
+	for (int channel = 0; channel < 3; channel++) {
+		rgb[channel] = sum[channel] / 0.75f;
+	}
+}
+
 /* Places a probe set on each drawn object whose model mesh has probes,
  * closest to the camera first, up to the scene's limit. The instance of
  * each owner object uses its own set. Other instances use the first set
@@ -5971,6 +6000,9 @@ static void fl_place_probe_sets(AeronCommandBuffer* cmd, const XwaSnapshot* snap
 		}
 	}
 	AeronScene_SetProbeLight(s.scene, s_probe_light);
+	float tint[3];
+	fl_probe_tint(snap, tint);
+	AeronScene_SetProbeTint(s.scene, tint);
 	for (uint32_t k = 0; k < count; k++) {
 		const XwaFlightObject* f = &snap->flight_objects[s.probe_set_object[k]];
 		XwaProbeOutlineSet* set = &s.probe_sets[s.probe_set_count];
