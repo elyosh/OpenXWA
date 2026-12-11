@@ -52,6 +52,10 @@ typedef struct XwaModImportOptions {
 	bool bake_cockpit_light; /* bake the light from cockpit screens and lamps (slow) */
 	bool bake_interior_light; /* bake the light of the hangars from their lit surfaces */
 	bool restore_textures;   /* restore the colors of the models' 8-bit textures on the GPU */
+	/* Use the light packs in `light_url` instead of baking, for the models
+	   that have one there (light_source.c). */
+	bool download_light;
+	const char* light_url;   /* the folder that holds the light packs, or NULL */
 	int jobs;                /* models converted at once; 0: half the CPU cores */
 	int zstd_level;          /* of the models' textures; 0: the cook's default */
 	const char* const* only; /* only import these models (lower-case keys) */

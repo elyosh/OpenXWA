@@ -8,7 +8,7 @@
  *                  [--authoring DIR] [--replace] [--previous DIR]
  *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
  *                  [--skip-texture-restore] [--jobs N] [--zstd-level N]
- *                  [--only KEY]...
+ *                  [--light-url DIR] [--no-light-download] [--only KEY]...
  *   xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...
  *
  * The second form runs no import. It writes the light packs of the mod in
@@ -44,6 +44,11 @@
  *   --skip-texture-restore
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering
+ *   --light-url DIR  a folder of light packs, as --export-light makes. A
+ *                    cockpit that has its pack there gets the pack's light
+ *                    and isn't baked
+ *   --no-light-download
+ *                    bake every light on this computer, and use no pack
  *   --jobs N         models converted at once (default: half the CPU cores)
  *   --zstd-level N   zstd level of the models' textures, 1 to 22 (default 9)
  *   --only KEY       only import this model, named by its OPT name in lower
@@ -75,7 +80,7 @@ static int usage(void) {
 					"                      [--authoring DIR] [--replace] [--previous DIR]\n"
 					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
 					"                      [--skip-texture-restore] [--jobs N] [--zstd-level N]\n"
-					"                      [--only KEY]...\n"
+					"                      [--light-url DIR] [--no-light-download] [--only KEY]...\n"
 					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n");
 	return 2;
 }
@@ -135,9 +140,11 @@ static bool parse_int(const char* text, int low, int high, int* out) {
 }
 
 int main(int argc, char** argv) {
-	XwaModImportOptions options = {
-		.bake_cockpit_light = true, .bake_interior_light = true, .restore_textures = true, .echo = echo
-	};
+	XwaModImportOptions options = { .bake_cockpit_light = true,
+									.bake_interior_light = true,
+									.restore_textures = true,
+									.download_light = true,
+									.echo = echo };
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
 	char game[4096], resources[4096], name[256];
@@ -169,6 +176,10 @@ int main(int argc, char** argv) {
 			options.restore_textures = false;
 			continue;
 		}
+		if (strcmp(arg, "--no-light-download") == 0) {
+			options.download_light = false;
+			continue;
+		}
 		if (!value) {
 			fprintf(stderr, "xwa_mod_import: %s needs a value\n", arg);
 			return usage();
@@ -188,6 +199,8 @@ int main(int argc, char** argv) {
 			options.previous = value;
 		else if (strcmp(arg, "--export-light") == 0)
 			export_light = value;
+		else if (strcmp(arg, "--light-url") == 0)
+			options.light_url = value;
 		else if (strcmp(arg, "--jobs") == 0 && parse_int(value, 1, 256, &options.jobs))
 			continue;
 		else if (strcmp(arg, "--zstd-level") == 0 && parse_int(value, 1, 22, &options.zstd_level))

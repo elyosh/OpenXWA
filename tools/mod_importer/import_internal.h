@@ -303,8 +303,15 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t count, const char* out,
 						 size_t checks);
 
-/* Bakes the emissive light of the cooked models whose root asks for it
- * (emissive_light.c). Sets the phase's total to these models. A model whose
+/* Returns the bytes of the light pack with this key, which the caller
+ * frees, or NULL when there is none: the option is off, no folder is set,
+ * or the folder doesn't have the pack (light_source.c). Can be called from
+ * several threads at once. */
+uint8_t* ImportLightSource_Get(ImportContext* ctx, const uint64_t key[2], size_t* size);
+
+/* Gives the cooked models whose root asks for it their emissive light
+ * (emissive_light.c): from the previous import, else from a light pack,
+ * else from a bake. Sets the phase's total to these models. A model whose
  * light can't be baked is a failure. Returns false after one. */
 bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
 

@@ -4,6 +4,10 @@
  * The bake runs on the cooked models whose root has the `emissiveLight` key,
  * which opt2gltf writes for these models.
  *
+ * A model first takes its light from the previous import, if the bake's key
+ * is the same there. Otherwise it takes it from a light pack with that key
+ * (light_source.c). Only a model with neither is baked.
+ *
  * Each bake uses every core, and two models bake at a time: while one uses
  * the GPU, the other runs the steps that need only the CPU. Like the game,
  * the bake needs a GPU, and the import stops without one. Each worker holds
@@ -13,6 +17,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+
+#include <SDL3/SDL_init.h>
 
 #include "aeron/sync.h"
 #include "cook_model.h"
@@ -49,16 +55,76 @@ typedef struct BakeQueue {
 	const char** keys;
 	int count;
 	volatile int next; /* the next model to take */
+	/* The first model that needs a bake opens the GPU, so an import whose
+	   light all comes from the previous import or from packs opens none.
+	   gpu_lock guards both fields. */
+	AeronMutex* gpu_lock;
 	AeronEmissiveLightGpu* gpu;
+	bool gpu_tried;
 	/* Taken to write a model's held messages, so that they stay together. */
 	AeronMutex* log_lock;
 	volatile int failed; /* counts the models whose light couldn't be baked */
+	volatile int reused, downloaded, baked;
 } BakeQueue;
 
-/* Bakes the light of model `key` into its GLB, and logs a line about it.
- * The calling thread holds back its messages. Returns false if the light
- * couldn't be baked. The caller reports that. */
-static bool bake(const BakeQueue* queue, const char* key) {
+/* Returns the GPU of the bakes, and opens it at the first call. Returns
+ * NULL when it can't be opened. The tool log then has the reason. */
+static AeronEmissiveLightGpu* bake_gpu(BakeQueue* queue) {
+	Aeron_MutexLock(queue->gpu_lock);
+	if (!queue->gpu_tried) {
+		queue->gpu_tried = true;
+		queue->gpu =
+			aeron_emissive_light_gpu_open(queue->ctx->denoiser_weights, queue->ctx->denoiser_weights_size);
+	}
+	AeronEmissiveLightGpu* gpu = queue->gpu;
+	Aeron_MutexUnlock(queue->gpu_lock);
+	return gpu;
+}
+
+/* Writes the light of the pack for the bake `key` into the model `bytes`,
+ * if there is such a pack. Returns false when there is none, or when it is
+ * refused: the model is then baked. */
+static bool use_pack(BakeQueue* queue, const char* model, const char* path, const char* step, const char* rel,
+					 const char* bytes, size_t size, const uint64_t key[2]) {
+	ImportContext* ctx = queue->ctx;
+	size_t pack_size = 0;
+	uint8_t* pack = ImportLightSource_Get(ctx, key, &pack_size);
+	if (!pack)
+		return false;
+	uint8_t* out = NULL;
+	size_t out_size = 0;
+	bool has_light = false;
+	char error[512];
+	bool ok = aeron_gltf_cook_emissive_light_attach((const uint8_t*)bytes, size, pack, pack_size, key, &out,
+													&out_size, &has_light, error, sizeof error);
+	free(pack);
+	if (!ok)
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: its downloaded light is refused, so it is baked on this computer: %s", model,
+					  error);
+	/* Like a bake that found no light, a pack that says so leaves the
+	   cooked file as it is, and its step records no files. */
+	ok = ok && (!has_light || aeron_gltf_cook_replace_file(path, out, out_size));
+	free(out);
+	if (!ok)
+		return false;
+	const ImportHash inputs = { key[0], key[1] };
+	const char* const files[] = { rel };
+	ImportReuse_Record(ctx, step, inputs, has_light ? files : NULL, has_light ? 1 : 0, NULL);
+	if (has_light)
+		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light downloaded (%.1f MiB)", model,
+					  pack_size / 1048576.0);
+	else
+		ToolLog_Write(TOOL_LOG_INFO, "%s: no surface gets light, so it has no emissive light (downloaded)",
+					  model);
+	return true;
+}
+
+/* Gives model `key` its light: from the previous import, else from a light
+ * pack, else from a bake into its GLB. Logs a line about it. The calling
+ * thread holds back its messages. Returns false if the light couldn't be
+ * baked. The caller reports that. */
+static bool bake(BakeQueue* queue, const char* key) {
 	ImportContext* ctx = queue->ctx;
 	const char* models_dir = queue->models_dir;
 	char path[IMPORT_PATH_CAP];
@@ -87,15 +153,28 @@ static bool bake(const BakeQueue* queue, const char* key) {
 					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
 	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 		free(bytes);
+		Aeron_AtomicAdd(&queue->reused, 1);
 		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light reused from the previous import", key);
 		return true;
+	}
+	if (hashed && use_pack(queue, key, path, step, rel, bytes, size, hash)) {
+		free(bytes);
+		Aeron_AtomicAdd(&queue->downloaded, 1);
+		return true;
+	}
+	/* Like the game, the bake needs a GPU. */
+	AeronEmissiveLightGpu* gpu = bake_gpu(queue);
+	if (!gpu) {
+		free(bytes);
+		ToolLog_Write(TOOL_LOG_ERROR, "%s: the GPU can't bake the cockpit light", key);
+		return false;
 	}
 	uint8_t* out = NULL;
 	size_t out_size = 0;
 	AeronEmissiveLightReport report;
-	AeronEmissiveLightResult result = aeron_gltf_cook_emissive_light(
-		(const uint8_t*)bytes, size, queue->effects_dir, &hints, NULL, ctx->cores > 0 ? ctx->cores : 1,
-		queue->gpu, false, &out, &out_size, &report);
+	AeronEmissiveLightResult result =
+		aeron_gltf_cook_emissive_light((const uint8_t*)bytes, size, queue->effects_dir, &hints, NULL,
+									   ctx->cores > 0 ? ctx->cores : 1, gpu, false, &out, &out_size, &report);
 	free(bytes);
 	/* The model was just cooked, so it has no old block to remove when no
 	 * surface gets light. */
@@ -133,6 +212,8 @@ static bool bake(const BakeQueue* queue, const char* key) {
 		case AERON_EMISSIVE_LIGHT_FAILED:
 			break;
 	}
+	if (result != AERON_EMISSIVE_LIGHT_FAILED)
+		Aeron_AtomicAdd(&queue->baked, 1);
 	return result != AERON_EMISSIVE_LIGHT_FAILED;
 }
 
@@ -165,12 +246,15 @@ bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 	char models_dir[IMPORT_PATH_CAP], effects_dir[IMPORT_PATH_CAP];
 	const char** keys = calloc(count ? count : 1, sizeof *keys);
 	AeronMutex* log_lock = Aeron_MutexCreate();
-	if (!keys || !log_lock ||
+	AeronMutex* gpu_lock = Aeron_MutexCreate();
+	if (!keys || !log_lock || !gpu_lock ||
 		!PathFormat(models_dir, sizeof models_dir, "%s/flight/models", ctx->options->mod) ||
 		!PathFormat(effects_dir, sizeof effects_dir, "%s/flight/effects", ctx->options->mod)) {
 		free(keys);
 		if (log_lock)
 			Aeron_MutexDestroy(log_lock);
+		if (gpu_lock)
+			Aeron_MutexDestroy(gpu_lock);
 		Import_Failed(ctx,
 					  "The emissive light can't be baked: out of memory, or the mod's path is too long.");
 		return false;
@@ -185,23 +269,19 @@ bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 			keys[wanted++] = models[i].key;
 		free(json);
 	}
-	/* Like the game, the import needs a GPU and stops without one. The tool
-	   log gives the reason. */
-	AeronEmissiveLightGpu* gpu =
-		wanted ? aeron_emissive_light_gpu_open(ctx->denoiser_weights, ctx->denoiser_weights_size) : NULL;
-	if (wanted && !gpu) {
-		Import_Failed(ctx, "The GPU can't bake the cockpit light.");
-		Aeron_MutexDestroy(log_lock);
-		free(keys);
-		return false;
-	}
+	/* Either worker can open the GPU, and the GPU needs SDL's video
+	   subsystem. macOS only starts it on the program's first thread, which
+	   this one is in the command-line importer. So it starts here, and not
+	   on the worker that opens the GPU. If it can't start, opening the GPU
+	   reports it. */
+	const bool started_video = wanted && !SDL_WasInit(SDL_INIT_VIDEO) && SDL_InitSubSystem(SDL_INIT_VIDEO);
 	Aeron_AtomicStore(&ctx->progress->total, (int)wanted);
 	BakeQueue queue = { .ctx = ctx,
 						.models_dir = models_dir,
 						.effects_dir = effects_dir,
 						.keys = keys,
 						.count = (int)wanted,
-						.gpu = gpu,
+						.gpu_lock = gpu_lock,
 						.log_lock = log_lock };
 	/* One worker runs on this thread, and another on its own. */
 	AeronThread* other = wanted > 1 ? Aeron_ThreadCreate("emissive light", bake_worker, &queue) : NULL;
@@ -209,7 +289,15 @@ bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 	if (other)
 		Aeron_ThreadJoin(other);
 	aeron_emissive_light_gpu_close(queue.gpu);
+	if (started_video)
+		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	if (wanted && !Import_ShouldStop(ctx))
+		ToolLog_Write(TOOL_LOG_INFO,
+					  "Cockpit light: %d baked, %d downloaded, %d reused from the previous import",
+					  Aeron_AtomicLoad(&queue.baked), Aeron_AtomicLoad(&queue.downloaded),
+					  Aeron_AtomicLoad(&queue.reused));
 	Aeron_MutexDestroy(log_lock);
+	Aeron_MutexDestroy(gpu_lock);
 	free(keys);
 	return Aeron_AtomicLoad(&queue.failed) == 0;
 }
