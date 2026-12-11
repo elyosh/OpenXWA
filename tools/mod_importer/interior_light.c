@@ -186,12 +186,9 @@ static void warn_problems(const HangarQueue* queue, const char* key, const Inter
 								 "the bay",
 								 INTERIOR_MAX_VOXELS);
 	if ((problems & INTERIOR_SPARSE) && used < sizeof reasons)
-		used += (size_t)snprintf(reasons + used, sizeof reasons - used,
-								 "%sthe voxels fill only %.0f%% of the bay's box, so the fill may have "
-								 "leaked out of the bay",
-								 used ? "; " : "", 100.0 * interior->filled);
-	if ((problems & INTERIOR_WIDE) && used < sizeof reasons)
-		snprintf(reasons + used, sizeof reasons - used, "%sthe bay is wider than 600 m", used ? "; " : "");
+		snprintf(reasons + used, sizeof reasons - used,
+				 "%sthe voxels fill only %.0f%% of the bay's box, so the fill may have leaked out of the bay",
+				 used ? "; " : "", 100.0 * interior->filled);
 	ToolLog_Write(TOOL_LOG_WARNING,
 				  "%s: the bay search may have gone wrong: %s. Check the hangar's light in the game. If its "
 				  "bay is wrong, give its box in %s (geometry \"%016llx\")",
