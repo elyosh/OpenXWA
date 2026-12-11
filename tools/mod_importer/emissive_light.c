@@ -82,6 +82,9 @@ static bool bake(const BakeQueue* queue, const char* key) {
 						aeron_emissive_light_input_hash(queue->gpu, (const uint8_t*)bytes, size,
 														queue->effects_dir, &hints, NULL, false, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
+	if (hashed)
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: emissive light key %016llx%016llx", key,
+					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
 	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 		free(bytes);
 		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light reused from the previous import", key);

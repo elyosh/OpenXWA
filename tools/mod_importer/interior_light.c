@@ -222,6 +222,9 @@ static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 	const bool hashed =
 		interior_light_input_hash(queue->gpu, h->bytes, h->size, queue->effects_dir, &entry, NULL, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
+	if (hashed)
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: interior light key %016llx%016llx", h->key,
+					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
 	const char* const files[] = { h->rel };
 	if (!entry.bake) {
 		/* The step records no files, so that the next import's estimate

@@ -255,6 +255,10 @@ typedef struct Pool {
 	AeronGltfCookOptions cook;
 	const ImportAuthoring* authoring;
 	char glb_dir[IMPORT_PATH_CAP];
+	/* shared_inputs is the hash of the inputs that all the models share
+	   (hash_shared_inputs). It is only set when has_shared_inputs is. */
+	ImportHash shared_inputs;
+	bool has_shared_inputs;
 } Pool;
 
 static void fail(ImportContext* ctx, ImportModel* model, const char* reason) {
@@ -339,6 +343,52 @@ static bool document_image(void* context, const char* uri, AeronGltfCookImageVie
 	return true;
 }
 
+/* Hashes the inputs that all the models of the import share: the
+ * installation's name and version files, the texture restoration option and
+ * its network's weights, and the version numbers of the code that makes the
+ * models. Returns false when the installation has no version file. The
+ * models then get no source hash. */
+static bool hash_shared_inputs(ImportContext* ctx, ImportHash* out) {
+	const XwaModImportOptions* options = ctx->options;
+	ImportHasher* hasher = ImportHasher_Create();
+	if (!hasher)
+		return false;
+	const uint32_t numbers[] = {
+		MODEL_CONVERSION_VERSION,    GLTF_COOK_VERSION,
+		options->restore_textures,   options->restore_textures ? TEXTURE_RESTORE_VERSION : 0,
+		EFFECT_LIBRARY_BAKE_VERSION, XWAU_LIBRARY_VERSION
+	};
+	ImportHasher_Add(hasher, numbers, sizeof numbers);
+	const uint64_t size = ctx->restore_weights_size;
+	ImportHasher_Add(hasher, &size, sizeof size);
+	if (ctx->restore_weights)
+		ImportHasher_Add(hasher, ctx->restore_weights, ctx->restore_weights_size);
+	const bool ok = Import_HashVersion(options->source, hasher);
+	const ImportHash hash = ImportHasher_Finish(hasher);
+	if (ok)
+		*out = hash;
+	return ok;
+}
+
+/* Computes the model's source hash, which the light bakes' keys use
+ * (cooked_glb.h). It hashes the shared inputs, the model's name and its OPT
+ * file. It doesn't read the other files that the conversion uses, such as
+ * the model's materials and skins. The key assumes that two installations
+ * with the same version files have the same materials and skins. */
+static bool hash_model_source(const Pool* pool, const ImportModel* model, uint64_t hash[2]) {
+	ImportHasher* hasher = pool->has_shared_inputs ? ImportHasher_Create() : NULL;
+	if (!hasher)
+		return false;
+	ImportHasher_Add(hasher, &pool->shared_inputs, sizeof pool->shared_inputs);
+	ImportHasher_AddText(hasher, model->key);
+	ImportHasher_AddText(hasher, model->base);
+	const bool ok = ImportHasher_AddFile(hasher, model->opt);
+	const ImportHash h = ImportHasher_Finish(hasher);
+	hash[0] = h.low;
+	hash[1] = h.high;
+	return ok;
+}
+
 /* Converts the model in memory and cooks it into `glb`. */
 static bool import_in_memory(Pool* pool, ImportModel* model, const char* glb) {
 	ModelConversionModel* built = NULL;
@@ -351,6 +401,11 @@ static bool import_in_memory(Pool* pool, ImportModel* model, const char* glb) {
 	size_t json_size = 0;
 	char* json = OptGltf_Json(document, &json_size);
 	bool cooked = false;
+	uint64_t source[2];
+	const bool has_source = hash_model_source(pool, model, source);
+	if (has_source)
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: source hash %016llx%016llx", model->key,
+					  (unsigned long long)source[1], (unsigned long long)source[0]);
 	if (!json)
 		fail(pool->ctx, model, "the computer ran out of memory");
 	else {
@@ -362,6 +417,7 @@ static bool import_in_memory(Pool* pool, ImportModel* model, const char* glb) {
 			.bin_size = data->buffers_count ? data->buffers[0].size : 0,
 			.images = document_image,
 			.images_context = (void*)document,
+			.source_hash = has_source ? source : NULL,
 		};
 		if (!(cooked = aeron_gltf_cook_model_input(&input, glb, &pool->cook, NULL)))
 			fail(pool->ctx, model, "it can't be prepared for the game");
@@ -445,6 +501,7 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 		ok = false;
 	}
 	pool->conversion.names = &ctx->names;
+	pool->has_shared_inputs = ok && hash_shared_inputs(ctx, &pool->shared_inputs);
 	if (ctx->restored)
 		pool->conversion.restore = (OptGltfRestore) { ImportTextures_Restore, ctx->restored };
 
