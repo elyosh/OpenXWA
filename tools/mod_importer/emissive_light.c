@@ -80,7 +80,7 @@ static bool bake(const BakeQueue* queue, const char* key) {
 	const bool hashed = PathFormat(step, sizeof step, "light/%s", key) &&
 						PathFormat(rel, sizeof rel, "flight/models/%s.glb", key) &&
 						aeron_emissive_light_input_hash(queue->gpu, (const uint8_t*)bytes, size,
-														queue->effects_dir, &hints, false, hash);
+														queue->effects_dir, &hints, NULL, false, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed && ImportReuse_Take(ctx, step, inputs, false)) {
 		free(bytes);
@@ -91,8 +91,8 @@ static bool bake(const BakeQueue* queue, const char* key) {
 	size_t out_size = 0;
 	AeronEmissiveLightReport report;
 	AeronEmissiveLightResult result = aeron_gltf_cook_emissive_light(
-		(const uint8_t*)bytes, size, queue->effects_dir, &hints, ctx->cores > 0 ? ctx->cores : 1, queue->gpu,
-		false, &out, &out_size, &report);
+		(const uint8_t*)bytes, size, queue->effects_dir, &hints, NULL, ctx->cores > 0 ? ctx->cores : 1,
+		queue->gpu, false, &out, &out_size, &report);
 	free(bytes);
 	/* The model was just cooked, so it has no old block to remove when no
 	 * surface gets light. */

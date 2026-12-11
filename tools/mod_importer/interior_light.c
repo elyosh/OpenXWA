@@ -222,7 +222,7 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 			(unsigned long long)geometry);
 	uint64_t hash[2];
 	const bool hashed =
-		interior_light_input_hash(queue->gpu, h->bytes, h->size, queue->effects_dir, &entry, hash);
+		interior_light_input_hash(queue->gpu, h->bytes, h->size, queue->effects_dir, &entry, NULL, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	const char* const files[] = { h->rel };
 	if (!entry.bake) {
@@ -288,8 +288,9 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 			break;
 		case INTERIOR_FOUND:
 			warn_problems(queue, h->key, &interior, geometry);
-			result = interior_light_bake_glb(h->bytes, h->size, h->key, &interior, &entry, queue->effects_dir,
-											 ctx->cores, queue->gpu, NULL, false, &out, &out_size, &report);
+			result = interior_light_bake_glb(h->bytes, h->size, h->key, &interior, &entry, NULL,
+											 queue->effects_dir, ctx->cores, queue->gpu, NULL, false, &out,
+											 &out_size, &report);
 			break;
 	}
 	const char* above = ToolLog_HeldMessages() ? ", with the messages above" : "";
