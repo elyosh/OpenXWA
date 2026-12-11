@@ -132,6 +132,28 @@ RUN git clone --branch "v${ZSTD_VERSION:-$(cat /tmp/aeron/zstd/version)}" --dept
     && cmake --build /build/zstd-windows --parallel \
     && cmake --install /build/zstd-windows
 
+FROM build-base AS curl-windows
+
+ARG CURL_VERSION=8_22_0
+COPY cmake/toolchains/mingw-w64-x86_64.cmake /opt/xwa-toolchain.cmake
+
+# The mod importer downloads baked light with libcurl (aeron_http). Schannel
+# checks certificates with the Windows certificate store, and the threaded
+# resolver keeps the connection time limit on name lookups.
+RUN git clone --branch "curl-${CURL_VERSION}" --depth 1 https://github.com/curl/curl.git /deps/curl \
+    && cmake -S /deps/curl -B /build/curl -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/opt/xwa-windows \
+        -DCMAKE_TOOLCHAIN_FILE=/opt/xwa-toolchain.cmake \
+        -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=OFF \
+        -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF \
+        -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF \
+        -DCURL_USE_SCHANNEL=ON -DCURL_USE_OPENSSL=OFF \
+        -DENABLE_THREADED_RESOLVER=ON -DHTTP_ONLY=ON \
+        -DCURL_USE_LIBPSL=OFF -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF \
+    && cmake --build /build/curl --parallel \
+    && cmake --install /build/curl
+
 FROM build-base AS ffmpeg-windows
 
 COPY aeron/packaging/dependencies/ffmpeg /tmp/aeron/ffmpeg
@@ -273,9 +295,11 @@ ARG XWA_VERSION=0.0.0-dev
 COPY --from=xwa-host-tools /opt/xwa-host /opt/xwa-host
 COPY --from=sdl-windows /opt/xwa-windows /opt/xwa-windows
 COPY --from=zstd-windows /opt/xwa-windows /opt/xwa-windows
+COPY --from=curl-windows /opt/xwa-windows /opt/xwa-windows
 COPY --from=ffmpeg-windows /opt/xwa-windows /opt/xwa-windows
 COPY --from=sdl-windows /deps/SDL/LICENSE.txt /opt/xwa-licenses/SDL3.txt
 COPY --from=zstd-windows /deps/zstd/LICENSE /opt/xwa-licenses/zstd.txt
+COPY --from=curl-windows /deps/curl/COPYING /opt/xwa-licenses/curl.txt
 COPY --from=ffmpeg-windows /deps/FFmpeg/COPYING.LGPLv2.1 /opt/xwa-licenses/FFmpeg-LGPL-2.1.txt
 COPY --from=winpix-windows /opt/winpix /opt/winpix
 COPY --from=openxr-windows /opt/openxr/bin/openxr_loader.dll /opt/xwa-windows/bin/openxr_loader.dll
@@ -346,6 +370,8 @@ RUN mkdir -p /build/package/openxwa-windows-x86_64/licenses \
         /build/package/openxwa-windows-x86_64/licenses/SDL3.txt \
     && cp /opt/xwa-licenses/zstd.txt \
         /build/package/openxwa-windows-x86_64/licenses/zstd.txt \
+    && cp /opt/xwa-licenses/curl.txt \
+        /build/package/openxwa-windows-x86_64/licenses/curl.txt \
     && cp /opt/xwa-licenses/FFmpeg-LGPL-2.1.txt \
         /build/package/openxwa-windows-x86_64/licenses/FFmpeg-LGPL-2.1.txt \
     && cp /src/aeron/third_party/ispc_texcomp/LICENSE \
@@ -408,6 +434,12 @@ RUN test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_streak.vert
     && test -f /build/package/openxwa-windows-x86_64/resources/assets/fonts/menu.fnt \
     && test -f /build/package/openxwa-windows-x86_64/resources/assets/fonts/menu.ktx2 \
     && test -f /build/package/openxwa-windows-x86_64/openxr_loader.dll \
+    # The game imports libcurl, and the package has its DLL.
+    && x86_64-w64-mingw32ucrt-objdump -p \
+        /build/package/openxwa-windows-x86_64/OpenXWA.exe \
+        | grep -Eqi 'DLL Name:.*curl' \
+    && find /build/package/openxwa-windows-x86_64 -maxdepth 1 \
+        -type f -iname '*curl*.dll' -print -quit | grep -q . \
     && x86_64-w64-mingw32ucrt-objdump -p \
         /build/package/openxwa-windows-x86_64/OpenXWA.exe \
         | grep -Eq 'Subsystem[[:space:]]+00000002' \

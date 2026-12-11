@@ -60,6 +60,8 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
+# The mod importer downloads the models' baked light (tools/mod_importer/light_source.c).
+set(AERON_ENABLE_HTTP ${XWA_BUILD_MOD_IMPORTER})
 # The debug overlay (Dear ImGui), in every build. The toggle_debug_overlay action shows it.
 set(AERON_DEBUG_UI ON)
 add_subdirectory(aeron)
@@ -776,7 +778,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         PUBLIC aeron_tool_log xwau_files aeron_yaml_json aeron
         PRIVATE xwa_asset_bake_lib opt2gltf_tool xwau_import_lib aeron_gltf_cook_tool aeron_effect_library
             aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake aeron_texture_restore_lib aeron_gltf_json
-            ${AERON_ZSTD})
+            aeron_http ${AERON_ZSTD})
 
     # The importer's command line, for development. It isn't packaged, so it
     # falls back on the source tree's resources.

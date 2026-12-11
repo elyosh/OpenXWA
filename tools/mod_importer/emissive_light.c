@@ -88,7 +88,7 @@ static bool use_pack(BakeQueue* queue, const char* model, const char* path, cons
 					 const char* bytes, size_t size, const uint64_t key[2]) {
 	ImportContext* ctx = queue->ctx;
 	size_t pack_size = 0;
-	uint8_t* pack = ImportLightSource_Get(ctx, key, &pack_size);
+	uint8_t* pack = ImportLightSource_Get(ctx, model, key, &pack_size);
 	if (!pack)
 		return false;
 	uint8_t* out = NULL;
@@ -160,6 +160,12 @@ static bool bake(BakeQueue* queue, const char* key) {
 	if (hashed && use_pack(queue, key, path, step, rel, bytes, size, hash)) {
 		free(bytes);
 		Aeron_AtomicAdd(&queue->downloaded, 1);
+		return true;
+	}
+	/* A cancel during the download leaves the model without a pack. It
+	   must not start a bake, which can't be cancelled. */
+	if (Import_ShouldStop(ctx)) {
+		free(bytes);
 		return true;
 	}
 	/* Like the game, the bake needs a GPU. */

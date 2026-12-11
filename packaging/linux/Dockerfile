@@ -206,6 +206,11 @@ FROM build-base AS xwa-build
 ARG XWA_BUILD_TYPE=Release
 ARG XWA_VERSION=0.0.0-dev
 
+# The mod importer downloads baked light with libcurl (aeron_http). The
+# package doesn't carry libcurl: the game uses the computer's libcurl.so.4.
+RUN apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=sdl-build /opt/xwa-linux /opt/xwa-linux
 COPY --from=zstd-build /opt/xwa-linux /opt/xwa-linux
 COPY --from=ffmpeg-build /opt/xwa-linux /opt/xwa-linux
@@ -321,6 +326,8 @@ RUN test -f /build/package/openxwa-linux-x86_64/shaders/hyperspace_streak.vert.s
         && env -u LD_LIBRARY_PATH ldd "/build/package/openxwa-linux-x86_64/${program}" \
         && ! env -u LD_LIBRARY_PATH \
             ldd "/build/package/openxwa-linux-x86_64/${program}" | grep -q "not found" \
+        && env -u LD_LIBRARY_PATH \
+            ldd "/build/package/openxwa-linux-x86_64/${program}" | grep -q 'libcurl\.so\.4' \
         # The GCC runtime must resolve from the host, never from the package:
         # the host's Mesa Vulkan ICDs dlopen into the process and bind
         # whichever libstdc++ is already loaded, so a bundled (older) copy

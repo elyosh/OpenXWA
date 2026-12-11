@@ -8,7 +8,7 @@
  *                  [--authoring DIR] [--replace] [--previous DIR]
  *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
  *                  [--skip-texture-restore] [--jobs N] [--zstd-level N]
- *                  [--light-url DIR] [--no-light-download] [--only KEY]...
+ *                  [--light-url URL] [--no-light-download] [--only KEY]...
  *   xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...
  *
  * The second form runs no import. It writes the light packs of the mod in
@@ -44,9 +44,11 @@
  *   --skip-texture-restore
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering
- *   --light-url DIR  a folder of light packs, as --export-light makes. A
+ *   --light-url URL  where the light packs are: a server address that starts
+ *                    with https://, or a folder as --export-light makes. A
  *                    cockpit that has its pack there gets the pack's light
- *                    and isn't baked
+ *                    and isn't baked (default: mod_import.baked_light_url
+ *                    in the shipped config.yaml)
  *   --no-light-download
  *                    bake every light on this computer, and use no pack
  *   --jobs N         models converted at once (default: half the CPU cores)
@@ -80,7 +82,7 @@ static int usage(void) {
 					"                      [--authoring DIR] [--replace] [--previous DIR]\n"
 					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
 					"                      [--skip-texture-restore] [--jobs N] [--zstd-level N]\n"
-					"                      [--light-url DIR] [--no-light-download] [--only KEY]...\n"
+					"                      [--light-url URL] [--no-light-download] [--only KEY]...\n"
 					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n");
 	return 2;
 }
@@ -119,6 +121,21 @@ static bool configured_game(char* out, size_t cap) {
 	return found;
 }
 
+/* Reads mod_import.baked_light_url from the shipped config.yaml in the
+ * resource folder into `out`. Returns false when it has none. */
+static bool configured_light_url(const char* resources, char* out, size_t cap) {
+	char path[4096], err[512];
+	if (!PathFormat(path, sizeof path, "%s/remaster/config.yaml", resources))
+		return false;
+	cJSON* config = IsFile(path) ? YamlJson_Load(path, err, sizeof err) : NULL;
+	const cJSON* url = cJSON_GetObjectItemCaseSensitive(
+		cJSON_GetObjectItemCaseSensitive(config, "mod_import"), "baked_light_url");
+	const bool found =
+		cJSON_IsString(url) && url->valuestring[0] && PathFormat(out, cap, "%s", url->valuestring);
+	cJSON_Delete(config);
+	return found;
+}
+
 /* OpenXWA's resource folder: the one beside the program, else the one in
  * the source tree. */
 static bool resource_folder(char* out, size_t cap) {
@@ -147,7 +164,7 @@ int main(int argc, char** argv) {
 									.echo = echo };
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
-	char game[4096], resources[4096], name[256];
+	char game[4096], resources[4096], light_url[4096], name[256];
 	const char* export_light = NULL;
 	char** only = calloc((size_t)argc, sizeof *only);
 	size_t only_count = 0;
@@ -233,6 +250,8 @@ int main(int argc, char** argv) {
 	if (!resource_folder(resources, sizeof resources))
 		return 1;
 	options.resources = resources;
+	if (!options.light_url && configured_light_url(resources, light_url, sizeof light_url))
+		options.light_url = light_url;
 
 	XwaModImportInstall install;
 	char error[512];

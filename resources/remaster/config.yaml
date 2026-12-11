@@ -1058,3 +1058,9 @@ projectiles:
   bloom_scale: 0.7
 shadows:
   receiver_local_near_distance_m: 1.5
+mod_import:
+  # Where the mod importer downloads the baked light of the models from: a
+  # server address that starts with https://, or a folder. A model whose
+  # light isn't there is baked on this computer. Empty: the importer bakes
+  # every light on this computer.
+  baked_light_url: "https://aeron.rgb-labs.io/openxwa/assets/light/"

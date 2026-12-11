@@ -46,6 +46,10 @@ typedef struct ImportContext {
 	size_t denoiser_weights_size;
 	/* Hashes the denoiser's weights, for the keys of the light bakes. */
 	uint64_t denoiser_hash[2];
+	/* The state of the light pack downloads (light_source.c): whether they
+	   stopped for the rest of the import, and how many failed in a row. */
+	volatile int light_downloads_stopped;
+	volatile int light_download_failures;
 } ImportContext;
 
 /* Whether the import was cancelled. */
@@ -304,10 +308,11 @@ void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t cou
 						 size_t checks);
 
 /* Returns the bytes of the light pack with this key, which the caller
- * frees, or NULL when there is none: the option is off, no folder is set,
- * or the folder doesn't have the pack (light_source.c). Can be called from
- * several threads at once. */
-uint8_t* ImportLightSource_Get(ImportContext* ctx, const uint64_t key[2], size_t* size);
+ * frees, or NULL when there is none: the option is off, no address is set,
+ * the folder or the server doesn't have the pack, or the download failed
+ * (light_source.c). `model` names the model in the messages. Can be called
+ * from several threads at once. */
+uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint64_t key[2], size_t* size);
 
 /* Gives the cooked models whose root asks for it their emissive light
  * (emissive_light.c): from the previous import, else from a light pack,
