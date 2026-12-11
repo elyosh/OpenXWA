@@ -294,8 +294,8 @@ void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t cou
 						 size_t checks);
 
 /* Bakes the emissive light of the cooked models whose root asks for it
- * (emissive_light.c). Sets the phase's total to these models. Returns false
- * if the light of a model couldn't be baked. */
+ * (emissive_light.c). Sets the phase's total to these models. A model whose
+ * light can't be baked is a failure. Returns false after one. */
 bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
 
 /* Bakes the interior light of the hangar models that flight/hangars.yaml
@@ -305,7 +305,9 @@ bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
  * models, which then still have that import's bake. With the bake turned
  * off, it only removes these old bakes. Sets the phase's total to the
  * hangars. Reports a failure when the bake can't run at all, such as without
- * a GPU. A hangar that fails gets a warning and no interior light. */
+ * a GPU. A hangar whose light can't be baked is a failure too. A hangar
+ * that has no bay or no lit surface isn't a failure: it gets no interior
+ * light. */
 void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused);
 
 /* Copies the videos, sounds, movies and fonts that the mod's files name. */

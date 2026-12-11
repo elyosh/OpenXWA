@@ -197,19 +197,19 @@ static void warn_problems(const HangarQueue* queue, const char* key, const Inter
 
 /* Bakes the interior light of hangar `h`, or reuses the previous import's
  * bake, and logs a line about it. The calling thread holds back its
- * messages. */
-static void bake_hangar(const HangarQueue* queue, Hangar* h) {
+ * messages. Returns false after an error, which the caller reports. A
+ * hangar that has no bay or no lit surface isn't an error. */
+static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 	ImportContext* ctx = queue->ctx;
 	const uint64_t start = Aeron_NowUs();
-	if (!queue->bake) {
-		remove_bake(ctx, h);
-		return;
-	}
+	if (!queue->bake)
+		return remove_bake(ctx, h);
 	InteriorEntry entry;
 	uint64_t geometry = 0;
 	if (!interior_entry_glb(h->bytes, h->size, queue->settings, h->key, &entry, &geometry)) {
-		ToolLog_Write(TOOL_LOG_WARNING, "%s: the model doesn't load, so it gets no interior light", h->key);
-		return;
+		ToolLog_Write(TOOL_LOG_ERROR, "%s: the model doesn't load, so its interior light can't be baked",
+					  h->key);
+		return false;
 	}
 	if (!entry.matched && entry.name_entries > 0)
 		ToolLog_Write(
@@ -226,12 +226,12 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 	if (!entry.bake) {
 		/* The step records no files, so that the next import's estimate
 		   knows that it has nothing to bake. */
-		if (remove_bake(ctx, h)) {
-			if (hashed)
-				ImportReuse_Record(ctx, h->step, inputs, NULL, 0, NULL);
-			ToolLog_Write(TOOL_LOG_INFO, "%s: its settings entry turns off the interior light", h->key);
-		}
-		return;
+		if (!remove_bake(ctx, h))
+			return false;
+		if (hashed)
+			ImportReuse_Record(ctx, h->step, inputs, NULL, 0, NULL);
+		ToolLog_Write(TOOL_LOG_INFO, "%s: its settings entry turns off the interior light", h->key);
+		return true;
 	}
 	/* With reused models, the model already has the previous import's
 	   bake. Otherwise the step puts it back. */
@@ -245,17 +245,19 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 			h->bytes = (uint8_t*)ReadWholeFile(h->path, &h->size);
 			if (!h->bytes) {
 				ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", h->key, h->path);
-				return;
+				return false;
 			}
 		}
-		if (set_strength(ctx, h, entry.light_strength, &changed) && changed)
+		if (!set_strength(ctx, h, entry.light_strength, &changed))
+			return false;
+		if (changed)
 			ToolLog_Write(
 				TOOL_LOG_INFO,
 				"%s: interior light reused from the previous import, with the new light strength %g", h->key,
 				entry.light_strength);
 		else
 			ToolLog_Write(TOOL_LOG_INFO, "%s: interior light reused from the previous import", h->key);
-		return;
+		return true;
 	}
 
 	Interior interior;
@@ -317,10 +319,9 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 							  above);
 			break;
 		case INTERIOR_LIGHT_FAILED:
-			ToolLog_Write(TOOL_LOG_WARNING, "%s: the interior light couldn't be baked, so it has none%s",
-						  h->key, above);
 			break;
 	}
+	return ok;
 }
 
 static int bake_worker(void* user) {
@@ -331,20 +332,32 @@ static int bake_worker(void* user) {
 			break;
 		ToolLog_Hold();
 		Hangar h = { .key = queue->keys[i] };
+		bool ok = false;
 		if (!PathFormat(h.path, sizeof h.path, "%s/%s.glb", queue->models_dir, h.key) ||
 			!PathFormat(h.rel, sizeof h.rel, "flight/models/%s.glb", h.key) ||
-			!PathFormat(h.step, sizeof h.step, "interior-light/%s", h.key))
+			!PathFormat(h.step, sizeof h.step, "interior-light/%s", h.key)) {
 			ToolLog_Write(TOOL_LOG_ERROR, "%s: the path of its model is too long", h.key);
-		else if (!IsFile(h.path))
+		} else if (!IsFile(h.path)) {
 			ToolLog_Write(TOOL_LOG_DETAIL, "%s: the mod has no such model, so it gets no interior light",
 						  h.key);
-		else if (!(h.bytes = (uint8_t*)ReadWholeFile(h.path, &h.size)))
+			ok = true;
+		} else if (!(h.bytes = (uint8_t*)ReadWholeFile(h.path, &h.size))) {
 			ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", h.key, h.path);
-		else
-			bake_hangar(queue, &h);
+		} else {
+			ok = bake_hangar(queue, &h);
+		}
 		free(h.bytes);
+		/* The lock also keeps the two workers from adding to the import's list
+		   of failures at once. */
 		Aeron_MutexLock(queue->log_lock);
 		ToolLog_Release();
+		if (!ok && queue->bake)
+			Import_Failed(queue->ctx,
+						  "The interior light of %s couldn't be baked. To import the mod without that "
+						  "light, turn off the interior light bake.",
+						  h.key);
+		else if (!ok)
+			Import_Failed(queue->ctx, "The old interior light of %s couldn't be removed.", h.key);
 		Aeron_MutexUnlock(queue->log_lock);
 		if (queue->bake)
 			Import_Advance(queue->ctx, 1, -1);

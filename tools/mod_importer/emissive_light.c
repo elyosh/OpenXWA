@@ -57,7 +57,7 @@ typedef struct BakeQueue {
 
 /* Bakes the light of model `key` into its GLB, and logs a line about it.
  * The calling thread holds back its messages. Returns false if the light
- * couldn't be baked. */
+ * couldn't be baked. The caller reports that. */
 static bool bake(const BakeQueue* queue, const char* key) {
 	ImportContext* ctx = queue->ctx;
 	const char* models_dir = queue->models_dir;
@@ -128,8 +128,6 @@ static bool bake(const BakeQueue* queue, const char* key) {
 		case AERON_EMISSIVE_LIGHT_NOT_WANTED:
 			break;
 		case AERON_EMISSIVE_LIGHT_FAILED:
-			ToolLog_Write(TOOL_LOG_WARNING, "%s: the emissive light couldn't be baked, so it has none%s", key,
-						  above);
 			break;
 	}
 	return result != AERON_EMISSIVE_LIGHT_FAILED;
@@ -142,10 +140,18 @@ static int bake_worker(void* user) {
 		if (i >= queue->count)
 			break;
 		ToolLog_Hold();
-		if (!bake(queue, queue->keys[i]))
-			Aeron_AtomicAdd(&queue->failed, 1);
+		const bool baked = bake(queue, queue->keys[i]);
+		/* The lock also keeps the two workers from adding to the import's list
+		   of failures at once. */
 		Aeron_MutexLock(queue->log_lock);
 		ToolLog_Release();
+		if (!baked) {
+			Aeron_AtomicAdd(&queue->failed, 1);
+			Import_Failed(queue->ctx,
+						  "The emissive light of %s couldn't be baked. To import the mod without that "
+						  "light, turn off the cockpit light bake.",
+						  queue->keys[i]);
+		}
 		Aeron_MutexUnlock(queue->log_lock);
 		Import_Advance(queue->ctx, 1, -1);
 	}
