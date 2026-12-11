@@ -294,6 +294,7 @@ static void bake_hangar(const HangarQueue* queue, Hangar* h) {
 											 &out_size, &report);
 			break;
 	}
+	interior_free(&interior);
 	const char* above = ToolLog_HeldMessages() ? ", with the messages above" : "";
 	/* An old bake would no longer match the model's inputs. */
 	bool ok = result == INTERIOR_LIGHT_BAKED ? write_model(ctx, h, out, out_size) : remove_bake(ctx, h);
