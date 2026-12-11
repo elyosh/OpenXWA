@@ -10,6 +10,7 @@
 #include "aeron/config_file.h"
 #include "aeron/scene/billboard.h"
 #include "aeron/scene/bloom.h"
+#include "aeron/scene/emissive_light.h"
 #include "aeron/scene/environment.h"
 #include "aeron/scene/image_cache.h"
 #include "aeron/scene/mesh_overlay.h"
@@ -9791,6 +9792,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		inst.hidden_tag_groups = XwaRemasterShip_HiddenTagGroups(prepared.mesh, f);
 		inst.dark_tag_groups = XwaRemasterShip_DarkTagGroups(prepared.mesh, f);
 		inst.probe_set_owner = fl_probe_set_owner(i);
+		/* A model with its probes, such as a hangar, takes the static
+		 * lightmap that the interior light bake gives it. The cockpit's
+		 * animated light is for the cockpit only. */
+		inst.emissive_light =
+			inst.probe_set_owner && inst.mesh->emissive_light && inst.mesh->emissive_light->is_static;
 		XwaRemasterSkins_CheckMarkings(inst.mesh, inst.variant);
 		if (scene_lighting.hangar_override && (int32_t)f->slot == cam->hangar_launch_ref_obj_idx) {
 			/* The enclosed backdrop contains the implied ceiling emitter.
