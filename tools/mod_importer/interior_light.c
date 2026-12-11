@@ -1,7 +1,8 @@
 /*
  * Bakes the interior light of the hangars: the light that the lit surfaces
  * of a hangar model cast in its bay, which the bake writes into the model's
- * probes (aeron/tools/gltf_cook/interior_light.h). The hangar models are the
+ * probes and into a lightmap of its surfaces
+ * (aeron/tools/gltf_cook/interior_light.h). The hangar models are the
  * `hangar_model` values of flight/hangars.yaml, and the stock hangar.
  * resources/remaster/interior_light.yaml gives the light strength, and the
  * settings of the hangars whose bay the search gets wrong.
