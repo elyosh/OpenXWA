@@ -44,6 +44,8 @@ typedef struct ImportContext {
 	size_t restore_weights_size;
 	char* denoiser_weights;
 	size_t denoiser_weights_size;
+	/* Hashes the denoiser's weights, for the keys of the light bakes. */
+	uint64_t denoiser_hash[2];
 } ImportContext;
 
 /* Whether the import was cancelled. */

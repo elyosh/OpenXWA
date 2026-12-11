@@ -79,7 +79,7 @@ static bool bake(const BakeQueue* queue, const char* key) {
 	uint64_t hash[2];
 	const bool hashed = PathFormat(step, sizeof step, "light/%s", key) &&
 						PathFormat(rel, sizeof rel, "flight/models/%s.glb", key) &&
-						aeron_emissive_light_input_hash(queue->gpu, (const uint8_t*)bytes, size,
+						aeron_emissive_light_input_hash(ctx->denoiser_hash, (const uint8_t*)bytes, size,
 														queue->effects_dir, &hints, NULL, false, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed)

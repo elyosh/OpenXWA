@@ -1317,6 +1317,9 @@ static bool read_networks(ImportContext* ctx) {
 			return false;
 		}
 	}
+	if (ctx->denoiser_weights)
+		aeron_emissive_light_denoiser_hash(ctx->denoiser_weights, ctx->denoiser_weights_size,
+										   ctx->denoiser_hash);
 	return true;
 }
 

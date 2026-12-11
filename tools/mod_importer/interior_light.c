@@ -219,8 +219,8 @@ static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 			h->key, queue->settings_path, entry.name_entries, entry.name_entries == 1 ? "entry" : "entries",
 			(unsigned long long)geometry);
 	uint64_t hash[2];
-	const bool hashed =
-		interior_light_input_hash(queue->gpu, h->bytes, h->size, queue->effects_dir, &entry, NULL, hash);
+	const bool hashed = interior_light_input_hash(ctx->denoiser_hash, h->bytes, h->size, queue->effects_dir,
+												  &entry, NULL, hash);
 	const ImportHash inputs = { hash[0], hash[1] };
 	if (hashed)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: interior light key %016llx%016llx", h->key,
