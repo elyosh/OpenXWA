@@ -181,6 +181,16 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase);
 void XwaModImport_ReadLog(XwaModImportProgress* progress, unsigned long long* next, ToolLogSink fn,
 						  void* user);
 
+/* Exports the light packs of the mod in folder `mod`, which an import made,
+ * into `folder`, to publish them: one file per cockpit light bake, named
+ * after the bake's key, and a list of them (light_export.c). It runs no
+ * import and no bake. A pack that is already in `folder` is kept. With
+ * `only`, it exports the packs of these models (lower-case keys) and writes
+ * no list. Messages go to the tool log. Returns false when a pack couldn't
+ * be written. */
+bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* const* only,
+							  size_t only_count);
+
 #ifdef __cplusplus
 }
 #endif

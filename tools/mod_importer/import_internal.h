@@ -165,6 +165,14 @@ bool Import_HashVersion(const char* source, ImportHasher* hasher);
 bool ImportReuse_Open(ImportContext* ctx, const char* kept);
 void ImportReuse_Close(ImportContext* ctx);
 
+/* Reads the import_hashes.json of the mod in `folder`. Returns its JSON,
+ * which the caller deletes, and sets *steps to its steps. Returns NULL when
+ * the folder has no list that this version can read. */
+cJSON* ImportReuse_ReadList(const char* folder, const cJSON** steps);
+/* Returns whether file `path` still has the size and time in `record`, a
+ * value of a step's `files`. */
+bool ImportReuse_FileUnchanged(const char* path, const cJSON* record);
+
 /* Returns whether a previous import made `step`, which means the step will
  * probably be reused. Used to estimate the phases' costs. */
 bool ImportReuse_Has(ImportContext* ctx, const char* step);

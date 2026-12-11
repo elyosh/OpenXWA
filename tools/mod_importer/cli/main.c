@@ -9,6 +9,13 @@
  *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
  *                  [--skip-texture-restore] [--jobs N] [--zstd-level N]
  *                  [--only KEY]...
+ *   xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...
+ *
+ * The second form runs no import. It writes the light packs of the mod in
+ * --mod, which an import made, into DIR, to publish them: one file per
+ * cockpit light bake, and a list of them (light_export.c). It keeps the
+ * packs that DIR already has. With --only, it writes the packs of these
+ * models and no list. The exit code is 1 when a pack couldn't be written.
  *
  *   --source DIR     the installation
  *   --mod DIR        the mod folder. If it isn't empty, it must hold a mod
@@ -68,7 +75,8 @@ static int usage(void) {
 					"                      [--authoring DIR] [--replace] [--previous DIR]\n"
 					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
 					"                      [--skip-texture-restore] [--jobs N] [--zstd-level N]\n"
-					"                      [--only KEY]...\n");
+					"                      [--only KEY]...\n"
+					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n");
 	return 2;
 }
 
@@ -133,6 +141,7 @@ int main(int argc, char** argv) {
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
 	char game[4096], resources[4096], name[256];
+	const char* export_light = NULL;
 	char** only = calloc((size_t)argc, sizeof *only);
 	size_t only_count = 0;
 	if (!only)
@@ -177,6 +186,8 @@ int main(int argc, char** argv) {
 			options.authoring = value;
 		else if (strcmp(arg, "--previous") == 0)
 			options.previous = value;
+		else if (strcmp(arg, "--export-light") == 0)
+			export_light = value;
 		else if (strcmp(arg, "--jobs") == 0 && parse_int(value, 1, 256, &options.jobs))
 			continue;
 		else if (strcmp(arg, "--zstd-level") == 0 && parse_int(value, 1, 22, &options.zstd_level))
@@ -192,6 +203,11 @@ int main(int argc, char** argv) {
 	}
 	options.only = (const char* const*)only;
 	options.only_count = only_count;
+	if (export_light) {
+		if (!options.mod)
+			return usage();
+		return XwaModImport_ExportLight(options.mod, export_light, options.only, only_count) ? 0 : 1;
+	}
 	if (!options.source || !options.mod)
 		return usage();
 	if (!options.game) {

@@ -217,18 +217,27 @@ static bool tracked_hash(const ImportContext* ctx, ImportHash base, const cJSON*
 
 /* ---- The lists ---------------------------------------------------------- */
 
-static void add_previous(ImportReuse* r, const char* folder, bool move) {
+cJSON* ImportReuse_ReadList(const char* folder, const cJSON** steps) {
 	char path[IMPORT_PATH_CAP];
 	size_t size = 0;
 	char* text = PathFormat(path, sizeof path, "%s/" LIST_NAME, folder) ? ReadWholeFile(path, &size) : NULL;
 	cJSON* root = text ? cJSON_Parse(text) : NULL;
 	free(text);
 	const cJSON* version = cJSON_GetObjectItemCaseSensitive(root, "version");
-	const cJSON* steps = cJSON_GetObjectItemCaseSensitive(root, "steps");
-	if (!cJSON_IsNumber(version) || version->valueint != LIST_VERSION || !cJSON_IsObject(steps)) {
+	*steps = cJSON_GetObjectItemCaseSensitive(root, "steps");
+	if (!cJSON_IsNumber(version) || version->valueint != LIST_VERSION || !cJSON_IsObject(*steps)) {
 		cJSON_Delete(root);
-		return;
+		*steps = NULL;
+		return NULL;
 	}
+	return root;
+}
+
+static void add_previous(ImportReuse* r, const char* folder, bool move) {
+	const cJSON* steps = NULL;
+	cJSON* root = ImportReuse_ReadList(folder, &steps);
+	if (!root)
+		return;
 	Previous* p = &r->previous[r->previous_count++];
 	snprintf(p->folder, sizeof p->folder, "%s", folder);
 	p->root = root;
@@ -290,8 +299,7 @@ static cJSON* file_record(const char* path) {
 	return record;
 }
 
-/* Returns whether file `path` still has the size and time in `record`. */
-static bool file_unchanged(const char* path, const cJSON* record) {
+bool ImportReuse_FileUnchanged(const char* path, const cJSON* record) {
 	cJSON* now = file_record(path);
 	const bool same = now && cJSON_Compare(now, record, true);
 	cJSON_Delete(now);
@@ -364,7 +372,7 @@ bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, boo
 		cJSON_ArrayForEach(file, files) {
 			char path[IMPORT_PATH_CAP];
 			unchanged = unchanged && PathFormat(path, sizeof path, "%s/%s", p->folder, file->string) &&
-						file_unchanged(path, file);
+						ImportReuse_FileUnchanged(path, file);
 		}
 		if (!unchanged) {
 			ToolLog_Write(TOOL_LOG_DETAIL,
