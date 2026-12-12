@@ -96,9 +96,9 @@ static int g_key_shadow_all_sides = 1;
  * work in every scene. When off, the key light shadow darkens the probe
  * light under ships. Debug inspector toggle, not persisted. */
 static int g_ship_occlusion = 0;
-/* The hangar's floor reflects the ships on it when its probes have a
- * reflection plane (AeronScene_SetPlanarReflection); debug inspector
- * toggle, not persisted. */
+/* The hangar's floor reflects the hangar and the ships on it when its probes
+ * have a reflection plane (AeronScene_SetPlanarReflection). The debug
+ * inspector can turn this off, and the choice isn't saved. */
 static int g_floor_reflection = 1;
 static AeronEffectAtlas* s_effect_atlas;
 /* surface_effects.yaml in the atlas (energy effects, animated blast marks), loaded
