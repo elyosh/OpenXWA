@@ -1,7 +1,8 @@
 /*
  * xwa_mod_import imports an XWA Upgrade installation, such as XWAU or a TFTC
  * release, into an OpenXWA mod folder. It runs the same import as the Mods
- * tab of OpenXWA's options window, for development.
+ * tab of OpenXWA's options window. The tools package ships it. It reads
+ * OpenXWA's resources from the resources folder beside it.
  *
  * Usage:
  *   xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]
@@ -136,15 +137,10 @@ static bool configured_light_url(const char* resources, char* out, size_t cap) {
 	return found;
 }
 
-/* OpenXWA's resource folder: the one beside the program, else the one in
- * the source tree. */
+/* OpenXWA's resource folder, which is beside the program. */
 static bool resource_folder(char* out, size_t cap) {
-	char fonts[4096];
 	const char* base = SDL_GetBasePath();
-	if (base && PathFormat(out, cap, "%sresources", base) &&
-		PathFormat(fonts, sizeof fonts, "%s/assets/fonts", out) && IsDir(fonts))
-		return true;
-	return PathFormat(out, cap, "%s", XWA_MOD_IMPORT_RESOURCES);
+	return base && PathFormat(out, cap, "%sresources", base);
 }
 
 static bool parse_int(const char* text, int low, int high, int* out) {

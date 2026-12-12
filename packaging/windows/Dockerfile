@@ -335,9 +335,9 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DXWA_BUILD_TOOLS=ON \
         -DXWA_VERSION="${XWA_VERSION}" \
     && targets=xwa \
-    # Release builds also build the three tools for the tools-package stage.
+    # Release builds also build the four tools for the tools-package stage.
     && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
-        targets="xwa effect_bake environment_bake xwa_image_cook"; \
+        targets="xwa effect_bake environment_bake xwa_image_cook xwa_mod_import"; \
     fi \
     && cmake --build /build/xwa --target ${targets} --parallel
 
@@ -496,11 +496,15 @@ RUN test -f /build/package/openxwa-windows-x86_64/shaders/hyperspace_streak.vert
 RUN mkdir -p /build/tools-input \
     && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
         cp /build/xwa/effect_bake.exe /build/xwa/environment_bake.exe /build/xwa/xwa_image_cook.exe \
+            /build/xwa/xwa_mod_import.exe \
             /opt/xwa-windows/bin/SDL3.dll /opt/xwa-windows/bin/libzstd.dll \
             "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libgcc_s_seh-1.dll)" \
             "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libstdc++-6.dll)" \
             "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libwinpthread-1.dll)" \
-            /opt/xwa-licenses/SDL3.txt /opt/xwa-licenses/zstd.txt /build/tools-input/ \
+            /opt/xwa-licenses/SDL3.txt /opt/xwa-licenses/zstd.txt /opt/xwa-licenses/curl.txt \
+            /build/tools-input/ \
+        # xwa_mod_import loads libcurl's DLL, as the game does.
+        && cp /opt/xwa-windows/bin/*curl*.dll /build/tools-input/ \
         && cp -L /usr/share/doc/gcc-mingw-w64-ucrt64-runtime/copyright \
             /build/tools-input/GCC-MinGW-w64.txt \
         && cp -L /usr/share/doc/mingw-w64-ucrt64-dev/copyright /build/tools-input/MinGW-w64.txt \
@@ -563,27 +567,36 @@ COPY --from=xwa-build /build/tools-input /build/tools-input
 COPY --from=cooker-build /build/artifacts /build/cooker
 COPY aeron/third_party /src/aeron/third_party
 COPY aeron/tools/gltf_cook /src/aeron/tools/gltf_cook
+COPY aeron/tools/texture_restore/texture_restore.tza /src/aeron/tools/texture_restore/texture_restore.tza
 COPY packaging/tools /src/packaging/tools
+COPY resources/assets/fonts /src/resources/assets/fonts
+COPY resources/remaster /src/resources/remaster
 
 RUN mkdir -p /build/artifacts \
     && if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
     && package_name="openxwa-${XWA_VERSION}-tools-windows-x86_64" \
     && input=/build/tools-input \
+    # The game build's libcurl DLL, which xwa_mod_import loads.
+    && curl_dll="$(find "${input}" -maxdepth 1 -type f -iname '*curl*.dll')" \
+    && test -f "${curl_dll}" \
     && python3 /src/packaging/tools/stage_tools.py stage --platform windows-x64 \
         --out "/build/package/${package_name}" \
         --program "${input}/effect_bake.exe" \
         --program "${input}/environment_bake.exe" \
         --program "${input}/xwa_image_cook.exe" \
+        --program "${input}/xwa_mod_import.exe" \
         --program /build/cooker/aeron_gltf_cook.exe \
         --program /build/cooker/opt2gltf.exe \
         --library "${input}/SDL3.dll" \
         --library "${input}/libzstd.dll" \
+        --library "${curl_dll}" \
         --library "${input}/libgcc_s_seh-1.dll" \
         --library "${input}/libstdc++-6.dll" \
         --library "${input}/libwinpthread-1.dll" \
         --shaders "${input}/shaders" --shader-suffix .dxil --shader-suffix .spv \
         --license "SDL3=${input}/SDL3.txt" \
         --license "zstd=${input}/zstd.txt" \
+        --license "curl=${input}/curl.txt" \
         --license "GCC-MinGW-w64=${input}/GCC-MinGW-w64.txt" \
         --license "MinGW-w64=${input}/MinGW-w64.txt" \
     && cd "/build/package/${package_name}" \
@@ -594,8 +607,10 @@ RUN mkdir -p /build/artifacts \
         x86_64-w64-mingw32ucrt-strip --strip-debug "$object" || exit 1; \
     done \
     # Checks that each program is a console program, and that the package has
-    # every SDL, zstd or MinGW runtime DLL that a program or a DLL imports.
-    && for program in effect_bake.exe environment_bake.exe xwa_image_cook.exe aeron_gltf_cook.exe opt2gltf.exe; do \
+    # every SDL, zstd, libcurl or MinGW runtime DLL that a program or a DLL
+    # imports.
+    && for program in effect_bake.exe environment_bake.exe xwa_image_cook.exe xwa_mod_import.exe \
+            aeron_gltf_cook.exe opt2gltf.exe; do \
         x86_64-w64-mingw32ucrt-objdump -p "$program" \
             | grep -Eq 'Subsystem[[:space:]]+00000003' \
         || { echo "$program isn't a console program" >&2; exit 1; }; \
@@ -604,7 +619,7 @@ RUN mkdir -p /build/artifacts \
         ! x86_64-w64-mingw32ucrt-objdump -h "$object" | grep -q '\.debug_' \
         || { echo "$object has debug information" >&2; exit 1; }; \
         for dll in $(x86_64-w64-mingw32ucrt-objdump -p "$object" | sed -n 's/^.*DLL Name: //p'); do \
-            if echo "$dll" | grep -qiE '^(SDL|libzstd|libstdc|libgcc|libwinpthread)' \
+            if echo "$dll" | grep -qiE '^(SDL|libzstd|libcurl|libstdc|libgcc|libwinpthread)' \
                 && ! ls | grep -qixF "$dll"; then \
                 echo "$object imports $dll, which isn't in the package" >&2; \
                 exit 1; \
@@ -622,6 +637,14 @@ RUN mkdir -p /build/artifacts \
         --package . ${addon_libraries} \
     && python3 -m zipfile -l blender/aeron_flight_model-*-windows-x64.zip | grep -q '^bin/SDL3.dll ' \
     && test -f shaders/scene_volume_march.frag.dxil \
+    # The files that xwa_mod_import reads beside it, and its libcurl DLL.
+    && test -f networks/rtlightmap_hdr.tza \
+    && test -f networks/texture_restore.tza \
+    && test -f resources/assets/fonts/menu.ktx2 \
+    && test -f resources/remaster/config.yaml \
+    && test -f resources/remaster/interior_light.yaml \
+    && test -f resources/remaster/effects/effects.yaml \
+    && x86_64-w64-mingw32ucrt-objdump -p xwa_mod_import.exe | grep -Eqi 'DLL Name:.*curl' \
     && find "/build/package/${package_name}" -exec touch -h -d "@315532800" {} + \
     && cd /build/package \
     && find "${package_name}" -print | LC_ALL=C sort \

@@ -10,13 +10,16 @@ release as the game, because the files they write must match it.
 | `xwa_image_cook` | Builds an atlas of 2D images from PNG files | [Images](https://github.com/elyosh/OpenXWA/blob/main/modding/images.md) |
 | `aeron_gltf_cook` | Cooks glTF models into `.glb` files, and builds effect libraries | [Tools](https://github.com/elyosh/OpenXWA/blob/main/modding/tools.md) |
 | `opt2gltf` | Converts an OPT model of the original game into a glTF model | [Tools](https://github.com/elyosh/OpenXWA/blob/main/modding/tools.md) |
+| `xwa_mod_import` | Imports an X-Wing Alliance Upgrade installation as an OpenXWA mod, like the Mods tab of the game's options | [Tools](https://github.com/elyosh/OpenXWA/blob/main/modding/tools.md) |
 
 Run them from a terminal. Each one prints its options when you run it
 without any.
 
-`aeron_gltf_cook --emissive-light` uses a neural network to denoise the
-cockpit light that it bakes. The network's weights are in the `networks`
-folder. Keep this folder next to the tools.
+`aeron_gltf_cook` and `xwa_mod_import` use a neural network to remove the
+noise from the light that they bake, and `xwa_mod_import` uses another one
+to restore textures. The networks' weights are in the `networks` folder.
+`xwa_mod_import` also reads the `resources` folder. Keep both folders next
+to the tools.
 
 ## The Blender add-on
 
@@ -31,8 +34,12 @@ The add-on has its own copies of `aeron_gltf_cook` and `opt2gltf`. Its
 
 ## Linux
 
-`effect_bake volume-flipbook` needs a graphics card with Vulkan. The other
+`effect_bake volume-flipbook` needs a graphics card with Vulkan, and so
+does `xwa_mod_import` when it bakes light or restores textures. The other
 tools and commands don't need one.
+
+`xwa_mod_import` also needs libcurl (`libcurl.so.4`), which most systems
+have.
 
 ## macOS
 

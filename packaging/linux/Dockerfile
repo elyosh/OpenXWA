@@ -248,9 +248,9 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DXWA_BUILD_TOOLS=ON \
         -DXWA_VERSION="${XWA_VERSION}" \
     && targets=xwa \
-    # Release builds also build the three tools for the tools-package stage.
+    # Release builds also build the four tools for the tools-package stage.
     && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
-        targets="xwa effect_bake environment_bake xwa_image_cook"; \
+        targets="xwa effect_bake environment_bake xwa_image_cook xwa_mod_import"; \
     fi \
     && cmake --build /build/xwa --target ${targets} --parallel
 
@@ -409,6 +409,7 @@ RUN test -f /build/package/openxwa-linux-x86_64/shaders/hyperspace_streak.vert.s
 RUN mkdir -p /build/tools-input \
     && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
         cp /build/xwa/effect_bake /build/xwa/environment_bake /build/xwa/xwa_image_cook \
+            /build/xwa/xwa_mod_import \
             /opt/xwa-licenses/SDL3.txt /opt/xwa-licenses/zstd.txt /build/tools-input/ \
         && cp -L /opt/xwa-linux/lib/libSDL3.so.0 /opt/xwa-linux/lib/libzstd.so.1 /build/tools-input/ \
         && cp -a /build/xwa/shaders /build/tools-input/shaders; \
@@ -475,11 +476,19 @@ FROM build-base AS tools-package
 ARG XWA_BUILD_TYPE=Release
 ARG XWA_VERSION=0.0.0-dev
 
+# xwa_mod_import uses the computer's libcurl.so.4, as the game does. The
+# stage needs it for the check that every library is found.
+RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=xwa-build /build/tools-input /build/tools-input
 COPY --from=cooker-build /build/artifacts /build/cooker
 COPY aeron/third_party /src/aeron/third_party
 COPY aeron/tools/gltf_cook /src/aeron/tools/gltf_cook
+COPY aeron/tools/texture_restore/texture_restore.tza /src/aeron/tools/texture_restore/texture_restore.tza
 COPY packaging/tools /src/packaging/tools
+COPY resources/assets/fonts /src/resources/assets/fonts
+COPY resources/remaster /src/resources/remaster
 
 RUN mkdir -p /build/artifacts \
     && if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
@@ -490,6 +499,7 @@ RUN mkdir -p /build/artifacts \
         --program "${input}/effect_bake" \
         --program "${input}/environment_bake" \
         --program "${input}/xwa_image_cook" \
+        --program "${input}/xwa_mod_import" \
         --program /build/cooker/aeron_gltf_cook \
         --program /build/cooker/opt2gltf \
         --library "${input}/libSDL3.so.0" \
@@ -502,7 +512,7 @@ RUN mkdir -p /build/artifacts \
     # information. The programs look for their libraries in lib/, as the game
     # does. The cooker and opt2gltf also look in their own folder, where the
     # add-on puts SDL.
-    && for program in effect_bake environment_bake xwa_image_cook; do \
+    && for program in effect_bake environment_bake xwa_image_cook xwa_mod_import; do \
         objcopy --strip-debug "$program" \
         && patchelf --set-rpath '$ORIGIN/lib' "$program" \
         || exit 1; \
@@ -518,7 +528,8 @@ RUN mkdir -p /build/artifacts \
     # The same checks as for the game: every library is found, the GCC
     # runtime comes from the host, and nothing needs more than the host
     # baseline (glibc 2.35 without DT_RELR, the GCC 12 runtime).
-    && for object in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf lib/*.so*; do \
+    && for object in effect_bake environment_bake xwa_image_cook xwa_mod_import aeron_gltf_cook opt2gltf \
+            lib/*.so*; do \
         file "$object" \
         && env -u LD_LIBRARY_PATH ldd "$object" \
         && ! env -u LD_LIBRARY_PATH ldd "$object" | grep -q "not found" \
@@ -551,6 +562,13 @@ RUN mkdir -p /build/artifacts \
     done \
     && cd "/build/package/${package_name}" \
     && test -f shaders/scene_volume_march.frag.spv \
+    # The files that xwa_mod_import reads beside it.
+    && test -f networks/rtlightmap_hdr.tza \
+    && test -f networks/texture_restore.tza \
+    && test -f resources/assets/fonts/menu.ktx2 \
+    && test -f resources/remaster/config.yaml \
+    && test -f resources/remaster/interior_light.yaml \
+    && test -f resources/remaster/effects/effects.yaml \
     # xz -9 compresses with a 64 MB dictionary, which spans the whole folder,
     # so the code that the programs share is stored once.
     && XZ_OPT=-9 tar \

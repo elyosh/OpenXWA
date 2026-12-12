@@ -12,6 +12,7 @@ models, effect libraries, skies and 2D images.
 | `effect_bake` | Bakes the flipbooks of the effects |
 | `environment_bake` | Bakes the images of a sky |
 | `xwa_image_cook` | Builds an atlas of 2D images from PNG files |
+| `xwa_mod_import` | Imports an X-Wing Alliance Upgrade installation as a mod |
 
 ## Getting the tools
 
@@ -342,6 +343,25 @@ image the atlas replaces. The tool writes the atlas into the right folder
 of the mod. `--quality fast|med|uber` sets the compression quality, as for
 `aeron_gltf_cook`. The default is `med`. [Images](images.md) describes
 `image.yaml` and the atlas format.
+
+## xwa_mod_import
+
+`xwa_mod_import` runs the import of the **Mods** tab of OpenXWA's options
+from a terminal, without the game:
+
+```sh
+xwa_mod_import --source <installation> --mod <mod folder> --game <game folder>
+```
+
+`--source` is the X-Wing Alliance Upgrade installation, `--mod` is the
+folder of the mod to make, and `--game` is the folder of the original
+game. `--replace` imports over a mod that the importer made before.
+`--authoring <folder>` keeps the authoring files there. The tool prints its
+other options when you run it without any. [Importer](importer.md)
+describes what an import writes.
+
+The tool bakes light and restores textures on the graphics card. Keep the
+package's `networks` and `resources` folders next to it.
 
 ## Common changes
 

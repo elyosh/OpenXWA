@@ -328,7 +328,8 @@ build_tools() {
     local item
     local invalid=0
 
-    cmake --build "${build}" --target effect_bake environment_bake xwa_image_cook --parallel "${jobs}"
+    cmake --build "${build}" --target effect_bake environment_bake xwa_image_cook xwa_mod_import \
+        --parallel "${jobs}"
     build_cooker
 
     rm -rf "${tools_stage}"
@@ -337,6 +338,7 @@ build_tools() {
         --program "${build}/effect_bake" \
         --program "${build}/environment_bake" \
         --program "${build}/xwa_image_cook" \
+        --program "${build}/xwa_mod_import" \
         --program "${cooker}/aeron_gltf_cook" \
         --program "${cooker}/opt2gltf" \
         --library "${dependency_prefix}/lib/libSDL3.0.dylib" \
@@ -348,7 +350,7 @@ build_tools() {
     # The build's rpaths point into the dependency prefix. Replaces them, so
     # that the programs look for their libraries in lib/. The cooker and
     # opt2gltf also look in their own folder, where the add-on puts SDL.
-    for program in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf; do
+    for program in effect_bake environment_bake xwa_image_cook xwa_mod_import aeron_gltf_cook opt2gltf; do
         rpaths=()
         while IFS= read -r rpath; do
             rpaths+=("${rpath}")
@@ -388,7 +390,7 @@ build_tools() {
 
     # Checks that each program starts: it finds its libraries, and its
     # signature is valid.
-    for program in effect_bake environment_bake xwa_image_cook aeron_gltf_cook opt2gltf; do
+    for program in effect_bake environment_bake xwa_image_cook xwa_mod_import aeron_gltf_cook opt2gltf; do
         if "${folder}/${program}" >/dev/null 2>"${work_root}/tool-start.log"; then
             :
         elif [[ $? -gt 128 ]] || grep -q "Library not loaded" "${work_root}/tool-start.log"; then

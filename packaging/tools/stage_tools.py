@@ -13,6 +13,8 @@ PLATFORM is linux-x64, windows-x64 or macos-arm64, as for package_addon.py.
 - the shaders with the given suffixes in shaders/;
 - networks/: the weights files of the networks that the programs use. The programs look for them there
   (aeron/tools/cnn/cnn.h);
+- resources/: the folders of OpenXWA's resources that xwa_mod_import reads. It looks for them there
+  (tools/mod_importer/cli/main.c);
 - licenses/: the licences of the third-party code in the programs, and each --license (SDL3, zstd and,
   on Windows, the MinGW runtime);
 - README.md, from PACKAGE-README.md.
@@ -34,11 +36,12 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
-THIRD_PARTY = os.path.join(REPO, "aeron", "third_party")
-PACKAGE_ADDON = os.path.join(REPO, "aeron", "tools", "gltf_cook", "package_addon.py")
+AERON = os.path.join(REPO, "aeron")
+THIRD_PARTY = os.path.join(AERON, "third_party")
+PACKAGE_ADDON = os.path.join(AERON, "tools", "gltf_cook", "package_addon.py")
 PLATFORMS = ("linux-x64", "windows-x64", "macos-arm64")
 
-# The licences of the third-party code that the five programs include, found from their symbols. Some of
+# The licences of the third-party code that the programs include, found from their symbols. Some of
 # it comes through aeron's runtime, such as OpenAL Soft's HRTF data and Dear ImGui.
 LICENSES = {
     "bc7enc": "bc7enc/LICENSE",
@@ -61,8 +64,13 @@ LICENSES = {
 }
 
 
-# Lists the weights files that the programs load. The cooker's emissive light bake uses the denoiser's.
-NETWORKS = ["oidn-weights/rtlightmap_hdr.tza"]
+# Lists the weights files that the programs load, from the aeron folder. The light bakes of the cooker
+# and of xwa_mod_import use the denoiser's. xwa_mod_import also restores textures.
+NETWORKS = ["third_party/oidn-weights/rtlightmap_hdr.tza", "tools/texture_restore/texture_restore.tza"]
+
+# Lists the folders of OpenXWA's resources folder that xwa_mod_import reads. The build copies the same
+# folders beside the program (CMakeLists.txt).
+IMPORTER_RESOURCES = ["assets/fonts", "remaster"]
 
 
 def copy_into(path, folder):
@@ -99,7 +107,12 @@ def stage(args):
     for name in shaders:
         copy_into(os.path.join(args.shaders, name), os.path.join(args.out, "shaders"))
     for path in NETWORKS:
-        copy_into(os.path.join(THIRD_PARTY, path), os.path.join(args.out, "networks"))
+        copy_into(os.path.join(AERON, path), os.path.join(args.out, "networks"))
+    for path in IMPORTER_RESOURCES:
+        source = os.path.join(REPO, "resources", path)
+        if not os.path.isdir(source):
+            raise SystemExit("no such folder: " + source)
+        shutil.copytree(source, os.path.join(args.out, "resources", path))
 
     license_folder = os.path.join(args.out, "licenses")
     os.makedirs(license_folder)

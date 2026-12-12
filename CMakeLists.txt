@@ -780,17 +780,38 @@ if(XWA_BUILD_MOD_IMPORTER)
             aeron_environment_bake_lib aeron_cjson aeron_flipbook_bake aeron_texture_restore_lib aeron_gltf_json
             aeron_http ${AERON_ZSTD})
 
-    # The importer's command line, for development. It isn't packaged, so it
-    # falls back on the source tree's resources.
+    # The importer's command line. The tools package ships it
+    # (packaging/tools/stage_tools.py).
     add_executable(xwa_mod_import tools/mod_importer/cli/main.c)
     target_link_libraries(xwa_mod_import PRIVATE xwa_mod_import_lib)
-    target_compile_definitions(xwa_mod_import PRIVATE
-        XWA_MOD_IMPORT_RESOURCES="${CMAKE_CURRENT_SOURCE_DIR}/resources")
     set_target_properties(xwa_mod_import PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     # Copy the networks' weights to networks/ beside the program, where it
     # finds them (cnn_network_path).
     add_dependencies(xwa_mod_import aeron_networks)
+    # The program reads OpenXWA's fonts and remaster files from resources/
+    # beside it. The game's build doesn't put them there on macOS, where
+    # they go into the app bundle, and elsewhere only when the game is
+    # built. So these two folders of resources/ are copied for the program.
+    # The tools package ships the same two folders.
+    file(GLOB_RECURSE XWA_MOD_IMPORT_RESOURCE_FILES CONFIGURE_DEPENDS
+        RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/assets/fonts/*"
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/remaster/*")
+    set(XWA_MOD_IMPORT_RESOURCE_COPIES)
+    foreach(file IN LISTS XWA_MOD_IMPORT_RESOURCE_FILES)
+        get_filename_component(folder "${CMAKE_BINARY_DIR}/${file}" DIRECTORY)
+        add_custom_command(
+            OUTPUT "${CMAKE_BINARY_DIR}/${file}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${folder}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/${file}" "${CMAKE_BINARY_DIR}/${file}"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${file}"
+            VERBATIM)
+        list(APPEND XWA_MOD_IMPORT_RESOURCE_COPIES "${CMAKE_BINARY_DIR}/${file}")
+    endforeach()
+    add_custom_target(xwa_mod_import_resources DEPENDS ${XWA_MOD_IMPORT_RESOURCE_COPIES})
+    add_dependencies(xwa_mod_import xwa_mod_import_resources)
 
     # The Mods tab of OpenXWA's options window, which imports mods.
     target_sources(xwa PRIVATE src/xwa_app/options/mods_import.c)
