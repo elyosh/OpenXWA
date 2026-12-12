@@ -18,9 +18,8 @@
  *
  * The list's name is the mod folder's name, then the version numbers that
  * the keys contain:
- *   <mod folder>-models-<conversion>.<cook>.<texture restoration>.<effect
- *   library>.<XWAU library>-light-<emissive bake>.<light block>.<interior
- *   bake>.txt
+ *   <mod folder>-models-<conversion>.<cook>.<effect library>.<XWAU
+ *   library>-light-<emissive bake>.<light block>.<interior bake>.txt
  * A build that changes one of them computes other keys, and so writes
  * another list beside the old one.
  */
@@ -40,7 +39,6 @@
 #include "interior_light.h"
 #include "light_pack.h"
 #include "model_conversion.h"
-#include "texture_restore.h"
 #include "tool_log.h"
 #include "xwau_library.h"
 
@@ -135,24 +133,24 @@ static int compare_lines(const void* a, const void* b) {
 
 /* Writes the list file of the mod in folder `mod`. */
 static bool write_list(const char* mod, const char* folder, ListLine* lines, size_t count) {
-	/* The mod folder's name, without the slashes at its end. */
+	/* Find the mod folder's name in `mod`, which may end with slashes. */
 	size_t end = strlen(mod);
 	while (end > 0 && (mod[end - 1] == '/' || mod[end - 1] == '\\'))
 		--end;
 	size_t start = end;
 	while (start > 0 && mod[start - 1] != '/' && mod[start - 1] != '\\')
 		--start;
-	/* The version numbers that the keys contain: those of a model's source
-	   hash (hash_shared_inputs in models.c), then those of the two bakes'
-	   keys. A version number that is added to a key must be added here. */
+	/* Name the list after the version numbers that the keys contain. The
+	   first four are in a model's source hash (hash_shared_inputs in
+	   models.c), and the last three are in the two bakes' keys. If you add
+	   a version number to a key, add it here too. */
 	char path[IMPORT_PATH_CAP];
 	if (end == start ||
-		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u.%u-light-%u.%u.%u.txt", folder,
+		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u-light-%u.%u.%u.txt", folder,
 					(int)(end - start), mod + start, (unsigned)MODEL_CONVERSION_VERSION,
-					(unsigned)GLTF_COOK_VERSION, (unsigned)TEXTURE_RESTORE_VERSION,
-					(unsigned)EFFECT_LIBRARY_BAKE_VERSION, (unsigned)XWAU_LIBRARY_VERSION,
-					(unsigned)EMISSIVE_LIGHT_BAKE_VERSION, (unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION,
-					(unsigned)INTERIOR_LIGHT_BAKE_VERSION))
+					(unsigned)GLTF_COOK_VERSION, (unsigned)EFFECT_LIBRARY_BAKE_VERSION,
+					(unsigned)XWAU_LIBRARY_VERSION, (unsigned)EMISSIVE_LIGHT_BAKE_VERSION,
+					(unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION, (unsigned)INTERIOR_LIGHT_BAKE_VERSION))
 		return false;
 	qsort(lines, count, sizeof *lines, compare_lines);
 	size_t cap = 1;

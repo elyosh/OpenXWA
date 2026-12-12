@@ -344,26 +344,26 @@ static bool document_image(void* context, const char* uri, AeronGltfCookImageVie
 }
 
 /* Hashes the inputs that all the models of the import share: the
- * installation's name and version files, the texture restoration option and
- * its network's weights, and the version numbers of the code that makes the
- * models. Returns false when the installation has no version file. The
- * models then get no source hash. */
+ * installation's name and version files, and the version numbers of the
+ * code that makes the models and the effect libraries. Returns false when
+ * the installation has no version file. The models then get no source hash.
+ *
+ * The texture restoration is left out on purpose. A model's baked light
+ * then has the same key with the restoration on and off, so both kinds of
+ * import use the same light pack.
+ *
+ * Raise GLTF_COOK_VERSION when you change what this function or
+ * hash_model_source hashes. Otherwise the models that an import reuses from
+ * the previous import keep their old source hash, and their light keeps a
+ * key that a first import doesn't compute. */
 static bool hash_shared_inputs(ImportContext* ctx, ImportHash* out) {
-	const XwaModImportOptions* options = ctx->options;
 	ImportHasher* hasher = ImportHasher_Create();
 	if (!hasher)
 		return false;
-	const uint32_t numbers[] = {
-		MODEL_CONVERSION_VERSION,    GLTF_COOK_VERSION,
-		options->restore_textures,   options->restore_textures ? TEXTURE_RESTORE_VERSION : 0,
-		EFFECT_LIBRARY_BAKE_VERSION, XWAU_LIBRARY_VERSION
-	};
+	const uint32_t numbers[] = { MODEL_CONVERSION_VERSION, GLTF_COOK_VERSION, EFFECT_LIBRARY_BAKE_VERSION,
+								 XWAU_LIBRARY_VERSION };
 	ImportHasher_Add(hasher, numbers, sizeof numbers);
-	const uint64_t size = ctx->restore_weights_size;
-	ImportHasher_Add(hasher, &size, sizeof size);
-	if (ctx->restore_weights)
-		ImportHasher_Add(hasher, ctx->restore_weights, ctx->restore_weights_size);
-	const bool ok = Import_HashVersion(options->source, hasher);
+	const bool ok = Import_HashVersion(ctx->options->source, hasher);
 	const ImportHash hash = ImportHasher_Finish(hasher);
 	if (ok)
 		*out = hash;
