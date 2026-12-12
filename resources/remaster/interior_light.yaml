@@ -10,8 +10,12 @@
 # This way, two mods can ship different models with the same name, and each
 # model gets its own settings. If a model's name has entries but none of
 # them has its hash, the model gets the default settings, and the importer's
-# log shows its hash. aeron_gltf_cook --interior-light <model.glb>
-# --find-only prints the hash of a model and the box that the search finds.
+# log shows its hash.
+#
+# The geometry hash is made from the vertices and faces in the model's OPT
+# file, so it is the same on every computer. aeron_gltf_cook
+# --interior-light <model.glb> --find-only --opt <model.opt> prints the hash
+# of a model and the box that the search finds.
 #
 # An entry can set:
 # - box: the box of the interior, which replaces the search. Give its center
@@ -28,52 +32,52 @@ models:
   # the room. The box covers the room, from the back wall to the door, where
   # the ceiling gets higher.
   familybase:
-    - geometry: "5848810200d3cce0"
+    - geometry: "5436784a2ba16942"
       box: { center: [0.0, 175.0, -115.3], size: [130.8, 83.0, 21.2] }
 
   # The search leaks out through the open ends of the bay, and fills the
   # station hall around it. The box covers the bay: between its two walls,
   # and along the length of its floor.
   impresearchcenterhangar:
-    - geometry: "70373013e26d0cda"
+    - geometry: "38855bbe9bd2cf5a"
       box: { center: [0.0, 49.0, 4.0], size: [130.2, 285.0, 50.5] }
 
   # The search leaks out through the door, into the hollow space between the
   # upper and lower hulls. The box covers the bay, from the back wall to the
   # door.
   venatortftchangar:
-    - geometry: "ef2b82ea20b62006"
+    - geometry: "cacc7b0b857681ac"
       box: { center: [0.0, -1.8, -21.4], size: [53.0, 286.5, 21.5] }
 
   # These hangars have no bay. The floor point is outside the ship, or in a
   # docking tube under the hull.
   gozantihangar:
-    - geometry: "39e6370ad7e922fb"
+    - geometry: "74a2059cf615e100"
       bake: false
   gozantitftchangar:
-    - geometry: "605cc0d670edfb21"
+    - geometry: "c60880a3c2525761"
       bake: false
   containertransporthangar:
-    - geometry: "381a8c0ed8aecc5a"
+    - geometry: "28b699002349a61c"
       bake: false
   bulkfreighterhangar:
-    - geometry: "63d56d634cf5d957"
+    - geometry: "2afdd6854bdc4c83"
       bake: false
   cargoferrytftc-changar:
-    - geometry: "18c2eda7a019839f"
+    - geometry: "e980243ba6b99cdd"
       bake: false
   cargoferrytftchangar:
-    - geometry: "18c2eda7a019839f"
+    - geometry: "e980243ba6b99cdd"
       bake: false
   corvette2tftc-changar:
-    - geometry: "b192bf62d1c0b02e"
+    - geometry: "b3992b9bfcd5c336"
       bake: false
   corvette2tftchangar:
-    - geometry: "b192bf62d1c0b02e"
+    - geometry: "b3992b9bfcd5c336"
       bake: false
   modcorvettetftc-changar:
-    - geometry: "0dddc1e2a510eb12"
+    - geometry: "5b8a1de94ee6b19f"
       bake: false
   modcorvettetftchangar:
-    - geometry: "f445cba4d02e5562"
+    - geometry: "0d1d2a6691a8e567"
       bake: false

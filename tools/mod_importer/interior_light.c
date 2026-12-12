@@ -49,6 +49,7 @@ typedef struct HangarQueue {
 	ImportContext* ctx;
 	const char* models_dir;
 	const char* effects_dir;
+	const char* opts_dir;      /* the installation's FlightModels folder, or "" */
 	const char* settings_path; /* for the messages */
 	const InteriorSettings* settings;
 	char** keys;
@@ -248,6 +249,44 @@ static bool use_pack(HangarQueue* queue, Hangar* h, const uint64_t key[2], float
 	return true;
 }
 
+/* Returns the hash of the geometry of the hangar's OPT file in the
+ * installation. The settings file tells models with the same name apart by
+ * this hash (interior_settings.h). Returns 0 when the installation has no
+ * OPT file for the hangar, which is then a model of the authoring folder,
+ * or when the file can't be read.
+ *
+ * With an authoring folder, the model can be an edited copy of the
+ * conversion. It still gets the entry of the OPT file, which is only right
+ * while the edit keeps the shape of the bay. */
+static uint64_t opt_geometry(const HangarQueue* queue, const char* key) {
+	char name[IMPORT_PATH_CAP], path[IMPORT_PATH_CAP];
+	if (!queue->opts_dir[0] || !PathFormat(name, sizeof name, "%s.opt", key) ||
+		!Import_FindNoCase(queue->opts_dir, name, false, path, sizeof path))
+		return 0;
+	opt_error_t error;
+	opt_file_t* opt = opt_load_file(path, &error);
+	if (!opt) {
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: its OPT file can't be read (%s), so no entry of %s applies to it", key, error.msg,
+					  queue->settings_path);
+		return 0;
+	}
+	const uint64_t hash = opt_geometry_hash(opt);
+	opt_free(opt);
+	return hash;
+}
+
+/* Writes the advice to give a hangar's box in the settings file. A model
+ * without an OPT file (`geometry` 0) can't have an entry there. */
+static void box_advice(const HangarQueue* queue, uint64_t geometry, char* text, size_t cap) {
+	if (geometry)
+		snprintf(text, cap, "give its box in %s (geometry \"%016llx\")", queue->settings_path,
+				 (unsigned long long)geometry);
+	else
+		snprintf(text, cap, "its box can't be given in %s, because the installation has no OPT file for it",
+				 queue->settings_path);
+}
+
 /* Logs why the bay that the search found may be wrong. */
 static void warn_problems(const HangarQueue* queue, const char* key, const Interior* interior,
 						  uint64_t geometry) {
@@ -265,10 +304,12 @@ static void warn_problems(const HangarQueue* queue, const char* key, const Inter
 		snprintf(reasons + used, sizeof reasons - used,
 				 "%sthe voxels fill only %.0f%% of the bay's box, so the fill may have leaked out of the bay",
 				 used ? "; " : "", 100.0 * interior->filled);
+	char advice[IMPORT_PATH_CAP + 96];
+	box_advice(queue, geometry, advice, sizeof advice);
 	ToolLog_Write(TOOL_LOG_WARNING,
 				  "%s: the bay search may have gone wrong: %s. Check the hangar's light in the game. If its "
-				  "bay is wrong, give its box in %s (geometry \"%016llx\")",
-				  key, reasons, queue->settings_path, (unsigned long long)geometry);
+				  "bay is wrong, %s",
+				  key, reasons, advice);
 }
 
 /* Gives hangar `h` its interior light: from the previous import, else from
@@ -281,13 +322,18 @@ static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 	if (!queue->bake)
 		return remove_bake(ctx, h);
 	InteriorEntry entry;
-	uint64_t geometry = 0;
-	if (!interior_entry_glb(h->bytes, h->size, queue->settings, h->key, &entry, &geometry)) {
+	const uint64_t geometry = opt_geometry(queue, h->key);
+	if (!interior_entry_glb(h->bytes, h->size, queue->settings, h->key, geometry, &entry)) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the model doesn't load, so its interior light can't be baked",
 					  h->key);
 		return false;
 	}
-	if (!entry.matched && entry.name_entries > 0)
+	if (!geometry && entry.name_entries > 0)
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: the installation has no OPT file for this model, so the %s that %s has for its "
+					  "name can't apply to it. It gets the default settings and the bay search",
+					  h->key, entry.name_entries == 1 ? "entry" : "entries", queue->settings_path);
+	else if (!entry.matched && entry.name_entries > 0)
 		ToolLog_Write(
 			TOOL_LOG_WARNING,
 			"%s: %s has %u %s for this model's name, but none for its geometry \"%016llx\". It gets "
@@ -349,8 +395,8 @@ static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 		return true;
 
 	Interior interior;
-	const InteriorResult found = interior_find_glb(h->bytes, h->size, queue->settings, h->key, ctx->cores,
-												   &interior, &entry, &geometry);
+	const InteriorResult found = interior_find_glb(h->bytes, h->size, queue->settings, h->key, geometry,
+												   ctx->cores, &interior, &entry);
 	InteriorLightResult result = INTERIOR_LIGHT_FAILED;
 	uint8_t* out = NULL;
 	size_t out_size = 0;
@@ -367,13 +413,16 @@ static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 						  h->key);
 			result = INTERIOR_LIGHT_DARK;
 			break;
-		case INTERIOR_OUTSIDE:
+		case INTERIOR_OUTSIDE: {
+			char advice[IMPORT_PATH_CAP + 96];
+			box_advice(queue, geometry, advice, sizeof advice);
 			ToolLog_Write(TOOL_LOG_WARNING,
 						  "%s: the search found no bay above the floor point, so the hangar gets no interior "
-						  "light. If it has a bay, give its box in %s (geometry \"%016llx\")",
-						  h->key, queue->settings_path, (unsigned long long)geometry);
+						  "light. If it has a bay, %s",
+						  h->key, advice);
 			result = INTERIOR_LIGHT_DARK;
 			break;
+		}
 		case INTERIOR_FOUND: {
 			warn_problems(queue, h->key, &interior, geometry);
 			/* Like the game, the bake needs a GPU. */
@@ -469,6 +518,10 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 	if (!bake && !models_reused)
 		return;
 	char models_dir[IMPORT_PATH_CAP], effects_dir[IMPORT_PATH_CAP], settings_path[IMPORT_PATH_CAP];
+	char opts_dir[IMPORT_PATH_CAP];
+	/* Without the folder, no hangar has an OPT file. */
+	if (!Import_FindNoCase(options->source, "FlightModels", true, opts_dir, sizeof opts_dir))
+		opts_dir[0] = '\0';
 	if (!PathFormat(models_dir, sizeof models_dir, "%s/flight/models", options->mod) ||
 		!PathFormat(effects_dir, sizeof effects_dir, "%s/flight/effects", options->mod) ||
 		!PathFormat(settings_path, sizeof settings_path, "%s/remaster/interior_light.yaml",
@@ -506,6 +559,7 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 	HangarQueue queue = { .ctx = ctx,
 						  .models_dir = models_dir,
 						  .effects_dir = effects_dir,
+						  .opts_dir = opts_dir,
 						  .settings_path = settings_path,
 						  .settings = settings,
 						  .keys = keys,
