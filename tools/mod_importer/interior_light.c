@@ -13,19 +13,27 @@
  * keeps that bake when its inputs haven't changed, and is baked again when
  * they have. A hangar that doesn't get a bake loses its old one.
  *
- * The light strength isn't in the input hash. A reused bake only gets the
- * new strength as its probes' intensity.
+ * A hangar that can't reuse the previous import's bake gets its light from a
+ * light pack when there is one for its input hash (light_source.c), and is
+ * baked otherwise.
+ *
+ * The light strength isn't in the input hash. A reused bake or a pack's
+ * light only gets the import's strength as its probes' intensity.
  *
  * Like the cockpit light, two hangars bake at a time on one GPU, and each
- * worker holds back its messages until its hangar is done.
+ * worker holds back its messages until its hangar is done. The first bake
+ * opens the GPU.
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL_init.h>
+
 #include "aeron/sync.h"
 #include "aeron/time.h"
+#include "baked_light.h"
 #include "cook_model.h"
 #include "flight_data.h"
 #include "import_internal.h"
@@ -51,10 +59,30 @@ typedef struct HangarQueue {
 	bool bake;
 	/* The models step reused the previous import's models. */
 	bool models_reused;
+	/* The GPU of the bakes. The first bake opens it, so that an import
+	   whose hangars all get a light pack opens none. gpu_tried says that it
+	   was tried. gpu_lock guards both fields. */
+	AeronMutex* gpu_lock;
 	AeronEmissiveLightGpu* gpu;
+	bool gpu_tried;
 	/* Taken to write a hangar's held messages, so that they stay together. */
 	AeronMutex* log_lock;
+	volatile int reused, downloaded, baked;
 } HangarQueue;
+
+/* Returns the GPU of the bakes, and opens it at the first call. Returns
+ * NULL when it can't be opened. The tool log then has the reason. */
+static AeronEmissiveLightGpu* bake_gpu(HangarQueue* queue) {
+	Aeron_MutexLock(queue->gpu_lock);
+	if (!queue->gpu_tried) {
+		queue->gpu_tried = true;
+		queue->gpu =
+			aeron_emissive_light_gpu_open(queue->ctx->denoiser_weights, queue->ctx->denoiser_weights_size);
+	}
+	AeronEmissiveLightGpu* gpu = queue->gpu;
+	Aeron_MutexUnlock(queue->gpu_lock);
+	return gpu;
+}
 
 /* One hangar's model. */
 typedef struct Hangar {
@@ -172,6 +200,54 @@ static bool set_strength(ImportContext* ctx, Hangar* h, float strength, bool* ch
 	return !out || write_model(ctx, h, out, out_size);
 }
 
+/* Gives the hangar the light of the pack for the bake `key`, if there is
+ * such a pack, with the light strength `strength`. Returns false when
+ * there is none, or when it can't be used: the hangar is then baked. */
+static bool use_pack(HangarQueue* queue, Hangar* h, const uint64_t key[2], float strength) {
+	ImportContext* ctx = queue->ctx;
+	size_t pack_size = 0;
+	uint8_t* pack = ImportLightSource_Get(ctx, h->key, key, &pack_size);
+	if (!pack)
+		return false;
+	uint8_t *out = NULL, *scaled = NULL;
+	size_t out_size = 0, scaled_size = 0;
+	bool has_light = false;
+	char error[512];
+	bool ok = aeron_gltf_cook_baked_light_attach(h->bytes, h->size, pack, pack_size, key, &out, &out_size,
+												 &has_light, error, sizeof error);
+	free(pack);
+	/* The pack's probes have the light strength of the import that the
+	   pack was made from. */
+	if (ok && has_light)
+		ok = aeron_gltf_cook_set_probe_intensity(out, out_size, strength, &scaled, &scaled_size, error,
+												 sizeof error);
+	if (!ok) {
+		free(out);
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: its downloaded light is refused, so it is baked on this computer: %s", h->key,
+					  error);
+		return false;
+	}
+	if (scaled) {
+		free(out);
+		out = scaled;
+		out_size = scaled_size;
+	}
+	/* Like a bake that found no light, a pack that says so removes an old
+	   bake, and its step records no files. */
+	if (!(has_light ? write_model(ctx, h, out, out_size) : remove_bake(ctx, h)))
+		return false;
+	const ImportHash inputs = { key[0], key[1] };
+	const char* const files[] = { h->rel };
+	ImportReuse_Record(ctx, h->step, inputs, has_light ? files : NULL, has_light ? 1 : 0, NULL);
+	if (has_light)
+		ToolLog_Write(TOOL_LOG_INFO, "%s: interior light downloaded (%.1f MiB)", h->key,
+					  pack_size / 1048576.0);
+	else
+		ToolLog_Write(TOOL_LOG_INFO, "%s: it gets no interior light (downloaded)", h->key);
+	return true;
+}
+
 /* Logs why the bay that the search found may be wrong. */
 static void warn_problems(const HangarQueue* queue, const char* key, const Interior* interior,
 						  uint64_t geometry) {
@@ -195,11 +271,11 @@ static void warn_problems(const HangarQueue* queue, const char* key, const Inter
 				  key, reasons, queue->settings_path, (unsigned long long)geometry);
 }
 
-/* Bakes the interior light of hangar `h`, or reuses the previous import's
- * bake, and logs a line about it. The calling thread holds back its
- * messages. Returns false after an error, which the caller reports. A
- * hangar that has no bay or no lit surface isn't an error. */
-static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
+/* Gives hangar `h` its interior light: from the previous import, else from
+ * a light pack, else from a bake. Logs a line about it. The calling thread
+ * holds back its messages. Returns false after an error, which the caller
+ * reports. A hangar that has no bay or no lit surface isn't an error. */
+static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 	ImportContext* ctx = queue->ctx;
 	const uint64_t start = Aeron_NowUs();
 	if (!queue->bake)
@@ -260,8 +336,17 @@ static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 				entry.light_strength);
 		else
 			ToolLog_Write(TOOL_LOG_INFO, "%s: interior light reused from the previous import", h->key);
+		Aeron_AtomicAdd(&queue->reused, 1);
 		return true;
 	}
+	if (hashed && use_pack(queue, h, hash, entry.light_strength)) {
+		Aeron_AtomicAdd(&queue->downloaded, 1);
+		return true;
+	}
+	/* A cancel during the download leaves the hangar without a pack. It
+	   must not start a bake, which can't be cancelled. */
+	if (Import_ShouldStop(ctx))
+		return true;
 
 	Interior interior;
 	const InteriorResult found = interior_find_glb(h->bytes, h->size, queue->settings, h->key, ctx->cores,
@@ -289,12 +374,19 @@ static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 						  h->key, queue->settings_path, (unsigned long long)geometry);
 			result = INTERIOR_LIGHT_DARK;
 			break;
-		case INTERIOR_FOUND:
+		case INTERIOR_FOUND: {
 			warn_problems(queue, h->key, &interior, geometry);
+			/* Like the game, the bake needs a GPU. */
+			AeronEmissiveLightGpu* gpu = bake_gpu(queue);
+			if (!gpu) {
+				ToolLog_Write(TOOL_LOG_ERROR, "%s: the GPU can't bake the interior light", h->key);
+				break;
+			}
 			result = interior_light_bake_glb(h->bytes, h->size, h->key, &interior, &entry, NULL,
-											 queue->effects_dir, ctx->cores, queue->gpu, NULL, false, &out,
+											 queue->effects_dir, ctx->cores, gpu, NULL, false, &out,
 											 &out_size, &report);
 			break;
+		}
 	}
 	interior_free(&interior);
 	const char* above = ToolLog_HeldMessages() ? ", with the messages above" : "";
@@ -324,6 +416,8 @@ static bool bake_hangar(const HangarQueue* queue, Hangar* h) {
 		case INTERIOR_LIGHT_FAILED:
 			break;
 	}
+	if (ok)
+		Aeron_AtomicAdd(&queue->baked, 1);
 	return ok;
 }
 
@@ -356,8 +450,8 @@ static int bake_worker(void* user) {
 		ToolLog_Release();
 		if (!ok && queue->bake)
 			Import_Failed(queue->ctx,
-						  "The interior light of %s couldn't be baked. To import the mod without that "
-						  "light, turn off the interior light bake.",
+						  "The interior light of %s couldn't be baked. To import the mod without baked "
+						  "light, set Baked Light to Off.",
 						  h.key);
 		else if (!ok)
 			Import_Failed(queue->ctx, "The old interior light of %s couldn't be removed.", h.key);
@@ -393,20 +487,19 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 	}
 	char** keys = NULL;
 	size_t count = 0;
-	AeronMutex* log_lock = NULL;
-	AeronEmissiveLightGpu* gpu = NULL;
+	AeronMutex *log_lock = NULL, *gpu_lock = NULL;
 	if (!list_hangars(ctx, &keys, &count))
 		goto done;
-	if (!(log_lock = Aeron_MutexCreate())) {
+	if (!(log_lock = Aeron_MutexCreate()) || !(gpu_lock = Aeron_MutexCreate())) {
 		Import_Failed(ctx, "The interior light can't be baked: the computer ran out of memory.");
 		goto done;
 	}
-	/* Like the game, the bake needs a GPU, and the import stops without
-	   one. The tool log gives the reason. */
-	if (bake && !(gpu = aeron_emissive_light_gpu_open(ctx->denoiser_weights, ctx->denoiser_weights_size))) {
-		Import_Failed(ctx, "The GPU can't bake the interior light.");
-		goto done;
-	}
+	/* Either worker can open the GPU, and the GPU needs SDL's video
+	   subsystem. macOS only starts it on the program's first thread, which
+	   this one is in the command-line importer. So it starts here, and not
+	   on the worker that opens the GPU. If it can't start, opening the GPU
+	   reports it. */
+	const bool started_video = bake && !SDL_WasInit(SDL_INIT_VIDEO) && SDL_InitSubSystem(SDL_INIT_VIDEO);
 	/* Without the bake, the work is short and isn't a phase of its own. */
 	if (bake)
 		Aeron_AtomicStore(&ctx->progress->total, (int)count);
@@ -419,15 +512,24 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 						  .count = (int)count,
 						  .bake = bake,
 						  .models_reused = models_reused,
-						  .gpu = gpu,
+						  .gpu_lock = gpu_lock,
 						  .log_lock = log_lock };
 	/* One worker runs on this thread, and another on its own. */
 	AeronThread* other = bake && count > 1 ? Aeron_ThreadCreate("interior light", bake_worker, &queue) : NULL;
 	bake_worker(&queue);
 	if (other)
 		Aeron_ThreadJoin(other);
+	aeron_emissive_light_gpu_close(queue.gpu);
+	if (started_video)
+		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	if (bake && !Import_ShouldStop(ctx))
+		ToolLog_Write(TOOL_LOG_INFO,
+					  "Interior light: %d baked, %d downloaded, %d reused from the previous import",
+					  Aeron_AtomicLoad(&queue.baked), Aeron_AtomicLoad(&queue.downloaded),
+					  Aeron_AtomicLoad(&queue.reused));
 done:
-	aeron_emissive_light_gpu_close(gpu);
+	if (gpu_lock)
+		Aeron_MutexDestroy(gpu_lock);
 	if (log_lock)
 		Aeron_MutexDestroy(log_lock);
 	FreeList(keys, count);

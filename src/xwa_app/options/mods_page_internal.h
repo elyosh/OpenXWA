@@ -46,6 +46,15 @@ typedef enum XwaModsDelete {
 	XWA_MODS_DELETE_UPDATE, /* only its staging folder */
 } XwaModsDelete;
 
+/* How an import gets the baked light of the models. The values
+ * are the indexes of the form's selector. */
+typedef enum XwaModsBakedLight {
+	XWA_MODS_LIGHT_DOWNLOAD, /* downloads it, and bakes what the server doesn't have */
+	XWA_MODS_LIGHT_BAKE,     /* bakes it all on this computer */
+	XWA_MODS_LIGHT_OFF,      /* the models get no baked light */
+	XWA_MODS_LIGHT_COUNT,
+} XwaModsBakedLight;
+
 typedef enum XwaModsBrowse {
 	XWA_MODS_BROWSE_SOURCE,
 	XWA_MODS_BROWSE_AUTHORING,
@@ -89,8 +98,9 @@ typedef struct XwaModsPage {
 	char mod[XWA_MODS_PATH_CAP];
 	char authoring[XWA_MODS_PATH_CAP];
 	int keep_authoring;
-	int bake_cockpit_light;
-	int bake_interior_light;
+	int baked_light; /* an XwaModsBakedLight */
+	/* The address of the light packs, from the shipped config.yaml, or "". */
+	char light_url[XWA_MODS_PATH_CAP];
 	int restore_textures;
 	int name_edited, authoring_edited;
 	int checked; /* the fields were checked since they last changed */

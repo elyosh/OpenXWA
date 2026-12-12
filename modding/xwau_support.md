@@ -17,7 +17,7 @@ page that describes it.
 | Not implemented | Doesn't work in OpenXWA. The importer leaves it out. |
 
 The end of `import.log` lists the features of an installation that the
-import left out. See [Importer](importer.md#when-an-import-stops).
+import left out. See [Importer](importer.md#what-an-import-writes).
 
 ## Models
 

@@ -186,8 +186,8 @@ void XwaModImport_ReadLog(XwaModImportProgress* progress, unsigned long long* ne
 						  void* user);
 
 /* Exports the light packs of the mod in folder `mod`, which an import made,
- * into `folder`, to publish them: one file per cockpit light bake, named
- * after the bake's key, and a list of them (light_export.c). It runs no
+ * into `folder`, to publish them: one file per light bake, named after the
+ * bake's key, and a list of them (light_export.c). It runs no
  * import and no bake. A pack that is already in `folder` is kept. With
  * `only`, it exports the packs of these models (lower-case keys) and writes
  * no list. Messages go to the tool log. Returns false when a pack couldn't

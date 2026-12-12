@@ -13,7 +13,7 @@
  *
  * The second form runs no import. It writes the light packs of the mod in
  * --mod, which an import made, into DIR, to publish them: one file per
- * cockpit light bake, and a list of them (light_export.c). It keeps the
+ * light bake, and a list of them (light_export.c). It keeps the
  * packs that DIR already has. With --only, it writes the packs of these
  * models and no list. The exit code is 1 when a pack couldn't be written.
  *
@@ -46,7 +46,7 @@
  *                    textures, with their banding and dithering
  *   --light-url URL  where the light packs are: a server address that starts
  *                    with https://, or a folder as --export-light makes. A
- *                    cockpit that has its pack there gets the pack's light
+ *                    model that has its pack there gets the pack's light
  *                    and isn't baked (default: mod_import.baked_light_url
  *                    in the shipped config.yaml)
  *   --no-light-download

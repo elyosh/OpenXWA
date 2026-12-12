@@ -1063,4 +1063,4 @@ mod_import:
   # server address that starts with https://, or a folder. A model whose
   # light isn't there is baked on this computer. Empty: the importer bakes
   # every light on this computer.
-  baked_light_url: "https://aeron.rgb-labs.io/openxwa/assets/light/"
+  baked_light_url: "https://aeron.totallyopen.org/openxwa/assets/light/"

@@ -4,15 +4,25 @@
  * a light bake adds the pack's light to the model and doesn't bake it.
  *
  * The export runs no import and no bake. <mod>/import_hashes.json has the
- * key of each cockpit light bake, as the hash of its `light/<model>` step,
- * and the model file that the bake wrote. The export takes the light out of
- * that file and writes it as <folder>/<key>.aelp. A step with no file is a
- * bake that found no light, and its pack only says that.
+ * key of each light bake, as the hash of its step, and the model file that
+ * the bake wrote. The steps are `light/<model>` for the emissive light of
+ * the cockpits and `interior-light/<model>` for the interior light of the
+ * hangars. The export takes the light out of that file and writes it as
+ * <folder>/<key>.aelp. A step with no file is a bake that found no light,
+ * and its pack only says that.
  *
- * It also writes <folder>/<the mod folder's name>.txt, with one line per
- * pack: its key, its bake, its model and its size in bytes. The importer
- * never reads that file. It tells the person who publishes the packs which
- * file is which model, and which files each mod needs.
+ * It also writes the mod's list file, with one line per pack: its key, its
+ * bake, its model and its size in bytes. The importer never reads that
+ * file. It tells the person who publishes the packs which file is which
+ * model, and which files each mod needs.
+ *
+ * The list's name is the mod folder's name, then the version numbers that
+ * the keys contain:
+ *   <mod folder>-models-<conversion>.<cook>.<texture restoration>.<effect
+ *   library>.<XWAU library>-light-<emissive bake>.<light block>.<interior
+ *   bake>.txt
+ * A build that changes one of them computes other keys, and so writes
+ * another list beside the old one.
  */
 
 #include <stdio.h>
@@ -21,16 +31,34 @@
 
 #include <SDL3/SDL_filesystem.h>
 
+#include "aeron/asset/flight_emissive_light.h"
+#include "baked_light.h"
 #include "cook_model.h"
+#include "effect_library.h"
 #include "emissive_light.h"
 #include "import_internal.h"
+#include "interior_light.h"
 #include "light_pack.h"
+#include "model_conversion.h"
+#include "texture_restore.h"
 #include "tool_log.h"
+#include "xwau_library.h"
 
-#define STEP_PREFIX "light/"
+/* The two light bakes: the start of their steps' names, and their name in
+ * the list file and the messages. */
+typedef struct Bake {
+	const char* step_prefix;
+	const char* name;
+} Bake;
+
+static const Bake kBakes[] = {
+	{ "light/", "emissive" },
+	{ "interior-light/", "interior" },
+};
 
 typedef struct ListLine {
 	const char* model;
+	const char* bake;
 	char key[33];
 	uint64_t size;
 } ListLine;
@@ -47,9 +75,10 @@ static bool read_key(const char* text, uint64_t key[2]) {
 	return true;
 }
 
-/* Makes the pack of one step. Returns false with the reason in `error`. */
-static bool make_pack(const char* mod, const cJSON* step, const uint64_t key[2], uint8_t** pack,
-					  size_t* pack_size, char* error, size_t error_size) {
+/* Makes the pack of one step of `bake`. Returns false with the reason in
+ * `error`. */
+static bool make_pack(const Bake* bake, const char* mod, const cJSON* step, const uint64_t key[2],
+					  uint8_t** pack, size_t* pack_size, char* error, size_t error_size) {
 	const cJSON* files = cJSON_GetObjectItemCaseSensitive(step, "files");
 	const cJSON* file = files ? files->child : NULL;
 	*pack = NULL;
@@ -78,15 +107,15 @@ static bool make_pack(const char* mod, const cJSON* step, const uint64_t key[2],
 		snprintf(error, error_size, "%s can't be read", file->string);
 		return false;
 	}
-	bool ok = aeron_gltf_cook_emissive_light_extract((const uint8_t*)bytes, size, key, pack, pack_size, error,
-													 error_size);
+	bool ok = aeron_gltf_cook_baked_light_extract((const uint8_t*)bytes, size, key, pack, pack_size, error,
+												  error_size);
 	free(bytes);
-	/* The step has a file, so the bake wrote a block into it. A pack
-	 * without one would make other machines skip the bake. */
+	/* The step has a file, so the bake wrote its light into it. A pack
+	 * without light would make other machines skip the bake. */
 	LightPack read;
 	ok = ok && light_pack_read(*pack, *pack_size, key, &read, error, error_size);
 	if (ok && (read.flags & LIGHT_PACK_NO_LIGHT)) {
-		snprintf(error, error_size, "%s has no light block", file->string);
+		snprintf(error, error_size, "%s has no %s light", file->string, bake->name);
 		ok = false;
 	}
 	if (!ok) {
@@ -98,7 +127,10 @@ static bool make_pack(const char* mod, const cJSON* step, const uint64_t key[2],
 }
 
 static int compare_lines(const void* a, const void* b) {
-	return strcmp(((const ListLine*)a)->model, ((const ListLine*)b)->model);
+	const ListLine* x = a;
+	const ListLine* y = b;
+	const int order = strcmp(x->model, y->model);
+	return order ? order : strcmp(x->bake, y->bake);
 }
 
 /* Writes the list file of the mod in folder `mod`. */
@@ -110,9 +142,17 @@ static bool write_list(const char* mod, const char* folder, ListLine* lines, siz
 	size_t start = end;
 	while (start > 0 && mod[start - 1] != '/' && mod[start - 1] != '\\')
 		--start;
+	/* The version numbers that the keys contain: those of a model's source
+	   hash (hash_shared_inputs in models.c), then those of the two bakes'
+	   keys. A version number that is added to a key must be added here. */
 	char path[IMPORT_PATH_CAP];
 	if (end == start ||
-		!PathFormat(path, sizeof path, "%s/%.*s.txt", folder, (int)(end - start), mod + start))
+		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u.%u-light-%u.%u.%u.txt", folder,
+					(int)(end - start), mod + start, (unsigned)MODEL_CONVERSION_VERSION,
+					(unsigned)GLTF_COOK_VERSION, (unsigned)TEXTURE_RESTORE_VERSION,
+					(unsigned)EFFECT_LIBRARY_BAKE_VERSION, (unsigned)XWAU_LIBRARY_VERSION,
+					(unsigned)EMISSIVE_LIGHT_BAKE_VERSION, (unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION,
+					(unsigned)INTERIOR_LIGHT_BAKE_VERSION))
 		return false;
 	qsort(lines, count, sizeof *lines, compare_lines);
 	size_t cap = 1;
@@ -123,8 +163,8 @@ static bool write_list(const char* mod, const char* folder, ListLine* lines, siz
 		return false;
 	size_t length = 0;
 	for (size_t i = 0; i < count; ++i)
-		length += (size_t)snprintf(text + length, cap - length, "%s emissive %s %llu\n", lines[i].key,
-								   lines[i].model, (unsigned long long)lines[i].size);
+		length += (size_t)snprintf(text + length, cap - length, "%s %s %s %llu\n", lines[i].key,
+								   lines[i].bake, lines[i].model, (unsigned long long)lines[i].size);
 	const bool ok = aeron_gltf_cook_replace_file(path, (const uint8_t*)text, length);
 	free(text);
 	if (ok)
@@ -152,9 +192,13 @@ bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* c
 	uint64_t written_bytes = 0;
 	const cJSON* step;
 	cJSON_ArrayForEach(step, steps) {
-		if (strncmp(step->string, STEP_PREFIX, strlen(STEP_PREFIX)) != 0)
+		const Bake* bake = NULL;
+		for (size_t i = 0; i < sizeof kBakes / sizeof *kBakes && !bake; ++i)
+			if (strncmp(step->string, kBakes[i].step_prefix, strlen(kBakes[i].step_prefix)) == 0)
+				bake = &kBakes[i];
+		if (!bake)
 			continue;
-		const char* model = step->string + strlen(STEP_PREFIX);
+		const char* model = step->string + strlen(bake->step_prefix);
 		bool wanted = only_count == 0;
 		for (size_t i = 0; i < only_count && !wanted; ++i)
 			wanted = strcmp(only[i], model) == 0;
@@ -171,6 +215,7 @@ bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* c
 		}
 		ListLine* line = &lines[count];
 		line->model = model;
+		line->bake = bake->name;
 		snprintf(line->key, sizeof line->key, "%s", hash->valuestring);
 		SDL_PathInfo info;
 		if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE) {
@@ -182,8 +227,8 @@ bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* c
 		}
 		uint8_t* pack = NULL;
 		size_t pack_size = 0;
-		if (!make_pack(mod, step, key, &pack, &pack_size, error, sizeof error)) {
-			ToolLog_Write(TOOL_LOG_ERROR, "%s: no pack was written: %s.", model, error);
+		if (!make_pack(bake, mod, step, key, &pack, &pack_size, error, sizeof error)) {
+			ToolLog_Write(TOOL_LOG_ERROR, "%s: no %s light pack was written: %s.", model, bake->name, error);
 			++refused;
 			continue;
 		}
@@ -193,8 +238,8 @@ bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* c
 			continue;
 		}
 		free(pack);
-		ToolLog_Write(TOOL_LOG_DETAIL, "%s: %s" LIGHT_PACK_EXTENSION ", %.1f MiB", model, line->key,
-					  pack_size / 1048576.0);
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: %s light, %s" LIGHT_PACK_EXTENSION ", %.1f MiB", model,
+					  bake->name, line->key, pack_size / 1048576.0);
 		line->size = pack_size;
 		written_bytes += pack_size;
 		++written;

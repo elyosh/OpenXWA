@@ -21,6 +21,7 @@
 #include <SDL3/SDL_init.h>
 
 #include "aeron/sync.h"
+#include "baked_light.h"
 #include "cook_model.h"
 #include "emissive_light.h"
 #include "gltf_json.h"
@@ -95,8 +96,8 @@ static bool use_pack(BakeQueue* queue, const char* model, const char* path, cons
 	size_t out_size = 0;
 	bool has_light = false;
 	char error[512];
-	bool ok = aeron_gltf_cook_emissive_light_attach((const uint8_t*)bytes, size, pack, pack_size, key, &out,
-													&out_size, &has_light, error, sizeof error);
+	bool ok = aeron_gltf_cook_baked_light_attach((const uint8_t*)bytes, size, pack, pack_size, key, &out,
+												 &out_size, &has_light, error, sizeof error);
 	free(pack);
 	if (!ok)
 		ToolLog_Write(TOOL_LOG_WARNING,
@@ -238,8 +239,8 @@ static int bake_worker(void* user) {
 		if (!baked) {
 			Aeron_AtomicAdd(&queue->failed, 1);
 			Import_Failed(queue->ctx,
-						  "The emissive light of %s couldn't be baked. To import the mod without that "
-						  "light, turn off the cockpit light bake.",
+						  "The emissive light of %s couldn't be baked. To import the mod without baked "
+						  "light, set Baked Light to Off.",
 						  queue->keys[i]);
 		}
 		Aeron_MutexUnlock(queue->log_lock);

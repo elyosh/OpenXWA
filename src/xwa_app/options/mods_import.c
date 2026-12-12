@@ -26,8 +26,10 @@ static void fill_options(bool replace) {
 		/* A staged import leaves the mod that it replaces in place until it
 		   completes, so the import can reuse that mod's files. */
 		.previous = p->staged ? p->mod : NULL,
-		.bake_cockpit_light = p->bake_cockpit_light != 0,
-		.bake_interior_light = p->bake_interior_light != 0,
+		.bake_cockpit_light = p->baked_light != XWA_MODS_LIGHT_OFF,
+		.bake_interior_light = p->baked_light != XWA_MODS_LIGHT_OFF,
+		.download_light = p->baked_light == XWA_MODS_LIGHT_DOWNLOAD,
+		.light_url = p->light_url,
 		.restore_textures = p->restore_textures != 0,
 	};
 }
@@ -227,6 +229,37 @@ static void format_remaining(char* out, size_t capacity, long long us) {
 
 /* ---- The views ---------------------------------------------------------- */
 
+/* Reads the address of the light packs from the shipped config.yaml. It
+ * stays empty when the file doesn't set one. */
+static void load_light_url(void) {
+	XwaModsPage* p = &g_xwaModsPage;
+	AeronVfs* vfs = Aeron_GetVfs();
+	AeronConfigFile* config = NULL;
+	AeronConfigError error = { 0 };
+	p->light_url[0] = '\0';
+	if (!AeronVfs_Exists(vfs, AERON_VFS_ROOT_RESOURCE, "remaster/config.yaml") ||
+		!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_RESOURCE, "remaster/config.yaml", &config, &error))
+		return;
+	snprintf(p->light_url, sizeof p->light_url, "%s",
+			 AeronConfigFile_GetString(config, "mod_import.baked_light_url", ""));
+	AeronConfigFile_Destroy(config);
+}
+
+/* Explains the chosen option of the Baked Light selector. */
+static const char* light_help(void) {
+	const XwaModsPage* p = &g_xwaModsPage;
+	switch (p->baked_light) {
+		case XWA_MODS_LIGHT_DOWNLOAD:
+			return p->light_url[0] ? "Glowing surfaces light the interiors. Downloads this light, and bakes "
+									 "what's missing."
+								   : "config.yaml has no download address, so this light is baked.";
+		case XWA_MODS_LIGHT_BAKE:
+			return "Glowing surfaces light the interiors. Baking can take around 30 minutes.";
+		default:
+			return "Glowing surfaces don't light the interiors.";
+	}
+}
+
 static void draw_form(void) {
 	XwaModsPage* p = &g_xwaModsPage;
 	AeronUiContext* ui = p->ui;
@@ -262,12 +295,9 @@ static void draw_form(void) {
 		AeronUi_Toggle(ui, "Restore 8-bit Textures", &p->restore_textures);
 		AeronUi_Help(ui, "Removes the banding and dithering of the models' 8-bit textures, which have only "
 						 "256 colors. This can take a few minutes.");
-		AeronUi_Toggle(ui, "Bake Cockpit Light", &p->bake_cockpit_light);
-		AeronUi_Help(ui, "Screens and lamps in cockpits and gunner seats light up the area around them. "
-						 "Baking this light can take around 10 minutes.");
-		AeronUi_Toggle(ui, "Bake Hangar Light", &p->bake_interior_light);
-		AeronUi_Help(ui, "The lit panels of the hangars light up their bays, and the floors of some hangars "
-						 "reflect the ships. Baking this light can take a few minutes.");
+		static const char* const light_names[XWA_MODS_LIGHT_COUNT] = { "Download", "Bake", "Off" };
+		AeronUi_Selector(ui, "Baked Light", &p->baked_light, light_names, XWA_MODS_LIGHT_COUNT);
+		AeronUi_Help(ui, light_help());
 		if (AeronUi_Toggle(ui, "Keep Authoring Files", &p->keep_authoring))
 			p->checked = 0;
 		AeronUi_Help(ui,
@@ -515,6 +545,7 @@ void XwaModsImport_OpenForm(const XwaModEntry* entry) {
 		p->again[0] = p->source[0] = p->name[0] = p->authoring[0] = '\0';
 		p->name_edited = p->keep_authoring = p->authoring_edited = 0;
 	}
+	load_light_url();
 	p->view = XWA_MODS_VIEW_FORM;
 	p->checked = 0;
 }
