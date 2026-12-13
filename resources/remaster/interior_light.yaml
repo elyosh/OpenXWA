@@ -25,7 +25,7 @@
 #   By default, the bake decides based on how rough the floor is.
 # - light_strength: a light strength for this model only.
 
-light_strength: 10
+light_strength: 7
 
 models:
   # The search leaks out through the door, into the covered area in front of
