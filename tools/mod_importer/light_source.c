@@ -71,12 +71,16 @@ static uint8_t* download(ImportContext* ctx, const char* model, const char* url,
 	return NULL;
 }
 
-uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint64_t key[2], size_t* size) {
+bool ImportLightSource_Enabled(const ImportContext* ctx) {
 	const XwaModImportOptions* options = ctx->options;
-	const char* base = options->light_url;
+	return options->download_light && options->light_url && options->light_url[0];
+}
+
+uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint64_t key[2], size_t* size) {
+	const char* base = ctx->options->light_url;
 	char path[IMPORT_PATH_CAP];
 	*size = 0;
-	if (!options->download_light || !base || !base[0])
+	if (!ImportLightSource_Enabled(ctx))
 		return NULL;
 	/* The pack's name follows the address, after a '/' when the address
 	   doesn't end with one. */

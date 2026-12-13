@@ -307,6 +307,10 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 void ImportEffects_Build(ImportContext* ctx, const char* const* glbs, size_t count, const char* out,
 						 size_t checks);
 
+/* Returns whether the import looks for light packs: the option is on and an
+ * address is set (light_source.c). */
+bool ImportLightSource_Enabled(const ImportContext* ctx);
+
 /* Returns the bytes of the light pack with this key, which the caller
  * frees, or NULL when there is none: the option is off, no address is set,
  * the folder or the server doesn't have the pack, or the download failed

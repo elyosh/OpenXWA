@@ -49,20 +49,27 @@
 /* How long the phases take, in ms, for each unit of work. They were measured
  * on the TFTC-R and XWAU2025 imports. During an import, time_left_ms adjusts
  * them to the computer's speed. The import log shows each phase's estimate
- * next to its time. */
+ * next to its time.
+ *
+ * The two download rates aren't measured. They are the time to download an
+ * average light pack of XWAU2025 at 6 MiB/s, which is about 50 Mbit/s. The
+ * real connection can be much faster or slower, so time_left_ms corrects
+ * them from the speed of the first downloads. */
 enum {
-	COST_TEXTURES_MS = 63,   /* texture restoration, per MB of the OPTs to convert */
-	COST_MODEL_MS = 113,     /* models phase, per model */
-	COST_EFFECTS_MS = 36,    /* effects phase, per model */
-	COST_LIGHT_MS = 13500,   /* emissive light phase, per cockpit or gunner seat */
-	COST_SKYBOX_MS = 3050,   /* per line of the skybox list (one sky or overlay) */
-	COST_MENU_ART_MS = 41,   /* per MB of the .dat files of Frontres */
-	COST_FLIGHT_ART_MS = 25, /* per MB of the .dat files of Resdata, flipbooks included */
-	COST_CRAFT_MS = 500,     /* the whole phase */
-	COST_MISSIONS_MS = 4000, /* the whole phase */
-	COST_HANGARS_MS = 500,   /* the whole phase */
-	COST_INTERIOR_MS = 4100, /* interior light phase, per hangar */
-	COST_COPIES_MS = 1500,   /* the whole phase */
+	COST_TEXTURES_MS = 63,            /* texture restoration, per MB of the OPTs to convert */
+	COST_MODEL_MS = 113,              /* models phase, per model */
+	COST_EFFECTS_MS = 36,             /* effects phase, per model */
+	COST_LIGHT_MS = 13500,            /* emissive light phase, per cockpit or gunner seat that is baked */
+	COST_LIGHT_DOWNLOAD_MS = 2250,    /* the same when the light is downloaded: a pack of 13.5 MiB */
+	COST_SKYBOX_MS = 3050,            /* per line of the skybox list (one sky or overlay) */
+	COST_MENU_ART_MS = 41,            /* per MB of the .dat files of Frontres */
+	COST_FLIGHT_ART_MS = 25,          /* per MB of the .dat files of Resdata, flipbooks included */
+	COST_CRAFT_MS = 500,              /* the whole phase */
+	COST_MISSIONS_MS = 4000,          /* the whole phase */
+	COST_HANGARS_MS = 500,            /* the whole phase */
+	COST_INTERIOR_MS = 4100,          /* interior light phase, per hangar that is baked */
+	COST_INTERIOR_DOWNLOAD_MS = 1270, /* the same when the light is downloaded: a pack of 7.6 MiB */
+	COST_COPIES_MS = 1500,            /* the whole phase */
 };
 
 /* XwaModImport_Remaining gives no estimate before 10 seconds. */
@@ -94,21 +101,34 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
 	return phase >= 0 && phase < XWA_MOD_IMPORT_PHASE_COUNT ? kPhaseNames[phase] : "";
 }
 
-/* Returns whether `phase` runs on the GPU. The CPU's speed doesn't predict
- * how long these phases take. */
-static bool gpu_phase(int phase) {
-	return phase == XWA_MOD_IMPORT_TEXTURES || phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT ||
-		   phase == XWA_MOD_IMPORT_INTERIOR_LIGHT;
+/* The phases are in groups by what sets their speed. How fast a phase runs
+ * compared to its cost predicts the same for the other phases of its group,
+ * and not for the phases of another group.
+ * - PACE_CPU: the phases that run on the CPU.
+ * - PACE_LIGHT: the two light phases. Their speed is the connection's when
+ *   the light is downloaded, and the GPU's when it is baked.
+ * - PACE_NONE: the texture restoration. It runs on the GPU, and is the only
+ *   phase that does the work it does. */
+enum { PACE_NONE = -1, PACE_CPU, PACE_LIGHT, PACE_COUNT };
+
+static int phase_pace(int phase) {
+	if (phase == XWA_MOD_IMPORT_TEXTURES)
+		return PACE_NONE;
+	if (phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT || phase == XWA_MOD_IMPORT_INTERIOR_LIGHT)
+		return PACE_LIGHT;
+	return PACE_CPU;
 }
 
 /* Returns the estimated time left, in ms, from the time since the import
  * started, or -1 before the costs are set. The costs of the phases still to
- * come are scaled by how fast the phases so far ran compared to their costs.
- * That scale leaves out the phases that run on the GPU. Once the current
- * phase is far enough along, it uses its own speed. */
+ * come are scaled by how fast the phases of their group ran so far compared
+ * to their costs (phase_pace). So the first downloads of the cockpit light
+ * also correct the cost of the interior light. Once the current phase is far
+ * enough along, it uses its own speed. */
 static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	const int phase = Aeron_AtomicLoad(&progress->phase);
-	double spent = elapsed_ms, measured = 0.0, estimated = 0.0;
+	double spent = elapsed_ms;
+	double measured[PACE_COUNT] = { 0.0 }, estimated[PACE_COUNT] = { 0.0 };
 	bool costs = false;
 	for (int i = 0; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i)
 		costs |= Aeron_AtomicLoad(&progress->phase_cost[i]) > 0;
@@ -119,10 +139,11 @@ static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	for (int i = 0; i < phase; ++i) {
 		const int ms = Aeron_AtomicLoad(&progress->phase_ms[i]);
 		const int cost = Aeron_AtomicLoad(&progress->phase_cost[i]);
+		const int pace = phase_pace(i);
 		spent -= ms;
-		if (!gpu_phase(i) && cost > 0) {
-			measured += ms;
-			estimated += cost;
+		if (pace != PACE_NONE && cost > 0) {
+			measured[pace] += ms;
+			estimated[pace] += cost;
 		}
 	}
 	/* `spent` is the time in the current phase. */
@@ -131,15 +152,22 @@ static double time_left_ms(XwaModImportProgress* progress, double elapsed_ms) {
 	const double cost = Aeron_AtomicLoad(&progress->phase_cost[phase]);
 	const double fraction = weight / 1000.0;
 	const bool own_speed = weight >= OWN_SPEED_MIN_WEIGHT && spent >= OWN_SPEED_MIN_MS;
-	if (own_speed && !gpu_phase(phase) && cost > 0.0) {
-		measured += spent;
-		estimated += cost * fraction;
+	const int pace = phase_pace(phase);
+	if (own_speed && pace != PACE_NONE && cost > 0.0) {
+		measured[pace] += spent;
+		estimated[pace] += cost * fraction;
 	}
-	/* Before any phase is measured, the costs are taken as they are. */
-	const double scale = estimated > 0.0 ? measured / estimated : 1.0;
-	double left = own_speed ? spent * (1.0 - fraction) / fraction : cost * (1.0 - fraction) * scale;
-	for (int i = phase + 1; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i)
-		left += Aeron_AtomicLoad(&progress->phase_cost[i]) * scale;
+	/* Before any phase of a group is measured, its costs are taken as they
+	   are. */
+	double scale[PACE_COUNT];
+	for (int i = 0; i < PACE_COUNT; ++i)
+		scale[i] = estimated[i] > 0.0 ? measured[i] / estimated[i] : 1.0;
+	double left = own_speed ? spent * (1.0 - fraction) / fraction
+							: cost * (1.0 - fraction) * (pace != PACE_NONE ? scale[pace] : 1.0);
+	for (int i = phase + 1; i < XWA_MOD_IMPORT_PHASE_COUNT; ++i) {
+		const int next = phase_pace(i);
+		left += Aeron_AtomicLoad(&progress->phase_cost[i]) * (next != PACE_NONE ? scale[next] : 1.0);
+	}
 	return left;
 }
 
@@ -949,11 +977,16 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * and the size of the art files. See the COST_ rates. The skies, the
  * overlays and the flight art that the previous import made cost nothing,
  * as they will probably be reused. The models cost nothing when they were
- * `reused`. Otherwise the estimate counts every cockpit light as baked
+ * `reused`. Otherwise the estimate counts every cockpit light as made
  * again, because a light is reused only when its model comes out the same,
  * which isn't known in advance. The same goes for the interior light of the
  * hangars, which costs nothing only when the models were reused and the
- * previous import baked it. */
+ * previous import made it.
+ *
+ * When the import downloads the light packs, a light costs a download, and
+ * a bake otherwise. The estimate takes it that the server has every pack,
+ * because the packs that it has aren't known before the models are
+ * converted. */
 static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes,
 						   bool reused) {
 	const char* source = ctx->options->source;
@@ -993,16 +1026,19 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 			hangars += !(reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
 						 ImportReuse_Has(ctx, step));
 	}
+	const bool download = ImportLightSource_Enabled(ctx);
+	const long long light_ms = download ? COST_LIGHT_DOWNLOAD_MS : COST_LIGHT_MS;
+	const long long interior_ms = download ? COST_INTERIOR_DOWNLOAD_MS : COST_INTERIOR_MS;
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
-		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = ctx->options->bake_cockpit_light ? lit_models * COST_LIGHT_MS : 0,
+		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = ctx->options->bake_cockpit_light ? lit_models * light_ms : 0,
 		[XWA_MOD_IMPORT_CRAFT] = COST_CRAFT_MS,
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
-		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * COST_INTERIOR_MS,
+		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms,
 		[XWA_MOD_IMPORT_FRONTEND] = menu_mb * COST_MENU_ART_MS,
 		[XWA_MOD_IMPORT_FLIGHT] = flight_mb * COST_FLIGHT_ART_MS,
 		[XWA_MOD_IMPORT_COPIES] = COST_COPIES_MS,
