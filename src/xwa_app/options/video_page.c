@@ -118,6 +118,9 @@ static bool XwaVideoPage_FlightRendering(AeronUiContext* ui, XwaModernVideoOptio
 		options->shadow_quality = (XwaModernShadowQuality)index;
 		changed = true;
 	}
+	changed |= AeronUi_Toggle(ui, "Global Illumination", &options->global_illumination);
+	AeronUi_Help(ui, "Lights cockpits and hangars with the light of their screens and lamps. Only mods "
+					 "imported with Global Illumination have this light.");
 	/* FSR and MSAA can't be on together: turning one on turns the other off. */
 	index = (int)options->fsr_upscaling;
 	if (AeronUi_Selector(ui, "FSR Upscaling", &index, fsr, 5)) {

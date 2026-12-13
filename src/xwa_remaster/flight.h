@@ -71,6 +71,13 @@ void XwaRemasterFlight_GetShadowAtlasDebug(int* enabled, int* cascade);
 void XwaRemasterFlight_SetShadowAtlasDebug(int enabled, int cascade);
 void XwaRemasterFlight_GetShadowStats(AeronSceneDirectionalShadowStats* out);
 
+/* The Global Illumination switch of the Video options
+ * (`global_illumination.enabled` in remaster/config.yaml). When it is off,
+ * no probe set is placed and no cockpit takes its light, as with the Probes
+ * and Cockpit light debug switches both off. */
+int XwaRemasterFlight_GlobalIllumination(void);
+void XwaRemasterFlight_SetGlobalIllumination(int enabled);
+
 /* Debug switches. The Probes switch turns model probes on or off (on by
  * default). When it is off, no probe set is placed. The ShowProbes switch
  * draws the probe outlines (off by default). */

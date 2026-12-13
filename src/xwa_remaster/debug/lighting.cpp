@@ -78,10 +78,18 @@ static void xwa_window_calibration(void*) {
 /* ---- Probes ----------------------------------------------------------------- */
 
 static void xwa_window_probes(void*) {
+	/* The two switches have no effect while the Video options' switch is
+	   off. */
+	const bool global_illumination = XwaRemasterFlight_GlobalIllumination() != 0;
+	if (!global_illumination) {
+		ImGui::TextDisabled("Global Illumination is off in the Video options.");
+	}
 	int probes = XwaRemasterFlight_Probes();
+	ImGui::BeginDisabled(!global_illumination);
 	if (XwaDebug_Checkbox("Probes", &probes)) {
 		XwaRemasterFlight_SetProbes(probes);
 	}
+	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("Off: the models' probes don't light the scene.");
 	float probe_light = XwaRemasterFlight_ProbeLight();
 	if (ImGui::SliderFloat("Probe light", &probe_light, 0.0f, AERON_SCENE_PROBE_LIGHT_MAX_SCALE, "%.2f")) {
@@ -131,7 +139,9 @@ static void xwa_window_probes(void*) {
 	ImGui::SeparatorText("Cockpit light");
 	XwaFlightCockpitLightParams light;
 	XwaRemasterFlight_GetCockpitLight(&light);
+	ImGui::BeginDisabled(!global_illumination);
 	bool changed = XwaDebug_Checkbox("Cockpit light", &light.enabled);
+	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("The light that the screens and lamps of cockpits and gunner seats cast\n"
 						  "around them, if the import baked it.");
 	changed |= ImGui::SliderFloat("Brightness", &light.brightness, 0.0f,
@@ -157,7 +167,7 @@ static void xwa_window_probes(void*) {
 		"failed (see the log)",
 		"on",
 	};
-	const char* state = !light.enabled                                 ? "off"
+	const char* state = !light.enabled || !global_illumination         ? "off"
 						: (unsigned)stats.state < IM_ARRAYSIZE(states) ? states[stats.state]
 																	   : "?";
 	if (stats.emitter_count == 0 && stats.width == 0) {

@@ -138,6 +138,9 @@ typedef struct XwaModernVideoOptions {
 	   it is the shipped bloom. It also scales the glow of projectiles. */
 	float bloom_amount;
 	int hdr_output;
+	/* Draw the light that a mod import computed or downloaded: the cockpits'
+	   light and the light of the models' probes, such as a hangar's. */
+	int global_illumination;
 	XwaModernSdrGamma sdr_gamma;
 	XwaModernPaperWhite paper_white;
 	/* The size of the modern HUD, from XWA_MODERN_HUD_SCALE_MIN to
@@ -201,6 +204,7 @@ enum {
 	XWA_MODERN_VIDEO_OVERRIDE_BLOOM_AMOUNT = 1u << 23,
 	XWA_MODERN_VIDEO_OVERRIDE_FOG_QUALITY = 1u << 24,
 	XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY = 1u << 25,
+	XWA_MODERN_VIDEO_OVERRIDE_GLOBAL_ILLUMINATION = 1u << 26,
 };
 
 typedef void (*XwaModernVideoOptionsApplyFn)(const XwaModernVideoOptions* options);

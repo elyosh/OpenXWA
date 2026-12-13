@@ -567,6 +567,8 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 	static const char* const msaa_names[] = { "off", "2x", "4x", "8x" };
 	const char* hdr_key = "video.hdr_output";
 	const AeronConfigNode* hdr_node;
+	const char* gi_key = "video.global_illumination";
+	const AeronConfigNode* gi_node;
 	int value;
 
 	*override_mask = 0;
@@ -725,6 +727,15 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 		}
 		out->hdr_output = AeronConfigNode_Bool(hdr_node, 0);
 		*override_mask |= XWA_MODERN_VIDEO_OVERRIDE_HDR;
+	}
+
+	gi_node = AeronConfigFile_GetNode(config, gi_key);
+	if (gi_node) {
+		if (AeronConfigNode_Type(gi_node) != AERON_CONFIG_BOOL) {
+			return host_config_error(error, error_size, "invalid video setting '%s'", gi_key);
+		}
+		out->global_illumination = AeronConfigNode_Bool(gi_node, 1);
+		*override_mask |= XWA_MODERN_VIDEO_OVERRIDE_GLOBAL_ILLUMINATION;
 	}
 
 	/* video.sdr_content_gamma accepts 'srgb', '2.2', or '2.4'. Unquoted
@@ -1232,6 +1243,8 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 									error) &&
 		   AeronConfigFile_SetFloat(document, "video.bloom_amount", options->bloom_amount, error) &&
 		   AeronConfigFile_SetBool(document, "video.hdr_output", options->hdr_output, error) &&
+		   AeronConfigFile_SetBool(document, "video.global_illumination", options->global_illumination,
+								   error) &&
 		   AeronConfigFile_SetString(document, "video.sdr_content_gamma", sdr_gamma_names[options->sdr_gamma],
 									 error) &&
 		   AeronConfigFile_SetString(document, "video.paper_white_nits",

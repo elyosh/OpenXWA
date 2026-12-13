@@ -945,6 +945,12 @@ lighting:
   # glows, explosions). Emitters far brighter than lit surfaces are what
   # visibly glow through bloom.
   emissive_scale: 1.0
+global_illumination:
+  # Draws the light that a mod import computed or downloaded: the cockpit
+  # light below, and the light of the models' probes, such as a hangar's
+  # interior light. The Video options have a switch for it, which the
+  # player's config.yaml saves as video.global_illumination.
+  enabled: true
 cockpit_light:
   # The light that the screens and lamps of cockpits and gunner seats cast
   # around them, if the import baked it.

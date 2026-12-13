@@ -354,6 +354,7 @@ void XwaRemaster_GetVideoOptions(XwaModernVideoOptions* out) {
 	out->fog_quality = (XwaModernFogQuality)AeronScene_FogQuality();
 	out->explosion_quality = (XwaModernExplosionQuality)AeronScene_VolumeEffectQuality();
 	out->bloom_amount = XwaRemasterFlight_BloomAmount();
+	out->global_illumination = XwaRemasterFlight_GlobalIllumination();
 	out->hdr_output = XwaRemaster_GetHdrDesired();
 	out->sdr_gamma = XwaRemaster_SdrGammaFromDecode(Aeron_OutputSdrContentGamma());
 	out->paper_white = XwaRemaster_PaperWhiteFromNits(Aeron_OutputPaperWhiteNits());
@@ -394,6 +395,7 @@ void XwaRemaster_SetVideoOptions(const XwaModernVideoOptions* options) {
 	motion_blur.shutter = options->motion_blur_amount;
 	XwaRemasterFlight_SetMotionBlur(&motion_blur);
 	XwaRemasterFlight_SetBloomAmount(options->bloom_amount);
+	XwaRemasterFlight_SetGlobalIllumination(options->global_illumination);
 	AeronScene_SetFogQuality((int)options->fog_quality);
 	AeronScene_SetVolumeEffectQuality((AeronVolumeEffectQuality)options->explosion_quality);
 
@@ -517,6 +519,9 @@ int XwaRemaster_Init(const XwaRemasterInitOptions* options) {
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_EXPLOSION_QUALITY) {
 		video_options.explosion_quality = options->video_options.explosion_quality;
+	}
+	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_GLOBAL_ILLUMINATION) {
+		video_options.global_illumination = options->video_options.global_illumination;
 	}
 	if (video_override_mask & XWA_MODERN_VIDEO_OVERRIDE_HDR) {
 		video_options.hdr_output = options->video_options.hdr_output;

@@ -80,9 +80,9 @@ static int XwaModernVideoOptions_AreEqual(const XwaModernVideoOptions* lhs,
 		   lhs->msaa == rhs->msaa && lhs->motion_blur_quality == rhs->motion_blur_quality &&
 		   lhs->fog_quality == rhs->fog_quality && lhs->explosion_quality == rhs->explosion_quality &&
 		   lhs->motion_blur_amount == rhs->motion_blur_amount && lhs->bloom_amount == rhs->bloom_amount &&
-		   lhs->hdr_output == rhs->hdr_output && lhs->sdr_gamma == rhs->sdr_gamma &&
-		   lhs->paper_white == rhs->paper_white && lhs->hud_scale == rhs->hud_scale &&
-		   lhs->surround.enabled == rhs->surround.enabled &&
+		   lhs->hdr_output == rhs->hdr_output && lhs->global_illumination == rhs->global_illumination &&
+		   lhs->sdr_gamma == rhs->sdr_gamma && lhs->paper_white == rhs->paper_white &&
+		   lhs->hud_scale == rhs->hud_scale && lhs->surround.enabled == rhs->surround.enabled &&
 		   lhs->surround.screen_width_mm == rhs->surround.screen_width_mm &&
 		   lhs->surround.screen_height_mm == rhs->surround.screen_height_mm &&
 		   lhs->surround.bezel_mm == rhs->surround.bezel_mm &&
@@ -103,6 +103,7 @@ void XwaModernVideoOptions_Configure(const XwaModernVideoOptions* options, XwaMo
 
 	g_modernVideoOptions.options = *options;
 	g_modernVideoOptions.options.hdr_output = options->hdr_output != 0;
+	g_modernVideoOptions.options.global_illumination = options->global_illumination != 0;
 	g_modernVideoOptions.options.surround.enabled = options->surround.enabled != 0;
 	g_modernVideoOptions.options.vr_mirror = options->vr_mirror != 0;
 	g_modernVideoOptions.apply = apply;
@@ -124,6 +125,7 @@ int XwaModernVideoOptions_Set(const XwaModernVideoOptions* options) {
 	}
 	normalized = *options;
 	normalized.hdr_output = normalized.hdr_output != 0;
+	normalized.global_illumination = normalized.global_illumination != 0;
 	normalized.surround.enabled = normalized.surround.enabled != 0;
 	normalized.vr_mirror = normalized.vr_mirror != 0;
 	if (XwaModernVideoOptions_AreEqual(&normalized, &g_modernVideoOptions.options)) {

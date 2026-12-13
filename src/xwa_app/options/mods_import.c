@@ -250,13 +250,12 @@ static const char* light_help(void) {
 	const XwaModsPage* p = &g_xwaModsPage;
 	switch (p->baked_light) {
 		case XWA_MODS_LIGHT_DOWNLOAD:
-			return p->light_url[0] ? "Glowing surfaces light the interiors. Downloads this light, and bakes "
-									 "what's missing."
+			return p->light_url[0] ? "Improved cockpit and hangar lighting. Downloads pre-computed data."
 								   : "config.yaml has no download address, so this light is baked.";
 		case XWA_MODS_LIGHT_BAKE:
-			return "Glowing surfaces light the interiors. Baking can take around 30 minutes.";
+			return "Improved cockpit and hangar lighting. Calculations can take around 30 minutes.";
 		default:
-			return "Glowing surfaces don't light the interiors.";
+			return "Improved cockpit and hangar lighting disabled.";
 	}
 }
 
@@ -296,7 +295,7 @@ static void draw_form(void) {
 		AeronUi_Help(ui, "Removes the banding and dithering of the models' 8-bit textures, which have only "
 						 "256 colors. This can take a few minutes.");
 		static const char* const light_names[XWA_MODS_LIGHT_COUNT] = { "Download", "Bake", "Off" };
-		AeronUi_Selector(ui, "Baked Light", &p->baked_light, light_names, XWA_MODS_LIGHT_COUNT);
+		AeronUi_Selector(ui, "Global Illumination", &p->baked_light, light_names, XWA_MODS_LIGHT_COUNT);
 		AeronUi_Help(ui, light_help());
 		if (AeronUi_Toggle(ui, "Keep Authoring Files", &p->keep_authoring))
 			p->checked = 0;

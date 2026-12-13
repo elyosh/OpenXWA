@@ -415,6 +415,9 @@ static struct {
 	XwaFlightPointLightParams plight;
 	XwaFlightPointLightParams plight_default;
 	XwaFlightCockpitLightParams cockpit_light, cockpit_light_default;
+	/* global_illumination.enabled, or the Video options' switch. When it is
+	 * off, no probe set is placed and no cockpit takes its light. */
+	int global_illumination;
 	float explosion_genus_emissive_strength;
 	/* effects.volume_explosions (volume_explosions.h) */
 	XwaFlightVolumeExplosionParams volume_explosions, volume_explosions_default;
@@ -1042,6 +1045,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"point_lights.merge_spot_lights",
 		"effects.volume_explosions",
 		"cockpit_light.enabled",
+		"global_illumination.enabled",
 	};
 	static const char* strings[] = {
 		"presentation.cockpit_fov", "presentation.msaa_depth_prepass",
@@ -2018,6 +2022,7 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		return 0;
 	}
 	AeronScene_SetEmissiveScale(emissive_scale);
+	s.global_illumination = AeronConfigFile_GetBool(cf, "global_illumination.enabled", 0);
 	s.cockpit_light.enabled = AeronConfigFile_GetBool(cf, "cockpit_light.enabled", 0);
 	s.cockpit_light.brightness = (float)AeronConfigFile_GetFloat(cf, "cockpit_light.brightness", 0.0);
 	if (!fl_in_range(s.cockpit_light.brightness, 0.0f, AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)) {
@@ -2390,6 +2395,14 @@ void XwaRemasterFlight_GetShadowAtlasDebug(int* enabled, int* cascade) {
 static int s_probes_enabled = 1;
 static int s_show_probes;
 static float s_probe_light = 1.0f;
+
+int XwaRemasterFlight_GlobalIllumination(void) { return fl_cfg_ensure() ? s.global_illumination : 1; }
+
+void XwaRemasterFlight_SetGlobalIllumination(int enabled) {
+	if (fl_cfg_ensure()) {
+		s.global_illumination = enabled != 0;
+	}
+}
 
 void XwaRemasterFlight_SetProbes(int enabled) { s_probes_enabled = enabled != 0; }
 
@@ -5967,7 +5980,8 @@ static void fl_place_probe_sets(AeronCommandBuffer* cmd, const XwaSnapshot* snap
 	/* The explosions and projectiles have no probes. */
 	static const XwaFlightObjectList lists[] = { XWA_SNAP_LIST_CRAFT, XWA_SNAP_LIST_DEBRIS,
 												 XWA_SNAP_LIST_TRANSIENT };
-	for (uint32_t li = 0; s_probes_enabled && li < sizeof lists / sizeof lists[0]; li++) {
+	const int place = s.global_illumination && s_probes_enabled;
+	for (uint32_t li = 0; place && li < sizeof lists / sizeof lists[0]; li++) {
 		for (uint32_t li_k = 0; li_k < snap->flight_list_count[lists[li]]; li_k++) {
 			const uint32_t i = snap->flight_lists[lists[li]][li_k];
 			const XwaFlightObject* f = &snap->flight_objects[i];
@@ -6962,7 +6976,7 @@ static void fl_submit_hyperspace_cockpit(AeronCommandBuffer* cmd, XwaRemasterAss
 	memcpy(inst.prev_transform, m, sizeof m);
 	inst.zero_velocity = 1;
 	inst.cull_mode = AERON_CULL_BACK;
-	inst.emissive_light = s.cockpit_light.enabled ? 1 : 0;
+	inst.emissive_light = s.global_illumination && s.cockpit_light.enabled;
 	inst.anim = player_f ? fl_object_anim(player_f) : NULL;
 	AeronSceneMeshTable* tb = fl_table_peek();
 	XwaRemasterCockpitControls controls;
@@ -9981,7 +9995,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 			inst.screens_to_layer = s.hyperspace_in_world ? 1 : 0;
 			/* The light of its lit surfaces. Gunner seats draw here too, with
 			 * their own model. */
-			inst.emissive_light = s.cockpit_light.enabled ? 1 : 0;
+			inst.emissive_light = s.global_illumination && s.cockpit_light.enabled;
 			inst.anim = player_f ? fl_object_anim(player_f) : NULL;
 			AeronSceneMeshTable* tb = fl_table_peek();
 			XwaRemasterCockpitControls controls;
