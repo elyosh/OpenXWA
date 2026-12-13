@@ -7,6 +7,11 @@
  * resources/remaster/interior_light.yaml gives the light strength, and the
  * settings of the hangars whose bay the search gets wrong.
  *
+ * The models that the settings file lists under `tunnels` get the same bake,
+ * such as the segments of the Death Star tunnel
+ * (docs/death_star_tunnel_light_plan.md). A tunnel needs no bay search. The
+ * code below calls every model a hangar, tunnels included.
+ *
  * The bake writes into the models that the models step made. When that step
  * reuses the previous import's models, the hangars still have the previous
  * import's bake. The input hash leaves out what the bake wrote, so a hangar
@@ -25,6 +30,7 @@
  * opens the GPU.
  */
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,7 +91,7 @@ static AeronEmissiveLightGpu* bake_gpu(HangarQueue* queue) {
 	return gpu;
 }
 
-/* One hangar's model. */
+/* Holds one model to light: a hangar or a tunnel. */
 typedef struct Hangar {
 	const char* key;
 	char path[IMPORT_PATH_CAP]; /* the GLB */
@@ -121,8 +127,31 @@ static bool add_hangar_models(const cJSON* node, char*** keys, size_t* count) {
 	return true;
 }
 
-/* Lists the hangar models, sorted. Reports a failure. */
-static bool list_hangars(ImportContext* ctx, char*** keys, size_t* count) {
+/* Adds to `keys` the tunnel models of `settings` that the mod has in
+ * `models_dir`. */
+static bool add_tunnels(const InteriorSettings* settings, const char* models_dir, char*** keys,
+						size_t* count) {
+	const uint32_t tunnels = interior_settings_tunnel_count(settings);
+	for (uint32_t i = 0; i < tunnels; ++i) {
+		/* The models' files have lower-case names. */
+		char key[IMPORT_KEY_CAP], path[IMPORT_PATH_CAP];
+		const char* name = interior_settings_tunnel_name(settings, i);
+		size_t length = 0;
+		for (; name[length] && length + 1 < sizeof key; ++length)
+			key[length] = (char)tolower((unsigned char)name[length]);
+		key[length] = '\0';
+		if (name[length] || !PathFormat(path, sizeof path, "%s/%s.glb", models_dir, key) || !IsFile(path))
+			continue;
+		if (!add_key(keys, count, key))
+			return false;
+	}
+	return true;
+}
+
+/* Lists the hangar models and the tunnel models that the mod has, sorted.
+ * `settings` names the tunnels, and can be NULL. Reports a failure. */
+static bool list_hangars(ImportContext* ctx, const InteriorSettings* settings, const char* models_dir,
+						 char*** keys, size_t* count) {
 	char path[IMPORT_PATH_CAP], error[512];
 	*keys = NULL;
 	*count = 0;
@@ -135,7 +164,8 @@ static bool list_hangars(ImportContext* ctx, char*** keys, size_t* count) {
 		Import_Failed(ctx, "The interior light can't be baked: %s", error);
 		return false;
 	}
-	const bool ok = add_key(keys, count, STOCK_HANGAR) && add_hangar_models(root, keys, count);
+	const bool ok = add_key(keys, count, STOCK_HANGAR) && add_hangar_models(root, keys, count) &&
+					add_tunnels(settings, models_dir, keys, count);
 	cJSON_Delete(root);
 	if (!ok) {
 		FreeList(*keys, *count);
@@ -312,10 +342,11 @@ static void warn_problems(const HangarQueue* queue, const char* key, const Inter
 				  key, reasons, advice);
 }
 
-/* Gives hangar `h` its interior light: from the previous import, else from
- * a light pack, else from a bake. Logs a line about it. The calling thread
- * holds back its messages. Returns false after an error, which the caller
- * reports. A hangar that has no bay or no lit surface isn't an error. */
+/* Gives hangar or tunnel `h` its interior light: from the previous import,
+ * else from a light pack, else from a bake. Logs a line about it. The
+ * calling thread holds back its messages. Returns false after an error,
+ * which the caller reports. A hangar that has no bay or no lit surface isn't
+ * an error. */
 static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 	ImportContext* ctx = queue->ctx;
 	const uint64_t start = Aeron_NowUs();
@@ -328,18 +359,20 @@ static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 					  h->key);
 		return false;
 	}
+	const char* without_entry =
+		entry.tunnel ? "the tunnels' settings" : "the default settings and the bay search";
 	if (!geometry && entry.name_entries > 0)
 		ToolLog_Write(TOOL_LOG_WARNING,
 					  "%s: the installation has no OPT file for this model, so the %s that %s has for its "
-					  "name can't apply to it. It gets the default settings and the bay search",
-					  h->key, entry.name_entries == 1 ? "entry" : "entries", queue->settings_path);
+					  "name can't apply to it. It gets %s",
+					  h->key, entry.name_entries == 1 ? "entry" : "entries", queue->settings_path,
+					  without_entry);
 	else if (!entry.matched && entry.name_entries > 0)
 		ToolLog_Write(
 			TOOL_LOG_WARNING,
-			"%s: %s has %u %s for this model's name, but none for its geometry \"%016llx\". It gets "
-			"the default settings and the bay search",
+			"%s: %s has %u %s for this model's name, but none for its geometry \"%016llx\". It gets %s",
 			h->key, queue->settings_path, entry.name_entries, entry.name_entries == 1 ? "entry" : "entries",
-			(unsigned long long)geometry);
+			(unsigned long long)geometry, without_entry);
 	uint64_t hash[2];
 	const bool hashed = interior_light_input_hash(ctx->denoiser_hash, h->bytes, h->size, queue->effects_dir,
 												  &entry, NULL, hash);
@@ -459,8 +492,8 @@ static bool bake_hangar(HangarQueue* queue, Hangar* h) {
 		case INTERIOR_LIGHT_DARK:
 			if (found == INTERIOR_FOUND)
 				ToolLog_Write(TOOL_LOG_INFO,
-							  "%s: no lit surface lights the bay, so it gets no interior light%s", h->key,
-							  above);
+							  "%s: no lit surface lights the %s, so it gets no interior light%s", h->key,
+							  entry.tunnel ? "tunnel" : "bay", above);
 			break;
 		case INTERIOR_LIGHT_FAILED:
 			break;
@@ -500,7 +533,7 @@ static int bake_worker(void* user) {
 		if (!ok && queue->bake)
 			Import_Failed(queue->ctx,
 						  "The interior light of %s couldn't be baked. To import the mod without baked "
-						  "light, set Baked Light to Off.",
+						  "light, set Global Illumination to Off.",
 						  h.key);
 		else if (!ok)
 			Import_Failed(queue->ctx, "The old interior light of %s couldn't be removed.", h.key);
@@ -509,6 +542,24 @@ static int bake_worker(void* user) {
 			Import_Advance(queue->ctx, 1, -1);
 	}
 	return 0;
+}
+
+int ImportInteriorLight_TunnelCount(ImportContext* ctx, const ImportModel* models, size_t count,
+									bool models_reused) {
+	char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP], error[512];
+	if (!PathFormat(path, sizeof path, "%s/remaster/interior_light.yaml", ctx->options->resources))
+		return 0;
+	InteriorSettings* settings = interior_settings_load(path, error, sizeof error);
+	int tunnels = 0;
+	for (size_t i = 0; settings && i < count; ++i) {
+		InteriorEntry entry;
+		interior_settings_entry(settings, models[i].key, 0, &entry);
+		if (entry.tunnel)
+			tunnels += !(models_reused && PathFormat(step, sizeof step, "interior-light/%s", models[i].key) &&
+						 ImportReuse_Has(ctx, step));
+	}
+	interior_settings_free(settings);
+	return tunnels;
 }
 
 void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
@@ -529,19 +580,21 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 		Import_Failed(ctx, "The interior light can't be baked: the mod's path is too long.");
 		return;
 	}
-	InteriorSettings* settings = NULL;
-	if (bake) {
-		char error[512];
-		settings = interior_settings_load(settings_path, error, sizeof error);
-		if (!settings) {
-			Import_Failed(ctx, "The interior light can't be baked: %s", error);
-			return;
-		}
+	/* With the bake off, the settings still give the tunnels' names, because
+	 * the tunnels' old bakes must be removed too. */
+	char error[512];
+	InteriorSettings* settings = interior_settings_load(settings_path, error, sizeof error);
+	if (!settings && bake) {
+		Import_Failed(ctx, "The interior light can't be baked: %s", error);
+		return;
 	}
+	if (!settings)
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s. The tunnels that the previous import baked keep their interior light", error);
 	char** keys = NULL;
 	size_t count = 0;
 	AeronMutex *log_lock = NULL, *gpu_lock = NULL;
-	if (!list_hangars(ctx, &keys, &count))
+	if (!list_hangars(ctx, settings, models_dir, &keys, &count))
 		goto done;
 	if (!(log_lock = Aeron_MutexCreate()) || !(gpu_lock = Aeron_MutexCreate())) {
 		Import_Failed(ctx, "The interior light can't be baked: the computer ran out of memory.");

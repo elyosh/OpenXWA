@@ -325,16 +325,25 @@ uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint
 bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
 
 /* Bakes the interior light of the hangar models that flight/hangars.yaml
- * names, and of the stock hangar (interior_light.c). Each hangar's step
- * reuses the previous import's bake when its inputs haven't changed.
- * `models_reused` tells that the models step reused the previous import's
- * models, which then still have that import's bake. With the bake turned
- * off, it only removes these old bakes. Sets the phase's total to the
- * hangars. Reports a failure when the bake can't run at all, such as without
- * a GPU. A hangar whose light can't be baked is a failure too. A hangar
- * that has no bay or no lit surface isn't a failure: it gets no interior
- * light. */
+ * names, of the stock hangar, and of the tunnel models that
+ * resources/remaster/interior_light.yaml lists (interior_light.c). A model's
+ * step reuses the previous import's bake when its inputs haven't changed.
+ * `models_reused` is true when the models step reused the previous import's
+ * models, which still have that import's bake. With the bake turned off,
+ * the function only removes these old bakes. It sets the phase's total to
+ * the number of these models. It reports a failure when the bake can't run
+ * at all, such as without a GPU, or when a model's light can't be baked. A
+ * hangar with no bay, or a model with no lit surface, is not a failure: it
+ * gets no interior light. */
 void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused);
+
+/* Counts the tunnel models in `models` that this import must light, for the
+ * time estimate. A model is a tunnel when the settings file lists it. With
+ * `models_reused`, a tunnel that has a step from the previous import doesn't
+ * count. Returns 0 when the settings file can't be read.
+ * ImportInteriorLight_Run reports that error. */
+int ImportInteriorLight_TunnelCount(ImportContext* ctx, const ImportModel* models, size_t count,
+									bool models_reused);
 
 /* Copies the videos, sounds, movies and fonts that the mod's files name. */
 void ImportCopies_Run(ImportContext* ctx);

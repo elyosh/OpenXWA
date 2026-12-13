@@ -7,9 +7,9 @@
  * key of each light bake, as the hash of its step, and the model file that
  * the bake wrote. The steps are `light/<model>` for the emissive light of
  * the cockpits and `interior-light/<model>` for the interior light of the
- * hangars. The export takes the light out of that file and writes it as
- * <folder>/<key>.aelp. A step with no file is a bake that found no light,
- * and its pack only says that.
+ * hangars and the tunnels. The export takes the light out of that file and
+ * writes it as <folder>/<key>.aelp. A step with no file is a bake that found
+ * no light, and its pack only says that.
  *
  * It also writes the mod's list file, with one line per pack: its key, its
  * bake, its model and its size in bytes. The importer never reads that

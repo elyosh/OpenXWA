@@ -70,6 +70,10 @@ enum {
 	COST_INTERIOR_MS = 4100,          /* interior light phase, per hangar that is baked */
 	COST_INTERIOR_DOWNLOAD_MS = 1270, /* the same when the light is downloaded: a pack of 7.6 MiB */
 	COST_COPIES_MS = 1500,            /* the whole phase */
+	/* A tunnel is larger than a hangar, so its interior light costs more to
+	 * bake. Its pack is about 12 MiB. */
+	COST_TUNNEL_MS = 18000,
+	COST_TUNNEL_DOWNLOAD_MS = 1950,
 };
 
 /* XwaModImport_Remaining gives no estimate before 10 seconds. */
@@ -980,8 +984,8 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * `reused`. Otherwise the estimate counts every cockpit light as made
  * again, because a light is reused only when its model comes out the same,
  * which isn't known in advance. The same goes for the interior light of the
- * hangars, which costs nothing only when the models were reused and the
- * previous import made it.
+ * hangars and the tunnels, which costs nothing only when the models were
+ * reused and the previous import made it.
  *
  * When the import downloads the light packs, a light costs a download, and
  * a bake otherwise. The estimate takes it that the server has every pack,
@@ -1026,9 +1030,13 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 			hangars += !(reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
 						 ImportReuse_Has(ctx, step));
 	}
+	const long long tunnels = ctx->options->bake_interior_light
+								  ? ImportInteriorLight_TunnelCount(ctx, models, model_count, reused)
+								  : 0;
 	const bool download = ImportLightSource_Enabled(ctx);
 	const long long light_ms = download ? COST_LIGHT_DOWNLOAD_MS : COST_LIGHT_MS;
 	const long long interior_ms = download ? COST_INTERIOR_DOWNLOAD_MS : COST_INTERIOR_MS;
+	const long long tunnel_ms = download ? COST_TUNNEL_DOWNLOAD_MS : COST_TUNNEL_MS;
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
@@ -1038,7 +1046,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
-		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms,
+		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms + tunnels * tunnel_ms,
 		[XWA_MOD_IMPORT_FRONTEND] = menu_mb * COST_MENU_ART_MS,
 		[XWA_MOD_IMPORT_FLIGHT] = flight_mb * COST_FLIGHT_ART_MS,
 		[XWA_MOD_IMPORT_COPIES] = COST_COPIES_MS,

@@ -41,7 +41,7 @@
  *                    the import
  *   --skip-interior-light
  *                    don't bake the light that the lit surfaces of the
- *                    hangars cast in their bays
+ *                    hangars and the tunnels cast inside them
  *   --skip-texture-restore
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering

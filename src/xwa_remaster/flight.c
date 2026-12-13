@@ -5969,8 +5969,10 @@ static void fl_probe_tint(const XwaSnapshot* snap, float rgb[3]) {
 
 /* Places a probe set on each drawn object whose model mesh has probes,
  * closest to the camera first, up to the scene's limit. The instance of
- * each owner object uses its own set. Other instances use the first set
- * whose bounds they overlap, so the closest set wins where sets meet. */
+ * each owner object uses its own set. The scene picks the set of every
+ * other instance: the set whose box the instance is in. Where boxes
+ * overlap, it picks the set whose centre is nearest
+ * (AeronSceneMeshInstance.probe_set_owner). */
 static void fl_place_probe_sets(AeronCommandBuffer* cmd, const XwaSnapshot* snap) {
 	const XwaFlightCamera* cam = &snap->flight_camera;
 	AeronProbeSet* sets[AERON_SCENE_MAX_PROBE_SETS];
@@ -9811,6 +9813,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		 * animated light is for the cockpit only. */
 		inst.emissive_light =
 			inst.probe_set_owner && inst.mesh->emissive_light && inst.mesh->emissive_light->is_static;
+		/* The lightmap only covers the full-detail level. A tunnel segment
+		 * at a lower level would fall back to its grid, and the light on its
+		 * walls would change with the level. There are few segments, so
+		 * they keep full detail. */
+		inst.full_detail = inst.emissive_light && f->genus == XWA_SNAP_GENUS_DS_TUNNEL;
 		XwaRemasterSkins_CheckMarkings(inst.mesh, inst.variant);
 		if (scene_lighting.hangar_override && (int32_t)f->slot == cam->hangar_launch_ref_obj_idx) {
 			/* The enclosed backdrop contains the implied ceiling emitter.

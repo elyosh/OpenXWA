@@ -240,7 +240,7 @@ static int bake_worker(void* user) {
 			Aeron_AtomicAdd(&queue->failed, 1);
 			Import_Failed(queue->ctx,
 						  "The emissive light of %s couldn't be baked. To import the mod without baked "
-						  "light, set Baked Light to Off.",
+						  "light, set Global Illumination to Off.",
 						  queue->keys[i]);
 		}
 		Aeron_MutexUnlock(queue->log_lock);

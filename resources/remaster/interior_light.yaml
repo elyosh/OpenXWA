@@ -2,8 +2,14 @@
 # lights the hangars it imports with their own emissive surfaces.
 #
 # light_strength multiplies the light from the emissive surfaces. It can be
-# at most 16. Changing it doesn't need a new bake: the next import updates
+# at most 64. Changing it doesn't need a new bake: the next import updates
 # the hangars.
+#
+# tunnels lists the models that are tunnels: closed tubes and rooms that are
+# open at their ends, such as the segments of the Death Star tunnel. A model
+# with one of these names is a tunnel whatever its geometry, so the list has
+# no geometry hashes. tunnels.light_strength is the light strength of these
+# models. An entry under models can still give a tunnel its own settings.
 #
 # Under models, each model name has a list of entries. Each entry has the
 # geometry hash of a model, and only applies to the model with that hash.
@@ -26,6 +32,31 @@
 # - light_strength: a light strength for this model only.
 
 light_strength: 7
+
+tunnels:
+  # The lit panels of the tunnel's walls are small and far from the flying
+  # space, so they need more strength than a hangar's lights.
+  light_strength: 32
+  models:
+    - dssquaretube01
+    - dsbasement
+    - dsbasement01
+    - dsbasement02
+    - dsalphawalls
+    - dsalphawalls01
+    - dsalphawalls02
+    - ds3layertube
+    - dsboxinbox1
+    - dsboxinbox2
+    - dsboxinbox3
+    - dsbigtube
+    - dstriroom
+    - dsreactorroomtube
+    - dsangletube
+    - dsynottube
+    - dsdeadend
+    - dsaccelchamber
+    - dsfocuschamber
 
 models:
   # The search leaks out through the door, into the covered area in front of
