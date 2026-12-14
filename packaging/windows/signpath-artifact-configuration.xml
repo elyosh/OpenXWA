@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A copy of the artifact configuration of the openxwa project in the SignPath
+  console. SignPath doesn't read this file.
+
+  The outer zip file is the workflow artifact that CI uploads. The DLLs are
+  third-party libraries, which SignPath Foundation's certificate must not
+  sign.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <zip-file path="openxwa-${version}-windows-x86_64-release.zip">
+      <pe-file path="openxwa-${version}-windows-x86_64-release/OpenXWA.exe"
+               product-name="OpenXWA" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+    </zip-file>
+    <zip-file path="openxwa-${version}-windows-x86_64-debug.zip">
+      <pe-file path="openxwa-${version}-windows-x86_64-debug/OpenXWA.exe"
+               product-name="OpenXWA" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+    </zip-file>
+  </zip-file>
+</artifact-configuration>

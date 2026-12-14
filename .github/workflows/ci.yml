@@ -56,6 +56,9 @@ jobs:
   windows:
     name: Windows ${{ matrix.build-type }}
     runs-on: ubuntu-latest
+    # Both builds set the same value.
+    outputs:
+      version: ${{ steps.sha.outputs.short }}
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +98,52 @@ jobs:
           name: openxwa-windows-x86_64-${{ matrix.build-type == 'Debug' && 'debug' || 'release' }}
           path: build/artifacts/*.zip
           if-no-files-found: error
+
+  # Signs the game packages with SignPath's test certificate. Windows doesn't
+  # trust that certificate, so the development build stays unsigned. Forks
+  # don't have the SIGNPATH_ORGANIZATION_ID variable and skip the job.
+  test-sign-windows:
+    name: Test-sign Windows packages
+    if: github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: windows-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openxwa-windows-x86_64-*
+          path: packages
+          merge-multiple: true
+
+      # SignPath takes one workflow artifact for each signing request, so the
+      # two game packages go into one artifact.
+      - name: Upload packages to sign
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-x86_64
+          path: |
+            packages/openxwa-*-windows-x86_64-release.zip
+            packages/openxwa-*-windows-x86_64-debug.zip
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Submit signing request
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: openxwa
+          signing-policy-slug: test-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          parameters: |
+            version: ${{ toJSON(needs.windows.outputs.version) }}
 
   macos:
     name: macOS ${{ matrix.build-type }}
