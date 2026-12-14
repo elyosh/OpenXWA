@@ -126,7 +126,7 @@ jobs:
         id: unsigned
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-windows-x86_64
+          name: signpath-windows-x86_64
           path: |
             packages/openxwa-*-windows-x86_64-release.zip
             packages/openxwa-*-windows-x86_64-debug.zip
