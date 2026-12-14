@@ -7061,6 +7061,23 @@ static void fl_draw_present_scene(AeronRenderPass* pass, AeronScenePresentChain*
 		/*bar_y_uv=*/1.0f, present_tint, /*src_coverage=*/0, mesh, s.flat_cropped ? flat_source : NULL);
 }
 
+/* Returns 1 when the selected debug view writes display colours into the
+ * scene image instead of radiance. */
+static int fl_debug_view_has_display_colors(void) {
+	if (s.ssao.ssao_debug_viz || s.mb_velocity_viz || s.plight.cluster_debug || s.shadows.debug_cascades ||
+		s.shadow_debug_atlas) {
+		return 1;
+	}
+	/* These material terms are plain values: G, N.V, N.L, the normal, the
+	 * view vector, signed N.V, the cockpit light texels and the sky
+	 * visibility. The other terms are radiance and need the exposure. The
+	 * numbers are the isolate modes of scene_pbr_mesh_impl.hlsli. */
+	XwaShipPbrTuning tuning;
+	XwaRemasterShip_GetPbrTuning(&tuning);
+	const int term = (int)tuning.debug_isolate_term;
+	return (term >= 3 && term <= 8) || term == 12 || term == 14;
+}
+
 /* Sets the chain's debug view from the flight settings. */
 static void fl_set_present_debug(AeronScenePresentChain* chain) {
 	/* The weight view needs the meter, which the map doesn't run. */
@@ -7068,6 +7085,11 @@ static void fl_set_present_debug(AeronScenePresentChain* chain) {
 	if (debug.view == AERON_SCENE_PRESENT_METER_WEIGHT &&
 		(s.map_present || !AeronScene_GetMeterDebug(s.scene, &debug))) {
 		debug.view = AERON_SCENE_PRESENT_IMAGE;
+	}
+	/* Show display colours as they are. The exposure, the bloom and the
+	 * tonemap would change them. */
+	if (debug.view == AERON_SCENE_PRESENT_IMAGE && fl_debug_view_has_display_colors()) {
+		debug.view = AERON_SCENE_PRESENT_DISPLAY_COLORS;
 	}
 	AeronScenePresentChain_SetDebug(chain, &debug);
 }
