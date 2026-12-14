@@ -152,3 +152,17 @@ Platform-specific instructions are available for
 [Windows](packaging/windows/README.md),
 [macOS](packaging/macos/README.md), and
 [Linux](packaging/linux/README.md).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [Adrien Moulin](https://github.com/elyosh)
+- Approvers: [Adrien Moulin](https://github.com/elyosh)
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or
+operating it.
