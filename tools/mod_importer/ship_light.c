@@ -4,10 +4,8 @@
  * sees. The bake writes both into a lightmap of the model
  * (aeron/tools/gltf_cook/ship_light.h).
  *
- * The models that get the bake are the mod's flight models that are at
- * least SHIP_LIGHT_MIN_LENGTH long, except:
- * - the cockpits, the gunner seats and the exterior views of the player's
- *   craft, which have the cockpit light or none;
+ * The models that get the bake are the mod's flight models, except:
+ * - the cockpits and the gunner seats, which have the cockpit light;
  * - the hangars and the tunnels of the interior light phase;
  * - the models of the Death Star's interior, whose names start with "ds".
  *   They are closed rooms and tubes, and parts of them. Inside a closed
@@ -35,7 +33,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "aeron/asset/flight_model.h"
 #include "cook_model.h"
 #include "gltf_json.h"
 #include "import_internal.h"
@@ -43,11 +40,6 @@
 #include "model_conversion.h"
 #include "ship_light.h"
 #include "xwau_mat.h"
-
-/* A model gets the bake when the longest side of its box is at least this
- * long, in metres. A smaller craft has few lit surfaces, and they light
- * little of its hull. */
-#define SHIP_LIGHT_MIN_LENGTH 40.0f
 
 #define STEP_PREFIX "ship-light"
 
@@ -63,7 +55,7 @@ typedef struct ShipBake {
 /* Returns whether a model with this name can get the bake. The interior
  * light phase's models are left out separately. */
 static bool name_fits(const char* key) {
-	return !ModelConversion_SeenClose(key) && strncmp(key, "ds", 2) != 0;
+	return !ModelConversion_GetsEmissiveLight(key) && strncmp(key, "ds", 2) != 0;
 }
 
 /* Removes an old ship light from the model: one that came with the models
@@ -240,20 +232,6 @@ int ImportShipLight_Count(ImportContext* ctx, const ImportModel* models, size_t 
 	return ships;
 }
 
-/* Returns the longest side of the model's box, in metres, from its JSON
- * chunk. Returns 0 when the JSON doesn't give the box. */
-static float model_length(const char* json, size_t size) {
-	AeronFlightBounds bounds;
-	if (!Aeron_FlightModelReadDescriptorBounds(json, size, &bounds))
-		return 0.0f;
-	float length = bounds.max.x - bounds.min.x;
-	if (bounds.max.y - bounds.min.y > length)
-		length = bounds.max.y - bounds.min.y;
-	if (bounds.max.z - bounds.min.z > length)
-		length = bounds.max.z - bounds.min.z;
-	return length;
-}
-
 void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 	const bool bake = ctx->options->bake_ship_light;
 	/* Without the bake, only reused models can have a ship light to
@@ -284,27 +262,20 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 		name[length - 4] = '\0';
 		bool wanted = bake && name_fits(name) &&
 					  !bsearch(&name, interiors, interior_count, sizeof *interiors, CompareStrings);
-		/* A model that doesn't get the bake only matters when it can have
-		   an old ship light. */
-		if (!wanted && !models_reused)
-			continue;
-		size_t size = 0;
-		char* json = GltfJson_Read(path, &size);
-		if (!json)
-			continue;
-		if (wanted) {
-			const float model = model_length(json, size);
-			if (model <= 0.0f)
-				ToolLog_Write(TOOL_LOG_DETAIL, "%s: its JSON doesn't give its size, so it gets no ship light",
-							  name);
-			wanted = model >= SHIP_LIGHT_MIN_LENGTH;
+		/* A model that doesn't get the bake only matters when it has an old
+		   ship light, which only reused models can have. */
+		bool old_light = false;
+		if (!wanted && models_reused) {
+			size_t size = 0;
+			char* json = GltfJson_Read(path, &size);
+			old_light = json && ship_light_json_has_light(json, size);
+			free(json);
 		}
-		if (wanted || (models_reused && ship_light_json_has_light(json, size))) {
+		if (wanted || old_light) {
 			ok = ArrayGrow((void**)&keys, count, sizeof *keys) && (keys[count] = StrDup(name));
 			if (ok)
 				baked[count++] = wanted;
 		}
-		free(json);
 	}
 	if (!ok) {
 		Import_Failed(ctx, "The ship light can't be baked: the computer ran out of memory.");

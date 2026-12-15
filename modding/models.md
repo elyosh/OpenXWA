@@ -760,17 +760,19 @@ while the probes light the scene, so their light isn't counted twice.
 
 The lit surfaces of a ship, such as its windows and the lights of its
 hangar bay, light the hull around them. The game doesn't compute this light
-while it draws. It reads it from a lightmap that a bake writes into the
-cooked `.glb`. The lightmap also holds how much of the sky each point of
-the hull sees. The game uses that to shade the hull's recesses, in place of
-its screen-space ambient occlusion.
+while it draws. A bake writes it into the cooked `.glb` as a lightmap. The
+lightmap also holds how much of the sky each point of the hull sees. The
+game uses that to shade the hull's recesses, in place of its screen-space
+ambient occlusion.
 
-The [importer](importer.md) bakes the ship light of each model of the mod
-that is at least 40 m long, your own models included. It leaves out:
+The [importer](importer.md) bakes the ship light of each model of the mod,
+your own models included. It leaves out:
 
-- cockpits, gunner seats and exterior views;
+- cockpits and gunner seats, which have their own baked light;
 - hangars and tunnels, which get their light from their probes;
 - the models of the Death Star's interior, whose names start with `ds`.
+  Inside a closed room no point sees the sky, so the bake would remove
+  the room's ambient light.
 
 To bake a model that you cook yourself:
 
@@ -787,17 +789,18 @@ What the bake does with the model:
 - **Tags.** A material that the game can hide in flight must give no
   light, or its light would stay on the hull without its source. The
   importer leaves out every material that has a
-  [tag](materials.md#tags), except the `illumination` tag of its own
-  models, which only turns their light off. With the cooker, list the tags
-  to leave out in `--skip-tags`.
+  [tag](materials.md#tags), except `illumination`: the game never hides
+  that tag's materials, it only turns their light off
+  ([`surfaces`](craft.md#surfaces)). With the cooker, list the tags to
+  leave out in `--skip-tags`.
 - **Detail.** The lightmap covers the full-detail level of the model. The
-  lower levels are drawn without it.
+  lower levels are drawn without it. On a ship several kilometres long,
+  one texel covers a few metres, so the light is soft.
 - **Other baked light.** A model that already has a baked lightmap, such
   as a hangar or a cockpit that the importer lit, keeps it and gets no
   ship light.
 - **No lit surface.** The model still gets the lightmap, which then only
   shades its recesses.
-- **Size.** A model that is too large for a lightmap gets none.
 
 The game turns the ship light off on a disabled craft when one of the
 model's tags has `dark_when_disabled` in the

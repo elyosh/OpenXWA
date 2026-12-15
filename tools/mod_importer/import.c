@@ -74,12 +74,13 @@ enum {
 	 * bake. Its pack is about 12 MiB. */
 	COST_TUNNEL_MS = 18000,
 	COST_TUNNEL_DOWNLOAD_MS = 1950,
-	/* Ship light phase, per model that its name doesn't leave out. About
-	 * half of these models are too small for the bake and cost nothing, and
-	 * the rate is the average over all of them. It was measured on XWAU2025
-	 * only: 688 s for 280 models, and 150 MiB of packs. */
-	COST_SHIP_MS = 2450,
-	COST_SHIP_DOWNLOAD_MS = 90,
+	/* Ship light phase, per model that its name doesn't leave out. The
+	 * bake's rate is an estimate from bakes of single XWAU2025 models. The
+	 * download's rate is for a pack of 1.1 MiB, which is also an estimate.
+	 * No import has measured them since the bake covers the small models
+	 * and fills the largest lightmap. */
+	COST_SHIP_MS = 4200,
+	COST_SHIP_DOWNLOAD_MS = 180,
 };
 
 /* XwaModImport_Remaining gives no estimate before 10 seconds. */
