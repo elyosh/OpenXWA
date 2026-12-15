@@ -811,6 +811,10 @@ model's tags has `dark_when_disabled` in the
 [`surfaces`](craft.md#surfaces) setting. The `ship_light` group of
 `config.yaml` turns the light on or off and sets its brightness.
 
+In a hangar scene, ships are drawn without their ship light. The hangar's
+own light is on them, and the game shades them with its screen-space
+ambient occlusion, which also sees the floor and the walls around them.
+
 ## Cooked files
 
 The cooker, `aeron_gltf_cook`, turns a `.gltf` and its PNG textures into

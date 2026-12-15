@@ -964,7 +964,9 @@ ship_light:
   # bay, light the ship itself. Where the hull covers the sky, such as inside
   # a bay, it also hides the ambient light, the environment and its
   # reflections, and these ships get no screen-space ambient occlusion. This
-  # only works on models whose import baked that light.
+  # only works on models whose import baked that light. Hangar scenes don't
+  # use it: the hangar lights the ships there, and they get screen-space
+  # ambient occlusion.
   enabled: true
   # Multiplies that light. 1 is physically correct for the lit surfaces as
   # they are drawn, but it is too weak to see. 0 to 16.

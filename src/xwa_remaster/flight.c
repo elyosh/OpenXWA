@@ -9879,11 +9879,17 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		/* A model with its probes, such as a hangar, takes the static
 		 * lightmap that the interior light bake gives it. A ship takes the
 		 * one that the ship light bake gives it, which needs no probes. The
-		 * cockpit's animated light is for the cockpit only. */
+		 * cockpit's animated light is for the cockpit only.
+		 *
+		 * A ship in a hangar scene draws without its ship light. The bake
+		 * only knows the ship, so its occlusion misses the floor and the
+		 * walls next to it, which screen-space ambient occlusion sees. The
+		 * hangar's probes also light the ship there. */
 		const AeronEmissiveLightSet* lightmap = inst.mesh->emissive_light;
 		if (lightmap && lightmap->is_static && lightmap->with_probes) {
 			inst.emissive_light = inst.probe_set_owner != 0;
-		} else if (lightmap && lightmap->is_static && s.global_illumination && s.ship_light.enabled) {
+		} else if (lightmap && lightmap->is_static && s.global_illumination && s.ship_light.enabled &&
+				   !cam->in_hangar) {
 			inst.emissive_light = 1;
 			/* The `dark_when_disabled` tags all go dark together, when none
 			 * of the craft's systems work. The baked light comes from their
