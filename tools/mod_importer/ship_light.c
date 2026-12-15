@@ -186,9 +186,10 @@ static LightResult give_light(LightPhase* phase, LightModel* m, const ShipBake* 
 			ToolLog_Write(TOOL_LOG_INFO, "%s: ship light baked in %.1f s%s: %s", m->key, report.seconds,
 						  above, report.summary);
 			break;
-		case SHIP_LIGHT_DARK:
-			ToolLog_Write(TOOL_LOG_DETAIL, "%s: no lit surface lights the ship, so it gets no ship light%s",
-						  m->key, above);
+		case SHIP_LIGHT_NO_SURFACE:
+			ToolLog_Write(TOOL_LOG_DETAIL,
+						  "%s: no surface of the model can get texels, so it gets no ship light%s", m->key,
+						  above);
 			break;
 		case SHIP_LIGHT_KEPT:
 			ToolLog_Write(TOOL_LOG_INFO, "%s: the model has the light of another bake, so it keeps it%s",

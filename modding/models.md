@@ -795,9 +795,9 @@ What the bake does with the model:
 - **Other baked light.** A model that already has a baked lightmap, such
   as a hangar or a cockpit that the importer lit, keeps it and gets no
   ship light.
-- **Size.** A model with no lit surface gets no lightmap, and no sky
-  occlusion either. A model that is too large for a lightmap gets none
-  either.
+- **No lit surface.** The model still gets the lightmap, which then only
+  shades its recesses.
+- **Size.** A model that is too large for a lightmap gets none.
 
 The game turns the ship light off on a disabled craft when one of the
 model's tags has `dark_when_disabled` in the
