@@ -752,6 +752,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/import.c
         tools/mod_importer/interior_light.c
         tools/mod_importer/light_export.c
+        tools/mod_importer/light_phase.c
         tools/mod_importer/light_source.c
         tools/mod_importer/log.c
         tools/mod_importer/models.c
