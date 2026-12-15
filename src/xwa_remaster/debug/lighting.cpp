@@ -178,6 +178,37 @@ static void xwa_window_probes(void*) {
 						  (double)stats.bytes / (1024.0 * 1024.0));
 	}
 
+	ImGui::SeparatorText("Ship light");
+	XwaFlightShipLightParams ship_light;
+	XwaRemasterFlight_GetShipLight(&ship_light);
+	ImGui::BeginDisabled(!global_illumination);
+	bool ship_changed = XwaDebug_Checkbox("Ship light", &ship_light.enabled);
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("The light that a ship's windows and other lit surfaces cast on the ship\n"
+						  "itself, if the import baked it.");
+	ship_changed |= ImGui::SliderFloat("Brightness##ship_light", &ship_light.brightness, 0.0f,
+									   AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH, "%.2f");
+	ImGui::SetItemTooltip("1 is physically correct for the lit surfaces as they are drawn.");
+	ship_changed |=
+		ImGui::SliderFloat("Sky occlusion##ship_light", &ship_light.sky_occlusion, 0.0f, 1.0f, "%.2f");
+	ImGui::SetItemTooltip("How much the ship's hull hides the light from outside: the sky, its\n"
+						  "reflections and the ambient light. 1 hides all the light that the hull blocks.\n"
+						  "It replaces SSAO on these ships: at 1 they get none.");
+	if (ship_changed) {
+		XwaRemasterFlight_SetShipLight(&ship_light);
+	}
+	if (XwaDebug_ResetButton("Reset##ship_light")) {
+		XwaFlightShipLightParams defaults;
+		XwaRemasterFlight_GetShipLightDefault(&defaults);
+		XwaRemasterFlight_SetShipLight(&defaults);
+	}
+	if (!ship_light.enabled || !global_illumination) {
+		ImGui::TextDisabled("off");
+	} else {
+		ImGui::BulletText("%d ships with a baked light in the last frame",
+						  XwaRemasterFlight_ShipLightCount());
+	}
+
 	ImGui::SeparatorText("Captured lighting");
 	XwaRemasterCapturedLightingInfo captured;
 	XwaRemasterCapturedLighting_Info(&captured);

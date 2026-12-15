@@ -415,8 +415,13 @@ static struct {
 	XwaFlightPointLightParams plight;
 	XwaFlightPointLightParams plight_default;
 	XwaFlightCockpitLightParams cockpit_light, cockpit_light_default;
+	XwaFlightShipLightParams ship_light, ship_light_default;
+	/* The instances that took a ship light in the frame being built, and
+	 * in the last one built. */
+	int ship_light_building, ship_light_count;
 	/* global_illumination.enabled, or the Video options' switch. When it is
-	 * off, no probe set is placed and no cockpit takes its light. */
+	 * off, no probe set is placed, and no cockpit and no ship takes its
+	 * baked light. */
 	int global_illumination;
 	float explosion_genus_emissive_strength;
 	/* effects.volume_explosions (volume_explosions.h) */
@@ -1000,6 +1005,8 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.emissive_scale",
 		"cockpit_light.brightness",
 		"cockpit_light.sky_occlusion",
+		"ship_light.brightness",
+		"ship_light.sky_occlusion",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
@@ -1045,6 +1052,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"point_lights.merge_spot_lights",
 		"effects.volume_explosions",
 		"cockpit_light.enabled",
+		"ship_light.enabled",
 		"global_illumination.enabled",
 	};
 	static const char* strings[] = {
@@ -2037,6 +2045,20 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	s.ship_light.enabled = AeronConfigFile_GetBool(cf, "ship_light.enabled", 0);
+	s.ship_light.brightness = (float)AeronConfigFile_GetFloat(cf, "ship_light.brightness", 0.0);
+	if (!fl_in_range(s.ship_light.brightness, 0.0f, AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)) {
+		Aeron_LogError("xwa.remaster", "%s: ship_light.brightness must be between 0 and %g", path,
+					   (double)AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
+	s.ship_light.sky_occlusion = (float)AeronConfigFile_GetFloat(cf, "ship_light.sky_occlusion", 0.0);
+	if (!fl_in_range(s.ship_light.sky_occlusion, 0.0f, 1.0f)) {
+		Aeron_LogError("xwa.remaster", "%s: ship_light.sky_occlusion must be between 0 and 1", path);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
 
 	AeronScenePresent_ApplySettings(&tonemap);
 
@@ -2233,6 +2255,7 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 	s.exposure_default = s.exposure;
 	s.plight_default = s.plight;
 	s.cockpit_light_default = s.cockpit_light;
+	s.ship_light_default = s.ship_light;
 	s.texture_filtering_default = s.texture_filtering;
 	s.hyperspace_params_default = s.hyperspace_params;
 	s.hyperspace_jump_default = s.hyperspace_jump;
@@ -2681,6 +2704,31 @@ void XwaRemasterFlight_GetCockpitLightDefault(XwaFlightCockpitLightParams* out) 
 		*out = s.cockpit_light_default;
 	}
 }
+
+void XwaRemasterFlight_GetShipLight(XwaFlightShipLightParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.ship_light;
+	}
+}
+
+void XwaRemasterFlight_SetShipLight(const XwaFlightShipLightParams* in) {
+	if (in && fl_cfg_ensure()) {
+		s.ship_light.enabled = in->enabled ? 1 : 0;
+		s.ship_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
+																   AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
+														   : 1.0f;
+		s.ship_light.sky_occlusion =
+			isfinite(in->sky_occlusion) ? fminf(fmaxf(in->sky_occlusion, 0.0f), 1.0f) : 1.0f;
+	}
+}
+
+void XwaRemasterFlight_GetShipLightDefault(XwaFlightShipLightParams* out) {
+	if (out && fl_cfg_ensure()) {
+		*out = s.ship_light_default;
+	}
+}
+
+int XwaRemasterFlight_ShipLightCount(void) { return s.ship_light_count; }
 
 void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out) {
 	if (out) {
@@ -6650,9 +6698,14 @@ static int fl_begin_scene(const AeronSceneCamera* camera) {
 		AeronScene_SetExposure(s.scene, XwaRemasterFlight_Exposure());
 	}
 	AeronScene_SetImageRadiance(s.scene, XwaRemaster_ClassicRadiance());
-	AeronScene_SetEmissiveLightSettings(
-		s.scene, &(AeronSceneEmissiveLightSettings) { .strength = s.cockpit_light.brightness,
-													  .sky_occlusion = s.cockpit_light.sky_occlusion });
+	AeronScene_SetEmissiveLightSettings(s.scene, &(AeronSceneEmissiveLightSettings) {
+													 .strength = s.cockpit_light.brightness,
+													 .sky_occlusion = s.cockpit_light.sky_occlusion,
+													 .static_strength = s.ship_light.brightness,
+													 .static_sky_occlusion = s.ship_light.sky_occlusion,
+												 });
+	s.ship_light_count = s.ship_light_building;
+	s.ship_light_building = 0;
 	if (!AeronScene_Begin(s.scene, camera)) {
 		return 0;
 	}
@@ -9831,10 +9884,20 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		inst.dark_tag_groups = XwaRemasterShip_DarkTagGroups(prepared.mesh, f);
 		inst.probe_set_owner = fl_probe_set_owner(i);
 		/* A model with its probes, such as a hangar, takes the static
-		 * lightmap that the interior light bake gives it. The cockpit's
-		 * animated light is for the cockpit only. */
-		inst.emissive_light =
-			inst.probe_set_owner && inst.mesh->emissive_light && inst.mesh->emissive_light->is_static;
+		 * lightmap that the interior light bake gives it. A ship takes the
+		 * one that the ship light bake gives it, which needs no probes. The
+		 * cockpit's animated light is for the cockpit only. */
+		const AeronEmissiveLightSet* lightmap = inst.mesh->emissive_light;
+		if (lightmap && lightmap->is_static && lightmap->with_probes) {
+			inst.emissive_light = inst.probe_set_owner != 0;
+		} else if (lightmap && lightmap->is_static && s.global_illumination && s.ship_light.enabled) {
+			inst.emissive_light = 1;
+			/* The `dark_when_disabled` tags all go dark together, when none
+			 * of the craft's systems work. The baked light comes from their
+			 * materials, so it goes dark with them. */
+			inst.emissive_light_dark = inst.dark_tag_groups != 0;
+			s.ship_light_building++;
+		}
 		/* The lightmap only covers the full-detail level. A tunnel segment
 		 * at a lower level would fall back to its grid, and the light on its
 		 * walls would change with the level. There are few segments, so

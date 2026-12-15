@@ -73,8 +73,9 @@ void XwaRemasterFlight_GetShadowStats(AeronSceneDirectionalShadowStats* out);
 
 /* The Global Illumination switch of the Video options
  * (`global_illumination.enabled` in remaster/config.yaml). When it is off,
- * no probe set is placed and no cockpit takes its light, as with the Probes
- * and Cockpit light debug switches both off. */
+ * no probe set is placed, and no cockpit and no ship takes its baked light,
+ * as with the Probes, Cockpit light and Ship light debug switches all
+ * off. */
 int XwaRemasterFlight_GlobalIllumination(void);
 void XwaRemasterFlight_SetGlobalIllumination(int enabled);
 
@@ -277,6 +278,23 @@ void XwaRemasterFlight_SetCockpitLight(const XwaFlightCockpitLightParams* in);
 void XwaRemasterFlight_GetCockpitLightDefault(XwaFlightCockpitLightParams* out);
 /* The cockpit light in the last flight frame. */
 void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out);
+
+/* The light that a ship's lit surfaces, such as its windows, cast on the
+ * ship itself (`ship_light:` in remaster/config.yaml). Only the models
+ * whose import baked that light have it. The debug UI can change it while
+ * the game runs. */
+typedef struct XwaFlightShipLightParams {
+	int enabled;
+	float brightness;    /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
+	float sky_occlusion; /* 0 to 1 */
+} XwaFlightShipLightParams;
+
+void XwaRemasterFlight_GetShipLight(XwaFlightShipLightParams* out);
+void XwaRemasterFlight_SetShipLight(const XwaFlightShipLightParams* in);
+void XwaRemasterFlight_GetShipLightDefault(XwaFlightShipLightParams* out);
+/* The number of instances that took a ship light in the last flight
+ * frame. */
+int XwaRemasterFlight_ShipLightCount(void);
 
 /* Mesh-texture filtering shared by the base-color, normal,
  * metallic-roughness and emissive atlases. Loaded from remaster/config.yaml's
