@@ -326,13 +326,6 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 	}
 	if (hashed && LightPhase_Reuse(phase, h, hash)) {
 		bool changed = false;
-		/* The reuse may have replaced the file. */
-		free(h->bytes);
-		h->bytes = (uint8_t*)ReadWholeFile(h->path, &h->size);
-		if (!h->bytes) {
-			ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", h->key, h->path);
-			return LIGHT_FAILED;
-		}
 		if (!set_strength(phase, h, entry.light_strength, &changed))
 			return LIGHT_FAILED;
 		if (changed)

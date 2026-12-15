@@ -59,13 +59,38 @@ bool LightPhase_WriteModel(LightPhase* phase, LightModel* model, uint8_t* bytes,
 	return true;
 }
 
-bool LightPhase_Reuse(LightPhase* phase, const LightModel* model, const uint64_t key[2]) {
+bool LightPhase_Reuse(LightPhase* phase, LightModel* model, const uint64_t key[2]) {
 	const ImportHash inputs = { key[0], key[1] };
+	char path[IMPORT_PATH_CAP], error[512] = "the file can't be read";
 	if (phase->desc->models_reused)
 		return ImportReuse_KeepSame(phase->ctx, model->step, inputs);
-	if (!ImportReuse_Take(phase->ctx, model->step, inputs, false))
+	if (!ImportReuse_Find(phase->ctx, model->step, inputs, model->rel, path, sizeof path))
 		return false;
-	ImportReuse_FileChanged(phase->ctx, model->rel);
+	/* The previous bake gave the model no light. */
+	if (!path[0]) {
+		ImportReuse_Record(phase->ctx, model->step, inputs, NULL, 0, NULL);
+		return true;
+	}
+	uint8_t *pack = NULL, *out = NULL;
+	size_t old_size = 0, pack_size = 0, out_size = 0;
+	bool has_light = false;
+	char* old = ReadWholeFile(path, &old_size);
+	const bool ok = old &&
+					aeron_gltf_cook_baked_light_extract((const uint8_t*)old, old_size, key, &pack, &pack_size,
+														error, sizeof error) &&
+					aeron_gltf_cook_baked_light_attach(model->bytes, model->size, pack, pack_size, key, &out,
+													   &out_size, &has_light, error, sizeof error);
+	free(old);
+	free(pack);
+	if (!ok || !has_light) {
+		ToolLog_Write(TOOL_LOG_WARNING, "%s: the %s of the previous import can't be reused: %s", model->key,
+					  phase->desc->light, ok ? "the model has none" : error);
+		return false;
+	}
+	if (!LightPhase_WriteModel(phase, model, out, out_size))
+		return false;
+	const char* const files[] = { model->rel };
+	ImportReuse_Record(phase->ctx, model->step, inputs, files, 1, NULL);
 	return true;
 }
 

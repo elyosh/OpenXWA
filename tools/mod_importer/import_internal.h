@@ -188,6 +188,13 @@ bool ImportReuse_Has(ImportContext* ctx, const char* step);
  * called from several threads at once. */
 bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, bool tracked);
 
+/* Like ImportReuse_Take, but leaves the files where they are and records
+ * nothing. Sets `path` to where the previous import has `file` (a path in
+ * the mod), or to "" when the step didn't make that file. Can be called from
+ * several threads at once. */
+bool ImportReuse_Find(ImportContext* ctx, const char* step, ImportHash hash, const char* file, char* path,
+					  size_t cap);
+
 /* Records that `step` made `files` (paths in the mod) from inputs with hash
  * `hash`. When `inputs` isn't NULL, it is the list from
  * ImportReuse_StopTracking: the hash of these files is combined with `hash`,

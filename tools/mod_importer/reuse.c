@@ -349,19 +349,24 @@ static cJSON* place_files(const ImportContext* ctx, const Previous* p, const cJS
 	return placed;
 }
 
-bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, bool tracked) {
-	ImportReuse* r = ctx->reuse;
+/* Finds the previous import that made `step` from inputs with hash `hash`
+ * and whose files haven't changed since. Sets *entry to the step's record,
+ * and *want to its hash, which `tracked` makes different from `hash` (see
+ * ImportReuse_Take). Returns NULL when there is none. */
+static const Previous* find_step(ImportContext* ctx, const char* step, ImportHash hash, bool tracked,
+								 const cJSON** entry, ImportHash* want) {
+	const ImportReuse* r = ctx->reuse;
 	for (int i = 0; r && i < r->previous_count; ++i) {
 		const Previous* p = &r->previous[i];
-		const cJSON* entry = cJSON_GetObjectItemCaseSensitive(p->steps, step);
-		const cJSON* inputs = cJSON_GetObjectItemCaseSensitive(entry, "inputs");
-		const char* recorded = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "hash"));
-		const cJSON* files = cJSON_GetObjectItemCaseSensitive(entry, "files");
-		ImportHash want = hash;
+		*entry = cJSON_GetObjectItemCaseSensitive(p->steps, step);
+		const cJSON* inputs = cJSON_GetObjectItemCaseSensitive(*entry, "inputs");
+		const char* recorded = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(*entry, "hash"));
+		const cJSON* files = cJSON_GetObjectItemCaseSensitive(*entry, "files");
 		char text[33];
-		if (!recorded || !cJSON_IsObject(files) || (tracked && !tracked_hash(ctx, hash, inputs, &want)))
+		*want = hash;
+		if (!recorded || !cJSON_IsObject(files) || (tracked && !tracked_hash(ctx, hash, inputs, want)))
 			continue;
-		hash_text(want, text);
+		hash_text(*want, text);
 		if (strcmp(text, recorded) != 0) {
 			ToolLog_Write(TOOL_LOG_DETAIL,
 						  "%s: its inputs changed since the previous import, so it runs again", step);
@@ -374,21 +379,39 @@ bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, boo
 			unchanged = unchanged && PathFormat(path, sizeof path, "%s/%s", p->folder, file->string) &&
 						ImportReuse_FileUnchanged(path, file);
 		}
-		if (!unchanged) {
-			ToolLog_Write(TOOL_LOG_DETAIL,
-						  "%s: its files changed since the previous import, so it runs again", step);
-			continue;
-		}
-		cJSON* placed = place_files(ctx, p, entry);
-		if (!placed) {
-			ToolLog_Write(TOOL_LOG_DETAIL,
-						  "%s: the files of the previous import can't be copied, so it runs again", step);
-			return false;
-		}
-		set_step(r, step, want, placed, tracked ? cJSON_Duplicate(inputs, true) : NULL);
-		return true;
+		if (unchanged)
+			return p;
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: its files changed since the previous import, so it runs again",
+					  step);
 	}
-	return false;
+	return NULL;
+}
+
+bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, bool tracked) {
+	const cJSON* entry;
+	ImportHash want;
+	const Previous* p = find_step(ctx, step, hash, tracked, &entry, &want);
+	if (!p)
+		return false;
+	cJSON* placed = place_files(ctx, p, entry);
+	if (!placed) {
+		ToolLog_Write(TOOL_LOG_DETAIL,
+					  "%s: the files of the previous import can't be copied, so it runs again", step);
+		return false;
+	}
+	const cJSON* inputs = cJSON_GetObjectItemCaseSensitive(entry, "inputs");
+	set_step(ctx->reuse, step, want, placed, tracked ? cJSON_Duplicate(inputs, true) : NULL);
+	return true;
+}
+
+bool ImportReuse_Find(ImportContext* ctx, const char* step, ImportHash hash, const char* file, char* path,
+					  size_t cap) {
+	const cJSON* entry;
+	ImportHash want;
+	const Previous* p = find_step(ctx, step, hash, false, &entry, &want);
+	path[0] = '\0';
+	return p && (!cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(entry, "files"), file) ||
+				 PathFormat(path, cap, "%s/%s", p->folder, file));
 }
 
 void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, const char* const* files,

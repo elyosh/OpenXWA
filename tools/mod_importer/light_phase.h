@@ -91,9 +91,11 @@ const char* LightPhase_EffectsDir(const LightPhase* phase);
 AeronEmissiveLightGpu* LightPhase_Gpu(LightPhase* phase);
 
 /* Reuses the light that the previous import gave the model, if that bake
- * had the key `key`. Returns whether it did. When the models step didn't
- * reuse its models, this replaces the model's file, but not `model->bytes`. */
-bool LightPhase_Reuse(LightPhase* phase, const LightModel* model, const uint64_t key[2]);
+ * had the key `key`. Returns whether it did. When the model was converted
+ * again, only the light comes from the previous import's file. The rest of
+ * the file can be different with the same key, such as the textures after
+ * the texture restoration was turned on or off. */
+bool LightPhase_Reuse(LightPhase* phase, LightModel* model, const uint64_t key[2]);
 
 /* Writes `bytes` as the model's file, and makes them the model's bytes. It
  * also updates the file's records in the steps that made it. It takes
