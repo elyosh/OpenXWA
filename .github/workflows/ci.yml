@@ -147,6 +147,9 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.build-type }}
+    # Temporarily disabled, because GitHub's macOS runners have issues. Remove
+    # this line to enable the job again.
+    if: false
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -217,7 +220,9 @@ jobs:
   # (see concurrency above), so an older build can't replace a newer one.
   publish-development:
     name: Publish development build
-    if: github.event_name == 'push'
+    # With failure() and cancelled(), the job also runs when the macOS job is
+    # disabled. Without them, GitHub skips a job that needs a skipped job.
+    if: github.event_name == 'push' && !failure() && !cancelled()
     needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -234,6 +239,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           set -euo pipefail
           tag=development
@@ -276,6 +282,10 @@ jobs:
           old="$(gh release view "${tag}" --json assets -q '.assets[].name')"
           gh release upload "${tag}" packages/* --clobber
           for name in ${old}; do
+            # While the macOS job is disabled, the last macOS files stay.
+            if [[ "${MACOS_RESULT}" == skipped && "${name}" == *macos* ]]; then
+              continue
+            fi
             if [[ ! -e "packages/${name}" ]]; then
               gh release delete-asset "${tag}" "${name}" --yes
             fi
