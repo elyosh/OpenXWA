@@ -991,11 +991,9 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * and the size of the art files. See the COST_ rates. The skies, the
  * overlays and the flight art that the previous import made cost nothing,
  * as they will probably be reused. The models cost nothing when they were
- * `reused`. Otherwise the estimate counts every cockpit light as made
- * again, because a light is reused only when its model comes out the same,
- * which isn't known in advance. The same goes for the interior light of the
- * hangars and the tunnels, which costs nothing only when the models were
- * reused and the previous import made it.
+ * `reused`. A baked light costs nothing when the models were reused and the
+ * previous import made it. Otherwise the estimate counts it as baked again,
+ * because it isn't known in advance whether it can be reused.
  *
  * When the import downloads the light packs, a light costs a download, and
  * a bake otherwise. The estimate takes it that the server has every pack,
@@ -1028,8 +1026,12 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		opt_mb += models[i].opt ? models[i].size : 0;
 	opt_mb /= 1000000;
 	long long lit_models = 0;
-	for (size_t i = 0; !reused && i < model_count; ++i)
-		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
+	for (size_t i = 0; ctx->options->bake_cockpit_light && i < model_count; ++i) {
+		const char* key = models[i].key;
+		if (ModelConversion_GetsEmissiveLight(key))
+			lit_models +=
+				!(reused && PathFormat(step, sizeof step, "light/%s", key) && ImportReuse_Has(ctx, step));
+	}
 	/* The hangars phase names the hangar models later. */
 	long long hangars = 0;
 	for (size_t i = 0; ctx->options->bake_interior_light && i < model_count; ++i) {
@@ -1052,7 +1054,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
-		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = ctx->options->bake_cockpit_light ? lit_models * light_ms : 0,
+		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = lit_models * light_ms,
 		[XWA_MOD_IMPORT_CRAFT] = COST_CRAFT_MS,
 		[XWA_MOD_IMPORT_MISSIONS] = COST_MISSIONS_MS,
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
@@ -1436,8 +1438,8 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	}
 	char** made = NULL;
 	size_t made_count = 0;
-	bool record = before && converted && all_cooked(models, count) &&
-				  ImportReuse_NewFiles(ctx, before, &made, &made_count);
+	const bool record = before && converted && all_cooked(models, count) &&
+						ImportReuse_NewFiles(ctx, before, &made, &made_count);
 	cJSON_Delete(before);
 	for (size_t i = 0; i < count; ++i) {
 		if (models[i].failed)
@@ -1456,16 +1458,18 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EFFECTS, 0);
 		effects(ctx, models, count, options->authoring ? authoring : NULL);
 	}
-	if (!reused && converted && !Import_ShouldStop(ctx) && options->bake_cockpit_light) {
-		Import_BeginPhase(ctx, XWA_MOD_IMPORT_EMISSIVE_LIGHT, 0);
-		record = ImportEmissiveLight_Run(ctx, models, count) && record;
-	} else if (!options->bake_cockpit_light && converted && !Import_ShouldStop(ctx)) {
-		ToolLog_Write(TOOL_LOG_INFO, "The cockpit light bake is turned off, so it was skipped.");
-	}
-	/* Record the models step only after the models have their light. */
-	if (record && !Import_ShouldStop(ctx) && all_cooked(models, count))
+	/* Record the models step before the light phases. They write into its
+	   models, and update its record. */
+	if (record && !Import_ShouldStop(ctx))
 		ImportReuse_Record(ctx, MODELS_STEP, models_hash, (const char* const*)made, made_count, NULL);
 	FreeList(made, made_count);
+	if (converted && !Import_ShouldStop(ctx)) {
+		if (options->bake_cockpit_light)
+			Import_BeginPhase(ctx, XWA_MOD_IMPORT_EMISSIVE_LIGHT, 0);
+		else
+			ToolLog_Write(TOOL_LOG_INFO, "The cockpit light bake is turned off, so it was skipped.");
+		ImportEmissiveLight_Run(ctx, models, count, reused);
+	}
 	ImportModels_Free(models, count);
 	if (!converted)
 		return XWA_MOD_IMPORT_STOPPED;

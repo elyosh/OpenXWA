@@ -45,8 +45,6 @@
 
 /* Holds what the phase's function needs for every model. */
 typedef struct ShipBake {
-	/* The models step reused the previous import's models. */
-	bool models_reused;
 	/* Says, for each model of the phase's list, whether it gets the bake.
 	   The others only lose an old ship light. */
 	const bool* baked;
@@ -120,8 +118,7 @@ static bool skipped_tags(const LightModel* m, char*** tags, size_t* count) {
 /* Gives the model its ship light, with the materials that have one of
  * `skipped` tags giving none: from the previous import, else from a light
  * pack, else from a bake. Logs a line about it. */
-static LightResult give_light(LightPhase* phase, LightModel* m, const ShipBake* ships,
-							  const ShipLightSkippedTags* skipped) {
+static LightResult give_light(LightPhase* phase, LightModel* m, const ShipLightSkippedTags* skipped) {
 	ImportContext* ctx = LightPhase_Context(phase);
 	const char* effects_dir = LightPhase_EffectsDir(phase);
 	uint64_t hash[2];
@@ -131,13 +128,7 @@ static LightResult give_light(LightPhase* phase, LightModel* m, const ShipBake* 
 	if (hashed)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light key %016llx%016llx", m->key,
 					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
-	/* With reused models, the model already has the previous import's
-	   bake. Otherwise the step puts it back. */
-	const bool reused = hashed && (ships->models_reused ? ImportReuse_KeepSame(ctx, m->step, inputs)
-														: ImportReuse_Take(ctx, m->step, inputs, false));
-	if (reused) {
-		if (!ships->models_reused)
-			ImportReuse_FileChanged(ctx, m->rel);
+	if (hashed && LightPhase_Reuse(phase, m, hash)) {
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light reused from the previous import", m->key);
 		return LIGHT_REUSED;
 	}
@@ -207,7 +198,7 @@ static LightResult light_ship(LightPhase* phase, LightModel* m, void* user) {
 	LightResult result = LIGHT_FAILED;
 	if (skipped_tags(m, &tags, &tag_count)) {
 		const ShipLightSkippedTags skipped = { (const char* const*)tags, (uint32_t)tag_count };
-		result = give_light(phase, m, ships, &skipped);
+		result = give_light(phase, m, &skipped);
 	} else {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the tags of its materials can't be read", m->key);
 	}
@@ -280,13 +271,13 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 	if (!ok) {
 		Import_Failed(ctx, "The ship light can't be baked: the computer ran out of memory.");
 	} else {
-		const ShipBake ships = { .models_reused = models_reused, .baked = baked };
+		const ShipBake ships = { .baked = baked };
 		/* Without the bake, the work is short and isn't a phase of its own. */
 		const LightPhaseDesc desc = { .light = "ship light",
 									  .title = "Ship light",
 									  .step_prefix = STEP_PREFIX,
 									  .bake = bake,
-									  .models_recorded = true,
+									  .models_reused = models_reused,
 									  .light_model = light_ship,
 									  .user = (void*)&ships };
 		LightPhase_Run(ctx, &desc, (const char* const*)keys, count);

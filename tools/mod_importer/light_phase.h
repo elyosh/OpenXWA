@@ -1,7 +1,12 @@
 /*
  * The code that the importer's light phases share (light_phase.c). A light
  * phase gives a list of models their baked light: the cockpit light
- * (emissive_light.c) or the interior light (interior_light.c).
+ * (emissive_light.c), the interior light (interior_light.c) or the ship
+ * light (ship_light.c).
+ *
+ * The phases run after the models step is recorded, and write into the
+ * models that it made. A new version of a bake then only bakes the light
+ * again, and doesn't convert the models again.
  *
  * A phase gives LightPhase_Run its models and one function that lights one
  * model. LightPhase_Run runs that function on two models at a time: while
@@ -57,9 +62,9 @@ typedef struct LightPhaseDesc {
 	   thread and isn't a phase of the progress: it sets no total, doesn't
 	   advance and writes no summary line. */
 	bool bake;
-	/* The models step is already recorded. LightPhase_WriteModel then
-	   updates the records of the steps that made the model. */
-	bool models_recorded;
+	/* The models step reused the previous import's models, which still have
+	   that import's light. */
+	bool models_reused;
 	/* A model in the list that the mod doesn't have is skipped. Otherwise
 	   it is a failure. */
 	bool missing_ok;
@@ -85,8 +90,14 @@ const char* LightPhase_EffectsDir(const LightPhase* phase);
  * reason. */
 AeronEmissiveLightGpu* LightPhase_Gpu(LightPhase* phase);
 
+/* Reuses the light that the previous import gave the model, if that bake
+ * had the key `key`. Returns whether it did. When the models step didn't
+ * reuse its models, this replaces the model's file, but not `model->bytes`. */
+bool LightPhase_Reuse(LightPhase* phase, const LightModel* model, const uint64_t key[2]);
+
 /* Writes `bytes` as the model's file, and makes them the model's bytes. It
- * takes `bytes`, and frees them after a failure, which it logs. */
+ * also updates the file's records in the steps that made it. It takes
+ * `bytes`, and frees them after a failure, which it logs. */
 bool LightPhase_WriteModel(LightPhase* phase, LightModel* model, uint8_t* bytes, size_t size);
 
 /* What a phase does with a light pack, beyond attaching it. */

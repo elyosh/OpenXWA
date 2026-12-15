@@ -55,8 +55,17 @@ bool LightPhase_WriteModel(LightPhase* phase, LightModel* model, uint8_t* bytes,
 	free(model->bytes);
 	model->bytes = bytes;
 	model->size = size;
-	if (phase->desc->models_recorded)
-		ImportReuse_FileChanged(phase->ctx, model->rel);
+	ImportReuse_FileChanged(phase->ctx, model->rel);
+	return true;
+}
+
+bool LightPhase_Reuse(LightPhase* phase, const LightModel* model, const uint64_t key[2]) {
+	const ImportHash inputs = { key[0], key[1] };
+	if (phase->desc->models_reused)
+		return ImportReuse_KeepSame(phase->ctx, model->step, inputs);
+	if (!ImportReuse_Take(phase->ctx, model->step, inputs, false))
+		return false;
+	ImportReuse_FileChanged(phase->ctx, model->rel);
 	return true;
 }
 

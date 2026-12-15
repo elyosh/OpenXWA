@@ -412,38 +412,6 @@ void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, c
 	set_step(r, step, hash, records, inputs);
 }
 
-void ImportReuse_Keep(ImportContext* ctx, const char* step) {
-	ImportReuse* r = ctx->reuse;
-	for (int i = 0; r && i < r->previous_count; ++i) {
-		const cJSON* entry = cJSON_GetObjectItemCaseSensitive(r->previous[i].steps, step);
-		if (!entry)
-			continue;
-		cJSON* kept = cJSON_Duplicate(entry, true);
-		cJSON* files = cJSON_CreateObject();
-		bool ok = kept && files;
-		const cJSON* file;
-		cJSON_ArrayForEach(file, cJSON_GetObjectItemCaseSensitive(entry, "files")) {
-			char path[IMPORT_PATH_CAP];
-			cJSON* record = ok && PathFormat(path, sizeof path, "%s/%s", ctx->options->mod, file->string)
-								? file_record(path)
-								: NULL;
-			ok = record != NULL;
-			if (ok)
-				cJSON_AddItemToObject(files, file->string, record);
-		}
-		if (ok && cJSON_ReplaceItemInObjectCaseSensitive(kept, "files", files)) {
-			Aeron_MutexLock(r->lock);
-			cJSON_DeleteItemFromObjectCaseSensitive(r->steps, step);
-			cJSON_AddItemToObject(r->steps, step, kept);
-			Aeron_MutexUnlock(r->lock);
-		} else {
-			cJSON_Delete(files);
-			cJSON_Delete(kept);
-		}
-		return;
-	}
-}
-
 bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash) {
 	ImportReuse* r = ctx->reuse;
 	char text[33];

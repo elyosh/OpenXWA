@@ -55,8 +55,6 @@ typedef struct HangarBake {
 	/* Bake the hangars. Otherwise only remove the bakes that came with
 	   reused models. */
 	bool bake;
-	/* The models step reused the previous import's models. */
-	bool models_reused;
 } HangarBake;
 
 /* Adds `key` to `keys` unless it is there. */
@@ -326,20 +324,14 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 		ToolLog_Write(TOOL_LOG_INFO, "%s: its settings entry turns off the interior light", h->key);
 		return LIGHT_DONE;
 	}
-	/* With reused models, the model already has the previous import's
-	   bake. Otherwise the step puts it back. */
-	const bool reused = hashed && (hangars->models_reused ? ImportReuse_KeepSame(ctx, h->step, inputs)
-														  : ImportReuse_Take(ctx, h->step, inputs, false));
-	if (reused) {
+	if (hashed && LightPhase_Reuse(phase, h, hash)) {
 		bool changed = false;
-		if (!hangars->models_reused) {
-			ImportReuse_FileChanged(ctx, h->rel);
-			free(h->bytes);
-			h->bytes = (uint8_t*)ReadWholeFile(h->path, &h->size);
-			if (!h->bytes) {
-				ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", h->key, h->path);
-				return LIGHT_FAILED;
-			}
+		/* The reuse may have replaced the file. */
+		free(h->bytes);
+		h->bytes = (uint8_t*)ReadWholeFile(h->path, &h->size);
+		if (!h->bytes) {
+			ToolLog_Write(TOOL_LOG_ERROR, "%s: %s can't be read", h->key, h->path);
+			return LIGHT_FAILED;
 		}
 		if (!set_strength(phase, h, entry.light_strength, &changed))
 			return LIGHT_FAILED;
@@ -486,17 +478,15 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 	char** keys = NULL;
 	size_t count = 0;
 	if (list_hangars(ctx, settings, models_dir, "interior light", &keys, &count)) {
-		HangarBake hangars = { .opts_dir = opts_dir,
-							   .settings_path = settings_path,
-							   .settings = settings,
-							   .bake = bake,
-							   .models_reused = models_reused };
+		HangarBake hangars = {
+			.opts_dir = opts_dir, .settings_path = settings_path, .settings = settings, .bake = bake
+		};
 		/* Without the bake, the work is short and isn't a phase of its own. */
 		const LightPhaseDesc desc = { .light = "interior light",
 									  .title = "Interior light",
 									  .step_prefix = "interior-light",
 									  .bake = bake,
-									  .models_recorded = true,
+									  .models_reused = models_reused,
 									  .missing_ok = true,
 									  .light_model = light_hangar,
 									  .user = &hangars };

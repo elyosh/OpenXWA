@@ -3,13 +3,11 @@
 
 #include <SDL3/SDL_filesystem.h>
 
-#include "aeron/asset/flight_emissive_light.h"
 #include "aeron/sync.h"
 #include "aeron/time.h"
 #include "bc7_codec.h"
 #include "cook_model.h"
 #include "effect_library.h"
-#include "emissive_light.h"
 #include "import_internal.h"
 #include "ktx2_writer.h"
 #include "model_conversion.h"
@@ -180,28 +178,18 @@ bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t cou
 	ImportHasher* hasher = ImportHasher_Create();
 	if (!hasher)
 		return false;
-	const bool light = options->bake_cockpit_light;
-	const uint32_t numbers[] = { MODEL_CONVERSION_VERSION,
-								 GLTF_COOK_VERSION,
-								 options->restore_textures,
-								 options->restore_textures ? TEXTURE_RESTORE_VERSION : 0,
-								 light,
-								 light ? EMISSIVE_LIGHT_BAKE_VERSION : 0,
-								 light ? AERON_FLIGHT_EMISSIVE_LIGHT_VERSION : 0,
-								 light ? EFFECT_LIBRARY_BAKE_VERSION : 0,
-								 light ? XWAU_LIBRARY_VERSION : 0,
-								 (uint32_t)options->zstd_level };
+	const uint32_t numbers[] = {
+		MODEL_CONVERSION_VERSION,     GLTF_COOK_VERSION,
+		options->restore_textures,    options->restore_textures ? TEXTURE_RESTORE_VERSION : 0,
+		EFFECT_LIBRARY_BAKE_VERSION,  XWAU_LIBRARY_VERSION,
+		(uint32_t)options->zstd_level
+	};
 	ImportHasher_Add(hasher, numbers, sizeof numbers);
-	/* Add the weights of the networks that the models use, with their
-	   sizes. The import doesn't read the weights of an option that is off.
-	   The interior light also reads the denoiser's weights, but only the
-	   cockpit light puts them in the models. */
-	const uint64_t sizes[2] = { ctx->restore_weights_size, light ? ctx->denoiser_weights_size : 0 };
-	ImportHasher_Add(hasher, sizes, sizeof sizes);
+	/* The weights are only read when the restoration is on. */
+	const uint64_t weights_size = ctx->restore_weights_size;
+	ImportHasher_Add(hasher, &weights_size, sizeof weights_size);
 	if (ctx->restore_weights)
 		ImportHasher_Add(hasher, ctx->restore_weights, ctx->restore_weights_size);
-	if (light && ctx->denoiser_weights)
-		ImportHasher_Add(hasher, ctx->denoiser_weights, ctx->denoiser_weights_size);
 	bool ok = Import_HashVersion(options->source, hasher);
 	for (size_t i = 0; ok && i < count; ++i) {
 		SDL_PathInfo info;
@@ -224,7 +212,7 @@ bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, I
 		return false;
 	for (size_t i = 0; i < count; ++i) {
 		ImportModel* model = &models[i];
-		char path[IMPORT_PATH_CAP], step[IMPORT_PATH_CAP];
+		char path[IMPORT_PATH_CAP];
 		if (!PathFormat(path, sizeof path, "%s/flight/models/%s.glb", ctx->options->mod, model->key) ||
 			!IsFile(path)) {
 			Import_Failed(ctx, "The model %s isn't among the models of the previous import.", model->key);
@@ -235,8 +223,6 @@ bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, I
 			return true;
 		}
 		model->cooked = true;
-		if (PathFormat(step, sizeof step, "light/%s", model->key))
-			ImportReuse_Keep(ctx, step);
 	}
 	ToolLog_Write(TOOL_LOG_INFO, "Models: %zu reused from the previous import", count);
 	return true;

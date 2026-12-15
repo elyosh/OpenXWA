@@ -4,9 +4,11 @@
  * The bake runs on the cooked models whose root has the `emissiveLight` key,
  * which opt2gltf writes for these models.
  *
- * A model first takes its light from the previous import, if the bake's key
- * is the same there. Otherwise it takes it from a light pack with that key
- * (light_source.c). Only a model with neither is baked.
+ * The bake writes into the models that the models step made. A model first
+ * takes its light from the previous import, if the bake's key is the same
+ * there. Otherwise it takes it from a light pack with that key
+ * (light_source.c). Only a model with neither is baked. With the bake turned
+ * off, the cockpits lose the light that came with reused models.
  *
  * Like the game, the bake needs a GPU, and the import stops without one.
  * light_phase.c runs the bakes, two models at a time.
@@ -43,10 +45,39 @@ static void craft_hints(const char* models_dir, const char* key, AeronEmissiveLi
 	free(bytes);
 }
 
-/* Gives a cockpit or gunner seat its light: from the previous import, else
- * from a light pack, else from a bake into its GLB. Logs a line about it. */
-static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
+/* Removes an old light from the model: one that came with the models that
+ * the models step reused. */
+static bool remove_light(LightPhase* phase, LightModel* m) {
+	uint8_t* out = NULL;
+	size_t out_size = 0;
+	bool removed = false;
+	char error[256];
+	if (!aeron_gltf_cook_remove_emissive_light(m->bytes, m->size, &out, &out_size, &removed, error,
+											   sizeof error)) {
+		ToolLog_Write(TOOL_LOG_ERROR, "%s: its old emissive light can't be removed: %s", m->key, error);
+		return false;
+	}
+	if (!removed) {
+		free(out);
+		return true;
+	}
+	ToolLog_Write(TOOL_LOG_DETAIL, "%s: removed the emissive light of the previous import", m->key);
+	return LightPhase_WriteModel(phase, m, out, out_size);
+}
+
+/* Removes the model's old light when its pack says that it gets no light, as
+ * after a bake that gave none. */
+static bool pack_no_light(LightPhase* phase, LightModel* m, void* user) {
 	(void)user;
+	return remove_light(phase, m);
+}
+
+/* Gives a cockpit or gunner seat its light: from the previous import, else
+ * from a light pack, else from a bake into its GLB. Logs a line about it.
+ * `user` points to whether the bake is on. */
+static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
+	if (!*(const bool*)user)
+		return remove_light(phase, m) ? LIGHT_DONE : LIGHT_FAILED;
 	ImportContext* ctx = LightPhase_Context(phase);
 	const char* effects_dir = LightPhase_EffectsDir(phase);
 	const char* key = m->key;
@@ -60,14 +91,14 @@ static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
 	if (hashed)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: emissive light key %016llx%016llx", key,
 					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
-	if (hashed && ImportReuse_Take(ctx, m->step, inputs, false)) {
+	if (hashed && LightPhase_Reuse(phase, m, hash)) {
 		ToolLog_Write(TOOL_LOG_INFO, "%s: emissive light reused from the previous import", key);
 		return LIGHT_REUSED;
 	}
-	/* A pack that says that the model gets no light leaves the cooked file
-	   as it is. */
-	static const LightPackUse pack_use = { .no_light_text =
-											   "no surface gets light, so it has no emissive light" };
+	static const LightPackUse pack_use = {
+		.no_light = pack_no_light,
+		.no_light_text = "no surface gets light, so it has no emissive light",
+	};
 	if (hashed && LightPhase_UsePack(phase, m, hash, &pack_use))
 		return LIGHT_DOWNLOADED;
 	/* A cancel during the download leaves the model without a pack. It
@@ -85,14 +116,11 @@ static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
 	AeronEmissiveLightResult result =
 		aeron_gltf_cook_emissive_light(m->bytes, m->size, effects_dir, &hints, NULL,
 									   ctx->cores > 0 ? ctx->cores : 1, gpu, false, &out, &out_size, &report);
-	/* The model was just cooked, so it has no old block to remove when no
-	   surface gets light. */
-	if (result != AERON_EMISSIVE_LIGHT_BAKED)
-		free(out);
-	else if (!LightPhase_WriteModel(phase, m, out, out_size))
+	/* When no surface gets light, the bake returns the model without its old
+	   light. */
+	if (out && !LightPhase_WriteModel(phase, m, out, out_size))
 		result = AERON_EMISSIVE_LIGHT_FAILED;
-	/* A model that gets no light keeps its cooked file, so its step
-	   records no files. */
+	/* A step with no files records a model that gets no light. */
 	const char* const files[] = { m->rel };
 	if (hashed && result == AERON_EMISSIVE_LIGHT_BAKED)
 		ImportReuse_Record(ctx, m->step, inputs, files, 1, NULL);
@@ -125,11 +153,16 @@ static LightResult light_cockpit(LightPhase* phase, LightModel* m, void* user) {
 	return result == AERON_EMISSIVE_LIGHT_FAILED ? LIGHT_FAILED : LIGHT_BAKED;
 }
 
-bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count) {
+void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count,
+							 bool models_reused) {
+	bool bake = ctx->options->bake_cockpit_light;
+	/* Without the bake, only reused models can have a light to remove. */
+	if (!bake && !models_reused)
+		return;
 	const char** keys = calloc(count ? count : 1, sizeof *keys);
 	if (!keys) {
 		Import_Failed(ctx, "The emissive light can't be baked: the computer ran out of memory.");
-		return false;
+		return;
 	}
 	size_t wanted = 0;
 	for (size_t i = 0; i < count; ++i) {
@@ -141,12 +174,14 @@ bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size
 			keys[wanted++] = models[i].key;
 		free(json);
 	}
+	/* Without the bake, the work is short and isn't a phase of its own. */
 	const LightPhaseDesc desc = { .light = "emissive light",
 								  .title = "Cockpit light",
 								  .step_prefix = "light",
-								  .bake = true,
-								  .light_model = light_cockpit };
-	const bool ok = LightPhase_Run(ctx, &desc, keys, wanted);
+								  .bake = bake,
+								  .models_reused = models_reused,
+								  .light_model = light_cockpit,
+								  .user = &bake };
+	LightPhase_Run(ctx, &desc, keys, wanted);
 	free(keys);
-	return ok;
 }

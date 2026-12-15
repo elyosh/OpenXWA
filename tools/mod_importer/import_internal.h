@@ -196,12 +196,6 @@ bool ImportReuse_Take(ImportContext* ctx, const char* step, ImportHash hash, boo
 void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, const char* const* files,
 						size_t count, cJSON* inputs);
 
-/* Keeps the record of `step` from the previous import when another step
- * reused its files, such as the cockpit light of a model that the models
- * step reused. The record gets the files' new size and time. Does nothing
- * if no previous import has the step. */
-void ImportReuse_Keep(ImportContext* ctx, const char* step);
-
 /* Like ImportReuse_Take, for a step whose files another step already put in
  * the mod, such as the interior light of a hangar whose model the models
  * step reused. If a previous import made `step` from inputs with hash
@@ -260,26 +254,27 @@ bool ImportModels_List(ImportContext* ctx, ImportModel** models, size_t* count);
 void ImportModels_Free(ImportModel* models, size_t count);
 
 /* Names the models step in import_hashes.json. The step covers the models
- * with their restored textures and cockpit light. */
+ * with their restored textures, but not their baked light. */
 #define MODELS_STEP "models"
 
 /* Hashes everything that the models are made from:
  * - the version numbers of the code that makes them (MODEL_CONVERSION_VERSION,
- *   GLTF_COOK_VERSION, TEXTURE_RESTORE_VERSION, and the versions of the
- *   cockpit light and the effect libraries);
+ *   GLTF_COOK_VERSION and TEXTURE_RESTORE_VERSION), and those of the effect
+ *   libraries, which are in the models' source hash;
  * - the installation's version files;
  * - the options that change the models;
- * - the weights of the networks that they use (the texture restoration and
- *   the cockpit light's denoiser);
+ * - the weights of the texture restoration's network;
  * - the name, size and modification time of each OPT.
+ * Don't add the version of a light bake here: raising it would then convert
+ * every model again. The light bakes have their own steps.
  * Returns false when the models can't be reused: with an authoring folder,
  * or when the installation has no version files. */
 bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t count, ImportHash* out);
 
 /* Reuses the GLBs of the previous import if its models step has the hash
- * `hash`. The GLBs already have their restored textures and cockpit light.
- * Marks the models as cooked and keeps the records of their light steps.
- * Returns whether it reused them. */
+ * `hash`. The GLBs still have the baked light of that import, which the light
+ * phases then keep, replace or remove. Marks the models as cooked. Returns
+ * whether it reused them. */
 bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, ImportHash hash);
 
 /* Restores the 8-bit textures of the models that the models phase converts
@@ -320,9 +315,12 @@ uint8_t* ImportLightSource_Get(ImportContext* ctx, const char* model, const uint
 
 /* Gives the cooked models whose root asks for it their emissive light
  * (emissive_light.c): from the previous import, else from a light pack,
- * else from a bake. Sets the phase's total to these models. A model whose
- * light can't be baked is a failure. Returns false after one. */
-bool ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count);
+ * else from a bake. `models_reused` is true when the models step reused the
+ * previous import's models, which still have that import's light. With the
+ * bake turned off, the function only removes this old light. Sets the
+ * phase's total to these models. A model whose light can't be baked is a
+ * failure. */
+void ImportEmissiveLight_Run(ImportContext* ctx, const ImportModel* models, size_t count, bool models_reused);
 
 /* Bakes the interior light of the hangar models that flight/hangars.yaml
  * names, of the stock hangar, and of the tunnel models that
