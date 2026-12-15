@@ -28,6 +28,7 @@ static void fill_options(bool replace) {
 		.previous = p->staged ? p->mod : NULL,
 		.bake_cockpit_light = p->baked_light != XWA_MODS_LIGHT_OFF,
 		.bake_interior_light = p->baked_light != XWA_MODS_LIGHT_OFF,
+		.bake_ship_light = p->baked_light != XWA_MODS_LIGHT_OFF,
 		.download_light = p->baked_light == XWA_MODS_LIGHT_DOWNLOAD,
 		.light_url = p->light_url,
 		.restore_textures = p->restore_textures != 0,
@@ -250,12 +251,13 @@ static const char* light_help(void) {
 	const XwaModsPage* p = &g_xwaModsPage;
 	switch (p->baked_light) {
 		case XWA_MODS_LIGHT_DOWNLOAD:
-			return p->light_url[0] ? "Improved cockpit and hangar lighting. Downloads pre-computed data."
-								   : "config.yaml has no download address, so this light is baked.";
+			return p->light_url[0]
+					   ? "Improved cockpit, hangar and ship lighting. Downloads pre-computed data."
+					   : "config.yaml has no download address, so this light is baked.";
 		case XWA_MODS_LIGHT_BAKE:
-			return "Improved cockpit and hangar lighting. Calculations can take around 30 minutes.";
+			return "Improved cockpit, hangar and ship lighting. Calculations can take around 40 minutes.";
 		default:
-			return "Improved cockpit and hangar lighting disabled.";
+			return "Improved cockpit, hangar and ship lighting disabled.";
 	}
 }
 

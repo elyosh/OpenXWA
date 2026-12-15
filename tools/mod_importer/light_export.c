@@ -6,8 +6,9 @@
  * The export runs no import and no bake. <mod>/import_hashes.json has the
  * key of each light bake, as the hash of its step, and the model file that
  * the bake wrote. The steps are `light/<model>` for the emissive light of
- * the cockpits and `interior-light/<model>` for the interior light of the
- * hangars and the tunnels. The export takes the light out of that file and
+ * the cockpits, `interior-light/<model>` for the interior light of the
+ * hangars and the tunnels, and `ship-light/<model>` for the ship light. The
+ * export takes the light out of that file and
  * writes it as <folder>/<key>.aelp. A step with no file is a bake that found
  * no light, and its pack only says that.
  *
@@ -19,7 +20,8 @@
  * The list's name is the mod folder's name, then the version numbers that
  * the keys contain:
  *   <mod folder>-models-<conversion>.<cook>.<effect library>.<XWAU
- *   library>-light-<emissive bake>.<light block>.<interior bake>.txt
+ *   library>-light-<emissive bake>.<light block>.<interior bake>.<ship
+ *   bake>.txt
  * A build that changes one of them computes other keys, and so writes
  * another list beside the old one.
  */
@@ -39,11 +41,12 @@
 #include "interior_light.h"
 #include "light_pack.h"
 #include "model_conversion.h"
+#include "ship_light.h"
 #include "tool_log.h"
 #include "xwau_library.h"
 
-/* The two light bakes: the start of their steps' names, and their name in
- * the list file and the messages. */
+/* The light bakes: the start of their steps' names, and their name in the
+ * list file and the messages. */
 typedef struct Bake {
 	const char* step_prefix;
 	const char* name;
@@ -52,6 +55,7 @@ typedef struct Bake {
 static const Bake kBakes[] = {
 	{ "light/", "emissive" },
 	{ "interior-light/", "interior" },
+	{ "ship-light/", "ship" },
 };
 
 typedef struct ListLine {
@@ -142,15 +146,16 @@ static bool write_list(const char* mod, const char* folder, ListLine* lines, siz
 		--start;
 	/* Name the list after the version numbers that the keys contain. The
 	   first four are in a model's source hash (hash_shared_inputs in
-	   models.c), and the last three are in the two bakes' keys. If you add
+	   models.c), and the last four are in the three bakes' keys. If you add
 	   a version number to a key, add it here too. */
 	char path[IMPORT_PATH_CAP];
 	if (end == start ||
-		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u-light-%u.%u.%u.txt", folder,
+		!PathFormat(path, sizeof path, "%s/%.*s-models-%u.%u.%u.%u-light-%u.%u.%u.%u.txt", folder,
 					(int)(end - start), mod + start, (unsigned)MODEL_CONVERSION_VERSION,
 					(unsigned)GLTF_COOK_VERSION, (unsigned)EFFECT_LIBRARY_BAKE_VERSION,
 					(unsigned)XWAU_LIBRARY_VERSION, (unsigned)EMISSIVE_LIGHT_BAKE_VERSION,
-					(unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION, (unsigned)INTERIOR_LIGHT_BAKE_VERSION))
+					(unsigned)AERON_FLIGHT_EMISSIVE_LIGHT_VERSION, (unsigned)INTERIOR_LIGHT_BAKE_VERSION,
+					(unsigned)SHIP_LIGHT_BAKE_VERSION))
 		return false;
 	qsort(lines, count, sizeof *lines, compare_lines);
 	size_t cap = 1;

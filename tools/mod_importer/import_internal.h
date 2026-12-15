@@ -345,6 +345,35 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused);
 int ImportInteriorLight_TunnelCount(ImportContext* ctx, const ImportModel* models, size_t count,
 									bool models_reused);
 
+/* Lists the models of ImportInteriorLight_Run, sorted, once the hangars
+ * phase has run. The caller frees the list with FreeList. Reports a
+ * failure, with `light` as the name of the light that can't be baked. */
+bool ImportInteriorLight_ListModels(ImportContext* ctx, const char* light, char*** keys, size_t* count);
+
+/* Returns whether a model with this name is probably a hangar. The time
+ * estimate uses it, because the hangars phase names the hangar models
+ * after the estimate: they are the models named <ship>hangar, the stock
+ * hangar and the family base. */
+bool ImportInteriorLight_NameIsHangar(const char* key);
+
+/* Bakes the ship light of the mod's flight models that are large enough,
+ * and aren't cockpits, hangars, tunnels or parts of the Death Star's
+ * interior (ship_light.c). A model's step reuses the previous import's bake
+ * when its inputs haven't changed. `models_reused` is true when the models
+ * step reused the previous import's models, which still have that import's
+ * bake. A model that doesn't get the bake loses that old bake, and with the
+ * bake turned off the function only removes the old bakes. It sets the
+ * phase's total to the number of models that it bakes or changes. A model
+ * with no lit surface, or one that is too large for a lightmap, is not a
+ * failure: it gets no ship light. */
+void ImportShipLight_Run(ImportContext* ctx, bool models_reused);
+
+/* Counts the models in `models` that ImportShipLight_Run may bake, for the
+ * time estimate. It goes by their names, because their sizes aren't known
+ * before they are converted. With `models_reused`, it returns 0 when the
+ * previous import has a ship light step for one of them. */
+int ImportShipLight_Count(ImportContext* ctx, const ImportModel* models, size_t count, bool models_reused);
+
 /* Copies the videos, sounds, movies and fonts that the mod's files name. */
 void ImportCopies_Run(ImportContext* ctx);
 

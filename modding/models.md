@@ -756,6 +756,54 @@ The lights inside the light grid's box are baked into the probes. The
 Blender add-on sets `baked` on them. The game doesn't use these lights
 while the probes light the scene, so their light isn't counted twice.
 
+## Ship light
+
+The lit surfaces of a ship, such as its windows and the lights of its
+hangar bay, light the hull around them. The game doesn't compute this light
+while it draws. It reads it from a lightmap that a bake writes into the
+cooked `.glb`. The lightmap also holds how much of the sky each point of
+the hull sees. The game uses that to shade the hull's recesses, in place of
+its screen-space ambient occlusion.
+
+The [importer](importer.md) bakes the ship light of each model of the mod
+that is at least 40 m long, your own models included. It leaves out:
+
+- cockpits, gunner seats and exterior views;
+- hangars and tunnels, which get their light from their probes;
+- the models of the Death Star's interior, whose names start with `ds`.
+
+To bake a model that you cook yourself:
+
+```sh
+aeron_gltf_cook --ship-light my-mod/flight/models/mycraft.glb \
+    --effects-dir my-mod/flight/effects --skip-tags engine_glow
+```
+
+What the bake does with the model:
+
+- **Profile.** The ship is baked as its `Default` [profile](#profiles)
+  shows it. The parts that this profile hides get no light, give none and
+  cast no shadow. Moving parts are baked at rest.
+- **Tags.** A material that the game can hide in flight must give no
+  light, or its light would stay on the hull without its source. The
+  importer leaves out every material that has a
+  [tag](materials.md#tags), except the `illumination` tag of its own
+  models, which only turns their light off. With the cooker, list the tags
+  to leave out in `--skip-tags`.
+- **Detail.** The lightmap covers the full-detail level of the model. The
+  lower levels are drawn without it.
+- **Other baked light.** A model that already has a baked lightmap, such
+  as a hangar or a cockpit that the importer lit, keeps it and gets no
+  ship light.
+- **Size.** A model with no lit surface gets no lightmap, and no sky
+  occlusion either. A model that is too large for a lightmap gets none
+  either.
+
+The game turns the ship light off on a disabled craft when one of the
+model's tags has `dark_when_disabled` in the
+[`surfaces`](craft.md#surfaces) setting. The `ship_light` group of
+`config.yaml` turns the light on or off and sets its brightness.
+
 ## Cooked files
 
 The cooker, `aeron_gltf_cook`, turns a `.gltf` and its PNG textures into

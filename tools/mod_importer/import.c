@@ -74,6 +74,12 @@ enum {
 	 * bake. Its pack is about 12 MiB. */
 	COST_TUNNEL_MS = 18000,
 	COST_TUNNEL_DOWNLOAD_MS = 1950,
+	/* Ship light phase, per model that its name doesn't leave out. About
+	 * half of these models are too small for the bake and cost nothing, and
+	 * the rate is the average over all of them. It was measured on XWAU2025
+	 * only: 688 s for 280 models, and 150 MiB of packs. */
+	COST_SHIP_MS = 2450,
+	COST_SHIP_DOWNLOAD_MS = 90,
 };
 
 /* XwaModImport_Remaining gives no estimate before 10 seconds. */
@@ -95,6 +101,7 @@ static const char* const kPhaseNames[XWA_MOD_IMPORT_PHASE_COUNT] = {
 	[XWA_MOD_IMPORT_SKYBOXES] = "Converting skyboxes",
 	[XWA_MOD_IMPORT_HANGARS] = "Importing hangars",
 	[XWA_MOD_IMPORT_INTERIOR_LIGHT] = "Baking interior light",
+	[XWA_MOD_IMPORT_SHIP_LIGHT] = "Baking ship light",
 	[XWA_MOD_IMPORT_FRONTEND] = "Converting menu art",
 	[XWA_MOD_IMPORT_FLIGHT] = "Converting flight art",
 	[XWA_MOD_IMPORT_COPIES] = "Copying files",
@@ -109,7 +116,7 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
  * compared to its cost predicts the same for the other phases of its group,
  * and not for the phases of another group.
  * - PACE_CPU: the phases that run on the CPU.
- * - PACE_LIGHT: the two light phases. Their speed is the connection's when
+ * - PACE_LIGHT: the three light phases. Their speed is the connection's when
  *   the light is downloaded, and the GPU's when it is baked.
  * - PACE_NONE: the texture restoration. It runs on the GPU, and is the only
  *   phase that does the work it does. */
@@ -118,7 +125,8 @@ enum { PACE_NONE = -1, PACE_CPU, PACE_LIGHT, PACE_COUNT };
 static int phase_pace(int phase) {
 	if (phase == XWA_MOD_IMPORT_TEXTURES)
 		return PACE_NONE;
-	if (phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT || phase == XWA_MOD_IMPORT_INTERIOR_LIGHT)
+	if (phase == XWA_MOD_IMPORT_EMISSIVE_LIGHT || phase == XWA_MOD_IMPORT_INTERIOR_LIGHT ||
+		phase == XWA_MOD_IMPORT_SHIP_LIGHT)
 		return PACE_LIGHT;
 	return PACE_CPU;
 }
@@ -517,7 +525,8 @@ XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* e
 				 "The importer's resources/remaster/interior_light.yaml file is missing. Reinstall OpenXWA.");
 		return XWA_MOD_IMPORT_CHECK_INVALID;
 	}
-	const bool denoiser = options->bake_cockpit_light || options->bake_interior_light;
+	const bool denoiser =
+		options->bake_cockpit_light || options->bake_interior_light || options->bake_ship_light;
 	const char* const networks[] = { options->restore_textures ? TEXTURE_RESTORE_WEIGHTS : NULL,
 									 denoiser ? AERON_EMISSIVE_LIGHT_DENOISER : NULL };
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
@@ -1020,13 +1029,11 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	long long lit_models = 0;
 	for (size_t i = 0; !reused && i < model_count; ++i)
 		lit_models += ModelConversion_GetsEmissiveLight(models[i].key);
-	/* The hangars phase names the hangar models later. They are the models
-	   named <ship>hangar, the stock hangar and the family base. */
+	/* The hangars phase names the hangar models later. */
 	long long hangars = 0;
 	for (size_t i = 0; ctx->options->bake_interior_light && i < model_count; ++i) {
 		const char* key = models[i].key;
-		const size_t length = strlen(key);
-		if ((length >= 6 && strcmp(key + length - 6, "hangar") == 0) || strcmp(key, "familybase") == 0)
+		if (ImportInteriorLight_NameIsHangar(key))
 			hangars += !(reused && PathFormat(step, sizeof step, "interior-light/%s", key) &&
 						 ImportReuse_Has(ctx, step));
 	}
@@ -1037,6 +1044,9 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	const long long light_ms = download ? COST_LIGHT_DOWNLOAD_MS : COST_LIGHT_MS;
 	const long long interior_ms = download ? COST_INTERIOR_DOWNLOAD_MS : COST_INTERIOR_MS;
 	const long long tunnel_ms = download ? COST_TUNNEL_DOWNLOAD_MS : COST_TUNNEL_MS;
+	const long long ships =
+		ctx->options->bake_ship_light ? ImportShipLight_Count(ctx, models, model_count, reused) : 0;
+	const long long ship_ms = download ? COST_SHIP_DOWNLOAD_MS : COST_SHIP_MS;
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
 		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
@@ -1047,6 +1057,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
 		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms + tunnels * tunnel_ms,
+		[XWA_MOD_IMPORT_SHIP_LIGHT] = ships * ship_ms,
 		[XWA_MOD_IMPORT_FRONTEND] = menu_mb * COST_MENU_ART_MS,
 		[XWA_MOD_IMPORT_FLIGHT] = flight_mb * COST_FLIGHT_ART_MS,
 		[XWA_MOD_IMPORT_COPIES] = COST_COPIES_MS,
@@ -1347,8 +1358,8 @@ static bool read_networks(ImportContext* ctx) {
 	} const networks[] = {
 		{ options->restore_textures, TEXTURE_RESTORE_WEIGHTS, &ctx->restore_weights,
 		  &ctx->restore_weights_size },
-		{ options->bake_cockpit_light || options->bake_interior_light, AERON_EMISSIVE_LIGHT_DENOISER,
-		  &ctx->denoiser_weights, &ctx->denoiser_weights_size },
+		{ options->bake_cockpit_light || options->bake_interior_light || options->bake_ship_light,
+		  AERON_EMISSIVE_LIGHT_DENOISER, &ctx->denoiser_weights, &ctx->denoiser_weights_size },
 	};
 	char path[IMPORT_PATH_CAP];
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
@@ -1487,6 +1498,13 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		else
 			ToolLog_Write(TOOL_LOG_INFO, "The interior light bake is turned off, so it was skipped.");
 		ImportInteriorLight_Run(ctx, reused);
+	}
+	if (!Import_ShouldStop(ctx)) {
+		if (options->bake_ship_light)
+			Import_BeginPhase(ctx, XWA_MOD_IMPORT_SHIP_LIGHT, 0);
+		else
+			ToolLog_Write(TOOL_LOG_INFO, "The ship light bake is turned off, so it was skipped.");
+		ImportShipLight_Run(ctx, reused);
 	}
 	if (!Import_ShouldStop(ctx)) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_FRONTEND, 0);

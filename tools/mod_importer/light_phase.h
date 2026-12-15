@@ -25,6 +25,7 @@ typedef struct LightPhase LightPhase;
 /* Holds one model that a phase lights. */
 typedef struct LightModel {
 	const char* key;
+	int index;                  /* the model's place in the phase's list */
 	char path[IMPORT_PATH_CAP]; /* the GLB */
 	char rel[IMPORT_PATH_CAP];  /* the GLB's path in the mod */
 	char step[IMPORT_PATH_CAP]; /* the step's name in import_hashes.json */

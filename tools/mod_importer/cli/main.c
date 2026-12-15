@@ -8,7 +8,8 @@
  *   xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]
  *                  [--authoring DIR] [--replace] [--previous DIR]
  *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
- *                  [--skip-texture-restore] [--jobs N] [--zstd-level N]
+ *                  [--skip-ship-light] [--skip-texture-restore] [--jobs N]
+ *                  [--zstd-level N]
  *                  [--light-url URL] [--no-light-download] [--only KEY]...
  *   xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...
  *
@@ -42,6 +43,9 @@
  *   --skip-interior-light
  *                    don't bake the light that the lit surfaces of the
  *                    hangars and the tunnels cast inside them
+ *   --skip-ship-light
+ *                    don't bake the light that the lit surfaces of the
+ *                    ships cast on their hulls, nor their sky occlusion
  *   --skip-texture-restore
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering
@@ -82,7 +86,8 @@ static int usage(void) {
 	fprintf(stderr, "usage: xwa_mod_import --source DIR --mod DIR [--game DIR] [--name TEXT]\n"
 					"                      [--authoring DIR] [--replace] [--previous DIR]\n"
 					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
-					"                      [--skip-texture-restore] [--jobs N] [--zstd-level N]\n"
+					"                      [--skip-ship-light] [--skip-texture-restore] [--jobs N]\n"
+					"                      [--zstd-level N]\n"
 					"                      [--light-url URL] [--no-light-download] [--only KEY]...\n"
 					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n");
 	return 2;
@@ -155,6 +160,7 @@ static bool parse_int(const char* text, int low, int high, int* out) {
 int main(int argc, char** argv) {
 	XwaModImportOptions options = { .bake_cockpit_light = true,
 									.bake_interior_light = true,
+									.bake_ship_light = true,
 									.restore_textures = true,
 									.download_light = true,
 									.echo = echo };
@@ -183,6 +189,10 @@ int main(int argc, char** argv) {
 		}
 		if (strcmp(arg, "--skip-interior-light") == 0) {
 			options.bake_interior_light = false;
+			continue;
+		}
+		if (strcmp(arg, "--skip-ship-light") == 0) {
+			options.bake_ship_light = false;
 			continue;
 		}
 		if (strcmp(arg, "--skip-texture-restore") == 0) {

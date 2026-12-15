@@ -356,8 +356,10 @@ xwa_mod_import --source <installation> --mod <mod folder> --game <game folder>
 `--source` is the X-Wing Alliance Upgrade installation, `--mod` is the
 folder of the mod to make, and `--game` is the folder of the original
 game. `--replace` imports over a mod that the importer made before.
-`--authoring <folder>` keeps the authoring files there. The tool prints its
-other options when you run it without any. [Importer](importer.md)
+`--authoring <folder>` keeps the authoring files there.
+`--skip-cockpit-light`, `--skip-interior-light` and `--skip-ship-light`
+each leave out one of the light bakes. The tool prints its other options
+when you run it without any. [Importer](importer.md)
 describes what an import writes.
 
 The tool bakes light and restores textures on the graphics card. Keep the

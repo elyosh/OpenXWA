@@ -117,7 +117,7 @@ static int light_worker(void* user) {
 		if (i >= phase->count)
 			break;
 		ToolLog_Hold();
-		LightModel model = { .key = phase->keys[i] };
+		LightModel model = { .key = phase->keys[i], .index = i };
 		LightResult result = LIGHT_FAILED;
 		if (!PathFormat(model.path, sizeof model.path, "%s/%s.glb", phase->models_dir, model.key) ||
 			!PathFormat(model.rel, sizeof model.rel, "flight/models/%s.glb", model.key) ||

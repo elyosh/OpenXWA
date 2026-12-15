@@ -41,17 +41,18 @@ extern "C" {
 #endif
 
 typedef struct XwaModImportOptions {
-	const char* source;      /* the XWA Upgrade installation */
-	const char* game;        /* the original game's data folder */
-	const char* mod;         /* the mod folder */
-	const char* name;        /* the mod's name, for mod.yaml */
-	const char* authoring;   /* the authoring folder, or NULL */
-	const char* resources;   /* OpenXWA's resource folder, which holds assets/fonts */
-	bool replace;            /* replace a mod folder that the importer made */
-	const char* previous;    /* an earlier import of the mod in another folder, or NULL */
-	bool bake_cockpit_light; /* bake the light from cockpit screens and lamps (slow) */
+	const char* source;       /* the XWA Upgrade installation */
+	const char* game;         /* the original game's data folder */
+	const char* mod;          /* the mod folder */
+	const char* name;         /* the mod's name, for mod.yaml */
+	const char* authoring;    /* the authoring folder, or NULL */
+	const char* resources;    /* OpenXWA's resource folder, which holds assets/fonts */
+	bool replace;             /* replace a mod folder that the importer made */
+	const char* previous;     /* an earlier import of the mod in another folder, or NULL */
+	bool bake_cockpit_light;  /* bake the light from cockpit screens and lamps (slow) */
 	bool bake_interior_light; /* bake the light of hangars and tunnels from their lit surfaces */
-	bool restore_textures;   /* restore the colors of the models' 8-bit textures on the GPU */
+	bool bake_ship_light;     /* bake the light and the sky occlusion of the ships' hulls */
+	bool restore_textures;    /* restore the colors of the models' 8-bit textures on the GPU */
 	/* Use the light packs in `light_url` instead of baking, for the models
 	   that have one there (light_source.c). */
 	bool download_light;
@@ -77,6 +78,7 @@ typedef enum XwaModImportPhase {
 	XWA_MOD_IMPORT_SKYBOXES,
 	XWA_MOD_IMPORT_HANGARS,
 	XWA_MOD_IMPORT_INTERIOR_LIGHT,
+	XWA_MOD_IMPORT_SHIP_LIGHT,
 	XWA_MOD_IMPORT_FRONTEND,
 	XWA_MOD_IMPORT_FLIGHT,
 	XWA_MOD_IMPORT_COPIES,

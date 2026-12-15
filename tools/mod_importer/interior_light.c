@@ -107,19 +107,20 @@ static bool add_tunnels(const InteriorSettings* settings, const char* models_dir
 }
 
 /* Lists the hangar models and the tunnel models that the mod has, sorted.
- * `settings` names the tunnels, and can be NULL. Reports a failure. */
+ * `settings` names the tunnels, and can be NULL. Reports a failure, with
+ * `light` as the name of the light that can't be baked. */
 static bool list_hangars(ImportContext* ctx, const InteriorSettings* settings, const char* models_dir,
-						 char*** keys, size_t* count) {
+						 const char* light, char*** keys, size_t* count) {
 	char path[IMPORT_PATH_CAP], error[512];
 	*keys = NULL;
 	*count = 0;
 	if (!PathFormat(path, sizeof path, "%s/flight/hangars.yaml", ctx->options->mod)) {
-		Import_Failed(ctx, "The interior light can't be baked: the mod's path is too long.");
+		Import_Failed(ctx, "The %s can't be baked: the mod's path is too long.", light);
 		return false;
 	}
 	cJSON* root = IsFile(path) ? YamlJson_Load(path, error, sizeof error) : NULL;
 	if (IsFile(path) && !root) {
-		Import_Failed(ctx, "The interior light can't be baked: %s", error);
+		Import_Failed(ctx, "The %s can't be baked: %s", light, error);
 		return false;
 	}
 	const bool ok = add_key(keys, count, STOCK_HANGAR) && add_hangar_models(root, keys, count) &&
@@ -129,11 +130,34 @@ static bool list_hangars(ImportContext* ctx, const InteriorSettings* settings, c
 		FreeList(*keys, *count);
 		*keys = NULL;
 		*count = 0;
-		Import_Failed(ctx, "The interior light can't be baked: the computer ran out of memory.");
+		Import_Failed(ctx, "The %s can't be baked: the computer ran out of memory.", light);
 		return false;
 	}
 	qsort(*keys, *count, sizeof **keys, CompareStrings);
 	return true;
+}
+
+bool ImportInteriorLight_ListModels(ImportContext* ctx, const char* light, char*** keys, size_t* count) {
+	char models_dir[IMPORT_PATH_CAP], settings_path[IMPORT_PATH_CAP], error[512];
+	*keys = NULL;
+	*count = 0;
+	if (!PathFormat(models_dir, sizeof models_dir, "%s/flight/models", ctx->options->mod) ||
+		!PathFormat(settings_path, sizeof settings_path, "%s/remaster/interior_light.yaml",
+					ctx->options->resources)) {
+		Import_Failed(ctx, "The %s can't be baked: the mod's path is too long.", light);
+		return false;
+	}
+	/* Without the settings, the list has no tunnels. The interior light
+	   phase reports a settings file that doesn't load. */
+	InteriorSettings* settings = interior_settings_load(settings_path, error, sizeof error);
+	const bool ok = list_hangars(ctx, settings, models_dir, light, keys, count);
+	interior_settings_free(settings);
+	return ok;
+}
+
+bool ImportInteriorLight_NameIsHangar(const char* key) {
+	const size_t length = strlen(key);
+	return (length >= 6 && strcmp(key + length - 6, "hangar") == 0) || strcmp(key, "familybase") == 0;
 }
 
 /* Removes an old bake from the hangar's model: one that came with the
@@ -461,7 +485,7 @@ void ImportInteriorLight_Run(ImportContext* ctx, bool models_reused) {
 					  "%s. The tunnels that the previous import baked keep their interior light", error);
 	char** keys = NULL;
 	size_t count = 0;
-	if (list_hangars(ctx, settings, models_dir, &keys, &count)) {
+	if (list_hangars(ctx, settings, models_dir, "interior light", &keys, &count)) {
 		HangarBake hangars = { .opts_dir = opts_dir,
 							   .settings_path = settings_path,
 							   .settings = settings,

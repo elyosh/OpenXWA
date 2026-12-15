@@ -758,6 +758,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/models.c
         tools/mod_importer/restore_textures.c
         tools/mod_importer/reuse.c
+        tools/mod_importer/ship_light.c
         tools/mod_importer/stock_formations.c
         tools/mod_importer/stock_keys.c
         tools/mod_importer/vr_hands.c
