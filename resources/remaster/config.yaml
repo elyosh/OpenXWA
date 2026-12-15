@@ -953,30 +953,22 @@ global_illumination:
   enabled: true
 cockpit_light:
   # The light that the screens and lamps of cockpits and gunner seats cast
-  # around them, if the import baked it.
+  # around them, if the import baked it. The cockpit's walls also hide the
+  # light from outside: the sky, its reflections and the ambient light.
   enabled: true
   # Multiplies that light. 1 is physically correct for the screens and lamps
   # as they are drawn. 0 to 16.
   brightness: 11.0
-  # How much the cockpit's walls hide the light from outside: the sky, its
-  # reflections and the ambient light. 1 hides all the light that the walls
-  # block, and 0 turns it off. 0 to 1. Like the light, it needs `enabled`
-  # and the bake.
-  sky_occlusion: 1.0
 ship_light:
   # A ship's lit surfaces, such as its windows and the lights of its hangar
-  # bay, light the ship itself. This only works on models whose import baked
-  # that light.
+  # bay, light the ship itself. Where the hull covers the sky, such as inside
+  # a bay, it also hides the ambient light, the environment and its
+  # reflections, and these ships get no screen-space ambient occlusion. This
+  # only works on models whose import baked that light.
   enabled: true
   # Multiplies that light. 1 is physically correct for the lit surfaces as
   # they are drawn, but it is too weak to see. 0 to 16.
   brightness: 11.0
-  # Where the hull covers the sky, such as inside a bay, it hides the
-  # ambient light, the environment and its reflections. This sets how much:
-  # 1 hides all the light that the hull blocks, and 0 turns it off. 0 to 1.
-  # It replaces the screen-space ambient occlusion on these ships: at 1 they
-  # get none of it. Like the light, it needs `enabled` and the bake.
-  sky_occlusion: 1.0
 exposure:
   # Camera exposure in EV100: the image shows the scene (W/m^2 at 683 lm/W)
   # as a camera at ISO 100 would. A higher value makes the image darker.

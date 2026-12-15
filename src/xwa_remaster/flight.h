@@ -269,8 +269,7 @@ void XwaRemasterFlight_GetPointLightStats(XwaFlightPointLightStats* out);
  * change it while the game runs. */
 typedef struct XwaFlightCockpitLightParams {
 	int enabled;
-	float brightness;    /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
-	float sky_occlusion; /* 0 to 1 */
+	float brightness; /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
 } XwaFlightCockpitLightParams;
 
 void XwaRemasterFlight_GetCockpitLight(XwaFlightCockpitLightParams* out);
@@ -285,8 +284,7 @@ void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out);
  * the game runs. */
 typedef struct XwaFlightShipLightParams {
 	int enabled;
-	float brightness;    /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
-	float sky_occlusion; /* 0 to 1 */
+	float brightness; /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
 } XwaFlightShipLightParams;
 
 void XwaRemasterFlight_GetShipLight(XwaFlightShipLightParams* out);

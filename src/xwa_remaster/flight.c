@@ -1004,9 +1004,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"lighting.death_star_ambient_b",
 		"lighting.emissive_scale",
 		"cockpit_light.brightness",
-		"cockpit_light.sky_occlusion",
 		"ship_light.brightness",
-		"ship_light.sky_occlusion",
 		"bloom.intensity",
 		"effects.explosion_genus_emissive_strength",
 		"effects.volume_explosion_size",
@@ -2039,23 +2037,11 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
-	s.cockpit_light.sky_occlusion = (float)AeronConfigFile_GetFloat(cf, "cockpit_light.sky_occlusion", 0.0);
-	if (!fl_in_range(s.cockpit_light.sky_occlusion, 0.0f, 1.0f)) {
-		Aeron_LogError("xwa.remaster", "%s: cockpit_light.sky_occlusion must be between 0 and 1", path);
-		AeronConfigFile_Destroy(cf);
-		return 0;
-	}
 	s.ship_light.enabled = AeronConfigFile_GetBool(cf, "ship_light.enabled", 0);
 	s.ship_light.brightness = (float)AeronConfigFile_GetFloat(cf, "ship_light.brightness", 0.0);
 	if (!fl_in_range(s.ship_light.brightness, 0.0f, AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)) {
 		Aeron_LogError("xwa.remaster", "%s: ship_light.brightness must be between 0 and %g", path,
 					   (double)AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH);
-		AeronConfigFile_Destroy(cf);
-		return 0;
-	}
-	s.ship_light.sky_occlusion = (float)AeronConfigFile_GetFloat(cf, "ship_light.sky_occlusion", 0.0);
-	if (!fl_in_range(s.ship_light.sky_occlusion, 0.0f, 1.0f)) {
-		Aeron_LogError("xwa.remaster", "%s: ship_light.sky_occlusion must be between 0 and 1", path);
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
@@ -2694,8 +2680,6 @@ void XwaRemasterFlight_SetCockpitLight(const XwaFlightCockpitLightParams* in) {
 		s.cockpit_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
 																	  AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
 															  : 1.0f;
-		s.cockpit_light.sky_occlusion =
-			isfinite(in->sky_occlusion) ? fminf(fmaxf(in->sky_occlusion, 0.0f), 1.0f) : 1.0f;
 	}
 }
 
@@ -2717,8 +2701,6 @@ void XwaRemasterFlight_SetShipLight(const XwaFlightShipLightParams* in) {
 		s.ship_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
 																   AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
 														   : 1.0f;
-		s.ship_light.sky_occlusion =
-			isfinite(in->sky_occlusion) ? fminf(fmaxf(in->sky_occlusion, 0.0f), 1.0f) : 1.0f;
 	}
 }
 
@@ -6700,9 +6682,7 @@ static int fl_begin_scene(const AeronSceneCamera* camera) {
 	AeronScene_SetImageRadiance(s.scene, XwaRemaster_ClassicRadiance());
 	AeronScene_SetEmissiveLightSettings(s.scene, &(AeronSceneEmissiveLightSettings) {
 													 .strength = s.cockpit_light.brightness,
-													 .sky_occlusion = s.cockpit_light.sky_occlusion,
 													 .static_strength = s.ship_light.brightness,
-													 .static_sky_occlusion = s.ship_light.sky_occlusion,
 												 });
 	s.ship_light_count = s.ship_light_building;
 	s.ship_light_building = 0;
