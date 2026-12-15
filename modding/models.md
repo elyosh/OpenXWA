@@ -793,9 +793,13 @@ What the bake does with the model:
   that tag's materials, it only turns their light off
   ([`surfaces`](craft.md#surfaces)). With the cooker, list the tags to
   leave out in `--skip-tags`.
-- **Detail.** The lightmap covers the full-detail level of the model. The
-  lower levels are drawn without it. On a ship several kilometres long,
-  one texel covers a few metres, so the light is soft.
+- **Detail.** On a ship several kilometres long, one texel covers a few
+  metres, so the light is soft.
+- **Levels of detail.** The lower levels of the model keep the light,
+  except the last one, which the game draws when the ship is a few pixels
+  across. The model's own lower levels can't use the lightmap, so the bake
+  makes new ones, with about 12% more triangles. The game setting
+  `ship_light.levels` says how many of them keep the light.
 - **Other baked light.** A model that already has a baked lightmap, such
   as a hangar or a cockpit that the importer lit, keeps it and gets no
   ship light.

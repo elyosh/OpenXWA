@@ -188,6 +188,10 @@ static void xwa_window_probes(void*) {
 	ship_changed |= ImGui::SliderFloat("Brightness##ship_light", &ship_light.brightness, 0.0f,
 									   AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH, "%.2f");
 	ImGui::SetItemTooltip("1 is physically correct for the lit surfaces as they are drawn.");
+	ship_changed |= ImGui::SliderInt("Levels of detail##ship_light", &ship_light.levels, 0,
+									 XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS);
+	ImGui::SetItemTooltip("The light stays on this many levels of detail below the full one. A ship\n"
+						  "at a level past this is drawn without it, with SSAO.");
 	if (ship_changed) {
 		XwaRemasterFlight_SetShipLight(&ship_light);
 	}

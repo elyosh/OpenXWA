@@ -285,7 +285,15 @@ void XwaRemasterFlight_GetCockpitLightStats(AeronSceneEmissiveLightStats* out);
 typedef struct XwaFlightShipLightParams {
 	int enabled;
 	float brightness; /* 0 to AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH */
+	/* The light stays on this many levels of detail below the full one,
+	 * from 0 to XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS. */
+	int levels;
 } XwaFlightShipLightParams;
+
+/* The bake gives the light to the two levels of detail that keep the full
+ * level's vertices. The last level, for a ship a few pixels across, has
+ * none. */
+#define XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS 2
 
 void XwaRemasterFlight_GetShipLight(XwaFlightShipLightParams* out);
 void XwaRemasterFlight_SetShipLight(const XwaFlightShipLightParams* in);

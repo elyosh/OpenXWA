@@ -886,6 +886,7 @@ static int fl_cfg_validate(const AeronConfigFile* config, const char** error_pat
 		"hyperspace_jump.warp_taps",
 		"hyperspace_jump.warp_sky_taps",
 		"fog.quality",
+		"ship_light.levels",
 	};
 	static const char* floats[] = {
 		"presentation.cockpit_fov_min_aspect",
@@ -2045,6 +2046,13 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
+	s.ship_light.levels = (int)AeronConfigFile_GetInt(cf, "ship_light.levels", -1);
+	if (s.ship_light.levels < 0 || s.ship_light.levels > XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS) {
+		Aeron_LogError("xwa.remaster", "%s: ship_light.levels must be between 0 and %d", path,
+					   XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS);
+		AeronConfigFile_Destroy(cf);
+		return 0;
+	}
 
 	AeronScenePresent_ApplySettings(&tonemap);
 
@@ -2701,6 +2709,10 @@ void XwaRemasterFlight_SetShipLight(const XwaFlightShipLightParams* in) {
 		s.ship_light.brightness = isfinite(in->brightness) ? fminf(fmaxf(in->brightness, 0.0f),
 																   AERON_SCENE_EMISSIVE_LIGHT_MAX_STRENGTH)
 														   : 1.0f;
+		s.ship_light.levels = in->levels < 0 ? 0
+											 : in->levels > XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS
+												   ? XWA_FLIGHT_SHIP_LIGHT_MAX_LEVELS
+												   : in->levels;
 	}
 }
 
@@ -6683,6 +6695,7 @@ static int fl_begin_scene(const AeronSceneCamera* camera) {
 	AeronScene_SetEmissiveLightSettings(s.scene, &(AeronSceneEmissiveLightSettings) {
 													 .strength = s.cockpit_light.brightness,
 													 .static_strength = s.ship_light.brightness,
+													 .static_levels = s.ship_light.levels,
 												 });
 	s.ship_light_count = s.ship_light_building;
 	s.ship_light_building = 0;

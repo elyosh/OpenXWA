@@ -969,6 +969,11 @@ ship_light:
   # Multiplies that light. 1 is physically correct for the lit surfaces as
   # they are drawn, but it is too weak to see. 0 to 16.
   brightness: 11.0
+  # The light stays on this many levels of detail below the full one: 0, 1
+  # or 2. A ship at a level past that is drawn without it, with screen-space
+  # ambient occlusion. The last level, for a ship a few pixels across, never
+  # has the light.
+  levels: 2
 exposure:
   # Camera exposure in EV100: the image shows the scene (W/m^2 at 683 lm/W)
   # as a camera at ISO 100 would. A higher value makes the image darker.
