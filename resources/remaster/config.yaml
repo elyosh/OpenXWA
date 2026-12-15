@@ -955,6 +955,7 @@ cockpit_light:
   # The light that the screens and lamps of cockpits and gunner seats cast
   # around them, if the import baked it. The cockpit's walls also hide the
   # light from outside: the sky, its reflections and the ambient light.
+  # These cockpits get no screen-space ambient occlusion.
   enabled: true
   # Multiplies that light. 1 is physically correct for the screens and lamps
   # as they are drawn. 0 to 16.
