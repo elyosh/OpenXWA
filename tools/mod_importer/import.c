@@ -929,7 +929,7 @@ static bool missions(ImportContext* ctx) {
 	}
 	const int design_scale[2] = { BAKE_XWAU_DESIGN_SCALE_X, BAKE_XWAU_DESIGN_SCALE_Y };
 	const bool ok = XwauMissionFiles_Write(options->source, loaded, options->game, out, &ctx->names,
-										   design_scale, &ctx->used_profiles);
+										   design_scale, &ctx->used_looks);
 	XwauMissions_Free(loaded);
 	if (!ok)
 		Import_Failed(ctx, "The mission files couldn't be imported.");
@@ -1644,7 +1644,7 @@ XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModIm
 	ImportAuthoring_Free(&authoring);
 	free(ctx.restore_weights);
 	free(ctx.denoiser_weights);
-	XwauUsedProfiles_Free(&ctx.used_profiles);
+	XwauUsedLooks_Free(&ctx.used_looks);
 	XwauObjects_FreeRenames(&ctx.names);
 	end_phase(&ctx);
 	ReportUnsupportedSummary();

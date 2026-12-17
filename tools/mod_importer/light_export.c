@@ -8,13 +8,14 @@
  * the bake wrote. The steps are `light/<model>` for the emissive light of
  * the cockpits, `interior-light/<model>` for the interior light of the
  * hangars and the tunnels, and `ship-light/<model>` for the ship light. A
- * ship can also have the light of other object profiles, with the steps
- * `ship-light/<model>@<profile>`. The export takes the light out of that file
- * and writes it as <folder>/<key>.aelp. A step with no file is a bake that
- * found no light, and its pack only says that.
+ * ship can also have lights for other object profiles and skins, with the
+ * steps `ship-light/<model>@<profile>` and
+ * `ship-light/<model>@<profile>+<skin>`. The export takes the light out of
+ * that file and writes it as <folder>/<key>.aelp. A step with no file is a
+ * bake that found no light, and its pack only says that.
  *
  * It also writes the mod's list file, with one line per pack: its key, its
- * bake, its model (with "@<profile>" for another profile) and its size in
+ * bake, its model (with the end of the step's name) and its size in
  * bytes. The importer never reads that file. It tells the person who
  * publishes the packs which file is which model, and which files each mod
  * needs.

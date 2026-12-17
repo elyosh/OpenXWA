@@ -16,20 +16,29 @@
  * flight, as it hides an engine glow at low throttle. The illumination tag
  * is the one tag that doesn't hide its materials, so they do give light.
  *
- * A bake leaves out the parts that an object profile hides. So a model gets
- * a light for its default profile, and one more for each other profile that
- * the game can show and that hides other parts:
- * - `Default_<n>`, which the game picks for markings n;
- * - `Skirmish`, which it picks in a skirmish;
- * - the profiles that the mod's missions pick for the model.
- * The game hides the same parts in a craft's exterior model as in the craft
- * model, so <name>exterior.glb is baked with the profiles of <name>.glb.
+ * A bake leaves out the parts that an object profile hides, and uses the
+ * materials of one skin. So a model gets a light for its default profile with
+ * its own materials, and one more for each other pair that the game can show
+ * and that hides other parts or gives other light:
+ * - `Default` with each skin that a markings value or a mission shows;
+ * - `Default_<n>`, which the game picks for markings n, with the skins of
+ *   these markings;
+ * - `Skirmish`, which it picks in a skirmish, with the skin of each markings
+ *   value;
+ * - the profiles that the mod's missions pick for the model, with the skins
+ *   that these missions show with them.
+ * Skins that give nearly the same light share one lightmap
+ * (ship_light_read_skins). The game hides the same parts in a craft's
+ * exterior model as in the craft model, so <name>exterior.glb is baked with
+ * the profiles of <name>.glb.
  *
  * Each light has its own step, key and light pack. The step of the default
- * profile is `ship-light/<model>`, and the one of another profile is
- * `ship-light/<model>@<profile>`. When several profiles hide the same parts,
- * the step has the first name of all the model's profiles in alphabetical
- * order, so the name doesn't depend on the missions.
+ * light is `ship-light/<model>`. The other ones are
+ * `ship-light/<model>@<profile>`, with `+<skin>` at the end when the light
+ * isn't for the model's own materials. When several profiles hide the same
+ * parts, the step has the first name of all the model's profiles in
+ * alphabetical order, so the name doesn't depend on the missions. In the same
+ * way, it has the first skin of all the skins that share the lightmap.
  *
  * Like the interior light, the bake writes into the models that the models
  * step made, and a model's step is reused when its key is the same. A
@@ -62,8 +71,9 @@
 typedef struct ShipBake {
 	/* When this is false, the model only loses its old ship light. */
 	bool baked;
-	/* The model gets a light for each of these profiles. The default one
+	/* These are all the profiles of the craft model `craft`. The default one
 	   comes first. */
+	char craft[IMPORT_KEY_CAP];
 	ShipLightProfile* profiles;
 	size_t profile_count;
 } ShipBake;
@@ -74,33 +84,17 @@ static bool name_fits(const char* key) {
 	return !ModelConversion_GetsEmissiveLight(key) && strncmp(key, "ds", 2) != 0;
 }
 
-/* Returns whether the game can show the model `craft` with this profile. */
-static bool profile_is_used(const ImportContext* ctx, const char* craft, const char* profile) {
-	static const char by_markings[] = "default_";
-	const size_t length = sizeof by_markings - 1;
-	if (strcmp(profile, "skirmish") == 0)
-		return true;
-	if (strncmp(profile, by_markings, length) == 0 && profile[length] &&
-		strspn(profile + length, "0123456789") == strlen(profile + length))
-		return true;
-	for (size_t i = 0; i < ctx->used_profiles.count; ++i)
-		if (strcmp(ctx->used_profiles.items[i].model, craft) == 0 &&
-			strcmp(ctx->used_profiles.items[i].profile, profile) == 0)
-			return true;
-	return false;
-}
-
 static bool same_look(const ShipLightProfile* a, const ShipLightProfile* b) {
 	return memcmp(&a->look, &b->look, sizeof a->look) == 0;
 }
 
-/* Finds the profiles to bake for the model `key`. Returns false when the
- * model can't be read. */
-static bool find_profiles(const ImportContext* ctx, const char* models_dir, const char* key, ShipBake* ship) {
+/* Lists the profiles of the model `key`. Returns false when the model can't
+ * be read. */
+static bool find_profiles(const char* models_dir, const char* key, ShipBake* ship) {
 	static const char ending[] = "exterior";
 	const size_t ending_length = sizeof ending - 1;
 	size_t length = strlen(key);
-	char path[IMPORT_PATH_CAP], craft[IMPORT_KEY_CAP];
+	char path[IMPORT_PATH_CAP];
 	size_t size = 0, craft_size = 0;
 	char* craft_json = NULL;
 	if (!PathFormat(path, sizeof path, "%s/%s.glb", models_dir, key))
@@ -122,26 +116,12 @@ static bool find_profiles(const ImportContext* ctx, const char* models_dir, cons
 			length -= ending_length;
 		}
 	}
-	snprintf(craft, sizeof craft, "%.*s", (int)length, key);
-	ShipLightProfile* all = NULL;
-	size_t count = 0, kept = 1;
-	const bool ok = json && ship_light_list_profiles(json, size, craft_json, craft_size, &all, &count);
+	snprintf(ship->craft, sizeof ship->craft, "%.*s", (int)length, key);
+	const bool ok = json && ship_light_list_profiles(json, size, craft_json, craft_size, &ship->profiles,
+													 &ship->profile_count);
 	free(json);
 	free(craft_json);
-	if (!ok)
-		return false;
-	for (size_t i = 1; i < count; ++i) {
-		bool seen = false, used = false;
-		for (size_t k = 0; k < i && !seen; ++k)
-			seen = same_look(&all[k], &all[i]);
-		for (size_t k = i; k < count && !seen && !used; ++k)
-			used = same_look(&all[k], &all[i]) && profile_is_used(ctx, craft, all[k].name);
-		if (used)
-			all[kept++] = all[i];
-	}
-	ship->profiles = all;
-	ship->profile_count = kept;
-	return true;
+	return ok;
 }
 
 /* Removes an old ship light from the model: one that came with the models
@@ -203,50 +183,180 @@ typedef enum LookSource {
 	LOOK_BAKED,
 } LookSource;
 
-/* Holds the light of one profile while the model gets its lights. */
+/* Holds one light while the model gets its lights. */
 typedef struct LookLight {
-	const ShipLightLook* look;
+	AeronFlightLook look;
 	char name[IMPORT_PATH_CAP]; /* for the messages, such as "corvette2@freedom" */
 	char step[IMPORT_PATH_CAP];
 	uint64_t key[2];
 	LookSource source;
-	uint8_t* pack; /* NULL when the profile gets no light */
+	uint8_t* pack; /* NULL when the look gets no light */
 	size_t pack_size;
 	ShipLightReport report; /* for LOOK_BAKED */
 } LookLight;
 
-/* Writes the components in `look` to `text`, such as "41, 42". */
-static void hidden_text(const ShipLightLook* look, char* text, size_t size) {
-	size_t length = 0;
-	snprintf(text, size, "none");
-	for (int c = 0; c < 256 && length < size; ++c)
-		if (look->hidden[c / 32] & (1u << (c % 32)))
-			length += (size_t)snprintf(text + length, size - length, "%s%d", length ? ", " : "", c);
+/* ---- The looks of a model ------------------------------------------------ */
+
+/* Says which lights a model needs: used[p * groups + g] is for the parts that
+ * profile p hides, and for the skins of group g. When several profiles hide
+ * the same parts, p is the first one. */
+typedef struct LookTable {
+	const ShipBake* ship;
+	const ShipLightSkins* skins;
+	const char* key; /* the model */
+	const XwauUsedLooks* missions;
+	bool* used;
+} LookTable;
+
+/* Adds the light of a profile with the skin that markings value `markings`
+ * shows. With `variant`, a mission gives these markings another skin. A skin
+ * that the model doesn't have changes nothing, as in the game. */
+static void use_markings(LookTable* table, size_t profile, uint32_t markings, const char* variant) {
+	const ShipLightSkins* skins = table->skins;
+	uint32_t shown = AERON_GLTF_NO_VARIANT;
+	if (skins->markings_count)
+		shown = skins->markings[markings < skins->markings_count ? markings : skins->markings_count - 1];
+	if (variant && !variant[0])
+		shown = AERON_GLTF_NO_VARIANT;
+	else if (variant)
+		ship_light_find_skin(skins, variant, &shown);
+	size_t first = 0;
+	while (!same_look(&table->ship->profiles[first], &table->ship->profiles[profile]))
+		++first;
+	table->used[first * skins->group_count + ship_light_skin_group(skins, shown)] = true;
 }
 
-/* Sets the name, the step and the key of each light. */
-static bool start_looks(LightPhase* phase, const LightModel* m, const ShipBake* ship,
-						const ShipLightSkippedTags* skipped, LookLight* looks) {
-	const ImportContext* ctx = LightPhase_Context(phase);
-	for (size_t i = 0; i < ship->profile_count; ++i) {
-		LookLight* look = &looks[i];
-		char hidden[1024];
-		const char* at = i ? "@" : "";
-		const char* profile = i ? ship->profiles[i].name : "";
-		look->look = &ship->profiles[i].look;
-		if (!PathFormat(look->name, sizeof look->name, "%s%s%s", m->key, at, profile) ||
-			!PathFormat(look->step, sizeof look->step, "%s%s%s", m->step, at, profile) ||
-			!ship_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, LightPhase_EffectsDir(phase),
-								   look->look, skipped, NULL, look->key)) {
-			ToolLog_Write(TOOL_LOG_ERROR, "%s: the key of its ship light can't be computed", m->key);
-			return false;
-		}
-		hidden_text(look->look, hidden, sizeof hidden);
-		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light key %016llx%016llx, hidden parts: %s", look->name,
-					  (unsigned long long)look->key[1], (unsigned long long)look->key[0], hidden);
+/* Adds the skins that the missions give to markings value `markings`, or to
+ * any value when it is negative. */
+static void use_mission_skins(LookTable* table, size_t profile, int markings) {
+	for (size_t i = 0; i < table->missions->skin_count; ++i) {
+		const XwauUsedSkin* skin = &table->missions->skins[i];
+		if ((markings < 0 || skin->markings == markings) && strcmp(skin->model, table->key) == 0)
+			use_markings(table, profile, (uint32_t)skin->markings, skin->variant);
 	}
-	return true;
 }
+
+/* Adds the skins of all the values in the markings list. */
+static void use_all_markings(LookTable* table, size_t profile) {
+	use_markings(table, profile, 0, NULL);
+	for (uint32_t m = 1; m < table->skins->markings_count; ++m)
+		use_markings(table, profile, m, NULL);
+}
+
+/* Adds the profiles that missions pick, with the skins that they show. */
+static void use_mission_profiles(LookTable* table, size_t profile) {
+	const XwauUsedLooks* missions = table->missions;
+	for (size_t i = 0; i < missions->profile_count; ++i) {
+		const XwauUsedProfile* used = &missions->profiles[i];
+		if (strcmp(used->model, table->ship->craft) != 0 ||
+			strcmp(used->profile, table->ship->profiles[profile].name) != 0)
+			continue;
+		const char* variant = NULL;
+		for (size_t k = 0; k < missions->skin_count && !variant; ++k) {
+			const XwauUsedSkin* skin = &missions->skins[k];
+			if (skin->mission == used->mission && skin->markings == used->markings &&
+				strcmp(skin->model, table->key) == 0)
+				variant = skin->variant;
+		}
+		use_markings(table, profile, (uint32_t)used->markings, variant);
+	}
+}
+
+static void fill_table(LookTable* table) {
+	static const char by_markings[] = "default_";
+	const size_t length = sizeof by_markings - 1;
+	table->used[0] = true; /* the default look */
+	use_all_markings(table, 0);
+	use_mission_skins(table, 0, -1);
+	for (size_t p = 0; p < table->ship->profile_count; ++p) {
+		const char* name = table->ship->profiles[p].name;
+		if (strcmp(name, "skirmish") == 0)
+			use_all_markings(table, p);
+		if (strncmp(name, by_markings, length) == 0 && name[length] &&
+			strspn(name + length, "0123456789") == strlen(name + length)) {
+			const int markings = atoi(name + length);
+			use_markings(table, p, (uint32_t)markings, NULL);
+			use_mission_skins(table, p, markings);
+		}
+		use_mission_profiles(table, p);
+	}
+}
+
+/* Writes the end of a light's name, such as "@medical" or "@default+red". The
+ * default light has none. */
+static void look_suffix(const LookTable* table, size_t profile, uint32_t group, char* text, size_t size) {
+	const ShipLightSkins* skins = table->skins;
+	char skin[512] = "";
+	for (uint32_t v = 0; group && v < skins->count; ++v) {
+		if (skins->groups[v] != group)
+			continue;
+		if (!skins->names[v] || !Xwau_EncodeName(skins->names[v], skin, sizeof skin))
+			snprintf(skin, sizeof skin, "%u", v);
+		break;
+	}
+	if (!profile && !group)
+		text[0] = '\0';
+	else
+		snprintf(text, size, "@%s%s%s", table->ship->profiles[profile].name, group ? "+" : "", skin);
+}
+
+/* Writes the numbers in a set to `text`, such as "41, 42". */
+static void set_text(const uint32_t set[8], char* text, size_t size) {
+	size_t length = 0;
+	snprintf(text, size, "none");
+	for (int n = 0; n < 256 && length < size; ++n)
+		if (set[n / 32] & (1u << (n % 32)))
+			length += (size_t)snprintf(text + length, size - length, "%s%d", length ? ", " : "", n);
+}
+
+/* Makes the list of the model's lights, with the default one first. Sets the
+ * name, the step and the key of each one. The caller frees *looks. */
+static bool start_looks(LightPhase* phase, const LightModel* m, const ShipBake* ship,
+						const ShipLightSkins* skins, const ShipLightSkippedTags* skipped, LookLight** looks,
+						size_t* count) {
+	const ImportContext* ctx = LightPhase_Context(phase);
+	const size_t capacity = ship->profile_count * skins->group_count;
+	LookTable table = { .ship = ship, .skins = skins, .key = m->key, .missions = &ctx->used_looks };
+	table.used = calloc(capacity, sizeof *table.used);
+	size_t used = 0;
+	if (table.used) {
+		fill_table(&table);
+		for (size_t i = 0; i < capacity; ++i)
+			used += table.used[i];
+		*looks = calloc(used, sizeof **looks);
+	}
+	bool ok = *looks != NULL;
+	if (!ok)
+		ToolLog_Write(TOOL_LOG_ERROR, "%s: out of memory", m->key);
+	for (size_t i = 0; ok && i < capacity; ++i) {
+		if (!table.used[i])
+			continue;
+		const size_t profile = i / skins->group_count;
+		const uint32_t group = (uint32_t)(i % skins->group_count);
+		LookLight* look = &(*looks)[(*count)++];
+		char suffix[640], hidden[1024], variants[1024];
+		look->look = ship->profiles[profile].look;
+		ship_light_group_variants(skins, group, look->look.variants);
+		look_suffix(&table, profile, group, suffix, sizeof suffix);
+		ok = PathFormat(look->name, sizeof look->name, "%s%s", m->key, suffix) &&
+			 PathFormat(look->step, sizeof look->step, "%s%s", m->step, suffix) &&
+			 ship_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, LightPhase_EffectsDir(phase),
+								   &look->look, skipped, NULL, look->key);
+		if (!ok) {
+			ToolLog_Write(TOOL_LOG_ERROR, "%s: the key of its ship light can't be computed", m->key);
+			break;
+		}
+		set_text(look->look.hidden, hidden, sizeof hidden);
+		set_text(look->look.variants, variants, sizeof variants);
+		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light key %016llx%016llx, hidden parts: %s%s%s", look->name,
+					  (unsigned long long)look->key[1], (unsigned long long)look->key[0], hidden,
+					  group ? ", skins: " : "", group ? variants : "");
+	}
+	free(table.used);
+	return ok;
+}
+
+/* ---- The lights ---------------------------------------------------------- */
 
 /* Gets a light from the previous import, or else from a light pack. */
 static void find_light(LightPhase* phase, const LightModel* m, LookLight* look) {
@@ -303,7 +413,7 @@ static bool bake_looks(LightPhase* phase, const LightModel* m, const ShipLightSk
 		if (!ship)
 			ship = ship_light_open(m->bytes, m->size, m->key, skipped, LightPhase_EffectsDir(phase), &result);
 		if (ship)
-			result = ship_light_bake(ship, look->name, look->look, look->key, NULL,
+			result = ship_light_bake(ship, look->name, &look->look, look->key, NULL,
 									 ctx->cores > 0 ? ctx->cores : 1, gpu, NULL, &look->pack,
 									 &look->pack_size, &look->report);
 		look->source = LOOK_BAKED;
@@ -429,16 +539,13 @@ static bool drop_found_lights(LookLight* looks, size_t count) {
 	return any;
 }
 
-/* Gives the model the light of each of its profiles. The materials with one
- * of the `skipped` tags give no light. */
-static LightResult give_lights(LightPhase* phase, LightModel* m, const ShipBake* ship,
-							   const ShipLightSkippedTags* skipped, LookLight* looks) {
+/* Gives the model its lights. The materials with one of the `skipped` tags
+ * give no light. */
+static LightResult give_lights(LightPhase* phase, LightModel* m, const ShipLightSkippedTags* skipped,
+							   LookLight* looks, size_t count) {
 	ImportContext* ctx = LightPhase_Context(phase);
-	size_t count = ship->profile_count;
 	char error[256];
 	bool failed = false;
-	if (!start_looks(phase, m, ship, skipped, looks))
-		return LIGHT_FAILED;
 	for (size_t i = 0; i < count && !no_default_light(looks); ++i)
 		find_light(phase, m, &looks[i]);
 	if (!bake_looks(phase, m, skipped, looks, count))
@@ -467,7 +574,7 @@ static LightResult give_lights(LightPhase* phase, LightModel* m, const ShipBake*
 		count = 1;
 	LookSource last = LOOK_REUSED;
 	for (size_t i = 0; i < count; ++i) {
-		/* A step with no file records a profile that gets no light. */
+		/* A step with no file records a look that gets no light. */
 		const ImportHash inputs = { looks[i].key[0], looks[i].key[1] };
 		const char* const files[] = { m->rel };
 		ImportReuse_Record(ctx, looks[i].step, inputs, files, looks[i].pack ? 1 : 0, NULL);
@@ -482,18 +589,23 @@ static LightResult light_ship(LightPhase* phase, LightModel* m, void* user) {
 	if (!ship->baked)
 		return remove_light(phase, m) ? LIGHT_DONE : LIGHT_FAILED;
 	char** tags = NULL;
-	size_t tag_count = 0;
+	size_t tag_count = 0, count = 0;
+	LookLight* looks = NULL;
+	ShipLightSkins skins = { 0 };
 	LightResult result = LIGHT_FAILED;
-	LookLight* looks = calloc(ship->profile_count ? ship->profile_count : 1, sizeof *looks);
-	if (!ship->profile_count || !looks || !skipped_tags(m, &tags, &tag_count)) {
+	if (!ship->profile_count || !skipped_tags(m, &tags, &tag_count)) {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: its profiles or the tags of its materials can't be read", m->key);
 	} else {
 		const ShipLightSkippedTags skipped = { (const char* const*)tags, (uint32_t)tag_count };
-		result = give_lights(phase, m, ship, &skipped, looks);
+		if (ship_light_read_skins(m->bytes, m->size, m->key, &skipped, LightPhase_EffectsDir(phase),
+								  &skins) &&
+			start_looks(phase, m, ship, &skins, &skipped, &looks, &count))
+			result = give_lights(phase, m, &skipped, looks, count);
 	}
-	for (size_t i = 0; looks && i < ship->profile_count; ++i)
+	for (size_t i = 0; i < count; ++i)
 		free(looks[i].pack);
 	free(looks);
+	ship_light_free_skins(&skins);
 	FreeList(tags, tag_count);
 	return result;
 }
@@ -561,7 +673,7 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 				   model, which the phase writes into. So they are read before
 				   it starts. */
 				ships[count].baked = wanted;
-				if (wanted && !find_profiles(ctx, models_dir, name, &ships[count]))
+				if (wanted && !find_profiles(models_dir, name, &ships[count]))
 					ships[count].profile_count = 0; /* light_ship reports it */
 				++count;
 			}

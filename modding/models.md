@@ -759,11 +759,9 @@ while the probes light the scene, so their light isn't counted twice.
 ## Ship light
 
 The lit surfaces of a ship, such as its windows and the lights of its
-hangar bay, light the hull around them. The game doesn't compute this light
-while it draws. A bake writes it into the cooked `.glb` as a lightmap. The
-lightmap also holds how much of the sky each point of the hull sees. The
-game uses that to shade the hull's recesses, in place of its screen-space
-ambient occlusion.
+hangar bay, light the hull around them. This light is baked into the cooked
+`.glb`, together with the shading of the hull's recesses. Without the bake,
+the windows glow but don't light the hull.
 
 The [importer](importer.md) bakes the ship light of each model of the mod,
 your own models included. It leaves out:
@@ -771,8 +769,7 @@ your own models included. It leaves out:
 - cockpits and gunner seats, which have their own baked light;
 - hangars and tunnels, which get their light from their probes;
 - the models of the Death Star's interior, whose names start with `ds`.
-  Inside a closed room no point sees the sky, so the bake would remove
-  the room's ambient light.
+  The bake would make these closed rooms too dark.
 
 To bake a model that you cook yourself:
 
@@ -781,15 +778,47 @@ aeron_gltf_cook --ship-light my-mod/flight/models/mycraft.glb \
     --effects-dir my-mod/flight/effects --skip-tags engine_glow
 ```
 
-What the bake does with the model:
+Bake the model again each time you cook it.
 
-- **Profile.** The ship is baked as its `Default` [profile](#profiles)
-  shows it. The parts that this profile hides get no light, give none and
-  cast no shadow. Moving parts are baked at rest.
-- **Exterior model.** The game hides the same parts in `mycraftexterior.glb`
-  as in `mycraft.glb`, so the exterior model is baked with the `Default`
-  profile of the craft model. The importer finds the craft model by its
-  name. With the cooker, add `--craft my-mod/flight/models/mycraft.glb`.
+### Profiles and skins
+
+A [profile](#profiles) can hide the parts that give light or cast shadows,
+and a [skin](materials.md#skins-and-markings) can have other lit surfaces.
+So a model can have several baked lights, and the game draws each ship with
+the one that fits it best.
+
+The importer bakes a light for:
+
+- the `Default` profile;
+- the `Default_<markings>` and `Skirmish` profiles, when the model has them;
+- the other profiles that the missions of the imported installation use;
+- the skins of these profiles whose lit surfaces are clearly different.
+
+The cooker only bakes `Default` with the model's own materials. Add one
+`--look` for each other profile, or for a profile with a skin:
+
+```sh
+aeron_gltf_cook --ship-light my-mod/flight/models/mycraft.glb \
+    --effects-dir my-mod/flight/effects --skip-tags engine_glow \
+    --look Medical --look Default/Red
+```
+
+This gives `mycraft.glb` three lights: `Default`, `Medical`, and `Default`
+with the skin `Red`. For a skin, give the name of its glTF variant, exactly
+as in the model. Each bake replaces all the lights of the model, so list
+every `--look` each time.
+
+A profile without its own light uses the closest one. The parts that only
+this profile shows can then be too dark, and the parts that it hides can
+leave a shadow or a pool of light on the hull. If your mission uses a
+profile that has this problem, bake a light for it.
+
+### What to know when you make a model
+
+- **Moving parts** are baked at rest.
+- **Exterior model.** `mycraftexterior.glb` uses the profiles of
+  `mycraft.glb`. The importer finds the craft model by its name. With the
+  cooker, add `--craft my-mod/flight/models/mycraft.glb`.
 - **Tags.** A material that the game can hide in flight must give no
   light, or its light would stay on the hull without its source. The
   importer leaves out every material that has a
@@ -797,27 +826,18 @@ What the bake does with the model:
   that tag's materials, it only turns their light off
   ([`surfaces`](craft.md#surfaces)). With the cooker, list the tags to
   leave out in `--skip-tags`.
-- **Detail.** On a ship several kilometres long, one texel covers a few
-  metres, so the light is soft.
-- **Levels of detail.** The lower levels of the model keep the light,
-  except the last one, which the game draws when the ship is a few pixels
-  across. The model's own lower levels can't use the lightmap, so the bake
-  makes new ones, with about 12% more triangles. The game setting
-  `ship_light.levels` says how many of them keep the light.
-- **Other baked light.** A model that already has a baked lightmap, such
-  as a hangar or a cockpit that the importer lit, keeps it and gets no
-  ship light.
-- **No lit surface.** The model still gets the lightmap, which then only
-  shades its recesses.
+- **Large ships.** On a ship several kilometres long, the light is soft,
+  and small lights don't make sharp pools of light.
+- **Other baked light.** A model that already has the baked light of a
+  hangar or a cockpit keeps it and gets no ship light.
+- **No lit surface.** The bake still shades the recesses of the model.
 
 The game turns the ship light off on a disabled craft when one of the
 model's tags has `dark_when_disabled` in the
 [`surfaces`](craft.md#surfaces) setting. The `ship_light` group of
-`config.yaml` turns the light on or off and sets its brightness.
-
-In a hangar scene, ships are drawn without their ship light. The hangar's
-own light is on them, and the game shades them with its screen-space
-ambient occlusion, which also sees the floor and the walls around them.
+`config.yaml` turns the light on or off and sets its brightness. Ships in a
+hangar scene are drawn without their ship light, because the hangar lights
+them.
 
 ## Cooked files
 

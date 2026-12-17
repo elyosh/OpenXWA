@@ -15,8 +15,8 @@
  * Models without variants keep a single variant index.
  *
  * A model can also have several baked ship lights, each for other hidden
- * components (aeron/asset/flight_light_look.h). Its mesh only loads those
- * that fit the components that the objects hide. */
+ * components or other variants (aeron/asset/flight_light_look.h). Its mesh
+ * only loads those that fit what the objects hide and show. */
 
 #include <stdint.h>
 
@@ -47,12 +47,14 @@ void XwaRemasterSkins_Free(XwaRemasterSkinModel* skin);
    variants. */
 uint32_t XwaRemasterSkins_MarkingsVariants(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
 										   uint32_t variants[XWA_REMASTER_MAX_MARKINGS]);
-/* Finds the ship lights that the objects of `snapshot` need: for each use,
-   the one whose hidden components are closest to those that the objects hide.
-   `looks` gets their numbers in the model's light_looks, in increasing order.
-   Returns how many there are. The default one, number 0, is always loaded, so
-   it isn't listed. */
+/* Finds the ship lights that the objects of `snapshot` need
+   (Aeron_FlightNearestLook). `variants` has the variant that each markings
+   value shows (XwaRemasterSkins_MarkingsVariants). `looks` gets their
+   numbers in the model's light_looks, in increasing order. Returns how many
+   there are. The default one, number 0, is always loaded, so it isn't
+   listed. */
 uint32_t XwaRemasterSkins_LightLooks(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
+									 const uint32_t* variants, uint32_t variant_count,
 									 uint32_t looks[XWA_REMASTER_MAX_LIGHT_LOOKS]);
 /* Returns a hash that changes when the markings variants or the ship lights
    of a mesh change. */

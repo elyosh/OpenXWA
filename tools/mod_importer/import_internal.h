@@ -37,7 +37,7 @@ typedef struct ImportContext {
 	XwauStockValues stock_values;
 	/* The missions phase lists the object profiles that the missions pick.
 	   The ship light phase bakes a light for each of them. */
-	XwauUsedProfiles used_profiles;
+	XwauUsedLooks used_looks;
 	ImportReuse* reuse; /* reuse.c */
 	/* Holds the restored 8-bit textures for the models phase
 	   (restore_textures.c). NULL when there are none. */

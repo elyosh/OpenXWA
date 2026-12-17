@@ -158,7 +158,9 @@ typedef struct ShipSelection {
 
 static void ship_select(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot, ShipSelection* out) {
 	out->variant_count = skin ? XwaRemasterSkins_MarkingsVariants(skin, snapshot, out->variants) : 0u;
-	out->look_count = skin ? XwaRemasterSkins_LightLooks(skin, snapshot, out->looks) : 0u;
+	out->look_count =
+		skin ? XwaRemasterSkins_LightLooks(skin, snapshot, out->variants, out->variant_count, out->looks)
+			 : 0u;
 	out->hash =
 		XwaRemasterSkins_SelectionHash(out->variants, out->variant_count, out->looks, out->look_count);
 }
@@ -1108,7 +1110,7 @@ const AeronSceneMesh* XwaRemasterShip_MeshForLight(const AeronSceneMesh* mesh, c
 			hidden[mi / 32u] |= 1u << (mi % 32u);
 		}
 	}
-	return AeronScene_MeshForLook(mesh, hidden);
+	return AeronScene_MeshForLook(mesh, hidden, f->node_switch);
 }
 
 int XwaRemasterShip_NeedsMeshTable(const AeronSceneMesh* mesh, const XwaFlightObject* f) {
