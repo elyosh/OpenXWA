@@ -18,10 +18,12 @@
 #include "bake_xwau_flight.h"
 #include "bcn_gpu.h"
 #include "cnn.h"
+#include "compute_gpu.h"
 #include "effect_library.h"
 #include "emissive_light.h"
 #include "env_bake.h"
 #include "envmap.h"
+#include "envmap_gpu.h"
 #include "flipbooks.h"
 #include "import_internal.h"
 #include "ktx2_writer.h"
@@ -65,7 +67,7 @@ enum {
 	COST_EFFECTS_MS = 36,             /* effects phase, per model */
 	COST_LIGHT_MS = 13500,            /* emissive light phase, per cockpit or gunner seat that is baked */
 	COST_LIGHT_DOWNLOAD_MS = 2250,    /* the same when the light is downloaded: a pack of 13.5 MiB */
-	COST_SKYBOX_MS = 1500,            /* per line of the skybox list (one sky or overlay) */
+	COST_SKYBOX_MS = 1050,            /* per line of the skybox list (one sky or overlay) */
 	COST_MENU_ART_MS = 30,            /* per MB of the .dat files of Frontres */
 	COST_FLIGHT_ART_MS = 21,          /* per MB of the .dat files of Resdata, flipbooks included */
 	COST_CRAFT_MS = 500,              /* the whole phase */
@@ -1123,17 +1125,40 @@ static void record_sky(ImportContext* ctx, const char* step, ImportHash inputs, 
 	ImportReuse_Record(ctx, step, inputs, files, count, NULL);
 }
 
-typedef struct SkyEncoder {
-	AeronBcnGpu* gpu;
+typedef struct SkyGpu {
+	AeronBcnGpu* encoder;
+	ComputeGpu compute; /* runs `envmap` */
+	EnvmapGpu envmap;
+	int jobs;
 	char error[256]; /* stays empty until the GPU fails */
-} SkyEncoder;
+} SkyGpu;
+
+static bool sky_gpu_result(SkyGpu* gpu, bool ok) {
+	if (!ok && !gpu->error[0])
+		SDL_strlcpy(gpu->error, SDL_GetError(), sizeof gpu->error);
+	return ok;
+}
+
+static bool sky_gpu_open(SkyGpu* gpu) {
+	return sky_gpu_result(gpu, (gpu->encoder = aeron_bcn_gpu_open(BCN_GPU_BC6H)) &&
+								   compute_gpu_open(&gpu->compute, envmap_gpu_formats()) &&
+								   envmap_gpu_open(&gpu->envmap, &gpu->compute));
+}
+
+static void sky_gpu_close(SkyGpu* gpu) {
+	envmap_gpu_close(&gpu->envmap);
+	compute_gpu_close(&gpu->compute);
+	aeron_bcn_gpu_close(gpu->encoder);
+}
 
 static bool encode_sky_on_gpu(void* context, const float* rgb, int size, int jobs, unsigned char* out) {
-	SkyEncoder* encoder = context;
-	if (aeron_bcn_gpu_encode_bc6h_image(encoder->gpu, rgb, size, size, jobs, out))
-		return true;
-	SDL_strlcpy(encoder->error, SDL_GetError(), sizeof encoder->error);
-	return false;
+	SkyGpu* gpu = context;
+	return sky_gpu_result(gpu, aeron_bcn_gpu_encode_bc6h_image(gpu->encoder, rgb, size, size, jobs, out));
+}
+
+static bool blur_sky_on_gpu(void* context, EnvCube* out, const EnvCube* src, unsigned count, int samples) {
+	SkyGpu* gpu = context;
+	return sky_gpu_result(gpu, envmap_gpu_ggx_prefilter(&gpu->envmap, out, src, count, samples, gpu->jobs));
 }
 
 /* Converts each sky and overlay folder of the skybox list. Each line is
@@ -1148,11 +1173,13 @@ static bool bake_skyboxes(ImportContext* ctx) {
 	int baked = 0, reused = 0;
 	/* The loop opens the GPU at the first sky that isn't reused. The overlays
 	   stay on the CPU, because the GPU didn't make them faster. */
-	SkyEncoder encoder = { 0 };
+	SkyGpu gpu = { 0 };
+	bool gpu_open = false;
 	Aeron_AtomicStore(&ctx->progress->total, count_lines(text));
 	const int jobs = ctx->cores < ENVMAP_MAX_JOBS ? ctx->cores : ENVMAP_MAX_JOBS;
+	gpu.jobs = jobs;
 	ktx2_set_zstd_threads(ctx->cores);
-	for (char* line = text; line && *line && !encoder.error[0] && !Import_ShouldStop(ctx);) {
+	for (char* line = text; line && *line && !gpu.error[0] && !Import_ShouldStop(ctx);) {
 		char* end = strchr(line, '\n');
 		if (end)
 			*end = '\0';
@@ -1181,10 +1208,8 @@ static bool bake_skyboxes(ImportContext* ctx) {
 				line = end ? end + 1 : NULL;
 				continue;
 			}
-			if (!is_overlay && !encoder.gpu && !(encoder.gpu = aeron_bcn_gpu_open(BCN_GPU_BC6H))) {
-				SDL_strlcpy(encoder.error, SDL_GetError(), sizeof encoder.error);
+			if (!is_overlay && !gpu_open && !(gpu_open = sky_gpu_open(&gpu)))
 				break;
-			}
 			/* The bake reads the XWAU faces in its own face layout. */
 			XwauCubeFaces faces;
 			char err[512];
@@ -1207,7 +1232,9 @@ static bool bake_skyboxes(ImportContext* ctx) {
 				bake.diffuse_out = diffuse;
 				bake.specular_out = specular;
 				bake.jobs = jobs;
-				bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &encoder, BCN_GPU_MIN_BLOCKS };
+				bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &gpu, BCN_GPU_MIN_BLOCKS };
+				bake.prefilter = blur_sky_on_gpu;
+				bake.prefilter_context = &gpu;
 			}
 			if (read && (is_overlay ? EnvBake_Overlay(&bake) : EnvBake_Sky(&bake)) == ENV_BAKE_OK) {
 				baked++;
@@ -1227,9 +1254,9 @@ static bool bake_skyboxes(ImportContext* ctx) {
 	}
 	ktx2_set_zstd_threads(1);
 	free(text);
-	aeron_bcn_gpu_close(encoder.gpu);
-	if (encoder.error[0]) {
-		Import_Failed(ctx, "The GPU can't compress the skyboxes: %s.", encoder.error);
+	sky_gpu_close(&gpu);
+	if (gpu.error[0]) {
+		Import_Failed(ctx, "The GPU can't convert the skyboxes: %s.", gpu.error);
 		return false;
 	}
 	if (reused)
