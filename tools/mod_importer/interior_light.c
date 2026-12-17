@@ -348,9 +348,12 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 	if (Import_ShouldStop(ctx))
 		return LIGHT_DONE;
 
+	/* Like the game, the bake needs a GPU. The search runs on the CPU
+	 * without one. */
+	AeronEmissiveLightGpu* gpu = LightPhase_Gpu(phase);
 	Interior interior;
 	const InteriorResult found = interior_find_glb(h->bytes, h->size, hangars->settings, h->key, geometry,
-												   ctx->cores, &interior, &entry);
+												   ctx->cores, gpu, &interior, &entry);
 	InteriorLightResult result = INTERIOR_LIGHT_FAILED;
 	uint8_t* out = NULL;
 	size_t out_size = 0;
@@ -379,8 +382,6 @@ static LightResult light_hangar(LightPhase* phase, LightModel* h, void* user) {
 		}
 		case INTERIOR_FOUND: {
 			warn_problems(hangars, h->key, &interior, geometry);
-			/* Like the game, the bake needs a GPU. */
-			AeronEmissiveLightGpu* gpu = LightPhase_Gpu(phase);
 			if (!gpu) {
 				ToolLog_Write(TOOL_LOG_ERROR, "%s: the GPU can't bake the interior light", h->key);
 				break;
