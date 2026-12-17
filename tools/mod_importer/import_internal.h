@@ -297,6 +297,25 @@ bool ImportTextures_Restore(void* context, const opt_texture_t* t, uint8_t* rgba
 /* Deletes the results of ImportTextures_Run. */
 void ImportTextures_Free(ImportRestored* restored);
 
+/* This makes the GPU compress the large BC7 textures of an import step. The CPU
+ * still compresses the small ones. */
+typedef struct ImportGpuBc7 {
+	struct AeronBcnGpu* gpu;
+	const char* textures;  /* names the textures in the error message */
+	volatile int failures; /* counts the GPU calls that failed */
+	char error[256];       /* says why the first call failed */
+} ImportGpuBc7;
+
+/* Makes bc7_codec use the GPU until ImportGpuBc7_End. When the GPU can't be
+ * opened, this calls Import_Failed and returns false. Only call it on the thread
+ * that runs the import, while no other thread is encoding. */
+bool ImportGpuBc7_Begin(ImportContext* ctx, ImportGpuBc7* bc7, const char* textures);
+/* Any thread can call this. */
+bool ImportGpuBc7_HasFailed(ImportGpuBc7* bc7);
+/* When a GPU call failed, this calls Import_Failed and returns false. It does
+ * nothing when ImportGpuBc7_Begin failed or wasn't called. */
+bool ImportGpuBc7_End(ImportContext* ctx, ImportGpuBc7* bc7);
+
 /* Converts and cooks the models on the workers. When ctx->restored is set,
  * the 8-bit textures get their restored colors. Returns false when the
  * import has to stop. */

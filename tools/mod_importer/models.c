@@ -245,12 +245,18 @@ typedef struct Pool {
 	   (hash_shared_inputs). It is only set when has_shared_inputs is. */
 	ImportHash shared_inputs;
 	bool has_shared_inputs;
+	ImportGpuBc7 bc7;
 } Pool;
 
 static void fail(ImportContext* ctx, ImportModel* model, const char* reason) {
 	ToolLog_Write(TOOL_LOG_ERROR, "The model %s couldn't be imported: %s.", model->key, reason);
 	model->failed = StrDup(reason);
 	Aeron_AtomicAdd(&ctx->progress->failures, 1);
+}
+
+static const char* cook_failure(Pool* pool) {
+	return ImportGpuBc7_HasFailed(&pool->bc7) ? "the GPU couldn't compress its textures"
+											  : "it can't be prepared for the game";
 }
 
 /* Converts the OPT into folder `dir`, as <dir>/<key>.gltf with its files. */
@@ -406,7 +412,7 @@ static bool import_in_memory(Pool* pool, ImportModel* model, const char* glb) {
 			.source_hash = has_source ? source : NULL,
 		};
 		if (!(cooked = aeron_gltf_cook_model_input(&input, glb, &pool->cook, NULL)))
-			fail(pool->ctx, model, "it can't be prepared for the game");
+			fail(pool->ctx, model, cook_failure(pool));
 	}
 	free(json);
 	ModelConversion_FreeModel(built);
@@ -425,7 +431,7 @@ static void import_model(Pool* pool, ImportModel* model) {
 		if (!place_authoring(pool, model, gltf, probes))
 			return;
 		if (!(model->cooked = aeron_gltf_cook_model(gltf, glb, &pool->cook, probes[0] ? probes : NULL)))
-			fail(ctx, model, "it can't be prepared for the game");
+			fail(ctx, model, cook_failure(pool));
 	} else
 		model->cooked = import_in_memory(pool, model, glb);
 	if (model->cooked && !(model->glb = StrDup(glb))) {
@@ -441,7 +447,8 @@ static int worker(void* user) {
 	Pool* pool = user;
 	for (;;) {
 		const int index = Aeron_AtomicAdd(&pool->next, 1);
-		if ((size_t)index >= pool->count || Import_ShouldStop(pool->ctx))
+		if ((size_t)index >= pool->count || Import_ShouldStop(pool->ctx) ||
+			ImportGpuBc7_HasFailed(&pool->bc7))
 			break;
 		ImportModel* model = pool->order[index];
 		import_model(pool, model);
@@ -491,6 +498,9 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 	if (ctx->restored)
 		pool->conversion.restore = (OptGltfRestore) { ImportTextures_Restore, ctx->restored };
 
+	if (ok && count)
+		ok = ImportGpuBc7_Begin(ctx, &pool->bc7, "the models' textures");
+
 	if (ok) {
 		aeron_gltf_cook_default_options(&pool->cook);
 		if (ctx->options->zstd_level > 0)
@@ -522,6 +532,7 @@ bool ImportModels_Run(ImportContext* ctx, ImportModel* models, size_t count,
 		bc7_codec_set_max_threads(0);
 		ktx2_set_zstd_level(zstd_level);
 	}
+	ok = ImportGpuBc7_End(ctx, &pool->bc7) && ok;
 	ModelConversion_Free(&pool->conversion);
 	free(pool->order);
 	free(pool);

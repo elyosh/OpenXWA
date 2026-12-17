@@ -1345,7 +1345,7 @@ static void bake_resdata(XwauContext* ctx) {
 				groups[group_count++] = list[g];
 		}
 	}
-	for (int g = 0; g < group_count && ctx->stats->failures == 0; ++g) {
+	for (int g = 0; g < group_count && ctx->stats->failures == 0 && BakeSprites_QueueFailures() == 0; ++g) {
 		bake_group(ctx, files, file_count, groups[g]);
 		report_progress(ctx, FRONTRES_PROGRESS + (g + 1) * (1000 - FRONTRES_PROGRESS) / group_count);
 	}

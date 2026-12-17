@@ -7,13 +7,16 @@
 #include <strings.h>
 
 #include <SDL3/SDL_cpuinfo.h>
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_time.h>
 
 #include "aeron/sync.h"
 #include "aeron/time.h"
 #include "bake_xwau.h"
 #include "bake_xwau_flight.h"
+#include "bcn_gpu.h"
 #include "cnn.h"
 #include "effect_library.h"
 #include "emissive_light.h"
@@ -21,6 +24,7 @@
 #include "envmap.h"
 #include "flipbooks.h"
 #include "import_internal.h"
+#include "ktx2_writer.h"
 #include "material_checks.h"
 #include "model_conversion.h"
 #include "stock_tables.h"
@@ -61,9 +65,9 @@ enum {
 	COST_EFFECTS_MS = 36,             /* effects phase, per model */
 	COST_LIGHT_MS = 13500,            /* emissive light phase, per cockpit or gunner seat that is baked */
 	COST_LIGHT_DOWNLOAD_MS = 2250,    /* the same when the light is downloaded: a pack of 13.5 MiB */
-	COST_SKYBOX_MS = 3050,            /* per line of the skybox list (one sky or overlay) */
-	COST_MENU_ART_MS = 41,            /* per MB of the .dat files of Frontres */
-	COST_FLIGHT_ART_MS = 25,          /* per MB of the .dat files of Resdata, flipbooks included */
+	COST_SKYBOX_MS = 1500,            /* per line of the skybox list (one sky or overlay) */
+	COST_MENU_ART_MS = 30,            /* per MB of the .dat files of Frontres */
+	COST_FLIGHT_ART_MS = 21,          /* per MB of the .dat files of Resdata, flipbooks included */
 	COST_CRAFT_MS = 500,              /* the whole phase */
 	COST_MISSIONS_MS = 4000,          /* the whole phase */
 	COST_HANGARS_MS = 500,            /* the whole phase */
@@ -1119,18 +1123,36 @@ static void record_sky(ImportContext* ctx, const char* step, ImportHash inputs, 
 	ImportReuse_Record(ctx, step, inputs, files, count, NULL);
 }
 
+typedef struct SkyEncoder {
+	AeronBcnGpu* gpu;
+	char error[256]; /* stays empty until the GPU fails */
+} SkyEncoder;
+
+static bool encode_sky_on_gpu(void* context, const float* rgb, int size, int jobs, unsigned char* out) {
+	SkyEncoder* encoder = context;
+	if (aeron_bcn_gpu_encode_bc6h_image(encoder->gpu, rgb, size, size, jobs, out))
+		return true;
+	SDL_strlcpy(encoder->error, SDL_GetError(), sizeof encoder->error);
+	return false;
+}
+
 /* Converts each sky and overlay folder of the skybox list. Each line is
  * "sky" or "overlay", the source folder, the environment name ("-" for an
- * overlay) and the texture folder in the mod folder, separated by tabs. */
-static void bake_skyboxes(ImportContext* ctx) {
+ * overlay) and the texture folder in the mod folder, separated by tabs.
+ * Returns false when the GPU fails. */
+static bool bake_skyboxes(ImportContext* ctx) {
 	char path[IMPORT_PATH_CAP];
 	size_t size = 0;
 	char* text =
 		PathFormat(path, sizeof path, "%s/skybox_folders.txt", ctx->work) ? ReadWholeFile(path, &size) : NULL;
 	int baked = 0, reused = 0;
+	/* The loop opens the GPU at the first sky that isn't reused. The overlays
+	   stay on the CPU, because the GPU didn't make them faster. */
+	SkyEncoder encoder = { 0 };
 	Aeron_AtomicStore(&ctx->progress->total, count_lines(text));
 	const int jobs = ctx->cores < ENVMAP_MAX_JOBS ? ctx->cores : ENVMAP_MAX_JOBS;
-	for (char* line = text; line && *line && !Import_ShouldStop(ctx);) {
+	ktx2_set_zstd_threads(ctx->cores);
+	for (char* line = text; line && *line && !encoder.error[0] && !Import_ShouldStop(ctx);) {
 		char* end = strchr(line, '\n');
 		if (end)
 			*end = '\0';
@@ -1159,6 +1181,10 @@ static void bake_skyboxes(ImportContext* ctx) {
 				line = end ? end + 1 : NULL;
 				continue;
 			}
+			if (!is_overlay && !encoder.gpu && !(encoder.gpu = aeron_bcn_gpu_open(BCN_GPU_BC6H))) {
+				SDL_strlcpy(encoder.error, SDL_GetError(), sizeof encoder.error);
+				break;
+			}
 			/* The bake reads the XWAU faces in its own face layout. */
 			XwauCubeFaces faces;
 			char err[512];
@@ -1181,6 +1207,7 @@ static void bake_skyboxes(ImportContext* ctx) {
 				bake.diffuse_out = diffuse;
 				bake.specular_out = specular;
 				bake.jobs = jobs;
+				bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &encoder, BCN_GPU_MIN_BLOCKS };
 			}
 			if (read && (is_overlay ? EnvBake_Overlay(&bake) : EnvBake_Sky(&bake)) == ENV_BAKE_OK) {
 				baked++;
@@ -1198,13 +1225,20 @@ static void bake_skyboxes(ImportContext* ctx) {
 		Import_Advance(ctx, 1, -1);
 		line = end ? end + 1 : NULL;
 	}
+	ktx2_set_zstd_threads(1);
 	free(text);
+	aeron_bcn_gpu_close(encoder.gpu);
+	if (encoder.error[0]) {
+		Import_Failed(ctx, "The GPU can't compress the skyboxes: %s.", encoder.error);
+		return false;
+	}
 	if (reused)
 		ToolLog_Write(TOOL_LOG_INFO,
 					  "Converted %d skybox and overlay folders, and reused %d from the previous import",
 					  baked, reused);
 	else
 		ToolLog_Write(TOOL_LOG_INFO, "Converted %d skybox and overlay folders", baked);
+	return true;
 }
 
 /* Sets how far the menu art or flight art phase is. */
@@ -1223,9 +1257,13 @@ static void bake_frontend(ImportContext* ctx) {
 									  .progress = bake_progress,
 									  .progress_user = ctx };
 	BakeXwauStats stats = { 0 };
+	ImportGpuBc7 bc7;
+	if (!ImportGpuBc7_Begin(ctx, &bc7, "the menu art"))
+		return;
 	BakeSprites_BeginQueue(ctx->cores);
 	const int baked = BakeXwau_RunFrontend(&options, &stats);
 	stats.failures += BakeSprites_EndQueue();
+	ImportGpuBc7_End(ctx, &bc7);
 	const int ok = baked && stats.failures == 0;
 	ToolLog_Write(
 		TOOL_LOG_INFO,
@@ -1282,6 +1320,11 @@ static void bake_flight(ImportContext* ctx) {
 		ToolLog_Write(TOOL_LOG_INFO, "Flight art: reused from the previous import");
 		return;
 	}
+	ImportGpuBc7 bc7;
+	if (!ImportGpuBc7_Begin(ctx, &bc7, "the flight art")) {
+		free(animated);
+		return;
+	}
 	cJSON* before = hashed ? ImportReuse_ListMod(ctx) : NULL;
 	if (before)
 		ImportReuse_TrackInputs(ctx);
@@ -1303,6 +1346,7 @@ static void bake_flight(ImportContext* ctx) {
 	BakeSprites_BeginQueue(ctx->cores);
 	const int baked = BakeXwau_RunFlight(&options, &stats);
 	stats.failures += BakeSprites_EndQueue();
+	ImportGpuBc7_End(ctx, &bc7);
 	cJSON* inputs = before ? ImportReuse_StopTracking(ctx) : NULL;
 	free(animated);
 	int ok = baked && stats.failures == 0;
@@ -1487,8 +1531,8 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	}
 	if (!Import_ShouldStop(ctx)) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_SKYBOXES, 0);
-		if (skyboxes)
-			bake_skyboxes(ctx);
+		if (skyboxes && !bake_skyboxes(ctx))
+			return XWA_MOD_IMPORT_STOPPED;
 	}
 	if (!Import_ShouldStop(ctx)) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_HANGARS, 0);
