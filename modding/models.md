@@ -786,6 +786,10 @@ What the bake does with the model:
 - **Profile.** The ship is baked as its `Default` [profile](#profiles)
   shows it. The parts that this profile hides get no light, give none and
   cast no shadow. Moving parts are baked at rest.
+- **Exterior model.** The game hides the same parts in `mycraftexterior.glb`
+  as in `mycraft.glb`, so the exterior model is baked with the `Default`
+  profile of the craft model. The importer finds the craft model by its
+  name. With the cooker, add `--craft my-mod/flight/models/mycraft.glb`.
 - **Tags.** A material that the game can hide in flight must give no
   light, or its light would stay on the hull without its source. The
   importer leaves out every material that has a

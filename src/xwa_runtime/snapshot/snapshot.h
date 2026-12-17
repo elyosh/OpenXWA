@@ -1203,12 +1203,17 @@ typedef struct XwaSkinSelection {
 
 /* Objects of the model loaded as `key` (an XwaOptAsset name, lower case)
  * use markings value `markings`, or, with `all_markings`, every value of
- * the model's markings list (game code changes them during play). */
+ * the model's markings list (game code changes them during play).
+ * `in_flight` is set when they can be drawn with a baked ship light. `hidden`
+ * then has the components that their object profile hides: bit c % 32 of
+ * hidden[c / 32] is component c. */
 #define XWA_SNAP_MAX_SKIN_USES 256
 typedef struct XwaSkinUse {
 	char key[XWA_SNAP_OPT_NAME_MAX];
 	uint8_t markings;
 	uint8_t all_markings;
+	uint8_t in_flight;
+	uint32_t hidden[8];
 } XwaSkinUse;
 
 /* One sprite-textured object type whose classic TexLevel storage is live.

@@ -9891,6 +9891,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		} else if (lightmap && lightmap->is_static && s.global_illumination && s.ship_light.enabled &&
 				   !cam->in_hangar) {
 			inst.emissive_light = 1;
+			inst.mesh = XwaRemasterShip_MeshForLight(prepared.mesh, f);
 			/* The `dark_when_disabled` tags all go dark together, when none
 			 * of the craft's systems work. The baked light comes from their
 			 * materials, so it goes dark with them. */
@@ -9902,7 +9903,7 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		 * walls would change with the level. There are few segments, so
 		 * they keep full detail. */
 		inst.full_detail = inst.emissive_light && f->genus == XWA_SNAP_GENUS_DS_TUNNEL;
-		XwaRemasterSkins_CheckMarkings(inst.mesh, inst.variant);
+		XwaRemasterSkins_CheckMarkings(prepared.mesh, inst.variant);
 		if (scene_lighting.hangar_override && (int32_t)f->slot == cam->hangar_launch_ref_obj_idx) {
 			/* The enclosed backdrop contains the implied ceiling emitter.
 			 * It receives object shadows but must not occlude that light. */

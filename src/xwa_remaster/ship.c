@@ -31,10 +31,10 @@ typedef struct ShipMeshAsset {
 	uint8_t projectile;
 	AeronSceneMesh* mesh;
 	int pending_new;
-	/* A GLB with skin variants (xwa_remaster/skins.h) and the hash of
-	   the markings variants its mesh was created with; NULL otherwise. */
+	/* This is NULL unless the GLB has skin variants or several ship lights
+	   (xwa_remaster/skins.h). The hash tells which ones the mesh loaded. */
 	XwaRemasterSkinModel* skin;
-	uint64_t markings_variants_hash;
+	uint64_t selection_hash;
 } ShipMeshAsset;
 
 typedef struct ShipDesiredAsset {
@@ -148,21 +148,39 @@ static void ship_mesh_key(const char* name, char key[XWA_SNAP_OPT_NAME_MAX]) {
 /* The simulation's source decides the mesh: a GLB the simulation loaded is
  * the only valid render source for that key, and an OPT key never tries a
  * GLB. */
-/* The markings variants of `skin`'s mesh for `snapshot`, and their hash. */
-static uint32_t ship_markings_variants(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
-									   uint32_t variants[XWA_REMASTER_MAX_MARKINGS], uint64_t* hash) {
-	const uint32_t count = skin ? XwaRemasterSkins_MarkingsVariants(skin, snapshot, variants) : 0u;
-	*hash = XwaRemasterSkins_MarkingsVariantsHash(variants, count);
-	return count;
+typedef struct ShipSelection {
+	uint32_t variants[XWA_REMASTER_MAX_MARKINGS];
+	uint32_t variant_count;
+	uint32_t looks[XWA_REMASTER_MAX_LIGHT_LOOKS];
+	uint32_t look_count;
+	uint64_t hash;
+} ShipSelection;
+
+static void ship_select(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot, ShipSelection* out) {
+	out->variant_count = skin ? XwaRemasterSkins_MarkingsVariants(skin, snapshot, out->variants) : 0u;
+	out->look_count = skin ? XwaRemasterSkins_LightLooks(skin, snapshot, out->looks) : 0u;
+	out->hash =
+		XwaRemasterSkins_SelectionHash(out->variants, out->variant_count, out->looks, out->look_count);
+}
+
+/* Logs the ship lights that a mesh loads: "0" is the default one. */
+static void ship_log_looks(const char* key, const ShipSelection* selection, uint32_t look_count) {
+	char list[256] = "0";
+	size_t used = 1;
+	for (uint32_t i = 0; i < selection->look_count && used + 8 < sizeof list; i++) {
+		used += (size_t)snprintf(list + used, sizeof list - used, ", %u", selection->looks[i]);
+	}
+	Aeron_LogInfo("xwa.remaster", "mesh: '%s' loads %u of its %u ship lights: %s", key,
+				  selection->look_count + 1u, look_count, list);
 }
 
 static AeronSceneMesh* ship_mesh_load(AeronCommandBuffer* cmd, const char* key, uint8_t source,
 									  uint8_t projectile, const XwaSnapshot* snapshot,
-									  XwaRemasterSkinModel** out_skin, uint64_t* out_markings_variants_hash) {
+									  XwaRemasterSkinModel** out_skin, uint64_t* out_selection_hash) {
 	char path[512];
 	AeronFlightModel model;
 	*out_skin = NULL;
-	*out_markings_variants_hash = 0;
+	*out_selection_hash = 0;
 	if (source == XWA_MODEL_SOURCE_GLB) {
 		if (!XwaModelSource_GlbPath(key, path, sizeof path)) {
 			Aeron_LogError("xwa.remaster", "mesh: GLB path too long for '%s'", key);
@@ -191,21 +209,29 @@ static AeronSceneMesh* ship_mesh_load(AeronCommandBuffer* cmd, const char* key, 
 			}
 			XwaRenderModel_ResolveScreens(&model, path);
 		}
-		/* A GLB with skin variants shows, per markings value, what its objects use. */
+		/* The mesh only loads the skin variants and ship lights that its
+		 * objects use. */
 		const AeronFlightModel* built = parsed ? parsed : &model;
-		XwaRemasterSkinModel* skin = XwaRemasterSkins_Capture(&built->render, key);
-		uint32_t variants[XWA_REMASTER_MAX_MARKINGS];
-		const uint32_t markings_count =
-			ship_markings_variants(skin, snapshot, variants, out_markings_variants_hash);
+		XwaRemasterSkinModel* skin = XwaRemasterSkins_Capture(built, key);
+		ShipSelection selection;
+		ship_select(skin, snapshot, &selection);
+		*out_selection_hash = selection.hash;
+		const uint32_t markings_count = selection.variant_count;
+		if (built->light_look_count > 1) {
+			ship_log_looks(key, &selection, built->light_look_count);
+		}
 		AeronSceneMeshCreateStatus create_status;
-		const AeronSceneMeshVariants markings_set = { .variants = variants, .count = markings_count };
+		const AeronSceneMeshVariants markings_set = { .variants = selection.variants,
+													  .count = markings_count };
 		AeronSceneMesh* mesh = AeronScene_MeshCreateEx(
 			cmd,
 			&(AeronSceneMeshCreateInfo) { .model = built,
 										  .debug_name = key,
 										  .variants = markings_count ? &markings_set : NULL,
 										  .effect_atlas = XwaRemasterShip_EffectAtlas(),
-										  .effect_data = ship_effect_data(cmd) },
+										  .effect_data = ship_effect_data(cmd),
+										  .light_looks = selection.looks,
+										  .light_look_count = selection.look_count },
 			&create_status);
 		if (mesh && skin) {
 			if (markings_count) {
@@ -304,6 +330,46 @@ static void ship_pending_discard(void) {
 	s_pending_skin_generation = UINT64_MAX;
 }
 
+static int ship_asset_is(const ShipMeshAsset* asset, const ShipDesiredAsset* desired) {
+	return strcmp(asset->key, desired->key) == 0 && asset->source == desired->source &&
+		   asset->projectile == desired->projectile;
+}
+
+/* Returns whether the mesh has the variants and ship lights that `snapshot`
+ * needs. */
+static int ship_asset_is_current(const ShipMeshAsset* asset, const XwaSnapshot* snapshot) {
+	ShipSelection selection;
+	if (!asset->skin) {
+		return 1;
+	}
+	ship_select(asset->skin, snapshot, &selection);
+	return selection.hash == asset->selection_hash;
+}
+
+/* The hangar, the cockpit and the exterior load after the mission's models,
+ * while the meshes of those models are being created. This keeps the pending
+ * meshes that don't need other variants or ship lights. Creating them again
+ * would read their files again, because a parsed model is released once its
+ * mesh exists. */
+static void ship_pending_keep_current(const ShipDesiredAsset* desired, uint32_t desired_count,
+									  const XwaSnapshot* snapshot) {
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < s_pending_mesh_count; i++) {
+		ShipMeshAsset asset = s_pending_meshes[i];
+		int keep = 0;
+		for (uint32_t j = 0; j < desired_count && !keep; j++) {
+			keep = ship_asset_is(&asset, &desired[j]);
+		}
+		if (keep && ship_asset_is_current(&asset, snapshot)) {
+			s_pending_meshes[kept++] = asset;
+		} else if (asset.pending_new) {
+			ship_mesh_asset_destroy(&asset);
+		}
+	}
+	memset(&s_pending_meshes[kept], 0, (s_pending_mesh_count - kept) * sizeof *s_pending_meshes);
+	s_pending_mesh_count = kept;
+}
+
 XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, const XwaSnapshot* snapshot,
 													 uint64_t byte_budget, uint32_t copy_budget) {
 	if (!cmd || !snapshot || !XwaRemasterShip_AssetsNeedSync(snapshot)) {
@@ -345,7 +411,7 @@ XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, co
 
 	if (s_pending_generation != snapshot->opt_asset_generation ||
 		s_pending_skin_generation != snapshot->skin_generation) {
-		ship_pending_discard();
+		ship_pending_keep_current(desired, desired_count, snapshot);
 		s_pending_generation = snapshot->opt_asset_generation;
 		s_pending_skin_generation = snapshot->skin_generation;
 	}
@@ -358,9 +424,7 @@ XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, co
 	for (uint32_t i = 0; i < desired_count; i++) {
 		uint32_t found = s_pending_mesh_count;
 		for (uint32_t j = 0; j < s_pending_mesh_count; j++) {
-			if (strcmp(s_pending_meshes[j].key, desired[i].key) == 0 &&
-				s_pending_meshes[j].source == desired[i].source &&
-				s_pending_meshes[j].projectile == desired[i].projectile) {
+			if (ship_asset_is(&s_pending_meshes[j], &desired[i])) {
 				found = j;
 				break;
 			}
@@ -376,16 +440,9 @@ XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, co
 		}
 		ShipMeshAsset* asset = &s_pending_meshes[s_pending_mesh_count];
 		for (uint32_t j = 0; j < s_mesh_count; j++) {
-			if (strcmp(s_meshes[j].key, desired[i].key) == 0 && s_meshes[j].source == desired[i].source &&
-				s_meshes[j].projectile == desired[i].projectile) {
-				/* A skinned mesh whose markings variants changed is created again. */
-				if (s_meshes[j].skin) {
-					uint32_t variants[XWA_REMASTER_MAX_MARKINGS];
-					uint64_t hash;
-					ship_markings_variants(s_meshes[j].skin, snapshot, variants, &hash);
-					if (hash != s_meshes[j].markings_variants_hash) {
-						break;
-					}
+			if (ship_asset_is(&s_meshes[j], &desired[i])) {
+				if (!ship_asset_is_current(&s_meshes[j], snapshot)) {
+					break;
 				}
 				*asset = s_meshes[j];
 				asset->pending_new = 0;
@@ -401,7 +458,7 @@ XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, co
 		asset->source = desired[i].source;
 		asset->projectile = desired[i].projectile;
 		asset->mesh = ship_mesh_load(cmd, asset->key, asset->source, asset->projectile, snapshot,
-									 &asset->skin, &asset->markings_variants_hash);
+									 &asset->skin, &asset->selection_hash);
 		if (!asset->mesh) {
 			memset(asset, 0, sizeof *asset);
 			return XWA_REMASTER_SHIP_SYNC_FAILED;
@@ -419,9 +476,7 @@ XwaRemasterShipSyncResult XwaRemasterShip_SyncAssets(AeronCommandBuffer* cmd, co
 			for (uint32_t j = i + 1; j < desired_count; j++) {
 				uint32_t pending = s_pending_mesh_count;
 				for (uint32_t k = 0; k < s_pending_mesh_count; k++) {
-					if (strcmp(s_pending_meshes[k].key, desired[j].key) == 0 &&
-						s_pending_meshes[k].source == desired[j].source &&
-						s_pending_meshes[k].projectile == desired[j].projectile) {
+					if (ship_asset_is(&s_pending_meshes[k], &desired[j])) {
 						pending = k;
 						break;
 					}
@@ -1041,6 +1096,19 @@ uint32_t XwaRemasterShip_HiddenTagGroups(const AeronSceneMesh* mesh, const XwaFl
 
 uint32_t XwaRemasterShip_DarkTagGroups(const AeronSceneMesh* mesh, const XwaFlightObject* f) {
 	return f ? ship_rule_tag_groups(mesh, f, f->surface_dark_mask) : 0;
+}
+
+const AeronSceneMesh* XwaRemasterShip_MeshForLight(const AeronSceneMesh* mesh, const XwaFlightObject* f) {
+	uint32_t hidden[8] = { 0 };
+	if (mesh->look_count < 2) {
+		return mesh;
+	}
+	for (uint32_t mi = 0; mi < f->mesh_count && mi < 256u; mi++) {
+		if (f->component_state[mi] != 0) {
+			hidden[mi / 32u] |= 1u << (mi % 32u);
+		}
+	}
+	return AeronScene_MeshForLook(mesh, hidden);
 }
 
 int XwaRemasterShip_NeedsMeshTable(const AeronSceneMesh* mesh, const XwaFlightObject* f) {

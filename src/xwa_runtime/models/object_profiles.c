@@ -321,16 +321,16 @@ int XwaObjectProfiles_HideWithoutCraft(uint16_t objectType, uint16_t sourceType,
 	return found;
 }
 
-void XwaObjectProfiles_Apply(uint16_t objectType, int flightGroupIdx, uint8_t markings,
-							 struct CraftData* craft) {
+/* Writes the components that XwaObjectProfiles_Apply hides to `components`,
+   and returns their number. */
+static int ObjectProfiles_CollectHidden(uint16_t objectType, int flightGroupIdx, uint8_t markings,
+										int components[XWA_OPT_SYNTH_MAX_COMPONENTS]) {
 	char profile[32];
 	const char* selected;
-	int components[XWA_OPT_SYNTH_MAX_COMPONENTS];
 	int count;
-	int index;
 
-	if (craft == NULL || !XwaModelRole_IsReplacement(objectType)) {
-		return;
+	if (!XwaModelRole_IsReplacement(objectType)) {
+		return 0;
 	}
 
 	/* The flight group's profile. */
@@ -352,6 +352,30 @@ void XwaObjectProfiles_Apply(uint16_t objectType, int flightGroupIdx, uint8_t ma
 	if (count == 0) {
 		count = ObjectProfiles_Collect(objectType, "Default", components, XWA_OPT_SYNTH_MAX_COMPONENTS);
 	}
+	return count;
+}
+
+void XwaObjectProfiles_Hidden(uint16_t objectType, int flightGroupIdx, uint8_t markings, uint32_t hidden[8]) {
+	int components[XWA_OPT_SYNTH_MAX_COMPONENTS];
+	const int count = ObjectProfiles_CollectHidden(objectType, flightGroupIdx, markings, components);
+	int index;
+
+	memset(hidden, 0, 8 * sizeof *hidden);
+	for (index = 0; index < count; ++index) {
+		hidden[components[index] / 32] |= 1u << (components[index] % 32);
+	}
+}
+
+void XwaObjectProfiles_Apply(uint16_t objectType, int flightGroupIdx, uint8_t markings,
+							 struct CraftData* craft) {
+	int components[XWA_OPT_SYNTH_MAX_COMPONENTS];
+	int count;
+	int index;
+
+	if (craft == NULL) {
+		return;
+	}
+	count = ObjectProfiles_CollectHidden(objectType, flightGroupIdx, markings, components);
 	for (index = 0; index < count; ++index) {
 		craft->componentHp[components[index]] = 0;
 		craft->componentState[components[index]] = 4;

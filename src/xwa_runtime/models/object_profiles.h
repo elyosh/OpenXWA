@@ -44,6 +44,11 @@ void XwaObjectProfiles_LoadMission(const char* missionPath, const struct XwaFlig
 void XwaObjectProfiles_Apply(uint16_t objectType, int flightGroupIdx, uint8_t markings,
 							 struct CraftData* craft);
 
+/* Finds the components that XwaObjectProfiles_Apply hides for the same
+   arguments, without changing a craft. Bit c % 32 of hidden[c / 32] is
+   component c. A stock model, or a model that isn't loaded, hides none. */
+void XwaObjectProfiles_Hidden(uint16_t objectType, int flightGroupIdx, uint8_t markings, uint32_t hidden[8]);
+
 /* Hides the components of an object without craft data, such as a
    projectile. For each component c below `count` that the object's profile
    hides, sets `states[c]` to 4. Returns 1 if it hides at least one

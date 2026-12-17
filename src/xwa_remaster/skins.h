@@ -12,11 +12,15 @@
  *     are not loaded;
  *   - a model no object is known to use uses markings 0, which objects
  *     start with.
- * Models without variants keep a single variant index. */
+ * Models without variants keep a single variant index.
+ *
+ * A model can also have several baked ship lights, each for other hidden
+ * components (aeron/asset/flight_light_look.h). Its mesh only loads those
+ * that fit the components that the objects hide. */
 
 #include <stdint.h>
 
-#include "aeron/scene/gltf_mesh.h"
+#include "aeron/asset/flight_model.h"
 #include "aeron/scene/mesh.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -25,22 +29,35 @@ extern "C" {
 #endif
 
 #define XWA_REMASTER_MAX_MARKINGS 256
+/* A mesh loads at most this many ship lights besides its default one. */
+#define XWA_REMASTER_MAX_LIGHT_LOOKS 64
 
 typedef struct XwaRemasterSkinModel XwaRemasterSkinModel;
 
-/* What choosing markings variants needs from model `key`'s GLB render data,
-   or NULL when it has no variants (or out of memory). */
-XwaRemasterSkinModel* XwaRemasterSkins_Capture(const AeronGltfModel* model, const char* key);
+/* Copies what the functions below need from model `key`'s GLB, because the
+   parsed model is freed once its mesh exists. Returns NULL when there is
+   nothing to choose, as the model has no variants and at most one ship light,
+   or when out of memory. */
+XwaRemasterSkinModel* XwaRemasterSkins_Capture(const AeronFlightModel* model, const char* key);
 void XwaRemasterSkins_Free(XwaRemasterSkinModel* skin);
 
-/* The variant each markings value shows, for `snapshot`'s selections and
-   uses, up to the highest markings value used (0 when none is); returns
-   their count. */
+/* Finds the variant that each markings value shows, from the selections and
+   uses of `snapshot`. The list stops at the highest markings value used, or
+   at 0 when none is. Returns the number of values, or 0 for a model without
+   variants. */
 uint32_t XwaRemasterSkins_MarkingsVariants(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
 										   uint32_t variants[XWA_REMASTER_MAX_MARKINGS]);
-/* A hash of `count` markings variants, to tell when the variants of a mesh
-   change. */
-uint64_t XwaRemasterSkins_MarkingsVariantsHash(const uint32_t* variants, uint32_t count);
+/* Finds the ship lights that the objects of `snapshot` need: for each use,
+   the one whose hidden components are closest to those that the objects hide.
+   `looks` gets their numbers in the model's light_looks, in increasing order.
+   Returns how many there are. The default one, number 0, is always loaded, so
+   it isn't listed. */
+uint32_t XwaRemasterSkins_LightLooks(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
+									 uint32_t looks[XWA_REMASTER_MAX_LIGHT_LOOKS]);
+/* Returns a hash that changes when the markings variants or the ship lights
+   of a mesh change. */
+uint64_t XwaRemasterSkins_SelectionHash(const uint32_t* variants, uint32_t variant_count,
+										const uint32_t* looks, uint32_t look_count);
 
 /* Misses: an instance with markings that its mesh wasn't created for shows
    the variant of the highest markings value instead. The first miss of each

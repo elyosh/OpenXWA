@@ -12,9 +12,10 @@
  *     awing:
  *       0: "default_2 + ace"
  *
- * The renderer creates each model's mesh with only the variants its objects
- * use. This module tells it, through the snapshot, the mission's selections
- * and the markings values used:
+ * The renderer creates each model's mesh with only the variants that its
+ * objects use, and only the baked ship lights that fit the components that
+ * their object profiles hide. The snapshot gives it the mission's selections,
+ * and a list of uses with a markings value and the hidden components:
  *   - every flight group's;
  *   - those that the mission gives single craft in its flight groups;
  *   - the player cockpit and exterior with the markings of the player's

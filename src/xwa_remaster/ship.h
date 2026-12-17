@@ -79,6 +79,11 @@ int XwaRemasterShip_BuildMeshTable(const AeronSceneMesh* mesh, const XwaFlightOb
 /* Whether XwaRemasterShip_BuildMeshTable would return 1, without filling a
  * table. Checking first saves the table fill for most craft each frame. */
 int XwaRemasterShip_NeedsMeshTable(const AeronSceneMesh* mesh, const XwaFlightObject* f);
+/* Returns the mesh to use when object `f` is drawn with its baked ship light.
+ * When `mesh` has several ship lights, this picks the one whose hidden
+ * components are closest to those that `f` hides. The geometry and the
+ * materials are the same as those of `mesh`. */
+const AeronSceneMesh* XwaRemasterShip_MeshForLight(const AeronSceneMesh* mesh, const XwaFlightObject* f);
 
 /* The tag groups of `mesh` that `f` hides (AeronSceneMeshInstance
  * .hidden_tag_groups): those named by the `surfaces` rules that hide their

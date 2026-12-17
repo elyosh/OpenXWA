@@ -3,9 +3,11 @@
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "xwa/assets/object_type.h"
+#include "xwa/assets/opt_model.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/model_source.h"
+#include "xwa_runtime/models/object_profiles.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
@@ -18,6 +20,9 @@
 
 /* g_missionFlightGroups and FrontendMission.flightGroups hold 192. */
 #define SKINS_FLIGHT_GROUPS 192
+/* A mission can give 512 single craft their own markings, and each can be a
+   use. The other places are for the uses that the game registers. */
+#define SKINS_USES 768
 
 typedef struct SkinsFlightGroup {
 	uint16_t objectType;
@@ -29,10 +34,12 @@ typedef struct SkinsFlightGroup {
 	int16_t playerMarkings;
 } SkinsFlightGroup;
 
-/* A use registered during the mission: objects of `objectType` show
-   `markings`, or every markings value (`all`). */
+/* Tells that objects of `objectType` show `markings`, or every markings value
+   when `all` is set. They belong to flight group `flightGroup`, or to none
+   when it is -1. */
 typedef struct SkinsUse {
 	uint16_t objectType;
+	int16_t flightGroup;
 	uint8_t markings;
 	uint8_t all;
 } SkinsUse;
@@ -41,7 +48,7 @@ static XwaSkinSelection s_selections[XWA_SNAP_MAX_SKIN_SELECTIONS];
 static uint32_t s_selectionCount;
 static SkinsFlightGroup s_flightGroups[SKINS_FLIGHT_GROUPS];
 static int s_flightGroupCount;
-static SkinsUse s_uses[XWA_SNAP_MAX_SKIN_USES];
+static SkinsUse s_uses[SKINS_USES];
 static int s_useCount;
 static int s_usesFullLogged;
 static uint64_t s_generation;
@@ -55,7 +62,7 @@ static int s_captured;
    objectType * 512 + markings, or objectType * 512 + 256 for a use of every
    markings value. Each is stored + 1, with linear probing. The set is
    rebuilt on the next lookup after the flight groups or uses change. */
-#define SKINS_REGISTERED_SIZE 1024
+#define SKINS_REGISTERED_SIZE 2048
 static uint32_t s_registered[SKINS_REGISTERED_SIZE];
 static int s_registeredDirty = 1;
 /* The uses added to the snapshot being captured: skin_uses index + 1, with
@@ -65,12 +72,11 @@ static uint16_t s_useTable[SKINS_USE_TABLE_SIZE];
 /* The capture builds the lists again only when something they come from
    changes. s_listDirty is set when this module's own data changes. The other
    inputs are compared with the values that the last build used: the model
-   names (through the snapshot's OPT asset generation), the player's cockpit
-   and exterior, and the previews. */
+   names (through the snapshot's OPT asset generation), the cockpit of the
+   player's seat, and the previews. */
 static int s_listDirty = 1;
 static uint64_t s_builtOptGeneration;
 static char s_builtCockpit[40];
-static char s_builtExterior[40];
 typedef struct SkinsPreview {
 	char name[sizeof((XwaModelPreview*)0)->opt_name];
 	int32_t markings;
@@ -217,24 +223,29 @@ static int Skins_Registered(uint16_t objectType, int markings) {
 	return Skins_RegisteredHas(base + 256u);
 }
 
-static void Skins_Register(uint16_t objectType, int markings, int all) {
+/* Logs once per mission that a list of uses is full. */
+static void Skins_LogUsesFull(int capacity) {
+	if (!s_usesFullLogged) {
+		s_usesFullLogged = 1;
+		Aeron_LogWarn("xwa.models", "skins: more than %d markings uses; the rest are ignored", capacity);
+	}
+}
+
+static void Skins_Register(uint16_t objectType, int flightGroup, int markings, int all) {
 	int index;
 
 	for (index = 0; index < s_useCount; ++index) {
-		if (s_uses[index].objectType == objectType && s_uses[index].all == all &&
-			s_uses[index].markings == markings) {
+		if (s_uses[index].objectType == objectType && s_uses[index].flightGroup == flightGroup &&
+			s_uses[index].all == all && s_uses[index].markings == markings) {
 			return;
 		}
 	}
-	if (s_useCount == XWA_SNAP_MAX_SKIN_USES) {
-		if (!s_usesFullLogged) {
-			s_usesFullLogged = 1;
-			Aeron_LogWarn("xwa.models", "skins: more than %d markings uses; the rest are ignored",
-						  XWA_SNAP_MAX_SKIN_USES);
-		}
+	if (s_useCount == SKINS_USES) {
+		Skins_LogUsesFull(SKINS_USES);
 		return;
 	}
 	s_uses[s_useCount].objectType = objectType;
+	s_uses[s_useCount].flightGroup = (int16_t)flightGroup;
 	s_uses[s_useCount].markings = (uint8_t)markings;
 	s_uses[s_useCount++].all = (uint8_t)(all != 0);
 	s_registeredDirty = 1;
@@ -243,11 +254,11 @@ static void Skins_Register(uint16_t objectType, int markings, int all) {
 
 void XwaSkins_UseMarkings(uint16_t objectType, int markings) {
 	if (markings >= 0 && markings <= 255) {
-		Skins_Register(objectType, markings, 0);
+		Skins_Register(objectType, -1, markings, 0);
 	}
 }
 
-void XwaSkins_UseAllMarkings(uint16_t objectType) { Skins_Register(objectType, 0, 1); }
+void XwaSkins_UseAllMarkings(uint16_t objectType) { Skins_Register(objectType, -1, 0, 1); }
 
 void XwaSkins_UseCraftMarkings(int flightGroupIdx, int craft, int markings) {
 	SkinsFlightGroup* group;
@@ -256,7 +267,7 @@ void XwaSkins_UseCraftMarkings(int flightGroupIdx, int craft, int markings) {
 		return;
 	}
 	group = &s_flightGroups[flightGroupIdx];
-	Skins_Register(group->objectType, markings, 0);
+	Skins_Register(group->objectType, flightGroupIdx, markings, 0);
 	if (group->player && group->playerCraft == craft) {
 		group->playerMarkings = (int16_t)markings;
 		s_listDirty = 1;
@@ -299,7 +310,7 @@ static void Skins_RegisterShown(const XwaSnapshot* snapshot) {
 		if (!object->has_mobj || Skins_Registered(objectType, object->node_switch)) {
 			continue;
 		}
-		Skins_Register(objectType, object->node_switch, 0);
+		Skins_Register(objectType, -1, object->node_switch, 0);
 		if (Skins_IsGlb(snapshot, XwaSnapshotExport_ModelName(objectType))) {
 			Aeron_LogInfo("xwa.models", "skins: '%s' is shown with markings %u, which was not registered",
 						  XwaSnapshotExport_ModelName(objectType), (unsigned)object->node_switch);
@@ -308,8 +319,14 @@ static void Skins_RegisterShown(const XwaSnapshot* snapshot) {
 }
 
 /* Adds the use of `markings` (or every value) by the model loaded as `name`,
-   once. */
-static void Skins_AddUse(XwaSnapshot* snapshot, const char* name, int markings, int all) {
+   unless it is already in the list. `hidden` has the components that the
+   objects' profile hides. It is NULL for objects that are never drawn with a
+   ship light. */
+static void Skins_AddUse(XwaSnapshot* snapshot, const char* name, int markings, int all,
+						 const uint32_t hidden[8]) {
+	static const uint32_t none[8];
+	const int inFlight = hidden != NULL;
+	XwaSkinUse* added;
 	char key[XWA_MODEL_SOURCE_KEY_MAX];
 	uint32_t hash = 2166136261u;
 	uint32_t slot;
@@ -323,23 +340,37 @@ static void Skins_AddUse(XwaSnapshot* snapshot, const char* name, int markings, 
 	}
 	hash = (hash ^ (uint32_t)markings) * 16777619u;
 	hash = (hash ^ (uint32_t)all) * 16777619u;
+	if (!inFlight) {
+		hidden = none;
+	}
+	for (index = 0; index < 8; ++index) {
+		hash = (hash ^ hidden[index]) * 16777619u;
+	}
+	/* Only the low bits choose the slot. Without this, high component numbers
+	   wouldn't change them. */
+	hash ^= hash >> 16;
 	for (slot = hash & (SKINS_USE_TABLE_SIZE - 1); s_useTable[slot];
 		 slot = (slot + 1) & (SKINS_USE_TABLE_SIZE - 1)) {
 		const XwaSkinUse* use = &snapshot->skin_uses[s_useTable[slot] - 1];
 
-		if (use->markings == markings && use->all_markings == all && strcmp(use->key, key) == 0) {
+		if (use->markings == markings && use->all_markings == all && use->in_flight == inFlight &&
+			memcmp(use->hidden, hidden, sizeof use->hidden) == 0 && strcmp(use->key, key) == 0) {
 			return;
 		}
 	}
 	if (snapshot->skin_use_count == XWA_SNAP_MAX_SKIN_USES) {
+		Skins_LogUsesFull(XWA_SNAP_MAX_SKIN_USES);
 		return;
 	}
-	s_useTable[slot] = (uint16_t)(snapshot->skin_use_count + 1);
+	added = &snapshot->skin_uses[snapshot->skin_use_count++];
+	s_useTable[slot] = (uint16_t)snapshot->skin_use_count;
 	/* Zeroed, as the change check compares every byte. */
-	memset(&snapshot->skin_uses[snapshot->skin_use_count], 0, sizeof snapshot->skin_uses[0]);
-	snprintf(snapshot->skin_uses[snapshot->skin_use_count].key, sizeof snapshot->skin_uses[0].key, "%s", key);
-	snapshot->skin_uses[snapshot->skin_use_count].all_markings = (uint8_t)(all != 0);
-	snapshot->skin_uses[snapshot->skin_use_count++].markings = (uint8_t)markings;
+	memset(added, 0, sizeof *added);
+	snprintf(added->key, sizeof added->key, "%s", key);
+	added->markings = (uint8_t)markings;
+	added->all_markings = (uint8_t)(all != 0);
+	added->in_flight = (uint8_t)inFlight;
+	memcpy(added->hidden, hidden, sizeof added->hidden);
 }
 
 /* Whether the selections and uses differ from the last capture, byte for
@@ -373,10 +404,8 @@ static int Skins_InputsChanged(const XwaSnapshot* snapshot) {
 		s_builtOptGeneration = snapshot->opt_asset_generation;
 		changed = 1;
 	}
-	if (strcmp(snapshot->cockpit.model_name, s_builtCockpit) != 0 ||
-		strcmp(snapshot->cockpit.exterior_name, s_builtExterior) != 0) {
+	if (strcmp(snapshot->cockpit.model_name, s_builtCockpit) != 0) {
 		snprintf(s_builtCockpit, sizeof s_builtCockpit, "%s", snapshot->cockpit.model_name);
-		snprintf(s_builtExterior, sizeof s_builtExterior, "%s", snapshot->cockpit.exterior_name);
 		changed = 1;
 	}
 	for (preview = 0; !changed && preview < snapshot->model_preview_count; ++preview) {
@@ -395,8 +424,20 @@ static int Skins_InputsChanged(const XwaSnapshot* snapshot) {
 	return changed;
 }
 
+/* Adds the uses of the player's cockpit and exterior. The exterior hides the
+   same components as the craft. The names come from the loaded models, because
+   the snapshot doesn't have them before the flight starts, and the meshes
+   would then be created twice. In a gunner seat, the snapshot's cockpit is
+   the one of that seat. */
+static void Skins_AddPlayerUses(XwaSnapshot* snapshot, int markings, const uint32_t hidden[8]) {
+	Skins_AddUse(snapshot, XwaSnapshotExport_OptHandleName(g_cockpitModel), markings, 0, NULL);
+	Skins_AddUse(snapshot, snapshot->cockpit.model_name, markings, 0, NULL);
+	Skins_AddUse(snapshot, XwaSnapshotExport_OptHandleName(g_exteriorModel), markings, 0, hidden);
+}
+
 /* Builds the selections and uses of the snapshot. */
 static void Skins_BuildLists(XwaSnapshot* snapshot) {
+	uint32_t hidden[8];
 	int index;
 	uint32_t preview;
 
@@ -407,26 +448,31 @@ static void Skins_BuildLists(XwaSnapshot* snapshot) {
 	for (index = 0; index < s_flightGroupCount; ++index) {
 		const SkinsFlightGroup* group = &s_flightGroups[index];
 
-		Skins_AddUse(snapshot, XwaSnapshotExport_ModelName(group->objectType), group->markings, 0);
-		/* The player cockpit and exterior show their craft's markings: the
-		   flight group's, or those that the mission gives the player's
-		   craft. */
+		XwaObjectProfiles_Hidden(group->objectType, index, group->markings, hidden);
+		Skins_AddUse(snapshot, XwaSnapshotExport_ModelName(group->objectType), group->markings, 0, hidden);
+		/* The player's craft shows the flight group's markings, or those that
+		   the mission gives it. */
 		if (group->player) {
-			Skins_AddUse(snapshot, snapshot->cockpit.model_name, group->markings, 0);
-			Skins_AddUse(snapshot, snapshot->cockpit.exterior_name, group->markings, 0);
-		}
-		if (group->player && group->playerMarkings >= 0) {
-			Skins_AddUse(snapshot, snapshot->cockpit.model_name, group->playerMarkings, 0);
-			Skins_AddUse(snapshot, snapshot->cockpit.exterior_name, group->playerMarkings, 0);
+			Skins_AddPlayerUses(snapshot, group->markings, hidden);
+			if (group->playerMarkings >= 0) {
+				Skins_AddPlayerUses(snapshot, group->playerMarkings, hidden);
+			}
 		}
 	}
 	for (index = 0; index < s_useCount; ++index) {
+		/* The game picks a craft's profile before it gives the craft its own
+		   markings, so the profile depends on the flight group's markings. */
+		const int group = s_uses[index].flightGroup;
+
+		XwaObjectProfiles_Hidden(s_uses[index].objectType, group,
+								 group >= 0 ? s_flightGroups[group].markings : s_uses[index].markings,
+								 hidden);
 		Skins_AddUse(snapshot, XwaSnapshotExport_ModelName(s_uses[index].objectType), s_uses[index].markings,
-					 s_uses[index].all);
+					 s_uses[index].all, hidden);
 	}
 	for (preview = 0; preview < snapshot->model_preview_count; ++preview) {
 		Skins_AddUse(snapshot, snapshot->model_previews[preview].opt_name,
-					 snapshot->model_previews[preview].node_switch_index, 0);
+					 snapshot->model_previews[preview].node_switch_index, 0, NULL);
 	}
 }
 

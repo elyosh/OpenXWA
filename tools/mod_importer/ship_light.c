@@ -16,6 +16,10 @@
  * flight, as it hides an engine glow at low throttle. The illumination tag
  * is the one tag that doesn't hide its materials, so they do give light.
  *
+ * The game hides the same parts in a craft's exterior model as in the craft
+ * model, so <name>exterior.glb is baked with the default profile of
+ * <name>.glb.
+ *
  * Like the interior light, the bake writes into the models that the models
  * step made, and a model's step is reused when its key is the same. A
  * model that can't reuse the previous import's bake gets its light from a
@@ -43,17 +47,44 @@
 
 #define STEP_PREFIX "ship-light"
 
-/* Holds what the phase's function needs for every model. */
 typedef struct ShipBake {
-	/* Says, for each model of the phase's list, whether it gets the bake.
-	   The others only lose an old ship light. */
-	const bool* baked;
+	/* When this is false, the model only loses its old ship light. */
+	bool baked;
+	/* This is set for an exterior model whose craft model is in the mod. */
+	bool has_look;
+	ShipLightLook look;
 } ShipBake;
 
 /* Returns whether a model with this name can get the bake. The interior
  * light phase's models are left out separately. */
 static bool name_fits(const char* key) {
 	return !ModelConversion_GetsEmissiveLight(key) && strncmp(key, "ds", 2) != 0;
+}
+
+/* Sets the look of an exterior model from its craft model. When the mod
+ * doesn't have the craft model, the exterior is baked with all its parts. */
+static void find_craft_look(const char* models_dir, const char* key, ShipBake* ship) {
+	static const char ending[] = "exterior";
+	const size_t length = strlen(key);
+	const size_t ending_length = sizeof ending - 1;
+	char path[IMPORT_PATH_CAP];
+	if (length <= ending_length || strcmp(key + length - ending_length, ending) != 0 ||
+		!PathFormat(path, sizeof path, "%s/%.*s.glb", models_dir, (int)(length - ending_length), key))
+		return;
+	if (!IsFile(path)) {
+		ToolLog_Write(
+			TOOL_LOG_DETAIL,
+			"%s: the mod doesn't have its craft model, so its ship light is baked with all its parts", key);
+		return;
+	}
+	size_t size = 0;
+	char* json = GltfJson_Read(path, &size);
+	ship->has_look = json && ship_light_profile_look(json, size, "Default", &ship->look);
+	if (!ship->has_look)
+		ToolLog_Write(TOOL_LOG_WARNING,
+					  "%s: the craft model %s can't be read, so the ship light is baked with all the parts",
+					  key, path);
+	free(json);
 }
 
 /* Removes an old ship light from the model: one that came with the models
@@ -115,26 +146,30 @@ static bool skipped_tags(const LightModel* m, char*** tags, size_t* count) {
 	return ok;
 }
 
-/* Gives the model its ship light, with the materials that have one of
- * `skipped` tags giving none: from the previous import, else from a light
- * pack, else from a bake. Logs a line about it. */
-static LightResult give_light(LightPhase* phase, LightModel* m, const ShipLightSkippedTags* skipped) {
+/* Gives the model its ship light. It comes from the previous import, or else
+ * from a light pack, or else from a bake. `look` has the parts to hide, and is
+ * NULL for the model's own default profile. The materials with one of the
+ * `skipped` tags give no light. */
+static LightResult give_light(LightPhase* phase, LightModel* m, const ShipLightLook* look,
+							  const ShipLightSkippedTags* skipped) {
 	ImportContext* ctx = LightPhase_Context(phase);
 	const char* effects_dir = LightPhase_EffectsDir(phase);
 	uint64_t hash[2];
-	const bool hashed =
-		ship_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, effects_dir, skipped, NULL, hash);
+	if (!ship_light_input_hash(ctx->denoiser_hash, m->bytes, m->size, effects_dir, look, skipped, NULL,
+							   hash)) {
+		ToolLog_Write(TOOL_LOG_ERROR, "%s: the key of its ship light can't be computed", m->key);
+		return LIGHT_FAILED;
+	}
 	const ImportHash inputs = { hash[0], hash[1] };
-	if (hashed)
-		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light key %016llx%016llx", m->key,
-					  (unsigned long long)hash[1], (unsigned long long)hash[0]);
-	if (hashed && LightPhase_Reuse(phase, m, hash)) {
+	ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light key %016llx%016llx", m->key, (unsigned long long)hash[1],
+				  (unsigned long long)hash[0]);
+	if (LightPhase_Reuse(phase, m, hash)) {
 		ToolLog_Write(TOOL_LOG_DETAIL, "%s: ship light reused from the previous import", m->key);
 		return LIGHT_REUSED;
 	}
 	static const LightPackUse pack_use = { .no_light = pack_no_light,
 										   .no_light_text = "it gets no ship light" };
-	if (hashed && LightPhase_UsePack(phase, m, hash, &pack_use))
+	if (LightPhase_UsePack(phase, m, hash, &pack_use))
 		return LIGHT_DOWNLOADED;
 	/* A cancel during the download leaves the model without a pack. It
 	   must not start a bake, which can't be cancelled. */
@@ -146,21 +181,31 @@ static LightResult give_light(LightPhase* phase, LightModel* m, const ShipLightS
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the GPU can't bake the ship light", m->key);
 		return LIGHT_FAILED;
 	}
-	uint8_t* out = NULL;
-	size_t out_size = 0;
+	uint8_t *pack = NULL, *out = NULL;
+	size_t pack_size = 0, out_size = 0;
 	ShipLightReport report;
-	const ShipLightResult result =
-		ship_light_bake_glb(m->bytes, m->size, m->key, skipped, NULL, effects_dir,
-							ctx->cores > 0 ? ctx->cores : 1, gpu, NULL, &out, &out_size, &report);
+	ShipLightResult result;
+	ShipLightModel* ship = ship_light_open(m->bytes, m->size, m->key, skipped, effects_dir, &result);
+	if (ship)
+		result = ship_light_bake(ship, m->key, look, hash, NULL, ctx->cores > 0 ? ctx->cores : 1, gpu, NULL,
+								 &pack, &pack_size, &report);
+	ship_light_close(ship);
 	const char* above = ToolLog_HeldMessages() ? ", with the messages above" : "";
-	/* A bake that gives no lightmap returns the model without its old ship
-	   light, when it had one. */
 	bool ok = result != SHIP_LIGHT_FAILED;
-	if (out)
-		ok = LightPhase_WriteModel(phase, m, out, out_size) && ok;
+	if (result == SHIP_LIGHT_BAKED) {
+		char error[256];
+		ok = ship_light_write(m->bytes, m->size, &(ShipLightPack) { pack, pack_size }, 1, &out, &out_size,
+							  error, sizeof error);
+		if (!ok)
+			ToolLog_Write(TOOL_LOG_ERROR, "%s: its ship light can't be added: %s", m->key, error);
+		ok = ok && LightPhase_WriteModel(phase, m, out, out_size);
+	} else if (result == SHIP_LIGHT_NO_SURFACE || result == SHIP_LIGHT_TOO_LARGE) {
+		ok = remove_light(phase, m);
+	}
+	free(pack);
 	/* A step with no file records a model that gets no ship light. */
 	const char* const files[] = { m->rel };
-	if (ok && hashed)
+	if (ok)
 		ImportReuse_Record(ctx, m->step, inputs, files, result == SHIP_LIGHT_BAKED ? 1 : 0, NULL);
 	if (!ok)
 		return LIGHT_FAILED;
@@ -190,15 +235,15 @@ static LightResult give_light(LightPhase* phase, LightModel* m, const ShipLightS
 }
 
 static LightResult light_ship(LightPhase* phase, LightModel* m, void* user) {
-	const ShipBake* ships = user;
-	if (!ships->baked[m->index])
+	const ShipBake* ship = &((const ShipBake*)user)[m->index];
+	if (!ship->baked)
 		return remove_light(phase, m) ? LIGHT_DONE : LIGHT_FAILED;
 	char** tags = NULL;
 	size_t tag_count = 0;
 	LightResult result = LIGHT_FAILED;
 	if (skipped_tags(m, &tags, &tag_count)) {
 		const ShipLightSkippedTags skipped = { (const char* const*)tags, (uint32_t)tag_count };
-		result = give_light(phase, m, &skipped);
+		result = give_light(phase, m, ship->has_look ? &ship->look : NULL, &skipped);
 	} else {
 		ToolLog_Write(TOOL_LOG_ERROR, "%s: the tags of its materials can't be read", m->key);
 	}
@@ -241,8 +286,8 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 	size_t name_count = 0, count = 0;
 	char** names = ListDir(models_dir, true, &name_count);
 	char** keys = NULL;
-	bool* baked = calloc(name_count ? name_count : 1, sizeof *baked);
-	bool ok = baked != NULL;
+	ShipBake* ships = calloc(name_count ? name_count : 1, sizeof *ships);
+	bool ok = ships != NULL;
 	for (size_t i = 0; ok && i < name_count; ++i) {
 		char* name = names[i];
 		const size_t length = strlen(name);
@@ -264,14 +309,19 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 		}
 		if (wanted || old_light) {
 			ok = ArrayGrow((void**)&keys, count, sizeof *keys) && (keys[count] = StrDup(name));
-			if (ok)
-				baked[count++] = wanted;
+			if (ok) {
+				/* The phase writes into the craft models, so they are read
+				   before it starts. */
+				ships[count].baked = wanted;
+				if (wanted)
+					find_craft_look(models_dir, name, &ships[count]);
+				++count;
+			}
 		}
 	}
 	if (!ok) {
 		Import_Failed(ctx, "The ship light can't be baked: the computer ran out of memory.");
 	} else {
-		const ShipBake ships = { .baked = baked };
 		/* Without the bake, the work is short and isn't a phase of its own. */
 		const LightPhaseDesc desc = { .light = "ship light",
 									  .title = "Ship light",
@@ -279,10 +329,10 @@ void ImportShipLight_Run(ImportContext* ctx, bool models_reused) {
 									  .bake = bake,
 									  .models_reused = models_reused,
 									  .light_model = light_ship,
-									  .user = (void*)&ships };
+									  .user = ships };
 		LightPhase_Run(ctx, &desc, (const char* const*)keys, count);
 	}
-	free(baked);
+	free(ships);
 	FreeList(keys, count);
 	FreeList(names, name_count);
 	FreeList(interiors, interior_count);

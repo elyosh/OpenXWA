@@ -1,5 +1,6 @@
 #include "xwa_remaster/skins.h"
 
+#include "aeron/asset/flight_light_look.h"
 #include "aeron/log.h"
 #include "xwa_runtime/models/model_source.h"
 
@@ -15,6 +16,13 @@ struct XwaRemasterSkinModel {
 	uint32_t variant_count;
 	char** variant_names;
 	AeronGltfModel markings; /* the markings list only (Aeron_GltfMarkingsVariant) */
+	/* look_hidden lists the components that each ship light was baked
+	 * without, and component_areas has the surface of each component.
+	 * look_count is 0 when the model has a single ship light. */
+	uint32_t look_count;
+	uint32_t (*look_hidden)[8];
+	uint32_t component_count;
+	float* component_areas;
 };
 
 /* Skinned meshes, for the miss log. */
@@ -45,13 +53,16 @@ void XwaRemasterSkins_Free(XwaRemasterSkinModel* skin) {
 	}
 	free(skin->variant_names);
 	free(skin->markings.markings);
+	free(skin->look_hidden);
+	free(skin->component_areas);
 	free(skin);
 }
 
-XwaRemasterSkinModel* XwaRemasterSkins_Capture(const AeronGltfModel* model, const char* key) {
-	if (!model || model->variant_count == 0) {
+XwaRemasterSkinModel* XwaRemasterSkins_Capture(const AeronFlightModel* flight_model, const char* key) {
+	if (!flight_model || (flight_model->render.variant_count == 0 && flight_model->light_look_count < 2)) {
 		return NULL;
 	}
+	const AeronGltfModel* model = &flight_model->render;
 	XwaRemasterSkinModel* skin = (XwaRemasterSkinModel*)calloc(1, sizeof *skin);
 	if (!skin) {
 		return NULL;
@@ -66,6 +77,24 @@ XwaRemasterSkinModel* XwaRemasterSkins_Capture(const AeronGltfModel* model, cons
 		if (dot) {
 			*dot = '\0';
 		}
+	}
+	if (flight_model->light_look_count > 1) {
+		skin->look_count = flight_model->light_look_count;
+		skin->component_count = flight_model->component_count;
+		skin->look_hidden = malloc(skin->look_count * sizeof *skin->look_hidden);
+		skin->component_areas = malloc(skin->component_count * sizeof *skin->component_areas);
+		if (!skin->look_hidden || !skin->component_areas) {
+			XwaRemasterSkins_Free(skin);
+			return NULL;
+		}
+		for (uint32_t look = 0; look < skin->look_count; look++) {
+			memcpy(skin->look_hidden[look], flight_model->light_looks[look].hidden,
+				   sizeof skin->look_hidden[look]);
+		}
+		Aeron_FlightComponentAreas(model, skin->component_areas, skin->component_count);
+	}
+	if (model->variant_count == 0) {
+		return skin;
 	}
 	skin->variant_count = model->variant_count;
 	skin->variant_names = (char**)calloc(model->variant_count, sizeof *skin->variant_names);
@@ -99,6 +128,9 @@ uint32_t XwaRemasterSkins_MarkingsVariants(const XwaRemasterSkinModel* skin, con
 										   uint32_t variants[XWA_REMASTER_MAX_MARKINGS]) {
 	uint8_t used[XWA_REMASTER_MAX_MARKINGS] = { 0 };
 	int highest = -1;
+	if (skin->variant_count == 0) {
+		return 0;
+	}
 	for (uint32_t i = 0; i < snapshot->skin_use_count; i++) {
 		const XwaSkinUse* use = &snapshot->skin_uses[i];
 		if (strcmp(use->key, skin->key) != 0) {
@@ -146,12 +178,45 @@ uint32_t XwaRemasterSkins_MarkingsVariants(const XwaRemasterSkinModel* skin, con
 	return (uint32_t)(highest + 1);
 }
 
-uint64_t XwaRemasterSkins_MarkingsVariantsHash(const uint32_t* variants, uint32_t count) {
-	uint64_t hash = 14695981039346656037ull ^ count;
-	for (uint32_t i = 0; i < count; i++) {
-		hash = (hash ^ variants[i]) * 1099511628211ull;
+uint32_t XwaRemasterSkins_LightLooks(const XwaRemasterSkinModel* skin, const XwaSnapshot* snapshot,
+									 uint32_t looks[XWA_REMASTER_MAX_LIGHT_LOOKS]) {
+	uint32_t count = 0;
+	if (skin->look_count < 2) {
+		return 0;
 	}
-	return hash;
+	for (uint32_t i = 0; i < snapshot->skin_use_count; i++) {
+		const XwaSkinUse* use = &snapshot->skin_uses[i];
+		if (!use->in_flight || strcmp(use->key, skin->key) != 0) {
+			continue;
+		}
+		const uint32_t look =
+			Aeron_FlightNearestLook((const uint32_t (*)[8])skin->look_hidden, skin->look_count,
+									skin->component_areas, skin->component_count, use->hidden);
+		uint32_t at = 0;
+		while (at < count && looks[at] < look) {
+			at++;
+		}
+		if (look == 0 || (at < count && looks[at] == look) || count == XWA_REMASTER_MAX_LIGHT_LOOKS) {
+			continue;
+		}
+		memmove(&looks[at + 1], &looks[at], (count - at) * sizeof *looks);
+		looks[at] = look;
+		count++;
+	}
+	return count;
+}
+
+static uint64_t skins_hash(uint64_t hash, const uint32_t* values, uint32_t count) {
+	hash ^= count;
+	for (uint32_t i = 0; i < count; i++) {
+		hash = (hash ^ values[i]) * 1099511628211ull;
+	}
+	return hash * 1099511628211ull;
+}
+
+uint64_t XwaRemasterSkins_SelectionHash(const uint32_t* variants, uint32_t variant_count,
+										const uint32_t* looks, uint32_t look_count) {
+	return skins_hash(skins_hash(14695981039346656037ull, variants, variant_count), looks, look_count);
 }
 
 void XwaRemasterSkins_NoteMesh(const AeronSceneMesh* mesh, const char* key, uint32_t markings_count) {
