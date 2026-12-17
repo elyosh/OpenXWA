@@ -914,8 +914,12 @@ extern unsigned int g_hudCmdComponentLineY;
 extern uint16_t g_hudCmdPanelWidth;
 extern uint16_t g_hudCmdPanelHeight;
 extern void* g_hudCmdTexPixels;
-extern char g_hudTargetNameText[30];
-extern char g_hudTargetStatusText[30];
+/* The original used 30 bytes. TFTC's longer ship and flight group names
+   overflowed it, so the texts get more room and every copy is bounded. */
+#define HUD_TARGET_TEXT_SIZE 64
+
+extern char g_hudTargetNameText[HUD_TARGET_TEXT_SIZE];
+extern char g_hudTargetStatusText[HUD_TARGET_TEXT_SIZE];
 extern unsigned int g_hudTargetShieldDisplayPct;
 extern unsigned int g_hudTargetSystemDisplayPct;
 extern unsigned int g_hudTargetHullDisplayPct;

@@ -622,9 +622,9 @@ uint16_t g_hudCmdPanelHeight;
 // GLOBAL: XWA 0x68C914
 void* g_hudCmdTexPixels;
 // GLOBAL: XWA 0x68BD48
-char g_hudTargetNameText[30];
+char g_hudTargetNameText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C1C0
-char g_hudTargetStatusText[30];
+char g_hudTargetStatusText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C844
 unsigned int g_hudTargetShieldDisplayPct;
 // GLOBAL: XWA 0x68C848
@@ -9031,6 +9031,35 @@ void Hud_SetHudViewState(int hudViewState, int playerIdx) {
 	}
 }
 
+/* Appends src to dst (a NUL-terminated buffer of dstSize bytes), cutting it
+   to fit. A cut never leaves a colour escape (0xFE) without its letter. */
+static void Hud_AppendTargetText(char* dst, size_t dstSize, const char* src) {
+	size_t used;
+	size_t count;
+
+	if (src == NULL) {
+		return;
+	}
+	used = strlen(dst);
+	if (used + 1 >= dstSize) {
+		return;
+	}
+	count = strlen(src);
+	if (count > dstSize - 1 - used) {
+		count = dstSize - 1 - used;
+		if (count > 0 && (uint8_t)src[count - 1] == 0xfe) {
+			--count;
+		}
+	}
+	memcpy(dst + used, src, count);
+	dst[used + count] = '\0';
+}
+
+static void Hud_CopyTargetText(char* dst, size_t dstSize, const char* src) {
+	dst[0] = '\0';
+	Hud_AppendTargetText(dst, dstSize, src);
+}
+
 // FUNCTION: XWA 0x473590
 void Hud_UpdateTargetInfoCache(void) {
 	uint32_t shieldTotal;
@@ -9090,7 +9119,7 @@ void Hud_UpdateTargetInfoCache(void) {
 			FlightText_AppendScratchChar(')');
 		}
 	}
-	strcpy(g_hudTargetNameText, g_flightTextScratchBuffer);
+	Hud_CopyTargetText(g_hudTargetNameText, sizeof(g_hudTargetNameText), g_flightTextScratchBuffer);
 
 	if (g_objectTable[targetObjIdx].genusId != 0) {
 		const char* statusText;
@@ -9124,27 +9153,31 @@ void Hud_UpdateTargetInfoCache(void) {
 						ModelDefIndex modelIndex;
 
 						if (statusText[0] != '\0') {
-							strcpy(g_hudTargetStatusText, statusText);
-							strcat(g_hudTargetStatusText, ", ");
+							Hud_CopyTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), statusText);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), ", ");
 						}
 
 						if (g_objectTable[targetCraft->carriedObjectIndex].objectType == OBJ_None ||
 							(modelIndex = GetModelDefIndexFromType(
 								 g_objectTable[targetCraft->carriedObjectIndex].objectType)) == 0xffffu) {
-							strcat(g_hudTargetStatusText, g_strWarheadUnknown);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												 g_strWarheadUnknown);
 						} else {
-							strcat(g_hudTargetStatusText, g_modelDefs[modelIndex].shortName);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												 g_modelDefs[modelIndex].shortName);
 						}
 						statusText = NULL;
-						strcat(g_hudTargetStatusText, " : ");
+						Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), " : ");
 						carriedCraft = g_objectTable[targetCraft->carriedObjectIndex].mobj->pCraft;
 						if (carriedCraft->cargoIndex != 0xffu) {
-							strcat(g_hudTargetStatusText,
-								   g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												 g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
 						} else if (carriedCraft->specialCargoName[0] != '\0') {
-							strcat(g_hudTargetStatusText, carriedCraft->specialCargoName);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												 carriedCraft->specialCargoName);
 						} else {
-							strcat(g_hudTargetStatusText, g_strPanelStrings[PANEL_STRING_NO_CARGO]);
+							Hud_AppendTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												 g_strPanelStrings[PANEL_STRING_NO_CARGO]);
 						}
 					}
 				}
@@ -9152,7 +9185,7 @@ void Hud_UpdateTargetInfoCache(void) {
 		}
 
 		if (statusText != NULL) {
-			strcpy(g_hudTargetStatusText, statusText);
+			Hud_CopyTargetText(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), statusText);
 		}
 	} else {
 		memset(g_hudTargetStatusText, 0, sizeof(g_hudTargetStatusText));
