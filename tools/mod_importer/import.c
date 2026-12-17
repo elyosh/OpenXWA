@@ -928,8 +928,8 @@ static bool missions(ImportContext* ctx) {
 		return false;
 	}
 	const int design_scale[2] = { BAKE_XWAU_DESIGN_SCALE_X, BAKE_XWAU_DESIGN_SCALE_Y };
-	const bool ok =
-		XwauMissionFiles_Write(options->source, loaded, options->game, out, &ctx->names, design_scale);
+	const bool ok = XwauMissionFiles_Write(options->source, loaded, options->game, out, &ctx->names,
+										   design_scale, &ctx->used_profiles);
 	XwauMissions_Free(loaded);
 	if (!ok)
 		Import_Failed(ctx, "The mission files couldn't be imported.");
@@ -1066,7 +1066,9 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		[XWA_MOD_IMPORT_SKYBOXES] = (long long)skybox_lines * COST_SKYBOX_MS,
 		[XWA_MOD_IMPORT_HANGARS] = COST_HANGARS_MS,
 		[XWA_MOD_IMPORT_INTERIOR_LIGHT] = hangars * interior_ms + tunnels * tunnel_ms,
-		[XWA_MOD_IMPORT_SHIP_LIGHT] = ships * ship_ms,
+		/* A few ships have several lightmaps, one for each object profile that
+		   the missions use. It makes 5 lightmaps for 4 ships on average. */
+		[XWA_MOD_IMPORT_SHIP_LIGHT] = ships * ship_ms * 5 / 4,
 		[XWA_MOD_IMPORT_FRONTEND] = menu_mb * COST_MENU_ART_MS,
 		[XWA_MOD_IMPORT_FLIGHT] = flight_mb * COST_FLIGHT_ART_MS,
 		[XWA_MOD_IMPORT_COPIES] = COST_COPIES_MS,
@@ -1642,6 +1644,7 @@ XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModIm
 	ImportAuthoring_Free(&authoring);
 	free(ctx.restore_weights);
 	free(ctx.denoiser_weights);
+	XwauUsedProfiles_Free(&ctx.used_profiles);
 	XwauObjects_FreeRenames(&ctx.names);
 	end_phase(&ctx);
 	ReportUnsupportedSummary();

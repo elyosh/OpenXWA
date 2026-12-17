@@ -7,15 +7,17 @@
  * key of each light bake, as the hash of its step, and the model file that
  * the bake wrote. The steps are `light/<model>` for the emissive light of
  * the cockpits, `interior-light/<model>` for the interior light of the
- * hangars and the tunnels, and `ship-light/<model>` for the ship light. The
- * export takes the light out of that file and
- * writes it as <folder>/<key>.aelp. A step with no file is a bake that found
- * no light, and its pack only says that.
+ * hangars and the tunnels, and `ship-light/<model>` for the ship light. A
+ * ship can also have the light of other object profiles, with the steps
+ * `ship-light/<model>@<profile>`. The export takes the light out of that file
+ * and writes it as <folder>/<key>.aelp. A step with no file is a bake that
+ * found no light, and its pack only says that.
  *
  * It also writes the mod's list file, with one line per pack: its key, its
- * bake, its model and its size in bytes. The importer never reads that
- * file. It tells the person who publishes the packs which file is which
- * model, and which files each mod needs.
+ * bake, its model (with "@<profile>" for another profile) and its size in
+ * bytes. The importer never reads that file. It tells the person who
+ * publishes the packs which file is which model, and which files each mod
+ * needs.
  *
  * The list's name is the mod folder's name, then the version numbers that
  * the keys contain:
@@ -202,9 +204,11 @@ bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* c
 		if (!bake)
 			continue;
 		const char* model = step->string + strlen(bake->step_prefix);
+		/* Asking for a model also gives the light of its other profiles. */
+		const size_t length = strcspn(model, "@");
 		bool wanted = only_count == 0;
 		for (size_t i = 0; i < only_count && !wanted; ++i)
-			wanted = strcmp(only[i], model) == 0;
+			wanted = strlen(only[i]) == length && strncmp(only[i], model, length) == 0;
 		if (!wanted)
 			continue;
 		const cJSON* hash = cJSON_GetObjectItemCaseSensitive(step, "hash");

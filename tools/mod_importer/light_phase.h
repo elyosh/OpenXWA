@@ -97,6 +97,18 @@ AeronEmissiveLightGpu* LightPhase_Gpu(LightPhase* phase);
  * the texture restoration was turned on or off. */
 bool LightPhase_Reuse(LightPhase* phase, LightModel* model, const uint64_t key[2]);
 
+typedef enum LightPackResult {
+	LIGHT_PACK_MISSING,
+	LIGHT_PACK_EMPTY, /* the bake gave no light */
+	LIGHT_PACK_FOUND,
+} LightPackResult;
+
+/* Makes the light pack of the bake that the previous import recorded as
+ * `step`, if that bake had the key `key`. The caller frees *pack, and records
+ * the step. */
+LightPackResult LightPhase_PreviousPack(LightPhase* phase, const LightModel* model, const char* step,
+										const uint64_t key[2], uint8_t** pack, size_t* pack_size);
+
 /* Writes `bytes` as the model's file, and makes them the model's bytes. It
  * also updates the file's records in the steps that made it. It takes
  * `bytes`, and frees them after a failure, which it logs. */

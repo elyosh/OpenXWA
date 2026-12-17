@@ -435,7 +435,7 @@ void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, c
 	set_step(r, step, hash, records, inputs);
 }
 
-bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash) {
+bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash, bool* has_files) {
 	ImportReuse* r = ctx->reuse;
 	char text[33];
 	hash_text(hash, text);
@@ -465,6 +465,8 @@ bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash)
 			cJSON_Delete(files);
 			return false;
 		}
+		if (has_files)
+			*has_files = cJSON_GetArraySize(files) > 0;
 		set_step(r, step, hash, files, NULL);
 		return true;
 	}

@@ -12,6 +12,7 @@
 #include "opt.h"
 #include "util.h"
 #include "xwau_game_tables.h"
+#include "xwau_mission_files.h"
 #include "xwau_names.h"
 
 #define IMPORT_PATH_CAP 4096
@@ -34,6 +35,9 @@ typedef struct ImportContext {
 	XwauNames names;
 	/* Stock values. The writers only write values that differ from them. */
 	XwauStockValues stock_values;
+	/* The missions phase lists the object profiles that the missions pick.
+	   The ship light phase bakes a light for each of them. */
+	XwauUsedProfiles used_profiles;
 	ImportReuse* reuse; /* reuse.c */
 	/* Holds the restored 8-bit textures for the models phase
 	   (restore_textures.c). NULL when there are none. */
@@ -207,9 +211,10 @@ void ImportReuse_Record(ImportContext* ctx, const char* step, ImportHash hash, c
  * the mod, such as the interior light of a hangar whose model the models
  * step reused. If a previous import made `step` from inputs with hash
  * `hash`, keeps its record with the files' new size and time, and returns
- * true. The files aren't copied or moved. Can be called from several
+ * true. The files aren't copied or moved. Sets *has_files, which may be
+ * NULL, to whether the step made any file. Can be called from several
  * threads at once. */
-bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash);
+bool ImportReuse_KeepSame(ImportContext* ctx, const char* step, ImportHash hash, bool* has_files);
 
 /* Updates the size and time of `file` (a path in the mod) in this import's
  * steps that made it, after a later step changed it. For example, the
