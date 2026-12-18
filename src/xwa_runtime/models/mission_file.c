@@ -11,8 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static char MissionFile_Lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
 
 /* flight/missions/<mission path without its extension>.yaml in the mod folder, lower case,

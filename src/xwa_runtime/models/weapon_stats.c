@@ -20,8 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	WEAPON_STATS_FIRST_WEAPON = 280,
 	WEAPON_STATS_WEAPONS = 28,

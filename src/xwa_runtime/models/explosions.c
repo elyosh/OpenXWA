@@ -8,8 +8,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The explosion's slowdown counts its ticks in 16 bits. */
 #define EXPLOSIONS_MAX_TICKS 65535
 

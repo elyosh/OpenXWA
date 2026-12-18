@@ -11,8 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define MISSION_ART_MAX 8
 #define MISSION_ART_GROUPS_MAX XWA_MISSION_ART_GROUPS_MAX
 #define MISSION_ART_FOLDER "resdata/mission_art"

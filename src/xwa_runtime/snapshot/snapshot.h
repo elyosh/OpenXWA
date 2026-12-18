@@ -232,6 +232,8 @@ typedef struct XwaGlyph2D {
 /* The number of reticle slots, one for each of frames 0 to 22 of group 12000
    (XWA_CRAFT_HUD_RETICLE_SLOTS). */
 #define XWA_SNAP_RETICLE_SLOTS 23
+/* The size of the target name and status texts (HUD_TARGET_TEXT_SIZE). */
+#define XWA_SNAP_HUD_TARGET_TEXT_MAX 256
 /* 64-bit words of a glow-mark mesh mask, one bit per mesh slot. */
 #define XWA_SNAP_GLOW_MARK_MESH_WORDS ((XWA_SNAP_MAX_MESH_SLOTS + 63) / 64)
 
@@ -995,8 +997,8 @@ typedef struct XwaHudTarget {
 	uint8_t padlock_active;
 	uint16_t distance_whole, distance_frac;
 	uint16_t shield_pct, system_pct, hull_pct;
-	char name[30];
-	char status[30];
+	char name[XWA_SNAP_HUD_TARGET_TEXT_MAX];
+	char status[XWA_SNAP_HUD_TARGET_TEXT_MAX];
 	/* The CMD drew the target's text this frame. */
 	uint8_t cmd_shown;
 	/* The CMD showed the target's shields, hull, systems and component line

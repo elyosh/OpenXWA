@@ -12,8 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define XWA_AWARDS_PATH "frontend/awards.yaml"
 
 /* The stock game's counts. */

@@ -13,8 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* Game units per metre. */
 static const double s_unitsPerMetre = 40.96;
 

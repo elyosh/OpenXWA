@@ -12,8 +12,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The fire timer is 16-bit. */
 #define MAG_PULSE_MAX_TICKS 65535
 

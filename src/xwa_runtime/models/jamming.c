@@ -9,8 +9,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static const char* const s_directionNames[] = { "all", "up", "down" };
 static const char* const s_ruleNames[] = { "none", "hangar_mesh_center", "hangar_point",
 										   "hangar_and_jamming_points" };

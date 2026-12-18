@@ -8,8 +8,6 @@
 #include <math.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The names of the cockpit lights, by slot. */
 static const char* const kCockpitLightNames[XWA_SNAP_COCKPIT_LIGHT_COUNT] = {
 	"hull_critical",

@@ -23,8 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define EFFECTS_LOG "xwa.models"
 #define GENUS_COUNT 22
 /* The rules: one for each cause, then the rules of the states, `dying` and `chaff`. */

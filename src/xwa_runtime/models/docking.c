@@ -10,8 +10,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	/* The approach height cap of a model without the setting. */
 	DOCKING_DEFAULT_APPROACH_HEIGHT = 932,

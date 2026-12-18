@@ -33,8 +33,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* One module's group of keys in the model settings files. */
 typedef struct ModelSettingsGroup {
 	const char* key;

@@ -10,8 +10,6 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	LIMITS_STOCK_CRAFT = 96,
 	LIMITS_STOCK_PLAYER_PROJECTILES = 12,

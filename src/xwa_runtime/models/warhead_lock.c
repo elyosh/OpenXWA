@@ -13,8 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The keys of the group. `group` is the map that holds the key, or NULL for
    a key of `warhead_lock` itself. `unit` is the unit in the file. `min` and
    `max` are in the game's units: game units for the ranges and ticks for

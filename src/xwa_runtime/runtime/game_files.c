@@ -7,8 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define GAME_FILES_FOLDER "game/"
 #define GAME_FILES_SETTINGS GAME_FILES_FOLDER "files.yaml"
 

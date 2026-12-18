@@ -19,8 +19,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	WEAPON_RATES_DECHARGE,
 	WEAPON_RATES_RECHARGE,

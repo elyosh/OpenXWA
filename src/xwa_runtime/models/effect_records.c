@@ -14,8 +14,6 @@
 #include <stddef.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* Each cause's name, as mod files write it. For the effect editor, also when the cause happens, what its
    source is (modding/reference/effect_causes.md), and its XwaEffectCauseFact bits. */
 static const struct {

@@ -8,9 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart.
- *
- * Each time the object step sets an object's prevWorld, this module first
+/* Each time the object step sets an object's prevWorld, this module first
  * adds world - prevWorld to a sum. Code that puts an object at a new place,
  * such as docking or the proving grounds reset, also sets prevWorld, so the
  * jump isn't added and doesn't count as movement, as in the original.

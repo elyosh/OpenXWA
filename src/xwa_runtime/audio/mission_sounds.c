@@ -10,8 +10,6 @@
 #include <stddef.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static AeronConfigFile* s_file; /* the mission file, which holds the paths */
 static const AeronConfigNode* s_sounds;
 

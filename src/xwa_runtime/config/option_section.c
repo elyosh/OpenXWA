@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum { OPTION_MAX_SECTIONS = 16, OPTION_MAX_KEYS = 32 };
 
 /* The sections that were read from the shipped file. FlushAll saves their

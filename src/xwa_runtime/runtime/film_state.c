@@ -24,9 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart.
-
-   The block, in little-endian order:
+/* The block, in little-endian order:
 	 u32 size of what follows, u16 block version 1,
 	 u16 timing step, u8 model replacements, u8 mod name length, the name,
 	 i32 shield recharge delays[256], i32 warhead pools[192][10],

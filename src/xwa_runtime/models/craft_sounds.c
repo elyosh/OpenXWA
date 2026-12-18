@@ -21,8 +21,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The weapon types of `weapon_ranges`: 280 to 307. */
 enum { CRAFT_SOUNDS_FIRST_WEAPON = 280, CRAFT_SOUNDS_WEAPONS = 28 };
 /* The maximum number of weapon_range sounds for one weapon type. */

@@ -4,8 +4,6 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 int XwaSoundSlots_FindInaudible(void) {
 	DS3DVector listener;
 	double bestRatio = 0.0;

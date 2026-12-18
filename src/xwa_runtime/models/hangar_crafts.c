@@ -10,8 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef struct HangarCraftList {
 	uint16_t types[XWA_HANGAR_CRAFTS_MAX];
 	int count;

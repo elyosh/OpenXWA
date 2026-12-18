@@ -13,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	HOMING_ROWS = 6,
 	HOMING_ROW_SIZE = 7,

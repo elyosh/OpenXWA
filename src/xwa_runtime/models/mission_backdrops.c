@@ -8,8 +8,6 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define MISSION_BACKDROPS_EXTRA_COUNT (XWA_EXTRA_BACKDROP_LAST_ID - XWA_EXTRA_BACKDROP_FIRST_ID + 1)
 /* The stock planet that the extra planets copy. */
 #define MISSION_BACKDROPS_TEMPLATE_ID 1

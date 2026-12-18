@@ -25,10 +25,9 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. It moves the S-foils,
-   landing gear and other parts of the craft whose GLB model lists
-   articulations, on the stock CraftData state. Craft without them never
-   reach it. */
+/* This module moves the S-foils, landing gear and other parts of the craft
+   whose GLB model lists articulations, on the stock CraftData state. Craft
+   without them never reach it. */
 
 /* CraftData.articulationMotion: the groups a key started; 0 moves both. */
 enum { ARTICULATION_MOTION_BOTH = 0, ARTICULATION_MOTION_SFOILS = 1, ARTICULATION_MOTION_LANDING_GEAR = 2 };

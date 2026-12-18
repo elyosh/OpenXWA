@@ -18,8 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define STATS_NAME_MAX 64
 /* The profile cache of an object type: by player or not, and by markings. */
 #define STATS_CACHE_UNSET (-2)

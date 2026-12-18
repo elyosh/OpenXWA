@@ -4,8 +4,6 @@
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 
-/* Modern port module; no original counterpart. */
-
 static int s_loaded;
 static int s_enabled = 1;
 

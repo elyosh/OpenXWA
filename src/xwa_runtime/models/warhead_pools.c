@@ -10,8 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define WARHEAD_POOLS_FLIGHT_GROUPS XWA_WARHEAD_POOLS_FLIGHT_GROUPS
 #define WARHEAD_POOLS_TYPES XWA_WARHEAD_POOLS_TYPES
 

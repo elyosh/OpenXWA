@@ -10,8 +10,6 @@
 
 #include <stdint.h>
 
-/* Modern port module; no original counterpart. */
-
 #include "rank_table_overflow.inc"
 
 #define RANK_TABLE_COUNT(table) (sizeof(table) / sizeof((table)[0]))

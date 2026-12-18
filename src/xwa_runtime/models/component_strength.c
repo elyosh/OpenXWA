@@ -10,8 +10,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define COMPONENT_STRENGTH_MESH_TYPES AERON_FLIGHT_MESH_TYPE_COUNT
 
 /* The strength of each mesh type of an object type, plus 1. 0 means not

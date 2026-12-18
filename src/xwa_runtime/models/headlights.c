@@ -12,8 +12,6 @@
 #include <math.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* A value in the mod's section is wrong: there are no headlights. */
 static int s_disabled;
 static int s_autoTurnOn;

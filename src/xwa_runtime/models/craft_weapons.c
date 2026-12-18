@@ -17,8 +17,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	CRAFT_WEAPONS_FIRST = OBJ_LaserRebel,
 	CRAFT_WEAPONS_COUNT = 28,

@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The largest `min_speed_mglt`, so that the limit in raw units fits in an
    int. A speed is at most 65535, so a larger limit would change nothing. */
 #define ENGINE_GLOWS_MAX_MGLT 100000000

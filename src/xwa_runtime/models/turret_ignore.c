@@ -13,8 +13,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	TURRET_IGNORE_FIRST_WEAPON = 280,
 	TURRET_IGNORE_WEAPONS = 28,

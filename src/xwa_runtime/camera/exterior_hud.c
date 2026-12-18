@@ -6,8 +6,6 @@
 #include "xwa/render/renderer.h"
 #include "xwa_runtime/config/modern_camera_options.h"
 
-/* Modern port module; no original counterpart. */
-
 int XwaExteriorHud_Shown(int playerIdx) {
 	const PlayerData* player = &g_players[playerIdx];
 	XwaModernCameraOptions options;

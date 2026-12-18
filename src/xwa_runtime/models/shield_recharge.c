@@ -14,8 +14,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef struct ShieldRechargeModel {
 	uint8_t set;
 	uint8_t perGenerator;

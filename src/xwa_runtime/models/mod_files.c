@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* Stops the game with `message`. A game that is already stopping only logs
    it, so that one broken file that several modules read shows one
    message. */

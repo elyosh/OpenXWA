@@ -6,8 +6,6 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 int XwaTurretHardpoints_IsTurretMesh(MeshType meshType) {
 	return meshType == MESH_GunTurret || meshType == MESH_RotaryGunTurret || meshType == MESH_SmallGun ||
 		   meshType == MESH_WeaponSystem1 || meshType == MESH_WeaponSystem2;

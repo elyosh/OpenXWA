@@ -18,8 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define SOUND_BANKS_YAML "flight/sounds.yaml"
 #define SOUND_BANKS_SLOT_COUNT (XWA_SFX_SLOT_COUNT - XWA_SOUND_BANKS_FIRST_SLOT)
 

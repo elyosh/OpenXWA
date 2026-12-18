@@ -16,8 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* g_missionFlightGroups and FrontendMission.flightGroups hold 192. */
 #define SKINS_FLIGHT_GROUPS 192
 /* A mission can give 512 single craft their own markings, and each can be a

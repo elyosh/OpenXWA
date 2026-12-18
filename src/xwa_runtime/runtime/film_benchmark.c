@@ -27,8 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 extern int g_currentCdDisk;
 
 #define FILM_BENCHMARK_NONE UINT32_MAX

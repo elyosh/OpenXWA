@@ -4,8 +4,6 @@
 
 #include <math.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The game units in one unit of the file, by XwaUnit. */
 static const double s_gamePerUnit[] = {
 	1.0,             /* XWA_UNIT_NONE */

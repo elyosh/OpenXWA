@@ -11,8 +11,6 @@
 #include <math.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 #define COCKPIT_VIEW_PI 3.14159265358979323846
 
 /* The wide view of each object type, in radians, or 0. */

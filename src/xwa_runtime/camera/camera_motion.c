@@ -12,8 +12,6 @@
 #include <math.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* A tick of g_gameTime is 4 ms. */
 #define CAMERA_SECONDS_PER_TICK 0.004f
 /* A longer jump of the game time starts the lag again. */

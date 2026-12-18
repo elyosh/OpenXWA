@@ -13,8 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The mission whose file was read, and the values it sets. An image of -1
    means that the mission doesn't set one. */
 static char s_missionPath[256];

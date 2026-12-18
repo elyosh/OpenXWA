@@ -5,7 +5,7 @@
 #include <float.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. The keys and their help follow modding/effects.md. */
+/* The keys and their help follow modding/effects.md. */
 
 /* the layer kinds */
 enum {

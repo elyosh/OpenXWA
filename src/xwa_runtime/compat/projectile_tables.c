@@ -5,8 +5,6 @@
 
 #include <stdint.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	/* The first type of k_homingProfileBaseBefore. */
 	HOMING_BEFORE_FIRST_TYPE = OBJ_ExplosionTextureGroup2000,

@@ -6,8 +6,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* Object type names, indexed by object type. They follow the port's enum
  * names:
  *   - when the enum name has the slot number, the name keeps it, such as

@@ -10,8 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef enum ModelRoleKind {
 	MODEL_ROLE_SINGLE, /* one component; warned about when missing or repeated */
 	MODEL_ROLE_SET,    /* any number of components; optional */

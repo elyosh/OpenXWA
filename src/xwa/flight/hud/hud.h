@@ -914,8 +914,21 @@ extern unsigned int g_hudCmdComponentLineY;
 extern uint16_t g_hudCmdPanelWidth;
 extern uint16_t g_hudCmdPanelHeight;
 extern void* g_hudCmdTexPixels;
-extern char g_hudTargetNameText[30];
-extern char g_hudTargetStatusText[30];
+#ifdef XWA_MODERN
+/* The size of the target name and status texts. The original arrays are 30
+ * bytes each, and Hud_UpdateTargetInfoCache copies text of any length into
+ * them. A stock name can already be too long: the hyper buoy "Production
+ * Facility" of 1B2M4G has a 30 character name, so its terminator is written
+ * one byte past the array. The 2 bytes after each array look unused in the
+ * original, so that name does no harm there. The port's arrays are as large
+ * as the scratch buffer the name is built in, and Hud_UpdateTargetInfoCache
+ * cuts the text at the end of the array. */
+#define HUD_TARGET_TEXT_SIZE 256
+#else
+#define HUD_TARGET_TEXT_SIZE 30
+#endif
+extern char g_hudTargetNameText[HUD_TARGET_TEXT_SIZE];
+extern char g_hudTargetStatusText[HUD_TARGET_TEXT_SIZE];
 extern unsigned int g_hudTargetShieldDisplayPct;
 extern unsigned int g_hudTargetSystemDisplayPct;
 extern unsigned int g_hudTargetHullDisplayPct;

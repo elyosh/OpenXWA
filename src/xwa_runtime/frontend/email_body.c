@@ -5,8 +5,6 @@
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_text.h"
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	EMAIL_BODY_FONT = 12,
 	EMAIL_BODY_LINE_SPACING = 3,

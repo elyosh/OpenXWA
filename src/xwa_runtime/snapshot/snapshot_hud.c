@@ -386,10 +386,8 @@ static void hud_capture_target(XwaHudTarget* out, const PlayerData* player) {
 	out->signature = 0;
 	out->selected_component = (uint16_t)player->selectedTargetComponent;
 	out->padlock_active = (uint8_t)(player->padlockActive != 0);
-	memcpy(out->name, g_hudTargetNameText, sizeof out->name);
-	memcpy(out->status, g_hudTargetStatusText, sizeof out->status);
-	out->name[sizeof out->name - 1] = '\0';
-	out->status[sizeof out->status - 1] = '\0';
+	snprintf(out->name, sizeof out->name, "%s", g_hudTargetNameText);
+	snprintf(out->status, sizeof out->status, "%s", g_hudTargetStatusText);
 	out->distance_whole = g_hudTargetDistanceWhole;
 	out->distance_frac = g_hudTargetDistanceFrac;
 	out->shield_pct = g_hudTargetShieldDisplayPct;

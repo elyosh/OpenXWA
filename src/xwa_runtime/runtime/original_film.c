@@ -16,9 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart.
-
-   The world state uses the original's record layout (the FlightSerialized*
+/* The world state uses the original's record layout (the FlightSerialized*
    structs in flight.c). Each slot starts with a 16-bit object type. A slot
    with an object then has its 39-byte ObjectRecord. If the object has a
    mobile object, its 229-byte MobileObject follows, then a craft, warhead

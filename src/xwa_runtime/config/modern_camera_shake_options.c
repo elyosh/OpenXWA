@@ -2,8 +2,6 @@
 
 #include "xwa_runtime/models/flight_config.h"
 
-/* Modern port module; no original counterpart. */
-
 static const XwaOptionKey g_cameraShakeOptionKeys[] = {
 	XWA_OPTION_SWITCH(XwaModernCameraShakeOptions, enabled),
 };

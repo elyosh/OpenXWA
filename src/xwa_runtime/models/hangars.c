@@ -23,9 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. It reads the hangar settings
-   of the mod and looks up the settings of the command ship in their
-   layers. */
+/* This module reads the hangar settings of the mod and looks up the
+   settings of the command ship in their layers. */
 
 #define HANGARS_LAYERS 4
 #define HANGARS_LIST_MAX 64

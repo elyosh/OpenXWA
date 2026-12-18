@@ -6,8 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 const AeronConfigNode* XwaEffectSettings_Own(const XwaEffectPlace* place, const char* name) {
 	const AeronConfigNode* value = AeronConfigNode_MapGet(place->map, name);
 	return value ? value : AeronConfigNode_MapGet(place->kind_map, name);

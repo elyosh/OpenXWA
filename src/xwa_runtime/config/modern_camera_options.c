@@ -2,8 +2,6 @@
 
 #include "xwa_runtime/models/flight_config.h"
 
-/* Modern port module; no original counterpart. */
-
 static const XwaOptionKey g_cameraOptionKeys[] = {
 	XWA_OPTION_SWITCH(XwaModernCameraOptions, enabled),
 	XWA_OPTION_SWITCH(XwaModernCameraOptions, exterior_lag),

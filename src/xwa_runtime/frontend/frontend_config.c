@@ -2,8 +2,6 @@
 
 #include "xwa_runtime/models/mod_files.h"
 
-/* Modern port module; no original counterpart. */
-
 static int s_loaded;
 static AeronConfigFile* s_file;
 

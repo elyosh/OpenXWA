@@ -16,9 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. It selects each object's
-   profile from the mission's YAML selections; the profiles themselves are
-   component sets written by the model converter. */
+/* This module selects each object's profile from the mission's YAML
+   selections; the profiles themselves are component sets written by the
+   model converter. */
 
 /* The skirmish test reads header.missionType, at its original offset. */
 typedef char

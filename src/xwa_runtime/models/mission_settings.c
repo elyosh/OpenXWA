@@ -14,8 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* g_missionFlightGroups and FrontendMission.flightGroups hold 192. */
 #define SETTINGS_FLIGHT_GROUPS 192
 #define SETTINGS_NAMES_MAX 32

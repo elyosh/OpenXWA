@@ -6,8 +6,6 @@
 #include "xwa/flight/flight.h"
 #include "xwa/flight/object/object.h"
 
-/* Modern port module; no original counterpart. */
-
 int XwaWarheadLaunchers_HasSecond(unsigned int objectType) {
 	const uint16_t modelIndex =
 		objectType < OBJ_Count ? (uint16_t)g_objectTypes[objectType].modelDefIndex : 0xFFFF;

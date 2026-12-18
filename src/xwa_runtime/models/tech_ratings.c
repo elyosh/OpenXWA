@@ -20,8 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	GLB_MAGIC = 0x46546C67,      /* "glTF" */
 	GLB_JSON_CHUNK = 0x4E4F534A, /* "JSON" */

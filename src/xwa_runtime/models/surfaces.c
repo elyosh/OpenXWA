@@ -10,8 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The largest MGLT limit, as in engine_glows.c: a speed is at most 65535 raw
    units, so a larger limit would change nothing. */
 #define SURFACES_MAX_MGLT 100000000

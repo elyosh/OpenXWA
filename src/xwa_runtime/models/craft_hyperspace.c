@@ -16,8 +16,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The stock departure: AI craft speed up by 1500 game units per game second
    and jump at 3600. */
 #define HYPERSPACE_STOCK_DEPARTURE_SPEED 3600

@@ -19,9 +19,9 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. It builds the hangar scene
-   from the hangar settings, with the same spawns as Hangar_SetupReadyScene,
-   and places the objects and the player on the settings' floor. */
+/* This module builds the hangar scene from the hangar settings, with the
+   same spawns as Hangar_SetupReadyScene, and places the objects and the
+   player on the settings' floor. */
 
 /* Whether the layout object being placed is on the inverted floor, or -1 to
    use the hangar floor's side. */

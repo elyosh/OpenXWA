@@ -16,8 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* The game doubles the break range of small targets when the two craft face
    apart, so a larger value would overflow. */
 #define AI_ATTACK_SMALL_MAX (INT32_MAX / 2)

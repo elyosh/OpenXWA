@@ -8,8 +8,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static const char* const kHandNames[2] = { "left", "right" };
 
 /* The gloves that the game ships (tools/vr_hands). Their models are built in

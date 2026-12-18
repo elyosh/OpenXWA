@@ -14,8 +14,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* XU's missions rename up to 10 models. */
 #define CRAFT_NAMES_MAX 64
 #define CRAFT_NAMES_TEXT_SIZE 256

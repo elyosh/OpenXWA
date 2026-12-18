@@ -12,8 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* XU's missions give up to 18 craft markings of their own. */
 #define MISSION_TIE_CRAFT_MARKINGS_MAX 512
 

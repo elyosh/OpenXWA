@@ -13,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	CRAFT_HUD_HAS_INNER = 1,
 	CRAFT_HUD_HAS_BORDER = 2,

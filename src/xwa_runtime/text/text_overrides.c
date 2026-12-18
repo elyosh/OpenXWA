@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef struct XwaTextEntry {
 	char* id; /* in upper case, as Linez_ResolveString compares them */
 	char* text;

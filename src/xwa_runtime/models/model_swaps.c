@@ -10,8 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 /* XU's missions have up to 16. */
 #define MODEL_SWAPS_MAX 64
 

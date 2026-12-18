@@ -9,8 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	FORMATION_COUNT = 34,
 	FORMATION_SLOTS = 6,

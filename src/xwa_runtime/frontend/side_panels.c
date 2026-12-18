@@ -12,8 +12,6 @@
 
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef enum SidePanelScreen {
 	SIDE_PANELS_SIMULATOR,
 	SIDE_PANELS_TOUR_BRIEFING,

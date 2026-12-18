@@ -7,8 +7,6 @@
 #include "xwa/flight/player/player.h"
 #include "xwa_runtime/models/model_roles.h"
 
-/* Modern port module; no original counterpart. */
-
 static int16_t s_baseEye[XWA_MODEL_DEF_COUNT][3];
 static int s_baseEyeSaved;
 

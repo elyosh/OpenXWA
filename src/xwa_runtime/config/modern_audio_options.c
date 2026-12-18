@@ -5,8 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static const char* const s_outputs[] = { "speakers", "headphones", NULL };
 static const char* const s_layouts[] = { "stereo", "5.1", "7.1", NULL };
 

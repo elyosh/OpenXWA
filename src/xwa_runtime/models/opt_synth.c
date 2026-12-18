@@ -18,9 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. Compiled without
-   floating-point contraction so derived simulation data is identical on
-   every platform. */
+/* This file is compiled without floating-point contraction so derived
+   simulation data is identical on every platform. */
 
 enum {
 	OPT_SYNTH_MAX_ENGINE_GLOWS = XWA_CRAFT_ENGINE_EMITTER_COUNT,

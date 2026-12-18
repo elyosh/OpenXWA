@@ -26,8 +26,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 static int s_slot = -1;
 static uint16_t s_type, s_signature;
 

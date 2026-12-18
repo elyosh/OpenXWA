@@ -13,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 typedef char ModelSourceKeyText[XWA_MODEL_SOURCE_KEY_MAX];
 
 typedef struct ModelSourceCraftKey {

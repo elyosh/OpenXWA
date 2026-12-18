@@ -22,8 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Modern port module; no original counterpart. */
-
 enum {
 	CRAFT_LIST_COUNT = 2,
 	/* The textureGroup of an object type without a list row: the free

@@ -36,6 +36,7 @@
 #include "xwa/math/trig2.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/camera/exterior_hud.h"
+#include "xwa_runtime/compat/bounded_text.h"
 #include "xwa_runtime/models/component_strength.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
@@ -78,6 +79,16 @@ static int32_t g_hudCrtCameraDistance;
 #define HUD_PANE_POP() ((void)0)
 #define HUD_PANE_PARAM
 #define HUD_PANE_ARG(id_)
+#endif
+
+#ifdef XWA_MODERN
+/* The port cuts the target name and status texts at the end of their arrays.
+   See HUD_TARGET_TEXT_SIZE. */
+#define HUD_TARGET_TEXT_COPY(out_, text_) XwaBoundedText_Copy((out_), sizeof(out_), (text_))
+#define HUD_TARGET_TEXT_APPEND(out_, text_) XwaBoundedText_Append((out_), sizeof(out_), (text_))
+#else
+#define HUD_TARGET_TEXT_COPY(out_, text_) strcpy((out_), (text_))
+#define HUD_TARGET_TEXT_APPEND(out_, text_) strcat((out_), (text_))
 #endif
 
 #ifdef XWA_MODERN
@@ -622,9 +633,9 @@ uint16_t g_hudCmdPanelHeight;
 // GLOBAL: XWA 0x68C914
 void* g_hudCmdTexPixels;
 // GLOBAL: XWA 0x68BD48
-char g_hudTargetNameText[30];
+char g_hudTargetNameText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C1C0
-char g_hudTargetStatusText[30];
+char g_hudTargetStatusText[HUD_TARGET_TEXT_SIZE];
 // GLOBAL: XWA 0x68C844
 unsigned int g_hudTargetShieldDisplayPct;
 // GLOBAL: XWA 0x68C848
@@ -9090,7 +9101,7 @@ void Hud_UpdateTargetInfoCache(void) {
 			FlightText_AppendScratchChar(')');
 		}
 	}
-	strcpy(g_hudTargetNameText, g_flightTextScratchBuffer);
+	HUD_TARGET_TEXT_COPY(g_hudTargetNameText, g_flightTextScratchBuffer);
 
 	if (g_objectTable[targetObjIdx].genusId != 0) {
 		const char* statusText;
@@ -9124,27 +9135,29 @@ void Hud_UpdateTargetInfoCache(void) {
 						ModelDefIndex modelIndex;
 
 						if (statusText[0] != '\0') {
-							strcpy(g_hudTargetStatusText, statusText);
-							strcat(g_hudTargetStatusText, ", ");
+							HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
+							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, ", ");
 						}
 
 						if (g_objectTable[targetCraft->carriedObjectIndex].objectType == OBJ_None ||
 							(modelIndex = GetModelDefIndexFromType(
 								 g_objectTable[targetCraft->carriedObjectIndex].objectType)) == 0xffffu) {
-							strcat(g_hudTargetStatusText, g_strWarheadUnknown);
+							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_strWarheadUnknown);
 						} else {
-							strcat(g_hudTargetStatusText, g_modelDefs[modelIndex].shortName);
+							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_modelDefs[modelIndex].shortName);
 						}
 						statusText = NULL;
-						strcat(g_hudTargetStatusText, " : ");
+						HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, " : ");
 						carriedCraft = g_objectTable[targetCraft->carriedObjectIndex].mobj->pCraft;
 						if (carriedCraft->cargoIndex != 0xffu) {
-							strcat(g_hudTargetStatusText,
-								   g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
+							HUD_TARGET_TEXT_APPEND(
+								g_hudTargetStatusText,
+								g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
 						} else if (carriedCraft->specialCargoName[0] != '\0') {
-							strcat(g_hudTargetStatusText, carriedCraft->specialCargoName);
+							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, carriedCraft->specialCargoName);
 						} else {
-							strcat(g_hudTargetStatusText, g_strPanelStrings[PANEL_STRING_NO_CARGO]);
+							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText,
+												   g_strPanelStrings[PANEL_STRING_NO_CARGO]);
 						}
 					}
 				}
@@ -9152,7 +9165,7 @@ void Hud_UpdateTargetInfoCache(void) {
 		}
 
 		if (statusText != NULL) {
-			strcpy(g_hudTargetStatusText, statusText);
+			HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
 		}
 	} else {
 		memset(g_hudTargetStatusText, 0, sizeof(g_hudTargetStatusText));
