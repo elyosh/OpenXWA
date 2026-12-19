@@ -91,7 +91,8 @@ int XwaSoundBanks_ListMax(XwaSoundBank bank) {
 
 /* The entry names of the `sounds` bank, in XwaSoundBankSound order. */
 static const char* const s_soundNames[XWA_SOUND_BANK_SOUND_COUNT] = {
-	"player_targeted", "map_enter", "map_exit", "turret_switch", "target_select",
+	"player_targeted", "map_enter",    "map_exit",      "turret_switch",
+	"target_select",   "overdrive_on", "overdrive_off",
 };
 
 const char* XwaSoundBanks_SoundName(XwaSoundBankSound sound) {
@@ -349,8 +350,8 @@ static void SoundBanks_ReadBank(XwaSoundBank bank, const AeronConfigNode* node) 
 					Aeron_LogWarn("xwa.audio",
 								  SOUND_BANKS_YAML
 								  ":%d: %s: '%s' isn't a sound name of this bank. Use player_targeted, "
-								  "map_enter, map_exit, turret_switch or target_select. It is "
-								  "ignored",
+								  "map_enter, map_exit, turret_switch, target_select, overdrive_on or "
+								  "overdrive_off. It is ignored",
 								  AeronConfigNode_Line(value), info->key, key);
 					continue;
 				}

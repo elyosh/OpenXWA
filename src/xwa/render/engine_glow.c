@@ -2178,7 +2178,14 @@ void EngineGlow_RenderForObject(unsigned int objIdx) {
 		if (g_curCraft == NULL || !g_curCraft->engineOutputScale || !g_curCraft->workingSubsystems) {
 			return;
 		}
+#ifdef XWA_MODERN
+		/* With SLAM on, the glows grow with the speed above the craft's top
+		   speed, as in a hyperspace jump. The original game can't turn SLAM
+		   on. */
+		switch (g_curCraft->slamActive != 0 ? CRAFT_STATE_ENTERING_HYPERSPACE : g_curCraft->craftState) {
+#else
 		switch (g_curCraft->craftState) {
+#endif
 			case CRAFT_STATE_ENTERING_HYPERSPACE:
 			case CRAFT_STATE_LEAVING_HYPERSPACE: {
 				uint16_t maxSpeed;

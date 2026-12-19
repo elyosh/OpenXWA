@@ -21,6 +21,7 @@
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/shield_recharge.h"
+#include "xwa_runtime/models/slam.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/surfaces.h"
 #include "xwa_runtime/models/turret_ignore.h"
@@ -63,6 +64,7 @@ static const ModelSettingsGroup s_groups[] = {
 	{ "docking", XwaDocking_ClearModelSettings, XwaDocking_ReadModelSettings },
 	{ "ai_attack", XwaAiAttack_ClearModelSettings, XwaAiAttack_ReadModelSettings },
 	{ "mag_pulse", XwaMagPulse_ClearModelSettings, XwaMagPulse_ReadModelSettings },
+	{ "slam", XwaSlam_ClearModelSettings, XwaSlam_ReadModelSettings },
 	{ "cockpit_view", XwaCockpitView_ClearModelSettings, XwaCockpitView_ReadModelSettings },
 	{ "effects", XwaEffects_ClearModelSettings, XwaEffects_ReadModelSettings },
 };

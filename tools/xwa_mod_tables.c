@@ -839,10 +839,10 @@ static void WriteStatesAndTagsPage(const char* folder) {
 	WriteHeading(page, "Material and light tags");
 	WriteParagraph(page,
 				   "Material and light tags have no fixed names. The `surfaces` group of the model "
-				   "settings file names them, and hides the materials and lights with a tag while the "
-				   "craft is disabled or slow. For example, a tag `engine_glow` on the engine materials "
-				   "can hide them when the craft stops. A model can use up to 32 different material and "
-				   "light tags.");
+				   "settings file names them. It hides the materials and lights with a tag while the "
+				   "craft is disabled or slow, or turns their light off while the craft is disabled. For "
+				   "example, a tag `engine_glow` on the engine materials can hide them when the craft "
+				   "stops. A model can use up to 32 different material and light tags.");
 	ClosePage(page);
 }
 
@@ -896,6 +896,10 @@ static const NameText kBankSoundTexts[] = {
 				  "map." },
 	{ "turret_switch", "When the player changes gunner seat." },
 	{ "target_select", "When the player selects a new target." },
+	{ "overdrive_on", "When the player turns the SLAM overdrive on. Without it, the game plays the "
+					  "Imperial hyperspace start sound." },
+	{ "overdrive_off", "When the SLAM overdrive turns off: the player turns it off, or the lasers run "
+					   "out of charge. Without it, the game plays the hyperspace end sound." },
 	{ NULL, NULL },
 };
 

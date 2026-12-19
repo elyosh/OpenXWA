@@ -460,9 +460,10 @@ typedef struct XwaFlightObject {
 	uint8_t anim_frame;
 	/* ---- engine-glow state (EngineGlow_RenderObjectGlows inputs; the
 	 * HD driver derives the glow fans from these + the HD mesh's
-	 * flight-model engine glows). Craft states entering and leaving
-	 * hyperspace use the speed-boost scale formula (speed vs eg_max_speed); everything else the power-
-	 * margin formula (16 - redirects, engineOutputScale, throttle). */
+	 * flight-model engine glows). Craft that enter or leave hyperspace, and
+	 * craft with SLAM on (eg_slam), use the speed-boost scale formula (speed
+	 * vs eg_max_speed); everything else the power-margin formula
+	 * (16 - redirects, engineOutputScale, throttle). */
 	uint8_t craft_state; /* CraftData.craftState, XWA_SNAP_CRAFT_STATE_* */
 	/* A dying craft (XWA_SNAP_CRAFT_STATE_DYING): the tick it started dying
 	 * (XwaSnapshot.effect_tick's counter) and the ticks that the game gave it.
@@ -486,6 +487,7 @@ typedef struct XwaFlightObject {
 	uint8_t eg_shield_redirect; /* CraftData.shieldRedirect */
 	uint8_t eg_laser_redirect;  /* CraftData.laserRedirect */
 	uint8_t eg_beam_level;      /* CraftData.beamLevel */
+	uint8_t eg_slam;            /* CraftData.slamActive != 0 */
 	uint16_t eg_throttle;       /* CraftData.throttleSpeed */
 	uint16_t eg_output_scale;   /* CraftData.engineOutputScale */
 	uint16_t eg_max_speed;      /* CraftData.aiFlight.maxSpeedCache */

@@ -65,6 +65,7 @@
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/models/slam.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_rates.h"
@@ -10175,6 +10176,12 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					}
 				}
 				break;
+#ifdef XWA_MODERN
+			case KEY_K:
+				/* The original game ignores this key. */
+				XwaSlam_Toggle(currentPlayerIdx, (unsigned int)objIdx);
+				break;
+#endif
 			case KEY_L:
 				if (!g_players[currentPlayerIdx].viewState.externalCameraActive &&
 					!g_flightSimSideEffectsSuppressed && (g_flightPlayerCount == 1 || !g_asyncFlag) &&

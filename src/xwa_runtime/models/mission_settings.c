@@ -78,6 +78,7 @@ static int s_gunTurretHardpoints;
 static int s_playerWeaponJamming;
 static int s_superStarDestroyerJamming;
 static int s_twoLauncherFixes;
+static int s_slamNotEquippedMessage;
 static int s_missileDefenseAnyWarhead;
 static int s_rackCountFromRecord;
 static int s_overlappingFlyBySounds;
@@ -529,6 +530,7 @@ void XwaMissionSettings_Init(void) {
 	s_playerWeaponJamming = 1;
 	s_superStarDestroyerJamming = 0;
 	s_twoLauncherFixes = 0;
+	s_slamNotEquippedMessage = 0;
 	s_missileDefenseAnyWarhead = 0;
 	s_rackCountFromRecord = 0;
 	s_overlappingFlyBySounds = 0;
@@ -652,6 +654,10 @@ void XwaMissionSettings_Init(void) {
 	}
 	if ((node = AeronConfigNode_MapGet(rules, "two_launcher_fixes")) != NULL) {
 		MissionSettings_ReadBool(XWA_FLIGHT_CONFIG_PATH, "two_launcher_fixes", node, &s_twoLauncherFixes);
+	}
+	if ((node = AeronConfigNode_MapGet(rules, "slam_not_equipped_message")) != NULL) {
+		MissionSettings_ReadBool(XWA_FLIGHT_CONFIG_PATH, "slam_not_equipped_message", node,
+								 &s_slamNotEquippedMessage);
 	}
 	if ((node = AeronConfigNode_MapGet(rules, "starship_missile_defense_any_warhead")) != NULL) {
 		MissionSettings_ReadBool(XWA_FLIGHT_CONFIG_PATH, "starship_missile_defense_any_warhead", node,
@@ -838,6 +844,7 @@ int XwaMissionSettings_PlayerWeaponJamming(void) { return s_playerWeaponJamming;
 int XwaMissionSettings_SuperStarDestroyerJamming(void) { return s_superStarDestroyerJamming; }
 
 int XwaMissionSettings_TwoLauncherFixes(void) { return s_twoLauncherFixes; }
+int XwaMissionSettings_SlamNotEquippedMessage(void) { return s_slamNotEquippedMessage; }
 
 int XwaMissionSettings_StarshipMissileDefenseAnyWarhead(void) { return s_missileDefenseAnyWarhead; }
 

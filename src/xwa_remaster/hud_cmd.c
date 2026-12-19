@@ -193,7 +193,7 @@ static AeronSceneMesh* cmd_mesh(const XwaFlightObject* object) {
 static float cmd_engine_glow_scale(const XwaFlightObject* object, uint64_t tick_index) {
 	if (!object || !object->has_craft || !object->eg_output_scale || !object->eg_working)
 		return 0.0f;
-	if (object->craft_state == XWA_SNAP_CRAFT_STATE_ENTERING_HYPERSPACE ||
+	if (object->eg_slam || object->craft_state == XWA_SNAP_CRAFT_STATE_ENTERING_HYPERSPACE ||
 		object->craft_state == XWA_SNAP_CRAFT_STATE_LEAVING_HYPERSPACE) {
 		const double window = (double)(4 * (3600 - (int)object->eg_max_speed));
 		const double delta = (double)((int)object->speed - (int)object->eg_max_speed);

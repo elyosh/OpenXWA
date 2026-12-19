@@ -92,6 +92,7 @@ typedef enum GameActionKey {
 	KEY_H = 0x068,
 	KEY_I = 0x069,
 	KEY_J = 0x06a,
+	KEY_K = 0x06b,
 	KEY_L = 0x06c,
 	KEY_M = 0x06d,
 	KEY_N = 0x06e,

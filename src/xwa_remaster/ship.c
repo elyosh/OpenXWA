@@ -1443,7 +1443,7 @@ float XwaRemasterShip_EngineGlowScale(const XwaFlightObject* f, int32_t game_tim
 	if (!f || !f->has_craft || !f->eg_output_scale || !f->eg_working) {
 		return 0.0f;
 	}
-	if (f->craft_state != XWA_SNAP_CRAFT_STATE_ENTERING_HYPERSPACE &&
+	if (!f->eg_slam && f->craft_state != XWA_SNAP_CRAFT_STATE_ENTERING_HYPERSPACE &&
 		f->craft_state != XWA_SNAP_CRAFT_STATE_LEAVING_HYPERSPACE) {
 		/* Power-margin formula (EngineGlow_RenderObjectGlows): margin =
 		 * 16 - redirects, scaled by engineOutputScale and throttle,
@@ -1460,7 +1460,8 @@ float XwaRemasterShip_EngineGlowScale(const XwaFlightObject* f, int32_t game_tim
 		}
 		return s;
 	}
-	/* Entering or leaving hyperspace: speed-boost window over maxSpeedCache. */
+	/* Entering or leaving hyperspace, or SLAM on: speed-boost window over
+	 * maxSpeedCache. */
 	const double boost_window = (double)(4 * (3600 - (int)f->eg_max_speed));
 	const double speed_delta = (double)((int)f->speed - (int)f->eg_max_speed);
 	if (boost_window <= 0.0) {

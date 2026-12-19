@@ -94,6 +94,8 @@ int XwaMissionSettings_GunTurretHardpoints(void);
 int XwaMissionSettings_PlayerWeaponJamming(void);
 int XwaMissionSettings_SuperStarDestroyerJamming(void);
 int XwaMissionSettings_TwoLauncherFixes(void);
+/* 1 when the SLAM key shows a message in a craft that has no SLAM. */
+int XwaMissionSettings_SlamNotEquippedMessage(void);
 int XwaMissionSettings_StarshipMissileDefenseAnyWarhead(void);
 int XwaMissionSettings_WeaponRackCountFromRecord(void);
 int XwaMissionSettings_OverlappingFlyBySounds(void);

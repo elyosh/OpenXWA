@@ -60,6 +60,7 @@ const XwauKeyAction g_importStockKeys[] = {
 	{ "H", "return_to_hangar_or_map_legend" },
 	{ "I", "target_incoming_warhead" },
 	{ "J", "jump_craft" },
+	{ "K", "toggle_slam" },
 	{ "L", "toggle_padlock" },
 	{ "LEFT_ARROW", "mfd_prev_page" },
 	{ "M", "map_mode" },

@@ -219,6 +219,8 @@ input:
       - {key: "V"}
     toggle_landing_gear:
       - {key: "L", modifiers: [ctrl]}
+    toggle_slam:
+      - {key: "K"}
     look_up:
       - {key: "Keypad 8"}
     look_down:

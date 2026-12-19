@@ -468,6 +468,7 @@ keeps the game's values for that subject.
 | [`docking`](#docking) | the approach height when the player docks |
 | [`ai_attack`](#ai_attack) | how close the AI gets before it breaks off, and from how far it fires lasers |
 | [`mag_pulse`](#mag_pulse) | what a mag pulse hit does to the craft |
+| [`slam`](#slam) | a SLAM overdrive |
 | [`cockpit_view`](#cockpit_view) | the wide field of view of the cockpit |
 | [`effects`](#effects) | the model's own explosion effects, and the size of its explosions |
 
@@ -1222,6 +1223,33 @@ mag_pulse: {drain_only: true, disable_time_ms: 9440}
 
 The `mag_pulse` section of `flight/flight.yaml` sets the defaults for every
 craft.
+
+### slam
+
+`slam` gives craft of this model a SLAM overdrive. The player turns it on
+and off with the Toggle SLAM key, which is K by default.
+
+```yaml
+slam: {equipped: true, enable_cost: 4}
+```
+
+| Key | Default | Meaning |
+|-|-|-|
+| `equipped` | `false` | `true` gives the craft SLAM. |
+| `enable_cost` | 4 | The charge that each laser loses when SLAM turns on, from 0 to 127. SLAM only turns on when at least one laser has more charge than this. |
+
+While SLAM is on, the craft accelerates three times faster and flies up to
+twice as fast, and its lasers lose charge instead of recharging. SLAM turns
+itself off when the lasers are empty. The engine glows grow with the speed
+above the craft's top speed. AI craft don't use SLAM.
+
+The original game has these effects, but no craft can turn SLAM on.
+
+In a craft without SLAM, the key does nothing. With the
+`slam_not_equipped_message` rule of
+[`flight.yaml`](flight.md#rules), it shows a message instead. The
+`overdrive_on` and `overdrive_off` entries of the `sounds` bank set the two
+sounds. See [sounds.yaml](flight.md#soundsyaml).
 
 ### cockpit_view
 

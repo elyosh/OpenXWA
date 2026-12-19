@@ -42,4 +42,6 @@ The `sounds` bank has these entries, by name.
 | `map_exit` | When the view comes back to the player's craft, such as when the player closes the map. |
 | `turret_switch` | When the player changes gunner seat. |
 | `target_select` | When the player selects a new target. |
+| `overdrive_on` | When the player turns the SLAM overdrive on. Without it, the game plays the Imperial hyperspace start sound. |
+| `overdrive_off` | When the SLAM overdrive turns off: the player turns it off, or the lasers run out of charge. Without it, the game plays the hyperspace end sound. |
 

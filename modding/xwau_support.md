@@ -80,6 +80,7 @@ import left out. See [Importer](importer.md#what-an-import-writes).
 | AI attack ranges and dodging (`[AttackBreakDistance]`) | Implemented | | [Craft](craft.md#ai_attack), [Flight](flight.md#ai_attack) |
 | Mag pulse hits (`[WeaponLockBehaviors]`) | Implemented | | [Craft](craft.md#mag_pulse), [Flight](flight.md#mag_pulse) |
 | Jamming | Implemented | The section of `default.ini` isn't converted. | [Craft](craft.md#jamming) |
+| SLAM (`[Slam]`) | Partial | The keys for object profiles aren't converted. | [Craft](craft.md#slam) |
 | Two warhead launchers (`hook_weapon_type`) | Implemented | | [Craft](craft.md#warheads) |
 | Docking | Implemented | | [Craft](craft.md#docking), [Flight](flight.md#docking) |
 | Interdictors (`[Interdictor]`) | Implemented | | [Craft](craft.md#hyperspace) |

@@ -36,6 +36,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
 #include "xwa_runtime/models/shield_recharge.h"
+#include "xwa_runtime/models/slam.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/turret_hardpoints.h"
 #include "xwa_runtime/models/warhead_lock.h"
@@ -696,7 +697,13 @@ void laser_weaponsfire(void) {
 				if (!anyLaserCharge) {
 					g_curCraft->slamActive = 0;
 					msg_emitInFlightMessage(MSG_OVERDRIVE_OFF, g_localPlayer);
+#ifdef XWA_MODERN
+					/* The same sound as when the player turns SLAM off. Slot
+					   130 of the original game has no sound. */
+					fsfx_PlaySound(XwaSlam_OffSound(), 0xffffu, (unsigned int)g_localPlayer);
+#else
 					fsfx_PlaySound(130, 0xffffu, (unsigned int)g_localPlayer);
+#endif
 				}
 			}
 

@@ -1455,6 +1455,7 @@ static void snapshot_capture_object(XwaSnapshot* s, uint32_t i, uint32_t render_
 			f->eg_shield_redirect = cd->shieldRedirect;
 			f->eg_laser_redirect = cd->laserRedirect;
 			f->eg_beam_level = cd->beamLevel;
+			f->eg_slam = (uint8_t)(cd->slamActive != 0);
 			f->eg_throttle = cd->throttleSpeed;
 			f->eg_output_scale = cd->engineOutputScale;
 			f->eg_max_speed = (uint16_t)cd->aiFlight.maxSpeedCache;

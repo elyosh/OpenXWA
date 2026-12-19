@@ -112,6 +112,7 @@ is on by default.
 | `player_weapon_jamming` | `false` turns off the jamming of the player's weapons near enemy starships and platforms. The default is `true`. |
 | `super_star_destroyer_jamming` | The Super Star Destroyer jams the player's weapons near its hangar. In the original game, it never jams. |
 | `two_launcher_fixes` | Fixes for craft with two warhead launchers. The hangar menu shows the second launcher of any such craft and lists its warheads. Loading one launcher keeps both launchers counted. Each launcher gets the warhead count of the warhead it loads. A supply craft reloads the warhead that each launcher holds. The weapon key skips an empty launcher. |
+| `slam_not_equipped_message` | The Toggle SLAM key shows "Your craft does not have a SLAM system" in a craft without SLAM. In the original game, the key does nothing. See [Craft](craft.md#slam). |
 | `starship_missile_defense_any_warhead` | A starship's missile defense can fire any warhead. The original game fires only missiles and advanced missiles. |
 | `weapon_rack_count_from_record` | A craft's weapon count includes all laser groups and warhead launchers of its craft record. The original game counts the laser groups, plus the turrets of craft that fire from points over their hull. |
 | `overlapping_fly_by_sounds` | The fly-by and engine wash sounds of several craft can play at the same time. In the original game, one of these sounds doesn't start while it is already playing. |
@@ -1399,7 +1400,7 @@ each bank with `unlisted: silent`.
 | `weapon` | object type of the craft that fires | a map from weapon sound group to entry |
 | `hangar_ambient` | object type of the hangar's command ship | a list of 1 to 10 entries |
 | `weapon_explosion` | object type of the craft that fired the weapon that explodes | a list of 1 to 8 entries |
-| `sounds` | `player_targeted`, `map_enter`, `map_exit`, `turret_switch` or `target_select` | an entry |
+| `sounds` | `player_targeted`, `map_enter`, `map_exit`, `turret_switch`, `target_select`, `overdrive_on` or `overdrive_off` | an entry |
 | `weapon_range` | names that you choose | an entry |
 
 In the `weapon` bank, the sound of each shot depends on the craft that
