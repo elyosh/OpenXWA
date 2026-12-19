@@ -438,7 +438,7 @@ stage_licenses() {
         "${license_dir}/FidelityFX-FSR3.txt"
     cp "${repo_root}/aeron/third_party/libyaml/License" "${license_dir}/libyaml.txt"
     cp "${repo_root}/aeron/third_party/imgui/LICENSE.txt" "${license_dir}/Dear-ImGui.txt"
-    cp "${repo_root}/aeron/third_party/monocypher/LICENCE.md" "${license_dir}/Monocypher.md"
+    cp "${repo_root}/aeron/third_party/slhdsa-c/LICENSE" "${license_dir}/slhdsa-c.txt"
     # Code that the mod importer uses.
     cp "${repo_root}/aeron/third_party/ispc_texcomp/LICENSE" \
         "${license_dir}/ISPC-Texture-Compressor.txt"

@@ -5,8 +5,10 @@
 #include "aeron/time.h"
 #include "host_config.h"
 #include "install_paths.h"
+#include "update_keys.h"
 #include "xwa_runtime/runtime/port.h"
 
+#include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,10 +33,10 @@ typedef enum JobKind { JOB_NONE, JOB_CHECK, JOB_CHECK_OTHER, JOB_STAGE } JobKind
 
 static struct {
 	AeronUpdateConfig config;
-	/* XWA_UPDATE_TEST_KEY, when the build has one. The keys of the
-	   published feeds aren't made yet, so only a build with a test key can
-	   read a feed. */
-	uint8_t test_key[1][32];
+	/* The keys that the build accepts for each channel's feed, with
+	   `stable` at index 0 (channel_index). */
+	uint8_t keys[2][4][AERON_UPDATE_KEY_SIZE];
+	int key_count[2];
 	AeronUpdateChannel channels[2];
 	char feed_url[XWA_INSTALL_PATH_CAPACITY + 2];
 	XwaRelaunchArgs args;
@@ -76,23 +78,32 @@ static void set_message(bool is_error, const char* text) {
 	s.status.message_is_error = is_error;
 }
 
-static bool parse_key(const char* hex, uint8_t key[32]) {
-	if (strlen(hex) != 64) {
+static bool parse_key(const char* hex, uint8_t key[AERON_UPDATE_KEY_SIZE]) {
+	if (strlen(hex) != 2 * AERON_UPDATE_KEY_SIZE) {
 		return false;
 	}
-	for (int i = 0; i < 32; i++) {
-		unsigned value;
-		if (sscanf(hex + 2 * i, "%2x", &value) != 1) {
+	for (int i = 0; i < 2 * AERON_UPDATE_KEY_SIZE; i++) {
+		const char* digits = "0123456789abcdef";
+		const char* digit = strchr(digits, tolower((unsigned char)hex[i]));
+		if (!digit) {
 			return false;
 		}
-		key[i] = (uint8_t)value;
+		key[i / 2] = (uint8_t)(key[i / 2] << 4 | (digit - digits));
 	}
 	return true;
 }
 
+/* Adds a key to those that the build accepts for a channel's feed. A key
+ * that isn't set, or isn't 96 hexadecimal digits, adds nothing. */
+static void accept_key(int channel, const char* hex) {
+	if (parse_key(hex, s.keys[channel][s.key_count[channel]])) {
+		s.key_count[channel]++;
+	}
+}
+
 void XwaUpdate_Configure(const XwaLaunchOptions* launch, AeronConfig* config) {
+	static const char* const names[2] = { "stable", "development" };
 	char error[256];
-	const int key_count = parse_key(OPENXWA_UPDATE_TEST_KEY, s.test_key[0]) ? 1 : 0;
 
 	memset(&s.status, 0, sizeof s.status);
 	s.status.build = k_build;
@@ -107,12 +118,28 @@ void XwaUpdate_Configure(const XwaLaunchOptions* launch, AeronConfig* config) {
 	if (!follows_channel() || launch->resource_root[0]) {
 		return;
 	}
+	/* The development key signs without an approval, so it must not be able
+	   to give an update to the players of the stable releases. */
+	s.key_count[0] = s.key_count[1] = 0;
+	accept_key(0, XWA_UPDATE_KEY_STABLE);
+	accept_key(0, XWA_UPDATE_KEY_BACKUP);
+	accept_key(1, XWA_UPDATE_KEY_DEVELOPMENT);
+	accept_key(1, XWA_UPDATE_KEY_STABLE);
+	accept_key(1, XWA_UPDATE_KEY_BACKUP);
+	/* A build made to test an update accepts its test key for both feeds. */
+	accept_key(0, OPENXWA_UPDATE_TEST_KEY);
+	accept_key(1, OPENXWA_UPDATE_TEST_KEY);
+	/* Without a key for its own feed, the build can't read any update. */
+	if (s.key_count[channel_index(k_channel)] == 0) {
+		return;
+	}
 	snprintf(s.feed_url, sizeof s.feed_url, "%s", launch->update_feed[0] ? launch->update_feed : FEED_URL);
 	if (s.feed_url[strlen(s.feed_url) - 1] != '/') {
 		strcat(s.feed_url, "/");
 	}
-	s.channels[0] = (AeronUpdateChannel) { "stable", s.test_key, key_count };
-	s.channels[1] = (AeronUpdateChannel) { "development", s.test_key, key_count };
+	for (int i = 0; i < 2; i++) {
+		s.channels[i] = (AeronUpdateChannel) { names[i], s.keys[i], s.key_count[i] };
+	}
 	s.config.feed_url = s.feed_url;
 	snprintf(s.config.build.channel, sizeof s.config.build.channel, "%s", k_channel);
 	s.config.build.number = k_build;

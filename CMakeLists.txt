@@ -561,7 +561,7 @@ set(XWA_UPDATE_CHANNEL "" CACHE STRING
 set(XWA_BUILD_NUMBER 0 CACHE STRING
     "The number of commits up to the built commit (git rev-list --count HEAD). A newer build has a higher number")
 set(XWA_UPDATE_TEST_KEY "" CACHE STRING
-    "For tests: one more public key that the updater accepts for its feeds, as 64 hexadecimal digits")
+    "For tests: one more public key that the updater accepts for its feeds, as 96 hexadecimal digits")
 if(NOT XWA_UPDATE_CHANNEL MATCHES "^(|stable|development)$")
     message(FATAL_ERROR "XWA_UPDATE_CHANNEL must be stable, development or empty")
 endif()
@@ -573,8 +573,8 @@ if(NOT XWA_UPDATE_CHANNEL STREQUAL "" AND XWA_BUILD_NUMBER EQUAL 0)
 endif()
 string(LENGTH "${XWA_UPDATE_TEST_KEY}" XWA_UPDATE_TEST_KEY_LENGTH)
 if(NOT XWA_UPDATE_TEST_KEY STREQUAL "" AND
-   (NOT XWA_UPDATE_TEST_KEY_LENGTH EQUAL 64 OR NOT XWA_UPDATE_TEST_KEY MATCHES "^[0-9a-fA-F]+$"))
-    message(FATAL_ERROR "XWA_UPDATE_TEST_KEY must be 64 hexadecimal digits")
+   (NOT XWA_UPDATE_TEST_KEY_LENGTH EQUAL 96 OR NOT XWA_UPDATE_TEST_KEY MATCHES "^[0-9a-fA-F]+$"))
+    message(FATAL_ERROR "XWA_UPDATE_TEST_KEY must be 96 hexadecimal digits")
 endif()
 target_compile_definitions(xwa PRIVATE
     OPENXWA_UPDATE_CHANNEL="${XWA_UPDATE_CHANNEL}"

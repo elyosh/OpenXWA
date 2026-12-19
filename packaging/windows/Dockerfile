@@ -394,8 +394,8 @@ RUN mkdir -p /build/package/openxwa-windows-x86_64/licenses \
         /build/package/openxwa-windows-x86_64/licenses/Open-Image-Denoise.txt \
     && cp /src/aeron/third_party/imgui/LICENSE.txt \
         /build/package/openxwa-windows-x86_64/licenses/Dear-ImGui.txt \
-    && cp /src/aeron/third_party/monocypher/LICENCE.md \
-        /build/package/openxwa-windows-x86_64/licenses/Monocypher.md \
+    && cp /src/aeron/third_party/slhdsa-c/LICENSE \
+        /build/package/openxwa-windows-x86_64/licenses/slhdsa-c.txt \
     && cp /src/aeron/third_party/openxr/LICENSE-Apache-2.0.txt \
         /build/package/openxwa-windows-x86_64/licenses/OpenXR-Loader.txt \
     && cp -L /usr/share/doc/gcc-mingw-w64-ucrt64-runtime/copyright \

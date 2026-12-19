@@ -26,7 +26,7 @@
 #   XWA_UPDATE_TEST_KEY_FILE
 #                        the private test key (default: build/update-test-key.pem).
 #                        It is made when it doesn't exist.
-#   OPENSSL              the OpenSSL program, version 3 or later (default: openssl)
+#   OPENSSL              the OpenSSL program, version 3.5 or later (default: openssl)
 
 set -euo pipefail
 
@@ -48,10 +48,14 @@ build_number="${XWA_BUILD_NUMBER:-$(git -C "${repo_root}" rev-list --count HEAD)
 
 if [[ ! -f "${key}" ]]; then
     mkdir -p "$(dirname "${key}")"
-    "${openssl}" genpkey -algorithm ed25519 -out "${key}"
+    "${openssl}" genpkey -algorithm SLH-DSA-SHA2-192s -out "${key}"
 fi
-# The last 32 bytes of the DER form are the key itself.
-public_key="$("${openssl}" pkey -in "${key}" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')"
+if ! "${openssl}" pkey -in "${key}" -noout -text | grep -q "SLH-DSA-SHA2-192s"; then
+    echo "${key} isn't an SLH-DSA-SHA2-192s key. Delete it, and this script makes a new one." >&2
+    exit 2
+fi
+# The last 48 bytes of the DER form are the key itself.
+public_key="$("${openssl}" pkey -in "${key}" -pubout -outform DER | tail -c 48 | od -An -v -tx1 | tr -d ' \n')"
 echo "Test key: ${key}"
 echo "Build the packages with XWA_UPDATE_TEST_KEY=${public_key}"
 if [[ $# -eq 0 ]]; then
@@ -83,7 +87,7 @@ python3 "${script_dir}/make_feed.py" --channel "${channel}" --version "${version
     "${package_arguments[@]}" --output "${work}/feed.json"
 
 # The feed is the signature in base64 on the first line, then the signed text.
-"${openssl}" pkeyutl -sign -rawin -inkey "${key}" -in "${work}/feed.json" -out "${work}/feed.sig"
+"${openssl}" pkeyutl -sign -inkey "${key}" -in "${work}/feed.json" -out "${work}/feed.sig"
 {
     "${openssl}" base64 -A -in "${work}/feed.sig"
     echo
