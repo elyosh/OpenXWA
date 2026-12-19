@@ -656,7 +656,11 @@ static void rm_push_save(AeronCommandBuffer* cmd, const XwaSurfaceEvent* e, int 
 		}
 		return;
 	}
-	const int w = rm_x_edge(e->right + 1) - rm_x_edge(e->left);
+	/* A background with `fit: screen_height` also covers the sides of a fill
+	 * screen, outside the 4:3 area. So a region that reaches the left or right
+	 * edge of the 640 units is saved up to the edge of the target. */
+	const int x = e->left <= 0 ? 0 : rm_x_edge(e->left);
+	const int w = (e->right >= XWA_CLASSIC_WIDTH - 1 ? g.rt_width : rm_x_edge(e->right + 1)) - x;
 	const int h = rm_y_edge(e->bottom + 1) - rm_y_edge(e->top);
 	if (w <= 0 || h <= 0) {
 		return;
@@ -671,7 +675,7 @@ static void rm_push_save(AeronCommandBuffer* cmd, const XwaSurfaceEvent* e, int 
 	slot->top = e->top;
 	slot->right = e->right;
 	slot->bottom = e->bottom;
-	slot->px_x = rm_x_edge(e->left);
+	slot->px_x = x;
 	slot->px_y = rm_y_edge(e->top);
 	slot->px_w = w;
 	slot->px_h = h;
