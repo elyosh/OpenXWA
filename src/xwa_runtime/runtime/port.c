@@ -317,6 +317,12 @@ void XwaPort_SetOptionsWindowOpen(int open) { g_xwaPortOptionsWindowOpen = open 
 
 int XwaPort_OptionsWindowOpen(void) { return g_xwaPortOptionsWindowOpen; }
 
+static int g_xwaPortUpdateAvailable;
+
+void XwaPort_SetUpdateAvailable(int available) { g_xwaPortUpdateAvailable = available != 0; }
+
+int XwaPort_UpdateAvailable(void) { return g_xwaPortUpdateAvailable; }
+
 int XwaPort_InNetworkSession(void) {
 	return g_netDirectPlayInterface != NULL ||
 		   g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT ||

@@ -26,6 +26,9 @@ typedef struct XwaLaunchOptions {
 	char game_data_path[XWA_INSTALL_PATH_CAPACITY];
 	char resource_root[XWA_INSTALL_PATH_CAPACITY];
 	char mod_path[XWA_INSTALL_PATH_CAPACITY];
+	/* --update-feed: where the updater reads its feeds for this run, to
+	   test an update: an https address, or a folder of this computer. */
+	char update_feed[XWA_INSTALL_PATH_CAPACITY];
 	/* --play-film: a film of the user folder's film folder to play, after
 	   which the game quits. --benchmark-out: the CSV file, in the user
 	   folder, that gets its frame times. */
@@ -85,13 +88,14 @@ typedef struct XwaRelaunchArgs {
 	char game_data[XWA_INSTALL_PATH_CAPACITY];
 	char resource_root[XWA_INSTALL_PATH_CAPACITY];
 	char mod[XWA_INSTALL_PATH_CAPACITY];
+	char update_feed[XWA_INSTALL_PATH_CAPACITY];
 	char render_size[32];
 	char head_pose[128];
 	char stereo_hands[2][128];
 	char stereo_hand_buttons[128];
 	/* The game's arguments of XwaLaunchOptions, and " skipintro". */
 	char game_command_line[1024 + sizeof " skipintro"];
-	const char* args[23];
+	const char* args[25];
 	int count;
 } XwaRelaunchArgs;
 

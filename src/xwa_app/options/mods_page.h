@@ -47,6 +47,9 @@ void XwaModsPage_CancelImport(void);
  * During a delete, OpenXWA quits when it ends. Returns whether the page took
  * the request; otherwise the caller can quit at once. */
 bool XwaModsPage_RequestQuit(void);
+/* Draws the Restart Now button, under a line that asks for a restart. The
+ * Updates tab uses it too. In flight, it asks first. */
+void XwaModsPage_RestartButton(void);
 /* Whether the player pressed Restart Now since the last call. The caller
  * then restarts OpenXWA. */
 bool XwaModsPage_TakeRestartRequest(void);

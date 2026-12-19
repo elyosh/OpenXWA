@@ -10,6 +10,7 @@
 #include "aeron/sync.h"
 #include "install_paths.h"
 #include "mod_list.h"
+#include "options/mods_page.h"
 
 #if XWA_HAS_MOD_IMPORT
 #include "import.h"
@@ -174,8 +175,6 @@ bool XwaModsPage_UseMod(const char* path, char* message, size_t capacity);
 int XwaModsPage_PathRow(const char* label, XwaModsBrowse browse, const char* title);
 /* The height left for the tab's content above the window's Close button. */
 float XwaModsPage_ContentHeight(void);
-/* The Restart Now button, under a line that asks for a restart. */
-void XwaModsPage_RestartButton(void);
 
 #if XWA_HAS_MOD_IMPORT
 /* mods_import.c */

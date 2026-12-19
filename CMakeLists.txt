@@ -521,8 +521,10 @@ set(XWA_APP_SOURCES
     src/xwa_app/options/vr_tracking_page.c
     src/xwa_app/options/audio_page.c
     src/xwa_app/options/options_window.c
+    src/xwa_app/options/updates_page.c
     src/xwa_app/setup.c
     src/xwa_app/ui.c
+    src/xwa_app/update.c
 )
 
 add_executable(xwa ${XWA_APP_SOURCES})

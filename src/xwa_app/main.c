@@ -10,9 +10,11 @@
 #include "mod_update.h"
 #include "options/mods_page.h"
 #include "options/options_window.h"
+#include "options/updates_page.h"
 #include "options/vr_tracking_page.h"
 #include "setup.h"
 #include "ui.h"
+#include "update.h"
 #include "window_icon.h"
 #include "xwa/config/game_config.h"
 #include "xwa_remaster/cockpit_buttons.h"
@@ -494,6 +496,7 @@ static int resolve_game_data(const XwaLaunchOptions* launch, const XwaHostConfig
 /* Aeron asks for the VR settings before it creates the window and the GPU
  * device. */
 static void load_startup_options(AeronVfs* vfs, void* userdata, AeronStartupOptions* options) {
+	XwaUpdate_PrepareSettings(vfs);
 	XwaHostConfig_LoadStartup(vfs, (const XwaLaunchOptions*)userdata, options);
 }
 
@@ -542,8 +545,10 @@ int main(int argc, char** argv) {
 	config.startup_options = load_startup_options;
 	config.startup_userdata = &launch;
 
+	XwaUpdate_Configure(&launch, &config);
 	if (!Aeron_Init(&config)) {
-		return 1;
+		/* Aeron installed an update and started the new build. */
+		return Aeron_UpdateRelaunched() ? 0 : 1;
 	}
 	if (!XwaHostConfig_Load(Aeron_GetVfs(), &host_config, config_error, sizeof config_error)) {
 		char message[1536];
@@ -740,6 +745,10 @@ int main(int argc, char** argv) {
 			XwaModUpdate_StartCleanup(mods_folder, host_config.paths.mod);
 		}
 	}
+	/* A film that plays for a benchmark runs without the updater's check
+	   and notices. */
+	const bool update_notices = !launch.play_film[0];
+	XwaUpdate_Start(update_notices);
 	/* Cmd+P host pause (the TIE shell model): the game tick is skipped
 	 * — sim and snapshots freeze — while the HD remaster keeps
 	 * rendering the frozen snapshot every frame (debug UI and
@@ -805,6 +814,10 @@ int main(int argc, char** argv) {
 			discover_controllers(in);
 			XwaVrStick_Update(in);
 			mask_hand_sources();
+			XwaUpdate_Frame();
+			if (update_notices) {
+				XwaUpdatesPage_Frame();
+			}
 			int window_opened = XwaOptionsWindow_BeginFrame(in);
 			XwaPort_SetShortcutsCaptured(XwaOptionsWindow_CapturesKeyboard());
 			/* Host shortcuts (keyboard_mapping.h). Their keys can't be bound.
@@ -968,6 +981,7 @@ int main(int argc, char** argv) {
 
 	exit_code = Aeron_FatalErrorRequested() ? 1 : XwaPort_GetExitCode();
 	XwaModUpdate_StopCleanup();
+	XwaUpdate_Shutdown(!Aeron_FatalErrorRequested());
 	XwaOptionsWindow_FlushForExit();
 	XwaOptionsWindow_Shutdown();
 	XwaAppUi_Shutdown(&app_ui);

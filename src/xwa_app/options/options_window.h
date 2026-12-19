@@ -2,8 +2,8 @@
 #define XWA_APP_OPTIONS_WINDOW_H
 #include "ui.h"
 
-/* The OpenXWA Options window: the Video, Controller, Keyboard, Mouse and Mods
- * tabs. The datapad opens it (XwaPort_RequestOptionsWindow). Video and mouse
+/* The OpenXWA Options window: the Video, Controller, Keyboard, Mouse, Mods
+ * and Updates tabs. The datapad opens it (XwaPort_RequestOptionsWindow). Video and mouse
  * changes apply at once. Controller and keyboard changes apply only on Close.
  * Close saves them all. */
 bool XwaOptionsWindow_Init(XwaAppUi* ui, char* error, size_t capacity);
@@ -34,4 +34,11 @@ void XwaOptionsWindow_Frame(const AeronInputSnapshot* input, float seconds);
 void XwaOptionsWindow_ShowControllerResetNotice(void);
 /* Tells the player that VR could not start, with the reason. */
 void XwaOptionsWindow_ShowVrStartNotice(const char* reason);
+/* Shows a notice with up to three buttons in place of OK. `on_button` gets
+ * the index of the button that the player pressed. It isn't called when the
+ * player closes the notice with Escape. The button labels must stay valid. */
+void XwaOptionsWindow_ShowChoiceNotice(const char* title, const char* text, const char* const* buttons,
+									   int count, void (*on_button)(int button));
+/* Opens the window on the Updates tab. */
+void XwaOptionsWindow_ShowUpdates(void);
 #endif

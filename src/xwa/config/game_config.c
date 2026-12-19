@@ -211,7 +211,10 @@ int Config_MainMenuScreen(void) {
 
 	y += 25;
 #ifdef XWA_MODERN
-	FrontendText_Draw(10, "OpenXWA " OPENXWA_VERSION, 35, 420, g_colorPaleBlue);
+	FrontendText_Draw(10,
+					  XwaPort_UpdateAvailable() ? "OpenXWA " OPENXWA_VERSION " - update available"
+												: "OpenXWA " OPENXWA_VERSION,
+					  35, 420, g_colorPaleBlue);
 #else
 	memcpy(versionText, "2.02", sizeof(versionText));
 	sprintf(g_frontendScratchBuffer, "%s %s", FrontendString_Get(STR_CONFIG_VERSION), versionText);

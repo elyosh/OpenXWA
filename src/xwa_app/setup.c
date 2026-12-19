@@ -144,6 +144,21 @@ int XwaLaunchOptions_Parse(int argc, char** argv, XwaLaunchOptions* out, char* e
 			}
 			continue;
 		}
+		value = pass_through ? NULL : setup_option_value(argv[i], "--update-feed");
+		if (!pass_through && (value || strcmp(argv[i], "--update-feed") == 0)) {
+			if (!value) {
+				if (++i >= argc) {
+					return setup_error(error, error_size, "%s requires an address or a folder",
+									   "--update-feed");
+				}
+				value = argv[i];
+			}
+			if (!setup_copy_path(out->update_feed, sizeof out->update_feed, value, "--update-feed", error,
+								 error_size)) {
+				return 0;
+			}
+			continue;
+		}
 		value = pass_through ? NULL : setup_option_value(argv[i], "--mod");
 		if (!pass_through && (value || strcmp(argv[i], "--mod") == 0)) {
 			if (!value) {
@@ -503,6 +518,13 @@ int XwaLaunchOptions_RelaunchArgs(const XwaLaunchOptions* launch, int skip_intro
 		!relaunch_path(out, "--mod", launch->mod_path, out->mod, sizeof out->mod, error, error_size)) {
 		return 0;
 	}
+	if (strncmp(launch->update_feed, "https://", 8) == 0) {
+		out->args[out->count++] = "--update-feed";
+		out->args[out->count++] = launch->update_feed;
+	} else if (!relaunch_path(out, "--update-feed", launch->update_feed, out->update_feed,
+							  sizeof out->update_feed, error, error_size)) {
+		return 0;
+	}
 	if (launch->render_width > 0) {
 		snprintf(out->render_size, sizeof out->render_size, "%dx%d", launch->render_width,
 				 launch->render_height);
@@ -564,6 +586,8 @@ const char* XwaLaunchOptions_Help(void) {
 		   "  --resource-root <folder>  the folder that holds OpenXWA's resources folder,\n"
 		   "                            instead of the application's folder\n"
 		   "  --mod <folder>            play with the mod in this folder\n"
+		   "  --update-feed <address>   read the update feeds from this https address or\n"
+		   "                            folder, to test an update\n"
 		   "  --play-film <name>        play this film of the user folder's film folder,\n"
 		   "                            log the frame times, then quit\n"
 		   "  --benchmark-out <file>    with --play-film: also write the time of each frame\n"

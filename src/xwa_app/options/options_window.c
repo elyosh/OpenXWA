@@ -5,6 +5,7 @@
 #include "options/keyboard_page.h"
 #include "options/mods_page.h"
 #include "options/mouse_page.h"
+#include "options/updates_page.h"
 #include "options/video_page.h"
 #include "options/vr_tracking_page.h"
 #include "xwa_runtime/config/modern_audio_options.h"
@@ -27,16 +28,21 @@ enum {
 	OPTIONS_PAGE_MOUSE,
 	OPTIONS_PAGE_VR_TRACKING,
 	OPTIONS_PAGE_MODS,
+	OPTIONS_PAGE_UPDATES,
 	OPTIONS_PAGE_COUNT
 };
 
-/* A message for the player in a small window with an OK button. */
+/* A message for the player in a small window, with an OK button or with
+ * buttons that the player chooses from. */
 typedef struct XwaOptionsNotice {
-	const char* title;
+	char title[96];
 	char text[640];
+	const char* buttons[3];
+	int button_count;
+	void (*on_button)(int button);
 } XwaOptionsNotice;
 
-enum { OPTIONS_NOTICE_MAX = 2 };
+enum { OPTIONS_NOTICE_MAX = 4 };
 
 static struct {
 	AeronUiContext* ui;
@@ -76,6 +82,7 @@ bool XwaOptionsWindow_Init(XwaAppUi* ui, char* error, size_t capacity) {
 	g_window.pages[OPTIONS_PAGE_MOUSE] = XwaMousePage_Draw;
 	g_window.pages[OPTIONS_PAGE_VR_TRACKING] = XwaVrTrackingPage_Draw;
 	g_window.pages[OPTIONS_PAGE_MODS] = XwaOptionsWindow_DrawMods;
+	g_window.pages[OPTIONS_PAGE_UPDATES] = XwaUpdatesPage_Draw;
 	g_window.ready = g_window.ui != NULL;
 	if (!g_window.ready && error && capacity)
 		snprintf(error, capacity, "the options window has no UI context");
@@ -187,7 +194,9 @@ static XwaOptionsNotice* XwaOptionsWindow_AddNotice(const char* title) {
 		return NULL;
 	XwaOptionsNotice* notice = &g_window.notices[g_window.notice_count++];
 	memset(notice, 0, sizeof *notice);
-	notice->title = title;
+	snprintf(notice->title, sizeof notice->title, "%s", title);
+	notice->buttons[0] = "OK";
+	notice->button_count = 1;
 	XwaInput_SetCaptured(true);
 	/* The game cursor is hidden as for the window. */
 	XwaPort_SetOptionsWindowOpen(1);
@@ -210,6 +219,23 @@ void XwaOptionsWindow_ShowVrStartNotice(const char* reason) {
 		snprintf(notice->text, sizeof notice->text, "VR could not start: %s.", reason);
 }
 
+void XwaOptionsWindow_ShowChoiceNotice(const char* title, const char* text, const char* const* buttons,
+									   int count, void (*on_button)(int button)) {
+	XwaOptionsNotice* notice = XwaOptionsWindow_AddNotice(title);
+	if (!notice)
+		return;
+	snprintf(notice->text, sizeof notice->text, "%s", text);
+	notice->button_count = count < 3 ? count : 3;
+	for (int i = 0; i < notice->button_count; i++)
+		notice->buttons[i] = buttons[i];
+	notice->on_button = on_button;
+}
+
+void XwaOptionsWindow_ShowUpdates(void) {
+	g_window.page = OPTIONS_PAGE_UPDATES;
+	XwaOptionsWindow_Show();
+}
+
 /* Closes the notice that is shown. The next one shows in its place. */
 static void XwaOptionsWindow_CloseNotice(void) {
 	if (g_window.notice_count <= 0)
@@ -223,18 +249,33 @@ static void XwaOptionsWindow_CloseNotice(void) {
 
 static void XwaOptionsWindow_DrawNotice(const AeronInputSnapshot* input, float seconds) {
 	const XwaOptionsNotice* notice = &g_window.notices[0];
-	bool close = false;
+	void (*const on_button)(int button) = notice->on_button;
+	int pressed = -1;
 	AeronUi_BeginFrame(g_window.ui, &(AeronUiFrameDesc) { .input = input, .dt_seconds = seconds });
 	if (AeronUi_BeginWindow(g_window.ui, notice->title,
 							&(AeronUiWindowDesc) { .width_ref = 720, .centered = 1 })) {
 		AeronUi_Help(g_window.ui, notice->text);
-		close = AeronUi_Button(g_window.ui, "OK") != 0;
+		AeronUi_Spacer(g_window.ui, 12.0f);
+		if (notice->button_count > 1)
+			AeronUi_BeginColumns(g_window.ui, notice->button_count, NULL);
+		for (int i = 0; i < notice->button_count; i++) {
+			if (i)
+				AeronUi_NextColumn(g_window.ui);
+			if (AeronUi_Button(g_window.ui, notice->buttons[i]))
+				pressed = i;
+		}
+		if (notice->button_count > 1)
+			AeronUi_EndColumns(g_window.ui);
 		AeronUi_EndWindow(g_window.ui);
 	}
 	AeronUiOutput output = AeronUi_EndFrame(g_window.ui);
-	if (close || output.cancel_pressed)
+	if (pressed >= 0 || output.cancel_pressed)
 		XwaOptionsWindow_CloseNotice();
 	AeronUi_Submit(g_window.ui);
+	/* After the notice is closed and drawn, since the answer can open the
+	   window or show another notice. */
+	if (pressed >= 0 && on_button)
+		on_button(pressed);
 }
 
 void XwaOptionsWindow_Frame(const AeronInputSnapshot* input, float seconds) {
@@ -245,8 +286,8 @@ void XwaOptionsWindow_Frame(const AeronInputSnapshot* input, float seconds) {
 			XwaOptionsWindow_DrawNotice(input, seconds);
 		return;
 	}
-	const char* pages[] = { "Video", "Audio", "Controller", "Keyboard", "Mouse", XwaVrTrackingPage_Title(),
-							"Mods" };
+	const char* pages[] = { "Video", "Audio",  "Controller", "Keyboard", "Mouse", XwaVrTrackingPage_Title(),
+							"Mods",  "Updates" };
 	/* AeronUi scales by the picture's height / 1080, so the width it has in
 	   reference pixels depends on the picture's shape: 1920 at 16:9, 1440 at
 	   4:3. The picture has the shape of the logical frame: it fills the
@@ -289,7 +330,10 @@ void XwaOptionsWindow_Frame(const AeronInputSnapshot* input, float seconds) {
 			XwaControllerSettings_DrawModals(&g_window.controller, g_window.ui, input);
 		if (g_window.page == OPTIONS_PAGE_KEYBOARD)
 			XwaKeyboardSettings_DrawModals(&g_window.keyboard, g_window.ui);
-		/* Whatever the tab, as quitting can open one. */
+		if (g_window.page == OPTIONS_PAGE_UPDATES)
+			XwaUpdatesPage_DrawModals(g_window.ui);
+		/* Whatever the tab, as quitting can open one, and the Updates tab
+		   has the Mods tab's restart button. */
 		XwaModsPage_DrawModals();
 		AeronUi_EndWindow(g_window.ui);
 	}
