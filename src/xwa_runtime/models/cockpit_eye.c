@@ -52,6 +52,11 @@ static int CockpitEye_PlayerModelIndex(void) {
 		return -1;
 	}
 	objectIdx = (uint16_t)g_players[g_localPlayer].objectIndex;
+	/* Outside a flight there is no object table, and before the first flight
+	   the player's object index is still 0. */
+	if (g_objectTable == NULL || (uint32_t)objectIdx >= g_objectTableSlotCount) {
+		return -1;
+	}
 	modelIndex = GetModelDefIndexFromType(g_objectTable[objectIdx].objectType);
 	return modelIndex >= XWA_MODEL_DEF_COUNT ? -1 : (int)modelIndex;
 }
