@@ -205,6 +205,11 @@ FROM build-base AS xwa-build
 
 ARG XWA_BUILD_TYPE=Release
 ARG XWA_VERSION=0.0.0-dev
+# What the updater needs to know about the build (CMakeLists.txt). A build
+# without a channel doesn't update itself.
+ARG XWA_UPDATE_CHANNEL=
+ARG XWA_BUILD_NUMBER=0
+ARG XWA_UPDATE_TEST_KEY=
 
 # The mod importer downloads baked light with libcurl (aeron_http). The
 # package doesn't carry libcurl: the game uses the computer's libcurl.so.4.
@@ -223,6 +228,7 @@ COPY CMakeLists.txt /src/CMakeLists.txt
 COPY README.md /src/README.md
 COPY aeron /src/aeron
 COPY cmake /src/cmake
+COPY packaging/update /src/packaging/update
 COPY resources /src/resources
 COPY shaders /src/shaders
 COPY src /src/src
@@ -236,6 +242,9 @@ RUN case "${XWA_BUILD_TYPE}" in \
         Debug) xwa_release_flags="-O3 -DNDEBUG" ;; \
         *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;; \
     esac \
+    && if [ -n "${XWA_UPDATE_CHANNEL}" ] && [ "${XWA_BUILD_TYPE}" != Release ]; then \
+        echo "A Debug package doesn't update itself: leave XWA_UPDATE_CHANNEL empty" >&2; exit 2; \
+    fi \
     && cmake -S /src -B /build/xwa -G Ninja \
         -DAERON_ALLOW_OTHER_SDL="${SDL_VERSION:+ON}" \
         -DCMAKE_BUILD_TYPE="${XWA_BUILD_TYPE}" \
@@ -247,6 +256,9 @@ RUN case "${XWA_BUILD_TYPE}" in \
         -DAERON_ISPC_KERNEL_DIR=/opt/ispc-kernel \
         -DXWA_BUILD_TOOLS=ON \
         -DXWA_VERSION="${XWA_VERSION}" \
+        -DXWA_UPDATE_CHANNEL="${XWA_UPDATE_CHANNEL}" \
+        -DXWA_BUILD_NUMBER="${XWA_BUILD_NUMBER}" \
+        -DXWA_UPDATE_TEST_KEY="${XWA_UPDATE_TEST_KEY}" \
     && targets=xwa \
     # Release builds also build the four tools for the tools-package stage.
     && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
@@ -277,6 +289,8 @@ RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/licenses/Open-Image-Denoise.txt \
     && cp /src/aeron/third_party/imgui/LICENSE.txt \
         /build/package/openxwa-linux-x86_64/licenses/Dear-ImGui.txt \
+    && cp /src/aeron/third_party/monocypher/LICENCE.md \
+        /build/package/openxwa-linux-x86_64/licenses/Monocypher.md \
     && cp -L /opt/xwa-linux/lib/libSDL3.so.0 \
         /build/package/openxwa-linux-x86_64/lib/ \
     && cp -L /opt/xwa-linux/lib/libavcodec.so.62 \
@@ -376,6 +390,9 @@ RUN test -f /build/package/openxwa-linux-x86_64/shaders/hyperspace_streak.vert.s
     else \
         artifact_variant=release; \
     fi \
+    # The updater installs the entries that this file lists.
+    && python3 /src/packaging/update/write_package_files.py \
+        /build/package/openxwa-linux-x86_64 OpenXWA \
     && package_name="openxwa-${XWA_VERSION}-linux-x86_64-${artifact_variant}" \
     && mv /build/package/openxwa-linux-x86_64 "/build/package/${package_name}" \
     && mkdir -p /build/artifacts \

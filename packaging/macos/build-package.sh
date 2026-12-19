@@ -15,7 +15,17 @@ shadercross_commit="${SHADERCROSS_COMMIT:-$(cat "${dependency_dir}/shadercross/v
 deployment_target="${XWA_MACOS_DEPLOYMENT_TARGET:-13.0}"
 architecture="${XWA_MACOS_ARCHITECTURE:-$(uname -m)}"
 application_version="${XWA_VERSION:-0.0.0-dev}"
-build_version="${XWA_MACOS_BUILD_VERSION:-1}"
+# What the updater needs to know about the build (CMakeLists.txt). A build
+# without a channel doesn't update itself.
+update_channel="${XWA_UPDATE_CHANNEL:-}"
+build_number="${XWA_BUILD_NUMBER:-0}"
+update_test_key="${XWA_UPDATE_TEST_KEY:-}"
+# The bundle's CFBundleVersion is the build number when there is one.
+if [[ "${build_number}" != 0 ]]; then
+    build_version="${XWA_MACOS_BUILD_VERSION:-${build_number}}"
+else
+    build_version="${XWA_MACOS_BUILD_VERSION:-1}"
+fi
 build_type="${XWA_BUILD_TYPE:-Release}"
 tools_enabled="${XWA_MACOS_BUILD_TOOLS:-0}"
 bundle_identifier="${XWA_MACOS_BUNDLE_IDENTIFIER:-org.openxwa.openxwa}"
@@ -37,6 +47,10 @@ case "${build_type}" in
     Debug) build_variant=debug ;;
     *) echo "XWA_BUILD_TYPE must be Release or Debug" >&2; exit 2 ;;
 esac
+if [[ -n "${update_channel}" && "${build_type}" != Release ]]; then
+    echo "A Debug package doesn't update itself: leave XWA_UPDATE_CHANNEL empty" >&2
+    exit 2
+fi
 
 work_root="${XWA_MACOS_BUILD_ROOT:-${repo_root}/build/cache/macos-${architecture}}"
 artifact_dir="${XWA_MACOS_ARTIFACT_DIR:-${repo_root}/build/artifacts}"
@@ -47,6 +61,7 @@ build_root="${work_root}/build"
 stage_root="${work_root}/stage-${build_variant}"
 application="${stage_root}/OpenXWA.app"
 dmg="${artifact_dir}/openxwa-${application_version}-macos-${architecture}-${build_variant}.dmg"
+update_tar="${artifact_dir}/openxwa-${application_version}-macos-${architecture}-update.tar"
 dmg_volume_name="OpenXWA"
 dmg_extras="${script_dir}/dmg"
 dsym_bundle=""
@@ -268,7 +283,10 @@ build_application() {
         -DXWA_BUILD_TOOLS=ON \
         "-DXWA_MACOS_BUILD_VERSION=${build_version}" \
         "-DXWA_MACOS_BUNDLE_IDENTIFIER=${bundle_identifier}" \
-        "-DXWA_VERSION=${application_version}"
+        "-DXWA_VERSION=${application_version}" \
+        "-DXWA_UPDATE_CHANNEL=${update_channel}" \
+        "-DXWA_BUILD_NUMBER=${build_number}" \
+        "-DXWA_UPDATE_TEST_KEY=${update_test_key}"
     cmake --build "${build_root}/xwa-${build_variant}" --target xwa --parallel "${jobs}"
 
     cmake -E remove_directory "${stage_root}"
@@ -420,6 +438,7 @@ stage_licenses() {
         "${license_dir}/FidelityFX-FSR3.txt"
     cp "${repo_root}/aeron/third_party/libyaml/License" "${license_dir}/libyaml.txt"
     cp "${repo_root}/aeron/third_party/imgui/LICENSE.txt" "${license_dir}/Dear-ImGui.txt"
+    cp "${repo_root}/aeron/third_party/monocypher/LICENCE.md" "${license_dir}/Monocypher.md"
     # Code that the mod importer uses.
     cp "${repo_root}/aeron/third_party/ispc_texcomp/LICENSE" \
         "${license_dir}/ISPC-Texture-Compressor.txt"
@@ -459,6 +478,9 @@ main() {
             ninja otool pkg-config plutil sysctl xcrun; do
         require_command "${command}"
     done
+    if [[ -n "${update_channel}" ]]; then
+        require_command python3
+    fi
     if [[ "${tools_enabled}" == 1 ]]; then
         require_command install_name_tool
         require_command python3
@@ -520,6 +542,13 @@ main() {
 
     if [[ "${notarize_enabled}" -eq 1 ]]; then
         notarize_application "${application}"
+    fi
+
+    # The update package is made from the bundle as the player gets it. A
+    # stable build that sign-package.sh signs later gets its package there.
+    if [[ "${update_channel}" == development ||
+            ( -n "${update_channel}" && "${notarize_enabled}" -eq 1 ) ]]; then
+        write_update_tar "${application}" "${update_tar}" "${notarize_enabled}"
     fi
 
     create_dmg

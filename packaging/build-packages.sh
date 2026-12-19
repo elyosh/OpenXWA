@@ -24,6 +24,14 @@ Requirements:
 Environment:
   XWA_VERSION       Package version (default: current short Git commit hash)
   XWA_BUILD_TYPE    Release (default) or Debug
+  XWA_UPDATE_CHANNEL
+                    stable or development, for a package that updates itself
+                    (default: empty, and the package doesn't)
+  XWA_BUILD_NUMBER  Build number, which orders the builds for the updater
+                    (default: the number of commits up to the current one)
+  XWA_UPDATE_TEST_KEY
+                    One more public key that the updater accepts, for a test
+                    feed (packaging/update/make_test_feed.sh)
   XWA_MACOS_BUILD_TOOLS
                     1 to make the macOS tools package too
 
@@ -107,6 +115,10 @@ case "${XWA_VERSION}" in
         ;;
 esac
 
+export XWA_UPDATE_CHANNEL="${XWA_UPDATE_CHANNEL:-}"
+export XWA_BUILD_NUMBER="${XWA_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+export XWA_UPDATE_TEST_KEY="${XWA_UPDATE_TEST_KEY:-}"
+
 # Only check the submodules. Updating them could change a developer's checkout.
 submodule_status="$(git submodule status --recursive)"
 while IFS= read -r entry; do
@@ -138,6 +150,9 @@ for platform in "${docker_platforms[@]+"${docker_platforms[@]}"}"; do
         -f "packaging/${platform}/Dockerfile" \
         --build-arg "XWA_VERSION=${XWA_VERSION}" \
         --build-arg "XWA_BUILD_TYPE=${XWA_BUILD_TYPE}" \
+        --build-arg "XWA_UPDATE_CHANNEL=${XWA_UPDATE_CHANNEL}" \
+        --build-arg "XWA_BUILD_NUMBER=${XWA_BUILD_NUMBER}" \
+        --build-arg "XWA_UPDATE_TEST_KEY=${XWA_UPDATE_TEST_KEY}" \
         --target artifact \
         --output type=local,dest=build/artifacts .
 done

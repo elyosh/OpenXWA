@@ -6,6 +6,10 @@
 # Developer ID identity, notarizes and staples it and the rebuilt DMG, and can
 # replace the DMG on a GitHub release.
 #
+# It also writes the tar archive that the updater installs, from the signed
+# and stapled OpenXWA. The archive goes beside the output DMG, with "-update.tar"
+# in place of "-release.dmg". A Debug DMG gets none.
+#
 # Usage:
 #   sign-package.sh <input-dmg> [output-dmg]
 #
@@ -89,7 +93,7 @@ extract_application() {
 }
 
 main() {
-    for command in codesign ditto file hdiutil spctl xcrun; do
+    for command in codesign ditto file hdiutil python3 spctl xcrun; do
         require_command "${command}"
     done
 
@@ -116,6 +120,9 @@ main() {
     extract_application
     sign_bundle "${application}"
     notarize_application "${application}"
+    if [[ "${output_dmg}" == *-release.dmg ]]; then
+        write_update_tar "${application}" "${output_dmg%-release.dmg}-update.tar" 1
+    fi
     create_dmg
     notarize_dmg
 

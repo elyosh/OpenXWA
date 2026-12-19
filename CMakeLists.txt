@@ -60,8 +60,12 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
-# The mod importer downloads the models' baked light (tools/mod_importer/light_source.c).
-set(AERON_ENABLE_HTTP ${XWA_BUILD_MOD_IMPORTER})
+# The updater downloads new builds, and the mod importer downloads the
+# models' baked light (tools/mod_importer/light_source.c).
+set(AERON_ENABLE_HTTP ON)
+# The updater is in every build, but only a build with XWA_UPDATE_CHANNEL
+# uses it.
+set(AERON_ENABLE_UPDATE ON)
 # The debug overlay (Dear ImGui), in every build. The toggle_debug_overlay action shows it.
 set(AERON_DEBUG_UI ON)
 add_subdirectory(aeron)
@@ -548,6 +552,33 @@ target_compile_definitions(xwa_core PRIVATE
     OPENXWA_VERSION="${XWA_VERSION}"
 )
 target_compile_definitions(xwa PRIVATE OPENXWA_VERSION="${XWA_VERSION}")
+# What the updater needs to know about this build. The package builds set
+# these values (packaging/). A build without a channel doesn't update itself.
+set(XWA_UPDATE_CHANNEL "" CACHE STRING
+    "The update channel that this build follows: stable, development, or empty")
+set(XWA_BUILD_NUMBER 0 CACHE STRING
+    "The number of commits up to the built commit (git rev-list --count HEAD). A newer build has a higher number")
+set(XWA_UPDATE_TEST_KEY "" CACHE STRING
+    "For tests: one more public key that the updater accepts for its feeds, as 64 hexadecimal digits")
+if(NOT XWA_UPDATE_CHANNEL MATCHES "^(|stable|development)$")
+    message(FATAL_ERROR "XWA_UPDATE_CHANNEL must be stable, development or empty")
+endif()
+if(NOT XWA_BUILD_NUMBER MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "XWA_BUILD_NUMBER must be a number")
+endif()
+if(NOT XWA_UPDATE_CHANNEL STREQUAL "" AND XWA_BUILD_NUMBER EQUAL 0)
+    message(FATAL_ERROR "A build with XWA_UPDATE_CHANNEL needs its XWA_BUILD_NUMBER")
+endif()
+string(LENGTH "${XWA_UPDATE_TEST_KEY}" XWA_UPDATE_TEST_KEY_LENGTH)
+if(NOT XWA_UPDATE_TEST_KEY STREQUAL "" AND
+   (NOT XWA_UPDATE_TEST_KEY_LENGTH EQUAL 64 OR NOT XWA_UPDATE_TEST_KEY MATCHES "^[0-9a-fA-F]+$"))
+    message(FATAL_ERROR "XWA_UPDATE_TEST_KEY must be 64 hexadecimal digits")
+endif()
+target_compile_definitions(xwa PRIVATE
+    OPENXWA_UPDATE_CHANNEL="${XWA_UPDATE_CHANNEL}"
+    OPENXWA_BUILD_NUMBER=${XWA_BUILD_NUMBER}
+    OPENXWA_UPDATE_TEST_KEY="${XWA_UPDATE_TEST_KEY}"
+)
 # 1 when the Mods tab can import mods (src/xwa_app/options/mods_import.c).
 target_compile_definitions(xwa PRIVATE XWA_HAS_MOD_IMPORT=$<BOOL:${XWA_BUILD_MOD_IMPORTER}>)
 

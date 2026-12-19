@@ -77,6 +77,28 @@ sign_bundle() {
     codesign --verify --deep --strict --verbose=2 "${bundle}"
 }
 
+# Writes the tar archive that the updater installs (packaging/update), from
+# the bundle as the player gets it. It then extracts the archive and checks
+# the signature of the result, to prove that the archive keeps the bundle
+# intact. `stapled` is 1 for a notarized bundle.
+write_update_tar() {
+    local bundle="$1"
+    local tar_file="$2"
+    local stapled="$3"
+    local check_dir="${work_root}/update-tar-check"
+
+    python3 "${script_dir}/../update/make_update_tar.py" "${bundle}" "${tar_file}"
+    rm -rf "${check_dir}"
+    mkdir -p "${check_dir}"
+    tar -xf "${tar_file}" -C "${check_dir}"
+    codesign --verify --deep --strict "${check_dir}/$(basename "${bundle}")"
+    if [[ "${stapled}" -eq 1 ]]; then
+        xcrun stapler validate "${check_dir}/$(basename "${bundle}")"
+    fi
+    rm -rf "${check_dir}"
+    echo "Created ${tar_file}"
+}
+
 create_dmg() {
     local staging="${work_root}/dmg-root"
     local attempt
