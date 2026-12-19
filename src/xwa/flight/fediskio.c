@@ -625,9 +625,14 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 		/* A GLB replacement keeps up to 120 weapon slots. Other models keep
 		   the original 16. */
 		const int weaponSlotLimit = XWA_MODEL_WEAPON_SLOT_LIMIT(modelSlot);
+		/* A GLB replacement also keeps the whole position of each weapon
+		   hardpoint. Other models keep the original 16 bits. */
+		const int wideHardpoints = XWA_MODEL_WIDE_HARDPOINTS(modelSlot);
 #define FEDISKIO_WEAPON_SLOT_LIMIT weaponSlotLimit
+#define FEDISKIO_HARDPOINT_COORD(value) (wideHardpoints ? (ModelHardpointCoord)(value) : (int16_t)(value))
 #else
 #define FEDISKIO_WEAPON_SLOT_LIMIT 16
+#define FEDISKIO_HARDPOINT_COORD(value) ((int16_t)(value))
 #endif
 
 		weaponSlot = 0;
@@ -681,11 +686,11 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 											outZ >>= 1;
 										}
 										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
-											(int16_t)outX;
+											FEDISKIO_HARDPOINT_COORD(outX);
 										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
-											(int16_t)outY;
+											FEDISKIO_HARDPOINT_COORD(outY);
 										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
-											(int16_t)outZ;
+											FEDISKIO_HARDPOINT_COORD(outZ);
 										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
 											(uint8_t)scanMesh;
 										g_modelDefs[modelEntryIdx]
@@ -782,9 +787,12 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 										outY >>= 1;
 										outZ >>= 1;
 									}
-									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x = (int16_t)outX;
-									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y = (int16_t)outY;
-									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z = (int16_t)outZ;
+									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
+										FEDISKIO_HARDPOINT_COORD(outX);
+									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
+										FEDISKIO_HARDPOINT_COORD(outY);
+									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
+										FEDISKIO_HARDPOINT_COORD(outZ);
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
 										(uint8_t)scanMesh;
 									++weaponSlot;
@@ -844,6 +852,7 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 	return result;
 }
 #undef FEDISKIO_WEAPON_SLOT_LIMIT
+#undef FEDISKIO_HARDPOINT_COORD
 
 // FUNCTION: XWA 0x433760
 void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {

@@ -1126,7 +1126,11 @@ int TRANSFM2_ProjectStarfieldScreenY(int viewY, int viewZ);
 int TRANSFM2_ProjectScreenY(int viewY, int viewZ);
 void pai_RotateVectorByExplicitAnglesScratch(int localSide, int localUp, int localFwd, Q16Angle yaw,
 											 Q16Angle pitch, Q16Angle roll, Q16Angle angleD);
-int pai_calcrotatedpoint(ObjectRecord* objRecord, int16_t sideArg, int16_t upArg, int16_t fwdArg);
+/* The modern build takes 32-bit offsets, for the callers that pass a weapon
+   hardpoint or a child mount point. The other callers still pass 16-bit
+   values. */
+int pai_calcrotatedpoint(ObjectRecord* objRecord, ModelHardpointCoord sideArg, ModelHardpointCoord upArg,
+						 ModelHardpointCoord fwdArg);
 int pai_RotateLocalVectorToWorldScratch(ObjectRecord* objRecord, int localSide, int localUp, int localFwd);
 void pai_RotateLocalVectorToWorldScratchMaybeStatic(ObjectRecord* objRecord, int localSide, int localUp,
 													int localFwd);

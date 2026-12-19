@@ -1056,9 +1056,9 @@ static __inline void laser_GetModelHardpointLauncherPoint(ObjectRecord* ownerObj
 														  uint16_t launcherIdx, int initialMeshIdx,
 														  uint8_t initialHardpointIdx, int* outMeshIdx,
 														  uint8_t* outHardpointIdx) {
-	int16_t localSide;
-	int16_t localUp;
-	int16_t localFwd;
+	ModelHardpointCoord localSide;
+	ModelHardpointCoord localUp;
+	ModelHardpointCoord localFwd;
 	int meshIdx;
 	uint16_t meshIndex;
 	uint8_t hardpointIdx;
@@ -1610,8 +1610,9 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 }
 
 static __inline void laser_GetTurretProjectileHardpoint(ModelDefIndex firerModelIndex, int turretSeatIdx,
-														int playerIdx, int16_t* outSide, int16_t* outUp,
-														int16_t* outFwd) {
+														int playerIdx, ModelHardpointCoord* outSide,
+														ModelHardpointCoord* outUp,
+														ModelHardpointCoord* outFwd) {
 	uint16_t turretObjectType;
 	uint16_t meshCount;
 	OptRotationScale* gunTurretRotScale;
@@ -1716,9 +1717,9 @@ static __inline void laser_GetTurretProjectileHardpoint(ModelDefIndex firerModel
 			vec.z += g_players[playerIdx].seatEyeLocalZ;
 		}
 
-		*outSide = (int16_t)(int)vec.x;
-		*outFwd = (int16_t)(int)-vec.y;
-		*outUp = (int16_t)(int)vec.z;
+		*outSide = (ModelHardpointCoord)(int)vec.x;
+		*outFwd = (ModelHardpointCoord)(int)-vec.y;
+		*outUp = (ModelHardpointCoord)(int)vec.z;
 	}
 }
 
@@ -1733,9 +1734,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 	ModelDefIndex firerModelIndex;
 	uint16_t firerObjectType;
 	int turretSeatIdx;
-	int16_t localSide;
-	int16_t localUp;
-	int16_t localFwd;
+	ModelHardpointCoord localSide;
+	ModelHardpointCoord localUp;
+	ModelHardpointCoord localFwd;
 	int spawnX;
 	int spawnY;
 	int spawnZ;

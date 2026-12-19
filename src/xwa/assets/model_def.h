@@ -16,9 +16,9 @@ extern "C" {
 enum { XWA_MODEL_DEF_COUNT = 265 };
 
 typedef struct ModelWeaponHardpoint {
-	int16_t x;
-	int16_t z;
-	int16_t y;
+	ModelHardpointCoord x;
+	ModelHardpointCoord z;
+	ModelHardpointCoord y;
 	uint8_t alternateMeshHardpointIdx;
 	uint8_t meshIdx;
 } ModelWeaponHardpoint;

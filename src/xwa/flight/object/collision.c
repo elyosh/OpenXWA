@@ -983,9 +983,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 	int muzzleWorldX;
 	int muzzleWorldY;
 	int muzzleWorldZ;
-	int16_t localSide;
-	int16_t localUp;
-	int16_t localFwd;
+	ModelHardpointCoord localSide;
+	ModelHardpointCoord localUp;
+	ModelHardpointCoord localFwd;
 	int16_t aimMoveX;
 	int16_t aimMoveY;
 	int16_t aimMoveZ;
@@ -1141,9 +1141,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 			Math3D_BuildAxisAngleMatrix(&turretMatrix, turretAxisAngle);
 			Math3D_RotateVec3(&turretHardpoint, &turretMatrix);
 
-			localSide = (int16_t)(int)(turretHardpoint.x + beamRotScale->pivot.x);
-			localFwd = (int16_t)(int)-(turretHardpoint.y + beamRotScale->pivot.y);
-			localUp = (int16_t)(int)(turretHardpoint.z + beamRotScale->pivot.z);
+			localSide = (ModelHardpointCoord)(int)(turretHardpoint.x + beamRotScale->pivot.x);
+			localFwd = (ModelHardpointCoord)(int)-(turretHardpoint.y + beamRotScale->pivot.y);
+			localUp = (ModelHardpointCoord)(int)(turretHardpoint.z + beamRotScale->pivot.z);
 		}
 	}
 

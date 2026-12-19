@@ -2969,7 +2969,8 @@ void FVIEW_calcrotateorient(Q16Angle angleC, Q16Angle angleD, ObjectRecord* objR
 }
 
 // FUNCTION: XWA 0x4A2DD0
-int pai_calcrotatedpoint(ObjectRecord* objRecord, int16_t sideArg, int16_t upArg, int16_t fwdArg) {
+int pai_calcrotatedpoint(ObjectRecord* objRecord, ModelHardpointCoord sideArg, ModelHardpointCoord upArg,
+						 ModelHardpointCoord fwdArg) {
 	MobileObject* mobj;
 
 	mobj = objRecord->mobj;

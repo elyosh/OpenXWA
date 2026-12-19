@@ -106,9 +106,14 @@ int XwaModelRole_Validate(const char* key, const struct AeronFlightModel* model,
 #define XWA_MODEL_WEAPON_SLOT_LIMIT(objectType)                                                              \
 	(XwaModelRole_IsReplacement((unsigned short)(objectType)) ? XWA_CRAFT_WEAPON_SLOT_COUNT                  \
 															  : XWA_STOCK_WEAPON_SLOT_COUNT)
+/* Whether a model def keeps the whole position of each weapon hardpoint:
+   yes for GLB replacements. Stock OPTs keep the original 16 bits, which hold
+   at most 800 m from the model's origin. */
+#define XWA_MODEL_WIDE_HARDPOINTS(objectType) XwaModelRole_IsReplacement((unsigned short)(objectType))
 #else
 #define XWA_MODEL_ROLE(objectType, role, stockComponent) (stockComponent)
 #define XWA_MODEL_WEAPON_SLOT_LIMIT(objectType) 16
+#define XWA_MODEL_WIDE_HARDPOINTS(objectType) 0
 #endif
 
 #ifdef __cplusplus

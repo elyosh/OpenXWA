@@ -654,6 +654,16 @@ enum {
 #define XWA_STOCK_ENGINE_EMITTER_COUNT 16
 #define XWA_STOCK_WEAPON_SLOT_COUNT 16
 
+/* A coordinate of a weapon hardpoint or a child mount point, in model units.
+ * The original keeps these in 16 bits, which holds at most 800 m from the
+ * model's origin. The modern build keeps 32 bits, so that a large model can
+ * have hardpoints further out. */
+#ifdef XWA_MODERN
+typedef int32_t ModelHardpointCoord;
+#else
+typedef int16_t ModelHardpointCoord;
+#endif
+
 #pragma pack(push, 1)
 typedef struct ObjectTypeBackdropDescriptor {
 	uint16_t objectType;
