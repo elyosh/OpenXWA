@@ -9,23 +9,37 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Release builds of pushes to main follow the development channel of the
+  # updater. Pull requests and forks build without a channel. A fork's build
+  # with a channel would update itself to this repository's builds.
+  UPDATE_CHANNEL: ${{ github.event_name == 'push' && github.repository == 'elyosh/OpenXWA' && 'development' || '' }}
+
 jobs:
   linux:
     name: Linux ${{ matrix.build-type }}
     runs-on: ubuntu-latest
+    # Both builds set the same values.
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      build-number: ${{ steps.build.outputs.number }}
     strategy:
       fail-fast: false
       matrix:
         build-type: ${{ github.event_name == 'push' && fromJSON('["Release", "Debug"]') || fromJSON('["Release"]') }}
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Determine short commit hash
-        id: sha
-        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Determine version and build number
+        id: build
+        run: |
+          echo "version=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -41,7 +55,9 @@ jobs:
           target: artifact
           build-args: |
             XWA_BUILD_TYPE=${{ matrix.build-type }}
-            XWA_VERSION=${{ steps.sha.outputs.short }}
+            XWA_VERSION=${{ steps.build.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.build.outputs.number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && env.UPDATE_CHANNEL || '' }}
           outputs: type=local,dest=build/artifacts
           cache-from: type=gha,scope=linux
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=linux' || '' }}
@@ -53,25 +69,58 @@ jobs:
           path: build/artifacts/*.tar.xz
           if-no-files-found: error
 
+      # The updater's test programs. The package build above already compiled
+      # them, so this only copies them out of the build.
+      - name: Extract update tests
+        if: matrix.build-type == 'Release'
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: packaging/linux/Dockerfile
+          platforms: linux/amd64
+          target: update-tests
+          build-args: |
+            XWA_BUILD_TYPE=${{ matrix.build-type }}
+            XWA_VERSION=${{ steps.build.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.build.outputs.number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && env.UPDATE_CHANNEL || '' }}
+          outputs: type=local,dest=build/update-tests
+          cache-from: type=gha,scope=linux
+
+      # The self-test is a program that replaces its own files while it runs,
+      # then starts again as the new build.
+      - name: Run update tests
+        if: matrix.build-type == 'Release'
+        working-directory: build/update-tests
+        run: |
+          ./aeron_update_test
+          ./aeron_update_selftest
+
   windows:
     name: Windows ${{ matrix.build-type }}
     runs-on: ubuntu-latest
     # Both builds set the same value.
     outputs:
-      version: ${{ steps.sha.outputs.short }}
+      version: ${{ steps.build.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
         build-type: ${{ github.event_name == 'push' && fromJSON('["Release", "Debug"]') || fromJSON('["Release"]') }}
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Determine short commit hash
-        id: sha
-        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Determine version and build number
+        id: build
+        run: |
+          echo "version=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -87,7 +136,9 @@ jobs:
           target: artifact
           build-args: |
             XWA_BUILD_TYPE=${{ matrix.build-type }}
-            XWA_VERSION=${{ steps.sha.outputs.short }}
+            XWA_VERSION=${{ steps.build.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.build.outputs.number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && env.UPDATE_CHANNEL || '' }}
           outputs: type=local,dest=build/artifacts
           cache-from: type=gha,scope=windows
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=windows' || '' }}
@@ -98,6 +149,55 @@ jobs:
           name: openxwa-windows-x86_64-${{ matrix.build-type == 'Debug' && 'debug' || 'release' }}
           path: build/artifacts/*.zip
           if-no-files-found: error
+
+      # The updater's test programs. The package build above already compiled
+      # them, so this only copies them out of the build.
+      - name: Extract update tests
+        if: matrix.build-type == 'Release'
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: packaging/windows/Dockerfile
+          platforms: linux/amd64
+          target: update-tests
+          build-args: |
+            XWA_BUILD_TYPE=${{ matrix.build-type }}
+            XWA_VERSION=${{ steps.build.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.build.outputs.number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && env.UPDATE_CHANNEL || '' }}
+          outputs: type=local,dest=build/update-tests
+          cache-from: type=gha,scope=windows
+
+      - name: Upload update tests
+        if: matrix.build-type == 'Release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-tests-windows-x86_64
+          path: build/update-tests/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The Windows package is built on Linux, so the updater's tests run in this
+  # job. The self-test is a program that replaces its own files and a DLL that
+  # it has loaded while it runs, then starts again as the new build.
+  update-tests-windows:
+    name: Windows update tests
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download update tests
+        uses: actions/download-artifact@v8
+        with:
+          name: update-tests-windows-x86_64
+
+      - name: Run update tests
+        shell: bash
+        run: |
+          ./aeron_update_test.exe
+          ./aeron_update_selftest.exe
 
   # Signs the game packages with SignPath's test certificate. Windows doesn't
   # trust that certificate, so the development build stays unsigned. Forks
@@ -156,14 +256,18 @@ jobs:
       matrix:
         build-type: ${{ github.event_name == 'push' && fromJSON('["Release", "Debug"]') || fromJSON('["Release"]') }}
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Determine short commit hash
-        id: sha
-        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Determine version and build number
+        id: build
+        run: |
+          echo "version=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools
         run: brew install cmake ninja pkg-config ispc
@@ -199,9 +303,22 @@ jobs:
       - name: Build package
         env:
           XWA_BUILD_TYPE: ${{ matrix.build-type }}
-          XWA_VERSION: ${{ steps.sha.outputs.short }}
+          XWA_VERSION: ${{ steps.build.outputs.version }}
+          XWA_BUILD_NUMBER: ${{ steps.build.outputs.number }}
+          XWA_UPDATE_CHANNEL: ${{ matrix.build-type == 'Release' && env.UPDATE_CHANNEL || '' }}
           XWA_MACOS_BUILD_TOOLS: ${{ matrix.build-type == 'Release' && '1' || '0' }}
         run: ./packaging/macos/build-package.sh
+
+      # The self-test is a program that replaces its own bundle while it runs,
+      # then starts again as the new build.
+      - name: Run update tests
+        if: matrix.build-type == 'Release'
+        run: |
+          cmake --build build/cache/macos-arm64/build/xwa-release \
+              --target aeron_update_test aeron_update_selftest
+          cd build/cache/macos-arm64/build/xwa-release
+          ./aeron_update_test
+          ./aeron_update_selftest
 
       # The zip is the tools package, which Release builds make.
       - name: Upload package
@@ -213,6 +330,97 @@ jobs:
             build/artifacts/*.zip
           if-no-files-found: error
 
+      # The files that the updater installs. The update-feed job compresses
+      # and publishes them.
+      - name: Upload update package
+        if: matrix.build-type == 'Release' && env.UPDATE_CHANNEL != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-macos-arm64
+          path: build/artifacts/*-update.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Makes the update packages and the signed feed of the development channel,
+  # which the games read to find this build. This is the only job that can
+  # read the development key. The key is an environment secret of
+  # update-signing-development, which only the main branch can use. The job
+  # runs no unpinned action and no downloaded program, so nothing else runs
+  # next to the private key.
+  update-feed:
+    name: Sign update feed
+    # With failure() and cancelled(), the job also runs when the macOS job is
+    # disabled. The feed then has no macOS package.
+    if: github.event_name == 'push' && github.repository == 'elyosh/OpenXWA' && !failure() && !cancelled()
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: update-signing-development
+    permissions:
+      contents: read
+    steps:
+      # The whole history, with the development tag, which still points to
+      # the previous build.
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openxwa-*-x86_64-release
+          path: packages
+          merge-multiple: true
+
+      - name: Download macOS update package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: update-macos-arm64
+          path: packages
+          merge-multiple: true
+
+      - name: Make and sign the feed
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          XWA_VERSION: ${{ needs.linux.outputs.version }}
+          XWA_BUILD_NUMBER: ${{ needs.linux.outputs.build-number }}
+          XWA_UPDATE_CHANNEL: development
+          XWA_UPDATE_DOWNLOAD_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/development/
+          XWA_UPDATE_NOTES_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/development
+        run: |
+          set -euo pipefail
+          if [[ -z "${SIGNING_KEY}" ]]; then
+            echo "The update-signing-development environment has no UPDATE_SIGNING_KEY secret" >&2
+            exit 1
+          fi
+          key="${RUNNER_TEMP}/update-signing-key.pem"
+          trap 'rm -f "${key}"' EXIT
+          (umask 077 && printf '%s\n' "${SIGNING_KEY}" > "${key}")
+
+          # The notes are the changes since the previous build.
+          previous="$(git rev-parse --quiet --verify 'refs/tags/development^{commit}' || true)"
+          if [[ -n "${previous}" && "${previous}" != "${GITHUB_SHA}" ]]; then
+            export XWA_UPDATE_NOTES="${RUNNER_TEMP}/update-notes.txt"
+            git log --format=%s "${previous}..${GITHUB_SHA}" > "${XWA_UPDATE_NOTES}"
+          fi
+
+          packages=(packages/openxwa-*-linux-x86_64-release.tar.xz
+              packages/openxwa-*-windows-x86_64-release.zip)
+          # The feed has no macOS package while the macOS job is disabled.
+          if compgen -G 'packages/openxwa-*-macos-arm64-update.tar' >/dev/null; then
+            packages+=(packages/openxwa-*-macos-arm64-update.tar)
+          fi
+          ./packaging/update/make_signed_feed.sh feed/update-development.txt "${key}" "${packages[@]}"
+
+      - name: Upload update packages and feed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openxwa-update
+          path: feed/
+          if-no-files-found: error
+
   # Puts this build's packages on the "development" prerelease. The release is
   # created once and then edited, so people who watch releases are notified
   # only once. The new files are uploaded before the old ones are deleted, so
@@ -221,9 +429,10 @@ jobs:
   publish-development:
     name: Publish development build
     # With failure() and cancelled(), the job also runs when the macOS job is
-    # disabled. Without them, GitHub skips a job that needs a skipped job.
+    # disabled, and in a fork, which has no update feed. Without them, GitHub
+    # skips a job that needs a skipped job.
     if: github.event_name == 'push' && !failure() && !cancelled()
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, update-tests-windows, update-feed]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -268,7 +477,7 @@ jobs:
 
           [All changes since ${stable}](${url}/compare/${stable}...${GITHUB_SHA})
 
-          Download the \`-release\` file for your platform. The \`-tools-\` file holds the modding tools and the Blender add-on. The \`-debug\` and \`-symbols\` files are for diagnosing problems.
+          Download the \`-release\` file for your platform. The \`-tools-\` file holds the modding tools and the Blender add-on. The \`-debug\` and \`-symbols\` files are for diagnosing problems. The \`-update\` files and \`update-development.txt\` are for the game's updater, which downloads them itself.
 
           **macOS:** this build isn't signed by Apple, so macOS blocks the app and each tool the first time you open them. To allow one, click **Open Anyway** in **System Settings** > **Privacy & Security**.
           NOTES
@@ -279,8 +488,14 @@ jobs:
                 --title "OpenXWA development build" --notes "${notes}"
           fi
 
+          # The update feed is uploaded after the packages, so a game never
+          # reads a feed that names a package that isn't there yet.
+          feed=update-development.txt
           old="$(gh release view "${tag}" --json assets -q '.assets[].name')"
-          gh release upload "${tag}" packages/* --clobber
+          find packages -type f ! -name "${feed}" -exec gh release upload "${tag}" --clobber {} +
+          if [[ -e "packages/${feed}" ]]; then
+            gh release upload "${tag}" --clobber "packages/${feed}"
+          fi
           for name in ${old}; do
             # While the macOS job is disabled, the last macOS files stay.
             if [[ "${MACOS_RESULT}" == skipped && "${name}" == *macos* ]]; then

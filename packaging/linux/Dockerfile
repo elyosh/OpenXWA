@@ -432,6 +432,15 @@ RUN mkdir -p /build/tools-input \
         && cp -a /build/xwa/shaders /build/tools-input/shaders; \
     fi
 
+# The updater's two test programs, for the update-tests stage. The package
+# doesn't hold them. In Debug builds the folder stays empty.
+RUN mkdir -p /build/update-tests \
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        cmake --build /build/xwa --target aeron_update_test aeron_update_selftest --parallel \
+        && cp /build/xwa/aeron_update_test /build/xwa/aeron_update_selftest \
+            /build/xwa/update_selftest_lib.so /build/update-tests/; \
+    fi
+
 # Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
 # add-on. They link zstd's static library (aeron/tools/gltf_cook/
 # CMakeLists.txt), while the game links the shared one. They still load SDL,
@@ -602,3 +611,9 @@ RUN mkdir -p /build/artifacts \
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /
 COPY --from=tools-package /build/artifacts/ /
+
+# CI builds this stage to run the updater's tests on a real system:
+#   ./aeron_update_test && ./aeron_update_selftest
+# from the folder that holds the files.
+FROM scratch AS update-tests
+COPY --from=xwa-build /build/update-tests/ /

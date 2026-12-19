@@ -50,7 +50,7 @@ if [[ ! -f "${key}" ]]; then
     mkdir -p "$(dirname "${key}")"
     "${openssl}" genpkey -algorithm SLH-DSA-SHA2-192s -out "${key}"
 fi
-if ! "${openssl}" pkey -in "${key}" -noout -text | grep -q "SLH-DSA-SHA2-192s"; then
+if [[ "$("${openssl}" pkey -in "${key}" -noout -text_pub)" != *SLH-DSA-SHA2-192s* ]]; then
     echo "${key} isn't an SLH-DSA-SHA2-192s key. Delete it, and this script makes a new one." >&2
     exit 2
 fi
@@ -62,36 +62,9 @@ if [[ $# -eq 0 ]]; then
     exit 0
 fi
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/openxwa-test-feed.XXXXXX")"
-trap 'rm -rf "${work}"' EXIT
-mkdir -p "${feed_dir}"
-
-package_arguments=()
-for package in "$@"; do
-    case "$(basename "${package}")" in
-        *.app) platform=macos-arm64 ;;
-        *windows-x86_64*.zip) platform=windows-x86_64 ;;
-        *linux-x86_64*.tar.xz) platform=linux-x86_64 ;;
-        *) echo "Can't tell the platform of ${package} from its name" >&2; exit 2 ;;
-    esac
-    name="openxwa-${version}-${platform}-update.tar"
-    python3 "${script_dir}/make_update_tar.py" "${package}" "${work}/${name}"
-    zstd -19 -T0 -q -f "${work}/${name}" -o "${feed_dir}/${name}.zst"
-    package_arguments+=(--package "${platform}" "${feed_dir}/${name}.zst")
-done
-
 # The game takes a package from the feed's folder by its file name, so the
-# rest of this address is never used.
-python3 "${script_dir}/make_feed.py" --channel "${channel}" --version "${version}" \
-    --build "${build_number}" --download-url https://localhost/ \
-    "${package_arguments[@]}" --output "${work}/feed.json"
-
-# The feed is the signature in base64 on the first line, then the signed text.
-"${openssl}" pkeyutl -sign -inkey "${key}" -in "${work}/feed.json" -out "${work}/feed.sig"
-{
-    "${openssl}" base64 -A -in "${work}/feed.sig"
-    echo
-    cat "${work}/feed.json"
-} > "${feed_dir}/${channel}"
-
-echo "Wrote the ${channel} feed for ${version} (build ${build_number}) to ${feed_dir}"
+# download address is never used.
+XWA_VERSION="${version}" XWA_BUILD_NUMBER="${build_number}" XWA_UPDATE_CHANNEL="${channel}" \
+    XWA_UPDATE_TEST_KEY="${public_key}" OPENSSL="${openssl}" \
+    XWA_UPDATE_DOWNLOAD_URL=https://localhost/ \
+    "${script_dir}/make_signed_feed.sh" "${feed_dir}/${channel}" "${key}" "$@"

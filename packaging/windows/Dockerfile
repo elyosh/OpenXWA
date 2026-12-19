@@ -528,6 +528,18 @@ RUN mkdir -p /build/tools-input \
         && cp -a /build/xwa/shaders /build/tools-input/shaders; \
     fi
 
+# The updater's two test programs and the MinGW DLL that they load, for the
+# update-tests stage. The package doesn't hold them. In Debug builds the
+# folder stays empty.
+RUN mkdir -p /build/update-tests \
+    && if [ "${XWA_BUILD_TYPE}" = Release ]; then \
+        cmake --build /build/xwa --target aeron_update_test aeron_update_selftest --parallel \
+        && cp /build/xwa/aeron_update_test.exe /build/xwa/aeron_update_selftest.exe \
+            /build/xwa/update_selftest_lib.dll \
+            "$(x86_64-w64-mingw32ucrt-g++ -print-file-name=libwinpthread-1.dll)" \
+            /build/update-tests/; \
+    fi
+
 # Builds aeron_gltf_cook and opt2gltf for the tools package and its Blender
 # add-on. They link zstd's static library and the MinGW runtime statically
 # (aeron/tools/gltf_cook/CMakeLists.txt), while the game uses the DLLs. They
@@ -671,3 +683,9 @@ RUN mkdir -p /build/artifacts \
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /
 COPY --from=tools-package /build/artifacts/ /
+
+# CI builds this stage to run the updater's tests on Windows:
+#   aeron_update_test.exe, then aeron_update_selftest.exe
+# from the folder that holds the files.
+FROM scratch AS update-tests
+COPY --from=xwa-build /build/update-tests/ /

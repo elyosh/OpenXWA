@@ -8,22 +8,31 @@ permissions:
   contents: read
 
 jobs:
+  # In the three build jobs, the Release build follows the stable channel of
+  # the updater. A Debug build doesn't update itself.
   linux:
     name: Linux ${{ matrix.build-type }}
     runs-on: ubuntu-latest
+    # Both builds set the same value.
+    outputs:
+      build-number: ${{ steps.version.outputs.build-number }}
     strategy:
       fail-fast: false
       matrix:
         build-type: [Release, Debug]
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Determine release version
+      - name: Determine release version and build number
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "build-number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -40,6 +49,8 @@ jobs:
           build-args: |
             XWA_BUILD_TYPE=${{ matrix.build-type }}
             XWA_VERSION=${{ steps.version.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.version.outputs.build-number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && 'stable' || '' }}
           outputs: type=local,dest=build/artifacts
           cache-from: type=gha,scope=linux
 
@@ -58,14 +69,18 @@ jobs:
       matrix:
         build-type: [Release, Debug]
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Determine release version
+      - name: Determine release version and build number
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "build-number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -82,6 +97,8 @@ jobs:
           build-args: |
             XWA_BUILD_TYPE=${{ matrix.build-type }}
             XWA_VERSION=${{ steps.version.outputs.version }}
+            XWA_BUILD_NUMBER=${{ steps.version.outputs.build-number }}
+            XWA_UPDATE_CHANNEL=${{ matrix.build-type == 'Release' && 'stable' || '' }}
           outputs: type=local,dest=build/artifacts
           cache-from: type=gha,scope=windows
 
@@ -100,10 +117,12 @@ jobs:
       matrix:
         build-type: [Release, Debug]
     steps:
+      # The whole history, because the build number is the number of commits.
       - name: Check out sources
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - name: Install build tools
         run: brew install cmake ninja pkg-config ispc
@@ -136,13 +155,15 @@ jobs:
           path: build/cache/macos-arm64/ispc-kernel
           key: macos-arm64-ispc-kernel-${{ steps.ispc.outputs.version }}-${{ hashFiles('aeron/third_party/ispc_texcomp/kernel.ispc', 'aeron/tools/imgbake/ispc_kernel.cmake') }}
 
+      # The build number is also the bundle's CFBundleVersion.
       - name: Build package
         env:
           XWA_BUILD_TYPE: ${{ matrix.build-type }}
-          XWA_MACOS_BUILD_VERSION: ${{ github.run_number }}
+          XWA_UPDATE_CHANNEL: ${{ matrix.build-type == 'Release' && 'stable' || '' }}
           XWA_MACOS_BUILD_TOOLS: ${{ matrix.build-type == 'Release' && '1' || '0' }}
         run: |
-          XWA_VERSION="${GITHUB_REF_NAME#v}" ./packaging/macos/build-package.sh
+          XWA_VERSION="${GITHUB_REF_NAME#v}" XWA_BUILD_NUMBER="$(git rev-list --count HEAD)" \
+              ./packaging/macos/build-package.sh
 
       # Signed by the sign-macos job, which publishes them as openxwa-*. The
       # zip is the tools package, which Release builds make.
@@ -256,9 +277,92 @@ jobs:
             signed/*.zip
           if-no-files-found: error
 
+      # The files that the updater installs, from the signed and stapled
+      # bundle. The update-feed job compresses and publishes them.
+      - name: Upload update package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-macos-arm64
+          path: signed/*-update.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Makes the update packages and the signed feed of the stable channel, which
+  # the games read to find this release. This is the only job that can read
+  # the stable key. The key is an environment secret of update-signing, which
+  # only v* tags can use and which waits for a maintainer's approval. The job
+  # runs no unpinned action and no downloaded program, so nothing else runs
+  # next to the private key.
+  update-feed:
+    name: Sign update feed
+    needs: [linux, windows, sign-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: update-signing
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openxwa-*-x86_64-release
+          path: packages
+          merge-multiple: true
+
+      - name: Download macOS update package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-macos-arm64
+          path: packages
+
+      - name: Make and sign the feed
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          XWA_BUILD_NUMBER: ${{ needs.linux.outputs.build-number }}
+          XWA_UPDATE_CHANNEL: stable
+          XWA_UPDATE_DOWNLOAD_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/
+          XWA_UPDATE_NOTES_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SIGNING_KEY}" ]]; then
+            echo "The update-signing environment has no UPDATE_SIGNING_KEY secret" >&2
+            exit 1
+          fi
+          key="${RUNNER_TEMP}/update-signing-key.pem"
+          trap 'rm -f "${key}"' EXIT
+          (umask 077 && printf '%s\n' "${SIGNING_KEY}" > "${key}")
+
+          # The notes are the tag's message, when the tag has one. The
+          # checkout doesn't always keep the message, so the tag is fetched
+          # again.
+          git fetch --quiet --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          if [[ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}")" == tag ]]; then
+            export XWA_UPDATE_NOTES="${RUNNER_TEMP}/update-notes.txt"
+            git tag --list --format='%(contents:subject)%0a%(contents:body)' "${GITHUB_REF_NAME}" \
+                > "${XWA_UPDATE_NOTES}"
+          fi
+
+          XWA_VERSION="${GITHUB_REF_NAME#v}" \
+              ./packaging/update/make_signed_feed.sh feed/update-stable.txt "${key}" \
+              packages/openxwa-*-linux-x86_64-release.tar.xz \
+              packages/openxwa-*-windows-x86_64-release.zip \
+              packages/openxwa-*-macos-arm64-update.tar
+
+      - name: Upload update packages and feed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openxwa-update
+          path: feed/
+          if-no-files-found: error
+
+  # The release has the update packages and update-stable.txt, which are for
+  # the game's updater. Games find the release when the draft is published.
   publish:
     name: Publish GitHub release
-    needs: [linux, windows, sign-macos]
+    needs: [linux, windows, sign-macos, update-feed]
     runs-on: ubuntu-latest
     permissions:
       contents: write
