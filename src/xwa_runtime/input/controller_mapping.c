@@ -2,6 +2,8 @@
 
 #include "aeron/debug.h"
 #include "aeron/log.h"
+#include "aeron/time.h"
+#include "xwa/flight/flight.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/flight_loading.h"
 #include "xwa_runtime/input/capture.h"
@@ -15,6 +17,11 @@
 
 enum { ACTION_QUEUE_CAPACITY = 256 };
 
+/* A throttle up or down binding waits this long to tell a quick flick from a
+ * hold. A flick released sooner jumps a third; a hold repeats the fine key
+ * instead. */
+enum { THROTTLE_FLICK_HOLD_US = 250000, THROTTLE_FLICK_REPEAT_US = 100000 };
+
 typedef struct ControllerInstance {
 	uint32_t id;
 	int model;
@@ -23,6 +30,11 @@ typedef struct ControllerInstance {
 	/* The binding's source was turned off by the source mask and hasn't been
 	 * released since. */
 	bool masked[XWA_CONTROLLER_BINDING_CAP];
+	/* Press timing of a throttle binding, for its flick-or-hold choice. */
+	struct {
+		bool pressed, repeating;
+		uint64_t pressed_us, repeat_us;
+	} flick[XWA_CONTROLLER_BINDING_CAP];
 	bool primed;
 } ControllerInstance;
 
@@ -51,6 +63,7 @@ static struct {
 	uint32_t throttle_instance, generation;
 	uint32_t rumble_instance;
 	bool rumble_changed, rumble_enabled;
+	bool throttle_flick, throttle_flick_presets, throttle_flick_messages;
 	uint16_t queue[ACTION_QUEUE_CAPACITY];
 	unsigned read, write;
 	uint64_t frame;
@@ -74,6 +87,15 @@ static bool XwaControllerMapping_CommandsAllowed(void) {
 		   !XwaFlightTask_IsHoldingLoadingScreen() && (unsigned)g_localPlayer < 8 &&
 		   g_players[g_localPlayer].msgTypeId == 0;
 }
+
+#ifdef XWA_MODERN
+/* The flick's key is chosen here, before the input record is built, so a
+ * replay or another player's machine sees the code that was recorded. */
+static void XwaControllerMapping_DispatchKey(uint16_t key) {
+	if (XwaControllerMapping_CommandsAllowed())
+		XwaControllerMapping_QueueKey(key);
+}
+#endif
 
 static void XwaControllerMapping_DispatchAction(XwaInputAction action) {
 	if (!XwaControllerMapping_CommandsAllowed())
@@ -108,6 +130,27 @@ static void XwaControllerMapping_Dispatch(XwaInputAction action, bool pressed) {
 	if (pressed)
 		XwaControllerMapping_DispatchAction(action);
 }
+
+static bool IsThrottleFlick(XwaInputAction action) {
+#ifdef XWA_MODERN
+	return action == XWA_INPUT_ACTION_THROTTLE_UP || action == XWA_INPUT_ACTION_THROTTLE_DOWN;
+#else
+	(void)action;
+	return false;
+#endif
+}
+
+#ifdef XWA_MODERN
+static uint16_t ThrottleFlickKey(XwaInputAction action) {
+	const bool up = action == XWA_INPUT_ACTION_THROTTLE_UP;
+	if (g_controller.throttle_flick_presets) {
+		if (g_controller.throttle_flick_messages)
+			return up ? KEY_THROTTLE_PRESET_UP : KEY_THROTTLE_PRESET_DOWN;
+		return up ? KEY_THROTTLE_PRESET_SILENT_UP : KEY_THROTTLE_PRESET_SILENT_DOWN;
+	}
+	return up ? KEY_THROTTLE_STEP_UP : KEY_THROTTLE_STEP_DOWN;
+}
+#endif
 
 /* The model of a connected device, or -1. */
 static int XwaControllerMapping_DeviceModel(const AeronControllerSnapshot* device) {
@@ -171,6 +214,9 @@ void XwaControllerMapping_Init(const XwaControllerOptions* options) {
 	memset(&g_controller, 0, sizeof g_controller);
 	g_controller.frame = UINT64_MAX;
 	g_controller.rumble_enabled = true;
+	g_controller.throttle_flick = true;
+	g_controller.throttle_flick_presets = true;
+	g_controller.throttle_flick_messages = true;
 	XwaControllerMapping_Install(options);
 }
 
@@ -274,17 +320,46 @@ static void SampleDigital(ControllerInstance* state, const AeronControllerSnapsh
 	if (!state->primed)
 		LogUnavailableControls(model, device);
 	for (size_t i = 0; i < profile->binding_count; ++i) {
+		const XwaInputAction action = profile->bindings[i].action;
+		const bool flick = IsThrottleFlick(action) && g_controller.throttle_flick;
 		bool down = SourceDown(device, &profile->bindings[i].source, state->down[i], &state->masked[i]);
 		if (!state->primed)
 			state->armed[i] = !down;
 		else if (!down) {
-			if (state->dispatched[i])
-				XwaControllerMapping_Dispatch(profile->bindings[i].action, false);
+			if (flick) {
+				/* Released inside the hold delay: a flick. */
+#ifdef XWA_MODERN
+				if (state->flick[i].pressed && !state->flick[i].repeating)
+					XwaControllerMapping_DispatchKey(ThrottleFlickKey(action));
+#endif
+				state->flick[i].pressed = state->flick[i].repeating = false;
+			} else if (state->dispatched[i]) {
+				XwaControllerMapping_Dispatch(action, false);
+			}
 			state->dispatched[i] = false;
 			state->armed[i] = true;
 		} else if (state->armed[i] && !state->down[i]) {
-			XwaControllerMapping_Dispatch(profile->bindings[i].action, true);
-			state->dispatched[i] = true;
+			if (flick) {
+				state->flick[i].pressed = true;
+				state->flick[i].repeating = false;
+				state->flick[i].pressed_us = Aeron_NowUs();
+			} else {
+				XwaControllerMapping_Dispatch(action, true);
+				state->dispatched[i] = true;
+			}
+		} else if (flick && state->flick[i].pressed) {
+			/* Held: keep the fine step going, like holding the old key. */
+			const uint64_t now = Aeron_NowUs();
+			if (now - state->flick[i].pressed_us >= THROTTLE_FLICK_HOLD_US) {
+				if (!state->flick[i].repeating) {
+					state->flick[i].repeating = true;
+					state->flick[i].repeat_us = now;
+					XwaControllerMapping_DispatchAction(action);
+				} else if (now - state->flick[i].repeat_us >= THROTTLE_FLICK_REPEAT_US) {
+					state->flick[i].repeat_us = now;
+					XwaControllerMapping_DispatchAction(action);
+				}
+			}
 		}
 		state->down[i] = down;
 	}
@@ -606,6 +681,12 @@ int XwaControllerMapping_ConsumeRumbleChange(void) {
 }
 
 void XwaControllerMapping_SetRumbleEnabled(int enabled) { g_controller.rumble_enabled = enabled != 0; }
+
+void XwaControllerMapping_SetThrottleFlick(int enabled, int presets, int messages) {
+	g_controller.throttle_flick = enabled != 0;
+	g_controller.throttle_flick_presets = presets != 0;
+	g_controller.throttle_flick_messages = messages != 0;
+}
 
 int XwaControllerMapping_Rumble(uint16_t low_frequency_rumble, uint16_t high_frequency_rumble,
 								uint32_t duration_ms) {

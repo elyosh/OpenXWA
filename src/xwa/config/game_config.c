@@ -54,6 +54,7 @@
 
 // GLOBAL: XWA 0xB0C7A0
 GameConfig g_gameConfig;
+
 // GLOBAL: XWA 0xB0CE20
 int g_configRestrictedOptionsModalActive;
 // GLOBAL: XWA 0xABD7C0

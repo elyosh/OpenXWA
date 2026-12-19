@@ -498,12 +498,36 @@ static void XwaControllerSettings_Rumble(AeronUiContext* ui) {
 		XwaOptionsWindow_ReportError("The rumble options are invalid.");
 }
 
+/* Throttle flick is a global option, like rumble: it applies at once and is
+ * saved on Close. */
+static void XwaControllerSettings_ThrottleFlick(AeronUiContext* ui) {
+	static XwaModernInputOptions options;
+	XwaModernInputOptions_Get(&options);
+	AeronUi_Spacer(ui, 8.0f);
+	AeronUi_Header(ui, "Throttle Flick");
+	bool changed = AeronUi_Toggle(ui, "Quick Flick", &options.throttle_flick);
+	AeronUi_Help(ui, "A quick flick of a throttle up or down binding jumps a third of the range. "
+					 "Holding it steps finely.");
+	if (options.throttle_flick) {
+		changed |= AeronUi_Toggle(ui, "Flick Snaps to Presets", &options.throttle_flick_presets);
+		AeronUi_Help(ui, "The flick snaps to 0%, 1/3, 2/3 or full throttle. "
+						 "When off, it moves a third instead.");
+		if (options.throttle_flick_presets) {
+			changed |= AeronUi_Toggle(ui, "Show Preset Message", &options.throttle_flick_messages);
+			AeronUi_Help(ui, "The flick shows the throttle message. When off, it snaps quietly.");
+		}
+	}
+	if (changed && !XwaModernInputOptions_Set(&options))
+		XwaOptionsWindow_ReportError("The throttle flick options are invalid.");
+}
+
 static void XwaControllerSettings_AxisPage(XwaControllerSettings* settings, AeronUiContext* ui,
 										   const AeronControllerSnapshot* controller) {
 	if (AeronUi_SegmentedSelector(ui, "Flight Axis", &settings->axis, k_axis_names, XWA_INPUT_AXIS_COUNT))
 		AeronUi_CancelControllerCapture(ui);
 	XwaControllerSettings_AxisEditor(settings, ui, controller, (XwaInputAxis)settings->axis);
 	XwaControllerSettings_Rumble(ui);
+	XwaControllerSettings_ThrottleFlick(ui);
 }
 
 static void XwaControllerSettings_AxisConflictModal(XwaControllerSettings* settings, AeronUiContext* ui,
