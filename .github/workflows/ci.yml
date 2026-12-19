@@ -247,9 +247,6 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.build-type }}
-    # Temporarily disabled, because GitHub's macOS runners have issues. Remove
-    # this line to enable the job again.
-    if: false
     runs-on: macos-15
     strategy:
       fail-fast: false
