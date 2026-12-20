@@ -21,8 +21,8 @@ offering optional modern enhancements.
 ## Graphics
 
 OpenXWA offers classic and modern graphics modes. Classic mode preserves the
-original game's appearance, while modern mode adds high-resolution rendering
-and advanced lighting.
+original game's appearance, while modern mode adds high-resolution rendering,
+advanced lighting, and more spectacular hyperspace jumps.
 
 Modern graphics include:
 
@@ -32,10 +32,27 @@ Modern graphics include:
 - 2x, 4x, or 8x MSAA
 - AMD FidelityFX FSR 3.1.4 temporal anti-aliasing and upscaling
 - HDR output
+- surround view across three screens
 
-Original OPT models work in both modes. Modern mode can also load optional
-replacement models, textures, interface art, and videos without modifying the
-original game data.
+## Mods
+
+OpenXWA can play the [*X-Wing Alliance Upgrade*](https://www.xwaupgrade.com/)
+(XWAU) and the
+[*TIE Fighter Total Conversion*](https://sites.google.com/view/tie-fighter-total-conversion)
+(TFTC), two great fan projects.
+
+First download XWAU or TFTC from its website and install it with its own
+steps. Then point the importer in the **Mods** tab of **OpenXWA Options** at
+that installation. It converts it into an OpenXWA mod. The import only reads
+the installation and never changes it.
+[XWAU and TFTC support](modding/xwau_support.md) lists which of their
+features work.
+
+To make your own mod, see [Making mods for OpenXWA](modding/README.md). Each
+release also has a tools package with the modding tools and a Blender add-on.
+
+Many of OpenXWA's modding features and algorithms come from these projects.
+Thanks to their teams for their work.
 
 ## Smoother flight and modern controls
 
@@ -51,53 +68,40 @@ gamepad rumble. Several controllers can be used at once, such as a HOTAS
 stick, throttle and pedals. Keyboard keys and controller buttons can be
 rebound.
 
+## VR and head tracking
+
+OpenXWA supports OpenXR VR headsets on Windows and Linux. The flight is shown
+in 3D in the headset, and the menus on a virtual screen. With VR controllers,
+you can fly and press the cockpit's buttons with your hands.
+
+On a regular screen, head tracking turns and moves the cockpit view. It
+works with TrackIR on Windows, and with OpenTrack on every platform.
+
+## 3D audio
+
+Flight sounds are placed in 3D. With headphones, a dedicated mode lets you
+hear where each sound comes from. 5.1 and 7.1 speakers are also supported.
+
 ## Getting started
 
 1. Download the latest package for your platform from
    [GitHub Releases](https://github.com/elyosh/OpenXWA/releases/latest).
 2. Extract or install the package and launch OpenXWA.
-3. At the first start, choose the folder where *X-Wing Alliance* is installed,
-   and whether OpenXWA checks for updates when it starts.
+3. At the first start, choose the folder where *X-Wing Alliance* is installed.
 4. To fly with a mouse, open **OpenXWA Options** in the options datapad and
    enable **Mouse Flight Control** in the **Mouse** tab.
 
 To try features before they are released, download the
 [development build](https://github.com/elyosh/OpenXWA/releases/tag/development)
-instead. It's updated after every change and may have new bugs.
-
-The game folder must be the installed game, as GOG and Steam install it. For
-a plain copy of the CDs, first copy the contents of its `ALLIANCE` folder into
-it. A folder with XWAU or TFTC installed can't be the game folder: import it
-as a mod instead, in the **Mods** tab of **OpenXWA Options**.
-
-Video, audio, controller, keyboard, mouse, VR and head tracking settings are in
-**OpenXWA Options**, at the top of the options datapad.
+instead. It's updated after every change and may have new bugs. It updates
+itself to newer development builds.
 
 Useful shortcuts:
 
 | Key | Action |
 |---|---|
 | `Ctrl`+`F5` | Switch between modern and classic graphics |
-| `Ctrl`+`F2` | Switch between split comparison and the selected view |
 | `Ctrl`+`Alt`+`M` | Release or recapture the mouse during flight |
-
-For unattended or development launches, pass the game-data folder on the
-command line:
-
-```sh
-OpenXWA --game-data /path/to/xwa-data
-```
-
-Replacement assets, such as converted models, come from a mod. Choose one
-under **Mods** in the options; the change takes effect the next time OpenXWA
-starts. To use a mod folder for one launch only, pass it on the command line:
-
-```sh
-OpenXWA --mod /path/to/mod
-```
-
-Without a mod, the game uses the original assets. To make a mod, see
-[Making mods for OpenXWA](modding/README.md).
 
 ## Supported platforms
 
@@ -106,6 +110,8 @@ Without a mod, the game uses the original assets. To make a mod, see
 | Windows | x86-64 | Direct3D 12 or Vulkan |
 | macOS | macOS 13 or later; arm64 or x86-64 | Metal |
 | Linux | x86-64; glibc 2.35 or later | Vulkan |
+
+OpenXWA needs a modern GPU.
 
 ## Current state
 
@@ -116,43 +122,30 @@ OpenXWA remains under active development. Bugs and differences from the
 original game are still possible despite this level of coverage. Multiplayer
 is not implemented.
 
-## OpenTIE
+## OpenXW, OpenTIE, and OpenXvT
 
 Fans of Totally Games' space simulators may also be interested in
+[OpenXW](https://github.com/elyosh/OpenXW), an open-source reimplementation
+of *Star Wars: X-Wing*,
 [OpenTIE](https://github.com/elyosh/OpenTIE), an open-source reimplementation
-of *Star Wars: TIE Fighter* for Windows, macOS, and Linux.
+of *Star Wars: TIE Fighter*, and
+[OpenXvT](https://github.com/elyosh/OpenXvT), an open-source reimplementation
+of *Star Wars: X-Wing vs. TIE Fighter* with *Balance of Power*. All run on
+Windows, macOS, and Linux.
 
 ## Community
 
 Join the [TotallyOpen Discord server](https://discord.gg/WBvYzczWfG) to discuss
-OpenXWA, OpenTIE, development, and the Totally Games flight simulators.
-
-## System requirements
-
-- a 64-bit system with a modern GPU
-- a complete installation of *X-Wing Alliance*
-- a mouse and keyboard, gamepad, or joystick for flight
-
-Release packages include the required runtime libraries. Keep the executable,
-libraries, resources, and shader directories together when moving an
-installation.
+OpenXWA, OpenXW, OpenTIE, OpenXvT, development, and the Totally Games flight
+simulators.
 
 ## Building from source
 
-The build requires CMake 3.20 or later, a C/C++ toolchain, SDL3, zstd,
-FFmpeg, and SDL_shadercross. Release packaging pins its dependencies and
-provides the reference for reproducible builds.
-
-A local build must use the same SDL as the packages, not a system SDL. Build
-it with `aeron/packaging/dependencies/build-sdl.sh <install prefix>` and pass
-`-DCMAKE_PREFIX_PATH=<install prefix>` to CMake. CMake stops when it finds
-another SDL. See
-[aeron/packaging/dependencies/README.md](aeron/packaging/dependencies/README.md).
-
-Platform-specific instructions are available for
-[Windows](packaging/windows/README.md),
-[macOS](packaging/macos/README.md), and
-[Linux](packaging/linux/README.md).
+See the build guides for [Windows](packaging/windows/README.md),
+[macOS](packaging/macos/README.md), and [Linux](packaging/linux/README.md).
+For a local build, first build the pinned dependencies as
+[aeron/packaging/dependencies/README.md](aeron/packaging/dependencies/README.md)
+describes.
 
 ## Code signing policy
 
