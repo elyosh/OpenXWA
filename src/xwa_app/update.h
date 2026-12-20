@@ -96,11 +96,13 @@ bool XwaUpdate_CheckAtStartup(void);
 /* Saves the answer. */
 void XwaUpdate_SetCheckAtStartup(bool check);
 
-/* Whether a check at startup found a build that the player hasn't been told
- * about. It is true once for each start. */
+/* Whether a check found a build that a notice must tell the player about.
+ * It is true once for each such check. */
 bool XwaUpdate_TakeNotice(void);
 
-void XwaUpdate_CheckNow(void);
+/* Checks now, whatever the setting. With `notice`, a notice tells the player
+ * about a new build. The Updates tab shows the result itself and passes false. */
+void XwaUpdate_CheckNow(bool notice);
 /* Reads the feed of the other channel. `candidate_ready` follows. */
 void XwaUpdate_CheckOtherChannel(void);
 void XwaUpdate_DropCandidate(void);

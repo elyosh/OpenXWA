@@ -61,7 +61,8 @@ static struct {
 	   `done`, and the main thread reads them once `done` is set. */
 	AeronThread* thread;
 	JobKind job;
-	bool job_at_startup;
+	/* Whether a notice tells the player about the build that the check finds. */
+	bool job_notice;
 	char job_channel[AERON_UPDATE_NAME_SIZE];
 	AeronUpdateInfo job_info;
 	AeronUpdateProgress progress;
@@ -280,12 +281,12 @@ static int job_thread(void* user) {
 	return 0;
 }
 
-static void start_job(JobKind job, const char* channel, bool at_startup) {
+static void start_job(JobKind job, const char* channel, bool notice) {
 	if (!s.status.enabled || s.thread) {
 		return;
 	}
 	s.job = job;
-	s.job_at_startup = at_startup;
+	s.job_notice = notice;
 	snprintf(s.job_channel, sizeof s.job_channel, "%s", channel);
 	memset(&s.progress, 0, sizeof s.progress);
 	s.done = 0;
@@ -358,9 +359,9 @@ static void finish_check(void) {
 	Aeron_LogInfo(LOG, "%s (build %lld) is available", s.status.info.version, (long long)s.status.info.build);
 	if (s.status.info.build != s.skipped_build) {
 		XwaPort_SetUpdateAvailable(1);
-		/* The tab shows the build after a check that the player asked for,
-		   so only a check at startup needs a notice. */
-		s.notice_due = s.job_at_startup;
+		/* The tab shows the build after a check that the player asked for
+		   there, so that check needs no notice. */
+		s.notice_due = s.job_notice;
 	}
 }
 
@@ -410,7 +411,15 @@ void XwaUpdate_Start(bool check) {
 	load_answer();
 	load_state();
 	refresh_builds();
-	if (check && s.check_at_startup && (int64_t)time(NULL) - s.last_check > CHECK_INTERVAL_SECONDS) {
+	/* Only the time of the last check is kept, not the build that it found.
+	   So when a newer build is known, the check runs at each start: without
+	   it, a player who starts the game again soon wouldn't see the update. */
+	const bool newer_known = s.seen[channel_index(k_channel)] > k_build;
+	/* A last check in the future was saved while the computer's clock was
+	   wrong. It counts as old, or no check would run until that time. */
+	const int64_t now = (int64_t)time(NULL);
+	const bool check_is_old = now < s.last_check || now - s.last_check > CHECK_INTERVAL_SECONDS;
+	if (check && s.check_at_startup && (newer_known || check_is_old)) {
 		start_job(JOB_CHECK, k_channel, true);
 	}
 }
@@ -489,7 +498,7 @@ bool XwaUpdate_TakeNotice(void) {
 	return due;
 }
 
-void XwaUpdate_CheckNow(void) { start_job(JOB_CHECK, k_channel, false); }
+void XwaUpdate_CheckNow(bool notice) { start_job(JOB_CHECK, k_channel, notice); }
 
 void XwaUpdate_CheckOtherChannel(void) {
 	s.status.candidate_ready = false;

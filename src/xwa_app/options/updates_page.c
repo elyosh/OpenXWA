@@ -118,7 +118,7 @@ void XwaUpdatesPage_Draw(AeronUiContext* ui, const AeronInputSnapshot* input) {
 	AeronUi_Help(ui, CHECK_PRIVACY);
 	AeronUi_BeginColumns(ui, 4, NULL);
 	if (AeronUi_ButtonEnabled(ui, "Check Now", idle))
-		XwaUpdate_CheckNow();
+		XwaUpdate_CheckNow(false);
 	AeronUi_EndColumns(ui);
 	if (status->job == XWA_UPDATE_CHECKING)
 		AeronUi_Help(ui, "Checking...");
@@ -134,7 +134,7 @@ void XwaUpdatesPage_Draw(AeronUiContext* ui, const AeronInputSnapshot* input) {
 
 	if (status->staged) {
 		AeronUi_Header(ui, "Ready to Install");
-		snprintf(text, sizeof text, "OpenXWA %s is ready. It is installed when you quit OpenXWA.",
+		snprintf(text, sizeof text, "OpenXWA %s is ready. It will be installed when you quit the game.",
 				 status->staged_build.version);
 		AeronUi_Help(ui, text);
 		XwaModsPage_RestartButton();
@@ -232,7 +232,7 @@ void XwaUpdatesPage_DrawModals(AeronUiContext* ui) {
 static void answer_check(int button) {
 	XwaUpdate_SetCheckAtStartup(button == 0);
 	if (button == 0)
-		XwaUpdate_CheckNow();
+		XwaUpdate_CheckNow(true);
 }
 
 static void answer_offer(int button) {
