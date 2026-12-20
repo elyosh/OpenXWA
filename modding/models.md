@@ -79,12 +79,6 @@ model isn't loaded. A model is rejected when:
 - it has more than 8 hardpoints of the types `gunner` and
   `acceleration_end` together;
 - it has more than one `pilot_eye` hardpoint;
-- its object type has the `float_hardpoints` flag and the model has too
-  many laser hardpoints (`none`, `rebel_laser`, `turbo_rebel_laser`,
-  `empire_laser`, `turbo_empire_laser`, `ion_cannon`, `turbo_ion_cannon`,
-  `super_rebel_laser`, `super_empire_laser`, `super_ion_cannon` or
-  `super_mag_pulse`). A laser hardpoint more than 6.25 m from the centre
-  line counts twice, and the limit is 255;
 - a position or vector isn't a finite number.
 
 The game also writes a warning, but loads the model, when:
@@ -94,6 +88,14 @@ The game also writes a warning, but loads the model, when:
 - an object type with the `float_hardpoints` flag has no `main_hull` part.
   It then has no hull debris, and if it has no laser hardpoint, it fires
   from points on its first part;
+- an object type with the `float_hardpoints` flag has 256 or more laser
+  hardpoints (`none`, `rebel_laser`, `turbo_rebel_laser`, `empire_laser`,
+  `turbo_empire_laser`, `ion_cannon`, `turbo_ion_cannon`,
+  `super_rebel_laser`, `super_empire_laser`, `super_ion_cannon` or
+  `super_mag_pulse`, unless the model's `hardpoint_kinds` changes them). A
+  laser hardpoint more than 6.25 m from the centre line counts twice. As in
+  the original game, the craft then uses none of them and fires as if it had
+  no laser hardpoint. This warning names the object type, not the model;
 - a cockpit model has more than 5000 faces, or a part with very short edges
   and no collision mesh. The game checks the burn marks of hits on the
   cockpit against its faces;

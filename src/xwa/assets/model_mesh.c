@@ -1796,8 +1796,19 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		}
 
 		for (vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
-			uint8_t component = vertexComponentMap[vertexIndex];
+			uint8_t component;
 
+#ifdef XWA_MODERN
+			/* The load leaves every map NULL (FeDiskIo_LoadResources), so
+			   the original crashes here when a float hardpoint craft with a
+			   MainHull has no float hardpoints. The port treats the mesh as
+			   live, as ModelMesh_FindNearestVertexForPoint does with a NULL
+			   map. */
+			if (vertexComponentMap == NULL) {
+				break;
+			}
+#endif
+			component = vertexComponentMap[vertexIndex];
 			if (component != 0 && craft->componentHp[component & 0x7f] != 0) {
 				break;
 			}

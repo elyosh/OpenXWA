@@ -5,7 +5,6 @@
 #include "aeron/vfs.h"
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/opt_model_native.h"
-#include "xwa/flight/fediskio.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/model_source.h"
@@ -200,7 +199,6 @@ static int OptSynth_Finite(const float* values, size_t count) {
    overflowed. */
 static int OptSynth_ValidateSimulation(const char* key, const AeronOptSimModel* simulation) {
 	uint32_t meshIndex;
-	uint32_t floatHardpoints = 0;
 
 	for (meshIndex = 0; meshIndex < simulation->mesh_count; ++meshIndex) {
 		const AeronOptSimMesh* mesh = &simulation->meshes[meshIndex];
@@ -234,29 +232,11 @@ static int OptSynth_ValidateSimulation(const char* key, const AeronOptSimModel* 
 			snprintf(reason, sizeof reason, "component %u has a non-finite value", meshIndex);
 			return OptSynth_Fail(key, reason);
 		}
-		/* Float hardpoints as FeDiskIo_BuildModelDef collects them: type 0 and
-		   laser-group hardpoints, plus a mirrored copy of each at more than 256
-		   OPT units off the centre line, up to 256 entries. */
-		for (index = 0; index < mesh->hardpoint_count; ++index) {
-			const int32_t type = mesh->hardpoints[index].type;
-			const int x = (int)mesh->hardpoints[index].position[0];
-
-			if (type != 0 && (type < 0 || type >= 40 || g_optHardpointWeaponGroupKindByType[type] != 1)) {
-				continue;
-			}
-			if (floatHardpoints < 256) {
-				++floatHardpoints;
-			}
-			if (floatHardpoints < 256 && (x > 256 || x < -256)) {
-				++floatHardpoints;
-			}
-		}
 	}
-	/* The model def stores the count in a byte: 256 reads back as none, which
-	   sends the warhead launch point to the MainHull-vertex fallback. */
-	if (floatHardpoints >= 256 && XwaModelSource_KeyRequiresFloatHardpoints(OptSynth_TypeKey(key))) {
-		return OptSynth_Fail(key, "256 or more float hardpoints (the model def holds at most 255)");
-	}
+	/* The number of float hardpoints isn't checked here. It depends on the
+	   hardpoint_kinds of the object type, which are only known in flight.
+	   FeDiskIo_BuildModelDef caps the list at 256 as the original does, and
+	   logs a warning when it fills up. */
 	return 1;
 }
 

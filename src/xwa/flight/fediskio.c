@@ -42,6 +42,7 @@
 #include "xwa_runtime/models/craft_definitions.h"
 #include "xwa_runtime/models/docking.h"
 #include "xwa_runtime/models/geometry_textures.h"
+#include "xwa_runtime/models/names.h"
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/text/text_overrides.h"
 #endif
@@ -820,7 +821,26 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 		}
 	} else {
 		if (g_flightRenderToFrontend == 0) {
+#ifdef XWA_MODERN
+			/* The float hardpoint list stops at 256 entries, and the byte
+			   count below then reads 0, as in the original. The craft fires
+			   from hull vertices instead of its hardpoints. With a count of 0,
+			   nothing reads the list, and FeDiskIo_LoadResources replaces this
+			   slot's handle with the vertex map table. So the port doesn't
+			   allocate the list, which the original leaks. */
+			if (floatCount > 255) {
+				const char* name = XwaNames_Name(&g_xwaObjectTypeNames, loadedModelSlot);
+
+				Aeron_LogWarn("xwa.models",
+							  "object type '%s' has 256 or more float hardpoints, but the model def holds at "
+							  "most 255. Its count reads as 0, so the craft fires from hull vertices instead "
+							  "of its hardpoints, as in the original game",
+							  name != NULL ? name : "?");
+			}
+			if (floatCount && floatCount < 256) {
+#else
 			if (floatCount) {
+#endif
 				MemoryHandle handle;
 				ModelFloatHardpoint* floatHardpoints;
 				int* floatZRead;
