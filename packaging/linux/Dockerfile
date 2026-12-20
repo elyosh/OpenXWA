@@ -201,15 +201,9 @@ COPY aeron/third_party/ispc_texcomp/kernel.ispc /src/aeron/third_party/ispc_texc
 RUN cmake -DISPC=/opt/ispc/bin/ispc -DSYSTEM=Linux -DPROCESSOR=x86_64 -DEXTENSION=.o \
         -DOUT=/opt/ispc-kernel -P /src/aeron/tools/imgbake/ispc_kernel.cmake
 
-FROM build-base AS xwa-build
-
-ARG XWA_BUILD_TYPE=Release
-ARG XWA_VERSION=0.0.0-dev
-# What the updater needs to know about the build (CMakeLists.txt). A build
-# without a channel doesn't update itself.
-ARG XWA_UPDATE_CHANNEL=
-ARG XWA_BUILD_NUMBER=0
-ARG XWA_UPDATE_TEST_KEY=
+# The game build's dependencies. This stage is separate from xwa-build so
+# that the dependencies stage below can include it.
+FROM build-base AS xwa-deps
 
 # The mod importer downloads baked light with libcurl (aeron_http). The
 # package doesn't carry libcurl: the game uses the computer's libcurl.so.4.
@@ -224,6 +218,20 @@ COPY --from=zstd-build /deps/zstd/LICENSE /opt/xwa-licenses/zstd.txt
 COPY --from=ffmpeg-build /deps/FFmpeg/COPYING.LGPLv2.1 /opt/xwa-licenses/FFmpeg-LGPL-2.1.txt
 COPY --from=shader-tools /opt/xwa-tools /opt/xwa-tools
 COPY --from=ispc-kernel /opt/ispc-kernel /opt/ispc-kernel
+
+FROM xwa-deps AS xwa-build
+
+# These arguments come after the dependencies. BuildKit puts the arguments in
+# the cache key of every later RUN, and the version and build number change
+# with every commit.
+ARG XWA_BUILD_TYPE=Release
+ARG XWA_VERSION=0.0.0-dev
+# What the updater needs to know about the build (CMakeLists.txt). A build
+# without a channel doesn't update itself.
+ARG XWA_UPDATE_CHANNEL=
+ARG XWA_BUILD_NUMBER=0
+ARG XWA_UPDATE_TEST_KEY=
+
 COPY CMakeLists.txt /src/CMakeLists.txt
 COPY README.md /src/README.md
 COPY aeron /src/aeron
@@ -497,15 +505,17 @@ RUN if [ "${XWA_BUILD_TYPE}" != Release ]; then exit 0; fi \
 # Makes the tools package in Release builds: the tools from the game build
 # and the cooker stage, with their libraries, the shaders and the Blender
 # add-on (packaging/tools/stage_tools.py).
-FROM build-base AS tools-package
-
-ARG XWA_BUILD_TYPE=Release
-ARG XWA_VERSION=0.0.0-dev
+FROM build-base AS tools-package-base
 
 # xwa_mod_import uses the computer's libcurl.so.4, as the game does. The
 # stage needs it for the check that every library is found.
 RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 \
     && rm -rf /var/lib/apt/lists/*
+
+FROM tools-package-base AS tools-package
+
+ARG XWA_BUILD_TYPE=Release
+ARG XWA_VERSION=0.0.0-dev
 
 COPY --from=xwa-build /build/tools-input /build/tools-input
 COPY --from=cooker-build /build/artifacts /build/cooker
@@ -607,6 +617,15 @@ RUN mkdir -p /build/artifacts \
         -cJf "/build/artifacts/${package_name}.tar.xz" \
         "${package_name}" \
     && tar -tJf "/build/artifacts/${package_name}.tar.xz"
+
+# Everything that changes only with the dependencies or aeron. CI builds
+# this stage first and saves its build cache. It then builds the packages
+# without saving the cache: their layers change with every commit, so later
+# builds can't use them, and uploading them took minutes. The files copied
+# here are small. They only make the build include the stages they come from.
+FROM tools-package-base AS dependencies
+COPY --from=xwa-deps /opt/xwa-licenses /dependencies/xwa-deps
+COPY --from=cooker-build /build/artifacts /dependencies/cooker-build
 
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /

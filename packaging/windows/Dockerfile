@@ -287,15 +287,9 @@ COPY aeron/third_party/ispc_texcomp/kernel.ispc /src/aeron/third_party/ispc_texc
 RUN cmake -DISPC=/usr/local/bin/ispc -DSYSTEM=Windows -DPROCESSOR=x86_64 -DEXTENSION=.obj \
         -DOUT=/opt/ispc-kernel -P /src/aeron/tools/imgbake/ispc_kernel.cmake
 
-FROM build-base AS xwa-build
-
-ARG XWA_BUILD_TYPE=Release
-ARG XWA_VERSION=0.0.0-dev
-# What the updater needs to know about the build (CMakeLists.txt). A build
-# without a channel doesn't update itself.
-ARG XWA_UPDATE_CHANNEL=
-ARG XWA_BUILD_NUMBER=0
-ARG XWA_UPDATE_TEST_KEY=
+# The game build's dependencies. This stage is separate from xwa-build so
+# that the dependencies stage below can include it.
+FROM build-base AS xwa-deps
 
 COPY --from=xwa-host-tools /opt/xwa-host /opt/xwa-host
 COPY --from=sdl-windows /opt/xwa-windows /opt/xwa-windows
@@ -312,6 +306,17 @@ COPY --from=ispc-kernel /opt/ispc-kernel /opt/ispc-kernel
 COPY --from=winpix-windows /deps/winpix/license.txt /opt/xwa-licenses/WinPixEventRuntime.txt
 COPY --from=winpix-windows /deps/winpix/ThirdPartyNotices.txt /opt/xwa-licenses/WinPixEventRuntime-ThirdPartyNotices.txt
 COPY cmake/toolchains/mingw-w64-x86_64.cmake /opt/xwa-toolchain.cmake
+
+FROM xwa-deps AS xwa-build
+
+ARG XWA_BUILD_TYPE=Release
+ARG XWA_VERSION=0.0.0-dev
+# What the updater needs to know about the build (CMakeLists.txt). A build
+# without a channel doesn't update itself.
+ARG XWA_UPDATE_CHANNEL=
+ARG XWA_BUILD_NUMBER=0
+ARG XWA_UPDATE_TEST_KEY=
+
 COPY CMakeLists.txt /src/CMakeLists.txt
 COPY README.md /src/README.md
 COPY aeron /src/aeron
@@ -679,6 +684,15 @@ RUN mkdir -p /build/artifacts \
     && find "${package_name}" -print | LC_ALL=C sort \
         | TZ=UTC zip -X -9 -q "/build/artifacts/${package_name}.zip" -@ \
     && unzip -tq "/build/artifacts/${package_name}.zip"
+
+# Everything that changes only with the dependencies or aeron. CI builds
+# this stage first and saves its build cache. It then builds the packages
+# without saving the cache: their layers change with every commit, so later
+# builds can't use them, and uploading them took minutes. The files copied
+# here are small. They only make the build include the stages they come from.
+FROM scratch AS dependencies
+COPY --from=xwa-deps /opt/xwa-licenses /dependencies/xwa-deps
+COPY --from=cooker-build /build/artifacts /dependencies/cooker-build
 
 FROM scratch AS artifact
 COPY --from=xwa-build /build/artifacts/ /
