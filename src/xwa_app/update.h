@@ -68,7 +68,10 @@ void XwaUpdate_Configure(const XwaLaunchOptions* launch, AeronConfig* config);
  * build that is about to raise the file's version keeps a copy first, as
  * config.v<version>.yaml. A build that finds a newer file sets it aside and
  * takes the newest copy that it can read. Without a copy, the game starts
- * with its default settings. */
+ * with its default settings.
+ *
+ * It then reads the player's answer about the check at startup, so the setup
+ * dialog can ask a player who hasn't answered (XwaUpdate_CheckAnswered). */
 void XwaUpdate_PrepareSettings(AeronVfs* vfs);
 /* Call once the game has started. With `check`, it checks for an update
  * when the player allowed it and the last check is more than one hour
@@ -89,8 +92,14 @@ const char* XwaUpdate_VersionLine(void);
  * build, and "stable" for a development build. */
 const char* XwaUpdate_OtherChannel(void);
 
+/* What the check at startup sends, for the player who decides whether to
+ * allow it. */
+#define XWA_UPDATE_CHECK_PRIVACY                                                                             \
+	"The check downloads a small file from aeron.totallyopen.org and github.com. It sends nothing about "    \
+	"you or your computer, but these servers see your IP address."
+
 /* Whether the player has answered the question about the check at startup,
- * and the answer. */
+ * and the answer. Both are known once XwaUpdate_PrepareSettings has run. */
 bool XwaUpdate_CheckAnswered(void);
 bool XwaUpdate_CheckAtStartup(void);
 /* Saves the answer. */

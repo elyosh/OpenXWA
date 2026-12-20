@@ -524,6 +524,7 @@ set(XWA_APP_SOURCES
     src/xwa_app/options/options_window.c
     src/xwa_app/options/updates_page.c
     src/xwa_app/setup.c
+    src/xwa_app/setup_ui.c
     src/xwa_app/ui.c
     src/xwa_app/update.c
 )

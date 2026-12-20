@@ -173,13 +173,15 @@ static bool copy_user_file(AeronVfs* vfs, const char* from, const char* to) {
 	return copied;
 }
 
-void XwaUpdate_PrepareSettings(AeronVfs* vfs) {
+/* Makes config.yaml a file that this build can read (see
+ * XwaUpdate_PrepareSettings). */
+static void prepare_config_file(AeronVfs* vfs) {
 	AeronConfigFile* config = NULL;
 	AeronConfigError error = { 0 };
 	char copy[32];
 	int64_t version;
 
-	if (!s.status.enabled || !AeronVfs_Exists(vfs, AERON_VFS_ROOT_USER, "config.yaml") ||
+	if (!AeronVfs_Exists(vfs, AERON_VFS_ROOT_USER, "config.yaml") ||
 		!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_USER, "config.yaml", &config, &error)) {
 		return;
 	}
@@ -213,13 +215,13 @@ void XwaUpdate_PrepareSettings(AeronVfs* vfs) {
 
 /* ---- The user's answer and the updater's own file ----------------------- */
 
-static void load_answer(void) {
+static void load_answer(AeronVfs* vfs) {
 	AeronConfigFile* config = NULL;
 	AeronConfigError error = { 0 };
 	const AeronConfigNode* node;
 
-	if (!AeronVfs_Exists(Aeron_GetVfs(), AERON_VFS_ROOT_USER, "config.yaml") ||
-		!AeronConfigFile_LoadYamlEx(Aeron_GetVfs(), AERON_VFS_ROOT_USER, "config.yaml", &config, &error)) {
+	if (!AeronVfs_Exists(vfs, AERON_VFS_ROOT_USER, "config.yaml") ||
+		!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_USER, "config.yaml", &config, &error)) {
 		return;
 	}
 	node = AeronConfigFile_GetNode(config, "updates.check");
@@ -228,6 +230,15 @@ static void load_answer(void) {
 		s.check_at_startup = AeronConfigNode_Bool(node, 0) != 0;
 	}
 	AeronConfigFile_Destroy(config);
+}
+
+void XwaUpdate_PrepareSettings(AeronVfs* vfs) {
+	if (!s.status.enabled) {
+		return;
+	}
+	prepare_config_file(vfs);
+	/* config.yaml is now the file that this build reads. */
+	load_answer(vfs);
 }
 
 static void load_state(void) {
@@ -408,7 +419,6 @@ void XwaUpdate_Start(bool check) {
 	if (!s.status.enabled) {
 		return;
 	}
-	load_answer();
 	load_state();
 	refresh_builds();
 	/* Only the time of the last check is kept, not the build that it found.

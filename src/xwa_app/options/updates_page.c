@@ -11,10 +11,6 @@
 #include <string.h>
 
 #define DOWNLOAD_PAGE "https://github.com/elyosh/OpenXWA/releases"
-/* What the check sends, for the player who decides whether to allow it. */
-#define CHECK_PRIVACY                                                                                        \
-	"The check downloads a small file from aeron.totallyopen.org and github.com. It sends nothing about "    \
-	"you or your computer, but these servers see your IP address."
 
 static struct {
 	int back_open;
@@ -115,7 +111,7 @@ void XwaUpdatesPage_Draw(AeronUiContext* ui, const AeronInputSnapshot* input) {
 	int check = XwaUpdate_CheckAtStartup();
 	if (AeronUi_Toggle(ui, "Check for Updates at Startup", &check))
 		XwaUpdate_SetCheckAtStartup(check != 0);
-	AeronUi_Help(ui, CHECK_PRIVACY);
+	AeronUi_Help(ui, XWA_UPDATE_CHECK_PRIVACY);
 	AeronUi_BeginColumns(ui, 4, NULL);
 	if (AeronUi_ButtonEnabled(ui, "Check Now", idle))
 		XwaUpdate_CheckNow(false);
@@ -252,7 +248,7 @@ void XwaUpdatesPage_Frame(void) {
 		static const char* const buttons[] = { "Check for Updates", "Don't Check" };
 		XwaOptionsWindow_ShowChoiceNotice(
 			"Check for Updates?",
-			"OpenXWA can check for a new version each time it starts.\n\n" CHECK_PRIVACY
+			"OpenXWA can check for a new version each time it starts.\n\n" XWA_UPDATE_CHECK_PRIVACY
 			"\n\nYou can change this later in OpenXWA Options, on the Updates tab.",
 			buttons, 2, answer_check);
 	}

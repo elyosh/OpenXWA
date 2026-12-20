@@ -56,8 +56,8 @@ rebound.
 1. Download the latest package for your platform from
    [GitHub Releases](https://github.com/elyosh/OpenXWA/releases/latest).
 2. Extract or install the package and launch OpenXWA.
-3. Select the folder containing a complete *X-Wing Alliance* installation when
-   prompted.
+3. At the first start, choose the folder where *X-Wing Alliance* is installed,
+   and whether OpenXWA checks for updates when it starts.
 4. To fly with a mouse, open **OpenXWA Options** in the options datapad and
    enable **Mouse Flight Control** in the **Mouse** tab.
 
@@ -65,9 +65,10 @@ To try features before they are released, download the
 [development build](https://github.com/elyosh/OpenXWA/releases/tag/development)
 instead. It's updated after every change and may have new bugs.
 
-OpenXWA validates and remembers the selected installation. The folder must use
-the installed game layout found in a GOG or Steam installation. For a raw CD
-copy, first merge the contents of the `ALLIANCE` directory into the root.
+The game folder must be the installed game, as GOG and Steam install it. For
+a plain copy of the CDs, first copy the contents of its `ALLIANCE` folder into
+it. A folder with XWAU or TFTC installed can't be the game folder: import it
+as a mod instead, in the **Mods** tab of **OpenXWA Options**.
 
 Video, audio, controller, keyboard, mouse, VR and head tracking settings are in
 **OpenXWA Options**, at the top of the options datapad.

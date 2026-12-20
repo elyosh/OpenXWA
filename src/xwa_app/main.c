@@ -13,6 +13,7 @@
 #include "options/updates_page.h"
 #include "options/vr_tracking_page.h"
 #include "setup.h"
+#include "setup_ui.h"
 #include "ui.h"
 #include "update.h"
 #include "window_icon.h"
@@ -42,12 +43,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-enum {
-	XWA_SETUP_CHOOSE_FOLDER = 1,
-	XWA_SETUP_TRY_AGAIN = 2,
-	XWA_SETUP_QUIT = 3,
-};
 
 static uint64_t presentation_interval_us(void) {
 	double rate = Aeron_PresentationRate();
@@ -314,185 +309,58 @@ static void show_setup_message(AeronMessageBoxKind kind, const char* message) {
 
 static void show_setup_error(const char* message) { show_setup_message(AERON_MESSAGE_BOX_ERROR, message); }
 
-static int show_first_launch_prompt(int* cancelled, char* error, size_t error_size) {
-	static const AeronMessageBoxButton buttons[] = {
-		{ XWA_SETUP_CHOOSE_FOLDER, "Choose Game Folder", 1, 0 },
-		{ XWA_SETUP_QUIT, "Quit", 0, 1 },
-	};
-	const AeronMessageBoxOptions options = {
-		.kind = AERON_MESSAGE_BOX_INFORMATION,
-		.title = "Set up OpenXWA",
-		.message = "OpenXWA requires data files from an original X-Wing Alliance installation.\n\n"
-				   "Select an installed game folder (for example a GOG or Steam install) containing:\n\n"
-				   "    FLIGHTMODELS\n"
-				   "    FRONTRES\n"
-				   "    MISSIONS\n"
-				   "    MOVIES\n"
-				   "    RESDATA\n"
-				   "    WAVE\n\n"
-				   "The selected location will be validated and remembered.",
-		.buttons = buttons,
-		.button_count = sizeof buttons / sizeof buttons[0],
-	};
-	int selected_button = -1;
-
-	if (!Aeron_ShowMessageBox(&options, &selected_button)) {
-		snprintf(error, error_size, "Could not show the first-launch setup prompt.");
-		return 0;
-	}
-	if (selected_button != XWA_SETUP_CHOOSE_FOLDER) {
-		*cancelled = 1;
-		return 0;
-	}
-	return 1;
-}
-
-static int select_game_data(AeronVfs* vfs, char* selected, size_t selected_capacity, int* cancelled,
-							char* error, size_t error_size) {
-	const AeronFolderDialogOptions options = {
-		.title = "Select your original X-Wing Alliance game directory",
-		.accept_label = "Choose folder",
-		.cancel_label = "Quit",
-	};
+/* Finds the game folder: the --game-data folder, or else the saved folder.
+ * Without one that passes the check, the player chooses the folder in the
+ * setup dialog.
+ *
+ * `update_answer` gets the player's answer about the check for updates at
+ * startup, 0 or 1, when the dialog asked. It gets -1 otherwise.
+ *
+ * Returns 0 with `cancelled` set when the player quit, and 0 with `error`
+ * set when the folder can't be found. */
+static int resolve_game_data(const XwaLaunchOptions* launch, const XwaHostConfig* host_config, XwaAppUi* ui,
+							 char* selected, size_t selected_capacity, int* update_answer, int* cancelled,
+							 char* error, size_t error_size) {
+	AeronVfs* vfs = Aeron_GetVfs();
+	XwaSetupUiChoice choice;
+	char reason[512];
 
 	*cancelled = 0;
-	for (;;) {
-		AeronFolderDialog* dialog = Aeron_ShowOpenFolderDialog(&options);
-		AeronFolderDialogStatus status;
-		char candidate[XWA_INSTALL_PATH_CAPACITY];
-		char dialog_error[256];
-		char validation_error[512];
-
-		if (!dialog) {
-			snprintf(error, error_size, "Could not open the folder picker.");
-			return 0;
-		}
-		do {
-			Aeron_BeginFrame();
-			status = Aeron_PollFolderDialog(dialog, candidate, sizeof candidate, dialog_error,
-											sizeof dialog_error);
-			if (!Aeron_Present()) {
-				snprintf(error, error_size, "Renderer failure while displaying the folder picker: %s",
-						 Aeron_RenderLastError());
-				Aeron_DestroyFolderDialog(dialog);
-				return 0;
-			}
-			if (status == AERON_FOLDER_DIALOG_WAITING) {
-				Aeron_WaitForNextFrame(16667);
-			}
-		} while (status == AERON_FOLDER_DIALOG_WAITING);
-		Aeron_DestroyFolderDialog(dialog);
-
-		if (Aeron_QuitRequested()) {
-			*cancelled = 1;
-			return 0;
-		}
-		if (status == AERON_FOLDER_DIALOG_CANCELLED) {
-			*cancelled = 1;
-			return 0;
-		}
-		if (status == AERON_FOLDER_DIALOG_ERROR) {
-			snprintf(error, error_size, "Folder picker failed: %s",
-					 dialog_error[0] ? dialog_error : "unknown platform error");
-			return 0;
-		}
-		if (XwaInstall_ValidateGameData(vfs, candidate, selected, selected_capacity, validation_error,
-										sizeof validation_error)) {
+	*update_answer = -1;
+	if (launch->game_data_path[0]) {
+		if (XwaInstall_ValidateGameData(vfs, launch->game_data_path, selected, selected_capacity, reason,
+										sizeof reason)) {
 			return 1;
 		}
-		{
-			static const AeronMessageBoxButton buttons[] = {
-				{ XWA_SETUP_CHOOSE_FOLDER, "Choose Another Folder", 1, 0 },
-				{ XWA_SETUP_QUIT, "Quit", 0, 1 },
-			};
-			char message[1536];
-			int selected_button = -1;
-			const AeronMessageBoxOptions message_options = {
-				.kind = AERON_MESSAGE_BOX_WARNING,
-				.title = "Invalid X-Wing Alliance game directory",
-				.message = message,
-				.buttons = buttons,
-				.button_count = sizeof buttons / sizeof buttons[0],
-			};
-
-			snprintf(message, sizeof message,
-					 "The selected folder is not a complete X-Wing Alliance data directory.\n\n"
-					 "Selected:\n%s\n\n"
-					 "%s\n\n"
-					 "Select an installed game folder containing FLIGHTMODELS, MISSIONS, and RESDATA.TXT.",
-					 candidate, validation_error);
-			if (!Aeron_ShowMessageBox(&message_options, &selected_button)) {
-				snprintf(error, error_size, "Could not show the game-data validation result.");
-				return 0;
-			}
-			if (selected_button != XWA_SETUP_CHOOSE_FOLDER) {
-				*cancelled = 1;
-				return 0;
-			}
-		}
-	}
-}
-
-static int resolve_game_data(const XwaLaunchOptions* launch, const XwaHostConfig* host_config, char* selected,
-							 size_t selected_capacity, int* cancelled, char* error, size_t error_size) {
-	AeronVfs* vfs = Aeron_GetVfs();
-
-	*cancelled = 0;
-	if (launch->game_data_path[0]) {
-		return XwaInstall_ValidateGameData(vfs, launch->game_data_path, selected, selected_capacity, error,
-										   error_size);
+		snprintf(error, error_size, "--game-data %s: %s", launch->game_data_path, reason);
+		return 0;
 	}
 	if (host_config->paths.game_data[0]) {
-		if (XwaInstall_ValidateGameData(vfs, host_config->paths.game_data, selected, selected_capacity, error,
-										error_size)) {
+		if (XwaInstall_ValidateGameData(vfs, host_config->paths.game_data, selected, selected_capacity,
+										reason, sizeof reason)) {
 			return 1;
 		}
-		Aeron_LogWarn("xwa.config", "saved game-data path is no longer valid: %s", error);
-		for (;;) {
-			static const AeronMessageBoxButton buttons[] = {
-				{ XWA_SETUP_TRY_AGAIN, "Try Again", 1, 0 },
-				{ XWA_SETUP_CHOOSE_FOLDER, "Choose Another Folder", 0, 0 },
-				{ XWA_SETUP_QUIT, "Quit", 0, 1 },
-			};
-			char message[1536];
-			int selected_button = -1;
-			const AeronMessageBoxOptions options = {
-				.kind = AERON_MESSAGE_BOX_WARNING,
-				.title = "Original X-Wing Alliance game data not found",
-				.message = message,
-				.buttons = buttons,
-				.button_count = sizeof buttons / sizeof buttons[0],
-			};
-
-			snprintf(message, sizeof message,
-					 "The previously configured game-data folder is no longer available or "
-					 "does not contain the required files.\n\n"
-					 "Configured folder:\n%s\n\n"
-					 "%s\n\n"
-					 "The folder may have moved, or its drive may be disconnected.",
-					 host_config->paths.game_data, error);
-			if (!Aeron_ShowMessageBox(&options, &selected_button)) {
-				snprintf(error, error_size, "Could not show the saved game-data error.");
-				return 0;
-			}
-			if (selected_button == XWA_SETUP_TRY_AGAIN) {
-				if (XwaInstall_ValidateGameData(vfs, host_config->paths.game_data, selected,
-												selected_capacity, error, error_size)) {
-					return 1;
-				}
-				continue;
-			}
-			if (selected_button == XWA_SETUP_CHOOSE_FOLDER) {
-				return select_game_data(vfs, selected, selected_capacity, cancelled, error, error_size);
-			}
+		Aeron_LogWarn("xwa.config", "the saved game folder %s can't be used: %s",
+					  host_config->paths.game_data, reason);
+	}
+	const XwaSetupUiDesc desc = {
+		.saved_game_data = host_config->paths.game_data,
+		.ask_update_check = XwaUpdate_Status()->enabled && !XwaUpdate_CheckAnswered(),
+	};
+	switch (XwaSetupUi_Run(ui, &desc, &choice, error, error_size)) {
+		case XWA_SETUP_UI_CONTINUE:
+			break;
+		case XWA_SETUP_UI_QUIT:
 			*cancelled = 1;
 			return 0;
-		}
+		default:
+			return 0;
 	}
-	if (!show_first_launch_prompt(cancelled, error, error_size)) {
-		return 0;
+	snprintf(selected, selected_capacity, "%s", choice.game_data);
+	if (desc.ask_update_check) {
+		*update_answer = choice.update_check ? 1 : 0;
 	}
-	return select_game_data(vfs, selected, selected_capacity, cancelled, error, error_size);
+	return 1;
 }
 
 /* Aeron asks for the VR settings before it creates the window and the GPU
@@ -514,6 +382,7 @@ int main(int argc, char** argv) {
 	XwaModernWindowMode initial_window_mode;
 	int exit_code;
 	int setup_cancelled;
+	int update_answer;
 
 	if (!XwaLaunchOptions_Parse(argc, argv, &launch, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.config", "%s", config_error);
@@ -565,12 +434,21 @@ int main(int argc, char** argv) {
 	if (host_config.video_options_override_mask & XWA_MODERN_VIDEO_OVERRIDE_WINDOW_MODE) {
 		initial_window_mode = host_config.video_options.window_mode;
 	}
-	if (!resolve_game_data(&launch, &host_config, selected_game_data, sizeof selected_game_data,
-						   &setup_cancelled, config_error, sizeof config_error)) {
+	/* The setup dialog draws with it, before the game starts. */
+	if (!XwaAppUi_Init(&app_ui, config_error, sizeof config_error)) {
+		Aeron_LogError("xwa.options", "%s", config_error);
+		Aeron_FatalError("OpenXWA", config_error);
+		XwaAppUi_Shutdown(&app_ui);
+		Aeron_Shutdown();
+		return 1;
+	}
+	if (!resolve_game_data(&launch, &host_config, &app_ui, selected_game_data, sizeof selected_game_data,
+						   &update_answer, &setup_cancelled, config_error, sizeof config_error)) {
 		if (!setup_cancelled) {
 			Aeron_LogError("xwa.config", "%s", config_error);
 			show_setup_error(config_error);
 		}
+		XwaAppUi_Shutdown(&app_ui);
 		Aeron_Shutdown();
 		return setup_cancelled ? 0 : 1;
 	}
@@ -579,14 +457,20 @@ int main(int argc, char** argv) {
 									  sizeof config_error)) {
 		Aeron_LogError("xwa.config", "%s", config_error);
 		show_setup_error(config_error);
+		XwaAppUi_Shutdown(&app_ui);
 		Aeron_Shutdown();
 		return 1;
+	}
+	/* The answer that the player gave in the setup dialog. */
+	if (update_answer >= 0) {
+		XwaUpdate_SetCheckAtStartup(update_answer != 0);
 	}
 	Aeron_LogInfo("xwa.config", "game data: %s", selected_game_data);
 	if (!XwaSetup_SetModRoot(Aeron_GetVfs(), &launch, &host_config.paths, selected_mod, sizeof selected_mod,
 							 mod_notice, sizeof mod_notice, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.config", "%s", config_error);
 		show_setup_error(config_error);
+		XwaAppUi_Shutdown(&app_ui);
 		Aeron_Shutdown();
 		return 1;
 	}
@@ -595,9 +479,10 @@ int main(int argc, char** argv) {
 		show_setup_message(AERON_MESSAGE_BOX_WARNING, mod_notice);
 	}
 	Aeron_SetWindowMode(aeron_window_mode(initial_window_mode));
-	/* The setup dialogs above are separate OS windows; on some platforms
-	 * (macOS) closing them does not re-key the game window, which would start
-	 * the game inside its unfocused pause. Ask for input focus back. */
+	/* The message boxes above are separate OS windows. On some platforms
+	 * (macOS), closing one doesn't give the focus back to the game window,
+	 * and the game would start paused as it does without the focus. So ask
+	 * for the focus. */
 	Aeron_RaiseWindow();
 	if (!selected_mod[0]) {
 		Aeron_LogInfo("xwa.config", "mod: none, the original game");
@@ -657,11 +542,11 @@ int main(int argc, char** argv) {
 	if (!XwaRemaster_Init(&remaster_options)) {
 		Aeron_FatalError("OpenXWA", "Required remaster resources could not be loaded.");
 		XwaRemaster_Shutdown();
+		XwaAppUi_Shutdown(&app_ui);
 		Aeron_Shutdown();
 		return 1;
 	}
-	if (!XwaAppUi_Init(&app_ui, config_error, sizeof config_error) ||
-		!XwaOptionsWindow_Init(&app_ui, config_error, sizeof config_error)) {
+	if (!XwaOptionsWindow_Init(&app_ui, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.options", "%s", config_error);
 		Aeron_FatalError("OpenXWA", config_error);
 		XwaAppUi_Shutdown(&app_ui);
