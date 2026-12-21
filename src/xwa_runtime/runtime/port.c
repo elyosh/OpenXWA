@@ -323,6 +323,14 @@ void XwaPort_SetUpdateAvailable(int available) { g_xwaPortUpdateAvailable = avai
 
 int XwaPort_UpdateAvailable(void) { return g_xwaPortUpdateAvailable; }
 
+static char g_xwaPortModName[256];
+
+void XwaPort_SetModName(const char* name) {
+	snprintf(g_xwaPortModName, sizeof g_xwaPortModName, "%s", name ? name : "");
+}
+
+const char* XwaPort_ModName(void) { return g_xwaPortModName; }
+
 int XwaPort_InNetworkSession(void) {
 	return g_netDirectPlayInterface != NULL ||
 		   g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT ||

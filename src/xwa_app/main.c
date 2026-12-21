@@ -529,6 +529,8 @@ int main(int argc, char** argv) {
 		Aeron_LogWarn("xwa.config", "%s", mod_notice);
 		show_setup_message(AERON_MESSAGE_BOX_WARNING, mod_notice);
 	}
+	/* The datapad shows it. The name is empty without a mod. */
+	XwaPort_SetModName(mod.name);
 	if (!configure_pilot_folder(&mod, &launch, &app_ui, &setup_cancelled, config_error,
 								sizeof config_error)) {
 		if (!setup_cancelled) {

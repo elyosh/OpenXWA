@@ -146,6 +146,47 @@ unsigned int g_joystickEntryCount;
 // GLOBAL: XWA 0xB0CA20
 ConfigNumericStepperRepeatState g_configNumericStepperRepeatByButtonId[128];
 
+#ifdef XWA_MODERN
+enum {
+	CONFIG_VERSION_TEXT_X = 35,
+	CONFIG_VERSION_TEXT_Y = 420,
+	/* The datapad clips its text at x = 605. */
+	CONFIG_VERSION_TEXT_MAX_WIDTH = 565,
+};
+
+/* Draws the version line of the main menu: "OpenXWA <version>", then
+ * " - update available" when a newer OpenXWA can be installed, then
+ * " - <mod name>" when OpenXWA runs a mod. A mod name that is too wide for the
+ * datapad is cut and ends with "...". */
+static void Config_DrawVersionLine(void) {
+	const char* modName = XwaPort_ModName();
+	char text[384];
+	size_t nameStart;
+	size_t length;
+
+	length =
+		(size_t)snprintf(text, sizeof text, "OpenXWA " OPENXWA_VERSION "%s%s",
+						 XwaPort_UpdateAvailable() ? " - update available" : "", modName[0] ? " - " : "");
+	if (length >= sizeof text - sizeof "...") {
+		length = sizeof text - sizeof "..." - 1;
+	}
+	nameStart = length;
+	/* The text functions read the bytes 1 to 7 as color codes, so control
+	   characters are left out. */
+	for (; *modName && length < sizeof text - sizeof "..."; ++modName) {
+		if ((unsigned char)*modName >= 0x20) {
+			text[length++] = *modName;
+		}
+	}
+	text[length] = '\0';
+	while (length > nameStart && FrontendText_MeasureWidth(text, 10) > CONFIG_VERSION_TEXT_MAX_WIDTH) {
+		--length;
+		memcpy(text + length, "...", sizeof "...");
+	}
+	FrontendText_Draw(10, text, CONFIG_VERSION_TEXT_X, CONFIG_VERSION_TEXT_Y, g_colorPaleBlue);
+}
+#endif
+
 // FUNCTION: XWA 0x51D3D0
 int Config_MainMenuScreen(void) {
 	char keyState;
@@ -213,10 +254,7 @@ int Config_MainMenuScreen(void) {
 
 	y += 25;
 #ifdef XWA_MODERN
-	FrontendText_Draw(10,
-					  XwaPort_UpdateAvailable() ? "OpenXWA " OPENXWA_VERSION " - update available"
-												: "OpenXWA " OPENXWA_VERSION,
-					  35, 420, g_colorPaleBlue);
+	Config_DrawVersionLine();
 #else
 	memcpy(versionText, "2.02", sizeof(versionText));
 	sprintf(g_frontendScratchBuffer, "%s %s", FrontendString_Get(STR_CONFIG_VERSION), versionText);

@@ -66,6 +66,11 @@ int XwaPort_CapturePausedFlight(void);
  * datapad says so beside the version. */
 void XwaPort_SetUpdateAvailable(int available);
 int XwaPort_UpdateAvailable(void);
+/* The host tells the datapad the name of the mod in use, or "" without a
+ * mod. The datapad shows it after the version. It can be called before
+ * XwaPort_Init. */
+void XwaPort_SetModName(const char* name);
+const char* XwaPort_ModName(void);
 /* Whether the game is in a network session, where the other players don't
  * wait. */
 int XwaPort_InNetworkSession(void);

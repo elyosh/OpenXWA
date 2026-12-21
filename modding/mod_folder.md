@@ -54,7 +54,7 @@ complete: true
 | Key | Meaning |
 |-|-|
 | `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 12. |
-| `name` | The name that the **Mods** screen shows. The default is the folder name. |
+| `name` | The mod's name. The **Mods** screen shows it, and so does the datapad's main menu, after the OpenXWA version, when the mod is in use. The default is the folder name. |
 | `complete` | `false` marks a mod that isn't ready to play. The default is `true`. |
 | `campaign` | Gives the mod its own pilots, saved under this name. Without the key, the mod uses the original game's pilots. See [Pilots](#pilots). |
 
