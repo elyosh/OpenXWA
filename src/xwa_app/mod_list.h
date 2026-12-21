@@ -11,7 +11,10 @@
  * A folder without a mod file is not a mod. A mod can be used only if its
  * file gives XWA_MOD_FORMAT_VERSION as the version and doesn't mark the mod
  * as incomplete. A mod whose file has `imported` was made by the
- * importer. */
+ * importer.
+ *
+ * A mod with `campaign` in its file has its own pilots
+ * (xwa_runtime/config/pilot_folder.h). */
 
 #include "install_paths.h"
 
@@ -42,6 +45,12 @@ typedef struct XwaModEntry {
 	   its authoring folder, or "". */
 	char source[XWA_INSTALL_PATH_CAPACITY];
 	char authoring[XWA_INSTALL_PATH_CAPACITY];
+	/* `campaign` is empty for a mod that uses the original game's pilots. */
+	char campaign[33];
+	/* This is set when the importer replaced an import that used the original
+	   game's pilots. The game then shows the pilot notice
+	   (pilot_notice_ui.h). */
+	int pilots_were_shared;
 } XwaModEntry;
 
 /* Where the player reads the advice of XwaModList_Advice. */

@@ -12,6 +12,7 @@
 #include "options/options_window.h"
 #include "options/updates_page.h"
 #include "options/vr_tracking_page.h"
+#include "pilot_notice_ui.h"
 #include "setup.h"
 #include "setup_ui.h"
 #include "ui.h"
@@ -25,6 +26,7 @@
 #include "xwa_remaster/vr_keyboard.h"
 #include "xwa_remaster/xwa_remaster.h"
 #include "xwa_runtime/config/option_section.h"
+#include "xwa_runtime/config/pilot_folder.h"
 #include "xwa_runtime/input/capture.h"
 #include "xwa_runtime/input/controller_mapping.h"
 #include "xwa_runtime/input/keyboard_mapping.h"
@@ -363,6 +365,54 @@ static int resolve_game_data(const XwaLaunchOptions* launch, const XwaHostConfig
 	return 1;
 }
 
+/* Tells the game where the pilots of `mod` are saved: in its campaign folder
+ * when the mod has a campaign, and with the shared pilots otherwise. It also
+ * shows the pilot notice (pilot_notice_ui.h) when the player may have a pilot
+ * to move. A film played from the command line skips the notice, so a
+ * benchmark doesn't wait for the player.
+ *
+ * Returns 0 with `cancelled` set when the player quit in the notice, and 0
+ * with `error` set when the folder can't be created. */
+static int configure_pilot_folder(const XwaModEntry* mod, const XwaLaunchOptions* launch, XwaAppUi* ui,
+								  int* cancelled, char* error, size_t error_size) {
+	char pilot_files[512];
+	/* The user folder's path can end with a separator. */
+	const char* user = Aeron_UserPath();
+	const size_t user_length = strlen(user);
+	const char* separator =
+		user_length && (user[user_length - 1] == '/' || user[user_length - 1] == '\\') ? "" : "/";
+
+	*cancelled = 0;
+	if (!XwaPilotFolder_Configure(mod->campaign, mod->name)) {
+		snprintf(error, error_size,
+				 "OpenXWA couldn't create the pilot folder of the mod \"%s\":\n%s%ssaves/%s", mod->name, user,
+				 separator, mod->campaign);
+		return 0;
+	}
+	if (!XwaPilotFolder_IsOwn()) {
+		return 1;
+	}
+	Aeron_LogInfo("xwa.config", "pilots: %s%s%s", user, separator, XwaPilotFolder_Folder());
+	if (!mod->pilots_were_shared || launch->play_film[0] || XwaPilotFolder_HasPilots() ||
+		XwaPilotFolder_ListShared(pilot_files, sizeof pilot_files) <= 0) {
+		return 1;
+	}
+	const XwaPilotNoticeUiDesc desc = {
+		.mod_name = mod->name,
+		.folder = XwaPilotFolder_Folder(),
+		.pilot_files = pilot_files,
+	};
+	switch (XwaPilotNoticeUi_Run(ui, &desc, error, error_size)) {
+		case XWA_PILOT_NOTICE_UI_CONTINUE:
+			return 1;
+		case XWA_PILOT_NOTICE_UI_QUIT:
+			*cancelled = 1;
+			return 0;
+		default:
+			return 0;
+	}
+}
+
 /* Aeron asks for the VR settings before it creates the window and the GPU
  * device. */
 static void load_startup_options(AeronVfs* vfs, void* userdata, AeronStartupOptions* options) {
@@ -379,6 +429,7 @@ int main(int argc, char** argv) {
 	char selected_mod[XWA_INSTALL_PATH_CAPACITY];
 	char config_error[1024];
 	char mod_notice[1024 + XWA_INSTALL_PATH_CAPACITY];
+	XwaModEntry mod;
 	XwaModernWindowMode initial_window_mode;
 	int exit_code;
 	int setup_cancelled;
@@ -467,7 +518,7 @@ int main(int argc, char** argv) {
 	}
 	Aeron_LogInfo("xwa.config", "game data: %s", selected_game_data);
 	if (!XwaSetup_SetModRoot(Aeron_GetVfs(), &launch, &host_config.paths, selected_mod, sizeof selected_mod,
-							 mod_notice, sizeof mod_notice, config_error, sizeof config_error)) {
+							 &mod, mod_notice, sizeof mod_notice, config_error, sizeof config_error)) {
 		Aeron_LogError("xwa.config", "%s", config_error);
 		show_setup_error(config_error);
 		XwaAppUi_Shutdown(&app_ui);
@@ -477,6 +528,16 @@ int main(int argc, char** argv) {
 	if (mod_notice[0]) {
 		Aeron_LogWarn("xwa.config", "%s", mod_notice);
 		show_setup_message(AERON_MESSAGE_BOX_WARNING, mod_notice);
+	}
+	if (!configure_pilot_folder(&mod, &launch, &app_ui, &setup_cancelled, config_error,
+								sizeof config_error)) {
+		if (!setup_cancelled) {
+			Aeron_LogError("xwa.config", "%s", config_error);
+			show_setup_error(config_error);
+		}
+		XwaAppUi_Shutdown(&app_ui);
+		Aeron_Shutdown();
+		return setup_cancelled ? 0 : 1;
 	}
 	Aeron_SetWindowMode(aeron_window_mode(initial_window_mode));
 	/* The message boxes above are separate OS windows. On some platforms

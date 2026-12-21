@@ -11,6 +11,7 @@
 #include "xwa/audio/fsfx.h"
 #include "xwa/audio/sound.h"
 #include "xwa/config/game_config.h"
+#include "xwa/config/pilot.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/flight_light.h"
@@ -2755,7 +2756,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 
 	if (table != NULL) {
 #ifdef XWA_MODERN
-		stream = File_Open(AERON_VFS_ROOT_USER, "xwahs.tbl", "rb");
+		stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE("xwahs.tbl"), "rb");
 #else
 		stream = fopen("xwahs.tbl", "rb");
 #endif
@@ -2889,7 +2890,7 @@ int Yard_SaveHighScoreTable(YardHighScoreTable* table) {
 #endif
 
 #ifdef XWA_MODERN
-	stream = File_Open(AERON_VFS_ROOT_USER, "xwahs.tbl", "wb");
+	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE("xwahs.tbl"), "wb");
 #else
 	stream = fopen("xwahs.tbl", "wb");
 #endif

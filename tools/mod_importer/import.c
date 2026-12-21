@@ -606,6 +606,69 @@ static void yaml_quoted(FILE* f, const char* text) {
 	fputc('"', f);
 }
 
+/* Returns whether a line of the mod.yaml `text` starts with `start`. */
+static bool yaml_has_line(const char* text, const char* start) {
+	const size_t length = strlen(start);
+	for (const char* line = text; line; line = strchr(line, '\n')) {
+		line += *line == '\n';
+		if (strncmp(line, start, length) == 0)
+			return true;
+	}
+	return false;
+}
+
+/* Sets the `campaign` and `pilots_were_shared` keys of the mod.yaml.
+ *
+ * A pilot file stores its progress by mission number. So a mod with its own
+ * tour of duty gets a campaign name, and the game saves its pilots
+ * separately from the stock game's. The name is made from line 1 of
+ * Modname.txt, which has no version number, or from the mod's name when
+ * that file is missing. Letters are put in lower case, each run of other
+ * characters becomes '-', and the name is cut to 32 characters: "TFTC
+ * Reimagined" gives "tftc-reimagined".
+ *
+ * `pilots_were_shared` makes the game tell the player how to keep a pilot
+ * that they used before the mod had its own pilots. It is set when this
+ * import replaces one made by the importer that has no campaign, or that
+ * already has the key. The replaced import is in the mod folder when
+ * `replace` is set, and in `previous` otherwise. */
+static void find_campaign(ImportContext* ctx, bool replace) {
+	const XwaModImportOptions* options = ctx->options;
+	char name[256], path[IMPORT_PATH_CAP];
+	ctx->campaign[0] = '\0';
+	ctx->pilots_were_shared = false;
+	if (XwauGameFiles_HasStockTour(options->source, options->game))
+		return;
+	if (!read_line(options->source, "Modname.txt", 1, name, sizeof name))
+		snprintf(name, sizeof name, "%s", options->name ? options->name : "");
+	size_t length = 0;
+	for (const char* c = name; *c && length < sizeof ctx->campaign - 1; ++c) {
+		const char lower = (char)tolower((unsigned char)*c);
+		if ((lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9'))
+			ctx->campaign[length++] = lower;
+		else if (length && ctx->campaign[length - 1] != '-')
+			ctx->campaign[length++] = '-';
+	}
+	while (length && ctx->campaign[length - 1] == '-')
+		--length;
+	ctx->campaign[length] = '\0';
+	if (!length)
+		snprintf(ctx->campaign, sizeof ctx->campaign, "mod");
+	ToolLog_Write(TOOL_LOG_INFO,
+				  "The mod has its own tour of duty, so it gets its own pilots (campaign \"%s\")",
+				  ctx->campaign);
+
+	const char* old = replace ? options->mod : options->previous;
+	size_t size = 0;
+	char* text = old && old[0] && PathFormat(path, sizeof path, "%s/mod.yaml", old)
+					 ? ReadWholeFile(path, &size)
+					 : NULL;
+	if (text && strncmp(text, MOD_YAML_HEADER, strlen(MOD_YAML_HEADER)) == 0)
+		ctx->pilots_were_shared =
+			!yaml_has_line(text, "campaign:") || yaml_has_line(text, "pilots_were_shared: true");
+	free(text);
+}
+
 static bool write_mod_yaml(ImportContext* ctx, bool complete) {
 	const XwaModImportOptions* options = ctx->options;
 	char path[IMPORT_PATH_CAP];
@@ -618,6 +681,10 @@ static bool write_mod_yaml(ImportContext* ctx, bool complete) {
 		return false;
 	fprintf(f, MOD_YAML_HEADER "\nversion: %d\nname: ", XWA_MOD_FORMAT_VERSION);
 	yaml_quoted(f, options->name && options->name[0] ? options->name : "Mod");
+	if (ctx->campaign[0]) {
+		fputs("\ncampaign: ", f);
+		yaml_quoted(f, ctx->campaign);
+	}
 	fprintf(f, "\ncomplete: %s\nsource: ", complete ? "true" : "false");
 	yaml_quoted(f, options->source);
 	/* The Mods tab imports the mod again with the same folders. */
@@ -626,6 +693,8 @@ static bool write_mod_yaml(ImportContext* ctx, bool complete) {
 		yaml_quoted(f, options->authoring);
 	}
 	fprintf(f, "\nimported: \"%04d-%02d-%02d\"\n", date.year, date.month, date.day);
+	if (ctx->pilots_were_shared)
+		fputs("pilots_were_shared: true\n", f);
 	return fclose(f) == 0;
 }
 
@@ -697,6 +766,8 @@ static bool prepare(ImportContext* ctx) {
 	}
 	char previous[IMPORT_PATH_CAP];
 	const bool replace = folder_state(options->mod) == FOLDER_IMPORTED;
+	/* This reads the old mod.yaml, so it runs before the file is replaced. */
+	find_campaign(ctx, replace);
 	if (replace) {
 		ToolLog_Write(TOOL_LOG_INFO, "Replacing the mod in %s", options->mod);
 		if (!keep_old_mod(ctx, previous, sizeof previous)) {

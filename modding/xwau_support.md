@@ -19,6 +19,14 @@ page that describes it.
 The end of `import.log` lists the features of an installation that the
 import left out. See [Importer](importer.md#what-an-import-writes).
 
+## Pilots
+
+XWAU keeps the original tour of duty, so it uses the original game's pilots.
+
+TFTC has its own tour of duty, so each TFTC mod has its own pilots, saved in
+`saves/tftc-classic/` or `saves/tftc-reimagined/` in OpenXWA's user folder.
+See [The mod folder](mod_folder.md#pilots).
+
 ## Models
 
 | Feature | Status | Notes | See |

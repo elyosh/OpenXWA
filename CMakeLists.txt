@@ -231,6 +231,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/modern_sun_options.c
     src/xwa_runtime/config/modern_target_readout_options.c
     src/xwa_runtime/config/option_section.c
+    src/xwa_runtime/config/pilot_folder.c
     src/xwa_runtime/hooks/orientation_hook.c
     src/xwa_runtime/frontend/awards.c
     src/xwa_runtime/frontend/concourse_layout.c
@@ -524,6 +525,7 @@ set(XWA_APP_SOURCES
     src/xwa_app/options/options_window.c
     src/xwa_app/options/updates_page.c
     src/xwa_app/setup.c
+    src/xwa_app/pilot_notice_ui.c
     src/xwa_app/setup_ui.c
     src/xwa_app/ui.c
     src/xwa_app/update.c

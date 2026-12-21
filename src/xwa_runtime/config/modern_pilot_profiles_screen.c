@@ -16,6 +16,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 #include "xwa_runtime/config/modern_options_menu.h"
+#include "xwa_runtime/config/pilot_folder.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -26,6 +27,8 @@ enum {
 	XWA_PILOT_PROFILE_ACTION_COUNT = 4,
 	XWA_PILOT_PROFILE_LIST_Y = 75,
 	XWA_PILOT_PROFILE_ACTION_Y = 305,
+	/* A title wider than this doesn't fit in the menu. */
+	XWA_PILOT_PROFILE_TITLE_MAX_WIDTH = 520,
 };
 
 typedef enum XwaPilotProfilePendingAction {
@@ -85,7 +88,7 @@ static int XwaModernPilotProfiles_Read(const char* file_name, PilotData* out) {
 		return 0;
 	}
 
-	stream = File_Open(AERON_VFS_ROOT_USER, file_name, "rb");
+	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(file_name), "rb");
 	if (!stream) {
 		return 0;
 	}
@@ -108,7 +111,7 @@ static int XwaModernPilotProfiles_Refresh(const char* preferred_name) {
 	int i;
 
 	XwaModernPilotProfiles_FreeList();
-	g_pilotProfilesScreen.file_list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, "*.plt");
+	g_pilotProfilesScreen.file_list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, PILOT_FILE("*.plt"));
 	if (!g_pilotProfilesScreen.file_list) {
 		Aeron_LogError("xwa.pilot", "Failed to enumerate pilot profiles");
 		return 0;
@@ -344,7 +347,7 @@ static void XwaModernPilotProfiles_DeleteConfirmed(void) {
 	if (entry->active) {
 		return;
 	}
-	if (File_Remove(AERON_VFS_ROOT_USER, entry->file_name) != 0) {
+	if (File_Remove(AERON_VFS_ROOT_USER, PILOT_FILE(entry->file_name)) != 0) {
 		Aeron_LogError("xwa.pilot", "Failed to delete pilot profile '%s'", entry->file_name);
 		XwaModernPilotProfiles_ShowNotice("The selected pilot could not be deleted.", NULL);
 		return;
@@ -402,9 +405,26 @@ static void XwaModernPilotProfiles_FormatEntry(char* text, size_t text_size,
 	snprintf(text, text_size, "%s%s%s", entry->name, active_text, duplicate_text);
 }
 
+/* Returns the screen's title. It names the mod when the mod has its own
+ * pilots (pilot_folder.h) and the longer title fits in the menu. */
+static const char* XwaModernPilotProfiles_Title(char* text, size_t text_size) {
+	const char* mod_name = XwaPilotFolder_ModName();
+
+	if (XwaPilotFolder_IsOwn() && mod_name[0]) {
+		const int length = snprintf(text, text_size, "Pilot Profiles - %s", mod_name);
+
+		if (length > 0 && (size_t)length < text_size &&
+			FrontendText_MeasureWidth(text, 20) <= XWA_PILOT_PROFILE_TITLE_MAX_WIDTH) {
+			return text;
+		}
+	}
+	return "Pilot Profiles";
+}
+
 int XwaModernPilotProfilesScreen_Update(int menu_center_x, int* cursor_row) {
 	XwaModernOptionsMenu menu;
 	FrontendRect rect;
+	char title[96];
 	char row_text[96];
 	char switch_text[64];
 	char delete_text[64];
@@ -446,7 +466,7 @@ int XwaModernPilotProfilesScreen_Update(int menu_center_x, int* cursor_row) {
 
 	XwaModernOptionsMenu_Begin(&menu, menu_center_x, 55, cursor_row,
 							   g_pilotProfilesScreen.count + XWA_PILOT_PROFILE_ACTION_COUNT);
-	XwaModernOptionsMenu_DrawTitle(&menu, "Pilot Profiles");
+	XwaModernOptionsMenu_DrawTitle(&menu, XwaModernPilotProfiles_Title(title, sizeof(title)));
 	list_top = menu.y;
 	if (*cursor_row >= 0 && *cursor_row < g_pilotProfilesScreen.count) {
 		if (*cursor_row < g_pilotProfilesScreen.scroll_offset) {

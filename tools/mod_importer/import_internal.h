@@ -28,6 +28,12 @@ typedef struct ImportContext {
 	const XwaModImportOptions* options;
 	XwaModImportProgress* progress;
 	char work[IMPORT_PATH_CAP]; /* <mod>/.import */
+	/* `campaign` is written to mod.yaml. It is "" when the mod has the stock
+	   game's tour of duty. */
+	char campaign[33];
+	/* This is set when this import has its own pilots and replaces one that
+	   used the stock game's pilots. */
+	bool pilots_were_shared;
 	int cores;
 	uint64_t phase_start; /* in microseconds */
 	/* The game's names. The craft phase adds the mod's object type

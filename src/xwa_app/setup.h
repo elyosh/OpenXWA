@@ -3,6 +3,7 @@
 
 #include "aeron/vfs.h"
 #include "install_paths.h"
+#include "mod_list.h"
 
 #include <stddef.h>
 
@@ -112,9 +113,9 @@ int XwaLaunchOptions_RelaunchArgs(const XwaLaunchOptions* launch, int skip_intro
 const char* XwaLaunchOptions_Help(void);
 
 /* Sets the mod root to the --mod folder, or else to paths.mod when
- * paths.use_mod is true. Copies the folder it uses to `selected`. Without a
- * mod, `selected` is empty, the mod root stays unset and the game uses only
- * its own files.
+ * paths.use_mod is true. Copies the folder it uses to `selected`, and fills
+ * `mod` from the folder's mod.yaml. Without a mod, `selected` is empty, `mod`
+ * is zeroed, the mod root stays unset and the game uses only its own files.
  *
  * The mod folder must have a mod.yaml with the current mod format version.
  * The mod must also be complete, unless it comes from --mod.
@@ -123,8 +124,8 @@ const char* XwaLaunchOptions_Help(void);
  *     with its own files, and `notice` explains why.
  * Otherwise, `notice` is empty. */
 int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const XwaInstallPaths* paths,
-						char* selected, size_t selected_capacity, char* notice, size_t notice_size,
-						char* error, size_t error_size);
+						char* selected, size_t selected_capacity, XwaModEntry* mod, char* notice,
+						size_t notice_size, char* error, size_t error_size);
 
 #ifdef __cplusplus
 }

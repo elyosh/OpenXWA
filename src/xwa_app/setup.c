@@ -642,16 +642,16 @@ const char* XwaLaunchOptions_Help(void) {
 }
 
 int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const XwaInstallPaths* paths,
-						char* selected, size_t selected_capacity, char* notice, size_t notice_size,
-						char* error, size_t error_size) {
+						char* selected, size_t selected_capacity, XwaModEntry* mod, char* notice,
+						size_t notice_size, char* error, size_t error_size) {
 	const int from_launch = launch->mod_path[0] != 0;
 	const char* problem = NULL;
 	const char* advice = NULL;
 	char mods_folder[XWA_INSTALL_PATH_CAPACITY];
-	XwaModEntry mod;
 	XwaModUpdateResult update;
 	int length;
 
+	memset(mod, 0, sizeof *mod);
 	if (notice_size) {
 		notice[0] = '\0';
 	}
@@ -677,13 +677,13 @@ int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const Xwa
 	}
 	/* A new import made while OpenXWA used the mod takes its place. */
 	update = XwaModUpdate_Apply(selected);
-	if (!XwaModList_Read(selected, &mod)) {
-		snprintf(mod.name, sizeof mod.name, "%s", selected);
+	if (!XwaModList_Read(selected, mod)) {
+		snprintf(mod->name, sizeof mod->name, "%s", selected);
 		problem = "Its folder is missing, or has no mod.yaml.";
 		advice = "Choose another mod in OpenXWA Options > Mods.";
-	} else if (mod.state != XWA_MOD_UNFINISHED || !from_launch) {
-		problem = mod.problem[0] ? mod.problem : NULL;
-		advice = XwaModList_Advice(&mod, XWA_MOD_ADVICE_STARTUP);
+	} else if (mod->state != XWA_MOD_UNFINISHED || !from_launch) {
+		problem = mod->problem[0] ? mod->problem : NULL;
+		advice = XwaModList_Advice(mod, XWA_MOD_ADVICE_STARTUP);
 	}
 	if (problem && from_launch) {
 		snprintf(error, error_size, "--mod %s: %s", selected, problem);
@@ -691,9 +691,10 @@ int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const Xwa
 	}
 	if (problem) {
 		snprintf(notice, notice_size,
-				 "The mod \"%s\" can't be used. %s%s%s\n\nOpenXWA starts with the original game.", mod.name,
+				 "The mod \"%s\" can't be used. %s%s%s\n\nOpenXWA starts with the original game.", mod->name,
 				 problem, advice ? " " : "", advice ? advice : "");
 		selected[0] = '\0';
+		memset(mod, 0, sizeof *mod);
 		return 1;
 	}
 	if (update == XWA_MOD_UPDATE_FAILED) {
@@ -701,7 +702,7 @@ int XwaSetup_SetModRoot(AeronVfs* vfs, const XwaLaunchOptions* launch, const Xwa
 			notice, notice_size,
 			"The new import of \"%s\" couldn't replace the old one, because a program is using its folder:\n"
 			"%s\n\nOpenXWA starts with the old one, and tries again the next time it starts.",
-			mod.name, selected);
+			mod->name, selected);
 	}
 	if (!AeronVfs_SetRoot(vfs, AERON_VFS_ROOT_MOD, selected) ||
 		!AeronVfs_SetRootOptions(vfs, AERON_VFS_ROOT_MOD, AERON_VFS_ROOT_OPTION_CASE_INSENSITIVE_LOOKUP)) {

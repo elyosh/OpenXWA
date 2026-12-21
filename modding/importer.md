@@ -26,6 +26,13 @@ An import is a complete mod, with `mod.yaml` and the folders that
 | Flight art | the image groups in `resdata/`, and the flight fonts |
 | Text | `text/strings.yaml` |
 
+The import gives the mod its own pilots when the installation's
+`Missions/MISSION.LST` has other mission numbers or mission files than the
+original game's. It then writes the `campaign` key in `mod.yaml`
+([The mod folder](mod_folder.md#pilots)). The campaign name is made from the
+first line of the installation's `Modname.txt`: `TFTC Reimagined` gives
+`tftc-reimagined`.
+
 The import also writes its log, `import.log`, in the mod folder. The log
 ends with a list of the installation's features that the import doesn't
 convert, and how many times it found each one. The mod works without them.

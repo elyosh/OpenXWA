@@ -46,20 +46,26 @@ Every file and folder is optional. A mod only needs the files it changes.
 ## mod.yaml
 
 ```yaml
-version: 11
+version: 12
 name: "Rebel Fleet Refit"
 complete: true
 ```
 
 | Key | Meaning |
 |-|-|
-| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 11. |
+| `version` | Required. The mod format version that the mod was made for. This OpenXWA reads version 12. |
 | `name` | The name that the **Mods** screen shows. The default is the folder name. |
 | `complete` | `false` marks a mod that isn't ready to play. The default is `true`. |
+| `campaign` | Gives the mod its own pilots, saved under this name. Without the key, the mod uses the original game's pilots. See [Pilots](#pilots). |
 
-The importer also writes `source` and `imported`: where the mod came from
-and when it was imported. The game only uses `imported`, to tell the player
-to import the mod again when the mod can't be used.
+The importer also writes these keys:
+
+- `source` and `imported`: where the mod came from and when it was
+  imported. The game only uses `imported`, to tell the player to import the
+  mod again when the mod can't be used.
+- `pilots_were_shared: true`, when the import replaces an older import of
+  the mod that used the original game's pilots. While the mod has no pilot,
+  OpenXWA then tells the player at startup how to keep one of those pilots.
 
 ### The mod format version
 
@@ -70,6 +76,34 @@ OpenXWA only uses a mod whose `version` is the version it reads. The
 **Mods** screen says when a mod was made for another version.
 When such a mod is chosen, OpenXWA says why it can't use it and starts with
 the original game. Update the mod's files, then change `version`.
+
+### Pilots
+
+A pilot file stores the pilot's progress, medals and emails by mission
+number. So a pilot only makes sense in one campaign.
+
+A mod that keeps the original tour of duty, such as XWAU, needs nothing: it
+uses the original game's pilots. Their files are at the top of OpenXWA's
+user folder.
+
+A mod with its own tour of duty sets `campaign`:
+
+```yaml
+campaign: "rebel-fleet"
+```
+
+- The name has 1 to 32 characters: lower-case letters, digits and `-`.
+  OpenXWA doesn't use a mod with an invalid name.
+- The mod's pilots, its Proving Ground scores and the name of its last pilot
+  are saved in `saves/<campaign>/` in the user folder, not in the mod
+  folder. They stay when the mod is deleted.
+- Two mods with the same `campaign` share their pilots. Keep the name when
+  you release a new version of your mod, so players keep their pilots.
+- The pilot files have the original game's format. A player can copy a
+  `.plt` file into the folder, and the **Pilot Profiles** screen then lists
+  it.
+
+Settings and films are still shared by all mods.
 
 ### Unfinished mods
 

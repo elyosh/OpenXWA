@@ -71,10 +71,24 @@ static void mod_list_folder_name(const char* path, char* out, size_t capacity) {
 	snprintf(out, capacity, "%.*s", (int)(end - start), path + start);
 }
 
+/* Returns whether `name` is a valid campaign name: 1 to 32 lower-case
+ * letters, digits and '-'. The game uses it as a folder name, so it must work
+ * on every file system. */
+static int mod_list_valid_campaign(const char* name) {
+	const size_t length = name ? strlen(name) : 0;
+
+	if (length < 1 || length >= sizeof((XwaModEntry*)0)->campaign) {
+		return 0;
+	}
+	return strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == length;
+}
+
 /* Sets the state and the problem text of `mod` from its mod.yaml. */
 static void mod_list_check(const AeronConfigFile* manifest, XwaModEntry* mod) {
 	const int64_t version = AeronConfigFile_GetInt(manifest, "version", 0);
 	const int imported = AeronConfigFile_Has(manifest, "imported");
+	const int has_campaign = AeronConfigFile_Has(manifest, "campaign");
+	const char* campaign = has_campaign ? AeronConfigFile_GetString(manifest, "campaign", NULL) : NULL;
 
 	mod->problem[0] = '\0';
 	mod->imported = imported;
@@ -95,12 +109,21 @@ static void mod_list_check(const AeronConfigFile* manifest, XwaModEntry* mod) {
 					 "It was made for mod format %lld, and this version of OpenXWA needs format %d.",
 					 (long long)version, XWA_MOD_FORMAT_VERSION);
 		}
+	} else if (has_campaign && !mod_list_valid_campaign(campaign)) {
+		/* The mod is refused. If it used the shared pilots instead, it would
+		   mix two campaigns without the player knowing. */
+		mod->state = XWA_MOD_UNREADABLE;
+		snprintf(mod->problem, sizeof mod->problem, "Its mod.yaml has an invalid campaign name.");
 	} else if (!AeronConfigFile_GetBool(manifest, "complete", 1)) {
 		mod->state = XWA_MOD_UNFINISHED;
 		snprintf(mod->problem, sizeof mod->problem, "%s",
 				 imported ? "Its import didn't finish." : "Its author marked it as unfinished.");
 	} else {
 		mod->state = XWA_MOD_READY;
+	}
+	if (has_campaign && mod->state != XWA_MOD_UNREADABLE && mod->state != XWA_MOD_OTHER_VERSION) {
+		snprintf(mod->campaign, sizeof mod->campaign, "%s", campaign);
+		mod->pilots_were_shared = AeronConfigFile_GetBool(manifest, "pilots_were_shared", 0);
 	}
 }
 

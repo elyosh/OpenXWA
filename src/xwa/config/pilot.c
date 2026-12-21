@@ -52,7 +52,7 @@ int Pilot_CreateNew(const char* pilotName) {
 
 	for (i = 0;; ++i) {
 		sprintf(fileName, "%s%d.plt", pilotName, i);
-		stream = File_Open(AERON_VFS_ROOT_USER, fileName, "rb");
+		stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "rb");
 		if (stream == NULL) {
 			break;
 		}
@@ -60,7 +60,7 @@ int Pilot_CreateNew(const char* pilotName) {
 		File_Close(stream);
 	}
 
-	stream = File_Open(AERON_VFS_ROOT_USER, fileName, "wb");
+	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "wb");
 	if (stream == NULL) {
 		return 0;
 	}
@@ -127,7 +127,7 @@ int Pilot_CreateNew(const char* pilotName) {
 #ifdef XWA_MODERN
 	if (!File_WriteCount(stream, &g_pilotData, sizeof(g_pilotData))) {
 		File_Close(stream);
-		File_Remove(AERON_VFS_ROOT_USER, fileName);
+		File_Remove(AERON_VFS_ROOT_USER, PILOT_FILE(fileName));
 		memcpy(&g_pilotData, &previousPilotData, sizeof(g_pilotData));
 		g_frontendMissionSessionMode = previousSessionMode;
 		return 0;
@@ -145,7 +145,7 @@ int Pilot_CreateNew(const char* pilotName) {
 
 #ifdef XWA_MODERN
 	if (File_Close(stream) != 0 || !Pilot_Save(0)) {
-		File_Remove(AERON_VFS_ROOT_USER, fileName);
+		File_Remove(AERON_VFS_ROOT_USER, PILOT_FILE(fileName));
 		memcpy(&g_pilotData, &previousPilotData, sizeof(g_pilotData));
 		g_frontendMissionSessionMode = previousSessionMode;
 		return 0;
@@ -164,7 +164,7 @@ int Pilot_LoadFile(const char* fileName) {
 
 	memset(&g_pilotData, 0, sizeof(g_pilotData));
 	strcpy(localFileName, fileName);
-	stream = File_Open(AERON_VFS_ROOT_USER, localFileName, "rb");
+	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(localFileName), "rb");
 	if (stream == NULL) {
 		return 0;
 	}
@@ -183,7 +183,7 @@ int Pilot_FindAndLoadByName(const char* pilotName) {
 	int i;
 	int loaded;
 
-	list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, "*.plt");
+	list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, PILOT_FILE("*.plt"));
 	if (list == NULL) {
 		return 0;
 	} else if (pilotName == NULL) {
@@ -197,7 +197,7 @@ int Pilot_FindAndLoadByName(const char* pilotName) {
 		node = list->head;
 		i = 0;
 		while (i < list->count) {
-			stream = File_Open(AERON_VFS_ROOT_USER, node->fileName, "rb");
+			stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(node->fileName), "rb");
 			if (stream != NULL) {
 				File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
 				File_Close(stream);
@@ -317,13 +317,13 @@ int Pilot_Save(int toTempFile) {
 	if (toTempFile) {
 		strcpy(fileName, "__temp__.tmp");
 	} else {
-		list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, "*.plt");
+		list = FrontendFileList_BuildSorted(AERON_VFS_ROOT_USER, PILOT_FILE("*.plt"));
 		if (list != NULL) {
 			node = list->head;
 			i = 0;
 			if (list->count > 0) {
 				while (1) {
-					stream = File_Open(AERON_VFS_ROOT_USER, node->fileName, "rb");
+					stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(node->fileName), "rb");
 					if (stream != NULL) {
 						File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
 						File_Close(stream);
@@ -348,7 +348,7 @@ int Pilot_Save(int toTempFile) {
 		sprintf(fileName, "%s0.plt", g_pilotData.name);
 	}
 
-	stream = File_Open(AERON_VFS_ROOT_USER, fileName, "wb");
+	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "wb");
 	if (stream == NULL) {
 		return 0;
 	}

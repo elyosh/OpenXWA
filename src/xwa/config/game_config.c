@@ -43,6 +43,7 @@
 #include "xwa_runtime/config/modern_pilot_profiles_screen.h"
 #include "xwa_runtime/config/modern_video_options.h"
 #include "xwa_runtime/config/option_section.h"
+#include "xwa_runtime/config/pilot_folder.h"
 #include "xwa_runtime/runtime/port.h"
 #endif
 
@@ -6072,6 +6073,23 @@ int Config_SetDetailDefaultsHigh(char groupMask) {
 	return 1;
 }
 
+#ifdef XWA_MODERN
+/* Keeps the `lastpilot` value of config.cfg while a mod with its own pilots
+   runs. All mods share config.cfg, so Config_Write writes this value back
+   and not the name of the mod's pilot. */
+static char g_configSharedLastPilotName[sizeof(g_gameConfig.lastPilotName)];
+
+/* A mod with its own pilots loads its last pilot from its campaign folder
+   instead of config.cfg (pilot_folder.h). */
+static void Config_LoadCampaignLastPilot(void) {
+	if (!XwaPilotFolder_IsOwn()) {
+		return;
+	}
+	memcpy(g_configSharedLastPilotName, g_gameConfig.lastPilotName, sizeof(g_configSharedLastPilotName));
+	XwaPilotFolder_ReadLastPilot(g_gameConfig.lastPilotName, sizeof(g_gameConfig.lastPilotName));
+}
+#endif
+
 // FUNCTION: XWA 0x5241B0
 int Config_Load(void) {
 	XwaFile* stream;
@@ -6083,6 +6101,9 @@ int Config_Load(void) {
 
 	stream = File_Open(AERON_VFS_ROOT_USER, "config.cfg", "r");
 	if (stream == NULL) {
+#ifdef XWA_MODERN
+		Config_LoadCampaignLastPilot();
+#endif
 		return 0;
 	}
 
@@ -6100,6 +6121,9 @@ int Config_Load(void) {
 
 	g_gameConfig.use3dHardware[0] = 1;
 	g_gameConfig.use3dHardware[1] = 1;
+#ifdef XWA_MODERN
+	Config_LoadCampaignLastPilot();
+#endif
 
 	return File_Close(stream);
 }
@@ -6128,7 +6152,15 @@ int Config_Write(void) {
 		return 0;
 	}
 
+#ifdef XWA_MODERN
+	/* A mod with its own pilots saves the current pilot's name in its
+	   campaign folder, and config.cfg keeps the last shared pilot. */
+	Config_Printf(stream, "lastpilot %s\n",
+				  XwaPilotFolder_IsOwn() ? g_configSharedLastPilotName : g_pilotData.name);
+	XwaPilotFolder_WriteLastPilot(g_pilotData.name);
+#else
 	Config_Printf(stream, "lastpilot %s\n", g_pilotData.name);
+#endif
 	for (i = 0; i < 2; ++i) {
 		Config_Printf(stream, "backdrop%d %d\n", i + 1, g_gameConfig.backdrop[i]);
 		Config_Printf(stream, "stardensity%d %d\n", i + 1, g_gameConfig.starDensity[i]);

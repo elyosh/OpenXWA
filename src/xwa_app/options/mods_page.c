@@ -403,11 +403,11 @@ static void draw_list(void) {
 	if (p->mods_notice[0])
 		AeronUi_Error(ui, p->mods_notice);
 
-	/* Below the list: the name, folder, problem and advice of the selected
-	   mod, a note, the restart line, the Restart Now button and a message. A
-	   long folder takes more lines. */
+	/* The area below the list shows the selected mod's name, folder, campaign
+	   line, problem and advice, then a note, the restart line, the Restart
+	   Now button and a message. A long folder takes more lines. */
 	const float line = AeronUi_MeasureHelpHeight(ui, "X", 0.0f) + theme->item_spacing;
-	const float details = 2.0f * (theme->row_height + theme->item_spacing) + 6.0f * line;
+	const float details = 2.0f * (theme->row_height + theme->item_spacing) + 7.0f * line;
 	AeronUi_ListBox(ui, "Mods", p->mod_items, p->mod_items ? p->mods.count : 0, &p->mod_selected,
 					fmaxf(120.0f, XwaModsPage_ContentHeight() - XWA_MODS_BUTTON_ROWS_REF - details));
 	const XwaModEntry* selected =
@@ -423,6 +423,8 @@ static void draw_list(void) {
 			snprintf(text, sizeof text, "Folder: %s", folder);
 			AeronUi_Help(ui, text);
 		}
+		if (selected->campaign[0])
+			AeronUi_Help(ui, "This mod has its own campaign, with its own pilots.");
 		if (selected->problem[0]) {
 			snprintf(text, sizeof text, "%s%s%s", selected->problem, advice ? " " : "", advice ? advice : "");
 			AeronUi_Error(ui, text);
