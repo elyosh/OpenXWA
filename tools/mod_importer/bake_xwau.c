@@ -1486,11 +1486,13 @@ static void write_layout_yaml(XwauContext* ctx) {
 	if (logos)
 		fprintf(fp, "}\n");
 
-	/* Fixed positions from XWAU's pilot creation and cutscene viewer hooks
-	 * (HC:5361-5395, 7958-7976). */
+	/* XWAU's pilot creation and cutscene viewer hooks use these fixed
+	 * positions (HC:5361-5395, 7958-7976). The pilot creation hook also
+	 * redraws the background each frame. This covers the band that the game
+	 * draws behind the original name field, so the band is hidden here. */
 	fprintf(fp, "create_pilot:\n  name_field: ");
 	write_design_rect(fp, 305, 260, 120, 20);
-	fprintf(fp, "\ncutscene_viewer:\n  scroll_bar_x: 0\n");
+	fprintf(fp, "\n  show_name_band: false\ncutscene_viewer:\n  scroll_bar_x: 0\n");
 
 	fprintf(fp, "medals:\n");
 	if (find_ci(root, "MedalsPositions.txt", medals, sizeof medals)) {

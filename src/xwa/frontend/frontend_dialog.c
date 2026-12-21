@@ -226,7 +226,15 @@ int FrontendDialog_CreatePilotNameCallback(int frameState) {
 		FrontImage_RegisterResourceDefault("frontres\\concourse\\create.bmp", "backname");
 		FrontendDisplay_LockOffscreenSurface();
 		FrontImage_DrawSpriteOpaque("backname", 0, 0);
+#ifdef XWA_MODERN
+		/* The overlay is the band behind the name field. A mod that moves
+		   the field can hide it with create_pilot.show_name_band. */
+		if (XwaConcourseLayout_Bool("create_pilot.show_name_band", 1)) {
+			FrontImage_DrawSpriteTranslucent("createoverlay", 0, 0);
+		}
+#else
 		FrontImage_DrawSpriteTranslucent("createoverlay", 0, 0);
+#endif
 		FrontendDisplay_UnlockOffscreenSurface(1);
 	}
 

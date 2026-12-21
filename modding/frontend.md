@@ -330,6 +330,7 @@ A mission can also set the planet and its centre, see
 | `loading_screen.progress_bar` | `even` or `original` | `even` makes the progress bar grow by the same amount at each step and stay within the lines. | `original` |
 | `mission_selection.panel_x` | number | The left edge of the mission description panel in the Tour of Duty and melee mission lists. | 230 |
 | `create_pilot.name_field` | rectangle | The field for the new pilot's name. | `[250, 245, 190, 20]` |
+| `create_pilot.show_name_band` | `true` or `false` | `false` hides the band that the game draws behind the name field. The band doesn't move with `create_pilot.name_field`, so hide it when you move the field. | `true` |
 | `cutscene_viewer.scroll_bar_x` | number | The left edge of the cutscene viewer's scroll bar. Its width stays the same. | 31 |
 
 ### Medals

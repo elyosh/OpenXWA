@@ -72,6 +72,7 @@ static const struct {
 	{ "briefing.squad_logos", LAYOUT_POINT_MAP },
 	{ "create_pilot", LAYOUT_SECTION },
 	{ "create_pilot.name_field", LAYOUT_RECT },
+	{ "create_pilot.show_name_band", LAYOUT_BOOL },
 	{ "cutscene_viewer", LAYOUT_SECTION },
 	{ "cutscene_viewer.scroll_bar_x", LAYOUT_X },
 	{ "medals", LAYOUT_SECTION },
