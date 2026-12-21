@@ -561,6 +561,8 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 	static const char* const window_mode_names[] = { "windowed", "fullscreen", "span" };
 	static const char* const quality_names[] = { "off", "low", "high" };
 	static const char* const shadow_quality_names[] = { "standard", "high" };
+	/* "very_high" was High plus the ships' shadows in the fog. High has them
+	 * now, so a file that still says "very_high" gets High. */
 	static const char* const fog_quality_names[] = { "low", "medium", "high", "very_high" };
 	static const char* const explosion_quality_names[] = { "performance", "automatic", "high" };
 	static const char* const fsr_names[] = { "off", "performance", "balanced", "quality", "native_aa" };
@@ -669,7 +671,7 @@ static int host_config_video_options(const AeronConfigFile* config, XwaModernVid
 								 XWA_MODERN_VIDEO_OVERRIDE_FOG_QUALITY, override_mask, error, error_size)) {
 		return 0;
 	}
-	out->fog_quality = (XwaModernFogQuality)value;
+	out->fog_quality = value > XWA_MODERN_FOG_HIGH ? XWA_MODERN_FOG_HIGH : (XwaModernFogQuality)value;
 
 	value = 0;
 	if (!host_config_named_value(config, "video.explosion_quality", explosion_quality_names,
@@ -1192,7 +1194,7 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 	static const char* const window_mode_names[] = { "windowed", "fullscreen", "span" };
 	static const char* const quality_names[] = { "off", "low", "high" };
 	static const char* const shadow_quality_names[] = { "standard", "high" };
-	static const char* const fog_quality_names[] = { "low", "medium", "high", "very_high" };
+	static const char* const fog_quality_names[] = { "low", "medium", "high" };
 	static const char* const explosion_quality_names[] = { "performance", "automatic", "high" };
 	static const char* const fsr_names[] = { "off", "performance", "balanced", "quality", "native_aa" };
 	static const char* const msaa_names[] = { "off", "2x", "4x", "8x" };
@@ -1218,7 +1220,7 @@ static int host_config_set_video_options(AeronConfigFile* document, const XwaMod
 		(options->fsr_upscaling != XWA_MODERN_FSR_OFF && options->msaa != XWA_MODERN_MSAA_OFF) ||
 		options->motion_blur_quality < XWA_MODERN_MOTION_BLUR_OFF ||
 		options->motion_blur_quality > XWA_MODERN_MOTION_BLUR_HIGH ||
-		options->fog_quality < XWA_MODERN_FOG_LOW || options->fog_quality > XWA_MODERN_FOG_VERY_HIGH ||
+		options->fog_quality < XWA_MODERN_FOG_LOW || options->fog_quality > XWA_MODERN_FOG_HIGH ||
 		options->explosion_quality < XWA_MODERN_EXPLOSIONS_PERFORMANCE ||
 		options->explosion_quality > XWA_MODERN_EXPLOSIONS_HIGH || !isfinite(options->motion_blur_amount) ||
 		options->motion_blur_amount < 0.0f || options->motion_blur_amount > 1.0f ||

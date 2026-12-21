@@ -114,6 +114,7 @@ See [The mod folder](mod_folder.md#pilots).
 | Feature | Status | Notes | See |
 |-|-|-|-|
 | Skyboxes (`[SkyBoxes]`) | Implemented | Including overlays, the lighting values and the rotations. | [Environments](environments.md) |
+| Volumetric clouds (`[Clouds]`) | Implemented | They become the region's fog, so they look close to XWAU's but not identical. They take the colour and the strength of the region's suns. Unlike XWAU's, they change shape and rise. These keys aren't converted: `AmbientStrength`, `ForwardScattering`, `Emitters`, `EmitterStrength`, `DetailSize`, `Evolve`, `EvolveSpeed` and `EvolveSize`. Clouds in a region without a skybox aren't converted. | [Environments](environments.md#clouds) |
 | `DefaultStarfield.dds` | Not implemented | OpenXWA draws its own starfield. | |
 | Procedural suns and lens flares | Implemented | The bloom strengths of `Bloom.cfg` for suns and flares aren't converted. | [Environments](environments.md#suns), [Flight](flight.md#suns) |
 | Shadows | Implemented | OpenXWA has its own shadows, which players set in the video options. XWAU's ray-traced shadows aren't copied. | |

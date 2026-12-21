@@ -884,6 +884,10 @@ int XwaRemasterEnvironment_LastSelection(XwaEnvironmentSelection* out, char* mis
 	return 1;
 }
 
+const AeronPreparedEnvironment* XwaRemasterEnvironment_RegionEnvironment(uint8_t region) {
+	return s_env.library && region < ENV_MAX_REGIONS ? env_prepared(s_env.prepared_region[region]) : NULL;
+}
+
 const char* XwaRemasterEnvironment_PreparedMissionKey(void) { return s_env.prepared_key; }
 
 const char* XwaRemasterEnvironment_ModeName(XwaEnvironmentMode mode) {

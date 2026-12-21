@@ -396,7 +396,7 @@ on a destroyed part is dark.
 | `radius` | For a point or a tube: the radius of the glowing ball, or the thickness of the tube, in metres. The default is 0.1. |
 | `length` | Required for a tube: its length in metres, along the node's +X. |
 | `size` | Required for a panel: `[x, y]` in metres, along the node's X and Y. |
-| `oneSided` | For a tube: `true` makes it shine only toward the node's −Z. The default is `false`. A panel always shines only toward −Z. |
+| `oneSided` | For a tube: `true` makes it shine only toward the node's −Z. The default is `false`. A panel always shines only toward −Z. In fog, a one-sided tube lights the fog on all sides, and so does a panel at least 3 times longer than wide. |
 | `variants` | The looks that the light shines with. See below. |
 | `baked` | `true` when the light is baked into the model's probes. See [probes](#probes-light-grid-and-reflection-plane). |
 | `tags` | Names that the `surfaces` setting uses. See below. |

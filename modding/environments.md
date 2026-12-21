@@ -187,11 +187,14 @@ environments:
 | Key | Meaning |
 |-|-|
 | `visibility` | Required. How thick the fog is, in metres, from 1 to 1,000,000: a ship at this distance keeps 5% of its colour. Above 5,000 m, the fog is thin enough that nothing gets down to 5% (see the table below). |
-| `color` | The fog's colour: `sky`, or `[r, g, b]` radiance in W/m²/sr, 0 to 1000 each. The default is `sky`, which needs `specular`. `intensity` doesn't scale an `[r, g, b]` colour. |
-| `sun_glow` | Makes the fog brighter toward the main light, 0 to 16. The default is 0: no glow. |
+| `color` | The fog's colour: `sky`, or `[r, g, b]` linear, 0 to 1 each. The default is `sky`, which needs `specular`. |
+| `intensity` | How bright an `[r, g, b]` colour is, 0 to 1000. The default is 20. Only with an `[r, g, b]` colour. The environment's `intensity` doesn't scale it. See [Light units](#light-units). |
+| `sun_glow` | Makes the fog brighter toward the main light, 0 to 16. The default is 0.03, and 0 turns it off. |
 | `start` | The clear space around the player, in metres, from 0 to 1,000. The fog thickens from nothing to full over this distance, so there is no fog inside the cockpit. The default is 5. |
 | `lights` | How much lasers, explosions and engines light the fog, from 0 to 100. 1 is physically correct, and 0 turns it off. The default is 1. |
 | `clouds` | Thicker patches in the fog. See [Clouds](#clouds). The default is no clouds. |
+| `above` or `below` | Changes the fog above or below an altitude. See [Layers](#layers). The default is the same fog everywhere. |
+| `up` | Tilts the layer that `above` or `below` makes. See [Layers](#layers). |
 
 How much of a ship's own colour still shows, by `visibility`:
 
@@ -215,14 +218,31 @@ With `color: sky`, the fog takes the colour of the sky in each direction,
 read from the `specular` cube and heavily blurred. The fog has the
 sky's colours, but none of its detail, so a hidden sky shows blurred and
 without stars. `color: sky` keeps the fog's colour right when you
-change `intensity` or the sky.
+change the environment's `intensity` or the sky.
+
+To choose the colour yourself, give `color` and `intensity`:
+
+```yaml
+    fog:
+      visibility: 8000
+      color: [1, 0.27, 0.086]
+      intensity: 14
+```
+
+Keep the brightest channel of `color` at 1, so that `intensity` alone says
+how bright the fog is. An `intensity` of 5 is dark, 20 is medium, and 60 is
+almost white. `color` is linear, so it isn't the same as the colour's values
+in a paint program: this one is `#FF8E53` there. To convert such a code, click
+the colour's swatch in the **Environment** tool of the debug overlay (see
+[Testing](#testing)) and paste the code. The fields next to the swatch then
+show the values for the file.
 
 `sun_glow` is the sunlight that the fog scatters toward the player, so it
 is brightest when looking toward the sun. It uses the main light, the one
-that casts the shadows. Start with small values, such as 0.05. With the
-Fog Quality video option at Very High, ships cast shadows in the glow, so
-you see shafts of shadow behind them, mostly when looking toward the sun.
-Without `sun_glow`, there are no shafts.
+that casts the shadows. Use small values, close to the default of 0.03.
+With the Fog Quality video option at High, ships cast shadows in the
+glow, so you see shafts of shadow behind them, mostly when looking toward
+the sun. With a `sun_glow` of 0, there are no shafts.
 
 `start`, `lights` and `clouds` need Fog Quality at Medium or higher. At
 Low, the game ignores them, and the rest of the fog looks the same.
@@ -241,19 +261,120 @@ screen.
         size: 400
         coverage: 0.2
         drift: [0, 0, 4]
+        turbulence: 2
 ```
 
-| Key | Meaning |
-|-|-|
-| `size` | Required. The width of the large clouds, in metres, from 10 to 100,000. |
-| `opacity` | How much a cloud `size` metres thick hides, from 0 to 0.9999. This adds to the fog around it. The default is 0.9. |
-| `coverage` | The share of space inside clouds, from 0 to 1. The default is 0.2. |
-| `detail` | How ragged the clouds' edges are, from 0 (smooth) to 1. The default is 0.3. |
-| `range` | How far from the player the clouds reach, in metres, from 10 to 1,000,000. They fade out over the last 30% of it. The default is 5,000. |
-| `drift` | How fast the clouds move, `[x, y, z]` in metres per second along the world's axes (see [Directions](#directions)), from -1,000 to 1,000 each. The default is `[0, 0, 0]`. |
+| Key | Meaning                                                                                                                                                                                                                                                        |
+|-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `size` | Required. The width of the large clouds, in metres, from 10 to 100,000.                                                                                                                                                                                        |
+| `opacity` | How much a cloud `size` metres thick hides, from 0 to 0.9999. This adds to the fog around it. The default is 0.9.                                                                                                                                              |
+| `coverage` | The share of space inside clouds, from 0 to 1. The default is 0.2.                                                                                                                                                                                             |
+| `detail` | How ragged the clouds' edges are, from 0 (smooth) to 1. The default is 0.3.                                                                                                                                                                                    |
+| `range` | How far from the player the clouds reach, in metres, from 10 to 1,000,000. They fade out over the last 30% of it. The default is 5,000.                                                                                                                        |
+| `drift` | How fast the clouds move, `[x, y, z]` in metres per second along the world's axes (see [Directions](#directions)), from -1,000 to 1,000 each. The default is `[0, 0, 0]`.                                                                                      |
+| `turbulence` | How fast eddies move and reshape the clouds, in metres per second, from 0 to 1,000. With 0, the clouds keep their shapes. More than 1% of `size` has no more effect, because the clouds would get blurry: the most is 4 for clouds of 400 m. The default is 6. |
+| `rise` | How fast the clouds rise, in metres per second, from -1,000 to 1,000. Negative values make them sink. The default is 6. Can't be used with `turbulence: 0`.                                                                                                    |
+
+The clouds form, move and dissolve over time, unless `turbulence` is 0. The
+same `turbulence` and `rise` move small and large clouds at the same speed, so
+large clouds take longer to change. With the default `turbulence`, clouds of
+800 m turn into different ones in about 40 seconds, and clouds of 8,000 m in
+about 400 seconds.
+
+The large shapes rise at about a third of `rise`, and the smallest puffs at 2.5
+times `rise`. Small puffs also move up to 1.5 times as fast as `drift`, so a
+strong drift stretches the clouds. If the fog has a [layer](#layers) with an
+`up`, the clouds rise along `up`.
+
+The main light, the one that casts the shadows, lights the clouds. The
+clouds shadow each other, the fog around them and the `sun_glow`. The
+clouds always have the fog's `color`, whatever the light's colour and
+strength: they are brighter than `color` where the light reaches them, and
+darker in the shadows. With a high `intensity`, the lit sides turn white
+and the clouds look flatter. With `color: sky`, the clouds are almost black
+in front of a black sky, so set an `[r, g, b]` colour if you want them
+brighter.
 
 In thin fog, you can see the clouds fade out at the end of `range`, and
 that edge moves with the player. If it shows, raise `range`.
+
+#### Layers
+
+The fog can be different above or below an altitude. In this example, the fog
+and its clouds stop above 2,000 m, so the player can climb out of them:
+
+```yaml
+    fog:
+      visibility: 1500
+      clouds:
+        size: 400
+        coverage: 0.4
+      above:
+        altitude: 2000
+        fade: 500
+```
+
+The main `fog` keys describe the fog up to 2,000 m, and `above` describes it
+higher up. Here, `above` has no `visibility`, so there is no fog. The change
+is gradual, from 2,000 to 2,500 m.
+
+`below` does the opposite: the main keys describe the fog above `altitude`,
+and `below` describes it lower down. You can't use both.
+
+This example has a thin haze and a few clouds above the thick fog:
+
+```yaml
+    fog:
+      visibility: 1500
+      clouds:
+        size: 400
+        coverage: 0.4
+      above:
+        altitude: 2000
+        fade: 500
+        visibility: 16000
+        clouds:
+          coverage: 0.05
+```
+
+`above` and `below` have these keys:
+
+| Key | Meaning |
+|-|-|
+| `altitude` | Required. Where the fog starts to change, in metres. It can be negative. |
+| `fade` | How many metres the change takes, from 1 to 100,000. It goes up from `altitude` for `above`, and down for `below`. The default is 200. |
+| `visibility` | How thick the fog is on this side, from 1 to 1,000,000 as for the main `visibility`, or `none` for no fog. The default is `none`. |
+| `clouds` | The clouds on this side. Needs `clouds` in the main keys. It has two keys: `coverage` (0 by default, so no clouds) and `opacity` (the same as the main clouds by default). |
+
+Everything else is the same on both sides, such as `color`, `lights` and the
+clouds' `size`.
+
+Altitudes are measured along the world's +Z axis, which is also the Z of the
+mission's `.TIE` file. There, 160 units are 1 km, so a craft at Z 320 is at
+2,000 m. You can also fly to a place and read the altitude in the
+**Environment** tool (see [Testing](#testing)).
+
+To tilt the layer, add `up` next to `above` or `below`. It's the direction
+that altitudes are measured along, `[x, y, z]` along the world's axes (see
+[Directions](#directions)). Its length doesn't matter. The default is
+`[0, 0, 1]`:
+
+```yaml
+    fog:
+      visibility: 1500
+      above:
+        altitude: 2000
+      up: [0.2, 0, 1]
+```
+
+When the player sees the fog from above:
+
+- Clouds stop at their `range`, so farther away the top of the fog is flat.
+  Raise `range` if this shows.
+- The sun lights the clouds, but it only adds the `sun_glow` to the rest of
+  the fog. Without clouds, the top of the fog looks flat.
+- With `color: sky`, the fog takes the colour of the sky below it. If that
+  looks wrong, set `color` to `[r, g, b]`.
 
 ## Suns
 
@@ -663,6 +784,7 @@ the game's own lights match.
 | A sun's `intensity` | the light that falls on a surface facing the sun, in W/m² | 683 lux |
 | An environment's `intensity`, `sprite_strength` | multiplies the image's values to give the light that the sky sends, in W/m²/sr | 683 cd/m² for a pixel of 1 |
 | `ambient_fill` | the least light that comes from every direction, in W/m²/sr | 683 cd/m² |
+| A fog's `intensity` | the light that thick fog with a white `color` sends, in W/m²/sr | 683 cd/m² |
 
 Use these values to start:
 
@@ -764,4 +886,6 @@ The **Environment** tool of the debug overlay shows the region's
 environment. **Reload** reads `environments.yaml` and the
 images again without a restart. The tool also has sliders for the values
 of the environment, its fog included, and **Copy YAML** copies the changed
-environment, ready to paste into the file.
+environment, ready to paste into the file. In flight, it also shows the
+altitude of the player's craft, to help you place a [fog layer](#layers), and
+how far the craft is into the layer, from 0% to 100%.

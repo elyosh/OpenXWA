@@ -14,11 +14,13 @@
 #include "xwa_remaster/scene_lights.h"
 #include "xwa_remaster/ship.h"
 
+#include "aeron/asset/opt_model.h"
 #include "aeron/scene/environment.h"
 #include "aeron/scene/scene3d.h"
 #include "xwa_runtime/models/cockpit_lights.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -514,6 +516,47 @@ static void xwa_window_hangar(void*) {
 
 /* ---- XWA rows of the Environment window ---------------------------------------------- */
 
+/* Shows the altitude of the player's craft, to help choose the `altitude` of a
+ * fog layer. It's measured along the layer's `up`, or along the world's +Z
+ * when the fog has no layer. `fog` can be NULL. */
+static void xwa_altitude_row(const AeronEnvironmentFog* fog) {
+	const XwaSnapshot* snap = XwaSnapshot_Current();
+	if (!snap || snap->scene_kind != XWA_SCENE_FLIGHT || !snap->flight_camera_valid ||
+		snap->flight_camera.in_hangar) {
+		return;
+	}
+	const XwaFlightCamera& cam = snap->flight_camera;
+	const XwaFlightObject* craft = cam.player_obj_idx >= 0
+									   ? XwaSnapshot_FlightObjectAtSlot(snap, (uint32_t)cam.player_obj_idx)
+									   : nullptr;
+	const int32_t* position = craft ? craft->world_pos : cam.world_pos;
+	const AeronEnvironmentFogLayer* layer =
+		fog && fog->enabled && fog->layer.side != AERON_ENV_FOG_LAYER_NONE ? &fog->layer : nullptr;
+	static const float world_up[3] = { 0.0f, 0.0f, 1.0f };
+	const float* up = layer ? layer->up : world_up;
+	double altitude = 0.0;
+	double length2 = 0.0;
+	for (int axis = 0; axis < 3; axis++) {
+		altitude += (double)position[axis] * (double)up[axis];
+		length2 += (double)up[axis] * (double)up[axis];
+	}
+	altitude /= std::sqrt(length2) * (double)AERON_OPT_UNITS_PER_METER;
+	if (layer) {
+		const double past = layer->side == AERON_ENV_FOG_LAYER_ABOVE ? altitude - layer->altitude_m
+																	 : layer->altitude_m - altitude;
+		const double share = past / (double)layer->fade_m;
+		ImGui::Text("Altitude: %.0f m, %.0f%% into the fog layer", altitude,
+					100.0 * (share < 0.0   ? 0.0
+							 : share > 1.0 ? 1.0
+										   : share));
+	} else {
+		ImGui::Text("Altitude: %.0f m", altitude);
+	}
+	ImGui::SetItemTooltip("The altitude of the player's craft, along %s.\n"
+						  "Use it to choose the altitude of a fog layer.",
+						  layer ? "the layer's up" : "the world's +Z");
+}
+
 extern "C" void XwaRemasterDebugTools_EnvironmentRows(void* user) {
 	(void)user;
 	int authored = XwaRemasterEnvironment_AuthoredEnvironments();
@@ -545,6 +588,11 @@ extern "C" void XwaRemasterDebugTools_EnvironmentRows(void* user) {
 		if (selection.fallback != XWA_ENV_FALLBACK_NONE) {
 			ImGui::Text("Fallback: %s", XwaRemasterEnvironment_FallbackName(selection.fallback));
 		}
+		const AeronPreparedEnvironment* environment =
+			selection.mode == XWA_ENV_MODE_AUTHORED
+				? XwaRemasterEnvironment_RegionEnvironment(selection.region)
+				: nullptr;
+		xwa_altitude_row(environment ? &environment->settings.fog : nullptr);
 		const XwaEnvironmentBackdropRule* backdrops = selection.backdrops;
 		if (backdrops && backdrops->mode == XWA_ENV_BACKDROPS_KEEP) {
 			ImGui::Text("Backdrops kept. Hidden: %s. Shown: %s.",

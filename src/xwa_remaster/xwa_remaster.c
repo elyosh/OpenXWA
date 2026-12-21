@@ -314,7 +314,7 @@ static int XwaRemaster_VideoOptionsValid(const XwaModernVideoOptions* options) {
 		   (options->fsr_upscaling == XWA_MODERN_FSR_OFF || options->msaa == XWA_MODERN_MSAA_OFF) &&
 		   options->motion_blur_quality >= XWA_MODERN_MOTION_BLUR_OFF &&
 		   options->motion_blur_quality <= XWA_MODERN_MOTION_BLUR_HIGH &&
-		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_VERY_HIGH &&
+		   options->fog_quality >= XWA_MODERN_FOG_LOW && options->fog_quality <= XWA_MODERN_FOG_HIGH &&
 		   options->explosion_quality >= XWA_MODERN_EXPLOSIONS_PERFORMANCE &&
 		   options->explosion_quality <= XWA_MODERN_EXPLOSIONS_HIGH &&
 		   isfinite(options->motion_blur_amount) && options->motion_blur_amount >= 0.0f &&

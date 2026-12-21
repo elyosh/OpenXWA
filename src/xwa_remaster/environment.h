@@ -185,6 +185,11 @@ void XwaRemasterEnvironment_Resolve(const struct XwaSnapshot* snap, XwaEnvironme
  * before the first resolution. */
 int XwaRemasterEnvironment_LastSelection(XwaEnvironmentSelection* out, char* mission, size_t mission_size);
 
+/* Returns the environment of a region of the prepared mission, with the edits
+ * made in the Environment tool, or NULL when the region has none. The pointer
+ * is valid until the next XwaRemasterEnvironment_Prepare. */
+const AeronPreparedEnvironment* XwaRemasterEnvironment_RegionEnvironment(uint8_t region);
+
 /* The normalized mission key whose environments are prepared; "" when none. */
 const char* XwaRemasterEnvironment_PreparedMissionKey(void);
 

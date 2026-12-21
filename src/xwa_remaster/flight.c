@@ -2168,8 +2168,8 @@ int XwaRemasterFlight_InitConfig(AeronVfs* vfs) {
 	XwaRemasterDc_SetSettings(&dc_settings);
 
 	const int fog_quality = (int)AeronConfigFile_GetInt(cf, "fog.quality", 2);
-	if (fog_quality < 0 || fog_quality > 3) {
-		Aeron_LogError("xwa.remaster", "%s: fog.quality must be between 0 and 3", path);
+	if (fog_quality < 0 || fog_quality > 2) {
+		Aeron_LogError("xwa.remaster", "%s: fog.quality must be between 0 and 2", path);
 		AeronConfigFile_Destroy(cf);
 		return 0;
 	}
@@ -8711,8 +8711,8 @@ static int fl_key_directional_light(const XwaRemasterDirLight* lights, uint32_t 
 /* The region environment's fog. The hangar is indoors, so it has no fog.
  * The fog reads the sky's colour from the bound specular cube. That is
  * either the environment's cube, which needs the environment's intensity,
- * or the captured cube, which already includes it. The glow comes from the
- * key light. */
+ * or the captured cube, which already includes it. The glow and the
+ * sunlight on the clouds come from the key light. */
 static void fl_set_fog(const AeronPreparedEnvironment* environment, const FlSceneLighting* lighting,
 					   const XwaFlightCamera* cam, const XwaSnapshot* snap) {
 	if (!environment || !environment->settings.fog.enabled || cam->in_hangar) {
@@ -8726,7 +8726,9 @@ static void fl_set_fog(const AeronPreparedEnvironment* environment, const FlScen
 	desc.color_from_sky = fog->color_from_sky;
 	desc.sky_radiance_scale =
 		lighting->captured ? 1.0f : environment->settings.intensity * XwaRemasterEnvironment_IntensityScale();
-	memcpy(desc.color, fog->color_linear, sizeof desc.color);
+	for (int channel = 0; channel < 3; channel++) {
+		desc.color[channel] = fog->color_linear[channel] * fog->intensity;
+	}
 	desc.extent = AERON_ENV_FOG_EXTENT_M * AERON_OPT_UNITS_PER_METER;
 	desc.start = fog->start_m * AERON_OPT_UNITS_PER_METER;
 	desc.lights = fog->lights;
@@ -8737,8 +8739,24 @@ static void fl_set_fog(const AeronPreparedEnvironment* environment, const FlScen
 		desc.clouds_coverage = fog->clouds.coverage;
 		desc.clouds_range = fog->clouds.range_m * AERON_OPT_UNITS_PER_METER;
 		desc.clouds_detail = fog->clouds.detail;
+		desc.clouds_turbulence = fog->clouds.turbulence_mps * AERON_OPT_UNITS_PER_METER;
+		desc.clouds_rise = fog->clouds.rise_mps * AERON_OPT_UNITS_PER_METER;
 		for (int axis = 0; axis < 3; axis++) {
 			desc.drift[axis] = fog->clouds.drift_mps[axis] * AERON_OPT_UNITS_PER_METER;
+		}
+	}
+	/* `altitude_m` is in the region's coordinates, like `origin_world`, so it
+	 * needs no offset. */
+	const AeronEnvironmentFogLayer* layer = &fog->layer;
+	if (layer->side != AERON_ENV_FOG_LAYER_NONE) {
+		const double fade = layer->side == AERON_ENV_FOG_LAYER_ABOVE ? layer->fade_m : -layer->fade_m;
+		memcpy(desc.layer_up, layer->up, sizeof desc.layer_up);
+		desc.layer_altitude[0] = layer->altitude_m * AERON_OPT_UNITS_PER_METER;
+		desc.layer_altitude[1] = (layer->altitude_m + fade) * AERON_OPT_UNITS_PER_METER;
+		desc.layer_visibility = layer->visibility_m * AERON_OPT_UNITS_PER_METER;
+		if (fog->clouds.enabled) {
+			desc.layer_clouds_coverage = layer->clouds_coverage;
+			desc.layer_clouds_opacity = layer->clouds_opacity;
 		}
 	}
 	/* The clouds are fixed in the world and move with the game's clock, so
@@ -8749,7 +8767,7 @@ static void fl_set_fog(const AeronPreparedEnvironment* environment, const FlScen
 	desc.time = (double)snap->game_time_ticks * XWA_SNAP_GAME_TICK_SECONDS;
 	const XwaRemasterDirLight* key =
 		fl_key_light(lighting->lights, lighting->light_count, lighting->key_index);
-	if (key && fog->sun_glow > 0.0f) {
+	if (key) {
 		desc.sun_glow = fog->sun_glow;
 		memcpy(desc.sun_direction, key->world_dir, sizeof desc.sun_direction);
 		memcpy(desc.sun_color, key->color, sizeof desc.sun_color);
@@ -9911,6 +9929,11 @@ AeronTexture* XwaRemasterFlight_Render(AeronCommandBuffer* cmd, const XwaSnapsho
 		}
 		if (is_bolt) {
 			inst.shadow_flags |= AERON_SCENE_INSTANCE_NO_CAST_SHADOW | AERON_SCENE_INSTANCE_NO_RECEIVE_SHADOW;
+		}
+		/* The player's ship is too close to the camera for a shadow in the
+		 * fog. */
+		if ((int32_t)f->slot == cam->player_obj_idx) {
+			inst.shadow_flags |= AERON_SCENE_INSTANCE_NO_FOG_SHADOW;
 		}
 		inst.cull_mode = AERON_CULL_BACK;
 		const XwaFlightObject* previous_f = fl_instance_motion(&inst, f, i, is_bolt);
