@@ -1,6 +1,6 @@
 #include "xwa/assets/sprite_texture.h"
+#include "aeron/byte_order.h"
 
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 
 #include <stdint.h>

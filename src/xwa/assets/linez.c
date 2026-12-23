@@ -1,7 +1,7 @@
 #include "xwa/assets/linez.h"
+#include "aeron/byte_order.h"
 
 #include "xwa/assets/file_io.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/text/text_overrides.h"
@@ -91,7 +91,7 @@ int Linez_LoadDict(char* fileName) {
 
 	File_Close(stream);
 
-	if (fileSize >= 4 && ByteOrder_ReadU32Le(header) == LINEZ_ENCRYPTED_MAGIC) {
+	if (fileSize >= 4 && Aeron_ReadU32Le(header) == LINEZ_ENCRYPTED_MAGIC) {
 		fileSize -= 4;
 		for (i = 0; i < fileSize; ++i) {
 			g_linezTextBuffer[i] = (char)(g_linezTextBuffer[i + 4] ^ 0xdd);

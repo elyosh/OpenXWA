@@ -3,6 +3,7 @@
 #include "xwa/flight/flight_map.h"
 #include "xwa/flight/hangar.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/compat/mmsystem.h"
 #include "aeron/log.h"
 #include "xwa/assets/flight_model.h"
@@ -50,7 +51,6 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
@@ -2923,8 +2923,6 @@ static size_t FlightWorldState_MobileObjectCount(void) {
 		   g_regionMainObjectSlotsTotal;
 }
 
-static void FlightWorldState_WriteU32(uint8_t* dst, uint32_t value) { memcpy(dst, &value, sizeof(value)); }
-
 static void FlightWorldState_WriteBlock(uint8_t** cursor, const void* src, size_t size) {
 	memcpy(*cursor, src, size);
 	*cursor += size;
@@ -3091,7 +3089,7 @@ static void FlightWorldState_SerializeCraftData(FlightSerializedCraftData* dst, 
 	dst->bytes[FLIGHT_SERIALIZED_CRAFT_ANIM_FRAME_OFFSET] = XWA_CRAFT_ANIM_FRAME(src);
 	encodedLink =
 		FLIGHT_ENCODE_ENTRY(src->effectiveAiObjectLink, g_objectTable, FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE);
-	FlightWorldState_WriteU32(&dst->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET], encodedLink);
+	Aeron_WriteU32Le(&dst->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET], encodedLink);
 }
 
 static void FlightWorldState_SerializeWarheadGuidance(FlightSerializedWarheadGuidanceState* dst,
@@ -3256,13 +3254,6 @@ static void FlightWorldState_RestoreMobileObject(MobileObject* dst, const Flight
 		g_mobileObjectCharDataCount, "character data");
 }
 
-static uint32_t FlightWorldState_ReadU32(const uint8_t* src) {
-	uint32_t value;
-
-	memcpy(&value, src, sizeof(value));
-	return value;
-}
-
 static void FlightWorldState_RestoreCraftData(CraftData* dst, const FlightSerializedCraftData* src) {
 	uint32_t encodedLink;
 	size_t range;
@@ -3272,7 +3263,7 @@ static void FlightWorldState_RestoreCraftData(CraftData* dst, const FlightSerial
 		memcpy((uint8_t*)dst + wire->fieldOffset, &src->bytes[wire->wireOffset], wire->size);
 	}
 	XWA_CRAFT_ANIM_FRAME(dst) = src->bytes[FLIGHT_SERIALIZED_CRAFT_ANIM_FRAME_OFFSET];
-	encodedLink = FlightWorldState_ReadU32(&src->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET]);
+	encodedLink = Aeron_ReadU32Le(&src->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET]);
 	dst->effectiveAiObjectLink = (ObjectRecord*)FLIGHT_DECODE_ENTRY(
 		encodedLink, g_objectTable, FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE, g_objectTableSlotCount, "object");
 }
@@ -4317,7 +4308,7 @@ int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
 #ifndef XWA_MODERN
 			encodedMobj = *(uint32_t*)&serializedObj[35];
 #else
-			encodedMobj = FlightWorldState_ReadU32(&serializedObj[35]);
+			encodedMobj = Aeron_ReadU32Le(&serializedObj[35]);
 #endif
 			cursor += 4;
 
@@ -4337,7 +4328,7 @@ int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
 #ifndef XWA_MODERN
 					encodedCraft = *(uint32_t*)&serializedMobj[221];
 #else
-					encodedCraft = FlightWorldState_ReadU32(&serializedMobj[221]);
+					encodedCraft = Aeron_ReadU32Le(&serializedMobj[221]);
 #endif
 					if (encodedCraft != 0) {
 						byteCount = 985;
@@ -4350,7 +4341,7 @@ int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
 #ifndef XWA_MODERN
 				encodedGuidance = *(uint32_t*)&serializedMobj[217];
 #else
-				encodedGuidance = FlightWorldState_ReadU32(&serializedMobj[217]);
+				encodedGuidance = Aeron_ReadU32Le(&serializedMobj[217]);
 #endif
 				if (encodedGuidance != 0) {
 					byteCount = 10;
@@ -4361,7 +4352,7 @@ int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
 #ifndef XWA_MODERN
 				encodedCharData = *(uint32_t*)&serializedMobj[225];
 #else
-				encodedCharData = FlightWorldState_ReadU32(&serializedMobj[225]);
+				encodedCharData = Aeron_ReadU32Le(&serializedMobj[225]);
 #endif
 				if (encodedCharData != 0) {
 					byteCount = 114;
@@ -6745,35 +6736,35 @@ static void Flight_FilmWriteSuperlaserState(const DeathStarSuperlaserRegionState
 	int i;
 
 	memset(bytes, 0, sizeof(bytes));
-	ByteOrder_WriteU16Le(&bytes[0x00], (uint16_t)laser->enabled);
-	ByteOrder_WriteU16Le(&bytes[0x02], (uint16_t)laser->shotActive);
-	ByteOrder_WriteU16Le(&bytes[0x04], (uint16_t)laser->alternateDelayPhase);
-	ByteOrder_WriteU16Le(&bytes[0x06], (uint16_t)laser->beamLightActive);
-	ByteOrder_WriteU32Le(&bytes[0x08], (uint32_t)laser->warmupTicks);
-	ByteOrder_WriteU32Le(&bytes[0x0C], (uint32_t)laser->holdTicks);
-	ByteOrder_WriteU32Le(&bytes[0x10], (uint32_t)laser->travelTicks);
-	ByteOrder_WriteU32Le(&bytes[0x14], (uint32_t)laser->shotStartGameTime);
-	ByteOrder_WriteU32Le(&bytes[0x18], (uint32_t)laser->targetObjIdx);
-	ByteOrder_WriteU32Le(&bytes[0x1C], (uint32_t)laser->laserObjIdx);
-	ByteOrder_WriteU32Le(&bytes[0x20], (uint32_t)laser->firstShotDelayTicks);
-	ByteOrder_WriteU32Le(&bytes[0x24], (uint32_t)laser->repeatShotDelayTicks);
-	ByteOrder_WriteU16Le(&bytes[0x30], (uint16_t)laser->gap30);
-	ByteOrder_WriteU32Le(&bytes[0x32], (uint32_t)laser->emitterOffsetX);
-	ByteOrder_WriteU32Le(&bytes[0x36], (uint32_t)laser->emitterOffsetY);
-	ByteOrder_WriteU32Le(&bytes[0x3A], (uint32_t)laser->emitterOffsetZ);
+	Aeron_WriteU16Le(&bytes[0x00], (uint16_t)laser->enabled);
+	Aeron_WriteU16Le(&bytes[0x02], (uint16_t)laser->shotActive);
+	Aeron_WriteU16Le(&bytes[0x04], (uint16_t)laser->alternateDelayPhase);
+	Aeron_WriteU16Le(&bytes[0x06], (uint16_t)laser->beamLightActive);
+	Aeron_WriteU32Le(&bytes[0x08], (uint32_t)laser->warmupTicks);
+	Aeron_WriteU32Le(&bytes[0x0C], (uint32_t)laser->holdTicks);
+	Aeron_WriteU32Le(&bytes[0x10], (uint32_t)laser->travelTicks);
+	Aeron_WriteU32Le(&bytes[0x14], (uint32_t)laser->shotStartGameTime);
+	Aeron_WriteU32Le(&bytes[0x18], (uint32_t)laser->targetObjIdx);
+	Aeron_WriteU32Le(&bytes[0x1C], (uint32_t)laser->laserObjIdx);
+	Aeron_WriteU32Le(&bytes[0x20], (uint32_t)laser->firstShotDelayTicks);
+	Aeron_WriteU32Le(&bytes[0x24], (uint32_t)laser->repeatShotDelayTicks);
+	Aeron_WriteU16Le(&bytes[0x30], (uint16_t)laser->gap30);
+	Aeron_WriteU32Le(&bytes[0x32], (uint32_t)laser->emitterOffsetX);
+	Aeron_WriteU32Le(&bytes[0x36], (uint32_t)laser->emitterOffsetY);
+	Aeron_WriteU32Le(&bytes[0x3A], (uint32_t)laser->emitterOffsetZ);
 	for (i = 0; i < 4; ++i) {
-		ByteOrder_WriteU32Le(&bytes[0x3E + 4 * i], (uint32_t)laser->targetFlightGroupIds[i]);
+		Aeron_WriteU32Le(&bytes[0x3E + 4 * i], (uint32_t)laser->targetFlightGroupIds[i]);
 	}
-	ByteOrder_WriteU32Le(&bytes[0x4E], (uint32_t)laser->targetFlightGroupCount);
-	ByteOrder_WriteU32Le(&bytes[0x52], (uint32_t)laser->nextTargetFlightGroupIndex);
-	ByteOrder_WriteU32Le(&bytes[0x56], (uint32_t)laser->beamStartX);
-	ByteOrder_WriteU32Le(&bytes[0x5A], (uint32_t)laser->beamStartY);
-	ByteOrder_WriteU32Le(&bytes[0x5E], (uint32_t)laser->beamStartZ);
-	ByteOrder_WriteU32Le(&bytes[0x62], (uint32_t)laser->pointLightX);
-	ByteOrder_WriteU32Le(&bytes[0x66], (uint32_t)laser->pointLightY);
-	ByteOrder_WriteU32Le(&bytes[0x6A], (uint32_t)laser->pointLightZ);
+	Aeron_WriteU32Le(&bytes[0x4E], (uint32_t)laser->targetFlightGroupCount);
+	Aeron_WriteU32Le(&bytes[0x52], (uint32_t)laser->nextTargetFlightGroupIndex);
+	Aeron_WriteU32Le(&bytes[0x56], (uint32_t)laser->beamStartX);
+	Aeron_WriteU32Le(&bytes[0x5A], (uint32_t)laser->beamStartY);
+	Aeron_WriteU32Le(&bytes[0x5E], (uint32_t)laser->beamStartZ);
+	Aeron_WriteU32Le(&bytes[0x62], (uint32_t)laser->pointLightX);
+	Aeron_WriteU32Le(&bytes[0x66], (uint32_t)laser->pointLightY);
+	Aeron_WriteU32Le(&bytes[0x6A], (uint32_t)laser->pointLightZ);
 	memcpy(&remainingDistance, &laser->remainingDistance, sizeof(remainingDistance));
-	ByteOrder_WriteU32Le(&bytes[0x6E], remainingDistance);
+	Aeron_WriteU32Le(&bytes[0x6E], remainingDistance);
 	Film_WriteBytesBuffered(bytes, sizeof(bytes));
 }
 
@@ -6785,34 +6776,34 @@ static void Flight_FilmReadSuperlaserState(DeathStarSuperlaserRegionState* laser
 	if (!Film_ReadBytes(bytes, sizeof(bytes))) {
 		return;
 	}
-	laser->enabled = (int16_t)ByteOrder_ReadU16Le(&bytes[0x00]);
-	laser->shotActive = (int16_t)ByteOrder_ReadU16Le(&bytes[0x02]);
-	laser->alternateDelayPhase = (int16_t)ByteOrder_ReadU16Le(&bytes[0x04]);
-	laser->beamLightActive = (int16_t)ByteOrder_ReadU16Le(&bytes[0x06]);
-	laser->warmupTicks = ByteOrder_ReadI32Le(&bytes[0x08]);
-	laser->holdTicks = ByteOrder_ReadI32Le(&bytes[0x0C]);
-	laser->travelTicks = ByteOrder_ReadI32Le(&bytes[0x10]);
-	laser->shotStartGameTime = ByteOrder_ReadI32Le(&bytes[0x14]);
-	laser->targetObjIdx = ByteOrder_ReadI32Le(&bytes[0x18]);
-	laser->laserObjIdx = ByteOrder_ReadI32Le(&bytes[0x1C]);
-	laser->firstShotDelayTicks = ByteOrder_ReadI32Le(&bytes[0x20]);
-	laser->repeatShotDelayTicks = ByteOrder_ReadI32Le(&bytes[0x24]);
-	laser->gap30 = (int16_t)ByteOrder_ReadU16Le(&bytes[0x30]);
-	laser->emitterOffsetX = ByteOrder_ReadI32Le(&bytes[0x32]);
-	laser->emitterOffsetY = ByteOrder_ReadI32Le(&bytes[0x36]);
-	laser->emitterOffsetZ = ByteOrder_ReadI32Le(&bytes[0x3A]);
+	laser->enabled = (int16_t)Aeron_ReadU16Le(&bytes[0x00]);
+	laser->shotActive = (int16_t)Aeron_ReadU16Le(&bytes[0x02]);
+	laser->alternateDelayPhase = (int16_t)Aeron_ReadU16Le(&bytes[0x04]);
+	laser->beamLightActive = (int16_t)Aeron_ReadU16Le(&bytes[0x06]);
+	laser->warmupTicks = Aeron_ReadI32Le(&bytes[0x08]);
+	laser->holdTicks = Aeron_ReadI32Le(&bytes[0x0C]);
+	laser->travelTicks = Aeron_ReadI32Le(&bytes[0x10]);
+	laser->shotStartGameTime = Aeron_ReadI32Le(&bytes[0x14]);
+	laser->targetObjIdx = Aeron_ReadI32Le(&bytes[0x18]);
+	laser->laserObjIdx = Aeron_ReadI32Le(&bytes[0x1C]);
+	laser->firstShotDelayTicks = Aeron_ReadI32Le(&bytes[0x20]);
+	laser->repeatShotDelayTicks = Aeron_ReadI32Le(&bytes[0x24]);
+	laser->gap30 = (int16_t)Aeron_ReadU16Le(&bytes[0x30]);
+	laser->emitterOffsetX = Aeron_ReadI32Le(&bytes[0x32]);
+	laser->emitterOffsetY = Aeron_ReadI32Le(&bytes[0x36]);
+	laser->emitterOffsetZ = Aeron_ReadI32Le(&bytes[0x3A]);
 	for (i = 0; i < 4; ++i) {
-		laser->targetFlightGroupIds[i] = ByteOrder_ReadI32Le(&bytes[0x3E + 4 * i]);
+		laser->targetFlightGroupIds[i] = Aeron_ReadI32Le(&bytes[0x3E + 4 * i]);
 	}
-	laser->targetFlightGroupCount = ByteOrder_ReadI32Le(&bytes[0x4E]);
-	laser->nextTargetFlightGroupIndex = ByteOrder_ReadI32Le(&bytes[0x52]);
-	laser->beamStartX = ByteOrder_ReadI32Le(&bytes[0x56]);
-	laser->beamStartY = ByteOrder_ReadI32Le(&bytes[0x5A]);
-	laser->beamStartZ = ByteOrder_ReadI32Le(&bytes[0x5E]);
-	laser->pointLightX = ByteOrder_ReadI32Le(&bytes[0x62]);
-	laser->pointLightY = ByteOrder_ReadI32Le(&bytes[0x66]);
-	laser->pointLightZ = ByteOrder_ReadI32Le(&bytes[0x6A]);
-	remainingDistance = ByteOrder_ReadU32Le(&bytes[0x6E]);
+	laser->targetFlightGroupCount = Aeron_ReadI32Le(&bytes[0x4E]);
+	laser->nextTargetFlightGroupIndex = Aeron_ReadI32Le(&bytes[0x52]);
+	laser->beamStartX = Aeron_ReadI32Le(&bytes[0x56]);
+	laser->beamStartY = Aeron_ReadI32Le(&bytes[0x5A]);
+	laser->beamStartZ = Aeron_ReadI32Le(&bytes[0x5E]);
+	laser->pointLightX = Aeron_ReadI32Le(&bytes[0x62]);
+	laser->pointLightY = Aeron_ReadI32Le(&bytes[0x66]);
+	laser->pointLightZ = Aeron_ReadI32Le(&bytes[0x6A]);
+	remainingDistance = Aeron_ReadU32Le(&bytes[0x6E]);
 	memcpy(&laser->remainingDistance, &remainingDistance, sizeof(laser->remainingDistance));
 }
 #endif
@@ -8544,18 +8535,18 @@ static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, Cra
 	if (!showMessage)
 		return;
 	switch (craft->throttleSpeed) {
-	case 0:
-		msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
-		break;
-	case 21845:
-		msg_emitInFlightMessage(MSG_ENGINE_13, (int)playerIdx);
-		break;
-	case 43690:
-		msg_emitInFlightMessage(MSG_ENGINE_23, (int)playerIdx);
-		break;
-	default:
-		msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)playerIdx);
-		break;
+		case 0:
+			msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
+			break;
+		case 21845:
+			msg_emitInFlightMessage(MSG_ENGINE_13, (int)playerIdx);
+			break;
+		case 43690:
+			msg_emitInFlightMessage(MSG_ENGINE_23, (int)playerIdx);
+			break;
+		default:
+			msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)playerIdx);
+			break;
 	}
 }
 #endif

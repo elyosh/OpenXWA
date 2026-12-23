@@ -1,8 +1,8 @@
 #include "xwa_runtime/models/geometry_textures.h"
+#include "aeron/byte_order.h"
 
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/flight/fediskio.h"
-#include "xwa/util/byte_order.h"
 
 #include <string.h>
 
@@ -124,8 +124,8 @@ void XwaGeometryTextures_ConvertByIndex(int16_t groupId, uint16_t spriteIndex, i
 	}
 	if (spriteIndex < (uint16_t)group->spriteCount) {
 		const uint32_t offset =
-			ByteOrder_ReadU32Le(group->indexBase + GEOMETRY_TEXTURES_INDEX_ENTRY_SIZE * spriteIndex +
-								GEOMETRY_TEXTURES_INDEX_OFFSET);
+			Aeron_ReadU32Le(group->indexBase + GEOMETRY_TEXTURES_INDEX_ENTRY_SIZE * spriteIndex +
+							GEOMETRY_TEXTURES_INDEX_OFFSET);
 
 		geometry_textures_convert_sprite((const Sprite*)(group->dataBase + offset), format, texLevels,
 										 baseShift, levelCount);

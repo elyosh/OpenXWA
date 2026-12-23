@@ -1,4 +1,5 @@
 #include "xwa/frontend/net_transport.h"
+#include "aeron/byte_order.h"
 
 #include "xwa/flight/net_session.h"
 #include "xwa/frontend/frontend_display.h"
@@ -6,7 +7,6 @@
 #include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/net/directplay_private.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/time.h"
 
 #include <stdio.h>
@@ -876,8 +876,7 @@ int Net_HasQueuedPacketTypeOrBacklog(int packetType) {
 			directPlayId = g_netDirectPlayRuntimeState.recvQueue[queueIndex].directPlayId;
 #ifdef XWA_MODERN
 			if (directPlayId != 0 &&
-				ByteOrder_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) ==
-					packetType) {
+				Aeron_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) == packetType) {
 #else
 			if (directPlayId != 0 &&
 				*(const int32_t*)g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload == packetType) {
@@ -925,7 +924,7 @@ int Net_HasQueuedJoinRequestOrBacklog(void) {
 			directPlayId = g_netDirectPlayRuntimeState.recvQueue[queueIndex].directPlayId;
 #ifdef XWA_MODERN
 			if (directPlayId == 0 &&
-				ByteOrder_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) == 3) {
+				Aeron_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) == 3) {
 #else
 			if (directPlayId == 0 &&
 				*(const int32_t*)g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload == 3) {
@@ -980,12 +979,12 @@ int Net_SendDirectPlayPacket(int destPlayerId, const void* packet, int packetSiz
 	}
 
 	payloadSize = packetSize - 4;
-	ByteOrder_WriteU16Le(compactPacket, compactType);
+	Aeron_WriteU16Le(compactPacket, compactType);
 	payloadDst = compactPacket + 2;
 	headerSize = 2;
 	if (packetType < 0x3cu || packetType >= 0x40u) {
 		if (NetSession_ExitStub((int)packetType) == 0) {
-			ByteOrder_WriteU16Le(compactPacket + 2, (uint16_t)payloadSize);
+			Aeron_WriteU16Le(compactPacket + 2, (uint16_t)payloadSize);
 			payloadDst = compactPacket + 4;
 			headerSize = 4;
 		}
@@ -1046,7 +1045,7 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 
 	if (hasSizeTrailer && NetSession_ExitStub((int)packetType) == 0) {
 #ifdef XWA_MODERN
-		ByteOrder_WriteU16Le(payloadDst, (uint16_t)(packetSize - 4u));
+		Aeron_WriteU16Le(payloadDst, (uint16_t)(packetSize - 4u));
 #else
 		*(uint16_t*)payloadDst = (uint16_t)(packetSize - 4u);
 #endif

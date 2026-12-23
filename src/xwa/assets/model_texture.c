@@ -1,4 +1,5 @@
 #include "xwa/assets/model_texture.h"
+#include "aeron/byte_order.h"
 
 #include "xwa/flight/fediskio.h"
 
@@ -9,7 +10,6 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/std3d_device.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/color.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"

@@ -7,6 +7,7 @@
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
+#include "aeron/byte_order.h"
 #include "aeron/log.h"
 
 #include "xwa/assets/file_io.h"
@@ -15,7 +16,6 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_text.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 
@@ -199,24 +199,24 @@ static void FrontImage_MakeCbmPath(const char* srcFile, char* outPath, size_t ou
 }
 
 static void FrontImage_ReadRect(const unsigned char* bytes, FrontendRect* rect) {
-	rect->left = ByteOrder_ReadI32Le(bytes);
-	rect->top = ByteOrder_ReadI32Le(bytes + 4);
-	rect->right = ByteOrder_ReadI32Le(bytes + 8);
-	rect->bottom = ByteOrder_ReadI32Le(bytes + 12);
+	rect->left = Aeron_ReadI32Le(bytes);
+	rect->top = Aeron_ReadI32Le(bytes + 4);
+	rect->right = Aeron_ReadI32Le(bytes + 8);
+	rect->bottom = Aeron_ReadI32Le(bytes + 12);
 }
 
 static void FrontImage_WriteRect(unsigned char* bytes, const FrontendRect* rect) {
-	ByteOrder_WriteU32Le(bytes, (uint32_t)rect->left);
-	ByteOrder_WriteU32Le(bytes + 4, (uint32_t)rect->top);
-	ByteOrder_WriteU32Le(bytes + 8, (uint32_t)rect->right);
-	ByteOrder_WriteU32Le(bytes + 12, (uint32_t)rect->bottom);
+	Aeron_WriteU32Le(bytes, (uint32_t)rect->left);
+	Aeron_WriteU32Le(bytes + 4, (uint32_t)rect->top);
+	Aeron_WriteU32Le(bytes + 8, (uint32_t)rect->right);
+	Aeron_WriteU32Le(bytes + 12, (uint32_t)rect->bottom);
 }
 
 static inline void FrontImage_WriteSurface16(unsigned char* dest, int value) {
 #ifndef XWA_MODERN
 	*(uint16_t*)dest = (uint16_t)value;
 #else
-	ByteOrder_WriteU16Le(dest, (uint16_t)value);
+	Aeron_WriteU16Le(dest, (uint16_t)value);
 #endif
 }
 
@@ -224,7 +224,7 @@ static inline uint16_t FrontImage_ReadSurface16(const unsigned char* src) {
 #ifndef XWA_MODERN
 	return *(const uint16_t*)src;
 #else
-	return ByteOrder_ReadU16Le(src);
+	return Aeron_ReadU16Le(src);
 #endif
 }
 
@@ -232,7 +232,7 @@ static inline void FrontImage_WriteSurface16Lut(unsigned char* dest, const int* 
 #ifndef XWA_MODERN
 	*(uint16_t*)dest = *(const uint16_t*)value;
 #else
-	ByteOrder_WriteU16Le(dest, (uint16_t)*value);
+	Aeron_WriteU16Le(dest, (uint16_t)*value);
 #endif
 }
 
@@ -240,7 +240,7 @@ static inline int FrontImage_ReadRleRowLength(const unsigned char* row) {
 #ifndef XWA_MODERN
 	return *(const int*)row;
 #else
-	return (int)ByteOrder_ReadU32Le(row);
+	return (int)Aeron_ReadU32Le(row);
 #endif
 }
 
@@ -252,7 +252,7 @@ static inline int FrontImage_ReadGlyphRowLength(const unsigned char* row) {
 #ifndef XWA_MODERN
 	return *(const int*)row;
 #else
-	return (int)ByteOrder_ReadU32Le(row);
+	return (int)Aeron_ReadU32Le(row);
 #endif
 }
 
@@ -260,7 +260,7 @@ static inline uint32_t FrontImage_ReadAtlasColor(int index) {
 #ifndef XWA_MODERN
 	return *(const uint32_t*)(g_atlasColorTable + 2 * (unsigned char)index);
 #else
-	return ByteOrder_ReadU16Le(g_atlasColorTable + 2 * (unsigned char)index);
+	return Aeron_ReadU16Le(g_atlasColorTable + 2 * (unsigned char)index);
 #endif
 }
 
@@ -304,10 +304,10 @@ static int FrontImage_FlicReadHeader(XwaFile* stream, FlicState* state) {
 
 	File_ReadCount(stream, header, sizeof(header));
 	memcpy(state->headerPrefix, header, sizeof(state->headerPrefix));
-	state->magic = ByteOrder_ReadU16Le(header + 4);
-	state->frameCount = ByteOrder_ReadU16Le(header + 6);
-	state->width = ByteOrder_ReadU16Le(header + 8);
-	state->height = ByteOrder_ReadU16Le(header + 10);
+	state->magic = Aeron_ReadU16Le(header + 4);
+	state->frameCount = Aeron_ReadU16Le(header + 6);
+	state->width = Aeron_ReadU16Le(header + 8);
+	state->height = Aeron_ReadU16Le(header + 10);
 	state->currentFrame = 0;
 	memcpy(state->headerRest, header + 12, sizeof(state->headerRest));
 	return 1;
@@ -635,7 +635,7 @@ static int FlicChunk_DeltaFli(XwaFile* stream, const unsigned char* chunkHeader,
 
 static int FrontImage_FlicChunkBlack(XwaFile* stream, const unsigned char* chunkHeader,
 									 ImageResource* image) {
-	uint32_t chunkSize = ByteOrder_ReadU32Le(chunkHeader);
+	uint32_t chunkSize = Aeron_ReadU32Le(chunkHeader);
 
 	File_Seek(stream, (int)chunkSize - 6, SEEK_CUR);
 	memset(image->pixels, 0, (size_t)(image->width * image->height));
@@ -710,9 +710,9 @@ static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned 
 			int chunkIndex = 0;
 
 			File_ReadCount(state->file, frameHeader, sizeof(frameHeader));
-			frameSize = ByteOrder_ReadU32Le(frameHeader);
-			frameMagic = ByteOrder_ReadU16Le(frameHeader + 4);
-			chunkCount = ByteOrder_ReadU16Le(frameHeader + 6);
+			frameSize = Aeron_ReadU32Le(frameHeader);
+			frameMagic = Aeron_ReadU16Le(frameHeader + 4);
+			chunkCount = Aeron_ReadU16Le(frameHeader + 6);
 			if (frameMagic == 0xf1fa) {
 				if (chunkCount != 0) {
 					while (1) {
@@ -722,8 +722,8 @@ static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned 
 						int consumed;
 
 						File_ReadCount(state->file, chunkHeader, sizeof(chunkHeader));
-						chunkSize = ByteOrder_ReadU32Le(chunkHeader);
-						chunkType = ByteOrder_ReadU16Le(chunkHeader + 4);
+						chunkSize = Aeron_ReadU32Le(chunkHeader);
+						chunkType = Aeron_ReadU16Le(chunkHeader + 4);
 						switch ((int16_t)chunkType) {
 							case 4:
 							case 11:
@@ -794,39 +794,39 @@ static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned 
 }
 
 static void FrontImage_ReadDescriptorHeader(const unsigned char* bytes, ResourceDescriptor* desc) {
-	desc->frameCount = ByteOrder_ReadI32Le(bytes);
-	desc->currentFrame = ByteOrder_ReadI32Le(bytes + 4);
-	desc->atlasBaseIndex = ByteOrder_ReadI32Le(bytes + 24);
-	desc->atlasGroupId = ByteOrder_ReadI32Le(bytes + 28);
+	desc->frameCount = Aeron_ReadI32Le(bytes);
+	desc->currentFrame = Aeron_ReadI32Le(bytes + 4);
+	desc->atlasBaseIndex = Aeron_ReadI32Le(bytes + 24);
+	desc->atlasGroupId = Aeron_ReadI32Le(bytes + 28);
 	desc->image = NULL;
 	FrontImage_ReadRect(bytes + 8, &desc->bounds);
 }
 
 static void FrontImage_WriteDescriptorHeader(unsigned char* bytes, const ResourceDescriptor* desc) {
 	memset(bytes, 0, FRONT_IMAGE_RESOURCE_DESCRIPTOR_FILE_SIZE);
-	ByteOrder_WriteU32Le(bytes, (uint32_t)desc->frameCount);
-	ByteOrder_WriteU32Le(bytes + 4, (uint32_t)desc->currentFrame);
+	Aeron_WriteU32Le(bytes, (uint32_t)desc->frameCount);
+	Aeron_WriteU32Le(bytes + 4, (uint32_t)desc->currentFrame);
 	FrontImage_WriteRect(bytes + 8, &desc->bounds);
-	ByteOrder_WriteU32Le(bytes + 24, (uint32_t)desc->atlasBaseIndex);
-	ByteOrder_WriteU32Le(bytes + 28, (uint32_t)desc->atlasGroupId);
-	ByteOrder_WriteU32Le(bytes + 32, 0);
+	Aeron_WriteU32Le(bytes + 24, (uint32_t)desc->atlasBaseIndex);
+	Aeron_WriteU32Le(bytes + 28, (uint32_t)desc->atlasGroupId);
+	Aeron_WriteU32Le(bytes + 32, 0);
 }
 
 static void FrontImage_ReadImageHeader(const unsigned char* bytes, ImageResource* image) {
 	int i;
 
-	image->width = ByteOrder_ReadI32Le(bytes);
-	image->height = ByteOrder_ReadI32Le(bytes + 4);
-	image->isCompressed = ByteOrder_ReadI32Le(bytes + 8);
-	image->pixelCount = ByteOrder_ReadI32Le(bytes + 12);
-	image->boundsLeft = ByteOrder_ReadI32Le(bytes + 16);
-	image->boundsTop = ByteOrder_ReadI32Le(bytes + 20);
-	image->boundsRight = ByteOrder_ReadI32Le(bytes + 24);
-	image->boundsBottom = ByteOrder_ReadI32Le(bytes + 28);
+	image->width = Aeron_ReadI32Le(bytes);
+	image->height = Aeron_ReadI32Le(bytes + 4);
+	image->isCompressed = Aeron_ReadI32Le(bytes + 8);
+	image->pixelCount = Aeron_ReadI32Le(bytes + 12);
+	image->boundsLeft = Aeron_ReadI32Le(bytes + 16);
+	image->boundsTop = Aeron_ReadI32Le(bytes + 20);
+	image->boundsRight = Aeron_ReadI32Le(bytes + 24);
+	image->boundsBottom = Aeron_ReadI32Le(bytes + 28);
 	image->pixels = NULL;
 
 	for (i = 0; i < 256; ++i) {
-		image->colorLUT[i] = ByteOrder_ReadI32Le(bytes + 36 + 4 * i);
+		image->colorLUT[i] = Aeron_ReadI32Le(bytes + 36 + 4 * i);
 	}
 
 	memcpy(image->palette, bytes + 1060, sizeof(image->palette));
@@ -836,18 +836,18 @@ static void FrontImage_WriteImageHeader(unsigned char* bytes, const ImageResourc
 	int i;
 
 	memset(bytes, 0, FRONT_IMAGE_RESOURCE_FILE_SIZE);
-	ByteOrder_WriteU32Le(bytes, (uint32_t)image->width);
-	ByteOrder_WriteU32Le(bytes + 4, (uint32_t)image->height);
-	ByteOrder_WriteU32Le(bytes + 8, (uint32_t)image->isCompressed);
-	ByteOrder_WriteU32Le(bytes + 12, (uint32_t)image->pixelCount);
-	ByteOrder_WriteU32Le(bytes + 16, (uint32_t)image->boundsLeft);
-	ByteOrder_WriteU32Le(bytes + 20, (uint32_t)image->boundsTop);
-	ByteOrder_WriteU32Le(bytes + 24, (uint32_t)image->boundsRight);
-	ByteOrder_WriteU32Le(bytes + 28, (uint32_t)image->boundsBottom);
-	ByteOrder_WriteU32Le(bytes + 32, 0);
+	Aeron_WriteU32Le(bytes, (uint32_t)image->width);
+	Aeron_WriteU32Le(bytes + 4, (uint32_t)image->height);
+	Aeron_WriteU32Le(bytes + 8, (uint32_t)image->isCompressed);
+	Aeron_WriteU32Le(bytes + 12, (uint32_t)image->pixelCount);
+	Aeron_WriteU32Le(bytes + 16, (uint32_t)image->boundsLeft);
+	Aeron_WriteU32Le(bytes + 20, (uint32_t)image->boundsTop);
+	Aeron_WriteU32Le(bytes + 24, (uint32_t)image->boundsRight);
+	Aeron_WriteU32Le(bytes + 28, (uint32_t)image->boundsBottom);
+	Aeron_WriteU32Le(bytes + 32, 0);
 
 	for (i = 0; i < 256; ++i) {
-		ByteOrder_WriteU32Le(bytes + 36 + 4 * i, (uint32_t)image->colorLUT[i]);
+		Aeron_WriteU32Le(bytes + 36 + 4 * i, (uint32_t)image->colorLUT[i]);
 	}
 
 	memcpy(bytes + 1060, image->palette, sizeof(image->palette));
@@ -2758,10 +2758,10 @@ void FrontImage_BlitAtlasSprite(int16_t x, int16_t y) {
 																						   atlasColorOffset));
 											*(uint32_t*)dest = color;
 #else
-											color = ByteOrder_ReadU32Le(
-												g_atlasColorTable +
-												4 * (unsigned char)(*src + atlasColorOffset));
-											ByteOrder_WriteU32Le(dest, color);
+											color =
+												Aeron_ReadU32Le(g_atlasColorTable +
+																4 * (unsigned char)(*src + atlasColorOffset));
+											Aeron_WriteU32Le(dest, color);
 #endif
 											++src;
 											dest += 4;
@@ -5361,7 +5361,7 @@ int FrontImage_CompressRLE(ImageResource* image) {
 #ifndef XWA_MODERN
 			*(uint32_t*)g_rleRowBuffer = rowSize;
 #else
-			ByteOrder_WriteU32Le(g_rleRowBuffer, rowSize);
+			Aeron_WriteU32Le(g_rleRowBuffer, rowSize);
 #endif
 		} else {
 			for (;;) {
@@ -5448,7 +5448,7 @@ int FrontImage_CompressRLE(ImageResource* image) {
 			rowSize = (uint32_t)encodedBytes;
 #else
 			rowSize = (uint32_t)(encodedBytes + 5);
-			ByteOrder_WriteU32Le(g_rleRowBuffer, rowSize);
+			Aeron_WriteU32Le(g_rleRowBuffer, rowSize);
 #endif
 		}
 		if (size + (int)rowSize > originalSize) {
@@ -6395,7 +6395,7 @@ int FrontImage_SaveBmpFile(char* fileName, const void* pixels, int width, int he
 
 				if (width > 0) {
 					do {
-						uint16_t value = ByteOrder_ReadU16Le(row + 2 * x);
+						uint16_t value = Aeron_ReadU16Le(row + 2 * x);
 						int green = value >> 5;
 						int red;
 
@@ -6449,15 +6449,15 @@ int FrontImage_SaveBmpFile(char* fileName, const void* pixels, int width, int he
 			headerWidth = width + 1;
 		}
 
-		ByteOrder_WriteU16Le(fileHeader, 0x4d42);
-		ByteOrder_WriteU32Le(fileHeader + 2, (uint32_t)fileSize);
-		ByteOrder_WriteU32Le(fileHeader + 10, 54);
-		ByteOrder_WriteU32Le(infoHeader, 40);
-		ByteOrder_WriteU32Le(infoHeader + 4, (uint32_t)headerWidth);
-		ByteOrder_WriteU32Le(infoHeader + 8, (uint32_t)height);
-		ByteOrder_WriteU16Le(infoHeader + 12, 1);
-		ByteOrder_WriteU16Le(infoHeader + 14, 24);
-		ByteOrder_WriteU32Le(infoHeader + 20, (uint32_t)(fileSize - 54));
+		Aeron_WriteU16Le(fileHeader, 0x4d42);
+		Aeron_WriteU32Le(fileHeader + 2, (uint32_t)fileSize);
+		Aeron_WriteU32Le(fileHeader + 10, 54);
+		Aeron_WriteU32Le(infoHeader, 40);
+		Aeron_WriteU32Le(infoHeader + 4, (uint32_t)headerWidth);
+		Aeron_WriteU32Le(infoHeader + 8, (uint32_t)height);
+		Aeron_WriteU16Le(infoHeader + 12, 1);
+		Aeron_WriteU16Le(infoHeader + 14, 24);
+		Aeron_WriteU32Le(infoHeader + 20, (uint32_t)(fileSize - 54));
 
 		if (!File_WriteCount(stream, fileHeader, sizeof(fileHeader)) ||
 			!File_WriteCount(stream, infoHeader, sizeof(infoHeader))) {
@@ -6491,24 +6491,24 @@ int FrontImage_LoadBmpFile(char* fileName, ImageResource* image, int makePalette
 	memset(palette, 0, sizeof(palette));
 	if (stream != NULL) {
 		File_ReadCount(stream, fileHeader, sizeof(fileHeader));
-		if (ByteOrder_ReadU16Le(fileHeader) != 0x4d42) {
+		if (Aeron_ReadU16Le(fileHeader) != 0x4d42) {
 			goto close_stream;
 		}
 
 		File_ReadCount(stream, infoHeaderBytes, sizeof(infoHeaderBytes));
-		infoHeader[0] = ByteOrder_ReadI32Le(infoHeaderBytes);
-		infoHeader[1] = ByteOrder_ReadI32Le(infoHeaderBytes + 4);
-		infoHeader[2] = ByteOrder_ReadI32Le(infoHeaderBytes + 8);
-		planes = (int16_t)ByteOrder_ReadU16Le(infoHeaderBytes + 12);
-		bpp = ByteOrder_ReadU16Le(infoHeaderBytes + 14);
-		compression = ByteOrder_ReadI32Le(infoHeaderBytes + 16);
+		infoHeader[0] = Aeron_ReadI32Le(infoHeaderBytes);
+		infoHeader[1] = Aeron_ReadI32Le(infoHeaderBytes + 4);
+		infoHeader[2] = Aeron_ReadI32Le(infoHeaderBytes + 8);
+		planes = (int16_t)Aeron_ReadU16Le(infoHeaderBytes + 12);
+		bpp = Aeron_ReadU16Le(infoHeaderBytes + 14);
+		compression = Aeron_ReadI32Le(infoHeaderBytes + 16);
 		infoHeader[3] = (bpp << 16) | (uint16_t)planes;
 		infoHeader[4] = compression;
-		infoHeader[5] = ByteOrder_ReadI32Le(infoHeaderBytes + 20);
-		infoHeader[6] = ByteOrder_ReadI32Le(infoHeaderBytes + 24);
-		infoHeader[7] = ByteOrder_ReadI32Le(infoHeaderBytes + 28);
-		infoHeader[8] = ByteOrder_ReadI32Le(infoHeaderBytes + 32);
-		infoHeader[9] = ByteOrder_ReadI32Le(infoHeaderBytes + 36);
+		infoHeader[5] = Aeron_ReadI32Le(infoHeaderBytes + 20);
+		infoHeader[6] = Aeron_ReadI32Le(infoHeaderBytes + 24);
+		infoHeader[7] = Aeron_ReadI32Le(infoHeaderBytes + 28);
+		infoHeader[8] = Aeron_ReadI32Le(infoHeaderBytes + 32);
+		infoHeader[9] = Aeron_ReadI32Le(infoHeaderBytes + 36);
 		width = infoHeader[1];
 		height = infoHeader[2];
 

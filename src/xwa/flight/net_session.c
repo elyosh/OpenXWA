@@ -1,10 +1,10 @@
 #include "xwa/flight/net_session.h"
+#include "aeron/byte_order.h"
 
 #include "xwa/config/game_config.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/net/directplay_private.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
 
@@ -58,11 +58,11 @@ static int NetSession_BuildCompactPacket(uint8_t* outPacket, uint16_t headerWord
 	int headerSize;
 
 	payloadBytes = payloadSize - 4;
-	ByteOrder_WriteU16Le(outPacket, headerWord);
+	Aeron_WriteU16Le(outPacket, headerWord);
 	payloadDst = outPacket + 2;
 	headerSize = 2;
 	if (hasSizeTrailer) {
-		ByteOrder_WriteU16Le(outPacket + 2, (uint16_t)payloadBytes);
+		Aeron_WriteU16Le(outPacket + 2, (uint16_t)payloadBytes);
 		payloadDst = outPacket + 4;
 		headerSize = 4;
 	}
@@ -550,7 +550,7 @@ int NetSession_SendSequencedGamePacket(int destDplayId, uint8_t localSeq, uint8_
 	compactSize = 3u;
 
 	if (hasSizeTrailer) {
-		ByteOrder_WriteU16Le(compactBytes + 3, (uint16_t)(packetSize - 4u));
+		Aeron_WriteU16Le(compactBytes + 3, (uint16_t)(packetSize - 4u));
 		payloadDst = compactBytes + 5;
 		compactSize = 5u;
 	}

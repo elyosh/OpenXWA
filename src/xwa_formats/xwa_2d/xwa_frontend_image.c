@@ -8,7 +8,7 @@ int Xwa2d_DecodeCbm(const uint8_t* bytes, size_t size, Xwa2dFrameSet* out, char*
 	if (!bytes || !out || size < CBM_DESC_SIZE)
 		return xwa2d_fail(error, error_size, "invalid CBM input");
 	memset(out, 0, sizeof *out);
-	int frame_count = xwa2d_i32(bytes);
+	int frame_count = Aeron_ReadI32Le(bytes);
 	if (frame_count <= 0 || frame_count > 4096)
 		return xwa2d_fail(error, error_size, "invalid CBM frame count");
 	size_t offset = CBM_DESC_SIZE;
@@ -16,12 +16,12 @@ int Xwa2d_DecodeCbm(const uint8_t* bytes, size_t size, Xwa2dFrameSet* out, char*
 		if (size - offset < CBM_IMAGE_HEADER_SIZE)
 			goto malformed;
 		const uint8_t* header = bytes + offset;
-		int width = xwa2d_i32(header);
-		int height = xwa2d_i32(header + 4);
-		int compressed = xwa2d_i32(header + 8);
-		int pixel_count = xwa2d_i32(header + 12);
-		int bounds_right = xwa2d_i32(header + 24);
-		int bounds_bottom = xwa2d_i32(header + 28);
+		int width = Aeron_ReadI32Le(header);
+		int height = Aeron_ReadI32Le(header + 4);
+		int compressed = Aeron_ReadI32Le(header + 8);
+		int pixel_count = Aeron_ReadI32Le(header + 12);
+		int bounds_right = Aeron_ReadI32Le(header + 24);
+		int bounds_bottom = Aeron_ReadI32Le(header + 28);
 		offset += CBM_IMAGE_HEADER_SIZE;
 		if (width <= 0 || height <= 0 || pixel_count <= 0 || (size_t)pixel_count > size - offset)
 			goto malformed;

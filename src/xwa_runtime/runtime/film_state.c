@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/film_state.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/log.h"
 #include "xwa/flight/death_star.h"
 #include "xwa/flight/film.h"
@@ -8,7 +9,6 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/render/renderer.h"
-#include "xwa/util/byte_order.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/hangar_scene.h"
@@ -103,7 +103,7 @@ static void FilmState_PutU16(FilmStateCursor* cursor, uint16_t value) {
 	uint8_t* data = FilmState_Take(cursor, 2);
 
 	if (data != NULL) {
-		ByteOrder_WriteU16Le(data, value);
+		Aeron_WriteU16Le(data, value);
 	}
 }
 
@@ -111,7 +111,7 @@ static void FilmState_PutI32(FilmStateCursor* cursor, int32_t value) {
 	uint8_t* data = FilmState_Take(cursor, 4);
 
 	if (data != NULL) {
-		ByteOrder_WriteU32Le(data, (uint32_t)value);
+		Aeron_WriteU32Le(data, (uint32_t)value);
 	}
 }
 
@@ -121,8 +121,8 @@ static void FilmState_PutF64(FilmStateCursor* cursor, double value) {
 
 	if (data != NULL) {
 		memcpy(&bits, &value, sizeof bits);
-		ByteOrder_WriteU32Le(data, (uint32_t)bits);
-		ByteOrder_WriteU32Le(data + 4, (uint32_t)(bits >> 32));
+		Aeron_WriteU32Le(data, (uint32_t)bits);
+		Aeron_WriteU32Le(data + 4, (uint32_t)(bits >> 32));
 	}
 }
 
@@ -143,13 +143,13 @@ static uint8_t FilmState_GetU8(FilmStateCursor* cursor) {
 static uint16_t FilmState_GetU16(FilmStateCursor* cursor) {
 	const uint8_t* data = FilmState_Take(cursor, 2);
 
-	return data != NULL ? ByteOrder_ReadU16Le(data) : 0;
+	return data != NULL ? Aeron_ReadU16Le(data) : 0;
 }
 
 static int32_t FilmState_GetI32(FilmStateCursor* cursor) {
 	const uint8_t* data = FilmState_Take(cursor, 4);
 
-	return data != NULL ? ByteOrder_ReadI32Le(data) : 0;
+	return data != NULL ? Aeron_ReadI32Le(data) : 0;
 }
 
 static double FilmState_GetF64(FilmStateCursor* cursor) {
@@ -158,7 +158,7 @@ static double FilmState_GetF64(FilmStateCursor* cursor) {
 	double value = 0.0;
 
 	if (data != NULL) {
-		bits = (uint64_t)ByteOrder_ReadU32Le(data) | (uint64_t)ByteOrder_ReadU32Le(data + 4) << 32;
+		bits = (uint64_t)Aeron_ReadU32Le(data) | (uint64_t)Aeron_ReadU32Le(data + 4) << 32;
 		memcpy(&value, &bits, sizeof value);
 	}
 	return value;
@@ -625,7 +625,7 @@ void XwaFilmState_Write(void) {
 	FilmState_PutEffects(&cursor, withRecords);
 	FilmState_PutMovement(&cursor, withRecords);
 
-	ByteOrder_WriteU32Le(cursor.data, (uint32_t)(cursor.at - 4));
+	Aeron_WriteU32Le(cursor.data, (uint32_t)(cursor.at - 4));
 	Film_WriteBytesBuffered(cursor.data, cursor.at);
 	free(buffer);
 }
@@ -658,7 +658,7 @@ void XwaFilmState_Read(void) {
 	if (!Film_ReadBytes(sizeBytes, sizeof sizeBytes)) {
 		return;
 	}
-	size = ByteOrder_ReadU32Le(sizeBytes);
+	size = Aeron_ReadU32Le(sizeBytes);
 	cursor.size = size < FILM_STATE_MAX_SIZE + FILM_STATE_EFFECTS_MAX_SIZE + FILM_STATE_MOVEMENT_MAX_SIZE
 					  ? size
 					  : FILM_STATE_MAX_SIZE + FILM_STATE_EFFECTS_MAX_SIZE + FILM_STATE_MOVEMENT_MAX_SIZE;
@@ -812,7 +812,7 @@ void XwaFilmState_WriteLayout(void) {
 
 	FilmState_Layout(values);
 	for (i = 0; i < FILM_LAYOUT_VALUES; ++i) {
-		ByteOrder_WriteU32Le(bytes + 4 * i, values[i]);
+		Aeron_WriteU32Le(bytes + 4 * i, values[i]);
 	}
 	Film_WriteBytesBuffered(bytes, sizeof bytes);
 }
@@ -826,8 +826,8 @@ void XwaFilmState_UseLayoutCounts(void) {
 	}
 	/* After the slot count: the craft, projectile, player projectile and
 	   explosion slot totals. */
-	XwaObjectLimits_UseFilmCounts(ByteOrder_ReadU32Le(bytes + 4), ByteOrder_ReadU32Le(bytes + 8),
-								  ByteOrder_ReadU32Le(bytes + 12), ByteOrder_ReadU32Le(bytes + 16));
+	XwaObjectLimits_UseFilmCounts(Aeron_ReadU32Le(bytes + 4), Aeron_ReadU32Le(bytes + 8),
+								  Aeron_ReadU32Le(bytes + 12), Aeron_ReadU32Le(bytes + 16));
 }
 
 int XwaFilmState_ReadLayout(void) {
@@ -840,12 +840,12 @@ int XwaFilmState_ReadLayout(void) {
 		return 0;
 	}
 	for (i = 0; i < FILM_LAYOUT_VALUES; ++i) {
-		if (ByteOrder_ReadU32Le(bytes + 4 * i) != values[i]) {
+		if (Aeron_ReadU32Le(bytes + 4 * i) != values[i]) {
 			Aeron_LogError(
 				"xwa.film",
 				"film: recorded with an object table of %u slots, and this one has %u, or its blocks "
 				"differ; it can't play",
-				ByteOrder_ReadU32Le(bytes), values[0]);
+				Aeron_ReadU32Le(bytes), values[0]);
 			return 0;
 		}
 	}

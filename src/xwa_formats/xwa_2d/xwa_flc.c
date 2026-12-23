@@ -18,7 +18,7 @@ static int flc_palette(const uint8_t* data, size_t size, uint8_t palette[1024]) 
 	const uint8_t* p;
 	if (!flc_take(&c, 2, &p))
 		return 0;
-	int packets = xwa2d_u16(p);
+	int packets = Aeron_ReadU16Le(p);
 	int index = 0;
 	for (int packet = 0; packet < packets; packet++) {
 		if (!flc_take(&c, 2, &p))
@@ -70,8 +70,8 @@ static int flc_delta_fli(const uint8_t* data, size_t size, uint8_t* pixels, int 
 	const uint8_t* p;
 	if (!flc_take(&c, 4, &p))
 		return 0;
-	int first_line = xwa2d_u16(p);
-	int line_count = xwa2d_i16(p + 2);
+	int first_line = Aeron_ReadU16Le(p);
+	int line_count = Aeron_ReadI16Le(p + 2);
 	if (first_line < 0 || line_count < 0 || first_line + line_count > height)
 		return 0;
 	for (int line = 0; line < line_count; line++) {
@@ -108,7 +108,7 @@ static int flc_delta_flc(const uint8_t* data, size_t size, uint8_t* pixels, int 
 	const uint8_t* p;
 	if (!flc_take(&c, 2, &p))
 		return 0;
-	int changed_lines = xwa2d_u16(p);
+	int changed_lines = Aeron_ReadU16Le(p);
 	int y = 0;
 	for (int changed = 0; changed < changed_lines; changed++) {
 		int packet_count = -1;
@@ -116,7 +116,7 @@ static int flc_delta_flc(const uint8_t* data, size_t size, uint8_t* pixels, int 
 		while (packet_count < 0) {
 			if (!flc_take(&c, 2, &p))
 				return 0;
-			uint16_t opcode = xwa2d_u16(p);
+			uint16_t opcode = Aeron_ReadU16Le(p);
 			switch (opcode >> 14) {
 				case 0:
 					packet_count = (int16_t)opcode;
@@ -166,10 +166,10 @@ int Xwa2d_DecodeFlc(const uint8_t* bytes, size_t size, Xwa2dFrameSet* out, char*
 	if (!bytes || !out || size < 128)
 		return xwa2d_fail(error, error_size, "invalid FLC input");
 	memset(out, 0, sizeof *out);
-	uint16_t magic = xwa2d_u16(bytes + 4);
-	int frame_count = xwa2d_u16(bytes + 6);
-	int width = xwa2d_u16(bytes + 8);
-	int height = xwa2d_u16(bytes + 10);
+	uint16_t magic = Aeron_ReadU16Le(bytes + 4);
+	int frame_count = Aeron_ReadU16Le(bytes + 6);
+	int width = Aeron_ReadU16Le(bytes + 8);
+	int height = Aeron_ReadU16Le(bytes + 10);
 	if ((magic != 0xaf11 && magic != 0xaf12) || frame_count <= 0 || width <= 0 || height <= 0)
 		return xwa2d_fail(error, error_size, "unsupported FLC header");
 	uint8_t palette[1024] = { 0 };
@@ -180,9 +180,9 @@ int Xwa2d_DecodeFlc(const uint8_t* bytes, size_t size, Xwa2dFrameSet* out, char*
 	for (int frame_index = 0; frame_index < frame_count;) {
 		if (size - cursor < 16)
 			goto malformed;
-		uint32_t frame_size = xwa2d_u32(bytes + cursor);
-		uint16_t frame_magic = xwa2d_u16(bytes + cursor + 4);
-		uint16_t chunks = xwa2d_u16(bytes + cursor + 6);
+		uint32_t frame_size = Aeron_ReadU32Le(bytes + cursor);
+		uint16_t frame_magic = Aeron_ReadU16Le(bytes + cursor + 4);
+		uint16_t chunks = Aeron_ReadU16Le(bytes + cursor + 6);
 		if (frame_size < 16 || frame_size > size - cursor)
 			goto malformed;
 		if (frame_magic != 0xf1fa) {
@@ -193,8 +193,8 @@ int Xwa2d_DecodeFlc(const uint8_t* bytes, size_t size, Xwa2dFrameSet* out, char*
 		for (uint16_t chunk = 0; chunk < chunks; chunk++) {
 			if (cursor + frame_size - chunk_cursor < 6)
 				goto malformed;
-			uint32_t chunk_size = xwa2d_u32(bytes + chunk_cursor);
-			uint16_t type = xwa2d_u16(bytes + chunk_cursor + 4);
+			uint32_t chunk_size = Aeron_ReadU32Le(bytes + chunk_cursor);
+			uint16_t type = Aeron_ReadU16Le(bytes + chunk_cursor + 4);
 			if (chunk_size < 6 || chunk_size > cursor + frame_size - chunk_cursor)
 				goto malformed;
 			const uint8_t* data = bytes + chunk_cursor + 6;

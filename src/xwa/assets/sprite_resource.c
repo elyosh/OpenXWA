@@ -1,9 +1,9 @@
 #include "xwa/assets/sprite_resource.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/log.h"
 
 #include "xwa/assets/file_io.h"
-#include "xwa/util/byte_order.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/snapshot/snapshot.h"
@@ -274,14 +274,14 @@ static int SpriteResource_ReadDatDirectory(XwaFile* stream, SpriteResourceFileEn
 		return 0;
 	}
 
-	*recordFormat = ByteOrder_ReadU16Le(header + 8);
+	*recordFormat = Aeron_ReadU16Le(header + 8);
 	recordSize = *recordFormat == 0 ? 12 : 24;
 
 	if (!SpriteResource_ReadExact(stream, record, (size_t)recordSize)) {
 		return 0;
 	}
 
-	*entryCount = ByteOrder_ReadU16Le(record);
+	*entryCount = Aeron_ReadU16Le(record);
 	if (*entryCount > maxEntries) {
 		return 0;
 	}
@@ -291,13 +291,13 @@ static int SpriteResource_ReadDatDirectory(XwaFile* stream, SpriteResourceFileEn
 			return 0;
 		}
 
-		entries[i].groupId = ByteOrder_ReadU16Le(record);
-		entries[i].spriteCount = ByteOrder_ReadU16Le(record + 2);
-		entries[i].dataBytes = ByteOrder_ReadU32Le(record + 4);
-		entries[i].colorCount = *recordFormat == 0 ? 0 : ByteOrder_ReadU32Le(record + 8);
-		entries[i].field0C = *recordFormat == 0 ? 0 : ByteOrder_ReadU32Le(record + 12);
-		entries[i].field10 = *recordFormat == 0 ? 0 : ByteOrder_ReadU32Le(record + 16);
-		entries[i].dataOffset = ByteOrder_ReadU32Le(record + (recordSize - 4));
+		entries[i].groupId = Aeron_ReadU16Le(record);
+		entries[i].spriteCount = Aeron_ReadU16Le(record + 2);
+		entries[i].dataBytes = Aeron_ReadU32Le(record + 4);
+		entries[i].colorCount = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 8);
+		entries[i].field0C = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 12);
+		entries[i].field10 = *recordFormat == 0 ? 0 : Aeron_ReadU32Le(record + 16);
+		entries[i].dataOffset = Aeron_ReadU32Le(record + (recordSize - 4));
 		if (*recordFormat != 0) {
 			entries[i].dataBytes += 4 * entries[i].colorCount;
 		}
@@ -335,15 +335,15 @@ static unsigned char* SpriteResource_GetIndexEntry(SpriteGroup* group, int index
 }
 
 static uint16_t SpriteResource_GetIndexSpriteId(SpriteGroup* group, int index) {
-	return ByteOrder_ReadU16Le(SpriteResource_GetIndexEntry(group, index));
+	return Aeron_ReadU16Le(SpriteResource_GetIndexEntry(group, index));
 }
 
 static void SpriteResource_SetIndexEntry(SpriteGroup* group, int index, uint16_t spriteId,
 										 uint32_t dataOffset) {
 	unsigned char* entry = SpriteResource_GetIndexEntry(group, index);
 
-	ByteOrder_WriteU16Le(entry, spriteId);
-	ByteOrder_WriteU32Le(entry + 2, dataOffset);
+	Aeron_WriteU16Le(entry, spriteId);
+	Aeron_WriteU32Le(entry + 2, dataOffset);
 }
 
 static int SpriteResource_FindCatalogStartForFile(int fileIndex) {
@@ -430,15 +430,15 @@ static uint16_t SpriteResource_ConvertColor565(const unsigned char* rgb) {
 
 static uint32_t SpriteResource_AppendPalette16(unsigned char* destination, const unsigned char* spriteData) {
 	uint32_t colorTableOffset =
-		ByteOrder_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_TABLE_24_OFFSET_OFFSET);
-	uint32_t colorCount = ByteOrder_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_COUNT_OFFSET);
+		Aeron_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_TABLE_24_OFFSET_OFFSET);
+	uint32_t colorCount = Aeron_ReadU32Le(spriteData + SPRITE_RESOURCE_PAYLOAD_COLOR_COUNT_OFFSET);
 	const unsigned char* rgb = spriteData + colorTableOffset;
 	uint32_t i;
 
 	for (i = 0; i < colorCount; ++i) {
 		uint16_t color = SpriteResource_DisplayIsPixelFormat555() ? SpriteResource_ConvertColor555(rgb)
 																  : SpriteResource_ConvertColor565(rgb);
-		ByteOrder_WriteU16Le(destination + 2 * i, color);
+		Aeron_WriteU16Le(destination + 2 * i, color);
 		rgb += 3;
 	}
 
@@ -458,45 +458,45 @@ static void SpriteResource_ResetGroup(SpriteGroup* group) {
 }
 
 uint16_t SpriteResource_GetSpriteType(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_TYPE_OFFSET);
+	return sprite == NULL
+			   ? 0
+			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_TYPE_OFFSET);
 }
 
 uint16_t SpriteResource_GetSpriteWidth(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_WIDTH_OFFSET);
+	return sprite == NULL
+			   ? 0
+			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_WIDTH_OFFSET);
 }
 
 uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite) {
 	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET);
+						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
+											SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET);
 }
 
 uint16_t SpriteResource_GetSpriteColorKey(const Sprite* sprite) {
 	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_COLOR_KEY_OFFSET);
+						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
+											SPRITE_RESOURCE_SPRITE_COLOR_KEY_OFFSET);
 }
 
 uint16_t SpriteResource_GetSpriteGroupId(const Sprite* sprite) {
 	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_GROUP_ID_OFFSET);
+						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
+											SPRITE_RESOURCE_SPRITE_GROUP_ID_OFFSET);
 }
 
 uint16_t SpriteResource_GetSpriteId(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : ByteOrder_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_ID_OFFSET);
+	return sprite == NULL
+			   ? 0
+			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_ID_OFFSET);
 }
 
 uint32_t SpriteResource_GetSpritePixelDataSize(const Sprite* sprite) {
 	return sprite == NULL ? 0
-						  : ByteOrder_ReadU32Le(SpriteResource_GetSpriteBytes(sprite) +
-												SPRITE_RESOURCE_SPRITE_PIXEL_DATA_SIZE_OFFSET);
+						  : Aeron_ReadU32Le(SpriteResource_GetSpriteBytes(sprite) +
+											SPRITE_RESOURCE_SPRITE_PIXEL_DATA_SIZE_OFFSET);
 }
 
 const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite) {
@@ -517,7 +517,7 @@ const unsigned char* SpriteResource_GetSpritePalette16(const Sprite* sprite) {
 	}
 
 	payload = SpriteResource_GetSpritePayload(sprite);
-	paletteOffset = ByteOrder_ReadU32Le(payload + SPRITE_RESOURCE_PAYLOAD_PALETTE16_OFFSET_OFFSET);
+	paletteOffset = Aeron_ReadU32Le(payload + SPRITE_RESOURCE_PAYLOAD_PALETTE16_OFFSET_OFFSET);
 	return payload + paletteOffset;
 }
 
@@ -529,7 +529,7 @@ int16_t SpriteResource_GetSpriteAnchorX(const Sprite* sprite) {
 	}
 
 	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)ByteOrder_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_X_OFFSET);
+	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_X_OFFSET);
 }
 
 int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite) {
@@ -540,7 +540,7 @@ int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite) {
 	}
 
 	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)ByteOrder_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_Y_OFFSET);
+	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_Y_OFFSET);
 }
 
 void SpriteResource_SetPixelFormat555(int enabled) { g_spriteResourceUsePixelFormat555 = enabled != 0; }
@@ -1094,10 +1094,10 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 					return -1;
 				}
 
-				type = ByteOrder_ReadU16Le(header);
-				spriteGroupId = ByteOrder_ReadU16Le(header + 10);
-				spriteId = ByteOrder_ReadU16Le(header + 12);
-				pixelDataSize = ByteOrder_ReadU32Le(header + 14);
+				type = Aeron_ReadU16Le(header);
+				spriteGroupId = Aeron_ReadU16Le(header + 10);
+				spriteId = Aeron_ReadU16Le(header + 12);
+				pixelDataSize = Aeron_ReadU32Le(header + 14);
 
 				if (spriteGroupId != (uint16_t)groupId) {
 					File_Seek(datStream, (int)pixelDataSize, SEEK_CUR);

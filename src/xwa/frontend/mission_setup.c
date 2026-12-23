@@ -1,4 +1,5 @@
 #include "xwa/frontend/mission_setup.h"
+#include "aeron/byte_order.h"
 
 #include "aeron/aeron.h"
 #ifdef XWA_MODERN
@@ -48,7 +49,6 @@
 #include "xwa_runtime/models/tech_ratings.h"
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
 #include "xwa/xwa_options.h"
@@ -2472,8 +2472,8 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	memcpy(g_frontendNetPacketScratch.payload, g_pilotData.multiplayerGameName, 32u);
 	g_frontendNetPacketScratch.payload[32] = (uint8_t)g_pilotData.missionDirectoryId;
 #ifdef XWA_MODERN
-	ByteOrder_WriteU16Le(&g_frontendNetPacketScratch.payload[33],
-						 (uint16_t)g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]);
+	Aeron_WriteU16Le(&g_frontendNetPacketScratch.payload[33],
+					 (uint16_t)g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]);
 #else
 	*(uint16_t*)&g_frontendNetPacketScratch.payload[33] =
 		(uint16_t)g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
@@ -2489,19 +2489,19 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	while (rosterIdx < outCount && readyPlayerCount < 8) {
 		if (playerRoster[rosterIdx].readyFlag == 1) {
 #ifdef XWA_MODERN
-			ByteOrder_WriteU32Le(writePtr, (uint32_t)playerRoster[rosterIdx].playerId);
+			Aeron_WriteU32Le(writePtr, (uint32_t)playerRoster[rosterIdx].playerId);
 #else
 			*(uint32_t*)writePtr = (uint32_t)playerRoster[rosterIdx].playerId;
 #endif
 			writePtr += 4;
 #ifdef XWA_MODERN
-			ByteOrder_WriteU32Le(writePtr, (uint32_t)((uint8_t)playerRoster[rosterIdx].playerName[0] - 1));
+			Aeron_WriteU32Le(writePtr, (uint32_t)((uint8_t)playerRoster[rosterIdx].playerName[0] - 1));
 #else
 			*(uint32_t*)writePtr = (uint32_t)((uint8_t)playerRoster[rosterIdx].playerName[0] - 1);
 #endif
 			writePtr += 4;
 #ifdef XWA_MODERN
-			ByteOrder_WriteU32Le(writePtr, Net_GetAverageLatencyMs(playerRoster[rosterIdx].playerId));
+			Aeron_WriteU32Le(writePtr, Net_GetAverageLatencyMs(playerRoster[rosterIdx].playerId));
 #else
 			*(uint32_t*)writePtr = Net_GetAverageLatencyMs(playerRoster[rosterIdx].playerId);
 #endif
@@ -2572,13 +2572,13 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 
 	if (stateKind == 1) {
 #ifdef XWA_MODERN
-		ByteOrder_WriteU32Le(writePtr, (uint32_t)g_missionSetupPendingRandomSeed);
+		Aeron_WriteU32Le(writePtr, (uint32_t)g_missionSetupPendingRandomSeed);
 #else
 		*(uint32_t*)writePtr = (uint32_t)g_missionSetupPendingRandomSeed;
 #endif
 	} else {
 #ifdef XWA_MODERN
-		ByteOrder_WriteU32Le(writePtr, (uint32_t)g_gameConfig.randomSeed);
+		Aeron_WriteU32Le(writePtr, (uint32_t)g_gameConfig.randomSeed);
 #else
 		*(uint32_t*)writePtr = (uint32_t)g_gameConfig.randomSeed;
 #endif
@@ -2633,7 +2633,7 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 	g_frontendNetPacketScratch.packetType = 'Y';
 	payload[15] = g_gameConfig.goalType;
 	payload[16] = g_gameConfig.timeLimit;
-	ByteOrder_WriteU32Le(&payload[17], (uint32_t)g_gameConfig.randomSeed);
+	Aeron_WriteU32Le(&payload[17], (uint32_t)g_gameConfig.randomSeed);
 	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 0x19u);
 	return 1;
 }
@@ -3275,8 +3275,8 @@ int MissionSetup_DrawUnassignedPlayersPanel(int panelMode) {
 				g_missionSetupPlayerDragState = 2;
 				if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 					g_frontendNetPacketScratch.packetType = 75;
-					ByteOrder_WriteU32Le(g_frontendNetPacketScratch.payload,
-										 (uint32_t)g_missionSetupDraggedPlayerId);
+					Aeron_WriteU32Le(g_frontendNetPacketScratch.payload,
+									 (uint32_t)g_missionSetupDraggedPlayerId);
 					Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 				}
 			}

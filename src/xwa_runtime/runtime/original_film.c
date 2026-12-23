@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/original_film.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "xwa/assets/file_io.h"
@@ -8,7 +9,6 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/util/byte_order.h"
 #include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/object_limits.h"
 
@@ -140,7 +140,7 @@ int XwaOriginalFilm_UseTailCounts(void) {
 	if (!Film_ReadBytes(&worldStateSize, sizeof worldStateSize)) {
 		return 0;
 	}
-	worldStateSize = ByteOrder_ReadU32Le((const uint8_t*)&worldStateSize);
+	worldStateSize = Aeron_ReadU32Le((const uint8_t*)&worldStateSize);
 	start = File_Tell(g_filmFile);
 	length = worldStateSize < sizeof tail ? worldStateSize : (uint32_t)sizeof tail;
 	File_Seek(g_filmFile, start + (int)(worldStateSize - length), SEEK_SET);
@@ -158,16 +158,16 @@ int XwaOriginalFilm_UseTailCounts(void) {
 			break;
 		}
 		counts = tail + length - tailSize;
-		if (ByteOrder_ReadU32Le(counts) != players) {
+		if (Aeron_ReadU32Le(counts) != players) {
 			continue;
 		}
-		craft = ByteOrder_ReadU32Le(counts + 4);
-		projectiles = ByteOrder_ReadU32Le(counts + 12);
-		debris = ByteOrder_ReadU32Le(counts + 16);
-		explosions = ByteOrder_ReadU32Le(counts + 20);
-		localDebris = ByteOrder_ReadU32Le(counts + 24);
-		regionMain = ByteOrder_ReadU32Le(counts + 28);
-		regionStatic = ByteOrder_ReadU32Le(counts + 32);
+		craft = Aeron_ReadU32Le(counts + 4);
+		projectiles = Aeron_ReadU32Le(counts + 12);
+		debris = Aeron_ReadU32Le(counts + 16);
+		explosions = Aeron_ReadU32Le(counts + 20);
+		localDebris = Aeron_ReadU32Le(counts + 24);
+		regionMain = Aeron_ReadU32Le(counts + 28);
+		regionStatic = Aeron_ReadU32Le(counts + 32);
 		regions = regionStatic / 128;
 		/* The main slots of the regions are the craft, projectile, explosion
 		   and debris slots, and the proving grounds' 224 salvage slots of
@@ -269,15 +269,15 @@ static int OriginalFilm_Walk(const uint8_t* ws, uint32_t size, uint32_t* objects
 		if (at + 2 > size) {
 			return 0;
 		}
-		type = ByteOrder_ReadU16Le(ws + at);
+		type = Aeron_ReadU16Le(ws + at);
 		at += 2;
 		if (type == 0) {
 			continue;
 		}
-		if (at + OBJECT_SIZE > size || ByteOrder_ReadU16Le(ws + at + 2) != type) {
+		if (at + OBJECT_SIZE > size || Aeron_ReadU16Le(ws + at + 2) != type) {
 			return 0;
 		}
-		if (ByteOrder_ReadU32Le(ws + at + OBJECT_MOBILE) == 0) {
+		if (Aeron_ReadU32Le(ws + at + OBJECT_MOBILE) == 0) {
 			at += OBJECT_SIZE;
 			continue;
 		}
@@ -286,9 +286,9 @@ static int OriginalFilm_Walk(const uint8_t* ws, uint32_t size, uint32_t* objects
 			return 0;
 		}
 		{
-			const uint32_t craft = ByteOrder_ReadU32Le(ws + at + MOBILE_CRAFT);
-			const uint32_t guidance = ByteOrder_ReadU32Le(ws + at + MOBILE_GUIDANCE);
-			const uint32_t charData = ByteOrder_ReadU32Le(ws + at + MOBILE_CHAR_DATA);
+			const uint32_t craft = Aeron_ReadU32Le(ws + at + MOBILE_CRAFT);
+			const uint32_t guidance = Aeron_ReadU32Le(ws + at + MOBILE_GUIDANCE);
+			const uint32_t charData = Aeron_ReadU32Le(ws + at + MOBILE_CHAR_DATA);
 
 			if (craft != 0 && (craft - 1u) % craftSize != 0) {
 				return 0;
@@ -310,7 +310,7 @@ static int OriginalFilm_Walk(const uint8_t* ws, uint32_t size, uint32_t* objects
 	if (tail + 4 > size) {
 		return 0;
 	}
-	if (tail + TAIL_FIXED_SIZE + (uint64_t)PLAYER_SIZE * ByteOrder_ReadU32Le(ws + tail) != size) {
+	if (tail + TAIL_FIXED_SIZE + (uint64_t)PLAYER_SIZE * Aeron_ReadU32Le(ws + tail) != size) {
 		return 0;
 	}
 	*objectsEnd = at;
@@ -348,7 +348,7 @@ int XwaOriginalFilm_ConvertWorldState(uint8_t* ws, int* sizeInOut) {
 	/* Records move down from `in` to `out`. Craft records shrink, so `out`
 	   never passes `in`. */
 	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		const uint16_t type = ByteOrder_ReadU16Le(ws + in);
+		const uint16_t type = Aeron_ReadU16Le(ws + in);
 
 		memmove(ws + out, ws + in, 2);
 		in += 2;
@@ -357,7 +357,7 @@ int XwaOriginalFilm_ConvertWorldState(uint8_t* ws, int* sizeInOut) {
 			continue;
 		}
 		{
-			const uint32_t mobile = ByteOrder_ReadU32Le(ws + in + OBJECT_MOBILE);
+			const uint32_t mobile = Aeron_ReadU32Le(ws + in + OBJECT_MOBILE);
 
 			memmove(ws + out, ws + in, OBJECT_SIZE);
 			in += OBJECT_SIZE;
@@ -367,15 +367,14 @@ int XwaOriginalFilm_ConvertWorldState(uint8_t* ws, int* sizeInOut) {
 			}
 		}
 		{
-			const uint32_t craft = ByteOrder_ReadU32Le(ws + in + MOBILE_CRAFT);
-			const uint32_t guidance = ByteOrder_ReadU32Le(ws + in + MOBILE_GUIDANCE);
-			const uint32_t charData = ByteOrder_ReadU32Le(ws + in + MOBILE_CHAR_DATA);
+			const uint32_t craft = Aeron_ReadU32Le(ws + in + MOBILE_CRAFT);
+			const uint32_t guidance = Aeron_ReadU32Le(ws + in + MOBILE_GUIDANCE);
+			const uint32_t charData = Aeron_ReadU32Le(ws + in + MOBILE_CHAR_DATA);
 
 			memmove(ws + out, ws + in, MOBILE_SIZE);
 			if (craft != 0) {
 				/* Rewrite the craft's pool offset for stock-size records. */
-				ByteOrder_WriteU32Le(ws + out + MOBILE_CRAFT,
-									 (craft - 1u) / craftSize * STOCK_CRAFT_SIZE + 1u);
+				Aeron_WriteU32Le(ws + out + MOBILE_CRAFT, (craft - 1u) / craftSize * STOCK_CRAFT_SIZE + 1u);
 			}
 			in += MOBILE_SIZE;
 			out += MOBILE_SIZE;

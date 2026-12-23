@@ -11,10 +11,10 @@ static int dat_directory(const uint8_t* bytes, size_t size, size_t* out_record_s
 						 size_t error_size) {
 	if (!bytes || size < 10)
 		return xwa2d_fail(error, error_size, "invalid DAT input");
-	const size_t record_size = xwa2d_u16(bytes + 8) == 0 ? 12u : 24u;
+	const size_t record_size = Aeron_ReadU16Le(bytes + 8) == 0 ? 12u : 24u;
 	if (size < 10u + record_size)
 		return xwa2d_fail(error, error_size, "truncated DAT directory");
-	const uint16_t entry_count = xwa2d_u16(bytes + 10);
+	const uint16_t entry_count = Aeron_ReadU16Le(bytes + 10);
 	if (entry_count > 512 || (size_t)(entry_count + 1) * record_size > size - 10u)
 		return xwa2d_fail(error, error_size, "invalid DAT directory count");
 	*out_record_size = record_size;
@@ -33,7 +33,7 @@ int Xwa2d_DatListGroups(const uint8_t* bytes, size_t size, uint16_t* groups, int
 	if (!dat_directory(bytes, size, &record_size, &entry_count, &entries, error, error_size))
 		return 0;
 	for (uint16_t i = 0; i < entry_count; i++) {
-		const uint16_t group = xwa2d_u16(entries + (size_t)i * record_size);
+		const uint16_t group = Aeron_ReadU16Le(entries + (size_t)i * record_size);
 		int found = 0;
 		for (int j = 0; j < *in_out_count; j++) {
 			if (groups[j] == group) {
@@ -76,16 +76,16 @@ int Xwa2d_DecodeDatSprite(const uint8_t* record, size_t record_size, Xwa2dFrame*
 	if (!record || !out || record_size < 18)
 		return xwa2d_fail(error, error_size, "invalid DAT sprite input");
 	memset(out, 0, sizeof *out);
-	uint16_t type = xwa2d_u16(record);
-	int width = xwa2d_u16(record + 2);
-	int height = xwa2d_u16(record + 4);
-	uint32_t payload_size = xwa2d_u32(record + 14);
+	uint16_t type = Aeron_ReadU16Le(record);
+	int width = Aeron_ReadU16Le(record + 2);
+	int height = Aeron_ReadU16Le(record + 4);
+	uint32_t payload_size = Aeron_ReadU32Le(record + 14);
 	if (width <= 0 || height <= 0 || payload_size > record_size - 18 || payload_size < 44)
 		return xwa2d_fail(error, error_size, "invalid DAT sprite header");
 	const uint8_t* payload = record + 18;
-	uint32_t color_offset = xwa2d_u32(payload + 4);
-	uint32_t rows_offset = xwa2d_u32(payload + 8);
-	uint32_t color_count = xwa2d_u32(payload + 40);
+	uint32_t color_offset = Aeron_ReadU32Le(payload + 4);
+	uint32_t rows_offset = Aeron_ReadU32Le(payload + 8);
+	uint32_t color_count = Aeron_ReadU32Le(payload + 40);
 	if (!color_count || color_count > 256 || color_offset > payload_size || rows_offset >= payload_size ||
 		3u * color_count > payload_size - color_offset)
 		return xwa2d_fail(error, error_size, "invalid DAT sprite payload");
@@ -154,9 +154,9 @@ int Xwa2d_DecodeDatSprite(const uint8_t* record, size_t record_size, Xwa2dFrame*
 	out->rgba = rgba;
 	out->width = width;
 	out->height = height;
-	out->sprite_id = xwa2d_u16(record + 12);
-	out->anchor_x = xwa2d_i32(payload + 24);
-	out->anchor_y = xwa2d_i32(payload + 28);
+	out->sprite_id = Aeron_ReadU16Le(record + 12);
+	out->anchor_x = Aeron_ReadI32Le(payload + 24);
+	out->anchor_y = Aeron_ReadI32Le(payload + 28);
 	return 1;
 
 malformed:
@@ -177,11 +177,11 @@ int Xwa2d_DatAppendGroup(const uint8_t* bytes, size_t size, uint16_t group, Xwa2
 	int found = 0;
 	for (uint16_t i = 0; i < entry_count; i++) {
 		const uint8_t* entry = entries + (size_t)i * record_size;
-		if (xwa2d_u16(entry) != group)
+		if (Aeron_ReadU16Le(entry) != group)
 			continue;
 		match.group = group;
-		match.sprite_count = xwa2d_u16(entry + 2);
-		match.data_offset = xwa2d_u32(entry + record_size - 4);
+		match.sprite_count = Aeron_ReadU16Le(entry + 2);
+		match.data_offset = Aeron_ReadU32Le(entry + record_size - 4);
 		found = 1;
 		break;
 	}
@@ -195,11 +195,11 @@ int Xwa2d_DatAppendGroup(const uint8_t* bytes, size_t size, uint16_t group, Xwa2
 		if (size - cursor < 18)
 			return xwa2d_fail(error, error_size, "truncated DAT sprite header");
 		const uint8_t* record = bytes + cursor;
-		uint32_t payload_size = xwa2d_u32(record + 14);
+		uint32_t payload_size = Aeron_ReadU32Le(record + 14);
 		if (payload_size > size - cursor - 18u)
 			return xwa2d_fail(error, error_size, "truncated DAT sprite");
 		cursor += 18u + payload_size;
-		if (xwa2d_u16(record + 10) != group)
+		if (Aeron_ReadU16Le(record + 10) != group)
 			continue;
 		Xwa2dFrame frame = { 0 };
 		if (!Xwa2d_DecodeDatSprite(record, 18u + payload_size, &frame, error, error_size))

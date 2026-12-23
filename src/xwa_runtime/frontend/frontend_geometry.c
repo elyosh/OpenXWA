@@ -1,12 +1,12 @@
 #include "xwa_runtime/frontend/frontend_geometry.h"
 
 #include "aeron/aeron.h"
+#include "aeron/byte_order.h"
 #include "aeron/config_file.h"
 #include "aeron/image.h"
 #include "aeron/log.h"
 #include "xwa/assets/model_texture.h"
 #include "xwa/assets/object_type_info.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_screens.h"
@@ -890,24 +890,24 @@ int XwaFrontendGeometry_BuildSpriteGroup(int16_t group_id, SpriteGroup* group,
 		if (count > 0 && frame->id == atlas->frames[order[i - 1]].id) {
 			continue; /* keep the first image with this id, as the DAT files do */
 		}
-		ByteOrder_WriteU16Le(sprite, GEOMETRY_SPRITE_TYPE);
-		ByteOrder_WriteU16Le(sprite + 2, (uint16_t)(width > 0 ? width : 1));
-		ByteOrder_WriteU16Le(sprite + 4, rows);
-		ByteOrder_WriteU16Le(sprite + 10, (uint16_t)group_id);
-		ByteOrder_WriteU16Le(sprite + 12, (uint16_t)frame->id);
-		ByteOrder_WriteU32Le(sprite + 14, payload_size);
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, payloadSize), payload_size);
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, colorTable24Offset), sizeof(SpritePayload));
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, rowDataOffset), sizeof(SpritePayload));
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, palette16Offset), payload_size);
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, anchorX),
-							 (uint32_t)XwaFrontendGeometry_AtlasUnitX(atlas, frame->offset[0]));
-		ByteOrder_WriteU32Le(payload + offsetof(SpritePayload, anchorY),
-							 (uint32_t)XwaFrontendGeometry_AtlasUnitY(atlas, frame->offset[1]));
+		Aeron_WriteU16Le(sprite, GEOMETRY_SPRITE_TYPE);
+		Aeron_WriteU16Le(sprite + 2, (uint16_t)(width > 0 ? width : 1));
+		Aeron_WriteU16Le(sprite + 4, rows);
+		Aeron_WriteU16Le(sprite + 10, (uint16_t)group_id);
+		Aeron_WriteU16Le(sprite + 12, (uint16_t)frame->id);
+		Aeron_WriteU32Le(sprite + 14, payload_size);
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, payloadSize), payload_size);
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, colorTable24Offset), sizeof(SpritePayload));
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, rowDataOffset), sizeof(SpritePayload));
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, palette16Offset), payload_size);
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, anchorX),
+						 (uint32_t)XwaFrontendGeometry_AtlasUnitX(atlas, frame->offset[0]));
+		Aeron_WriteU32Le(payload + offsetof(SpritePayload, anchorY),
+						 (uint32_t)XwaFrontendGeometry_AtlasUnitY(atlas, frame->offset[1]));
 		/* Each row after the payload header is a run count of 0, already
 		   zeroed by calloc. */
-		ByteOrder_WriteU16Le(entry, (uint16_t)frame->id);
-		ByteOrder_WriteU32Le(entry + 2, data_used);
+		Aeron_WriteU16Le(entry, (uint16_t)frame->id);
+		Aeron_WriteU32Le(entry + 2, data_used);
 		data_used += GEOMETRY_SPRITE_HEADER_SIZE + payload_size;
 		count++;
 	}

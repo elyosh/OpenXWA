@@ -12,9 +12,9 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_scratch.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/memory.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/log.h"
 
 #include <ctype.h>
@@ -203,12 +203,12 @@ static void FrontendText_DecodeFontHeader(BitmapFont* font, const unsigned char*
 	int i;
 
 	for (i = 0; i < 256; ++i) {
-		font->glyphBitOffset[i] = ByteOrder_ReadU32Le(&diskHeader[4 + i * 4]);
+		font->glyphBitOffset[i] = Aeron_ReadU32Le(&diskHeader[4 + i * 4]);
 	}
 
 	memcpy(font->glyphHeight, &diskHeader[0x404], sizeof(font->glyphHeight));
 	memcpy(font->glyphWidth, &diskHeader[0x504], sizeof(font->glyphWidth));
-	font->pointSize = ByteOrder_ReadU32Le(&diskHeader[0x604]);
+	font->pointSize = Aeron_ReadU32Le(&diskHeader[0x604]);
 	font->inUse = diskHeader[0x608];
 	font->charSpacing = diskHeader[0x609];
 	font->field_60A = diskHeader[0x60a];
@@ -219,14 +219,14 @@ static void FrontendText_EncodeFontHeader(unsigned char* diskHeader, const Bitma
 	int i;
 
 	memset(diskHeader, 0, BITMAP_FONT_DISK_SIZE);
-	ByteOrder_WriteU32Le(&diskHeader[0], (uint32_t)glyphBlobSize);
+	Aeron_WriteU32Le(&diskHeader[0], (uint32_t)glyphBlobSize);
 	for (i = 0; i < 256; ++i) {
-		ByteOrder_WriteU32Le(&diskHeader[4 + i * 4], font->glyphBitOffset[i]);
+		Aeron_WriteU32Le(&diskHeader[4 + i * 4], font->glyphBitOffset[i]);
 	}
 
 	memcpy(&diskHeader[0x404], font->glyphHeight, sizeof(font->glyphHeight));
 	memcpy(&diskHeader[0x504], font->glyphWidth, sizeof(font->glyphWidth));
-	ByteOrder_WriteU32Le(&diskHeader[0x604], font->pointSize);
+	Aeron_WriteU32Le(&diskHeader[0x604], font->pointSize);
 	diskHeader[0x608] = font->inUse;
 	diskHeader[0x609] = font->charSpacing;
 	diskHeader[0x60a] = font->field_60A;
@@ -303,7 +303,7 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 
 #ifdef XWA_MODERN
 	File_ReadCount(stream, diskHeader, sizeof(diskHeader));
-	glyphBlobSize = ByteOrder_ReadU32Le(&diskHeader[0]);
+	glyphBlobSize = Aeron_ReadU32Le(&diskHeader[0]);
 	FrontendText_DecodeFontHeader(font, diskHeader);
 #else
 	File_ReadCount(stream, font, BITMAP_FONT_DISK_SIZE);

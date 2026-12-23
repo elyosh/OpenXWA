@@ -1,6 +1,7 @@
 #include "xwa/assets/opt_model.h"
 #include "xwa/assets/opt_model_native.h"
 
+#include "aeron/byte_order.h"
 #include "aeron/log.h"
 
 #ifdef XWA_MODERN
@@ -17,7 +18,6 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/std3d_device.h"
-#include "xwa/util/byte_order.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
@@ -70,13 +70,6 @@ static uint16_t OptModel_NormalizeHandle(int modelHandle) {
 
 static NativeOptimizedPolyObject* OptModel_AsNative(OptimizedPolyObject* model) {
 	return (NativeOptimizedPolyObject*)model;
-}
-
-static void OptModel_WriteU32(uint8_t* ptr, uint32_t value) {
-	ptr[0] = (uint8_t)value;
-	ptr[1] = (uint8_t)(value >> 8);
-	ptr[2] = (uint8_t)(value >> 16);
-	ptr[3] = (uint8_t)(value >> 24);
 }
 
 static int OptModel_AddressToOffset(const NativeOptimizedPolyObject* native, uint32_t address, uint32_t size,
@@ -296,12 +289,12 @@ static NativeOptNode* OptModel_ParseNode(NativeOptimizedPolyObject* native, uint
 	}
 
 	raw = native->serializedData + offset;
-	nameAddress = ByteOrder_ReadU32Le(raw + 0);
-	nodeType = ByteOrder_ReadI32Le(raw + 4);
-	childCount = ByteOrder_ReadI32Le(raw + 8);
-	childrenAddress = ByteOrder_ReadU32Le(raw + 12);
-	param1 = ByteOrder_ReadI32Le(raw + 16);
-	param2Address = ByteOrder_ReadU32Le(raw + 20);
+	nameAddress = Aeron_ReadU32Le(raw + 0);
+	nodeType = Aeron_ReadI32Le(raw + 4);
+	childCount = Aeron_ReadI32Le(raw + 8);
+	childrenAddress = Aeron_ReadU32Le(raw + 12);
+	param1 = Aeron_ReadI32Le(raw + 16);
+	param2Address = Aeron_ReadU32Le(raw + 20);
 
 	if (childCount < 0) {
 		Aeron_LogError("xwa.assets", "Invalid OPT node child count %d at 0x%08x", childCount, address);
@@ -364,7 +357,7 @@ static NativeOptNode* OptModel_ParseNode(NativeOptimizedPolyObject* native, uint
 		}
 
 		for (i = 0; i < childCount; ++i) {
-			uint32_t childAddress = ByteOrder_ReadU32Le(children + i * 4);
+			uint32_t childAddress = Aeron_ReadU32Le(children + i * 4);
 			if (childAddress != 0) {
 				NativeOptNode* child = OptModel_ParseNode(native, childAddress);
 				if (child == NULL) {
@@ -407,7 +400,7 @@ static int OptModel_BuildNativeGraph(NativeOptimizedPolyObject* native) {
 	}
 
 	for (i = 0; i < native->model.rootNodeCount; ++i) {
-		uint32_t rootAddress = ByteOrder_ReadU32Le(rootTable + i * 4);
+		uint32_t rootAddress = Aeron_ReadU32Le(rootTable + i * 4);
 		if (rootAddress != 0) {
 			NativeOptNode* root = OptModel_ParseNode(native, rootAddress);
 			if (root == NULL) {
@@ -431,12 +424,12 @@ int OptModel_InitNativeModelFromBytes(NativeOptimizedPolyObject* native, uint8_t
 	native->serializedData = data;
 	native->serializedSize = size;
 
-	selfMarker = ByteOrder_ReadU32Le(data);
+	selfMarker = Aeron_ReadU32Le(data);
 	native->serializedBase = selfMarker;
 	native->model.selfMarker = &native->model;
-	native->model.reserved = ByteOrder_ReadU16Le(data + 4);
-	native->model.rootNodeCount = ByteOrder_ReadI32Le(data + 6);
-	native->rootNodesAddress = ByteOrder_ReadU32Le(data + 10);
+	native->model.reserved = Aeron_ReadU16Le(data + 4);
+	native->model.rootNodeCount = Aeron_ReadI32Le(data + 6);
+	native->rootNodesAddress = Aeron_ReadU32Le(data + 10);
 
 	return OptModel_BuildNativeGraph(native);
 }
@@ -485,8 +478,8 @@ static uint32_t OptModel_AdjustSerializedAddress(uint32_t address, uint32_t thre
 }
 
 static void OptModel_PatchAddressField(uint8_t* field, uint32_t thresholdAddress, int delta) {
-	uint32_t address = ByteOrder_ReadU32Le(field);
-	OptModel_WriteU32(field, OptModel_AdjustSerializedAddress(address, thresholdAddress, delta));
+	uint32_t address = Aeron_ReadU32Le(field);
+	Aeron_WriteU32Le(field, OptModel_AdjustSerializedAddress(address, thresholdAddress, delta));
 }
 
 static int OptModel_PatchRawNodeRecursive(NativeOptimizedPolyObject* native, uint32_t nodeAddress,
@@ -508,20 +501,20 @@ static int OptModel_PatchRawNodeRecursive(NativeOptimizedPolyObject* native, uin
 	}
 
 	raw = native->serializedData + offset;
-	nodeType = ByteOrder_ReadI32Le(raw + 4);
-	childCount = ByteOrder_ReadI32Le(raw + 8);
-	childrenAddress = ByteOrder_ReadU32Le(raw + 12);
+	nodeType = Aeron_ReadI32Le(raw + 4);
+	childCount = Aeron_ReadI32Le(raw + 8);
+	childrenAddress = Aeron_ReadU32Le(raw + 12);
 
 	OptModel_PatchAddressField(raw + 0, thresholdAddress, delta);
-	if (ByteOrder_ReadU32Le(raw + 20) != 0 && nodeType != OPT_TEXTURE_REF) {
+	if (Aeron_ReadU32Le(raw + 20) != 0 && nodeType != OPT_TEXTURE_REF) {
 		OptModel_PatchAddressField(raw + 20, thresholdAddress, delta);
 	}
-	if (nodeType == OPT_NODEREF && ByteOrder_ReadU32Le(raw + 16) != 0) {
+	if (nodeType == OPT_NODEREF && Aeron_ReadU32Le(raw + 16) != 0) {
 		OptModel_PatchAddressField(raw + 16, thresholdAddress, delta);
 	}
-	if (nodeType == OPT_TEXTURE && ByteOrder_ReadU32Le(raw + 20) != 0) {
-		uint8_t* texture = (uint8_t*)OptModel_AddressToPtr(native, ByteOrder_ReadU32Le(raw + 20), 8);
-		if (texture != NULL && ByteOrder_ReadI32Le(texture + 4) == 0) {
+	if (nodeType == OPT_TEXTURE && Aeron_ReadU32Le(raw + 20) != 0) {
+		uint8_t* texture = (uint8_t*)OptModel_AddressToPtr(native, Aeron_ReadU32Le(raw + 20), 8);
+		if (texture != NULL && Aeron_ReadI32Le(texture + 4) == 0) {
 			OptModel_PatchAddressField(texture, thresholdAddress, delta);
 		}
 	}
@@ -530,7 +523,7 @@ static int OptModel_PatchRawNodeRecursive(NativeOptimizedPolyObject* native, uin
 		uint8_t* children;
 
 		OptModel_PatchAddressField(raw + 12, thresholdAddress, delta);
-		childrenAddress = ByteOrder_ReadU32Le(raw + 12);
+		childrenAddress = Aeron_ReadU32Le(raw + 12);
 		children = (uint8_t*)OptModel_AddressToPtr(native, childrenAddress, (uint32_t)childCount * 4);
 		if (children == NULL) {
 			return 0;
@@ -541,7 +534,7 @@ static int OptModel_PatchRawNodeRecursive(NativeOptimizedPolyObject* native, uin
 			uint32_t childAddress;
 
 			OptModel_PatchAddressField(childField, thresholdAddress, delta);
-			childAddress = ByteOrder_ReadU32Le(childField);
+			childAddress = Aeron_ReadU32Le(childField);
 			if (childAddress != 0 &&
 				!OptModel_PatchRawNodeRecursive(native, childAddress, thresholdAddress, delta, visited)) {
 				return 0;
@@ -562,7 +555,7 @@ static int OptModel_PatchNativeSerializedPointers(NativeOptimizedPolyObject* nat
 
 	native->rootNodesAddress =
 		OptModel_AdjustSerializedAddress(native->rootNodesAddress, thresholdAddress, delta);
-	OptModel_WriteU32(native->serializedData + 10, native->rootNodesAddress);
+	Aeron_WriteU32Le(native->serializedData + 10, native->rootNodesAddress);
 
 	rootTable = (uint8_t*)OptModel_AddressToPtr(native, native->rootNodesAddress,
 												(uint32_t)native->model.rootNodeCount * 4);
@@ -575,7 +568,7 @@ static int OptModel_PatchNativeSerializedPointers(NativeOptimizedPolyObject* nat
 		uint32_t rootAddress;
 
 		OptModel_PatchAddressField(rootField, thresholdAddress, delta);
-		rootAddress = ByteOrder_ReadU32Le(rootField);
+		rootAddress = Aeron_ReadU32Le(rootField);
 		if (rootAddress != 0 &&
 			!OptModel_PatchRawNodeRecursive(native, rootAddress, thresholdAddress, delta, &visited)) {
 			free(visited.items);
@@ -599,7 +592,7 @@ static void OptModel_SetNodeParam1(NativeOptimizedPolyObject* native, OptNode* n
 	node->param1 = value;
 	raw = (uint8_t*)OptModel_AddressToPtr(native, nativeNode->serializedAddress, 24);
 	if (raw != NULL) {
-		OptModel_WriteU32(raw + 16, (uint32_t)value);
+		Aeron_WriteU32Le(raw + 16, (uint32_t)value);
 	}
 }
 
@@ -633,11 +626,11 @@ static void OptModel_WriteNodeTextureRef(NativeOptimizedPolyObject* native, OptN
 
 	raw = (uint8_t*)OptModel_AddressToPtr(native, nativeNode->serializedAddress, 24);
 	if (raw != NULL) {
-		OptModel_WriteU32(raw + 4, OPT_TEXTURE_REF);
-		OptModel_WriteU32(raw + 8, 0);
-		OptModel_WriteU32(raw + 12, 0);
-		OptModel_WriteU32(raw + 16, (uint32_t)param1);
-		OptModel_WriteU32(raw + 20, serializedTextureRef);
+		Aeron_WriteU32Le(raw + 4, OPT_TEXTURE_REF);
+		Aeron_WriteU32Le(raw + 8, 0);
+		Aeron_WriteU32Le(raw + 12, 0);
+		Aeron_WriteU32Le(raw + 16, (uint32_t)param1);
+		Aeron_WriteU32Le(raw + 20, serializedTextureRef);
 	}
 }
 
@@ -719,7 +712,7 @@ unsigned int OptModel_GetSerializedNodeSize(OptNode* node, int* parentState, int
 			case OPT_FACEDATA_15:
 			case OPT_FACEDATA_16:
 			case OPT_FACEDATA_17: {
-				int edgeCount = ByteOrder_ReadI32Le((const uint8_t*)param2);
+				int edgeCount = Aeron_ReadI32Le((const uint8_t*)param2);
 				if (edgeCount > g_modelEdgeCapacity) {
 					g_modelEdgeCapacity = edgeCount;
 				}
@@ -773,17 +766,17 @@ unsigned int OptModel_GetSerializedNodeSize(OptNode* node, int* parentState, int
 
 				nativeNode = (const NativeOptNode*)node;
 				texture = (const uint8_t*)param2;
-				textureSize = ByteOrder_ReadI32Le(texture + 8);
-				dataSize = ByteOrder_ReadI32Le(texture + 12);
-				texelCount = ByteOrder_ReadI32Le(texture + 16) * ByteOrder_ReadI32Le(texture + 20);
-				paletteAddress = ByteOrder_ReadU32Le(texture);
+				textureSize = Aeron_ReadI32Le(texture + 8);
+				dataSize = Aeron_ReadI32Le(texture + 12);
+				texelCount = Aeron_ReadI32Le(texture + 16) * Aeron_ReadI32Le(texture + 20);
+				paletteAddress = Aeron_ReadU32Le(texture);
 				size += 24;
 				if (texelCount == textureSize) {
 					size += (unsigned int)dataSize;
 				} else {
 					size += (unsigned int)texelCount;
 				}
-				if (ByteOrder_ReadI32Le(texture + 4) != 0) {
+				if (Aeron_ReadI32Le(texture + 4) != 0) {
 					size += (unsigned int)(texturePageCount << 12);
 				} else {
 					int payloadSize = texelCount == textureSize ? dataSize : texelCount;
@@ -924,7 +917,7 @@ uint16_t OptModel_LoadFileToHandle(const char* fileName, int* outVersion) {
 		return 0;
 	}
 
-	firstDword = ByteOrder_ReadI32Le(header);
+	firstDword = Aeron_ReadI32Le(header);
 	if (firstDword > 0) {
 		version = 0;
 		payloadSize = firstDword;
@@ -935,7 +928,7 @@ uint16_t OptModel_LoadFileToHandle(const char* fileName, int* outVersion) {
 			File_Close(stream);
 			return 0;
 		}
-		payloadSize = ByteOrder_ReadI32Le(header);
+		payloadSize = Aeron_ReadI32Le(header);
 	}
 
 	if (version < 2 || payloadSize <= 0) {
