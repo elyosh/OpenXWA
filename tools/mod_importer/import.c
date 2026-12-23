@@ -63,6 +63,7 @@
  * them from the speed of the first downloads. */
 enum {
 	COST_TEXTURES_MS = 63,            /* texture restoration, per MB of the OPTs to convert */
+	COST_TEXTURES_REUSED_MS = 2,      /* the same when an earlier import restored the textures */
 	COST_MODEL_MS = 113,              /* models phase, per model */
 	COST_EFFECTS_MS = 36,             /* effects phase, per model */
 	COST_LIGHT_MS = 13500,            /* emissive light phase, per cockpit or gunner seat that is baked */
@@ -720,9 +721,10 @@ static bool clear_folder(const char* dir, const char* const* keep) {
 	return ok;
 }
 
-/* What an import that doesn't finish leaves in <work>: the mod that it
- * replaced, for the next import to reuse. */
-static const char* const kKeptWork[] = { "previous", NULL };
+/* What an import that doesn't finish leaves in <work> for the next import to
+ * reuse: the mod that it replaced, and the textures that it restored. */
+static const char* const kKeptWork[] = { "previous", IMPORT_RESTORED_FILE, IMPORT_RESTORED_STOPPED_FILE,
+										 NULL };
 
 /* Moves the files of the mod being replaced into <work>/previous, so that
  * the import can reuse them. They are deleted when the import completes.
@@ -737,7 +739,7 @@ static bool keep_old_mod(ImportContext* ctx, char* previous, size_t cap) {
 		return false;
 	if (IsDir(previous))
 		return clear_folder(mod, stay) && clear_folder(ctx->work, kKeptWork);
-	if (!RemoveTree(ctx->work) || !MakeDirs(previous))
+	if (!clear_folder(ctx->work, kKeptWork) || !MakeDirs(previous))
 		return false;
 	size_t count = 0;
 	char** names = ListDir(mod, false, &count);
@@ -1070,7 +1072,9 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * as they will probably be reused. The models cost nothing when they were
  * `reused`. A baked light costs nothing when the models were reused and the
  * previous import made it. Otherwise the estimate counts it as baked again,
- * because it isn't known in advance whether it can be reused.
+ * because it isn't known in advance whether it can be reused. When an
+ * earlier import left restored textures, the estimate takes it that they are
+ * all there.
  *
  * When the import downloads the light packs, a light costs a download, and
  * a bake otherwise. The estimate takes it that the server has every pack,
@@ -1102,6 +1106,8 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	for (size_t i = 0; !reused && ctx->options->restore_textures && i < model_count; ++i)
 		opt_mb += models[i].opt ? models[i].size : 0;
 	opt_mb /= 1000000;
+	const int texture_ms =
+		opt_mb && ImportTextures_HasPrevious(ctx) ? COST_TEXTURES_REUSED_MS : COST_TEXTURES_MS;
 	long long lit_models = 0;
 	for (size_t i = 0; ctx->options->bake_cockpit_light && i < model_count; ++i) {
 		const char* key = models[i].key;
@@ -1128,7 +1134,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		ctx->options->bake_ship_light ? ImportShipLight_Count(ctx, models, model_count, reused) : 0;
 	const long long ship_ms = download ? COST_SHIP_DOWNLOAD_MS : COST_SHIP_MS;
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
-		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * COST_TEXTURES_MS,
+		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * texture_ms,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
 		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = lit_models * light_ms,
@@ -1543,6 +1549,8 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 		(options->authoring && !ImportAuthoring_Load(authoring, options->authoring)) ||
 		!ImportModels_List(ctx, &models, &count))
 		return XWA_MOD_IMPORT_STOPPED;
+	if (options->restore_textures)
+		ImportTextures_FindStopped(ctx);
 	SetReportProgram("xwau");
 	const bool skyboxes = skybox_list(ctx);
 	if (Import_ShouldStop(ctx)) {
@@ -1575,8 +1583,6 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	if (!reused) {
 		Import_BeginPhase(ctx, XWA_MOD_IMPORT_MODELS, (int)count);
 		converted = ImportModels_Run(ctx, models, count, options->authoring ? authoring : NULL);
-		/* The models now have their restored colors, so the results can
-		   go. */
 		ImportTextures_Free(ctx->restored);
 		ctx->restored = NULL;
 	}
@@ -1670,6 +1676,8 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 	if (Import_ShouldStop(ctx))
 		return XWA_MOD_IMPORT_STOPPED;
 	Import_BeginPhase(ctx, XWA_MOD_IMPORT_FINISH, 0);
+	if (options->restore_textures)
+		ImportTextures_Keep(ctx);
 	if (!ImportReuse_Save(ctx))
 		ToolLog_Write(TOOL_LOG_WARNING, "Can't write the list of files that the next import can reuse");
 	if (!write_mod_yaml(ctx, true)) {
@@ -1707,8 +1715,8 @@ XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModIm
 		result = XWA_MOD_IMPORT_CANCELLED;
 	ImportReuse_Close(&ctx);
 	Xwau_SetFolderCache(false);
-	/* An import that doesn't finish keeps the mod that it replaced, for the
-	   next import to reuse. */
+	/* An import that doesn't finish keeps the mod that it replaced and the
+	   textures that it restored, for the next import to reuse. */
 	if (ctx.work[0] &&
 		!(result == XWA_MOD_IMPORT_OK ? RemoveTree(ctx.work) : clear_folder(ctx.work, kKeptWork)))
 		ToolLog_Write(TOOL_LOG_WARNING, "Can't delete %s", ctx.work);

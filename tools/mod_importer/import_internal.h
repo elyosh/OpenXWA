@@ -295,17 +295,40 @@ bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t cou
  * whether it reused them. */
 bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, ImportHash hash);
 
+/* Names the file that holds the restored 8-bit textures, for the next import
+ * to reuse (restore_textures.c). The import writes it in its work folder, and
+ * moves it to the mod folder when it completes. */
+#define IMPORT_RESTORED_FILE "restored_textures.bin"
+/* Names the same file of an earlier import that stopped, in the work
+ * folder. */
+#define IMPORT_RESTORED_STOPPED_FILE "restored_textures.stopped.bin"
+
+/* The functions below that take the context need the network's weights
+ * (ctx->restore_weights), so only call them when the restoration is on. */
+
+/* Puts aside the file that an import that stopped left in the work folder, so
+ * that this import can read it while it writes its own. */
+void ImportTextures_FindStopped(ImportContext* ctx);
+/* Returns whether an earlier import left results that this one can use. Used
+ * to estimate the phase's cost. */
+bool ImportTextures_HasPrevious(const ImportContext* ctx);
+/* Puts the results in the mod folder, for the next import. They are this
+ * import's, or the previous import's when the models step was reused. Logs a
+ * warning when it fails, because the mod works without them. */
+void ImportTextures_Keep(ImportContext* ctx);
+
 /* Restores the 8-bit textures of the models that the models phase converts
- * (restore_textures.c), and sets `*out` to the results. Sets the phase's
- * total to these models. Returns false when the import has to stop, such as
- * when the GPU can't run the network. */
+ * (restore_textures.c), and sets `*out` to the results. Copies the results
+ * that an earlier import has, and restores the other textures on the GPU.
+ * Sets the phase's total to these models. Returns false when the import has
+ * to stop, such as when the GPU can't run the network. */
 bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t count,
 						const ImportAuthoring* authoring, ImportRestored** out);
 /* Replaces the colors of an 8-bit texture that OptGltf_DecodeTexture just
  * decoded with the restored colors in `context`, an ImportRestored
  * (OptGltfRestore). Several threads can call it at the same time. */
 bool ImportTextures_Restore(void* context, const opt_texture_t* t, uint8_t* rgba);
-/* Deletes the results of ImportTextures_Run. */
+/* Frees the results of ImportTextures_Run. Their file stays. */
 void ImportTextures_Free(ImportRestored* restored);
 
 /* This makes the GPU compress the large BC7 textures of an import step. The CPU

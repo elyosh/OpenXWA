@@ -22,7 +22,10 @@
  * The slow steps reuse the previous import's files when their inputs
  * haven't changed (reuse.c). The previous import is either `previous` or the
  * mod that the import replaces in its own folder. That mod is moved to
- * <mod>/.import/previous until the import completes.
+ * <mod>/.import/previous until the import completes. The restored 8-bit
+ * textures are kept apart, in <mod>/restored_textures.bin, so that an import
+ * that converts the models again doesn't have to restore them again
+ * (restore_textures.c).
  *
  * With an authoring folder ("Keep authoring files"), the glTF models and the
  * effect library sources are kept there for editing, and the mod is cooked
