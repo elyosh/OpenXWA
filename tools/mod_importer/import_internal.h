@@ -20,8 +20,16 @@
 /* How the messages of the effect library builder start. */
 #define IMPORT_LIBRARY_TAG "[aeron_gltf_cook] library"
 
+struct AeronBcnGpu; /* bcn_gpu.h */
 typedef struct ImportReuse ImportReuse;
 typedef struct ImportRestored ImportRestored;
+
+/* Which processor encodes the large BC7 textures. */
+typedef enum ImportBc7Processor {
+	IMPORT_BC7_NOT_MEASURED,
+	IMPORT_BC7_GPU,
+	IMPORT_BC7_CPU,
+} ImportBc7Processor;
 
 /* One import. */
 typedef struct ImportContext {
@@ -60,6 +68,8 @@ typedef struct ImportContext {
 	   stopped for the rest of the import, and how many failed in a row. */
 	volatile int light_downloads_stopped;
 	volatile int light_download_failures;
+	/* The faster processor for BC7. The first ImportGpuBc7_Begin measures it. */
+	ImportBc7Processor bc7_processor;
 } ImportContext;
 
 /* Whether the import was cancelled. */
@@ -331,23 +341,32 @@ bool ImportTextures_Restore(void* context, const opt_texture_t* t, uint8_t* rgba
 /* Frees the results of ImportTextures_Run. Their file stays. */
 void ImportTextures_Free(ImportRestored* restored);
 
-/* This makes the GPU compress the large BC7 textures of an import step. The CPU
- * still compresses the small ones. */
+/* Measures whether the GPU encodes faster than the CPU, and logs both speeds
+ * after `format`, the name of the encoder's texture format. An integrated GPU
+ * can be slower than the CPU. Returns false when the GPU fails, with the reason
+ * in SDL_GetError. */
+bool ImportGpu_IsFaster(const ImportContext* ctx, struct AeronBcnGpu* gpu, const char* format, bool* faster);
+
+/* This makes the GPU compress the large BC7 textures of an import step, when it
+ * is faster than the CPU. The CPU still compresses the small ones. */
 typedef struct ImportGpuBc7 {
-	struct AeronBcnGpu* gpu;
-	const char* textures;  /* names the textures in the error message */
-	volatile int failures; /* counts the GPU calls that failed */
-	char error[256];       /* says why the first call failed */
+	struct AeronBcnGpu* gpu; /* is NULL when the CPU compresses every texture */
+	const char* textures;    /* names the textures in the error message */
+	volatile int failures;   /* counts the GPU calls that failed */
+	char error[256];         /* says why the first call failed */
 } ImportGpuBc7;
 
-/* Makes bc7_codec use the GPU until ImportGpuBc7_End. When the GPU can't be
- * opened, this calls Import_Failed and returns false. Only call it on the thread
- * that runs the import, while no other thread is encoding. */
+/* Makes bc7_codec use the GPU until ImportGpuBc7_End, unless the CPU is faster.
+ * The first call of an import measures the speeds, which takes a fraction of a
+ * second. When the GPU can't be opened or fails, this calls Import_Failed and
+ * returns false. Only call it on the thread that runs the import, while no other
+ * thread is encoding. */
 bool ImportGpuBc7_Begin(ImportContext* ctx, ImportGpuBc7* bc7, const char* textures);
 /* Any thread can call this. */
 bool ImportGpuBc7_HasFailed(ImportGpuBc7* bc7);
 /* When a GPU call failed, this calls Import_Failed and returns false. It does
- * nothing when ImportGpuBc7_Begin failed or wasn't called. */
+ * nothing when the GPU isn't used, or when ImportGpuBc7_Begin failed or wasn't
+ * called. */
 bool ImportGpuBc7_End(ImportContext* ctx, ImportGpuBc7* bc7);
 
 /* Converts and cooks the models on the workers. When ctx->restored is set,

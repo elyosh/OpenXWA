@@ -1205,8 +1205,8 @@ static void record_sky(ImportContext* ctx, const char* step, ImportHash inputs, 
 }
 
 typedef struct SkyGpu {
-	AeronBcnGpu* encoder;
-	ComputeGpu compute; /* runs `envmap` */
+	AeronBcnGpu* encoder; /* is NULL when the CPU encodes the skies faster */
+	ComputeGpu compute;   /* runs `envmap` */
 	EnvmapGpu envmap;
 	int jobs;
 	char error[256]; /* stays empty until the GPU fails */
@@ -1218,9 +1218,16 @@ static bool sky_gpu_result(SkyGpu* gpu, bool ok) {
 	return ok;
 }
 
-static bool sky_gpu_open(SkyGpu* gpu) {
-	return sky_gpu_result(gpu, (gpu->encoder = aeron_bcn_gpu_open(BCN_GPU_BC6H)) &&
-								   compute_gpu_open(&gpu->compute, envmap_gpu_formats()) &&
+static bool sky_gpu_open(const ImportContext* ctx, SkyGpu* gpu) {
+	bool faster = false;
+	if (!sky_gpu_result(gpu, (gpu->encoder = aeron_bcn_gpu_open(BCN_GPU_BC6H)) &&
+								 ImportGpu_IsFaster(ctx, gpu->encoder, "BC6H", &faster)))
+		return false;
+	if (!faster) {
+		aeron_bcn_gpu_close(gpu->encoder);
+		gpu->encoder = NULL;
+	}
+	return sky_gpu_result(gpu, compute_gpu_open(&gpu->compute, envmap_gpu_formats()) &&
 								   envmap_gpu_open(&gpu->envmap, &gpu->compute));
 }
 
@@ -1287,7 +1294,7 @@ static bool bake_skyboxes(ImportContext* ctx) {
 				line = end ? end + 1 : NULL;
 				continue;
 			}
-			if (!is_overlay && !gpu_open && !(gpu_open = sky_gpu_open(&gpu)))
+			if (!is_overlay && !gpu_open && !(gpu_open = sky_gpu_open(ctx, &gpu)))
 				break;
 			/* The bake reads the XWAU faces in its own face layout. */
 			XwauCubeFaces faces;
@@ -1311,7 +1318,8 @@ static bool bake_skyboxes(ImportContext* ctx) {
 				bake.diffuse_out = diffuse;
 				bake.specular_out = specular;
 				bake.jobs = jobs;
-				bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &gpu, BCN_GPU_MIN_BLOCKS };
+				if (gpu.encoder)
+					bake.bc6h_encoder = (EnvBakeBc6hEncoder) { encode_sky_on_gpu, &gpu, BCN_GPU_MIN_BLOCKS };
 				bake.prefilter = blur_sky_on_gpu;
 				bake.prefilter_context = &gpu;
 			}
