@@ -246,7 +246,10 @@ jobs:
   # don't have the SIGNPATH_ORGANIZATION_ID variable and skip the job.
   test-sign-windows:
     name: Test-sign Windows packages
-    if: github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    # Disabled while we wait for SignPath's production certificate, because the
+    # test signing works. To enable the job again, use this condition:
+    # if: github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    if: false
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 30
