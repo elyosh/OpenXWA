@@ -72,7 +72,7 @@ enum {
 	COST_LIGHT_DOWNLOAD_MS = 2250,     /* the same when the light is downloaded: a pack of 13.5 MiB */
 	COST_SKYBOX_MS = 1050,             /* per line of the skybox list (one sky or overlay) */
 	COST_MENU_ART_MS = 30,             /* per MB of the .dat files of Frontres */
-	COST_FLIGHT_ART_MS = 21,           /* per MB of the .dat files of Resdata, flipbooks included */
+	COST_FLIGHT_ART_MS = 7,            /* per MB of the .dat files of Resdata, flipbooks included */
 	COST_CRAFT_MS = 500,               /* the whole phase */
 	COST_MISSIONS_MS = 4000,           /* the whole phase */
 	COST_HANGARS_MS = 500,             /* the whole phase */

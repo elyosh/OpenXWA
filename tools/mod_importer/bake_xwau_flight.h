@@ -9,10 +9,12 @@
 #include "flipbooks.h"
 
 /* Version number of the flight art's output. Raise it when a change,
- * including to the sprite baker, the image encoder, the flight art options
- * in import.c or the effects file writer, changes the files made from the
- * same installation. The importer then converts the flight art again instead
- * of reusing the files from the previous import. */
+ * including to the sprite baker, the flipbook writer, the image encoder, the
+ * flight art options in import.c or the effects file writer, makes files that
+ * look or work differently from the same installation. The importer then
+ * converts the flight art again instead of reusing the files from the previous
+ * import. Don't raise it for differences that nobody can see, such as a few
+ * blocks that are compressed differently. */
 #define FLIGHT_ART_BAKE_VERSION 1
 
 typedef struct BakeXwauFlightOptions {
