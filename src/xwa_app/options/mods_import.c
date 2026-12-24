@@ -31,7 +31,9 @@ static void fill_options(bool replace) {
 		.bake_ship_light = p->baked_light != XWA_MODS_LIGHT_OFF,
 		.download_light = p->baked_light == XWA_MODS_LIGHT_DOWNLOAD,
 		.light_url = p->light_url,
-		.restore_textures = p->restore_textures != 0,
+		.restore_textures = p->textures != XWA_MODS_TEXTURES_OFF,
+		.download_textures = p->textures == XWA_MODS_TEXTURES_DOWNLOAD,
+		.textures_url = p->textures_url,
 	};
 }
 
@@ -230,19 +232,21 @@ static void format_remaining(char* out, size_t capacity, long long us) {
 
 /* ---- The views ---------------------------------------------------------- */
 
-/* Reads the address of the light packs from the shipped config.yaml. It
- * stays empty when the file doesn't set one. */
-static void load_light_url(void) {
+/* Reads the addresses of the light packs and of the restored textures from the
+ * shipped config.yaml. An address stays empty when the file doesn't set it. */
+static void load_download_urls(void) {
 	XwaModsPage* p = &g_xwaModsPage;
 	AeronVfs* vfs = Aeron_GetVfs();
 	AeronConfigFile* config = NULL;
 	AeronConfigError error = { 0 };
-	p->light_url[0] = '\0';
+	p->light_url[0] = p->textures_url[0] = '\0';
 	if (!AeronVfs_Exists(vfs, AERON_VFS_ROOT_RESOURCE, "remaster/config.yaml") ||
 		!AeronConfigFile_LoadYamlEx(vfs, AERON_VFS_ROOT_RESOURCE, "remaster/config.yaml", &config, &error))
 		return;
 	snprintf(p->light_url, sizeof p->light_url, "%s",
 			 AeronConfigFile_GetString(config, "mod_import.baked_light_url", ""));
+	snprintf(p->textures_url, sizeof p->textures_url, "%s",
+			 AeronConfigFile_GetString(config, "mod_import.restored_textures_url", ""));
 	AeronConfigFile_Destroy(config);
 }
 
@@ -253,11 +257,30 @@ static const char* light_help(void) {
 		case XWA_MODS_LIGHT_DOWNLOAD:
 			return p->light_url[0]
 					   ? "Improved cockpit, hangar and ship lighting. Downloads pre-computed data."
-					   : "config.yaml has no download address, so this light is baked.";
+					   : "The download address in config.yaml is empty, so the lighting will be calculated "
+						 "on "
+						 "this computer. This can take around 40 minutes.";
 		case XWA_MODS_LIGHT_BAKE:
 			return "Improved cockpit, hangar and ship lighting. Calculations can take around 40 minutes.";
 		default:
 			return "Improved cockpit, hangar and ship lighting disabled.";
+	}
+}
+
+/* Explains the chosen option of the Restore 8-bit Textures selector. */
+static const char* textures_help(void) {
+	const XwaModsPage* p = &g_xwaModsPage;
+	switch (p->textures) {
+		case XWA_MODS_TEXTURES_DOWNLOAD:
+			return p->textures_url[0] ? "Removes the banding and dithering of the models' 8-bit textures. "
+										"Downloads pre-computed data."
+									  : "The download address in config.yaml is empty, so your graphics card "
+										"will restore the textures. This can take a long time.";
+		case XWA_MODS_TEXTURES_COMPUTE:
+			return "Removes the banding and dithering of the models' 8-bit textures on the graphics card. "
+				   "This takes a few minutes on a fast card, and much longer on a slow one.";
+		default:
+			return "The models' 8-bit textures keep their banding and dithering.";
 	}
 }
 
@@ -293,9 +316,9 @@ static void draw_form(void) {
 		if (p->staged)
 			AeronUi_Help(ui, "The new import is made beside the current one, so it needs as much free space "
 							 "as the mod.");
-		AeronUi_Toggle(ui, "Restore 8-bit Textures", &p->restore_textures);
-		AeronUi_Help(ui, "Removes the banding and dithering of the models' 8-bit textures, which have only "
-						 "256 colors. This can take a few minutes.");
+		static const char* const texture_names[XWA_MODS_TEXTURES_COUNT] = { "Download", "Compute", "Off" };
+		AeronUi_Selector(ui, "Restore 8-bit Textures", &p->textures, texture_names, XWA_MODS_TEXTURES_COUNT);
+		AeronUi_Help(ui, textures_help());
 		static const char* const light_names[XWA_MODS_LIGHT_COUNT] = { "Download", "Bake", "Off" };
 		AeronUi_Selector(ui, "Global Illumination", &p->baked_light, light_names, XWA_MODS_LIGHT_COUNT);
 		AeronUi_Help(ui, light_help());
@@ -546,7 +569,7 @@ void XwaModsImport_OpenForm(const XwaModEntry* entry) {
 		p->again[0] = p->source[0] = p->name[0] = p->authoring[0] = '\0';
 		p->name_edited = p->keep_authoring = p->authoring_edited = 0;
 	}
-	load_light_url();
+	load_download_urls();
 	p->view = XWA_MODS_VIEW_FORM;
 	p->checked = 0;
 }

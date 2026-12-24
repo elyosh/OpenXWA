@@ -56,6 +56,15 @@ typedef enum XwaModsBakedLight {
 	XWA_MODS_LIGHT_COUNT,
 } XwaModsBakedLight;
 
+/* Says how an import gets the restored 8-bit textures of the models. The
+ * values are the indexes of the form's selector. */
+typedef enum XwaModsTextures {
+	XWA_MODS_TEXTURES_DOWNLOAD, /* downloads corrections, and only uses the GPU when there are none */
+	XWA_MODS_TEXTURES_COMPUTE,  /* restores them all on this computer's GPU */
+	XWA_MODS_TEXTURES_OFF,      /* the textures keep their original colors */
+	XWA_MODS_TEXTURES_COUNT,
+} XwaModsTextures;
+
 typedef enum XwaModsBrowse {
 	XWA_MODS_BROWSE_SOURCE,
 	XWA_MODS_BROWSE_AUTHORING,
@@ -100,9 +109,11 @@ typedef struct XwaModsPage {
 	char authoring[XWA_MODS_PATH_CAP];
 	int keep_authoring;
 	int baked_light; /* an XwaModsBakedLight */
-	/* The address of the light packs, from the shipped config.yaml, or "". */
+	int textures;    /* holds an XwaModsTextures */
+	/* Hold the addresses of the light packs and of the restored textures from
+	   the shipped config.yaml, or "" when it doesn't set them. */
 	char light_url[XWA_MODS_PATH_CAP];
-	int restore_textures;
+	char textures_url[XWA_MODS_PATH_CAP];
 	int name_edited, authoring_edited;
 	int checked; /* the fields were checked since they last changed */
 	int source_ok;

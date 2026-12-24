@@ -10,14 +10,21 @@
  *                  [--details] [--skip-cockpit-light] [--skip-interior-light]
  *                  [--skip-ship-light] [--skip-texture-restore] [--jobs N]
  *                  [--zstd-level N]
- *                  [--light-url URL] [--no-light-download] [--only KEY]...
+ *                  [--light-url URL] [--no-light-download]
+ *                  [--textures-url URL] [--no-textures-download]
+ *                  [--only KEY]...
  *   xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...
+ *   xwa_mod_import --export-textures DIR --mod DIR [--details]
  *
  * The second form runs no import. It writes the light packs of the mod in
  * --mod, which an import made, into DIR, to publish them: one file per
  * light bake, and a list of them (light_export.c). It keeps the
  * packs that DIR already has. With --only, it writes the packs of these
  * models and no list. The exit code is 1 when a pack couldn't be written.
+ *
+ * The third form runs no import either. It adds the corrections for the 8-bit
+ * textures of the mod in --mod to the set in DIR, to publish them
+ * (restored_export.c). The log says which files to upload.
  *
  *   --source DIR     the installation
  *   --mod DIR        the mod folder. If it isn't empty, it must hold a mod
@@ -50,12 +57,21 @@
  *                    keep the original colors of the models' 8-bit
  *                    textures, with their banding and dithering
  *   --light-url URL  where the light packs are: a server address that starts
- *                    with https://, or a folder as --export-light makes. A
+ *                    with https://, or a folder that --export-light made. A
  *                    model that has its pack there gets the pack's light
  *                    and isn't baked (default: mod_import.baked_light_url
  *                    in the shipped config.yaml)
  *   --no-light-download
  *                    bake every light on this computer, and use no pack
+ *   --textures-url URL
+ *                    download the corrections for the 8-bit textures from
+ *                    here: an https:// server, or a folder that
+ *                    --export-textures made. The GPU restores the textures
+ *                    that have no corrections there (default:
+ *                    mod_import.restored_textures_url in the shipped
+ *                    config.yaml)
+ *   --no-textures-download
+ *                    restore every 8-bit texture on this computer
  *   --jobs N         models converted at once (default: half the CPU cores)
  *   --zstd-level N   zstd level of the models' textures, 1 to 22 (default 9)
  *   --only KEY       only import this model, named by its OPT name in lower
@@ -88,8 +104,11 @@ static int usage(void) {
 					"                      [--details] [--skip-cockpit-light] [--skip-interior-light]\n"
 					"                      [--skip-ship-light] [--skip-texture-restore] [--jobs N]\n"
 					"                      [--zstd-level N]\n"
-					"                      [--light-url URL] [--no-light-download] [--only KEY]...\n"
-					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n");
+					"                      [--light-url URL] [--no-light-download]\n"
+					"                      [--textures-url URL] [--no-textures-download]\n"
+					"                      [--only KEY]...\n"
+					"       xwa_mod_import --export-light DIR --mod DIR [--details] [--only KEY]...\n"
+					"       xwa_mod_import --export-textures DIR --mod DIR [--details]\n");
 	return 2;
 }
 
@@ -127,15 +146,15 @@ static bool configured_game(char* out, size_t cap) {
 	return found;
 }
 
-/* Reads mod_import.baked_light_url from the shipped config.yaml in the
- * resource folder into `out`. Returns false when it has none. */
-static bool configured_light_url(const char* resources, char* out, size_t cap) {
+/* Reads the download address mod_import.<key> from the shipped config.yaml in
+ * the resource folder into `out`. Returns false when it has none. */
+static bool configured_url(const char* resources, const char* key, char* out, size_t cap) {
 	char path[4096], err[512];
 	if (!PathFormat(path, sizeof path, "%s/remaster/config.yaml", resources))
 		return false;
 	cJSON* config = IsFile(path) ? YamlJson_Load(path, err, sizeof err) : NULL;
-	const cJSON* url = cJSON_GetObjectItemCaseSensitive(
-		cJSON_GetObjectItemCaseSensitive(config, "mod_import"), "baked_light_url");
+	const cJSON* url =
+		cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(config, "mod_import"), key);
 	const bool found =
 		cJSON_IsString(url) && url->valuestring[0] && PathFormat(out, cap, "%s", url->valuestring);
 	cJSON_Delete(config);
@@ -163,11 +182,13 @@ int main(int argc, char** argv) {
 									.bake_ship_light = true,
 									.restore_textures = true,
 									.download_light = true,
+									.download_textures = true,
 									.echo = echo };
 	/* The import's SDL lines then go to its log (import.h). */
 	Aeron_LogInstallOutput();
-	char game[4096], resources[4096], light_url[4096], name[256];
+	char game[4096], resources[4096], light_url[4096], textures_url[4096], name[256];
 	const char* export_light = NULL;
+	const char* export_textures = NULL;
 	char** only = calloc((size_t)argc, sizeof *only);
 	size_t only_count = 0;
 	if (!only)
@@ -203,6 +224,10 @@ int main(int argc, char** argv) {
 			options.download_light = false;
 			continue;
 		}
+		if (strcmp(arg, "--no-textures-download") == 0) {
+			options.download_textures = false;
+			continue;
+		}
 		if (!value) {
 			fprintf(stderr, "xwa_mod_import: %s needs a value\n", arg);
 			return usage();
@@ -222,8 +247,12 @@ int main(int argc, char** argv) {
 			options.previous = value;
 		else if (strcmp(arg, "--export-light") == 0)
 			export_light = value;
+		else if (strcmp(arg, "--export-textures") == 0)
+			export_textures = value;
 		else if (strcmp(arg, "--light-url") == 0)
 			options.light_url = value;
+		else if (strcmp(arg, "--textures-url") == 0)
+			options.textures_url = value;
 		else if (strcmp(arg, "--jobs") == 0 && parse_int(value, 1, 256, &options.jobs))
 			continue;
 		else if (strcmp(arg, "--zstd-level") == 0 && parse_int(value, 1, 22, &options.zstd_level))
@@ -244,6 +273,14 @@ int main(int argc, char** argv) {
 			return usage();
 		return XwaModImport_ExportLight(options.mod, export_light, options.only, only_count) ? 0 : 1;
 	}
+	if (!resource_folder(resources, sizeof resources))
+		return 1;
+	options.resources = resources;
+	if (export_textures) {
+		if (!options.mod)
+			return usage();
+		return XwaModImport_ExportTextures(options.mod, export_textures, resources) ? 0 : 1;
+	}
 	if (!options.source || !options.mod)
 		return usage();
 	if (!options.game) {
@@ -253,11 +290,11 @@ int main(int argc, char** argv) {
 		}
 		options.game = game;
 	}
-	if (!resource_folder(resources, sizeof resources))
-		return 1;
-	options.resources = resources;
-	if (!options.light_url && configured_light_url(resources, light_url, sizeof light_url))
+	if (!options.light_url && configured_url(resources, "baked_light_url", light_url, sizeof light_url))
 		options.light_url = light_url;
+	if (!options.textures_url &&
+		configured_url(resources, "restored_textures_url", textures_url, sizeof textures_url))
+		options.textures_url = textures_url;
 
 	XwaModImportInstall install;
 	char error[512];

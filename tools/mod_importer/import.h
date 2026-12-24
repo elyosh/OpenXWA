@@ -55,7 +55,11 @@ typedef struct XwaModImportOptions {
 	bool bake_cockpit_light;  /* bake the light from cockpit screens and lamps (slow) */
 	bool bake_interior_light; /* bake the light of hangars and tunnels from their lit surfaces */
 	bool bake_ship_light;     /* bake the light and the sky occlusion of the ships' hulls */
-	bool restore_textures;    /* restore the colors of the models' 8-bit textures on the GPU */
+	bool restore_textures;    /* restore the colors of the models' 8-bit textures */
+	/* Download texture corrections from `textures_url`, and only run the network
+	   on the textures that have none there (restored_set.h). */
+	bool download_textures;
+	const char* textures_url; /* points to a server or a folder (download.c), or is NULL */
 	/* Use the light packs in `light_url` instead of baking, for the models
 	   that have one there (light_source.c). */
 	bool download_light;
@@ -199,6 +203,12 @@ void XwaModImport_ReadLog(XwaModImportProgress* progress, unsigned long long* ne
  * be written. */
 bool XwaModImport_ExportLight(const char* mod, const char* folder, const char* const* only,
 							  size_t only_count);
+
+/* Adds the texture corrections of the imported mod `mod` to the set in
+ * `folder`, to publish them (restored_set.h). `resources` is OpenXWA's resource
+ * folder. Writes its messages to the tool log. Returns false when the export
+ * fails. */
+bool XwaModImport_ExportTextures(const char* mod, const char* folder, const char* resources);
 
 #ifdef __cplusplus
 }

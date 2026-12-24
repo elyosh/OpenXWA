@@ -1091,8 +1091,14 @@ projectiles:
 shadows:
   receiver_local_near_distance_m: 1.5
 mod_import:
-  # Where the mod importer downloads the baked light of the models from: a
-  # server address that starts with https://, or a folder. A model whose
-  # light isn't there is baked on this computer. Empty: the importer bakes
-  # every light on this computer.
+  # The mod importer downloads baked light from this address, which can be an
+  # https:// server or a folder. If the light of a model is missing there, the
+  # importer bakes it on this computer. Leave the address empty to turn the
+  # download off.
   baked_light_url: "https://aeron.totallyopen.org/openxwa/assets/light/"
+  # To restore the models' 8-bit textures, the mod importer downloads small
+  # corrections from this address and applies them to the mod's own textures.
+  # The address can be an https:// server or a folder. If a texture has no
+  # corrections there, the importer computes them on this computer. Leave the
+  # address empty to turn the download off.
+  restored_textures_url: "https://aeron.totallyopen.org/openxwa/assets/textures/"

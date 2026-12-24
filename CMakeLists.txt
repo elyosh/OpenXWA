@@ -61,7 +61,7 @@ set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
 # The updater downloads new builds, and the mod importer downloads the
-# models' baked light (tools/mod_importer/light_source.c).
+# models' baked light and texture corrections (tools/mod_importer/download.c).
 set(AERON_ENABLE_HTTP ON)
 # The updater is in every build, but only a build with XWA_UPDATE_CHANNEL
 # uses it.
@@ -783,6 +783,7 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/bake_xwau.c
         tools/mod_importer/bake_xwau_flight.c
         tools/mod_importer/copies.c
+        tools/mod_importer/download.c
         tools/mod_importer/effects.c
         tools/mod_importer/emissive_light.c
         tools/mod_importer/flipbook_effects.c
@@ -796,6 +797,9 @@ if(XWA_BUILD_MOD_IMPORTER)
         tools/mod_importer/log.c
         tools/mod_importer/models.c
         tools/mod_importer/restore_textures.c
+        tools/mod_importer/restored_export.c
+        tools/mod_importer/restored_file.c
+        tools/mod_importer/restored_set.c
         tools/mod_importer/reuse.c
         tools/mod_importer/ship_light.c
         tools/mod_importer/stock_formations.c

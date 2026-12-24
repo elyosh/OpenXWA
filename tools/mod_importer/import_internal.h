@@ -22,6 +22,15 @@
 
 struct AeronBcnGpu; /* bcn_gpu.h */
 typedef struct ImportReuse ImportReuse;
+
+/* Tracks the downloads of one kind of file (download.c). */
+typedef struct ImportDownloads {
+	const char* what;      /* starts a message, such as "The baked light" */
+	const char* without;   /* says in a sentence what the import does without these files */
+	volatile int stopped;  /* is set when the import stops asking the server */
+	volatile int failures; /* counts the failures in a row */
+} ImportDownloads;
+
 typedef struct ImportRestored ImportRestored;
 
 /* Which processor encodes the large BC7 textures. */
@@ -64,10 +73,7 @@ typedef struct ImportContext {
 	size_t denoiser_weights_size;
 	/* Hashes the denoiser's weights, for the keys of the light bakes. */
 	uint64_t denoiser_hash[2];
-	/* The state of the light pack downloads (light_source.c): whether they
-	   stopped for the rest of the import, and how many failed in a row. */
-	volatile int light_downloads_stopped;
-	volatile int light_download_failures;
+	ImportDownloads light_downloads; /* tracks the light packs (light_source.c) */
 	/* The faster processor for BC7. The first ImportGpuBc7_Begin measures it. */
 	ImportBc7Processor bc7_processor;
 } ImportContext;
@@ -305,6 +311,16 @@ bool ImportModels_Hash(ImportContext* ctx, const ImportModel* models, size_t cou
  * whether it reused them. */
 bool ImportModels_Reuse(ImportContext* ctx, ImportModel* models, size_t count, ImportHash hash);
 
+/* Finds the weights file `name` of a network. */
+bool Import_NetworkPath(const XwaModImportOptions* options, const char* name, char* out, size_t cap);
+
+/* Gets `file` from the address `base`, which is a server or a folder
+ * (download.c). Returns its bytes, which the caller frees, or NULL when it can't
+ * get them. The messages call the file `name`. Several threads can call it at
+ * the same time. */
+uint8_t* ImportDownload_Get(ImportContext* ctx, ImportDownloads* downloads, const char* base,
+							const char* file, size_t max_size, const char* name, size_t* size);
+
 /* Names the file that holds the restored 8-bit textures, for the next import
  * to reuse (restore_textures.c). The import writes it in its work folder, and
  * moves it to the mod folder when it completes. */
@@ -327,11 +343,9 @@ bool ImportTextures_HasPrevious(const ImportContext* ctx);
  * warning when it fails, because the mod works without them. */
 void ImportTextures_Keep(ImportContext* ctx);
 
-/* Restores the 8-bit textures of the models that the models phase converts
- * (restore_textures.c), and sets `*out` to the results. Copies the results
- * that an earlier import has, and restores the other textures on the GPU.
- * Sets the phase's total to these models. Returns false when the import has
- * to stop, such as when the GPU can't run the network. */
+/* Gets the restored 8-bit textures of the models that the models phase
+ * converts (restore_textures.c), and sets `*out` to the results. Sets the phase's total to these models.
+ * Returns false when the import has to stop, such as when the GPU can't run the network. */
 bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t count,
 						const ImportAuthoring* authoring, ImportRestored** out);
 /* Replaces the colors of an 8-bit texture that OptGltf_DecodeTexture just

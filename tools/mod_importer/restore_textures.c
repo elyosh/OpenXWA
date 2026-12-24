@@ -1,43 +1,32 @@
 /*
- * This file runs the "Restoring 8-bit textures" phase. Before the models
- * are converted, the texture restoration network
- * (aeron/tools/texture_restore) runs on the GPU on the models' 8-bit
- * textures. It removes the banding, dithering and color tints that the
- * 256-color palettes cause. A texture that several models share is restored
- * only once.
+ * This file runs the "Restoring 8-bit textures" phase, before the models are
+ * converted. A neural network (aeron/tools/texture_restore) removes the banding,
+ * dithering and color tints that the 256-color palettes cause in the models'
+ * textures.
  *
- * The results go to restored_textures.bin in the work folder. For each
- * texture, the file stores the difference between the restored colors and
- * the decoded colors, as three planes (red, green, blue) compressed with
- * zstd. During the models phase, ImportTextures_Restore reads them back and
+ * The network is slow on some GPUs. So the phase only runs it once for a
+ * texture that several models share, and not at all when it finds the result:
+ * - in the file of an earlier import. A mod keeps its file for the next import
+ *   (ImportTextures_Keep), and an import that stops leaves its file in the work
+ *   folder;
+ * - in the set that we publish for download (restored_set.h).
+ * A result only depends on the decoded texture and on the network, so another
+ * import can use it.
+ *
+ * The phase writes the results to restored_textures.bin in the work folder. This
+ * file and the published ones only hold corrections to the 8-bit textures
+ * (restored_file.h). Storing the results this way changes the colors slightly. The
+ * models always get the colors from the file, even when the network just made
+ * them, so they are the same with and without a download.
+ *
+ * During the models phase, ImportTextures_Restore decodes the results and
  * applies them to each 8-bit texture right after it is decoded. This way the
  * cooked models, the authoring files and the cockpit light bake all use the
  * restored colors. Alpha and lit texels still come from the palette indices.
  *
- * The network is slow on some GPUs, so the mod keeps the file for the next
- * import (ImportTextures_Keep). The restored colors only depend on the
- * decoded texture and on the network. An import that converts the models
- * again, such as after a new version of the cook, copies the results that it
- * needs from the previous import's file. Only the textures that the file
- * doesn't have run on the GPU. An import that stops leaves its file in the
- * work folder, and the next import uses it too.
- *
- * The file starts with a header, and has one record after another. All
- * values are little-endian:
- *
- *   header, 32 bytes:   "XWRT", FILE_VERSION, TEXTURE_RESTORE_VERSION, 0,
- *                       the hash of the network's weights (16 bytes)
- *   record, 32 bytes:   the hash of the decoded texture (16 bytes), its
- *                       width and height, the size of the data, and a check
- *                       of these 28 bytes
- *   the record's data:  one zstd frame with a checksum
- *
- * A file whose header differs from this import's is ignored. The file has no
- * table of its records, so the records of an import that stopped or crashed
- * can still be read, up to the first incomplete one.
- *
- * A few threads read the OPTs, decode their 8-bit textures and compress the
- * results. The GPU restores one texture at a time.
+ * A few threads read the OPTs, decode their 8-bit textures, download the
+ * published files and encode the network's results. Only one thread at a time
+ * uses the GPU.
  */
 
 #include <stdarg.h>
@@ -49,204 +38,152 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_iostream.h>
-#include <zstd.h>
 
-#include "aeron/byte_order.h"
 #include "aeron/sync.h"
 #include "aeron/time.h"
 #include "import_internal.h"
 #include "opt.h"
 #include "opt_gltf.h"
+#include "restored_codec.h"
+#include "restored_file.h"
+#include "restored_set.h"
 #include "texture_restore.h"
 
-#define XXH_INLINE_ALL
-#include "xxhash.h"
+/* The phase uses at most this many threads, so it also downloads at most this
+   many published files at once. */
+#define RESTORE_THREADS 6
+/* The models phase keeps the decoded colors of shared textures in up to this
+   much memory. This is enough to decode each texture of XWAU and TFTC only
+   once. */
+#define SHARED_COLORS_MAX ((size_t)256 << 20)
 
-/* zstd compresses the differences at this level. They are mostly noise, so
-   level 1 makes them smaller than levels 2 to 12 do, and is the fastest. */
-#define RESTORE_ZSTD_LEVEL 1
-/* Raise this number when the format of the file changes. */
-#define FILE_VERSION 1
-#define FILE_MAGIC "XWRT"
-#define HEADER_SIZE 32
-#define RECORD_SIZE 32
-/* At most this many threads read the OPTs. The GPU restores one texture at
-   a time, so a few threads are enough to keep it busy. */
-#define RESTORE_THREADS 3
-/* Marks the offset of a texture that is still being restored. */
-#define PENDING UINT64_MAX
+/* ---- Give the results to the models phase ------------------------------- */
 
-/* Each entry is a slot of an open-addressing hash table of textures. */
-typedef struct Entry {
-	XXH128_hash_t hash; /* covers the texture's size and decoded texels */
-	uint64_t offset;    /* is where its data starts in the file, or PENDING */
-	uint32_t size;      /* is the size of its compressed difference */
-	bool used;
-} Entry;
+/* Keeps the decoded colors of a texture that more models need. The list goes
+ * from the most recently used colors to the least recently used ones. */
+typedef struct RestoredShared {
+	struct RestoredShared *newer, *older;
+	RestoredEntry* entry;
+	uint8_t* rgba;
+	size_t size;
+} RestoredShared;
 
 struct ImportRestored {
-	char path[IMPORT_PATH_CAP];
-	Entry* slots;
-	size_t capacity; /* is a power of 2, at least 1024 */
-	size_t count;
+	RestoredTable* table;
+	/* `lock` guards the shared colors and the entries' `uses` in the models
+	   phase. */
+	AeronMutex* lock;
+	RestoredShared *newest, *oldest;
+	size_t shared_size;
 };
 
-/* Hashes a decoded texture. The seed holds its size. */
-static XXH128_hash_t texture_hash(uint32_t width, uint32_t height, const uint8_t* rgba) {
-	return XXH3_128bits_withSeed(rgba, (size_t)width * height * 4, (uint64_t)width << 32 | height);
+static void unlink_shared(ImportRestored* r, RestoredShared* s) {
+	*(s->newer ? &s->newer->older : &r->newest) = s->older;
+	*(s->older ? &s->older->newer : &r->oldest) = s->newer;
+	s->newer = s->older = NULL;
 }
 
-/* Returns the entry of `hash`, or the free slot where it would go. */
-static Entry* slot(const ImportRestored* r, XXH128_hash_t hash) {
-	size_t i = (size_t)hash.low64 & (r->capacity - 1);
-	while (r->slots[i].used && !XXH128_isEqual(r->slots[i].hash, hash))
-		i = (i + 1) & (r->capacity - 1);
-	return &r->slots[i];
+static void link_newest(ImportRestored* r, RestoredShared* s) {
+	s->older = r->newest;
+	*(r->newest ? &r->newest->newer : &r->oldest) = s;
+	r->newest = s;
 }
 
-/* Adds `hash` as a pending texture. The table grows to stay at most half full. */
-static bool insert(ImportRestored* r, XXH128_hash_t hash) {
-	if ((r->count + 1) * 2 > r->capacity) {
-		const size_t capacity = r->capacity * 2;
-		Entry* slots = calloc(capacity, sizeof *slots);
-		if (!slots)
-			return false;
-		Entry* old = r->slots;
-		const size_t old_capacity = r->capacity;
-		r->slots = slots;
-		r->capacity = capacity;
-		for (size_t i = 0; i < old_capacity; ++i)
-			if (old[i].used)
-				*slot(r, old[i].hash) = old[i];
-		free(old);
-	}
-	Entry* e = slot(r, hash);
-	*e = (Entry) { .hash = hash, .offset = PENDING, .used = true };
-	++r->count;
-	return true;
+static void free_shared(ImportRestored* r, RestoredShared* s) {
+	unlink_shared(r, s);
+	r->shared_size -= s->size;
+	s->entry->shared = NULL;
+	free(s->rgba);
+	free(s);
 }
 
 void ImportTextures_Free(ImportRestored* restored) {
 	if (!restored)
 		return;
-	free(restored->slots);
+	while (restored->newest)
+		free_shared(restored, restored->newest);
+	if (restored->lock)
+		Aeron_MutexDestroy(restored->lock);
+	RestoredTable_Free(restored->table);
 	free(restored);
 }
 
-/* Returns an empty table for the file `path`, or NULL when out of memory. */
-static ImportRestored* create_table(const char* path) {
+/* Returns empty results for the file `path`, or NULL when out of memory. */
+static ImportRestored* create_results(const char* path) {
 	ImportRestored* r = calloc(1, sizeof *r);
-	if (r && !(r->slots = calloc(1024, sizeof *r->slots))) {
-		free(r);
-		r = NULL;
-	}
-	if (r) {
-		r->capacity = 1024;
-		snprintf(r->path, sizeof r->path, "%s", path);
-	}
-	return r;
-}
-
-/* ---- The file ----------------------------------------------------------- */
-
-/* Makes the header of this import's file. */
-static void make_header(const ImportContext* ctx, uint8_t header[HEADER_SIZE]) {
-	const XXH128_hash_t weights = XXH3_128bits(ctx->restore_weights, ctx->restore_weights_size);
-	memcpy(header, FILE_MAGIC, 4);
-	Aeron_WriteU32Le(header + 4, FILE_VERSION);
-	Aeron_WriteU32Le(header + 8, TEXTURE_RESTORE_VERSION);
-	Aeron_WriteU32Le(header + 12, 0);
-	Aeron_WriteU64Le(header + 16, weights.low64);
-	Aeron_WriteU64Le(header + 24, weights.high64);
-}
-
-/* Returns the check of a record's header, which covers its first 28 bytes. */
-static uint32_t record_check(const uint8_t record[RECORD_SIZE]) {
-	return (uint32_t)XXH3_64bits(record, RECORD_SIZE - 4);
-}
-
-/* Opens a file of results for reading, after its header. Returns NULL when
- * there is no such file, or when another network or version made it. */
-static SDL_IOStream* open_file(const ImportContext* ctx, const char* path) {
-	uint8_t want[HEADER_SIZE], header[HEADER_SIZE];
-	SDL_IOStream* io = IsFile(path) ? SDL_IOFromFile(path, "rb") : NULL;
-	if (!io)
+	if (r && (!(r->table = RestoredTable_Create(path)) || !(r->lock = Aeron_MutexCreate()))) {
+		ImportTextures_Free(r);
 		return NULL;
-	make_header(ctx, want);
-	if (SDL_ReadIO(io, header, sizeof header) == sizeof header && memcmp(header, want, sizeof want) == 0)
-		return io;
-	SDL_CloseIO(io);
-	return NULL;
-}
-
-/* Reads the list of the results in the file `path`. Stops at the first
- * record that is damaged or incomplete, which an import that crashed can
- * leave. Returns NULL when the file can't be used. */
-static ImportRestored* load_file(const ImportContext* ctx, const char* path) {
-	SDL_IOStream* io = open_file(ctx, path);
-	const Sint64 file_size = io ? SDL_GetIOSize(io) : -1;
-	ImportRestored* r = file_size >= 0 ? create_table(path) : NULL;
-	uint64_t offset = HEADER_SIZE;
-	uint8_t record[RECORD_SIZE];
-	while (r && SDL_ReadIO(io, record, sizeof record) == sizeof record &&
-		   Aeron_ReadU32Le(record + 28) == record_check(record)) {
-		const XXH128_hash_t hash = { Aeron_ReadU64Le(record), Aeron_ReadU64Le(record + 8) };
-		const uint32_t size = Aeron_ReadU32Le(record + 24);
-		offset += RECORD_SIZE;
-		if (size > (uint64_t)file_size - offset || (!slot(r, hash)->used && !insert(r, hash)))
-			break;
-		Entry* e = slot(r, hash);
-		e->offset = offset;
-		e->size = size;
-		offset += size;
-		if (SDL_SeekIO(io, (Sint64)offset, SDL_IO_SEEK_SET) != (Sint64)offset)
-			break;
 	}
-	if (io)
-		SDL_CloseIO(io);
 	return r;
 }
 
-/* Reads the result `e` of a texture of `n` texels. `packed` gets its
- * compressed data, of e->size bytes, and `planes` its differences, of n * 3
- * bytes. Returns NULL, or the end of a message that says what is wrong with
- * the result. */
-static const char* read_result(const ImportRestored* r, const Entry* e, size_t n, uint8_t* packed,
-							   uint8_t* planes) {
-	SDL_IOStream* io = SDL_IOFromFile(r->path, "rb");
-	const bool read = io && SDL_SeekIO(io, (Sint64)e->offset, SDL_IO_SEEK_SET) == (Sint64)e->offset &&
-					  SDL_ReadIO(io, packed, e->size) == e->size;
-	if (io)
-		SDL_CloseIO(io);
-	if (!read)
-		return "can't be read from";
-	/* This also verifies the checksum of the frame. */
-	return ZSTD_decompress(planes, n * 3, packed, e->size) == n * 3 ? NULL : "are damaged in";
+/* Counts one use of a texture. When its colors are in memory, copies them to
+ * `rgba` and returns true. */
+static bool use_shared(ImportRestored* r, RestoredEntry* entry, uint8_t* rgba) {
+	Aeron_MutexLock(r->lock);
+	RestoredShared* s = entry->shared;
+	if (entry->uses)
+		--entry->uses;
+	if (s) {
+		memcpy(rgba, s->rgba, s->size);
+		if (entry->uses) {
+			unlink_shared(r, s);
+			link_newest(r, s);
+		} else {
+			free_shared(r, s);
+		}
+	}
+	Aeron_MutexUnlock(r->lock);
+	return s != NULL;
+}
+
+/* Keeps the colors `rgba` in memory if more models need them. Takes ownership
+ * of `rgba`. */
+static void keep_shared(ImportRestored* r, RestoredEntry* entry, uint8_t* rgba, size_t size) {
+	Aeron_MutexLock(r->lock);
+	RestoredShared* s =
+		entry->uses && !entry->shared && size <= SHARED_COLORS_MAX ? calloc(1, sizeof *s) : NULL;
+	if (s) {
+		while (r->shared_size + size > SHARED_COLORS_MAX)
+			free_shared(r, r->oldest);
+		s->entry = entry;
+		s->rgba = rgba;
+		s->size = size;
+		r->shared_size += size;
+		entry->shared = s;
+		link_newest(r, s);
+	}
+	Aeron_MutexUnlock(r->lock);
+	if (!s)
+		free(rgba);
 }
 
 bool ImportTextures_Restore(void* context, const opt_texture_t* t, uint8_t* rgba) {
-	const ImportRestored* r = context;
+	ImportRestored* r = context;
 	const uint32_t width = (uint32_t)t->width, height = (uint32_t)t->height;
-	const size_t n = (size_t)width * height;
-	const Entry* e = slot(r, texture_hash(width, height, rgba));
-	if (!e->used || e->offset == PENDING) {
+	const size_t size = (size_t)width * height * 4;
+	RestoredEntry* entry = RestoredTable_Find(r->table, RestoredFile_Hash(width, height, rgba));
+	if (!entry || !entry->ready) {
 		ToolLog_Write(TOOL_LOG_ERROR, "Texture %s isn't among the restored textures", t->name);
 		return false;
 	}
-	uint8_t* packed = malloc(e->size ? e->size : 1);
-	uint8_t* planes = malloc(n * 3);
-	const char* problem = NULL;
-	const bool ok = packed && planes && !(problem = read_result(r, e, n, packed, planes));
-	if (problem)
-		ToolLog_Write(TOOL_LOG_ERROR, "The restored colors of texture %s %s %s", t->name, problem, r->path);
-	for (size_t i = 0; ok && i < n; ++i) {
-		rgba[i * 4 + 0] = (uint8_t)(rgba[i * 4 + 0] + planes[i]);
-		rgba[i * 4 + 1] = (uint8_t)(rgba[i * 4 + 1] + planes[n + i]);
-		rgba[i * 4 + 2] = (uint8_t)(rgba[i * 4 + 2] + planes[2 * n + i]);
+	if (use_shared(r, entry, rgba))
+		return true;
+	uint8_t* data = RestoredTable_Read(r->table, entry);
+	uint8_t* restored = data ? malloc(size) : NULL;
+	if (!restored || !aeron_restored_decode(rgba, restored, width, height, data, entry->record.size) ||
+		RestoredFile_Check(restored, size) != entry->record.color_check) {
+		ToolLog_Write(TOOL_LOG_ERROR, "The restored colors of texture %s can't be read from %s", t->name,
+					  r->table->path);
+		free(data);
+		free(restored);
+		return false;
 	}
-	free(packed);
-	free(planes);
-	return ok;
+	free(data);
+	memcpy(rgba, restored, size);
+	keep_shared(r, entry, restored, size);
+	return true;
 }
 
 /* ---- The files of earlier imports --------------------------------------- */
@@ -258,6 +195,10 @@ enum {
 	FILE_STOPPED,  /* in the work folder, when the last import stopped */
 	FILE_COUNT
 };
+
+static void make_header(const ImportContext* ctx, uint8_t header[RESTORED_HEADER_SIZE]) {
+	RestoredFile_Header(ctx->restore_weights, ctx->restore_weights_size, header);
+}
 
 /* Sets `paths` to where these files would be. A path is "" when this import
  * can't have that file. */
@@ -272,11 +213,9 @@ static void find_files(const ImportContext* ctx, char paths[FILE_COUNT][IMPORT_P
 
 /* Returns whether the file `path` has results that this import can use. */
 static bool usable(const ImportContext* ctx, const char* path) {
-	SDL_IOStream* io = open_file(ctx, path);
-	const bool found = io && SDL_GetIOSize(io) > HEADER_SIZE;
-	if (io)
-		SDL_CloseIO(io);
-	return found;
+	uint8_t header[RESTORED_HEADER_SIZE];
+	make_header(ctx, header);
+	return RestoredFile_Usable(header, path);
 }
 
 static uint64_t file_size_of(const char* path) {
@@ -334,6 +273,14 @@ void ImportTextures_Keep(ImportContext* ctx) {
 
 /* ---- The phase ---------------------------------------------------------- */
 
+/* Says where a result came from. */
+typedef enum ResultSource {
+	RESULT_EARLIER,    /* copied from an earlier import */
+	RESULT_DOWNLOADED, /* copied from the published set */
+	RESULT_RESTORED,   /* made on the GPU */
+	RESULT_SOURCES,
+} ResultSource;
+
 typedef struct Phase {
 	ImportContext* ctx;
 	ImportRestored* restored;
@@ -343,8 +290,9 @@ typedef struct Phase {
 	volatile int done_kb;
 	int total_kb;
 	/* Hold the results of earlier imports, or NULL. */
-	ImportRestored* previous[FILE_COUNT];
-	/* The first texture that has no earlier result opens the GPU. gpu_lock
+	RestoredTable* previous[FILE_COUNT];
+	RestoredSet* set; /* gives the published results, or is NULL when the import doesn't use them */
+	/* The first texture that has no result anywhere opens the GPU. gpu_lock
 	   guards it and gpu_us, which counts the time on the GPU. */
 	AeronTextureRestore* gpu;
 	AeronMutex* gpu_lock;
@@ -352,11 +300,9 @@ typedef struct Phase {
 	/* `lock` guards the table, the file, the counts and the failure. */
 	AeronMutex* lock;
 	SDL_IOStream* file;
-	uint64_t file_size;
-	bool file_broken;                         /* a write failed, so nothing more is written */
-	uint64_t textures, texels;                /* count the models' 8-bit textures */
-	uint64_t restored_count, restored_texels; /* count the textures that the GPU restored */
-	uint64_t reused_count, reused_texels;     /* count the textures that an earlier import restored */
+	bool file_broken;          /* a write failed, so nothing more is written */
+	uint64_t textures, texels; /* count the models' 8-bit textures */
+	uint64_t source_textures[RESULT_SOURCES], source_texels[RESULT_SOURCES];
 	volatile int failed;
 	char error[512];
 } Phase;
@@ -376,59 +322,51 @@ UTIL_PRINTF(2, 3) static void phase_fail(Phase* p, const char* format, ...) {
 
 static bool phase_stop(Phase* p) { return Aeron_AtomicLoad(&p->failed) || Import_ShouldStop(p->ctx); }
 
-/* Writes the result of a texture to the file: its data `packed`, of `size`
- * bytes. `reused` says that it comes from an earlier import. */
-static void write_result(Phase* p, XXH128_hash_t hash, uint32_t width, uint32_t height, const uint8_t* packed,
-						 uint32_t size, bool reused) {
-	const uint64_t texels = (uint64_t)width * height;
-	uint8_t record[RECORD_SIZE];
-	Aeron_WriteU64Le(record, hash.low64);
-	Aeron_WriteU64Le(record + 8, hash.high64);
-	Aeron_WriteU32Le(record + 16, width);
-	Aeron_WriteU32Le(record + 20, height);
-	Aeron_WriteU32Le(record + 24, size);
-	Aeron_WriteU32Le(record + 28, record_check(record));
+/* Writes the record and the data of a texture to the file. */
+static void write_result(Phase* p, const RestoredRecord* record, const uint8_t* data, ResultSource source) {
+	uint8_t packed[RESTORED_RECORD_SIZE];
+	RestoredFile_PackRecord(record, packed);
 	Aeron_MutexLock(p->lock);
-	const bool written = !p->file_broken && SDL_WriteIO(p->file, record, sizeof record) == sizeof record &&
-						 SDL_WriteIO(p->file, packed, size) == size;
+	const bool written = !p->file_broken && SDL_WriteIO(p->file, packed, sizeof packed) == sizeof packed &&
+						 SDL_WriteIO(p->file, data, record->size) == record->size;
 	p->file_broken = !written;
 	if (written) {
-		Entry* e = slot(p->restored, hash);
-		e->offset = p->file_size + RECORD_SIZE;
-		e->size = size;
-		p->file_size += RECORD_SIZE + (uint64_t)size;
-		*(reused ? &p->reused_count : &p->restored_count) += 1;
-		*(reused ? &p->reused_texels : &p->restored_texels) += texels;
+		RestoredTable* table = p->restored->table;
+		RestoredEntry* entry = RestoredTable_Find(table, record->hash);
+		entry->record = *record;
+		entry->offset = table->end + RESTORED_RECORD_SIZE;
+		entry->ready = true;
+		table->end = entry->offset + record->size;
+		p->source_textures[source] += 1;
+		p->source_texels[source] += (uint64_t)record->width * record->height;
 	}
 	Aeron_MutexUnlock(p->lock);
 	if (!written)
-		phase_fail(p, "%s can't be written", p->restored->path);
+		phase_fail(p, "%s can't be written", p->restored->table->path);
 }
 
-/* Copies the result of a texture from the file of an earlier import. Returns
- * false when no file has it, or when it is damaged there. */
-static bool copy_result(Phase* p, XXH128_hash_t hash, uint32_t width, uint32_t height) {
-	const size_t n = (size_t)width * height;
-	bool copied = false;
-	for (int i = 0; i < FILE_COUNT && !copied; ++i) {
-		const ImportRestored* r = p->previous[i];
-		const Entry* e = r ? slot(r, hash) : NULL;
-		if (!e || !e->used)
-			continue;
-		uint8_t* packed = malloc(e->size ? e->size : 1);
-		uint8_t* planes = malloc(n * 3);
-		if (packed && planes) {
-			const char* problem = read_result(r, e, n, packed, planes);
-			if (problem)
-				ToolLog_Write(TOOL_LOG_DETAIL, "The restored colors of a texture %s %s", problem, r->path);
-			copied = !problem;
-		}
-		free(planes);
-		if (copied)
-			write_result(p, hash, width, height, packed, e->size, true);
-		free(packed);
-	}
-	return copied;
+/* Copies the result of a texture from `table`, which can be NULL. Returns
+ * false when the table doesn't have it, or when its data is damaged. */
+static bool copy_result(Phase* p, const RestoredTable* table, RestoredHash hash, ResultSource source) {
+	const RestoredEntry* entry = table ? RestoredTable_Find(table, hash) : NULL;
+	if (!entry)
+		return false;
+	uint8_t* data = RestoredTable_Read(table, entry);
+	if (data)
+		write_result(p, &entry->record, data, source);
+	else
+		ToolLog_Write(TOOL_LOG_DETAIL, "The restored colors of a texture can't be read from %s", table->path);
+	free(data);
+	return data != NULL;
+}
+
+/* Copies the result of a texture from an earlier import, or else from the
+ * published set. Returns false when neither has it. */
+static bool find_result(Phase* p, RestoredHash hash) {
+	for (int i = 0; i < FILE_COUNT; ++i)
+		if (copy_result(p, p->previous[i], hash, RESULT_EARLIER))
+			return true;
+	return p->set && copy_result(p, RestoredSet_Find(p->set, hash), hash, RESULT_DOWNLOADED);
 }
 
 /* Runs the network on the colors of `rgba`. Opens the GPU the first time. */
@@ -459,68 +397,66 @@ static bool run_network(Phase* p, uint8_t* rgba, uint32_t width, uint32_t height
 	return ok;
 }
 
-/* Compresses `size` bytes into one zstd frame with a checksum. Returns the
- * frame, which the caller frees, or NULL when out of memory. */
-static uint8_t* compress(const uint8_t* bytes, size_t size, uint32_t* packed_size) {
-	const size_t bound = ZSTD_compressBound(size);
-	uint8_t* packed = malloc(bound);
-	ZSTD_CCtx* zstd = packed ? ZSTD_createCCtx() : NULL;
-	size_t written = 0;
-	const bool ok =
-		zstd && !ZSTD_isError(ZSTD_CCtx_setParameter(zstd, ZSTD_c_compressionLevel, RESTORE_ZSTD_LEVEL)) &&
-		!ZSTD_isError(ZSTD_CCtx_setParameter(zstd, ZSTD_c_checksumFlag, 1)) &&
-		!ZSTD_isError(written = ZSTD_compress2(zstd, packed, bound, bytes, size)) && written <= UINT32_MAX;
-	ZSTD_freeCCtx(zstd);
-	if (!ok) {
-		free(packed);
-		return NULL;
-	}
-	*packed_size = (uint32_t)written;
-	return packed;
-}
-
-/* Writes the result of the decoded texture `rgba` to the file: from an
- * earlier import, or else from the GPU. Skips a texture that another model
- * already has. */
-static void restore_texture(Phase* p, uint32_t width, uint32_t height, const uint8_t* rgba) {
-	const size_t n = (size_t)width * height;
-	const XXH128_hash_t hash = texture_hash(width, height, rgba);
-	Aeron_MutexLock(p->lock);
-	p->textures++;
-	p->texels += n;
-	const bool known = slot(p->restored, hash)->used;
-	const bool added = known || insert(p->restored, hash);
-	Aeron_MutexUnlock(p->lock);
-	if (!added)
-		phase_fail(p, "the computer ran out of memory");
-	if (known || !added || copy_result(p, hash, width, height))
-		return;
-
-	uint8_t* restored = malloc(n * 4);
+/* Restores a texture on the GPU, and writes the result to the file. `rgba` is
+ * the decoded texture. */
+static void restore_on_gpu(Phase* p, RestoredHash hash, uint32_t width, uint32_t height,
+						   const uint8_t* rgba) {
+	const size_t size = (size_t)width * height * 4;
+	uint8_t* restored = malloc(size);
 	if (!restored) {
 		phase_fail(p, "the computer ran out of memory");
 		return;
 	}
-	memcpy(restored, rgba, n * 4);
-	if (!run_network(p, restored, width, height)) {
-		free(restored);
-		return;
-	}
-	uint8_t* planes = malloc(n * 3);
-	for (size_t i = 0; planes && i < n; ++i) {
-		planes[i] = (uint8_t)(restored[i * 4 + 0] - rgba[i * 4 + 0]);
-		planes[n + i] = (uint8_t)(restored[i * 4 + 1] - rgba[i * 4 + 1]);
-		planes[2 * n + i] = (uint8_t)(restored[i * 4 + 2] - rgba[i * 4 + 2]);
+	memcpy(restored, rgba, size);
+	if (run_network(p, restored, width, height)) {
+		size_t data_size = 0;
+		uint8_t* data = aeron_restored_encode(rgba, restored, width, height, &data_size);
+		if (data && data_size <= UINT32_MAX) {
+			const RestoredRecord record = {
+				.hash = hash,
+				.width = width,
+				.height = height,
+				.size = (uint32_t)data_size,
+				.data_check = RestoredFile_Check(data, data_size),
+				.color_check = RestoredFile_Check(restored, size),
+			};
+			write_result(p, &record, data, RESULT_RESTORED);
+		} else {
+			phase_fail(p, "the computer ran out of memory");
+		}
+		free(data);
 	}
 	free(restored);
-	uint32_t size = 0;
-	uint8_t* packed = planes ? compress(planes, n * 3, &size) : NULL;
-	free(planes);
-	if (packed)
-		write_result(p, hash, width, height, packed, size, false);
-	else
+}
+
+/* Finds or makes the result of the decoded texture `rgba`, and writes it to the
+ * file. When another model already has this texture, only counts it. */
+static void restore_texture(Phase* p, uint32_t width, uint32_t height, const uint8_t* rgba) {
+	const RestoredHash hash = RestoredFile_Hash(width, height, rgba);
+	RestoredTable* table = p->restored->table;
+	Aeron_MutexLock(p->lock);
+	p->textures++;
+	p->texels += (uint64_t)width * height;
+	RestoredEntry* entry = RestoredTable_Find(table, hash);
+	const bool known = entry != NULL;
+	if (!known)
+		entry = RestoredTable_Add(table, hash);
+	if (entry)
+		entry->uses++;
+	Aeron_MutexUnlock(p->lock);
+	if (!entry)
 		phase_fail(p, "the computer ran out of memory");
-	free(packed);
+	else if (!known && !find_result(p, hash))
+		restore_on_gpu(p, hash, width, height, rgba);
+}
+
+/* Returns the progress of the phase, from 0 to 1000. With the published set,
+ * the downloads take almost all the time, and the first models start them all.
+ * So the downloads count for most of the progress. */
+static int phase_weight(Phase* p) {
+	const int models = (int)((long long)Aeron_AtomicLoad(&p->done_kb) * 1000 / p->total_kb);
+	const int files = p->set ? RestoredSet_Progress(p->set) : -1;
+	return files < 0 ? models : (files * 9 + models) / 10;
 }
 
 /* Restores the 8-bit textures of one model. Skips an OPT that doesn't
@@ -541,6 +477,7 @@ static void restore_model(Phase* p, const ImportModel* model) {
 		if (rgba)
 			restore_texture(p, (uint32_t)t->width, (uint32_t)t->height, rgba);
 		free(rgba);
+		Import_Advance(p->ctx, 0, phase_weight(p));
 	}
 	opt_free(opt);
 }
@@ -553,9 +490,8 @@ static int worker(void* user) {
 			break;
 		const ImportModel* model = p->order[index];
 		restore_model(p, model);
-		const int kb = (int)(model->size / 1024) + 1;
-		const int done = Aeron_AtomicAdd(&p->done_kb, kb) + kb;
-		Import_Advance(p->ctx, 1, (int)((long long)done * 1000 / p->total_kb));
+		Aeron_AtomicAdd(&p->done_kb, (int)(model->size / 1024) + 1);
+		Import_Advance(p->ctx, 1, phase_weight(p));
 	}
 	return 0;
 }
@@ -576,31 +512,37 @@ static bool converted(const ImportModel* model, const ImportAuthoring* authoring
 						  ImportAuthoring_State(authoring, rel) != IMPORT_AUTHORING_EDITED);
 }
 
-/* Logs what the phase did, in `seconds`. */
-static void log_results(const Phase* p, double seconds) {
-	if (p->restored_count)
+/* Logs how many textures came from each source. */
+static void log_results(const Phase* p) {
+	const uint64_t *textures = p->source_textures, *texels = p->source_texels;
+	uint64_t copies = p->textures, copied_texels = p->texels;
+	for (int i = 0; i < RESULT_SOURCES; ++i) {
+		copies -= textures[i];
+		copied_texels -= texels[i];
+	}
+	if (textures[RESULT_EARLIER])
 		ToolLog_Write(
 			TOOL_LOG_INFO,
-			"Restored %llu 8-bit textures (%.0f million texels) in %.1f s, %.1f s of it on the GPU.",
-			(unsigned long long)p->restored_count, p->restored_texels / 1e6, seconds, p->gpu_us / 1e6);
-	if (p->reused_count)
+			"Reused corrections for %llu 8-bit textures (%.0f million texels) from an earlier import.",
+			(unsigned long long)textures[RESULT_EARLIER], texels[RESULT_EARLIER] / 1e6);
+	if (textures[RESULT_DOWNLOADED])
 		ToolLog_Write(TOOL_LOG_INFO,
-					  "Reused %llu restored 8-bit textures (%.0f million texels) from an earlier import.",
-					  (unsigned long long)p->reused_count, p->reused_texels / 1e6);
-	const uint64_t copies = p->textures - p->restored_count - p->reused_count;
+					  "Downloaded corrections for %llu 8-bit textures (%.0f million texels, %.0f MB).",
+					  (unsigned long long)textures[RESULT_DOWNLOADED], texels[RESULT_DOWNLOADED] / 1e6,
+					  RestoredSet_DownloadedBytes(p->set) / 1e6);
+	if (textures[RESULT_RESTORED])
+		ToolLog_Write(
+			TOOL_LOG_INFO, "Restored %llu 8-bit textures (%.0f million texels) on the GPU in %.1f s.",
+			(unsigned long long)textures[RESULT_RESTORED], texels[RESULT_RESTORED] / 1e6, p->gpu_us / 1e6);
 	if (copies)
 		ToolLog_Write(TOOL_LOG_DETAIL, "%llu more 8-bit textures (%.0f million texels) are copies of these.",
-					  (unsigned long long)copies, (p->texels - p->restored_texels - p->reused_texels) / 1e6);
-	ToolLog_Write(TOOL_LOG_DETAIL, "The restored 8-bit textures take %.0f MB.", p->file_size / 1e6);
+					  (unsigned long long)copies, copied_texels / 1e6);
+	ToolLog_Write(TOOL_LOG_DETAIL, IMPORT_RESTORED_FILE " takes %.0f MB.", p->restored->table->end / 1e6);
 }
 
-/* Creates the file of this import's results, with its header. */
-static bool create_file(Phase* p) {
-	uint8_t header[HEADER_SIZE];
-	make_header(p->ctx, header);
-	p->file = SDL_IOFromFile(p->restored->path, "wb");
-	p->file_size = HEADER_SIZE;
-	return p->file && SDL_WriteIO(p->file, header, sizeof header) == sizeof header;
+static bool create_file(Phase* p, const uint8_t header[RESTORED_HEADER_SIZE]) {
+	p->file = SDL_IOFromFile(p->restored->table->path, "wb");
+	return p->file && SDL_WriteIO(p->file, header, RESTORED_HEADER_SIZE) == RESTORED_HEADER_SIZE;
 }
 
 bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t count,
@@ -612,7 +554,7 @@ bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t co
 		Import_Failed(ctx, "The path of the work folder %s is too long.", ctx->work);
 		return false;
 	}
-	p.restored = create_table(path);
+	p.restored = create_results(path);
 	p.order = calloc(count ? count : 1, sizeof *p.order);
 	p.lock = Aeron_MutexCreate();
 	p.gpu_lock = Aeron_MutexCreate();
@@ -628,17 +570,19 @@ bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t co
 	if (ok && p.count) {
 		qsort(p.order, p.count, sizeof *p.order, compare_sizes);
 		Aeron_AtomicStore(&ctx->progress->total, (int)p.count);
+		uint8_t header[RESTORED_HEADER_SIZE];
+		make_header(ctx, header);
 		find_files(ctx, paths);
 		for (int i = 0; i < FILE_COUNT; ++i)
-			p.previous[i] = paths[i][0] ? load_file(ctx, paths[i]) : NULL;
-		if (!create_file(&p)) {
+			p.previous[i] = paths[i][0] ? RestoredTable_Load(header, paths[i]) : NULL;
+		p.set = RestoredSet_Enabled(ctx) ? RestoredSet_Open(ctx, header) : NULL;
+		if (!create_file(&p, header)) {
 			Import_Failed(ctx, "%s can't be created: %s.", path, SDL_GetError());
 			ok = false;
 		}
 	}
 	if (ok && p.count) {
 		ToolLog_Write(TOOL_LOG_DETAIL, "Restoring the 8-bit textures of %zu models", p.count);
-		const uint64_t start = Aeron_NowUs();
 		/* Any thread can open the GPU, which needs SDL's video subsystem.
 		   macOS only starts it on the program's first thread, which this one
 		   is in the command-line importer, so it starts here. If it can't
@@ -662,13 +606,14 @@ bool ImportTextures_Run(ImportContext* ctx, const ImportModel* models, size_t co
 			Import_Failed(ctx, "The 8-bit textures couldn't be restored: %s.", p.error);
 			ok = false;
 		} else if (!Import_ShouldStop(ctx)) {
-			log_results(&p, (double)(Aeron_NowUs() - start) / 1e6);
+			log_results(&p);
 		}
 	}
 	if (p.file)
 		SDL_CloseIO(p.file);
 	for (int i = 0; i < FILE_COUNT; ++i)
-		ImportTextures_Free(p.previous[i]);
+		RestoredTable_Free(p.previous[i]);
+	RestoredSet_Close(p.set);
 	if (p.lock)
 		Aeron_MutexDestroy(p.lock);
 	if (p.gpu_lock)

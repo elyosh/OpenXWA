@@ -29,6 +29,7 @@
 #include "ktx2_writer.h"
 #include "material_checks.h"
 #include "model_conversion.h"
+#include "restored_set.h"
 #include "stock_tables.h"
 #include "texture_restore.h"
 #include "xwa_app/mod_format.h"
@@ -57,26 +58,27 @@
  * them to the computer's speed. The import log shows each phase's estimate
  * next to its time.
  *
- * The two download rates aren't measured. They are the time to download an
- * average light pack of XWAU2025 at 6 MiB/s, which is about 50 Mbit/s. The
- * real connection can be much faster or slower, so time_left_ms corrects
- * them from the speed of the first downloads. */
+ * The download costs aren't measured. They assume a speed of 6 MiB/s, which is
+ * about 50 Mbit/s. The real connection can be much faster or slower, so
+ * time_left_ms corrects the costs of the light packs from the speed of the
+ * first ones. */
 enum {
-	COST_TEXTURES_MS = 63,            /* texture restoration, per MB of the OPTs to convert */
-	COST_TEXTURES_REUSED_MS = 2,      /* the same when an earlier import restored the textures */
-	COST_MODEL_MS = 113,              /* models phase, per model */
-	COST_EFFECTS_MS = 36,             /* effects phase, per model */
-	COST_LIGHT_MS = 13500,            /* emissive light phase, per cockpit or gunner seat that is baked */
-	COST_LIGHT_DOWNLOAD_MS = 2250,    /* the same when the light is downloaded: a pack of 13.5 MiB */
-	COST_SKYBOX_MS = 1050,            /* per line of the skybox list (one sky or overlay) */
-	COST_MENU_ART_MS = 30,            /* per MB of the .dat files of Frontres */
-	COST_FLIGHT_ART_MS = 21,          /* per MB of the .dat files of Resdata, flipbooks included */
-	COST_CRAFT_MS = 500,              /* the whole phase */
-	COST_MISSIONS_MS = 4000,          /* the whole phase */
-	COST_HANGARS_MS = 500,            /* the whole phase */
-	COST_INTERIOR_MS = 4100,          /* interior light phase, per hangar that is baked */
-	COST_INTERIOR_DOWNLOAD_MS = 1270, /* the same when the light is downloaded: a pack of 7.6 MiB */
-	COST_COPIES_MS = 1500,            /* the whole phase */
+	COST_TEXTURES_MS = 63,             /* texture restoration, per MB of the OPTs to convert */
+	COST_TEXTURES_REUSED_MS = 2,       /* the same when an earlier import restored the textures */
+	COST_TEXTURES_DOWNLOAD_MS = 30000, /* the whole phase downloads 190 MB */
+	COST_MODEL_MS = 113,               /* models phase, per model */
+	COST_EFFECTS_MS = 36,              /* effects phase, per model */
+	COST_LIGHT_MS = 13500,             /* emissive light phase, per cockpit or gunner seat that is baked */
+	COST_LIGHT_DOWNLOAD_MS = 2250,     /* the same when the light is downloaded: a pack of 13.5 MiB */
+	COST_SKYBOX_MS = 1050,             /* per line of the skybox list (one sky or overlay) */
+	COST_MENU_ART_MS = 30,             /* per MB of the .dat files of Frontres */
+	COST_FLIGHT_ART_MS = 21,           /* per MB of the .dat files of Resdata, flipbooks included */
+	COST_CRAFT_MS = 500,               /* the whole phase */
+	COST_MISSIONS_MS = 4000,           /* the whole phase */
+	COST_HANGARS_MS = 500,             /* the whole phase */
+	COST_INTERIOR_MS = 4100,           /* interior light phase, per hangar that is baked */
+	COST_INTERIOR_DOWNLOAD_MS = 1270,  /* the same when the light is downloaded: a pack of 7.6 MiB */
+	COST_COPIES_MS = 1500,             /* the whole phase */
 	/* A tunnel is larger than a hangar, so its interior light costs more to
 	 * bake. Its pack is about 12 MiB. */
 	COST_TUNNEL_MS = 18000,
@@ -126,8 +128,8 @@ const char* XwaModImport_PhaseName(XwaModImportPhase phase) {
  * - PACE_CPU: the phases that run on the CPU.
  * - PACE_LIGHT: the three light phases. Their speed is the connection's when
  *   the light is downloaded, and the GPU's when it is baked.
- * - PACE_NONE: the texture restoration. It runs on the GPU, and is the only
- *   phase that does the work it does. */
+ * - PACE_NONE: the texture restoration. It downloads corrections or runs the
+ *   network on the GPU, and is the only phase that does this work. */
 enum { PACE_NONE = -1, PACE_CPU, PACE_LIGHT, PACE_COUNT };
 
 static int phase_pace(int phase) {
@@ -492,10 +494,9 @@ static bool inside(const char* path, const char* dir) {
 	return strncmp(path, dir, length) == 0 && (path[length] == '\0' || path[length] == '/');
 }
 
-/* Finds the weights file `name` of a network. Looks in the importer's
- * resources/aeron/networks/ folder first, then beside the program
- * (cnn_network_path), where a build folder has it. */
-static bool network_path(const XwaModImportOptions* options, const char* name, char* out, size_t cap) {
+/* Looks in the importer's resources/aeron/networks/ folder first, then beside
+ * the program (cnn_network_path), where a build folder has it. */
+bool Import_NetworkPath(const XwaModImportOptions* options, const char* name, char* out, size_t cap) {
 	return (options->resources && PathFormat(out, cap, "%s/aeron/networks/%s", options->resources, name) &&
 			IsFile(out)) ||
 		   cnn_network_path(name, out, cap);
@@ -538,7 +539,7 @@ XwaModImportCheck XwaModImport_Check(const XwaModImportOptions* options, char* e
 	const char* const networks[] = { options->restore_textures ? TEXTURE_RESTORE_WEIGHTS : NULL,
 									 denoiser ? AERON_EMISSIVE_LIGHT_DENOISER : NULL };
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
-		if (networks[i] && !network_path(options, networks[i], path, sizeof path)) {
+		if (networks[i] && !Import_NetworkPath(options, networks[i], path, sizeof path)) {
 			snprintf(error, error_cap,
 					 "The importer's resources/aeron/networks/%s file is missing. Reinstall OpenXWA.",
 					 networks[i]);
@@ -1073,13 +1074,13 @@ static bool sky_step(const char* line, size_t length, char* out, size_t cap) {
  * `reused`. A baked light costs nothing when the models were reused and the
  * previous import made it. Otherwise the estimate counts it as baked again,
  * because it isn't known in advance whether it can be reused. When an
- * earlier import left restored textures, the estimate takes it that they are
- * all there.
+ * earlier import left texture corrections, the estimate assumes that it has them
+ * all. Otherwise it assumes that the server has them all, if the import can
+ * download them.
  *
  * When the import downloads the light packs, a light costs a download, and
- * a bake otherwise. The estimate takes it that the server has every pack,
- * because the packs that it has aren't known before the models are
- * converted. */
+ * a bake otherwise. The estimate assumes that the server has every pack,
+ * because the import only finds out when it has converted the models. */
 static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t model_count, bool skyboxes,
 						   bool reused) {
 	const char* source = ctx->options->source;
@@ -1106,8 +1107,10 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 	for (size_t i = 0; !reused && ctx->options->restore_textures && i < model_count; ++i)
 		opt_mb += models[i].opt ? models[i].size : 0;
 	opt_mb /= 1000000;
-	const int texture_ms =
-		opt_mb && ImportTextures_HasPrevious(ctx) ? COST_TEXTURES_REUSED_MS : COST_TEXTURES_MS;
+	const bool has_textures = opt_mb && ImportTextures_HasPrevious(ctx);
+	long long textures_ms = opt_mb * (has_textures ? COST_TEXTURES_REUSED_MS : COST_TEXTURES_MS);
+	if (opt_mb && !has_textures && RestoredSet_Enabled(ctx))
+		textures_ms = COST_TEXTURES_DOWNLOAD_MS;
 	long long lit_models = 0;
 	for (size_t i = 0; ctx->options->bake_cockpit_light && i < model_count; ++i) {
 		const char* key = models[i].key;
@@ -1134,7 +1137,7 @@ static void estimate_costs(ImportContext* ctx, const ImportModel* models, size_t
 		ctx->options->bake_ship_light ? ImportShipLight_Count(ctx, models, model_count, reused) : 0;
 	const long long ship_ms = download ? COST_SHIP_DOWNLOAD_MS : COST_SHIP_MS;
 	const long long costs[XWA_MOD_IMPORT_PHASE_COUNT] = {
-		[XWA_MOD_IMPORT_TEXTURES] = opt_mb * texture_ms,
+		[XWA_MOD_IMPORT_TEXTURES] = textures_ms,
 		[XWA_MOD_IMPORT_MODELS] = reused ? 0 : (long long)model_count * COST_MODEL_MS,
 		[XWA_MOD_IMPORT_EFFECTS] = (long long)model_count * COST_EFFECTS_MS,
 		[XWA_MOD_IMPORT_EMISSIVE_LIGHT] = lit_models * light_ms,
@@ -1526,7 +1529,7 @@ static bool read_networks(ImportContext* ctx) {
 	for (size_t i = 0; i < sizeof networks / sizeof *networks; ++i) {
 		if (!networks[i].used)
 			continue;
-		if (!network_path(options, networks[i].name, path, sizeof path) ||
+		if (!Import_NetworkPath(options, networks[i].name, path, sizeof path) ||
 			!(*networks[i].bytes = ReadWholeFile(path, networks[i].size))) {
 			Import_Failed(ctx, "The network weights file %s can't be read. Reinstall OpenXWA.",
 						  networks[i].name);
@@ -1696,7 +1699,13 @@ static XwaModImportResult run_phases(ImportContext* ctx, ImportAuthoring* author
 }
 
 XwaModImportResult XwaModImport_Run(const XwaModImportOptions* options, XwaModImportProgress* progress) {
-	ImportContext ctx = { .options = options, .progress = progress };
+	ImportContext ctx = {
+		.options = options,
+		.progress = progress,
+		.light_downloads = { .what = "The baked light",
+							 .without =
+								 "The light will be baked on this computer for the rest of the import." },
+	};
 	ImportStockTables_Names(&ctx.names);
 	ImportStockTables_Values(&ctx.stock_values);
 	ImportAuthoring authoring = { 0 };

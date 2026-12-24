@@ -587,7 +587,7 @@ void XwaModsPage_Init(AeronUiContext* ui, const XwaModsPageSetup* setup) {
 	p->failure_selected = SIZE_MAX;
 	p->mod_selected = SIZE_MAX;
 	p->baked_light = XWA_MODS_LIGHT_DOWNLOAD;
-	p->restore_textures = 1;
+	p->textures = XWA_MODS_TEXTURES_DOWNLOAD;
 }
 
 void XwaModsPage_Shutdown(void) {
