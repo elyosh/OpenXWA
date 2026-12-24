@@ -298,8 +298,9 @@ int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx);
 void Player_SetTarget(uint16_t newTargetObjIdx, unsigned int playerIdx);
 void Player_ValidateCurrentTargets(int playerIdx);
 void Player_ValidateAllCurrentTargets(void);
-uint16_t Player_CycleTargetAnyIFF(int startObjIdx, int direction, int playerIdx);
-uint16_t Player_CycleTarget(int startObjIdx, int direction, int playerIdx, int iffCategory, char modeFlags);
+uint16_t Player_CycleTargetAnyIFF(uint16_t startObjIdx, int direction, int playerIdx);
+uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, int iffCategory,
+							char modeFlags);
 int16_t Player_FindNearestObjective(int goalCondType, int playerIdx);
 int Player_HasAvailableOwnedCraft(int playerIdx);
 void Player_TransferShieldBankEnergy(uint16_t dstBank, uint16_t srcBank, int playerIdx);

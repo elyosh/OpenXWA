@@ -3331,7 +3331,7 @@ void Player_ValidateAllCurrentTargets(void) {
 }
 
 // FUNCTION: XWA 0x502A60
-uint16_t Player_CycleTargetAnyIFF(int startObjIdx, int direction, int playerIdx) {
+uint16_t Player_CycleTargetAnyIFF(uint16_t startObjIdx, int direction, int playerIdx) {
 	uint32_t firstObjIdx;
 	uint32_t endObjIdx;
 	uint32_t remaining;
@@ -3442,7 +3442,8 @@ uint16_t Player_CycleTargetAnyIFF(int startObjIdx, int direction, int playerIdx)
 }
 
 // FUNCTION: XWA 0x502C50
-uint16_t Player_CycleTarget(int startObjIdx, int direction, int playerIdx, int iffCategory, char modeFlags) {
+uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, int iffCategory,
+							char modeFlags) {
 	uint32_t firstObjIdx;
 	uint32_t endObjIdx;
 	uint32_t remaining;

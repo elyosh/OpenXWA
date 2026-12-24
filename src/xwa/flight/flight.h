@@ -38,6 +38,8 @@ typedef enum GameActionKey {
 	KEY_NONE = 0x000,
 	KEY_BACKSPACE = 0x008,
 	KEY_TAB = 0x009,
+	/* Shift+Tab gives the same code. */
+	KEY_CTRL_ENTER = 0x00a,
 	KEY_ENTER = 0x00d,
 	KEY_ESCAPE = 0x01b,
 	KEY_SPACE = 0x020,
@@ -187,6 +189,7 @@ typedef enum GameActionKey {
 	KEY_THROTTLE_13 = 0x0e5,
 	KEY_THROTTLE_14 = 0x0e6,
 	KEY_THROTTLE_15 = 0x0e7,
+	KEY_ALT_F12 = 0x0fb,
 	KEY_MFD_OVERLAY = 0x12d,
 	KEY_HUD_TOGGLE = 0x12c,
 	KEY_CONSOLE_TOGGLE = 0x111,

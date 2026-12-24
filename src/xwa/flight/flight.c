@@ -175,6 +175,7 @@ char* g_argPilotName;
 char* g_argLocalIdStr;
 // GLOBAL: XWA 0x773300
 char* g_argMpGameName;
+// GLOBAL: XWA 0x773304
 char* g_argUnusedZeroStr;
 // GLOBAL: XWA 0x773308
 char* g_argNumPlayersStr;
@@ -448,9 +449,10 @@ const uint16_t g_subsystemIdToFlag[10] = {
 
 #ifndef XWA_MODERN
 /* The modern build reads the throttle lever through XwaFlightControls. */
-static const uint8_t g_throttleKeyByBucket[17] = {
-	0x08u, 0xe7u, 0xe6u, 0xe5u, 0xe4u, 0x5du, 0xe3u, 0xe2u, 0xe1u,
-	0xe0u, 0xdfu, 0x5bu, 0xdeu, 0xddu, 0xdcu, 0xdbu, 0x5cu,
+// GLOBAL: XWA 0x5B3378
+const uint8_t g_throttleKeyTable[17] = {
+	0x5cu, 0xdbu, 0xdcu, 0xddu, 0xdeu, 0x5bu, 0xdfu, 0xe0u, 0xe1u,
+	0xe2u, 0xe3u, 0x5du, 0xe4u, 0xe5u, 0xe6u, 0xe7u, 0x08u,
 };
 #endif
 
@@ -2595,7 +2597,7 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 					if (throttleBucket > 16) {
 						throttleBucket = 16;
 					}
-					key = g_throttleKeyByBucket[16 - throttleBucket];
+					key = g_throttleKeyTable[16 - throttleBucket];
 				}
 			}
 		}
@@ -2861,6 +2863,7 @@ XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionRegionHyp
 							 0x807E88 - 0x8053E0);
 #undef XWA_FLIGHT_SERIALIZED_OFFSET
 
+#ifdef XWA_MODERN
 static FlightSerializedMissionStateBlock g_flightSerializedMissionStateBlock;
 static uint8_t g_flightSerializedYardContextBlock[sizeof(YardContext)];
 
@@ -3263,7 +3266,6 @@ static void FlightWorldState_RestoreCraftData(CraftData* dst, const FlightSerial
 		encodedLink, g_objectTable, FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE, g_objectTableSlotCount, "object");
 }
 
-#ifdef XWA_MODERN
 /* World-state extension block (modern port; no original counterpart). It
  * carries the CraftData fields that the original doesn't have, after the last
  * original item (g_players):
@@ -3516,7 +3518,6 @@ static void FlightWorldState_RestoreExtension(const uint8_t* cursor) {
 		cursor += FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE - sizeof objectSlot;
 	}
 }
-#endif
 
 static void FlightWorldState_RestoreWarheadGuidance(WarheadGuidanceState* dst,
 													const FlightSerializedWarheadGuidanceState* src) {
@@ -3582,6 +3583,7 @@ static void FlightWorldState_ApplyMissionStateBlock(const FlightSerializedMissio
 	g_activeMissionRegionCount = block->activeMissionRegionCount;
 	memcpy(&g_missionRegionHyperPoints, &block->missionRegionHyperPoints, sizeof(g_missionRegionHyperPoints));
 }
+#endif
 
 // FUNCTION: XWA 0x4F53A0
 void Flight_FreeWorldStateBuffers(void) {
@@ -4077,8 +4079,8 @@ int Flight_SaveWorldState(void) {
 	memcpy(cursor, g_missionFgStats, 370u * (uint32_t)(int16_t)g_missionHeader.numFlightGroups);
 	tailCursor = cursor + 370u * (uint32_t)(int16_t)g_missionHeader.numFlightGroups;
 
-	memcpy(tailCursor, &g_missionFormatVersion, sizeof(g_flightSerializedMissionStateBlock));
-	tailCursor += sizeof(g_flightSerializedMissionStateBlock);
+	memcpy(tailCursor, &g_missionFormatVersion, sizeof(FlightSerializedMissionStateBlock));
+	tailCursor += sizeof(FlightSerializedMissionStateBlock);
 
 	if (g_provingGroundsModeActive != 0) {
 		memcpy(tailCursor, &g_yardContext, sizeof(g_yardContext));
@@ -4209,7 +4211,7 @@ size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldS
 
 	FlightWorldState_BuildMissionStateBlock(&g_flightSerializedMissionStateBlock);
 	FlightWorldState_Write(&writer, &g_flightSerializedMissionStateBlock,
-						   sizeof(g_flightSerializedMissionStateBlock));
+						   sizeof(FlightSerializedMissionStateBlock));
 
 	if (g_provingGroundsModeActive != 0) {
 		memset(g_flightSerializedYardContextBlock, 0, sizeof(g_flightSerializedYardContextBlock));
@@ -4556,76 +4558,79 @@ void Flight_RestoreWorldState(void) {
 	uint32_t slot;
 	uint32_t fgStatsSize;
 	uint16_t randSeed;
-	ObjectRecord* obj;
 
 	cursor = g_worldStateBuffer;
-	obj = g_objectTable;
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot, ++obj) {
-		uint16_t objectType;
+	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
+		g_objectTable[slot].objectType = *(uint16_t*)cursor;
+		cursor += sizeof(uint16_t);
+		if (g_objectTable[slot].objectType != OBJ_None) {
+			uint8_t recordFlags;
 
-		obj->objectType = *(uint16_t*)cursor;
-		cursor += sizeof(objectType);
-		objectType = obj->objectType;
-
-		if (objectType != OBJ_None) {
-			uint16_t recordFlags;
-
-			recordFlags = g_objectTypes[objectType].recordFlags;
-			memcpy(obj, cursor, sizeof(FlightSerializedObjectRecord));
+			recordFlags = g_objectTypes[(uint16_t)g_objectTable[slot].objectType].recordFlags;
+			memcpy(&g_objectTable[slot], cursor, sizeof(FlightSerializedObjectRecord));
 			cursor += sizeof(FlightSerializedObjectRecord);
 
-			if (obj->mobj != NULL) {
-				obj->mobj = (MobileObject*)((uint8_t*)obj->mobj - 1u);
-				obj->mobj = (MobileObject*)((uint8_t*)obj->mobj + (uint32_t)g_mobileObjectPoolBase);
-				if (obj->mobj != NULL) {
-					memcpy(obj->mobj, cursor, sizeof(FlightSerializedMobileObject));
-					cursor += sizeof(FlightSerializedMobileObject);
+			if (g_objectTable[slot].mobj != NULL) {
+				g_objectTable[slot].mobj = (MobileObject*)((uint8_t*)g_objectTable[slot].mobj - 1u);
+				g_objectTable[slot].mobj =
+					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj + (uint32_t)g_mobileObjectPoolBase);
+			}
+			if (g_objectTable[slot].mobj != NULL) {
+				memcpy(g_objectTable[slot].mobj, cursor, sizeof(FlightSerializedMobileObject));
+				cursor += sizeof(FlightSerializedMobileObject);
 
-					if (obj->mobj->pCraft != NULL) {
-						obj->mobj->pCraft = (CraftData*)((uint8_t*)obj->mobj->pCraft - 1u);
-						obj->mobj->pCraft =
-							(CraftData*)((uint8_t*)obj->mobj->pCraft + (uint32_t)g_craftDataPoolBase);
-					}
-					if (obj->mobj->pWarheadGuidance != NULL) {
-						obj->mobj->pWarheadGuidance =
-							(WarheadGuidanceState*)((uint8_t*)obj->mobj->pWarheadGuidance - 1u);
-						obj->mobj->pWarheadGuidance =
-							(WarheadGuidanceState*)((uint8_t*)obj->mobj->pWarheadGuidance +
-													(uint32_t)g_warheadGuidancePoolBase);
-					}
-					if (obj->mobj->pCharData != NULL) {
-						obj->mobj->pCharData = (MobileObjectCharData*)((uint8_t*)obj->mobj->pCharData - 1u);
-						obj->mobj->pCharData = (MobileObjectCharData*)((uint8_t*)obj->mobj->pCharData +
-																	   (uint32_t)g_mobileObjectCharDataPool);
-					}
+				if (g_objectTable[slot].mobj->pCraft != NULL) {
+					g_objectTable[slot].mobj->pCraft =
+						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft - 1u);
+					g_objectTable[slot].mobj->pCraft =
+						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft +
+									 (uint32_t)g_craftDataPoolBase);
+				}
+				if (g_objectTable[slot].mobj->pWarheadGuidance != NULL) {
+					g_objectTable[slot].mobj->pWarheadGuidance =
+						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance - 1u);
+					g_objectTable[slot].mobj->pWarheadGuidance =
+						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance +
+												(uint32_t)g_warheadGuidancePoolBase);
+				}
+				if (g_objectTable[slot].mobj->pCharData != NULL) {
+					g_objectTable[slot].mobj->pCharData =
+						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData - 1u);
+					g_objectTable[slot].mobj->pCharData =
+						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData +
+												(uint32_t)g_mobileObjectCharDataPool);
+				}
 
-					if ((recordFlags & 4u) == 0 && obj->mobj->pCraft != NULL) {
-						memcpy(obj->mobj->pCraft, cursor, sizeof(FlightSerializedCraftData));
-						cursor += sizeof(FlightSerializedCraftData);
-						if (obj->mobj->pCraft->effectiveAiObjectLink != NULL) {
-							obj->mobj->pCraft->effectiveAiObjectLink =
-								(ObjectRecord*)((uint8_t*)obj->mobj->pCraft->effectiveAiObjectLink - 1u);
-							obj->mobj->pCraft->effectiveAiObjectLink =
-								(ObjectRecord*)((uint8_t*)obj->mobj->pCraft->effectiveAiObjectLink +
-												(uint32_t)g_objectTable);
-						}
-					}
-
-					if (obj->mobj->pWarheadGuidance != NULL) {
-						memcpy(obj->mobj->pWarheadGuidance, cursor,
-							   sizeof(FlightSerializedWarheadGuidanceState));
-						cursor += sizeof(FlightSerializedWarheadGuidanceState);
-					}
-
-					if (obj->mobj->pCharData != NULL) {
-						memcpy(obj->mobj->pCharData, cursor, sizeof(FlightSerializedMobileObjectCharData));
-						cursor += sizeof(FlightSerializedMobileObjectCharData);
+				if ((recordFlags & 4u) == 0 && g_objectTable[slot].mobj->pCraft != NULL) {
+					memcpy(g_objectTable[slot].mobj->pCraft, cursor, sizeof(FlightSerializedCraftData));
+					cursor += sizeof(FlightSerializedCraftData);
+					if (g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink != NULL) {
+						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
+							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
+												.mobj->pCraft->effectiveAiObjectLink -
+											1u);
+						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
+							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
+												.mobj->pCraft->effectiveAiObjectLink +
+											(uint32_t)g_objectTable);
 					}
 				}
+
+				if (g_objectTable[slot].mobj->pWarheadGuidance != NULL) {
+					memcpy(g_objectTable[slot].mobj->pWarheadGuidance, cursor,
+						   sizeof(FlightSerializedWarheadGuidanceState));
+					cursor += sizeof(FlightSerializedWarheadGuidanceState);
+				}
+
+				if (g_objectTable[slot].mobj->pCharData != NULL) {
+					memcpy(g_objectTable[slot].mobj->pCharData, cursor,
+						   sizeof(FlightSerializedMobileObjectCharData));
+					cursor += sizeof(FlightSerializedMobileObjectCharData);
+				}
 			}
-		} else if (obj->objectSignature != 0) {
+		} else if (g_objectTable[slot].objectSignature != 0) {
 			Object_ClearSlotState((uint16_t)slot);
-			obj->objectSignature = 0;
+			g_objectTable[slot].objectSignature = 0;
 		}
 	}
 
@@ -4633,12 +4638,12 @@ void Flight_RestoreWorldState(void) {
 	memcpy(g_missionFgStats, cursor, fgStatsSize);
 	cursor += fgStatsSize;
 
-	memcpy(&g_missionFormatVersion, cursor, sizeof(g_flightSerializedMissionStateBlock));
-	cursor += sizeof(g_flightSerializedMissionStateBlock);
+	memcpy(&g_missionFormatVersion, cursor, sizeof(FlightSerializedMissionStateBlock));
+	cursor += sizeof(FlightSerializedMissionStateBlock);
 
-	if (*(uint8_t*)((uint8_t*)&g_missionFormatVersion + 5) != 0) {
-		memcpy(&g_yardContext, cursor, sizeof(g_flightSerializedYardContextBlock));
-		cursor += sizeof(g_flightSerializedYardContextBlock);
+	if (g_provingGroundsModeActive != 0) {
+		memcpy(&g_yardContext, cursor, sizeof(g_yardContext));
+		cursor += sizeof(g_yardContext);
 	}
 
 	memcpy(g_flightGlobalCountdownTimers, cursor, sizeof(g_flightGlobalCountdownTimers));
@@ -4739,8 +4744,8 @@ void Flight_RestoreWorldState(void) {
 	memcpy(g_missionFgStats, cursor, fgStatsSize);
 	cursor += fgStatsSize;
 
-	memcpy(&g_flightSerializedMissionStateBlock, cursor, sizeof(g_flightSerializedMissionStateBlock));
-	cursor += sizeof(g_flightSerializedMissionStateBlock);
+	memcpy(&g_flightSerializedMissionStateBlock, cursor, sizeof(FlightSerializedMissionStateBlock));
+	cursor += sizeof(FlightSerializedMissionStateBlock);
 	FlightWorldState_ApplyMissionStateBlock(&g_flightSerializedMissionStateBlock);
 
 	if (g_provingGroundsModeActive != 0) {
@@ -5381,20 +5386,19 @@ extern __inline void Flight_AccelerateHyperspaceSpeed(int objectIdx, int acceler
 	}
 }
 
-// The original also inlines this function in Flight_UpdateCraftSteeringAndSpeed.
+// The original also inlines this function in Flight_UpdateCraftSteeringAndSpeed,
+// which uses it for normal deceleration too.
 // FUNCTION: XWA 0x42D2E0
 extern __inline void Flight_DecelerateHyperspaceSpeed(int objectIdx, int deceleration) {
-	uint32_t product;
 	uint32_t wholeQuotient;
 	uint16_t wholeDelta;
 	uint16_t fracDelta;
 	MobileObject* mobj;
 	uint16_t oldRemainder;
 
-	product = (uint32_t)(uint16_t)g_elapsedTicks * (uint32_t)deceleration;
-	wholeQuotient = product / 236u;
+	wholeQuotient = (uint32_t)(g_elapsedTicks * deceleration) / 236u;
 	wholeDelta = (uint16_t)wholeQuotient;
-	fracDelta = (uint16_t)(((product - wholeQuotient * 236u) << 16) / 236u);
+	fracDelta = (uint16_t)(((g_elapsedTicks * deceleration - wholeQuotient * 236u) << 16) / 236u);
 
 	mobj = g_objectTable[objectIdx].mobj;
 	oldRemainder = mobj->speedRemainder;
@@ -5460,250 +5464,6 @@ void Flight_RecomputeCraftSpeedFromPowerSettings(int objectIdx) {
 		}
 
 		mobj->speed = recomputedSpeed;
-	}
-}
-
-static __inline void Flight_SetElapsedTicksLow(uint16_t lowWord) { g_elapsedTicks = lowWord; }
-
-static __inline uint16_t Flight_AngleMagnitude(uint16_t delta) {
-	if (delta >= 0x8000u) {
-		delta = (uint16_t)-delta;
-	}
-
-	return delta;
-}
-
-static __inline uint16_t Flight_ScaledElapsedAxisStep(uint16_t rate) {
-	int32_t product;
-
-	product = (int32_t)((uint32_t)(uint16_t)g_elapsedTicks * rate);
-	return (uint16_t)(product / 236);
-}
-
-static __inline void Flight_DecelerateSpeedByStep(uint16_t objectIdx, uint32_t decelStep) {
-	uint32_t product;
-	uint32_t wholeDelta;
-	uint16_t fracDelta;
-	uint16_t oldRemainder;
-	MobileObject* mobj;
-
-	product = (uint32_t)(uint16_t)g_elapsedTicks * decelStep;
-	wholeDelta = product / 236u;
-	fracDelta = (uint16_t)(((product - wholeDelta * 236u) << 16) / 236u);
-	mobj = g_objectTable[objectIdx].mobj;
-
-	oldRemainder = mobj->speedRemainder;
-	mobj->speedRemainder = (uint16_t)(oldRemainder - fracDelta);
-	if (g_objectTable[objectIdx].mobj->speedRemainder > oldRemainder) {
-		--g_objectTable[objectIdx].mobj->speed;
-	}
-	g_objectTable[objectIdx].mobj->speed -= (uint16_t)wholeDelta;
-	if (g_objectTable[objectIdx].mobj->speed > 0x8000u) {
-		g_objectTable[objectIdx].mobj->speed = 0;
-	}
-}
-
-static __inline void Flight_ResetAiMotionStates(void) {
-	g_curCraft->aiFlight.climbState = 0;
-	g_curCraft->aiFlight.diveState = 0;
-	g_curCraft->aiFlight.enterFlag = 0;
-	g_curCraft->aiFlight.headingState = 0;
-}
-
-// Axis (roll/pitch/yaw) slews scale by aiFlight.motionScale, NOT by the
-// throttle-scaled speed fraction the caller derives. Turn rate must not depend
-// on throttle, otherwise craft under-turn at reduced throttle and cannot close
-// a bearing (e.g. boarding approaches orbit instead of docking).
-static __inline void Flight_UpdateAiCraftOrientation(uint16_t objectIdx, AiController* ai) {
-	if (g_curCraft->workingSubsystems == 0 || g_curCraft->beamEffectAccum[1] != 0 ||
-		g_curCraft->nextLinkObjectIdx != 0xffffu) {
-		return;
-	}
-
-	if ((uint8_t)g_curCraft->aiFlight.enterFlag >= 1u && (uint8_t)g_curCraft->aiFlight.enterFlag <= 3u) {
-		uint16_t rollDelta;
-		uint16_t rollStep;
-
-		rollDelta = (uint16_t)(ai->targetRoll - g_objectTable[objectIdx].roll);
-		if ((uint16_t)g_curCraft->aiFlight.rollAccel != 0xffffu) {
-			uint16_t oldAccel;
-			uint16_t newAccel;
-
-			oldAccel = (uint16_t)g_curCraft->aiFlight.rollAccel;
-			newAccel = (uint16_t)(oldAccel + Flight_ScaledElapsedAxisStep(oldAccel));
-			g_curCraft->aiFlight.rollAccel = (int16_t)newAccel;
-			if (oldAccel > (uint16_t)g_curCraft->aiFlight.rollAccel) {
-				g_curCraft->aiFlight.rollAccel = (int16_t)0xffffu;
-			}
-			if ((uint16_t)g_curCraft->aiFlight.rollAccel == 0) {
-				g_curCraft->aiFlight.rollAccel = (int16_t)0xffffu;
-			}
-		}
-		rollStep = Flight_ScaledElapsedAxisStep((uint16_t)g_curCraft->aiFlight.rollRate);
-		rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.rollAccel);
-		rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.rollStep);
-		rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.motionScale);
-		rollStep = (uint16_t)(rollStep << 1);
-		if (g_curCraft->aiFlight.enterFlag != 3) {
-			if (rollDelta < 0x8000u) {
-				if (rollDelta <= rollStep) {
-					g_objectTable[objectIdx].roll = ai->targetRoll;
-					g_curCraft->aiFlight.enterFlag = 4;
-				} else {
-					g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + rollStep);
-				}
-			} else {
-				rollDelta = (uint16_t)-rollDelta;
-				if (rollDelta <= rollStep) {
-					g_objectTable[objectIdx].roll = ai->targetRoll;
-					g_curCraft->aiFlight.enterFlag = 4;
-				} else {
-					g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll - rollStep);
-				}
-			}
-		} else {
-			if (ai->targetRoll < 0x8000u) {
-				g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + rollStep);
-			} else {
-				g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll - rollStep);
-			}
-		}
-	}
-
-	if ((uint8_t)g_curCraft->aiFlight.headingState > 0u) {
-		uint16_t pitchDelta;
-		uint16_t pitchStep;
-
-		pitchDelta = Flight_AngleMagnitude((uint16_t)(ai->targetZAngle - g_objectTable[objectIdx].pitch));
-		pitchStep = Flight_ScaledElapsedAxisStep((uint16_t)g_curCraft->aiFlight.pitchRate);
-		pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.pitchAccel);
-		pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.headingStep);
-		pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.motionScale);
-		if (g_curCraft->aiFlight.headingState == 1) {
-			if (pitchDelta > pitchStep) {
-				g_objectTable[objectIdx].pitch = (uint16_t)(g_objectTable[objectIdx].pitch - pitchStep);
-				if (g_objectTable[objectIdx].pitch >= 0xe000u) {
-					g_objectTable[objectIdx].pitch = (uint16_t)-g_objectTable[objectIdx].pitch;
-					g_objectTable[objectIdx].yaw = (uint16_t)(g_objectTable[objectIdx].yaw + 0x8000u);
-					g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + 0x8000u);
-					g_curCraft->aiFlight.headingForce = 0;
-					g_curCraft->aiFlight.headingState = 2;
-				}
-			} else if (!g_curCraft->aiFlight.headingForce) {
-				g_objectTable[objectIdx].pitch = ai->targetZAngle;
-				g_curCraft->aiFlight.headingState = 3;
-			} else {
-				g_objectTable[objectIdx].pitch = (uint16_t)(g_objectTable[objectIdx].pitch - pitchStep);
-				if (g_objectTable[objectIdx].pitch >= 0xe000u) {
-					g_objectTable[objectIdx].pitch = (uint16_t)-g_objectTable[objectIdx].pitch;
-					g_objectTable[objectIdx].yaw = (uint16_t)(g_objectTable[objectIdx].yaw + 0x8000u);
-					g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + 0x8000u);
-					g_curCraft->aiFlight.headingForce = 0;
-					g_curCraft->aiFlight.headingState = 2;
-				}
-			}
-		} else {
-			if (g_curCraft->aiFlight.headingState == 2) {
-				if (pitchDelta <= pitchStep && !g_curCraft->aiFlight.headingForce) {
-					g_objectTable[objectIdx].pitch = ai->targetZAngle;
-					g_curCraft->aiFlight.headingState = 3;
-				} else {
-					g_objectTable[objectIdx].pitch = (uint16_t)(g_objectTable[objectIdx].pitch + pitchStep);
-					if (g_objectTable[objectIdx].pitch >= 0x8000u) {
-						g_objectTable[objectIdx].pitch = (uint16_t)-g_objectTable[objectIdx].pitch;
-						g_objectTable[objectIdx].yaw = (uint16_t)(g_objectTable[objectIdx].yaw + 0x8000u);
-						g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + 0x8000u);
-						g_curCraft->aiFlight.headingForce = 0;
-						g_curCraft->aiFlight.headingState = 1;
-					}
-				}
-			}
-		}
-	}
-
-	if (g_curCraft->craftState != CRAFT_STATE_2) {
-		uint8_t turnState;
-		uint16_t targetDelta;
-
-		turnState = g_curCraft->aiFlight.turnState;
-		if (turnState >= 1) {
-			uint16_t yawMagnitude;
-			uint16_t turnStep;
-			uint16_t oldYaw;
-			uint16_t actualYawStep;
-
-			targetDelta = (uint16_t)(ai->targetXYAngle - g_objectTable[objectIdx].yaw);
-			if (targetDelta != 0) {
-				yawMagnitude = targetDelta;
-				if (yawMagnitude >= 0x8000u) {
-					yawMagnitude = (uint16_t)-yawMagnitude;
-				}
-				if ((uint16_t)g_curCraft->aiFlight.turnAccel != 0xffffu) {
-					uint16_t oldAccel;
-					uint16_t newAccel;
-
-					oldAccel = (uint16_t)g_curCraft->aiFlight.turnAccel;
-					newAccel = (uint16_t)(oldAccel + Flight_ScaledElapsedAxisStep(oldAccel));
-					g_curCraft->aiFlight.turnAccel = (int16_t)newAccel;
-					if (oldAccel > (uint16_t)g_curCraft->aiFlight.turnAccel) {
-						g_curCraft->aiFlight.turnAccel = (int16_t)0xffffu;
-					}
-					if ((uint16_t)g_curCraft->aiFlight.turnAccel == 0) {
-						g_curCraft->aiFlight.turnAccel = (int16_t)0xffffu;
-					}
-				}
-				turnStep = Flight_ScaledElapsedAxisStep((uint16_t)g_curCraft->aiFlight.turnRate);
-				turnStep = (uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.turnAccel);
-				turnStep = (uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.turnStep);
-				turnStep = (uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.motionScale);
-				oldYaw = g_objectTable[objectIdx].yaw;
-				actualYawStep = turnStep;
-				if (yawMagnitude < turnStep) {
-					actualYawStep = 0;
-					g_objectTable[objectIdx].yaw = ai->targetXYAngle;
-					g_curCraft->aiFlight.turnState = 3;
-				} else {
-					if (targetDelta < 0x8000u) {
-						g_objectTable[objectIdx].yaw = (uint16_t)(oldYaw + turnStep);
-					} else {
-						g_objectTable[objectIdx].yaw = (uint16_t)(oldYaw - turnStep);
-					}
-				}
-
-				if ((g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags &
-					 OBJECT_TYPE_FLAG_SPINS) != 0) {
-					g_objectTable[objectIdx].angleD =
-						(uint16_t)(g_objectTable[objectIdx].angleD +
-								   (uint16_t)(g_objectTable[objectIdx].yaw - oldYaw));
-				}
-
-				if (g_curCraft->aiFlight.enterFlag == 0 || g_curCraft->aiFlight.enterFlag == 4) {
-					int16_t bank;
-
-					bank = (int16_t)MATH2_fraction(
-						actualYawStep, g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].autoBankFactor);
-					if (targetDelta < 0x8000u) {
-						g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll - bank);
-						if ((g_objectTable[objectIdx].genusId == GENUS_Starship ||
-							 g_objectTable[objectIdx].genusId == GENUS_Freighter) &&
-							g_objectTable[objectIdx].roll < 0xe000u &&
-							g_objectTable[objectIdx].roll > 0x8000u) {
-							g_objectTable[objectIdx].roll = 0xe000u;
-						}
-					} else {
-						g_objectTable[objectIdx].roll = (uint16_t)(g_objectTable[objectIdx].roll + bank);
-						if ((g_objectTable[objectIdx].genusId == GENUS_Starship ||
-							 g_objectTable[objectIdx].genusId == GENUS_Freighter) &&
-							g_objectTable[objectIdx].roll > 0x2000u &&
-							g_objectTable[objectIdx].roll < 0x4000u) {
-							g_objectTable[objectIdx].roll = 0x2000u;
-						}
-					}
-				}
-			} else if (turnState == 2) {
-				g_curCraft->aiFlight.turnState = 3;
-			}
-		}
 	}
 }
 
@@ -5880,340 +5640,503 @@ static void Flight_ModernApplyAiTurn(uint16_t slot, int time) {
 
 // FUNCTION: XWA 0x42BEA0
 void Flight_UpdateCraftSteeringAndSpeed(void) {
-	uint32_t savedSimStepScale;
-	uint32_t savedElapsedTicksLow;
-	uint32_t slot;
+	int savedSimStepScale;
+	int savedElapsedTicks;
+	uint16_t slot;
 	int processedOverride;
 
-	savedSimStepScale = (uint16_t)g_simStepScale;
-	savedElapsedTicksLow = (uint16_t)g_elapsedTicks;
-	slot = g_activeRegionObjectSlotStart;
+	savedSimStepScale = g_simStepScale;
+	savedElapsedTicks = g_elapsedTicks;
+	slot = (uint16_t)g_activeRegionObjectSlotStart;
 	processedOverride = 0;
 
-	if ((uint16_t)slot < g_activeRegionCraftObjectSlotEnd) {
-		for (; (uint16_t)slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
-			MobileObject* mobj;
-			AiController* ai;
-			uint16_t oldPitch;
-			uint16_t oldYaw;
-			uint16_t oldRoll;
-			int playerOwnerIdx;
-			int aiDriven;
-			uint16_t throttleSpeed;
-			uint16_t motionFrac;
+	for (; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
+		MobileObject* mobj;
+		AiController* ai;
+		uint16_t oldPitch;
+		uint16_t oldYaw;
+		uint16_t oldRoll;
+		int playerOwnerIdx;
+		int aiDriven;
+		uint16_t throttleSpeed;
+		uint16_t motionFrac;
 
-			if (g_objectTable[(uint16_t)slot].objectType == OBJ_None) {
-				continue;
+		if (g_objectTable[slot].objectType == OBJ_None) {
+			continue;
+		}
+		if (g_singleObjectUpdateOverrideIdx != -1) {
+			if (processedOverride) {
+				break;
 			}
-			if (g_singleObjectUpdateOverrideIdx != -1) {
-				if (processedOverride) {
-					break;
+			processedOverride = 1;
+			slot = (uint16_t)g_singleObjectUpdateOverrideIdx;
+		}
+
+		g_simStepScale = (uint16_t)savedSimStepScale;
+		g_elapsedTicks = (uint16_t)savedElapsedTicks;
+
+		mobj = g_objectTable[slot].mobj;
+		if (mobj != NULL) {
+			if (mobj->simStateTimestamp != 0) {
+				g_elapsedTicks = (uint16_t)(g_gameTime + savedElapsedTicks - mobj->simStateTimestamp);
+				if (g_elapsedTicks == 0) {
+					continue;
 				}
-				processedOverride = 1;
-				slot = g_singleObjectUpdateOverrideIdx;
-			}
-
-			g_simStepScale = (uint16_t)savedSimStepScale;
-			Flight_SetElapsedTicksLow((uint16_t)savedElapsedTicksLow);
-
-			mobj = g_objectTable[(uint16_t)slot].mobj;
-			if (mobj != NULL) {
-				uint32_t simStateTimestamp;
-
-				simStateTimestamp = mobj->simStateTimestamp;
-				if (simStateTimestamp != 0) {
-					uint16_t deltaTicks;
-
-					deltaTicks = (uint16_t)(g_gameTime + (uint16_t)savedElapsedTicksLow -
-											(uint16_t)mobj->simStateTimestamp);
-					Flight_SetElapsedTicksLow(deltaTicks);
-					if (deltaTicks == 0) {
-						continue;
-					}
-					g_simStepScale = (uint16_t)(236 / (int)deltaTicks);
-					if (g_simStepScale == 0) {
-						g_simStepScale = 1;
-					}
+				g_simStepScale = (uint16_t)(236 / g_elapsedTicks);
+				if (g_simStepScale == 0) {
+					g_simStepScale = 1;
 				}
 			}
+		}
 
-			if (g_objectTable[(uint16_t)slot].objectType == OBJ_None) {
-				continue;
-			}
-			mobj = g_objectTable[(uint16_t)slot].mobj;
-			if (mobj->state != 0) {
-				continue;
-			}
+		if (g_objectTable[slot].objectType == OBJ_None) {
+			continue;
+		}
+		mobj = g_objectTable[slot].mobj;
+		if (mobj->state != 0) {
+			continue;
+		}
 
-			g_curCraft = mobj->pCraft;
-			ai = pai_GetEffectiveAIController(g_curCraft);
-			oldPitch = g_objectTable[(uint16_t)slot].pitch;
-			oldYaw = g_objectTable[(uint16_t)slot].yaw;
-			oldRoll = g_objectTable[(uint16_t)slot].roll;
+		g_curCraft = mobj->pCraft;
+		ai = pai_GetEffectiveAIController(g_curCraft);
+		oldPitch = g_objectTable[slot].pitch;
+		oldYaw = g_objectTable[slot].yaw;
+		oldRoll = g_objectTable[slot].roll;
 #ifdef XWA_MODERN
-			/* Apply the AI turn after the old angles are saved, so that the
-			   check below sees the change and marks the orientation and move
-			   vector as dirty. */
-			Flight_ModernApplyAiTurn((uint16_t)slot, g_gameTime + (uint16_t)savedElapsedTicksLow);
+		/* Apply the AI turn after the old angles are saved, so that the
+		   check below sees the change and marks the orientation and move
+		   vector as dirty. */
+		Flight_ModernApplyAiTurn(slot, g_gameTime + (uint16_t)savedElapsedTicks);
 #endif
-			g_curCraftModelIndex.words[0] = g_curCraft->modelDefIndex;
-			playerOwnerIdx = g_objectTable[(uint16_t)slot].playerOwnerIdx;
-			aiDriven = playerOwnerIdx == -1 || g_players[playerOwnerIdx].aiControlledFlag;
+		g_curCraftModelIndex.words[0] = g_curCraft->modelDefIndex;
+		playerOwnerIdx = g_objectTable[slot].playerOwnerIdx;
+		aiDriven = playerOwnerIdx == -1 || g_players[playerOwnerIdx].aiControlledFlag;
 
-			throttleSpeed = 0;
-			if (playerOwnerIdx != -1) {
-				if ((g_curCraft->workingSubsystems & 0x40u) != 0) {
-					throttleSpeed = g_curCraft->throttleSpeed;
+		throttleSpeed = 0;
+		if (playerOwnerIdx != -1) {
+			if ((g_curCraft->workingSubsystems & 0x40u) != 0) {
+				throttleSpeed = g_curCraft->throttleSpeed;
+			}
+		} else {
+			if (g_curCraft->workingSubsystems != 0) {
+				throttleSpeed =
+					(uint16_t)MATH2_fraction(g_curCraft->throttleSpeed, g_curCraft->engineOutputScale);
+			}
+		}
+		motionFrac = (uint16_t)MATH2_fraction(throttleSpeed, (uint16_t)g_curCraft->aiFlight.motionScale);
+
+		/* The roll, pitch and yaw steps scale with aiFlight.motionScale, not
+		   with the throttle. The turn rate must not depend on the throttle:
+		   otherwise craft turn too slowly at low throttle and circle their
+		   target, for example when boarding. */
+		if (aiDriven && g_curCraft->workingSubsystems != 0 && g_curCraft->beamEffectAccum[1] == 0 &&
+			g_curCraft->nextLinkObjectIdx == 0xffffu) {
+			if ((uint8_t)g_curCraft->aiFlight.enterFlag >= 1u &&
+				(uint8_t)g_curCraft->aiFlight.enterFlag <= 3u) {
+				uint16_t rollDelta;
+				uint16_t rollStep;
+
+				rollDelta = (uint16_t)(ai->targetRoll - g_objectTable[slot].roll);
+				if ((uint16_t)g_curCraft->aiFlight.rollAccel != 0xffffu) {
+					uint16_t oldAccel;
+
+					oldAccel = (uint16_t)g_curCraft->aiFlight.rollAccel;
+					g_curCraft->aiFlight.rollAccel = (int16_t)(oldAccel + g_elapsedTicks * oldAccel / 236);
+					if (oldAccel > (uint16_t)g_curCraft->aiFlight.rollAccel) {
+						g_curCraft->aiFlight.rollAccel = (int16_t)0xffffu;
+					}
+					if ((uint16_t)g_curCraft->aiFlight.rollAccel == 0) {
+						g_curCraft->aiFlight.rollAccel = (int16_t)0xffffu;
+					}
 				}
-			} else {
-				if (g_curCraft->workingSubsystems != 0) {
-					throttleSpeed =
-						(uint16_t)MATH2_fraction(g_curCraft->throttleSpeed, g_curCraft->engineOutputScale);
+				rollStep = (uint16_t)(g_elapsedTicks * (uint16_t)g_curCraft->aiFlight.rollRate / 236);
+				rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.rollAccel);
+				rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.rollStep);
+				rollStep = (uint16_t)MATH2_fraction(rollStep, (uint16_t)g_curCraft->aiFlight.motionScale);
+				rollStep = (uint16_t)(rollStep << 1);
+				if (g_curCraft->aiFlight.enterFlag != 3) {
+					if (rollDelta < 0x8000u) {
+						if (rollDelta <= rollStep) {
+							g_objectTable[slot].roll = ai->targetRoll;
+							g_curCraft->aiFlight.enterFlag = 4;
+						} else {
+							g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + rollStep);
+						}
+					} else {
+						rollDelta = (uint16_t)-rollDelta;
+						if (rollDelta <= rollStep) {
+							g_objectTable[slot].roll = ai->targetRoll;
+							g_curCraft->aiFlight.enterFlag = 4;
+						} else {
+							g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll - rollStep);
+						}
+					}
+				} else {
+					if (ai->targetRoll < 0x8000u) {
+						g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + rollStep);
+					} else {
+						g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll - rollStep);
+					}
 				}
 			}
-			motionFrac = (uint16_t)MATH2_fraction(throttleSpeed, (uint16_t)g_curCraft->aiFlight.motionScale);
 
-			if (aiDriven) {
-				Flight_UpdateAiCraftOrientation((uint16_t)slot, ai);
-			}
+			if ((uint8_t)g_curCraft->aiFlight.headingState > 0u) {
+				uint16_t pitchDelta;
+				uint16_t pitchStep;
 
-			if (aiDriven) {
-				if (g_curCraft->aiFlight.climbState == 1 && g_curCraft->workingSubsystems != 0 &&
-					g_curCraft->beamEffectAccum[1] == 0 &&
-					g_objectTable[(uint16_t)slot].world_z >= ai->aimPointZ) {
-					g_curCraft->aiFlight.climbState = 0;
-					g_objectTable[(uint16_t)slot].pitch = 0x4000u;
+				pitchDelta = (uint16_t)(ai->targetZAngle - g_objectTable[slot].pitch);
+				if (pitchDelta >= 0x8000u) {
+					pitchDelta = (uint16_t)-pitchDelta;
 				}
-			}
-
-			if (aiDriven) {
-				if (g_curCraft->aiFlight.diveState == 1 && g_curCraft->workingSubsystems != 0 &&
-					g_curCraft->beamEffectAccum[1] == 0) {
-					Flight_UpdateDivePulloutPitchTarget((uint16_t)slot);
-				}
-			}
-
-			switch (g_curCraft->craftState) {
-				case CRAFT_STATE_NORMAL: {
-					uint16_t targetSpeed;
-
-					targetSpeed = (uint16_t)g_curCraft->commandedSpeed;
-					if (targetSpeed == 0 || motionFrac != 0xffffu ||
-						g_objectTable[(uint16_t)slot].playerOwnerIdx != -1) {
-						uint16_t speedBonusStep;
-						uint16_t maxSpeed;
-						int enginePowerMargin;
-
-						maxSpeed = (uint16_t)g_curCraft->aiFlight.maxSpeedCache;
-						enginePowerMargin = 6 - g_curCraft->laserRedirect - g_curCraft->shieldRedirect -
-											g_curCraft->beamLevel;
-#ifdef XWA_MODERN
-						/* A mod's weapon profile can change the
-						   speed step. A mod can also give the TIE Fighter its
-						   larger step without spare engine power. */
-						{
-							int step;
-
-							if (g_objectTable[(uint16_t)slot].objectType == OBJ_TIEBomber) {
-								step = 0x1000;
-							} else if (g_objectTable[(uint16_t)slot].objectType == OBJ_TIEFighter &&
-									   ((int16_t)enginePowerMargin > 0 ||
-										XwaMissionSettings_TieFighterEnergyStepAlwaysHigh())) {
-								step = 0x3000;
-							} else {
-								step = 0x2000;
+				pitchStep = (uint16_t)(g_elapsedTicks * (uint16_t)g_curCraft->aiFlight.pitchRate / 236);
+				pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.pitchAccel);
+				pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.headingStep);
+				pitchStep = (uint16_t)MATH2_fraction(pitchStep, (uint16_t)g_curCraft->aiFlight.motionScale);
+				if (g_curCraft->aiFlight.headingState == 1) {
+					if (pitchDelta > pitchStep) {
+						g_objectTable[slot].pitch = (uint16_t)(g_objectTable[slot].pitch - pitchStep);
+						if (g_objectTable[slot].pitch >= 0xe000u) {
+							g_objectTable[slot].pitch = (uint16_t)-g_objectTable[slot].pitch;
+							g_objectTable[slot].yaw = (uint16_t)(g_objectTable[slot].yaw + 0x8000u);
+							g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + 0x8000u);
+							g_curCraft->aiFlight.headingForce = 0;
+							g_curCraft->aiFlight.headingState = 2;
+						}
+					} else if (!g_curCraft->aiFlight.headingForce) {
+						g_objectTable[slot].pitch = ai->targetZAngle;
+						g_curCraft->aiFlight.headingState = 3;
+					} else {
+						g_objectTable[slot].pitch = (uint16_t)(g_objectTable[slot].pitch - pitchStep);
+						if (g_objectTable[slot].pitch >= 0xe000u) {
+							g_objectTable[slot].pitch = (uint16_t)-g_objectTable[slot].pitch;
+							g_objectTable[slot].yaw = (uint16_t)(g_objectTable[slot].yaw + 0x8000u);
+							g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + 0x8000u);
+							g_curCraft->aiFlight.headingForce = 0;
+							g_curCraft->aiFlight.headingState = 2;
+						}
+					}
+				} else {
+					if (g_curCraft->aiFlight.headingState == 2) {
+						if (pitchDelta <= pitchStep && !g_curCraft->aiFlight.headingForce) {
+							g_objectTable[slot].pitch = ai->targetZAngle;
+							g_curCraft->aiFlight.headingState = 3;
+						} else {
+							g_objectTable[slot].pitch = (uint16_t)(g_objectTable[slot].pitch + pitchStep);
+							if (g_objectTable[slot].pitch >= 0x8000u) {
+								g_objectTable[slot].pitch = (uint16_t)-g_objectTable[slot].pitch;
+								g_objectTable[slot].yaw = (uint16_t)(g_objectTable[slot].yaw + 0x8000u);
+								g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + 0x8000u);
+								g_curCraft->aiFlight.headingForce = 0;
+								g_curCraft->aiFlight.headingState = 1;
 							}
-							speedBonusStep = (uint16_t)MATH2_fraction(
-								maxSpeed, (uint16_t)XwaWeaponStats_EnergySpeedStep((uint16_t)slot, step));
-						}
-#else
-						if (g_objectTable[(uint16_t)slot].objectType == OBJ_TIEBomber) {
-							speedBonusStep = (uint16_t)MATH2_fraction(maxSpeed, 0x1000u);
-						} else if (g_objectTable[(uint16_t)slot].objectType == OBJ_TIEFighter &&
-								   (int16_t)enginePowerMargin > 0) {
-							speedBonusStep = (uint16_t)MATH2_fraction(maxSpeed, 0x3000u);
-						} else {
-							speedBonusStep = (uint16_t)MATH2_fraction(maxSpeed, 0x2000u);
-						}
-#endif
-						targetSpeed = (uint16_t)MATH2_fraction(
-							(uint16_t)(enginePowerMargin * speedBonusStep + maxSpeed), motionFrac);
-						if (g_curCraft->slamActive != 0) {
-							targetSpeed = (uint16_t)(targetSpeed << 1);
 						}
 					}
-
-					if (g_players[g_localPlayer].objectIndex == (int)slot) {
-						g_forceFeedbackLocalSpeedSnapshot.words[0] = targetSpeed;
-					}
-					if (targetSpeed < g_objectTable[(uint16_t)slot].mobj->speed) {
-						uint32_t speedDelta;
-
-						speedDelta = (uint32_t)(g_objectTable[(uint16_t)slot].mobj->speed - targetSpeed);
-						if (speedDelta < 200u) {
-							Flight_SlewObjectSpeedTowardTarget(slot, targetSpeed, 1, motionFrac);
-						} else {
-							Flight_DecelerateSpeedByStep((uint16_t)slot, speedDelta / 3u);
-						}
-					} else {
-						Flight_SlewObjectSpeedTowardTarget(slot, targetSpeed, 1, motionFrac);
-					}
-					break;
-				}
-
-				case CRAFT_STATE_2:
-					if (g_objectTable[(uint16_t)slot].mobj->speed > 0u) {
-						Flight_DecelerateHyperspaceSpeed((uint16_t)slot, 20);
-					}
-					break;
-
-				case CRAFT_STATE_1:
-				case CRAFT_STATE_DYING:
-				case CRAFT_STATE_DESTROYED:
-					if (g_objectTable[(uint16_t)slot].mobj->speed >
-						(uint16_t)g_curCraft->aiFlight.maxSpeedCache) {
-						Flight_DecelerateSpeedByStep((uint16_t)slot,
-													 (g_objectTable[(uint16_t)slot].mobj->speed -
-													  (uint16_t)g_curCraft->aiFlight.maxSpeedCache) /
-														 3);
-					}
-					/* Fall through: these modes clear the same AI motion state as mode 6. */
-
-				case CRAFT_STATE_LEAVING_HYPERSPACE:
-#ifdef XWA_MODERN
-					/* An arrival at a set speed slows down to stop on its
-					   point. */
-					XwaCraftHyperspace_StepArrivalSpeed((uint16_t)slot);
-#endif
-					Flight_ResetAiMotionStates();
-					break;
-
-				case CRAFT_STATE_ENTERING_HYPERSPACE:
-					if (g_curCraft->workingSubsystems != 0) {
-#ifdef XWA_MODERN
-						/* A departure at a set speed has its own acceleration. */
-						if (!XwaCraftHyperspace_StepDeparture((uint16_t)slot))
-#endif
-							Flight_AccelerateHyperspaceSpeed((uint16_t)slot, 1500);
-					} else {
-						if (g_objectTable[(uint16_t)slot].mobj->speed > 0u) {
-							Flight_DecelerateHyperspaceSpeed((uint16_t)slot, 20);
-						}
-						if (g_objectTable[(uint16_t)slot].mobj->speed == 0) {
-							g_curCraft->craftState = CRAFT_STATE_NORMAL;
-						}
-					}
-					break;
-
-				default:
-					break;
-			}
-
-			if (oldPitch != g_objectTable[(uint16_t)slot].pitch ||
-				oldYaw != g_objectTable[(uint16_t)slot].yaw ||
-				oldRoll != g_objectTable[(uint16_t)slot].roll) {
-				g_objectTable[(uint16_t)slot].mobj->moveVectorDirty = 1;
-				g_objectTable[(uint16_t)slot].mobj->orientMatrixDirty = 1;
-			}
-
-			if (g_curCraft->carriedObjectIndex != 0xffffu) {
-				uint16_t carriedIdx;
-
-				carriedIdx = g_curCraft->carriedObjectIndex;
-				if (g_objectTable[carriedIdx].mobj != NULL) {
-					g_objectTable[carriedIdx].pitch = g_objectTable[(uint16_t)slot].pitch;
-					g_objectTable[carriedIdx].yaw = g_objectTable[(uint16_t)slot].yaw;
-					g_objectTable[carriedIdx].roll = g_objectTable[(uint16_t)slot].roll;
-					g_objectTable[carriedIdx].angleD = g_objectTable[(uint16_t)slot].angleD;
-					g_objectTable[carriedIdx].mobj->moveVectorDirty = 1;
-					g_objectTable[carriedIdx].mobj->orientMatrixDirty = 1;
 				}
 			}
 
-			if (g_curCraft->nextLinkObjectIdx == 0xffffu) {
-				CraftData* craft;
-				uint16_t linkedObjIdx;
-				uint16_t sourceObjIdx;
-				uint16_t sourceShadowIdx;
-				uint16_t previousSourceIdx;
+			if (g_curCraft->craftState != CRAFT_STATE_2) {
+				uint8_t turnState;
+				uint16_t targetDelta;
 
-				linkedObjIdx = g_curCraft->linkedPrevObjectIdx;
-				sourceObjIdx = (uint16_t)slot;
-				craft = g_curCraft;
-				sourceShadowIdx = (uint16_t)slot;
-				previousSourceIdx = (uint16_t)slot;
-				while (linkedObjIdx != 0xffffu) {
-					uint16_t linkedIdx;
-					uint16_t yawDelta;
+				turnState = g_curCraft->aiFlight.turnState;
+				if (turnState >= 1) {
 					uint16_t yawMagnitude;
-					uint16_t desiredYaw;
-					uint16_t copySourceIdx;
+					uint16_t turnStep;
+					uint16_t oldYaw;
 
-					copySourceIdx = sourceObjIdx;
-					linkedIdx = linkedObjIdx;
-
-					g_objectTable[linkedIdx].pitch = g_objectTable[copySourceIdx].pitch;
-					desiredYaw = g_objectTable[copySourceIdx].yaw;
-					yawDelta = (uint16_t)(desiredYaw - g_objectTable[linkedIdx].yaw);
-					yawMagnitude = yawDelta;
-					if (yawDelta != 0) {
-						uint8_t allowFineSlew;
-
-						allowFineSlew = 0;
+					targetDelta = (uint16_t)(ai->targetXYAngle - g_objectTable[slot].yaw);
+					if (targetDelta != 0) {
+						yawMagnitude = targetDelta;
 						if (yawMagnitude >= 0x8000u) {
 							yawMagnitude = (uint16_t)-yawMagnitude;
 						}
-						if (yawMagnitude > 0x800u) {
-							if (yawDelta > 0x8000u) {
-								g_objectTable[linkedIdx].yaw = (uint16_t)(desiredYaw + 0x800u);
-							} else {
-								g_objectTable[linkedIdx].yaw = (uint16_t)(desiredYaw - 0x800u);
+						if ((uint16_t)g_curCraft->aiFlight.turnAccel != 0xffffu) {
+							uint16_t oldAccel;
+
+							oldAccel = (uint16_t)g_curCraft->aiFlight.turnAccel;
+							g_curCraft->aiFlight.turnAccel =
+								(int16_t)(oldAccel + g_elapsedTicks * oldAccel / 236);
+							if (oldAccel > (uint16_t)g_curCraft->aiFlight.turnAccel) {
+								g_curCraft->aiFlight.turnAccel = (int16_t)0xffffu;
 							}
+							if ((uint16_t)g_curCraft->aiFlight.turnAccel == 0) {
+								g_curCraft->aiFlight.turnAccel = (int16_t)0xffffu;
+							}
+						}
+						turnStep = (uint16_t)(g_elapsedTicks * (uint16_t)g_curCraft->aiFlight.turnRate / 236);
+						turnStep =
+							(uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.turnAccel);
+						turnStep =
+							(uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.turnStep);
+						turnStep =
+							(uint16_t)MATH2_fraction(turnStep, (uint16_t)g_curCraft->aiFlight.motionScale);
+						oldYaw = g_objectTable[slot].yaw;
+						if (yawMagnitude < turnStep) {
+							turnStep = 0;
+							g_objectTable[slot].yaw = ai->targetXYAngle;
+							g_curCraft->aiFlight.turnState = 3;
 						} else {
-							if (sourceObjIdx != (uint16_t)slot || craft->aiFlight.turnState == 2) {
-								sourceObjIdx = sourceShadowIdx;
-								allowFineSlew = g_objectTable[previousSourceIdx].yaw == desiredYaw &&
-												previousSourceIdx != sourceShadowIdx;
+							if (targetDelta < 0x8000u) {
+								g_objectTable[slot].yaw = (uint16_t)(turnStep + oldYaw);
 							} else {
-								allowFineSlew = 1;
+								g_objectTable[slot].yaw = (uint16_t)(oldYaw - turnStep);
 							}
 						}
 
-						if (allowFineSlew) {
-							uint16_t step;
+						if ((g_objectTypes[(uint16_t)g_objectTable[slot].objectType].flags &
+							 OBJECT_TYPE_FLAG_SPINS) != 0) {
+							g_objectTable[slot].angleD =
+								(uint16_t)(g_objectTable[slot].angleD +
+										   (uint16_t)(g_objectTable[slot].yaw - oldYaw));
+						}
 
-							step = Flight_ScaledElapsedAxisStep((uint16_t)craft->aiFlight.turnRate);
-							step = (uint16_t)MATH2_fraction(step, (uint16_t)craft->aiFlight.turnAccel);
-							step = (uint16_t)MATH2_fraction(step, (uint16_t)craft->aiFlight.turnStep);
-							if (yawMagnitude < step) {
-								g_objectTable[linkedIdx].yaw = g_objectTable[copySourceIdx].yaw;
+						if (g_curCraft->aiFlight.enterFlag == 0 || g_curCraft->aiFlight.enterFlag == 4) {
+							int16_t bank;
+
+							bank = (int16_t)MATH2_fraction(
+								turnStep, g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].autoBankFactor);
+							if (targetDelta < 0x8000u) {
+								g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll - bank);
+								if ((g_objectTable[slot].genusId == GENUS_Starship ||
+									 g_objectTable[slot].genusId == GENUS_Freighter) &&
+									g_objectTable[slot].roll < 0xe000u &&
+									g_objectTable[slot].roll > 0x8000u) {
+									g_objectTable[slot].roll = 0xe000u;
+								}
 							} else {
-								if (yawDelta < 0x8000u) {
-									g_objectTable[linkedIdx].yaw =
-										(uint16_t)(g_objectTable[linkedIdx].yaw + step);
-								} else {
-									g_objectTable[linkedIdx].yaw =
-										(uint16_t)(g_objectTable[linkedIdx].yaw - step);
+								g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll + bank);
+								if ((g_objectTable[slot].genusId == GENUS_Starship ||
+									 g_objectTable[slot].genusId == GENUS_Freighter) &&
+									g_objectTable[slot].roll > 0x2000u &&
+									g_objectTable[slot].roll < 0x4000u) {
+									g_objectTable[slot].roll = 0x2000u;
 								}
 							}
 						}
+					} else if (turnState == 2) {
+						g_curCraft->aiFlight.turnState = 3;
+					}
+				}
+			}
+		}
+
+		if (aiDriven) {
+			if (g_curCraft->aiFlight.climbState == 1 && g_curCraft->workingSubsystems != 0 &&
+				g_curCraft->beamEffectAccum[1] == 0 && g_objectTable[slot].world_z >= ai->aimPointZ) {
+				g_curCraft->aiFlight.climbState = 0;
+				g_objectTable[slot].pitch = 0x4000u;
+			}
+		}
+
+		if (aiDriven) {
+			if (g_curCraft->aiFlight.diveState == 1 && g_curCraft->workingSubsystems != 0 &&
+				g_curCraft->beamEffectAccum[1] == 0) {
+				Flight_UpdateDivePulloutPitchTarget(slot);
+			}
+		}
+
+		switch (g_curCraft->craftState) {
+			case CRAFT_STATE_NORMAL: {
+				uint16_t targetSpeed;
+
+				targetSpeed = (uint16_t)g_curCraft->commandedSpeed;
+				if (targetSpeed == 0 || motionFrac != 0xffffu || g_objectTable[slot].playerOwnerIdx != -1) {
+					uint16_t maxSpeed;
+					int16_t enginePowerMargin;
+
+					maxSpeed = (uint16_t)g_curCraft->aiFlight.maxSpeedCache;
+					enginePowerMargin = (int16_t)(6 - g_curCraft->laserRedirect - g_curCraft->shieldRedirect -
+												  g_curCraft->beamLevel);
+#ifdef XWA_MODERN
+					/* A mod's weapon profile can change the
+					   speed step. A mod can also give the TIE Fighter its
+					   larger step without spare engine power. */
+					{
+						int step;
+
+						if (g_objectTable[slot].objectType == OBJ_TIEBomber) {
+							step = 0x1000;
+						} else if (g_objectTable[slot].objectType == OBJ_TIEFighter &&
+								   (enginePowerMargin > 0 ||
+									XwaMissionSettings_TieFighterEnergyStepAlwaysHigh())) {
+							step = 0x3000;
+						} else {
+							step = 0x2000;
+						}
+						maxSpeed +=
+							enginePowerMargin *
+							MATH2_fraction(maxSpeed, (uint16_t)XwaWeaponStats_EnergySpeedStep(slot, step));
+					}
+#else
+					if (g_objectTable[slot].objectType == OBJ_TIEBomber) {
+						maxSpeed += enginePowerMargin * MATH2_fraction(maxSpeed, 0x1000u);
+					} else if (g_objectTable[slot].objectType == OBJ_TIEFighter && enginePowerMargin > 0) {
+						maxSpeed += enginePowerMargin * MATH2_fraction(maxSpeed, 0x3000u);
+					} else {
+						maxSpeed += enginePowerMargin * MATH2_fraction(maxSpeed, 0x2000u);
+					}
+#endif
+					targetSpeed = (uint16_t)MATH2_fraction(maxSpeed, motionFrac);
+					if (g_curCraft->slamActive != 0) {
+						targetSpeed = (uint16_t)(targetSpeed << 1);
+					}
+				}
+
+				if (g_players[g_localPlayer].objectIndex == slot) {
+					g_forceFeedbackLocalSpeedSnapshot.words[0] = targetSpeed;
+				}
+				if (targetSpeed < g_objectTable[slot].mobj->speed) {
+					uint32_t speedDelta;
+
+					speedDelta = (uint32_t)(g_objectTable[slot].mobj->speed - targetSpeed);
+					if (speedDelta < 200u) {
+						Flight_SlewObjectSpeedTowardTarget(slot, targetSpeed, 1, motionFrac);
+					} else {
+						Flight_DecelerateHyperspaceSpeed(slot, speedDelta / 3u);
+					}
+				} else {
+					Flight_SlewObjectSpeedTowardTarget(slot, targetSpeed, 1, motionFrac);
+				}
+				break;
+			}
+
+			case CRAFT_STATE_2:
+				if (g_objectTable[slot].mobj->speed > 0u) {
+					Flight_DecelerateHyperspaceSpeed(slot, 20);
+				}
+				break;
+
+			case CRAFT_STATE_1:
+			case CRAFT_STATE_DYING:
+			case CRAFT_STATE_DESTROYED:
+				if (g_objectTable[slot].mobj->speed > (uint16_t)g_curCraft->aiFlight.maxSpeedCache) {
+					Flight_DecelerateHyperspaceSpeed(
+						slot,
+						(g_objectTable[slot].mobj->speed - (uint16_t)g_curCraft->aiFlight.maxSpeedCache) / 3);
+				}
+				/* Fall through: these modes clear the same AI motion state as mode 6. */
+
+			case CRAFT_STATE_LEAVING_HYPERSPACE:
+#ifdef XWA_MODERN
+				/* An arrival at a set speed slows down to stop on its
+				   point. */
+				XwaCraftHyperspace_StepArrivalSpeed(slot);
+#endif
+				g_curCraft->aiFlight.climbState = 0;
+				g_curCraft->aiFlight.diveState = 0;
+				g_curCraft->aiFlight.enterFlag = 0;
+				g_curCraft->aiFlight.headingState = 0;
+				break;
+
+			case CRAFT_STATE_ENTERING_HYPERSPACE:
+				if (g_curCraft->workingSubsystems != 0) {
+#ifdef XWA_MODERN
+					/* A departure at a set speed has its own acceleration. */
+					if (!XwaCraftHyperspace_StepDeparture(slot))
+#endif
+						Flight_AccelerateHyperspaceSpeed(slot, 1500);
+				} else {
+					if (g_objectTable[slot].mobj->speed > 0u) {
+						Flight_DecelerateHyperspaceSpeed(slot, 20);
+					}
+					if (g_objectTable[slot].mobj->speed == 0) {
+						g_curCraft->craftState = CRAFT_STATE_NORMAL;
+					}
+				}
+				break;
+
+			default:
+				break;
+		}
+
+		if (oldPitch != g_objectTable[slot].pitch || oldYaw != g_objectTable[slot].yaw ||
+			oldRoll != g_objectTable[slot].roll) {
+			g_objectTable[slot].mobj->moveVectorDirty = 1;
+			g_objectTable[slot].mobj->orientMatrixDirty = 1;
+		}
+
+		if (g_curCraft->carriedObjectIndex != 0xffffu) {
+			uint16_t carriedIdx;
+
+			carriedIdx = g_curCraft->carriedObjectIndex;
+			if (g_objectTable[carriedIdx].mobj != NULL) {
+				g_objectTable[carriedIdx].pitch = g_objectTable[slot].pitch;
+				g_objectTable[carriedIdx].yaw = g_objectTable[slot].yaw;
+				g_objectTable[carriedIdx].roll = g_objectTable[slot].roll;
+				g_objectTable[carriedIdx].angleD = g_objectTable[slot].angleD;
+				g_objectTable[carriedIdx].mobj->moveVectorDirty = 1;
+				g_objectTable[carriedIdx].mobj->orientMatrixDirty = 1;
+			}
+		}
+
+		if (g_curCraft->nextLinkObjectIdx == 0xffffu) {
+			CraftData* craft;
+			uint16_t linkedObjIdx;
+			uint16_t sourceObjIdx;
+			uint16_t previousSourceIdx;
+
+			craft = g_curCraft;
+			linkedObjIdx = craft->linkedPrevObjectIdx;
+			sourceObjIdx = slot;
+			previousSourceIdx = slot;
+			while (linkedObjIdx != 0xffffu) {
+				uint16_t yawDelta;
+				uint16_t yawMagnitude;
+
+				g_objectTable[linkedObjIdx].pitch = g_objectTable[sourceObjIdx].pitch;
+				yawMagnitude = (uint16_t)(g_objectTable[sourceObjIdx].yaw - g_objectTable[linkedObjIdx].yaw);
+				yawDelta = yawMagnitude;
+				if (yawMagnitude != 0) {
+					uint8_t allowFineSlew;
+
+					allowFineSlew = 0;
+					if (yawMagnitude >= 0x8000u) {
+						yawMagnitude = (uint16_t)-yawMagnitude;
+					}
+					if (yawMagnitude > 0x800u) {
+						if (yawDelta > 0x8000u) {
+							g_objectTable[linkedObjIdx].yaw =
+								(uint16_t)(g_objectTable[sourceObjIdx].yaw + 0x800u);
+						} else {
+							g_objectTable[linkedObjIdx].yaw =
+								(uint16_t)(g_objectTable[sourceObjIdx].yaw - 0x800u);
+						}
+					} else if (sourceObjIdx == slot && craft->aiFlight.turnState != 2) {
+						allowFineSlew = 1;
+					} else if (g_objectTable[previousSourceIdx].yaw == g_objectTable[sourceObjIdx].yaw &&
+							   previousSourceIdx != sourceObjIdx) {
+						allowFineSlew = 1;
 					}
 
-					previousSourceIdx = sourceObjIdx;
-					g_objectTable[linkedIdx].roll = g_objectTable[copySourceIdx].roll;
-					sourceObjIdx = linkedObjIdx;
-					sourceShadowIdx = linkedObjIdx;
-					g_objectTable[linkedIdx].angleD = g_objectTable[copySourceIdx].angleD;
-					g_objectTable[linkedIdx].mobj->moveVectorDirty = 1;
-					g_objectTable[linkedIdx].mobj->orientMatrixDirty = 1;
-					linkedObjIdx = g_objectTable[linkedIdx].mobj->pCraft->linkedPrevObjectIdx;
+					if (allowFineSlew) {
+						uint16_t step;
+
+						step = (uint16_t)(g_elapsedTicks * (uint16_t)craft->aiFlight.turnRate / 236);
+						step = (uint16_t)MATH2_fraction(step, (uint16_t)craft->aiFlight.turnAccel);
+						step = (uint16_t)MATH2_fraction(step, (uint16_t)craft->aiFlight.turnStep);
+						if (yawMagnitude < step) {
+							g_objectTable[linkedObjIdx].yaw = g_objectTable[sourceObjIdx].yaw;
+						} else if (yawDelta < 0x8000u) {
+							g_objectTable[linkedObjIdx].yaw += step;
+						} else {
+							g_objectTable[linkedObjIdx].yaw -= step;
+						}
+					}
 				}
+
+				g_objectTable[linkedObjIdx].roll = g_objectTable[sourceObjIdx].roll;
+				g_objectTable[linkedObjIdx].angleD = g_objectTable[sourceObjIdx].angleD;
+				g_objectTable[linkedObjIdx].mobj->moveVectorDirty = 1;
+				g_objectTable[linkedObjIdx].mobj->orientMatrixDirty = 1;
+				previousSourceIdx = sourceObjIdx;
+				sourceObjIdx = linkedObjIdx;
+				linkedObjIdx = g_objectTable[linkedObjIdx].mobj->pCraft->linkedPrevObjectIdx;
 			}
 		}
 	}
 
 	g_simStepScale = (uint16_t)savedSimStepScale;
-	Flight_SetElapsedTicksLow((uint16_t)savedElapsedTicksLow);
+	g_elapsedTicks = (uint16_t)savedElapsedTicks;
 }
 
 // FUNCTION: XWA 0x42D3A0
@@ -6251,16 +6174,6 @@ void Flight_UpdateDivePulloutPitchTarget(int objectIdx) {
 		g_curCraft->aiFlight.headingState = 0;
 		g_curCraft->aiFlight.diveState = 2;
 	}
-}
-
-static void Flight_SetStepScaleFromDelta(uint16_t deltaTicks) {
-	uint16_t scale;
-
-	scale = deltaTicks != 0 ? (uint16_t)(236u / deltaTicks) : 236u;
-	if (scale == 0) {
-		scale = 1;
-	}
-	g_simStepScale = scale;
 }
 
 #ifdef XWA_MODERN
@@ -6302,7 +6215,10 @@ static void Flight_ModernUpdateAllCraftAI(uint16_t elapsedTicks) {
 	savedElapsedTicks = g_elapsedTicks;
 	savedSimStepScale = g_simStepScale;
 	g_elapsedTicks = elapsedTicks;
-	Flight_SetStepScaleFromDelta(elapsedTicks);
+	g_simStepScale = elapsedTicks != 0 ? (uint16_t)(236u / elapsedTicks) : 236u;
+	if (g_simStepScale == 0) {
+		g_simStepScale = 1;
+	}
 	pai_UpdateAllCraftAI();
 	g_elapsedTicks = savedElapsedTicks;
 	g_simStepScale = savedSimStepScale;
@@ -8493,10 +8409,6 @@ void Flight_UpdateTimers(void) {
 	}
 }
 
-static __inline void FlightAction_PlayEngineClick(unsigned int playerIdx) {
-	fsfx_PlaySound(68, 0xffffu, playerIdx);
-}
-
 #ifdef XWA_MODERN
 /* A throttle flick moves a third of the range, silently, or snaps to the
  * game's own presets, optionally showing their message. The input side picks
@@ -8508,7 +8420,7 @@ static __inline void FlightAction_MoveThrottleThird(unsigned int playerIdx, Craf
 	if (up ? craft->throttleSpeed < oldSpeed : craft->throttleSpeed > oldSpeed) {
 		craft->throttleSpeed = up ? 0xffffu : 0;
 	}
-	FlightAction_PlayEngineClick(playerIdx);
+	fsfx_PlaySound(68, 0xffffu, playerIdx);
 }
 
 static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, CraftData* craft, int up,
@@ -8527,7 +8439,7 @@ static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, Cra
 		if (i >= 0)
 			craft->throttleSpeed = presets[i];
 	}
-	FlightAction_PlayEngineClick(playerIdx);
+	fsfx_PlaySound(68, 0xffffu, playerIdx);
 	if (!showMessage)
 		return;
 	switch (craft->throttleSpeed) {
@@ -8547,1644 +8459,188 @@ static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, Cra
 }
 #endif
 
-static __inline void FlightAction_PlayAcceptedClick(unsigned int playerIdx) {
-	fsfx_PlaySound(67, 0xffffu, playerIdx);
-}
-
-static __inline void FlightAction_EmitSystemCondition(uint16_t systemMsgId, uint16_t conditionMsgId,
-													  unsigned int playerIdx) {
-	g_msgArgTable[0] = systemMsgId;
-	g_msgArgTable[1] = conditionMsgId;
-	msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
-}
-
-static __inline int FlightAction_ShieldLaserTransferStep(ObjectRecord const* obj) {
-#ifdef XWA_MODERN
-	return XwaWeaponRates_EnergyTransfer(
-		(unsigned int)(obj - g_objectTable),
-		GetModelDefIndexFromType(obj->objectType) == GetModelDefIndexFromType(OBJ_MissileBoat) ? 32 : 4);
-#else
-	return GetModelDefIndexFromType(obj->objectType) == GetModelDefIndexFromType(OBJ_MissileBoat) ? 32 : 4;
-#endif
-}
-
-static __inline int FlightAction_TransferShieldsToLasers(unsigned int playerIdx, ObjectRecord const* obj,
-														 CraftData* craft) {
-	int laserDeficit;
-	uint8_t slot;
-	int shieldStep;
-	int shieldRequested;
-	int shieldRemoved;
-	int chargesToAdd;
-#ifdef XWA_MODERN
-	int laserLimit;
-#endif
-	if (g_players[playerIdx].hasCheckpointFlag) {
-		return 1;
-	}
-	if ((craft->systemFlags & 1) == 0) {
-		FlightAction_PlayEngineClick(playerIdx);
-		msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
-		return 1;
-	}
-
-	laserDeficit = 0;
-	for (slot = 0; slot < craft->laserSlotCount; ++slot) {
-		if (craft->warheadData[slot].weaponType < 4) {
-			laserDeficit += 127 - craft->warheadData[slot].laserCharge;
-		}
-	}
-
-	shieldStep = FlightAction_ShieldLaserTransferStep(obj);
-#ifdef XWA_MODERN
-	/* A mod can change how much charge one transfer moves. */
-	laserLimit = XwaWeaponRates_EnergyTransferLaserLimit((unsigned int)(obj - g_objectTable));
-	shieldRequested = (laserDeficit > laserLimit ? laserLimit : laserDeficit) * shieldStep;
-#else
-	shieldRequested = (laserDeficit > 100 ? 100 : laserDeficit) * shieldStep;
-#endif
-	shieldRemoved = 0;
-
-	if (craft->shieldDistribMode == 0) {
-		shieldRemoved = craft->shieldFront < shieldRequested ? craft->shieldFront : shieldRequested;
-		craft->shieldFront -= shieldRemoved;
-	} else if (craft->shieldDistribMode == 2) {
-		shieldRemoved = craft->shieldRear < shieldRequested ? craft->shieldRear : shieldRequested;
-		craft->shieldRear -= shieldRemoved;
-	} else {
-		int halfRequested = shieldRequested / 2;
-		int frontRemoved = craft->shieldFront < halfRequested ? craft->shieldFront : halfRequested;
-		int rearRemoved = craft->shieldRear < shieldRequested ? craft->shieldRear : halfRequested;
-		craft->shieldFront -= frontRemoved;
-		craft->shieldRear -= rearRemoved;
-		shieldRemoved = frontRemoved + rearRemoved;
-	}
-
-	chargesToAdd = shieldRemoved / shieldStep;
-	if (chargesToAdd != 0) {
-		uint16_t attempts;
-		uint8_t slot = 0;
-#ifdef XWA_MODERN
-		for (attempts = 0; chargesToAdd > 0 && attempts < laserLimit; ++attempts) {
-#else
-		for (attempts = 0; chargesToAdd > 0 && attempts < 100; ++attempts) {
-#endif
-			if (craft->warheadData[slot].laserCharge != 127 && craft->warheadData[slot].weaponType < 4) {
-				++craft->warheadData[slot].laserCharge;
-			}
-			--chargesToAdd;
-			++slot;
-			if (slot >= craft->laserSlotCount) {
-				slot = 0;
-			}
-		}
-
-		FlightAction_PlayAcceptedClick(playerIdx);
-		msg_emitInFlightMessage(MSG_TRANSFER_TO_LASER, (int)playerIdx);
-		return 1;
-	}
-	return 0;
-}
-
-static __inline void FlightAction_TransferAllLasersToShields(unsigned int playerIdx, ObjectRecord const* obj,
-															 CraftData* craft) {
-	int maxShield;
-	int shieldDeficit;
-	int shieldStep;
-	int laserCharge;
-	uint8_t slot;
-	if (g_players[playerIdx].hasCheckpointFlag) {
-		return;
-	}
-	if ((craft->systemFlags & 1) == 0) {
-		msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
-		return;
-	}
-	if ((craft->workingSubsystems & 1) == 0) {
-		FlightAction_EmitSystemCondition(MSG_SHIELDS, MSG_DAMAGED, playerIdx);
-		return;
-	}
-
-	maxShield = Craft_GetObjectMaxShield((unsigned short)g_players[playerIdx].objectIndex);
-	shieldDeficit = 2 * maxShield - craft->shieldFront - craft->shieldRear;
-	if (shieldDeficit < 0) {
-		shieldDeficit = 0;
-	}
-	if (shieldDeficit == 0) {
-		FlightAction_PlayEngineClick(playerIdx);
-		return;
-	}
-
-	shieldStep = FlightAction_ShieldLaserTransferStep(obj);
-	laserCharge = 0;
-	for (slot = 0; slot < craft->laserSlotCount; ++slot) {
-		if (craft->warheadData[slot].laserCharge > 0 && craft->warheadData[slot].weaponType < 4) {
-			laserCharge += craft->warheadData[slot].laserCharge;
-		}
-	}
-
-	if (laserCharge != 0) {
-		uint8_t slot = 0;
-		while (laserCharge != 0) {
-			if (craft->warheadData[slot].laserCharge > 0 && craft->warheadData[slot].weaponType < 4) {
-				--craft->warheadData[slot].laserCharge;
-				--laserCharge;
-				if (craft->shieldFront < maxShield) {
-					craft->shieldFront += craft->shieldRear >= maxShield ? shieldStep : shieldStep / 2;
-				}
-				if (craft->shieldRear < maxShield) {
-					craft->shieldRear += craft->shieldFront >= maxShield ? shieldStep : shieldStep / 2;
-				}
-				if (craft->shieldFront >= maxShield && craft->shieldRear >= maxShield) {
-					break;
-				}
-			}
-
-			++slot;
-			if (slot >= craft->laserSlotCount) {
-				slot = 0;
-			}
-		}
-		FlightAction_PlayAcceptedClick(playerIdx);
-		msg_emitInFlightMessage(MSG_TRANSFERRING_ALL, (int)playerIdx);
-	} else {
-		FlightAction_PlayEngineClick(playerIdx);
-	}
-
-	if (craft->shieldDistribMode == 0) {
-		craft->shieldFront += shieldStep;
-	} else if (craft->shieldDistribMode == 2) {
-		craft->shieldRear += shieldStep;
-	} else {
-		craft->shieldFront += shieldStep / 2;
-		craft->shieldRear += shieldStep / 2;
-	}
-}
-
-static __inline void FlightAction_TransferLasersToShields(unsigned int playerIdx, ObjectRecord const* obj,
-														  CraftData* craft) {
-	ModelDefIndex modelIndex;
-	int maxShield;
-	int shieldDeficit;
-	int shieldStep;
-	int chargesToDrain;
-	uint8_t slot;
-	uint16_t attempts;
-#ifdef XWA_MODERN
-	int laserLimit;
-#endif
-	if (g_players[playerIdx].hasCheckpointFlag) {
-		return;
-	}
-	if ((craft->systemFlags & 1) == 0) {
-		msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
-		return;
-	}
-	if ((craft->workingSubsystems & 1) == 0) {
-		return;
-	}
-
-	modelIndex = (ModelDefIndex)GetModelDefIndexFromType(obj->objectType);
-	if (modelIndex == (ModelDefIndex)0xffffu) {
-		FlightAction_EmitSystemCondition(MSG_SHIELDS, MSG_DAMAGED, playerIdx);
-		return;
-	}
-
-#ifdef XWA_MODERN
-	maxShield = 2 * XwaStatsProfiles_Value((unsigned int)(obj - g_objectTable), XWA_STATS_SHIELDS,
-										   g_modelDefs[(uint16_t)modelIndex].shieldStrength);
-#else
-	maxShield = 2 * g_modelDefs[(uint16_t)modelIndex].shieldStrength;
-#endif
-	shieldDeficit = 2 * maxShield - craft->shieldFront - craft->shieldRear;
-	if (shieldDeficit < 0) {
-		shieldDeficit = 0;
-	}
-#ifdef XWA_MODERN
-	/* A mod can change how much shield energy one transfer moves, and what one
-	   unit of laser charge is worth. The loop below is then capped by the
-	   laser limit instead of 100. */
-	if (shieldDeficit > XwaWeaponRates_EnergyTransferShieldLimit((unsigned int)(obj - g_objectTable))) {
-		shieldDeficit = XwaWeaponRates_EnergyTransferShieldLimit((unsigned int)(obj - g_objectTable));
-	}
-
-	shieldStep = XwaWeaponRates_EnergyTransferToShields((unsigned int)(obj - g_objectTable),
-														FlightAction_ShieldLaserTransferStep(obj));
-	laserLimit = XwaWeaponRates_EnergyTransferLaserLimit((unsigned int)(obj - g_objectTable));
-#else
-	if (shieldDeficit > 800) {
-		shieldDeficit = 800;
-	}
-
-	shieldStep = FlightAction_ShieldLaserTransferStep(obj);
-#endif
-	chargesToDrain = shieldDeficit / shieldStep;
-	if (chargesToDrain == 0) {
-		FlightAction_PlayEngineClick(playerIdx);
-		return;
-	}
-
-	slot = 0;
-#ifdef XWA_MODERN
-	for (attempts = 0; chargesToDrain > 0 && attempts < laserLimit; ++attempts) {
-#else
-	for (attempts = 0; chargesToDrain > 0 && attempts < 100; ++attempts) {
-#endif
-		if (craft->warheadData[slot].laserCharge > 0 && craft->warheadData[slot].weaponType < 4) {
-			--craft->warheadData[slot].laserCharge;
-			--chargesToDrain;
-			if (craft->shieldDistribMode == 0) {
-				if (craft->shieldFront >= maxShield) {
-					if (craft->shieldRear < maxShield) {
-						craft->shieldRear += shieldStep;
-					}
-				} else {
-					craft->shieldFront += shieldStep;
-				}
-			} else if (craft->shieldDistribMode == 2) {
-				if (craft->shieldRear >= maxShield) {
-					if (craft->shieldFront < maxShield) {
-						craft->shieldFront += shieldStep;
-					}
-				} else {
-					craft->shieldRear += shieldStep;
-				}
-			} else {
-				craft->shieldFront += shieldStep / 2;
-				craft->shieldRear += shieldStep / 2;
-			}
-		}
-		++slot;
-		if (slot >= craft->laserSlotCount) {
-			slot = 0;
-		}
-	}
-
-	if (craft->shieldFront > maxShield) {
-		craft->shieldFront = maxShield;
-	}
-	if (craft->shieldRear > maxShield) {
-		craft->shieldRear = maxShield;
-	}
-	FlightAction_PlayAcceptedClick(playerIdx);
-	msg_emitInFlightMessage(MSG_TRANSFER_TO_SHIELDS, (int)playerIdx);
-}
-
-static __inline int FlightAction_WarheadMessageBase(uint16_t warheadTypeId, unsigned int playerIdx) {
-	switch (warheadTypeId) {
-		case OBJ_WarheadTorpedo:
-			return 0;
-		case OBJ_WarheadMissile:
-			return 1;
-		case OBJ_WarheadAdvancedTorpedo:
-			return 2;
-		case OBJ_WarheadAdvancedMissile:
-			return 3;
-		case OBJ_WarheadSpaceBomb:
-			return 4;
-		case OBJ_WarheadRocket:
-			return 5;
-		case OBJ_WarheadMagPulse:
-			return 6;
-		case OBJ_WarheadIonPulse:
-			return 7;
-		default:
-			return (int)playerIdx;
-	}
-}
-
-static __inline uint16_t FlightAction_FindIncomingWarheadTarget(unsigned int playerIdx) {
-	uint32_t objIdx;
-	uint32_t bestDistance = UINT32_MAX;
-	uint16_t bestObjIdx = 0xffffu;
-
-	for (objIdx = g_projectileObjectSlotStart; objIdx < g_projectileObjectSlotEnd; ++objIdx) {
-		ObjectRecord* obj = &g_objectTable[objIdx];
-		if (obj->objectType == OBJ_None ||
-			(obj->genusId != GENUS_PlayerProjectile && obj->genusId != GENUS_NpcProjectile) ||
-			g_projectileWarheadClassByType[obj->objectType - OBJ_LaserRebel] == 0 || obj->mobj == NULL ||
-			obj->mobj->pWarheadGuidance == NULL) {
-			continue;
-		}
-
-		if (obj->mobj->pWarheadGuidance->targetObjIdx == (uint16_t)g_players[playerIdx].objectIndex) {
-			pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex, objIdx);
-			if ((uint32_t)trig2_polardistance < bestDistance) {
-				bestDistance = (uint32_t)trig2_polardistance;
-				bestObjIdx = (uint16_t)objIdx;
-			}
-		}
-	}
-
-	if (bestObjIdx != 0xffffu) {
-		return bestObjIdx;
-	}
-
-	for (objIdx = g_projectileObjectSlotStart; objIdx < g_projectileObjectSlotEnd; ++objIdx) {
-		uint16_t targetObjIdx;
-		ObjectRecord* obj = &g_objectTable[objIdx];
-		if (obj->objectType == OBJ_None ||
-			(obj->genusId != GENUS_PlayerProjectile && obj->genusId != GENUS_NpcProjectile) ||
-			g_projectileWarheadClassByType[obj->objectType - OBJ_LaserRebel] == 0 || obj->mobj == NULL ||
-			obj->mobj->pWarheadGuidance == NULL) {
-			continue;
-		}
-
-		targetObjIdx = obj->mobj->pWarheadGuidance->targetObjIdx;
-		if (targetObjIdx != 0xffffu && g_objectTable[targetObjIdx].mobj != NULL &&
-			g_objectTable[targetObjIdx].mobj->state == 0) {
-			int targetTeam = g_objectTable[targetObjIdx].mobj->team;
-			int playerTeam = g_players[playerIdx].playerIff;
-			if (targetTeam == playerTeam || g_missionTeams[targetTeam].allies[playerTeam] == 1) {
-				pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex, objIdx);
-				if ((uint32_t)trig2_polardistance < bestDistance) {
-					bestDistance = (uint32_t)trig2_polardistance;
-					bestObjIdx = (uint16_t)objIdx;
-				}
-			}
-		}
-	}
-
-	return bestObjIdx;
-}
-
-static __inline uint16_t FlightAction_FindNextPlayerCraftTarget(unsigned int playerIdx) {
-	uint32_t objIdx;
-	uint32_t count;
-	if (g_activeRegionCraftObjectSlotEnd == g_activeRegionObjectSlotStart) {
-		return 0xffffu;
-	}
-
-	objIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-	count = g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart;
-	while (count-- != 0) {
-		ObjectRecord* obj;
-		MobileObject* mobj;
-		CraftData* craft;
-		++objIdx;
-		if (objIdx >= g_activeRegionCraftObjectSlotEnd || objIdx < g_activeRegionObjectSlotStart) {
-			objIdx = g_activeRegionObjectSlotStart;
-		}
-
-		obj = &g_objectTable[objIdx];
-		if (obj->objectType == OBJ_None || obj->playerOwnerIdx == -1 ||
-			obj->playerOwnerIdx == (int)playerIdx || obj->genusId == GENUS_Explosion ||
-			obj->regionIdx != g_players[playerIdx].regionIndex) {
-			continue;
-		}
-
-		mobj = obj->mobj;
-		craft = mobj != NULL ? mobj->pCraft : NULL;
-		if (craft != NULL && (craft->workingSubsystems & 0x100) != 0 && craft->beamActive &&
-			craft->beamTypeId == 3 && craft->beamTimer != 0) {
-			continue;
-		}
-
-		if (!g_flightLocatePlayersEnabled) {
-			int playerTeam = g_players[playerIdx].playerIff;
-			int objTeam = mobj ? mobj->team : g_missionFlightGroups[obj->flightGroupIdx].fg.team;
-			if (objTeam != playerTeam && !g_missionTeams[playerTeam].allies[objTeam]) {
-				continue;
-			}
-		}
-
-		if (mobj == NULL || craft == NULL ||
-			(mobj->state == 0 &&
-			 (craft->craftState == CRAFT_STATE_DYING || craft->craftState == CRAFT_STATE_DESTROYED ||
-			  craft->craftState == CRAFT_STATE_IN_HYPERSPACE))) {
-			continue;
-		}
-
-		return (uint16_t)objIdx;
-	}
-
-	return 0xffffu;
-}
-
-static __inline int FlightAction_IsPlayerTractorBeamVictim(uint16_t objIdx, ObjectRecord const* obj,
-														   CraftData const* craft) {
-	return objIdx != 0xffffu && objIdx < g_activeRegionCraftObjectSlotEnd && obj->playerOwnerIdx != -1 &&
-		   craft != NULL && (craft->workingSubsystems & 0x100) != 0 && craft->beamActive &&
-		   craft->beamTypeId == 3 && craft->beamTimer != 0;
-}
-
-static __inline uint16_t FlightAction_FindNearestLocatedHostilePlayerTarget(unsigned int playerIdx) {
-	uint16_t scanIdx;
-	uint16_t bestObjIdx;
-	uint32_t bestDistance;
-	uint32_t remaining;
-	PlayerData* player = &g_players[playerIdx];
-	if (g_activeRegionCraftObjectSlotEnd == g_activeRegionObjectSlotStart) {
-		return 0xffffu;
-	}
-
-	scanIdx = (uint16_t)player->currentTargetObjectIdx;
-	bestObjIdx = 0xffffu;
-	bestDistance = UINT32_MAX;
-	remaining = g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart;
-
-	while (remaining-- != 0) {
-		ObjectRecord* obj;
-		MobileObject* mobj;
-		uint16_t playerTeam;
-		uint16_t candidateTeam;
-		CraftData* craft;
-		++scanIdx;
-		if (scanIdx >= g_activeRegionCraftObjectSlotEnd) {
-			scanIdx = (uint16_t)g_activeRegionObjectSlotStart;
-		}
-		if (scanIdx < g_activeRegionObjectSlotStart) {
-			scanIdx = (uint16_t)g_activeRegionObjectSlotStart;
-		}
-
-		obj = &g_objectTable[scanIdx];
-		if (obj->objectType == OBJ_None || obj->playerOwnerIdx == -1 ||
-			obj->playerOwnerIdx == (int)playerIdx || obj->genusId == GENUS_Explosion ||
-			obj->regionIdx != player->regionIndex) {
-			continue;
-		}
-
-		mobj = obj->mobj;
-		playerTeam = (uint16_t)player->playerIff;
-		candidateTeam =
-			(uint16_t)(mobj != NULL ? mobj->team : g_missionFlightGroups[obj->flightGroupIdx].fg.team);
-		if (candidateTeam == playerTeam || g_missionTeams[playerTeam].allies[candidateTeam]) {
-			continue;
-		}
-
-		craft = mobj != NULL ? mobj->pCraft : NULL;
-		if (mobj == NULL || craft == NULL || FlightAction_IsPlayerTractorBeamVictim(scanIdx, obj, craft)) {
-			continue;
-		}
-
-		if (mobj->state == 0 &&
-			(craft->craftState == CRAFT_STATE_DYING || craft->craftState == CRAFT_STATE_DESTROYED ||
-			 craft->craftState == CRAFT_STATE_IN_HYPERSPACE)) {
-			continue;
-		}
-
-		if (player->objectIndex == 0xffff) {
-			Mission_ResolveObjectOrMissionPointWorldLoc(scanIdx, 0, 0, 0);
-			trig2_ctop(worldlocx - player->viewState.savedTargetX, worldlocy - player->viewState.savedTargetY,
-					   worldlocz - player->viewState.savedTargetZ);
-		} else {
-			pai_ObjectRefDirectionToObjectRef((unsigned int)player->objectIndex, scanIdx);
-		}
-
-		if ((uint32_t)trig2_polardistance < bestDistance) {
-			bestDistance = (uint32_t)trig2_polardistance;
-			bestObjIdx = scanIdx;
-		}
-	}
-
-	return bestObjIdx;
-}
-
-static __inline uint16_t FlightAction_CycleAttackerTarget(unsigned int playerIdx,
-														  CraftData const* playerCraft) {
-	uint16_t candidateIdx;
-	uint16_t remaining;
-	PlayerData* player = &g_players[playerIdx];
-	uint16_t playerObjIdx = (uint16_t)player->objectIndex;
-	if (playerObjIdx == 0xffffu || g_activeRegionCraftObjectSlotEnd == g_activeRegionObjectSlotStart) {
-		return 0xffffu;
-	}
-
-	candidateIdx = (uint16_t)player->currentTargetObjectIdx;
-	remaining = (uint16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
-	while (remaining-- != 0) {
-		ObjectRecord* candidate;
-		CraftData* candidateCraft;
-		++candidateIdx;
-		if (candidateIdx >= g_activeRegionCraftObjectSlotEnd ||
-			candidateIdx < g_activeRegionObjectSlotStart) {
-			candidateIdx = g_activeRegionObjectSlotStart;
-		}
-
-		candidate = &g_objectTable[candidateIdx];
-		if (candidate->objectType == OBJ_None || candidateIdx == playerObjIdx ||
-			candidate->genusId == GENUS_Explosion || candidate->mobj == NULL ||
-			candidate->mobj->pCraft == NULL) {
-			continue;
-		}
-
-		candidateCraft = candidate->mobj->pCraft;
-		if (candidateCraft->workingSubsystems == 0 || candidateCraft->craftState != CRAFT_STATE_NORMAL ||
-			FlightAction_IsPlayerTractorBeamVictim(candidateIdx, candidate, candidateCraft)) {
-			continue;
-		}
-
-		if (candidate->playerOwnerIdx == -1) {
-			uint8_t slot;
-			AiController* ai = pai_GetEffectiveAIController(candidateCraft);
-			if (ai->targetObjIdx == playerObjIdx && (ai->maneuverMode == 12 || ai->maneuverMode == 23)) {
-				return candidateIdx;
-			}
-			for (slot = 0; slot < candidateCraft->laserSlotCount; ++slot) {
-				if (candidateCraft->warheadData[slot].weaponType == 4 &&
-					(uint16_t)candidateCraft->warheadData[slot].turretTargetObjIdx == playerObjIdx) {
-					return candidateIdx;
-				}
-			}
-			continue;
-		}
-
-		if (playerCraft != NULL && playerCraft->lastAttackerObjIdx == candidateIdx) {
-			uint16_t nowSeconds = (uint16_t)Mission_GameTimeToSeconds(
-				g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
-			if ((uint16_t)(nowSeconds - playerCraft->lastHitTimestamp) < 5u) {
-				return candidateIdx;
-			}
-		}
-
-		if ((uint16_t)g_players[candidate->playerOwnerIdx].currentTargetObjectIdx == playerObjIdx) {
-			int playerTeam = player->playerIff;
-			int candidateTeam = candidate->mobj ? candidate->mobj->team
-												: g_missionFlightGroups[candidate->flightGroupIdx].fg.team;
-			if (candidateTeam != playerTeam && !g_missionTeams[playerTeam].allies[candidateTeam]) {
-				return candidateIdx;
-			}
-		}
-	}
-
-	return 0xffffu;
-}
-
-static __inline uint16_t FlightAction_CycleFlaggedTarget(unsigned int playerIdx) {
-	uint16_t candidateIdx;
-	uint16_t remaining;
-	PlayerData* player = &g_players[playerIdx];
-	if (g_activeRegionCraftObjectSlotEnd == g_activeRegionObjectSlotStart) {
-		return 0xffffu;
-	}
-
-	candidateIdx = (uint16_t)(player->currentTargetObjectIdx + 1);
-	if (candidateIdx < g_activeRegionObjectSlotStart || candidateIdx >= g_activeRegionCraftObjectSlotEnd) {
-		candidateIdx = g_activeRegionObjectSlotStart;
-	}
-
-	remaining = (uint16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
-	while (remaining-- != 0) {
-		ObjectRecord* candidate = &g_objectTable[candidateIdx];
-		if (candidate->objectType != OBJ_None &&
-			(g_objectTypes[(uint16_t)candidate->objectType].flags & 4) != 0) {
-			if (candidateIdx != (uint16_t)player->currentTargetObjectIdx) {
-				return candidateIdx;
-			}
-			return 0xffffu;
-		}
-
-		++candidateIdx;
-		if (candidateIdx < g_activeRegionObjectSlotStart ||
-			candidateIdx >= g_activeRegionCraftObjectSlotEnd) {
-			candidateIdx = g_activeRegionObjectSlotStart;
-		}
-	}
-
-	return 0xffffu;
-}
-
-static __inline uint16_t FlightAction_FindNewestLeaderTarget(unsigned int playerIdx) {
-	uint16_t objIdx;
-	uint16_t bestObjIdx = 0xffffu;
-	uint16_t bestFramesAlive = 0xffffu;
-	uint16_t playerObjIdx = (uint16_t)g_players[playerIdx].objectIndex;
-
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
-		CraftData* candidateCraft;
-		ObjectRecord* obj = &g_objectTable[objIdx];
-		if (obj->objectType == OBJ_None || objIdx == playerObjIdx || obj->genusId == GENUS_Explosion ||
-			obj->mobj == NULL || obj->mobj->pCraft == NULL) {
-			continue;
-		}
-
-		candidateCraft = obj->mobj->pCraft;
-		if (candidateCraft->leader_obj_idx != -1 ||
-			(candidateCraft->craftState != CRAFT_STATE_NORMAL &&
-			 candidateCraft->craftState != CRAFT_STATE_2 &&
-			 candidateCraft->craftState != CRAFT_STATE_LEAVING_HYPERSPACE) ||
-			FlightAction_IsPlayerTractorBeamVictim(objIdx, obj, candidateCraft)) {
-			continue;
-		}
-
-		if (obj->mobj->framesAlive < bestFramesAlive) {
-			bestFramesAlive = obj->mobj->framesAlive;
-			bestObjIdx = objIdx;
-		}
-	}
-
-	return bestObjIdx;
-}
-
-static __inline int FlightAction_HasCheckpointPartner(unsigned int playerIdx) {
-	unsigned int otherIdx;
-	uint16_t boundFlightGroupIdx = g_players[playerIdx].boundFlightGroupIdx;
-	for (otherIdx = 0; otherIdx < 8; ++otherIdx) {
-		PlayerData const* other = &g_players[otherIdx];
-		if (otherIdx != playerIdx && other->connectedFlag && other->hasCheckpointFlag &&
-			other->boundFlightGroupIdx == boundFlightGroupIdx) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static __inline void FlightAction_NotifySameTeamPlayersOfTarget(unsigned int playerIdx,
-																uint8_t pendingActionId,
-																InFlightMessageId localMessageId) {
-	unsigned int otherIdx;
-	PlayerData* issuer = &g_players[playerIdx];
-	for (otherIdx = 0; otherIdx < 8; ++otherIdx) {
-		CraftData* otherCraft;
-		PlayerData* other = &g_players[otherIdx];
-		if (otherIdx == playerIdx || other->connectedFlag != 1 || other->playerIff != issuer->playerIff ||
-			other->objectIndex == 0xffff || other->objectIndex == issuer->currentTargetObjectIdx ||
-			other->pendingActionId != 0) {
-			continue;
-		}
-
-		otherCraft = g_objectTable[(uint16_t)other->objectIndex].mobj->pCraft;
-		if (otherCraft != NULL && (otherCraft->workingSubsystems & 0x200) != 0) {
-			other->pendingActionId = pendingActionId;
-			other->pendingActionParam = issuer->currentTargetObjectIdx;
-			other->pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
-			other->pendingActionTimer = 1416;
-			if (otherIdx == (unsigned int)g_localPlayer) {
-				fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
-				msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-				msg_emitInFlightMessage(localMessageId, g_localPlayer);
-			}
-		}
-	}
-}
-
-static __inline void FlightAction_NotifySameTeamPlayersIgnoringTarget(unsigned int playerIdx) {
-	unsigned int otherIdx;
-	PlayerData* issuer = &g_players[playerIdx];
-	for (otherIdx = 0; otherIdx < 8; ++otherIdx) {
-		CraftData* otherCraft;
-		PlayerData* other = &g_players[otherIdx];
-		if (otherIdx == playerIdx || other->connectedFlag != 1 || other->playerIff != issuer->playerIff ||
-			other->objectIndex == 0xffff || other->currentTargetObjectIdx != issuer->currentTargetObjectIdx ||
-			(uint16_t)other->currentTargetObjectIdx == (uint16_t)other->objectIndex ||
-			other->pendingActionId != 0) {
-			continue;
-		}
-
-		otherCraft = g_objectTable[(uint16_t)other->objectIndex].mobj->pCraft;
-		if (otherCraft != NULL && (otherCraft->workingSubsystems & 0x200) != 0) {
-			other->pendingActionId = 4;
-			other->pendingActionParam = issuer->currentTargetObjectIdx;
-			other->pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
-			other->pendingActionTimer = 1416;
-			if (otherIdx == (unsigned int)g_localPlayer) {
-				fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
-				msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-				msg_emitInFlightMessage(MSG_IGNORE_MY_TARGET, g_localPlayer);
-			}
-		}
-	}
-}
-
-static __inline void FlightAction_SendPendingCommandToTargetPlayer(unsigned int playerIdx,
-																   uint8_t pendingActionId,
-																   InFlightMessageId localMessageId) {
-	unsigned int otherIdx;
-	PlayerData* issuer = &g_players[playerIdx];
-	for (otherIdx = 0; otherIdx < 8; ++otherIdx) {
-		PlayerData* other = &g_players[otherIdx];
-		if (other->objectIndex != issuer->currentTargetObjectIdx) {
-			continue;
-		}
-
-		if (other->playerIff == issuer->playerIff) {
-			other->pendingActionId = pendingActionId;
-			other->pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
-			other->pendingActionTimer = 1416;
-			if (otherIdx == (unsigned int)g_localPlayer) {
-				fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
-				msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-				msg_emitInFlightMessage(localMessageId, g_localPlayer);
-			}
-		} else {
-			g_msgSenderIff = issuer->iff;
-			msg_emitInFlightMessage(MSG_NO_COMMLINK, (int)playerIdx);
-		}
-	}
-}
-
-static __inline void FlightAction_CommandTargetWait(unsigned int playerIdx) {
-	if (Player_CanRadioCommandCraft((uint16_t)g_players[playerIdx].currentTargetObjectIdx, (int)playerIdx)) {
-		uint16_t targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-		AiController* ai;
-		g_curCraft = g_objectTable[targetObjIdx].mobj->pCraft;
-		ai = pai_GetEffectiveAIController(g_curCraft);
-		if (strcmp(g_planTable[ai->pendingPlanId].name, "craftwaitforgopln") &&
-			strcmp(g_planTable[ai->pendingPlanId].name, "intohyperspacepln") &&
-			strcmp(g_planTable[ai->pendingPlanId].name, "outofhyperspacepln")) {
-			uint8_t slot;
-			ai->savedPlanId = ai->pendingPlanId;
-			ai->pendingPlanId = (uint8_t)pai_findplanbyname(
-				g_objectTable[targetObjIdx].genusId == GENUS_Starship ? "starshipwaitforgopln"
-																	  : "craftwaitforgopln");
-			pai_setupcraftcontext(targetObjIdx);
-			pai_ApplyPendingPlanTargetAndManeuver(targetObjIdx);
-			for (slot = 0; slot < g_curCraft->laserSlotCount; ++slot) {
-				if (g_curCraft->warheadData[slot].weaponType >= 4) {
-					g_curCraft->warheadData[slot].turretTargetObjIdx = -1;
-				}
-			}
-			msg_radioMessage((int16_t)targetObjIdx, g_curCraft, MSG_ACK_WAITING, 4, 0);
-		}
-	} else {
-		FlightAction_SendPendingCommandToTargetPlayer(playerIdx, 7, MSG_WAIT_FOR_ORDERS);
-	}
-}
-
-static __inline void FlightAction_CommandTargetGo(unsigned int playerIdx) {
-	if (Player_CanRadioCommandCraft((uint16_t)g_players[playerIdx].currentTargetObjectIdx, (int)playerIdx)) {
-		uint16_t targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-		AiController* ai;
-		g_curCraft = g_objectTable[targetObjIdx].mobj->pCraft;
-		ai = pai_GetEffectiveAIController(g_curCraft);
-		if (!strcmp(g_planTable[ai->pendingPlanId].name, "craftwaitforgopln")) {
-			ai->pendingPlanId = ai->savedPlanId;
-			pai_setupcraftcontext(targetObjIdx);
-			pai_ApplyPendingPlanTargetAndManeuver(targetObjIdx);
-			msg_radioMessage((int16_t)targetObjIdx, g_curCraft, MSG_ACK_GOING, 5, 0);
-		}
-	} else {
-		FlightAction_SendPendingCommandToTargetPlayer(playerIdx, 8, MSG_GO_AHEAD);
-	}
-}
-
-static __inline int FlightAction_TeamHasAvailableReinforcement(unsigned int playerIdx) {
-	uint16_t fgIdx;
-	int playerTeam = g_players[playerIdx].playerIff;
-	for (fgIdx = 0; fgIdx < (uint16_t)(int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
-		XwaFlightGroup* fg;
-		if (!g_missionFgStats[fgIdx].arrivalEnabled) {
-			continue;
-		}
-		fg = &g_missionFlightGroups[fgIdx].fg;
-		if ((fg->arrival[0].triggers[0].condition == 20 &&
-			 fg->arrival[0].triggers[0].variable == playerTeam) ||
-			(fg->arrival[0].triggers[1].condition == 20 &&
-			 fg->arrival[0].triggers[1].variable == playerTeam) ||
-			(fg->arrival[1].triggers[0].condition == 20 &&
-			 fg->arrival[1].triggers[0].variable == playerTeam) ||
-			(fg->arrival[1].triggers[1].condition == 20 &&
-			 fg->arrival[1].triggers[1].variable == playerTeam)) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static __inline int FlightAction_TargetComponentSelectable(ObjectTypeId objectType,
-														   CraftData const* targetCraft,
-														   uint16_t componentIdx) {
-	MeshType meshType;
-	int targetId;
-	int meshCount;
-	int meshIdx;
-	if (targetCraft->componentState[componentIdx] != 0) {
-		return 0;
-	}
-#ifdef XWA_MODERN
-	/* A model's `targetable` set limits the components that the player can
-	   target. */
-	if (!OptSynth_TypeMeshTargetable((unsigned int)objectType, componentIdx)) {
-		return 0;
-	}
-#endif
-
-	meshType = ModelMesh_GetObjectTypeMeshType((uint16_t)objectType, componentIdx);
-	if (meshType == MESH_MiscHull || meshType == MESH_Antenna) {
-		return 0;
-	}
-
-	targetId = ModelMesh_GetTargetId((uint16_t)objectType, componentIdx);
-	if (targetId == 0 || (targetId == 1 && meshType != 1 && meshType != 3)) {
-		return targetCraft->componentHp[componentIdx] != 0;
-	}
-
-	meshCount = ModelMesh_GetObjectTypeMeshCount((uint16_t)objectType);
-	for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
-		if (ModelMesh_GetTargetId((uint16_t)objectType, meshIdx) == targetId &&
-			ModelMesh_GetObjectTypeMeshType((uint16_t)objectType, meshIdx) == meshType) {
-			if ((uint16_t)meshIdx != componentIdx) {
-				return 0;
-			}
-			break;
-		}
-	}
-
-	return targetCraft->componentHp[componentIdx] != 0;
-}
-
-static __inline void FlightAction_CycleTargetComponent(unsigned int playerIdx, int direction) {
-	uint16_t targetObjIdx;
-	ObjectRecord* targetObj;
-	uint16_t meshCount;
-	PlayerData* player = &g_players[playerIdx];
-	if (player->currentTargetObjectIdx == 0xffffu) {
-		return;
-	}
-
-	targetObjIdx = (uint16_t)player->currentTargetObjectIdx;
-	if (targetObjIdx < g_activeRegionObjectSlotStart || targetObjIdx >= g_activeRegionCraftObjectSlotEnd) {
-		return;
-	}
-
-	targetObj = &g_objectTable[targetObjIdx];
-	if (targetObj->mobj == NULL || targetObj->mobj->pCraft == NULL) {
-		return;
-	}
-
-	meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount((uint16_t)targetObj->objectType);
-	if (meshCount != 0) {
-		uint16_t attempts;
-		for (attempts = 0; attempts < meshCount; ++attempts) {
-			if (direction > 0) {
-				++player->selectedTargetComponent;
-				if ((uint16_t)player->selectedTargetComponent >= meshCount) {
-					player->selectedTargetComponent = 0;
-				}
-			} else {
-				if (--player->selectedTargetComponent == -1) {
-					player->selectedTargetComponent = (int16_t)(meshCount - 1);
-				}
-			}
-
-			if (FlightAction_TargetComponentSelectable(targetObj->objectType, targetObj->mobj->pCraft,
-													   (uint16_t)player->selectedTargetComponent)) {
-				break;
-			}
-		}
-	}
-
-	FlightAction_PlayAcceptedClick(playerIdx);
-}
-
-static __inline void FlightAction_ToggleFilmRecording(unsigned int playerIdx) {
-	int playerObjIdx;
-#ifndef XWA_MODERN
-	char filmPath[256];
-	char* filmName;
-#endif
-	if (g_flightPlayerCount != 1 || !g_filmFeatureEnabled) {
-		return;
-	}
-
-	playerObjIdx = g_players[playerIdx].objectIndex;
-	if (playerObjIdx == 0xffff || g_provingGroundsModeActive ||
-		g_objectTable[(uint16_t)playerObjIdx].mobj->pCraft->craftState == CRAFT_STATE_DEATH_STAR_GUIDED) {
-		return;
-	}
-
-	if (g_filmPlaybackMode) {
-		if (g_filmPlaybackMode == 2) {
-			g_filmPlaybackMode = 3;
-		}
-		return;
-	}
-
-	if (g_filmRecording) {
-		if (g_filmRecording == 2) {
-			Film_FlushWriteBuffer();
-#ifdef XWA_MODERN
-			File_Close(g_filmFile);
-			g_filmFile = NULL;
-			g_filmRecording = 0;
-			g_inputTimestamp += Time_GetFrameDelta();
-			Sound_StopAllInstances();
-			Music_PauseIfInitialized();
-			Flight_BeginFilmSave(FLIGHT_FILM_SAVE_STOP_KEY);
-#else
-			fclose((FILE*)g_filmFile);
-			g_filmFile = NULL;
-			g_filmRecording = 0;
-			g_inputTimestamp += (int)Time_GetFrameDelta();
-			Sound_StopAllInstances();
-			Music_PauseIfInitialized();
-			filmName = FlightFilm_RunNamePrompt();
-			if (filmName != NULL && filmName[0] != '\0') {
-				sprintf(filmPath, "film\\%s.flm", filmName);
-				remove(filmPath);
-				rename("film\\tempfilm.tmp", filmPath);
-			}
-			Music_ResumeIfInitialized();
-			Time_GetFrameDelta();
-			g_actionKey = KEY_NONE;
-			sub_4D4640();
-#endif
-		}
-		return;
-	}
-
-	fsfx_PlaySound(67, 0xffffu, (unsigned int)g_localPlayer);
-	g_filmRecording = 1;
-#ifdef XWA_MODERN
-	g_filmFile = File_Open(AERON_VFS_ROOT_USER, "film\\tempfilm.tmp", "wb");
-#else
-	g_filmFile = (AeronFile*)fopen("film\\tempfilm.tmp", "wb");
-#endif
-	if (g_filmFile == NULL) {
-		g_filmRecording = 0;
-	}
-	g_filmWriteBufferedBytes = 0;
-}
-
-static __inline void FlightAction_UpdateHudForExternalCamera(unsigned int playerIdx) {
-	PlayerData* player = &g_players[playerIdx];
-	if (player->viewState.externalCameraActive) {
-		Hud_SetHudEnabled((int)playerIdx, 0);
-	} else if (player->savedHudEnabled) {
-		Hud_SetHudEnabled((int)playerIdx, 1);
-	}
-}
-
-static __inline void FlightAction_FocusNewestPlayerProjectile(unsigned int playerIdx) {
-	PlayerData* player = &g_players[playerIdx];
-	if (g_flightSimSideEffectsSuppressed || player->mapCameraState) {
-		return;
-	}
-
-	if (player->viewState.cameraFocusObjIdx == player->objectIndex) {
-		uint16_t bestFramesAlive = 0xffffu;
-		uint32_t regionBase =
-			(g_regionObjectSlotEnd / (uint32_t)g_missionRegionCount) * (uint32_t)player->regionIndex;
-		uint32_t objIdx = regionBase + g_craftObjectSlotsTotal / (uint32_t)g_missionRegionCount;
-		uint32_t objEnd = objIdx + g_projectileObjectSlotsTotal / (uint32_t)g_missionRegionCount;
-		for (; objIdx < objEnd; ++objIdx) {
-			ObjectRecord* projectile = &g_objectTable[objIdx];
-			if (projectile->objectType != OBJ_None && projectile->mobj != NULL &&
-				player->objectIndex == (uint16_t)projectile->mobj->sourceObjIdx &&
-				projectile->mobj->framesAlive <= bestFramesAlive) {
-				bestFramesAlive = projectile->mobj->framesAlive;
-				player->viewState.cameraFocusObjIdx = (int)objIdx;
-				player->viewState.externalCameraActive = 1;
-				player->viewState.transitionTimer = 0;
-				player->viewState.savedHudStateByte = player->viewState.hudStateLive;
-				player->viewState.savedHudAimX = player->viewState.hudAimX;
-				player->viewState.savedHudAimY = player->viewState.hudAimY;
-				player->viewState.cameraDistance =
-					4 * g_objectTypes[(uint16_t)projectile->objectType].maxBoundsExtent;
-				if (player->viewState.cameraDistance > 0x2000) {
-					player->viewState.cameraDistance = 0x2000;
-				}
-			}
-		}
-		Player_UpdateHudViewForCameraFocus((int)playerIdx);
-	} else {
-		player->viewState.cameraFocusObjIdx = player->objectIndex;
-		Player_StepExtView((int)playerIdx);
-	}
-
-	FlightAction_UpdateHudForExternalCamera(playerIdx);
-}
-
-static __inline void FlightAction_CycleMfdCommandMenuItem(unsigned int playerIdx, int direction) {
-	uint8_t menuRow;
-	uint8_t maxItem;
-	uint16_t attempts;
-	PlayerData* player = &g_players[playerIdx];
-	if (!player->hudEnabled || player->mfd.page[player->mfd.activeIndex] != 6) {
-		return;
-	}
-
-	menuRow = player->mfd.menuRow;
-	maxItem = menuRow == 0 ? (uint8_t)(player->mfdCommandMenuItemCount[0] - 1)
-						   : (menuRow > 8 ? g_mfdCommandSubMenuItemCount[menuRow / 10]
-										  : player->mfdCommandMenuItemCount[menuRow]);
-	if (maxItem == 0) {
-		return;
-	}
-
-	for (attempts = 0; attempts <= maxItem; ++attempts) {
-		if (direction < 0) {
-			--player->mfd.menuItem;
-			if (player->mfd.menuItem > maxItem) {
-				player->mfd.menuItem = maxItem;
-			}
-		} else {
-			++player->mfd.menuItem;
-			if (player->mfd.menuItem > maxItem) {
-				player->mfd.menuItem = 0;
-			}
-		}
-		if (Mfd_IsCommandMenuItemAvailable((uint16_t)playerIdx, player->mfd.menuRow, player->mfd.menuItem)) {
-			break;
-		}
-	}
-}
-
-static __inline void FlightAction_ToggleConsoleMfd(unsigned int playerIdx) {
-	PlayerData* player = &g_players[playerIdx];
-	if (!g_consoleEnabled || g_flightPlayerCount > 1 || !player->hudEnabled) {
-		return;
-	}
-
-	if (player->mfd.consolePageAvailable) {
-		player->mfd.consolePageAvailable = 0;
-		if (player->mfd.page[1] == 7) {
-			Hud_SetMfdPage((int)playerIdx, 1, 1);
-			Hud_ToggleMfdSide((int)playerIdx, 1);
-			if (player->mfd.enabled[2]) {
-				Hud_ForceHudRefresh((int)playerIdx, 2);
-			}
-		}
-		if (player->mfd.page[2] == 7) {
-			Hud_SetMfdPage((int)playerIdx, 2, 2);
-			Hud_ToggleMfdSide((int)playerIdx, 2);
-			if (player->mfd.enabled[1]) {
-				Hud_ForceHudRefresh((int)playerIdx, 1);
-			}
-		}
-	} else {
-		player->mfd.consolePageAvailable = 1;
-		if (!player->mfd.enabled[1]) {
-			Hud_ToggleMfdSide((int)playerIdx, 1);
-			Hud_ForceHudRefresh((int)playerIdx, 1);
-		}
-		Hud_SetMfdPage((int)playerIdx, 1, 7);
-	}
-}
-
-static __inline void FlightAction_RequestAbortOrDisconnect(unsigned int playerIdx) {
-	PlayerData* player = &g_players[playerIdx];
-	if (player->connectedFlag == 1) {
-		return;
-	}
-
-	FlightAction_PlayAcceptedClick(playerIdx);
-	FlightAction_PlayAcceptedClick(playerIdx);
-	fsfx_PlaySound(61, 0xffffu, playerIdx);
-	msg_emitInFlightMessage(player->network.directPlayId == NetSession_GetHostDplayId()
-								? MSG_END_MISSION_ABORT
-								: MSG_END_MISSION_DISCONNECT,
-							(int)playerIdx);
-	player->pendingActionId = 2;
-	player->pendingActionParam = -1;
-	player->pendingActionTimer = 1888;
-}
-
-static __inline void FlightAction_ResetLook(PlayerData* player) {
-	player->viewState.hudAimY = 0;
-	player->viewState.hudAimX = 0;
-	player->lookYawOffset = 0;
-	player->lookPitchOffset = 0;
-}
-
-static __inline int FlightAction_HasCommandSystem(unsigned int playerIdx, CraftData* craft) {
-	return g_players[playerIdx].mapCameraState || (craft != NULL && (craft->workingSubsystems & 0x200) != 0);
-}
-
-static __inline void FlightAction_SelectMfdCommandMenu(unsigned int playerIdx) {
-	PlayerData* player = &g_players[playerIdx];
-
-	if (!player->hudEnabled) {
-		return;
-	}
-
-	if (!player->mfd.enabled[1] && player->mfd.enabled[2] == 1) {
-		if (player->mfd.page[2] == 6) {
-			Hud_ToggleMfdSide((int)playerIdx, 2);
-		} else {
-			Hud_ToggleMfdSide((int)playerIdx, 1);
-			Hud_SetMfdPage((int)playerIdx, 1, 6);
-		}
-		return;
-	}
-
-	if (!player->mfd.enabled[1] && !player->mfd.enabled[2]) {
-		Hud_ToggleMfdSide((int)playerIdx, 1);
-		Hud_SetMfdPage((int)playerIdx, 1, 6);
-		return;
-	}
-
-	if (player->mfd.enabled[1] == 1 && !player->mfd.enabled[2]) {
-		if (player->mfd.page[1] == 6) {
-			Hud_ToggleMfdSide((int)playerIdx, 1);
-		} else {
-			Hud_ToggleMfdSide((int)playerIdx, 2);
-			Hud_SetMfdPage((int)playerIdx, 2, 6);
-		}
-		return;
-	}
-
-	if (player->mfd.page[1] != 6) {
-		if (player->mfd.page[2] != 6) {
-			Hud_SetMfdPage((int)playerIdx, 1, 6);
-		} else {
-			Hud_ToggleMfdSide((int)playerIdx, 2);
-		}
-	} else if (player->mfd.page[2] == 6) {
-		Hud_ToggleMfdSide((int)playerIdx, 1);
-		Hud_ToggleMfdSide((int)playerIdx, 2);
-	} else {
-		Hud_ToggleMfdSide((int)playerIdx, 1);
-	}
-}
-
-static __inline void FlightAction_ConfirmPendingAction(unsigned int playerIdx, CraftData* craft) {
-	PlayerData* player = &g_players[playerIdx];
-
-	if (g_provingGroundsModeActive && g_yardChallengeMode >= 6u) {
-		Yard_PickUpR2D2Objective(playerIdx);
-	}
-
-	switch (player->pendingActionId) {
-		case 0:
-			if (player->mapCameraState) {
-				if (player->mapCameraState == 1) {
-					int focusObjIdx = player->viewState.cameraFocusObjIdx;
-					if (focusObjIdx == 0xffff) {
-						focusObjIdx = player->viewState.aimTargetIdx;
-						if (focusObjIdx == 0xffff) {
-							if (player->currentTargetObjectIdx == 0xffffu) {
-								player->viewState.cameraDistance = 0x40000;
-								player->viewState.savedTargetZ = 0x40000;
-							} else {
-								ObjectRecord* focusObj =
-									&g_objectTable[(uint16_t)player->currentTargetObjectIdx];
-								player->viewState.cameraDistance = collide_roughdistance3d(
-									player->viewState.savedTargetX - focusObj->world_x,
-									player->viewState.savedTargetY - focusObj->world_y,
-									player->viewState.savedTargetZ - focusObj->world_z);
-								player->viewState.savedTargetX = focusObj->world_x;
-								player->viewState.savedTargetY = focusObj->world_y;
-								player->viewState.cameraFocusObjIdx = player->currentTargetObjectIdx;
-							}
-						} else {
-							ObjectRecord* focusObj = &g_objectTable[(uint16_t)focusObjIdx];
-							player->viewState.cameraDistance =
-								collide_roughdistance3d(player->viewState.savedTargetX - focusObj->world_x,
-														player->viewState.savedTargetY - focusObj->world_y,
-														player->viewState.savedTargetZ - focusObj->world_z);
-							player->viewState.savedTargetX = focusObj->world_x;
-							player->viewState.savedTargetY = focusObj->world_y;
-							player->viewState.cameraFocusObjIdx = focusObjIdx;
-						}
-					} else {
-						ObjectRecord* focusObj = &g_objectTable[(uint16_t)focusObjIdx];
-						player->viewState.cameraDistance =
-							collide_roughdistance3d(player->viewState.savedTargetX - focusObj->world_x,
-													player->viewState.savedTargetY - focusObj->world_y,
-													player->viewState.savedTargetZ - focusObj->world_z);
-						player->viewState.savedTargetX = focusObj->world_x;
-						player->viewState.savedTargetY = focusObj->world_y;
-					}
-					player->viewState.aimTargetIdx = 0xffff;
-				} else if (player->currentTargetObjectIdx != 0xffffu) {
-					ObjectRecord* focusObj = &g_objectTable[(uint16_t)player->currentTargetObjectIdx];
-					player->viewState.cameraFocusObjIdx = player->currentTargetObjectIdx;
-					player->viewState.cameraDistance =
-						collide_roughdistance3d(player->viewState.savedTargetX - focusObj->world_x,
-												player->viewState.savedTargetY - focusObj->world_y,
-												player->viewState.savedTargetZ - focusObj->world_z);
-				}
-				player->mapCameraState ^= 0x80u;
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 1:
-		case 5:
-			if (!player->mapCameraState && craft != NULL) {
-				if ((craft->workingSubsystems & 4) == 0) {
-					FlightAction_EmitSystemCondition(MSG_TARGCOMPUTER, MSG_DAMAGED, playerIdx);
-				} else {
-					player->currentTargetObjectIdx = player->pendingActionParam;
-					player->missileLockState = 0;
-					craft->warheadLockTicks = 0;
-					msg_emitInFlightMessage(
-						player->currentTargetObjectIdx == 0xffffu ||
-								g_objectTable[(uint16_t)player->currentTargetObjectIdx].objectType == OBJ_None
-							? MSG_OBJECT_DESTROYED
-							: MSG_OBJECT_TARGETED,
-						(int)playerIdx);
-					if ((uint16_t)player->pendingActionIssuerPlayerIdx == (uint16_t)g_localPlayer) {
-						msg_radioMessage(
-							(uint16_t)player->objectIndex, g_objectTable[player->objectIndex].mobj->pCraft,
-							player->pendingActionId == 1 ? MSG_ACK_USING_TARGET : MSG_ACK_COVER_ME,
-							player->pendingActionId == 1 ? 6 : 9, 0);
-					}
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 2:
-			if (!g_flightSimSideEffectsSuppressed) {
-				if (player->pendingActionParam != -1) {
-					if (!player->hasCheckpointFlag) {
-						if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
-							Hud_SetHudViewState(g_players[g_localPlayer].viewState.hudStateLive,
-												g_localPlayer);
-							g_filmOverlayActive = 0;
-							Hud_SyncLocalSoftwareHudMasks(1);
-						}
-#ifdef XWA_MODERN
-						Hangar_BeginEnterCraft((uint16_t)player->pendingActionParam);
-#else
-						Hangar_EnterCraft((uint16_t)player->pendingActionParam);
-#endif
-						player->pendingActionId = 0;
-					}
-					return;
-				}
-
-				if (player->connectedFlag == 1) {
-					int connectedCount;
-					unsigned int scanPlayerIdx;
-					if (g_flightPlayerCount == 1) {
-						int team = (uint16_t)player->playerIff;
-						if (g_missionFlightRuntimeState.teamGoalStatus[team][TEAM_GOAL_PRIMARY] == 1 &&
-							Mission_ShouldApplyEndMissionPenalty(playerIdx)) {
-							g_missionFlightRuntimeState.teamGoalStatus[team][TEAM_GOAL_PRIMARY] = 2;
-						}
-						if (g_missionFlightRuntimeState.teamGoalStatus[team][TEAM_GOAL_PRIMARY] != 1) {
-							g_flightExitRequest = 1;
-							if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
-								g_missionHeader.body.goalsUnimportant &&
-								g_pilotData.numHumanPlayersLastMission == 1) {
-								g_missionFlightRuntimeState.teamScores[TEAM_SCORE_MISSION][team] -= 2000;
-							}
-							player->pendingActionId = 0;
-							return;
-						}
-						g_flightExitRequest = 1;
-					}
-					connectedCount = 0;
-					for (scanPlayerIdx = 0; scanPlayerIdx < 8; ++scanPlayerIdx) {
-						if (g_players[scanPlayerIdx].connectedFlag == 1) {
-							++connectedCount;
-						}
-					}
-					if (connectedCount > 1) {
-						if (player->objectIndex != 0xffff) {
-							fsfx_UpdateBeamSystemLoop(0, playerIdx);
-							fsfx_UpdateIncomingMissileWarning(0);
-						}
-						Player_UnbindFromCurrentCraft(playerIdx, 0, 1);
-					}
-					Player_EndFlightParticipation((int)playerIdx);
-					if (playerIdx != (unsigned int)g_localPlayer) {
-						msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-						msg_emitInFlightMessage(MSG_PLAYER_QUIT, g_localPlayer);
-					}
-					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
-						g_missionHeader.body.goalsUnimportant &&
-						g_pilotData.numHumanPlayersLastMission == 1) {
-						int team = (uint16_t)player->playerIff;
-						if (g_missionFlightRuntimeState.teamGoalStatus[team][TEAM_GOAL_PRIMARY] != 1) {
-							g_missionFlightRuntimeState.teamScores[TEAM_SCORE_MISSION][team] -= 2000;
-							player->pendingActionId = 0;
-						}
-					}
-				} else {
-					if (playerIdx == (unsigned int)g_localPlayer) {
-						g_flightMissionEndPending = 1;
-					}
-					player->connectedFlag = 0;
-					Flight_UpdateActivePlayerCount();
-					if (NetSession_GetHostDplayId() != player->network.directPlayId) {
-						FlightNet_MarkPilotNetworkPlayerLeft((int)playerIdx);
-					}
-					if (playerIdx == (unsigned int)g_localPlayer && NetSession_GetLocalPlayerId() != 0) {
-						FlightNet_BroadcastLocalPlayerLeft();
-					}
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 3:
-			if (!player->hasCheckpointFlag) {
-				uint16_t team = (uint16_t)player->playerIff;
-				player->mfd.reinforcementCommandAvailable = 0;
-				g_missionFlightRuntimeState.teamReinforcementCalled[team] = 1;
-				g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][team] -= 5000;
-				if (player->iff == g_players[g_localPlayer].iff) {
-					msg_emitInFlightMessage(MSG_REINFORCE, (int)playerIdx);
-					fsfx_SpeakTacticalOfficerEvent(15, 176, 0xffffu, 0xffffu);
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 4:
-			if (!player->mapCameraState && craft != NULL) {
-				if ((craft->workingSubsystems & 4) == 0) {
-					FlightAction_EmitSystemCondition(MSG_TARGCOMPUTER, MSG_DAMAGED, playerIdx);
-				} else if (player->currentTargetObjectIdx == player->pendingActionParam) {
-					int target =
-						Player_FindNearestEnemyFighter(playerIdx, (uint16_t)player->pendingActionParam);
-					if (target == 0xffff) {
-						player->currentTargetObjectIdx = 0xffffu;
-					} else {
-						Player_SetTarget(target, (int)playerIdx);
-					}
-					if (player->pendingActionParam != -1 &&
-						g_objectTable[(uint16_t)player->pendingActionParam].objectType != OBJ_None) {
-						msg_emitInFlightMessage(MSG_OBJECT_IGNORED, (int)playerIdx);
-					} else {
-						msg_emitInFlightMessage(MSG_OBJECT_DESTROYED, (int)playerIdx);
-					}
-					if ((uint16_t)player->pendingActionIssuerPlayerIdx == (uint16_t)g_localPlayer) {
-						msg_radioMessage((uint16_t)player->objectIndex,
-										 g_objectTable[player->objectIndex].mobj->pCraft,
-										 MSG_ACK_IGNORE_TARGET, (GameRand2() & 1) + 7, 0);
-					}
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 6:
-		case 10:
-			if (!player->mapCameraState && !player->hasCheckpointFlag) {
-				unsigned int otherPlayerIdx;
-				if (player->pendingActionId == 6 &&
-					(uint16_t)player->pendingActionIssuerPlayerIdx == (uint16_t)g_localPlayer) {
-					msg_radioMessage((uint16_t)player->objectIndex,
-									 g_objectTable[player->objectIndex].mobj->pCraft, MSG_ACK_HEAD_HOME, 3,
-									 0);
-				}
-				if (player->pendingActionId == 10 && g_flightPlayerCount == 1) {
-					Player_CycleGunnerSeat(playerIdx, (void*)1);
-				}
-				Player_HandleHyperspaceCommand(
-					craft, playerIdx, player->pendingActionId == 6 ? 4 : (char)player->pendingActionParam);
-				for (otherPlayerIdx = 0; otherPlayerIdx < 8; ++otherPlayerIdx) {
-					PlayerData* other = &g_players[otherPlayerIdx];
-					if (otherPlayerIdx != playerIdx && other->connectedFlag && other->hasCheckpointFlag &&
-						other->boundFlightGroupIdx == player->boundFlightGroupIdx) {
-						Player_HandleHyperspaceCommand(craft, otherPlayerIdx, 4);
-						break;
-					}
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 7:
-		case 8:
-			if (!player->mapCameraState && !player->hasCheckpointFlag && craft != NULL) {
-				craft->throttleSpeed = player->pendingActionId == 7 ? 0 : 0xffffu;
-				FlightAction_PlayEngineClick(playerIdx);
-				msg_emitInFlightMessage(player->pendingActionId == 7 ? MSG_WAITING_ENGINE_NO
-																	 : MSG_GOING_ENGINE_FULL,
-										(int)playerIdx);
-				if ((uint16_t)player->pendingActionIssuerPlayerIdx == (uint16_t)g_localPlayer) {
-					msg_radioMessage((uint16_t)player->objectIndex,
-									 g_objectTable[player->objectIndex].mobj->pCraft,
-									 player->pendingActionId == 7 ? MSG_ACK_WAITING : MSG_ACK_GOING,
-									 player->pendingActionId == 7 ? 4 : 5, 0);
-				}
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 9:
-			if (!player->mapCameraState && !player->hasCheckpointFlag) {
-				int target = Player_FindNearestEnemyFighter(playerIdx, (uint16_t)player->pendingActionParam);
-				if (target == 0xffff) {
-					player->currentTargetObjectIdx = 0xffffu;
-				} else {
-					Player_SetTarget(target, (int)playerIdx);
-				}
-				msg_emitInFlightMessage(MSG_OBJECT_TARGETED, (int)playerIdx);
-			}
-			player->pendingActionId = 0;
-			return;
-
-		case 11:
-			if (!g_filmPlaybackMode) {
-				g_flightExitRequest = 2;
-				Hud_ClearFlightSurface();
-			}
-			player->pendingActionId = 0;
-			return;
-
-		default:
-			player->pendingActionId = 0;
-			return;
-	}
-}
+/* A craft that uses its decoy beam (type 3) can't be targeted. */
+#define PLAYER_CRAFT_IS_DECOYED(objIdx)                                                                      \
+	((objIdx) != 0xffffu && (objIdx) < g_activeRegionCraftObjectSlotEnd &&                                   \
+	 g_objectTable[objIdx].playerOwnerIdx != -1 && g_objectTable[objIdx].mobj->pCraft != NULL &&             \
+	 (g_objectTable[objIdx].mobj->pCraft->workingSubsystems & 0x100) != 0 &&                                 \
+	 g_objectTable[objIdx].mobj->pCraft->beamActive != 0 &&                                                  \
+	 g_objectTable[objIdx].mobj->pCraft->beamTypeId == 3 &&                                                  \
+	 g_objectTable[objIdx].mobj->pCraft->beamTimer != 0)
 
 // FUNCTION: XWA 0x4FBA80
 void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 	int objIdx;
 	CraftData* craft = NULL;
-	unsigned int currentPlayerIdx = playerIdx;
-	int actionIndex = 0;
-	objIdx = g_players[currentPlayerIdx].objectIndex;
+	int tauntIndex = 0;
+
+	objIdx = g_players[playerIdx].objectIndex;
 	if (objIdx != 0xffff) {
-		craft = g_objectTable[(uint16_t)objIdx].mobj->pCraft;
+		craft = g_objectTable[objIdx].mobj->pCraft;
 	}
 
-	if (g_players[currentPlayerIdx].hyperspacePhase) {
-		FlightObject_UpdatePlayerHyperspaceTransition(currentPlayerIdx);
+	if (g_players[playerIdx].hyperspacePhase) {
+		FlightObject_UpdatePlayerHyperspaceTransition(playerIdx);
 		return;
 	}
 
-	if (!g_players[currentPlayerIdx].mapCameraState) {
+	if (!g_players[playerIdx].mapCameraState) {
 		switch (g_currentActionKey) {
 			case KEY_BACKSPACE:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
+				if (!g_players[playerIdx].hasCheckpointFlag) {
 					craft->throttleSpeed = 0xffffu;
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)currentPlayerIdx);
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)playerIdx);
 				}
 				break;
 			case KEY_ENTER:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag &&
-					g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
+				if (!g_players[playerIdx].hasCheckpointFlag &&
+					g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
 					MobileObject* targetMobj =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].mobj;
-					if (targetMobj != NULL) {
-						if (targetMobj->pCraft != NULL) {
-							int16_t shieldRedirect = craft->shieldRedirect;
-							uint16_t targetSpeed = targetMobj->speed;
-							uint16_t powerMargin =
-								(uint16_t)(6 - shieldRedirect - craft->laserRedirect - craft->beamLevel);
-							uint16_t maxSpeed;
-							if (powerMargin < 0x8000u) {
-								maxSpeed = (uint16_t)(craft->aiFlight.maxSpeedCache +
-													  MATH2_fraction((uint16_t)(powerMargin << 13),
-																	 craft->aiFlight.maxSpeedCache));
-							} else {
-								maxSpeed = (uint16_t)(craft->aiFlight.maxSpeedCache -
-													  MATH2_fraction((uint16_t)(-8192 * powerMargin),
-																	 craft->aiFlight.maxSpeedCache));
-							}
-							if (targetSpeed < maxSpeed) {
-								craft->throttleSpeed = (uint16_t)MATH2_divide(targetSpeed, maxSpeed);
-								msg_emitInFlightMessage(MSG_MATCHING_SPEEDS, (int)currentPlayerIdx);
-							} else {
-								craft->throttleSpeed = 0xffffu;
-								msg_emitInFlightMessage(MSG_TRY_MATCHING, (int)currentPlayerIdx);
-							}
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].mobj;
+
+					if (targetMobj == NULL) {
+						craft->throttleSpeed = 0;
+					} else if (targetMobj->pCraft != NULL) {
+						uint16_t targetSpeed = targetMobj->speed;
+						uint16_t powerMargin =
+							(uint16_t)(6 - craft->shieldRedirect - craft->laserRedirect - craft->beamLevel);
+						uint16_t maxSpeed;
+
+						if (powerMargin >= 0x8000u) {
+							maxSpeed = (uint16_t)(craft->aiFlight.maxSpeedCache -
+												  MATH2_fraction((uint16_t)(-8192 * powerMargin),
+																 craft->aiFlight.maxSpeedCache));
 						} else {
+							maxSpeed = (uint16_t)(craft->aiFlight.maxSpeedCache +
+												  MATH2_fraction((uint16_t)(powerMargin << 13),
+																 craft->aiFlight.maxSpeedCache));
+						}
+						if (targetSpeed >= maxSpeed) {
 							craft->throttleSpeed = 0xffffu;
+							msg_emitInFlightMessage(MSG_TRY_MATCHING, (int)playerIdx);
+						} else {
+							craft->throttleSpeed = (uint16_t)MATH2_divide(targetSpeed, maxSpeed);
+							msg_emitInFlightMessage(MSG_MATCHING_SPEEDS, (int)playerIdx);
 						}
 					} else {
-						craft->throttleSpeed = 0;
+						craft->throttleSpeed = 0xffffu;
 					}
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			case KEY_SEMICOLON:
-				if (!FlightAction_TransferShieldsToLasers(currentPlayerIdx, &g_objectTable[(uint16_t)objIdx],
-														  craft)) {
-					FlightAction_PlayEngineClick(currentPlayerIdx);
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
 				}
 				break;
 			case KEY_QUOTES:
-				FlightAction_TransferAllLasersToShields(currentPlayerIdx, &g_objectTable[(uint16_t)objIdx],
-														craft);
-				break;
-			case KEY_APOSTROPHE:
-				FlightAction_TransferLasersToShields(currentPlayerIdx, &g_objectTable[(uint16_t)objIdx],
-													 craft);
-				break;
-			case KEY_PLUS: {
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					uint16_t oldSpeed = craft->throttleSpeed;
-					craft->throttleSpeed = (uint16_t)(craft->throttleSpeed + 2048);
-					if (craft->throttleSpeed < oldSpeed) {
-						craft->throttleSpeed = 0xffffu;
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 1) {
+						if (craft->workingSubsystems & 1) {
+							int maxShield =
+								Craft_GetObjectMaxShield((unsigned short)g_players[playerIdx].objectIndex);
+							int shieldDeficit = 2 * maxShield - craft->shieldFront - craft->shieldRear;
+
+							if (shieldDeficit < 0) {
+								shieldDeficit = 0;
+							}
+							if (shieldDeficit != 0) {
+								int shieldStep;
+								uint16_t laserCharge;
+								unsigned int slot;
+
+#ifdef XWA_MODERN
+								shieldStep = XwaWeaponRates_EnergyTransfer(
+									(unsigned int)g_players[playerIdx].objectIndex,
+									GetModelDefIndexFromType(
+										g_objectTable[g_players[playerIdx].objectIndex].objectType) ==
+											GetModelDefIndexFromType(OBJ_MissileBoat)
+										? 32
+										: 4);
+#else
+								shieldStep =
+									GetModelDefIndexFromType(
+										g_objectTable[g_players[playerIdx].objectIndex].objectType) ==
+											GetModelDefIndexFromType(OBJ_MissileBoat)
+										? 32
+										: 4;
+#endif
+								laserCharge = 0;
+								for (slot = 0; slot < craft->laserSlotCount; ++slot) {
+									if (craft->warheadData[slot].laserCharge > 0 &&
+										craft->warheadData[slot].weaponType < 4) {
+										laserCharge += craft->warheadData[slot].laserCharge;
+									}
+								}
+
+								if (laserCharge != 0) {
+									slot = 0;
+									do {
+										if (craft->warheadData[slot].laserCharge > 0 &&
+											craft->warheadData[slot].weaponType < 4) {
+											--craft->warheadData[slot].laserCharge;
+											--laserCharge;
+											if (craft->shieldFront < maxShield) {
+												if (craft->shieldRear < maxShield) {
+													craft->shieldFront += shieldStep / 2;
+												} else {
+													craft->shieldFront += shieldStep;
+												}
+											}
+											if (craft->shieldRear < maxShield) {
+												if (craft->shieldFront < maxShield) {
+													craft->shieldRear += shieldStep / 2;
+												} else {
+													craft->shieldRear += shieldStep;
+												}
+											}
+											if (craft->shieldFront >= maxShield &&
+												craft->shieldRear >= maxShield) {
+												break;
+											}
+										}
+										++slot;
+										if (slot >= craft->laserSlotCount) {
+											slot = 0;
+										}
+									} while (laserCharge != 0);
+									fsfx_PlaySound(67, 0xffffu, playerIdx);
+									msg_emitInFlightMessage(MSG_TRANSFERRING_ALL, (int)playerIdx);
+								} else {
+									fsfx_PlaySound(68, 0xffffu, playerIdx);
+								}
+
+								if (craft->shieldDistribMode == 0) {
+									craft->shieldFront += shieldStep;
+								} else if (craft->shieldDistribMode == 2) {
+									craft->shieldRear += shieldStep;
+								} else {
+									craft->shieldFront += shieldStep / 2;
+									craft->shieldRear += shieldStep / 2;
+								}
+							} else {
+								fsfx_PlaySound(68, 0xffffu, playerIdx);
+							}
+						} else {
+							g_msgArgTable[0] = MSG_SHIELDS;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+						}
+					} else {
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
 					}
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			}
-			case KEY_MINUS: {
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					uint16_t oldSpeed = craft->throttleSpeed;
-					craft->throttleSpeed = (uint16_t)(craft->throttleSpeed - 2048);
-					if (craft->throttleSpeed > oldSpeed) {
-						craft->throttleSpeed = 0;
-					}
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			}
-			case KEY_BACKSLASH:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = 0;
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_ENGINE_NO, (int)currentPlayerIdx);
-				}
-				break;
-			case KEY_LEFT_BRACKET:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = 21845;
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_ENGINE_13, (int)currentPlayerIdx);
-				}
-				break;
-			case KEY_RIGHT_BRACKET:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = 43690u;
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_ENGINE_23, (int)currentPlayerIdx);
 				}
 				break;
 			case KEY_PERIOD:
 				if (!g_flightSimSideEffectsSuppressed) {
-					if (!g_players[currentPlayerIdx].viewState.externalCameraActive &&
-						(g_players[currentPlayerIdx].cockpitLookAvailable ||
-						 g_players[currentPlayerIdx].cockpitToggleAvailable)) {
-						g_players[currentPlayerIdx].padlockActive = 0;
-						g_players[currentPlayerIdx].cockpitVisible =
-							g_players[currentPlayerIdx].cockpitVisible == 0;
-					}
-					FlightAction_ResetLook(&g_players[currentPlayerIdx]);
-				}
-				break;
-			case KEY_B:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					if ((craft->systemFlags & 0x100) == 0) {
-						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_BEAM, (int)currentPlayerIdx);
-					} else if ((craft->workingSubsystems & 0x100) == 0) {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						FlightAction_EmitSystemCondition(MSG_BEAM, MSG_DAMAGED, currentPlayerIdx);
-					} else if (craft->beamActive) {
-						craft->beamActive = 0;
-						craft->beamTimer = 0;
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						msg_emitInFlightMessage((uint16_t)(craft->beamTypeId + 307), (int)currentPlayerIdx);
-					} else if (craft->beamPresent) {
-						craft->beamActive = 1;
-						craft->beamTimer = -1;
-						msg_emitInFlightMessage(
-							(uint16_t)(craft->beamTypeId +
-									   (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu ||
-												craft->beamTypeId == 3
-											? 301
-											: 313)),
-							(int)currentPlayerIdx);
-						if (craft->beamTypeId == 1)
-							fsfx_PlaySound(79, 0xffffu, currentPlayerIdx);
-						if (craft->beamTypeId == 2)
-							fsfx_PlaySound(82, 0xffffu, currentPlayerIdx);
-						if (craft->beamTypeId == 3)
-							fsfx_PlaySound(85, 0xffffu, currentPlayerIdx);
-						if (craft->beamTypeId == 4)
-							fsfx_PlaySound(87, 0xffffu, currentPlayerIdx);
-					} else {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						msg_emitInFlightMessage(MSG_BEAM_NO_ENERGY, (int)currentPlayerIdx);
-					}
-				}
-				break;
-			case KEY_C:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					if ((craft->workingSubsystems & 2) == 0) {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						FlightAction_EmitSystemCondition(MSG_COUNTERMEASURE, MSG_UNAVAILABLE,
-														 currentPlayerIdx);
-					} else if (craft->cmFireCooldownTimer == 0) {
-						if (craft->cmTypeId == 0) {
-							msg_emitInFlightMessage(MSG_NO_DCM, (int)currentPlayerIdx);
-							FlightAction_PlayEngineClick(currentPlayerIdx);
-						} else if (craft->cmAmmoCount == 0) {
-							msg_emitInFlightMessage((uint16_t)(craft->cmTypeId + 456), (int)currentPlayerIdx);
-							FlightAction_PlayEngineClick(currentPlayerIdx);
-						} else if (craft->cmTypeId == 1) {
-							craft->chaffActiveTimer = (uint16_t)(craft->chaffActiveTimer + 10);
-							msg_emitInFlightMessage(MSG_CHAFF_FIRED, (int)currentPlayerIdx);
-							if (g_missionFlightGroups[g_objectTable[(uint16_t)objIdx].flightGroupIdx]
-										.fg.status1 != 21 &&
-								g_missionFlightGroups[g_objectTable[(uint16_t)objIdx].flightGroupIdx]
-										.fg.status2 != 21) {
-								--craft->cmAmmoCount;
-							}
-							fsfx_PlaySound(21, 0xffffu, currentPlayerIdx);
-						} else if (laser_createcountermeasureprojectile(objIdx, OBJ_WarheadFlare) != 0xffff) {
-							msg_emitInFlightMessage(MSG_FLARE_FIRED, (int)currentPlayerIdx);
-							fsfx_PlaySound(23, 0xffffu, currentPlayerIdx);
+					if (!g_players[playerIdx].viewState.externalCameraActive &&
+						(g_players[playerIdx].cockpitLookAvailable ||
+						 g_players[playerIdx].cockpitToggleAvailable)) {
+						if (g_players[playerIdx].padlockActive) {
+							g_players[playerIdx].padlockActive = 0;
 						}
+						g_players[playerIdx].cockpitVisible = g_players[playerIdx].cockpitVisible == 0;
 					}
-				}
-				break;
-			case KEY_F:
-				if (!g_provingGroundsModeActive && !g_players[currentPlayerIdx].hasCheckpointFlag &&
-					!g_players[currentPlayerIdx].aiControlledFlag) {
-					Player_AutoGunnerToggle(currentPlayerIdx);
-				}
-				break;
-			case KEY_H:
-				if (currentPlayerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed &&
-					g_flightPlayerCount == 1) {
-					fsfx_PlaySound(61, 0xffffu, currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_HANGAR_RESTART, (int)currentPlayerIdx);
-					g_players[currentPlayerIdx].pendingActionId = 11;
-					g_players[currentPlayerIdx].pendingActionTimer = 1416;
+					g_players[playerIdx].viewState.hudAimY = 0;
+					g_players[playerIdx].viewState.hudAimX = 0;
+					g_players[playerIdx].lookYawOffset = 0;
+					g_players[playerIdx].lookPitchOffset = 0;
 				}
 				break;
 			case KEY_J:
@@ -10199,89 +8655,199 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)) {
 #endif
 					if (g_flightCraftJumpingEnabled) {
-						uint16_t oldObjIdx = objIdx;
-						if (Player_UnbindFromCurrentCraft((int)currentPlayerIdx, 1, 1)) {
-							Player_BindToAvailableCraft(currentPlayerIdx, oldObjIdx, 0, 0);
-							if (currentPlayerIdx == (unsigned int)g_localPlayer) {
+						uint16_t oldObjIdx = (uint16_t)g_players[playerIdx].objectIndex;
+
+						if (Player_UnbindFromCurrentCraft((int)playerIdx, 1, 1)) {
+							Player_BindToAvailableCraft(playerIdx, oldObjIdx, 0, 0);
+							if (playerIdx == (unsigned int)g_localPlayer) {
 								msg_emitLocalPlayerCraftMessage(MSG_JUMP_TO_NEW_CRAFT);
 							}
 						} else {
-							msg_emitInFlightMessage(MSG_NO_WINGMEN, (int)currentPlayerIdx);
+							msg_emitInFlightMessage(MSG_NO_WINGMEN, (int)playerIdx);
 						}
 					} else {
-						msg_emitInFlightMessage(MSG_NO_JUMPING, (int)currentPlayerIdx);
+						msg_emitInFlightMessage(MSG_NO_JUMPING, (int)playerIdx);
 					}
 				}
 				break;
-#ifdef XWA_MODERN
-			case KEY_K:
-				/* The original game ignores this key. */
-				XwaSlam_Toggle(currentPlayerIdx, (unsigned int)objIdx);
-				break;
-#endif
-			case KEY_L:
-				if (!g_players[currentPlayerIdx].viewState.externalCameraActive &&
-					!g_flightSimSideEffectsSuppressed && (g_flightPlayerCount == 1 || !g_asyncFlag) &&
-					!g_players[currentPlayerIdx].currentSeatIdx &&
-					!g_players[currentPlayerIdx].aiControlledFlag &&
-					g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu &&
-					g_players[currentPlayerIdx].cockpitLookAvailable) {
-					uint8_t wasPadlocked = g_players[currentPlayerIdx].padlockActive;
-					g_players[currentPlayerIdx].cockpitVisible = 1;
-					g_players[currentPlayerIdx].padlockActive = wasPadlocked == 0;
-					if (wasPadlocked) {
-						g_players[currentPlayerIdx].lookYawOffset = 0;
-						g_players[currentPlayerIdx].lookPitchOffset = 0;
+			case KEY_PAD_0:
+				if (!g_flightSimSideEffectsSuppressed &&
+					(g_players[playerIdx].viewState.hudStateLive < 0x10u ||
+					 g_players[playerIdx].viewState.externalCameraActive)) {
+					g_players[playerIdx].viewState.hudAimXSnapState ^= 8u;
+					g_players[playerIdx].viewState.hudAimX =
+						(uint16_t)(g_players[playerIdx].viewState.hudAimXSnapState << 10);
+					if (!g_players[playerIdx].viewState.externalCameraActive &&
+						g_players[playerIdx].viewState.cameraFocusObjIdx ==
+							g_players[playerIdx].objectIndex) {
+						Hud_SetHudViewState(g_players[playerIdx].viewState.hudStateLive ^ 8, (int)playerIdx);
 					}
 				}
 				break;
-			case KEY_S:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					if ((craft->systemFlags & 1) == 0) {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)currentPlayerIdx);
-					} else if ((craft->workingSubsystems & 1) == 0) {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-						FlightAction_EmitSystemCondition(MSG_SHIELDS, MSG_DAMAGED, currentPlayerIdx);
-					} else {
-						ModelDefIndex modelIndex = (ModelDefIndex)GetModelDefIndexFromType(
-							g_objectTable[(uint16_t)objIdx].objectType);
-						if (modelIndex == (ModelDefIndex)0xffffu) {
-							break;
-						}
-						g_hudShieldPercentLabelsInitialized = 0;
-						craft->shieldDistribMode = (uint8_t)(craft->shieldDistribMode + 1);
-						if (craft->shieldDistribMode == 1) {
-							int maxShield = Craft_GetObjectMaxShield(
-								(unsigned short)g_players[currentPlayerIdx].objectIndex);
+			case KEY_MFD_OVERLAY:
+				if (!g_players[playerIdx].viewState.externalCameraActive) {
+					Hud_ToggleMfdOverlay((int)playerIdx);
+				}
+				break;
+			case KEY_Z:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					uint8_t convergeMode = g_modelDefs[craft->modelDefIndex].laserConvergeMode;
 #ifdef XWA_MODERN
-							uint16_t shieldScale = (uint16_t)MATH2_percentage(
-								(uint32_t)XwaStatsProfiles_Value(
-									(uint16_t)objIdx, XWA_STATS_SHIELDS,
-									g_modelDefs[(uint16_t)modelIndex].shieldStrength),
-								(uint32_t)maxShield);
-#else
-							uint16_t shieldScale = (uint16_t)MATH2_percentage(
-								g_modelDefs[(uint16_t)modelIndex].shieldStrength, (uint32_t)maxShield);
-#endif
-							int totalShield =
-								(int16_t)((uint16_t)craft->shieldFront + (uint16_t)craft->shieldRear);
-							if (totalShield > 0) {
-								uint16_t frontShield =
-									(uint16_t)MATH2_fraction((uint16_t)totalShield, shieldScale);
-								craft->shieldFront = frontShield;
-								craft->shieldRear = totalShield - frontShield;
-							}
-						} else if (craft->shieldDistribMode == 2) {
-							Player_TransferShieldBankEnergy(1, 0, (int)currentPlayerIdx);
-						} else {
-							craft->shieldDistribMode = 0;
-							Player_TransferShieldBankEnergy(0, 1, (int)currentPlayerIdx);
-						}
-						msg_emitInFlightMessage((uint16_t)(craft->shieldDistribMode + MSG_SHIELD_FULL_FWD),
-												(int)currentPlayerIdx);
-						FlightAction_PlayAcceptedClick(currentPlayerIdx);
+					if (XwaMissionSettings_NoPlayerLaserConvergence()) {
+						convergeMode = 0;
 					}
+#endif
+					if (convergeMode == 1) {
+						++craft->laserConvergeLevel;
+						if (craft->laserConvergeLevel == 4) {
+							craft->laserConvergeLevel = 0;
+						}
+						msg_emitInFlightMessage(craft->laserConvergeLevel + MSG_LASERS_CONVERGE_OFF,
+												(int)playerIdx);
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+					} else if (convergeMode == 2) {
+						craft->laserConvergeLevel ^= 4u;
+						msg_emitInFlightMessage(craft->laserConvergeLevel + MSG_LASERS_CONVERGE_OFF,
+												(int)playerIdx);
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+					} else {
+						msg_emitInFlightMessage(MSG_LASERS_CONVERGE_NA, (int)playerIdx);
+						fsfx_PlaySound(67, 0xffffu, playerIdx);
+					}
+				}
+				break;
+			case KEY_THROTTLE_1:
+			case KEY_THROTTLE_2:
+			case KEY_THROTTLE_3:
+			case KEY_THROTTLE_4:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 6) << 12);
+				}
+				break;
+			case KEY_THROTTLE_6:
+			case KEY_THROTTLE_7:
+			case KEY_THROTTLE_8:
+			case KEY_THROTTLE_9:
+			case KEY_THROTTLE_10:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 7) << 12);
+				}
+				break;
+			case KEY_THROTTLE_12:
+			case KEY_THROTTLE_13:
+			case KEY_THROTTLE_14:
+			case KEY_THROTTLE_15:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 8) << 12);
+				}
+				break;
+			case KEY_PLUS:
+			case KEY_EQUAL:
+			case KEY_PAD_PLUS:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					uint16_t oldSpeed = g_objectTable[objIdx].mobj->pCraft->throttleSpeed;
+
+					g_objectTable[objIdx].mobj->pCraft->throttleSpeed += 2048;
+					if (g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->throttleSpeed <
+						oldSpeed) {
+						g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->throttleSpeed = 0xffffu;
+					}
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+				}
+				break;
+			case KEY_RIGHT_BRACKET:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = 43690u;
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_ENGINE_23, (int)playerIdx);
+				}
+				break;
+			case KEY_MINUS:
+			case KEY_PAD_MINUS:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					uint16_t oldSpeed = g_objectTable[objIdx].mobj->pCraft->throttleSpeed;
+
+					g_objectTable[objIdx].mobj->pCraft->throttleSpeed -= 2048;
+					if (g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->throttleSpeed >
+						oldSpeed) {
+						g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->throttleSpeed = 0;
+					}
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+				}
+				break;
+			case KEY_LEFT_BRACKET:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = 21845;
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_ENGINE_13, (int)playerIdx);
+				}
+				break;
+			case KEY_BACKSLASH:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					craft->throttleSpeed = 0;
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
+				}
+				break;
+#ifdef XWA_MODERN
+			case KEY_THROTTLE_STEP_UP:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_MoveThrottleThird(playerIdx, craft, 1);
+				break;
+			case KEY_THROTTLE_STEP_DOWN:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_MoveThrottleThird(playerIdx, craft, 0);
+				break;
+			case KEY_THROTTLE_PRESET_UP:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(playerIdx, craft, 1, 1);
+				break;
+			case KEY_THROTTLE_PRESET_DOWN:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(playerIdx, craft, 0, 1);
+				break;
+			case KEY_THROTTLE_PRESET_SILENT_UP:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(playerIdx, craft, 1, 0);
+				break;
+			case KEY_THROTTLE_PRESET_SILENT_DOWN:
+				if (!g_players[playerIdx].hasCheckpointFlag)
+					FlightAction_SnapThrottlePreset(playerIdx, craft, 0, 0);
+				break;
+#endif
+			case KEY_SHIFT_F11:
+			case KEY_SHIFT_F12:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					int preset = g_currentActionKey != KEY_SHIFT_F11;
+
+					g_players[playerIdx].throttlePreset[preset] = (int16_t)craft->throttleSpeed;
+					g_players[playerIdx].laserPreset[preset] = craft->laserRedirect;
+					g_players[playerIdx].shieldPreset[preset] = craft->shieldRedirect;
+					g_players[playerIdx].beamPreset[preset] = craft->beamLevel;
+					if (playerIdx == (unsigned int)g_localPlayer) {
+						g_gameConfig.presetThrottle[preset] = 100u * craft->throttleSpeed / 0xffffu;
+						g_gameConfig.presetLaser[preset] = craft->laserRedirect;
+						g_gameConfig.presetShield[preset] = craft->shieldRedirect;
+						g_gameConfig.presetBeam[preset] = craft->beamLevel;
+					}
+					msg_emitInFlightMessage(MSG_CONFIGURATION_SAVED, (int)playerIdx);
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+				}
+				break;
+			case KEY_F11:
+			case KEY_F12:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					int preset = g_currentActionKey != KEY_F11;
+
+					craft->throttleSpeed = (uint16_t)g_players[playerIdx].throttlePreset[preset];
+					craft->laserRedirect = g_players[playerIdx].laserPreset[preset];
+					if (craft->systemFlags & 1) {
+						craft->shieldRedirect = g_players[playerIdx].shieldPreset[preset];
+					}
+					if (craft->systemFlags & 0x100) {
+						craft->beamLevel = g_players[playerIdx].beamPreset[preset];
+					}
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
 				}
 				break;
 #ifdef XWA_MODERN
@@ -10304,667 +8870,1556 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					}
 					if (articulation == XWA_ARTICULATION_REFUSED ||
 						articulation == XWA_ARTICULATION_NOT_EQUIPPED) {
-						msg_emitInFlightMessage(refusal, (int)currentPlayerIdx);
+						msg_emitInFlightMessage(refusal, (int)playerIdx);
 						break;
 					}
 					if (articulation == XWA_ARTICULATION_PASS) {
 						if ((craft->sFoilState & 1) == 0) {
 							craft->sFoilState ^= 2u;
 							craft->sFoilState |= 1u;
-							if (currentPlayerIdx == (unsigned int)g_localPlayer) {
-#ifdef XWA_MODERN
-								fsfx_PlaySound(XwaCraftSounds_SFoil(currentPlayerIdx, 120), 0xffffu,
-											   currentPlayerIdx);
-#else
-								fsfx_PlaySound(120, 0xffffu, currentPlayerIdx);
-#endif
+							if (playerIdx == (unsigned int)g_localPlayer) {
+								fsfx_PlaySound(XwaCraftSounds_SFoil(playerIdx, 120), 0xffffu, playerIdx);
 							}
 							msg_emitInFlightMessage(
 								XwaArticulation_Message((uint16_t)objIdx, (craft->sFoilState & 2)
 																			  ? MSG_SFOILS_CLOSING
 																			  : MSG_SFOILS_OPENING),
-								(int)currentPlayerIdx);
+								(int)playerIdx);
 						}
 						break;
 					}
-				} else if (g_currentActionKey == KEY_CTRL_L) {
+				} else {
+					if (g_currentActionKey != KEY_CTRL_L) {
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SFOIL, (int)playerIdx);
+					}
 					break;
 				}
 #endif
-				if (objIdx != 0xffff && (g_objectTable[(uint16_t)objIdx].objectType == OBJ_XWing ||
-										 g_objectTable[(uint16_t)objIdx].objectType == OBJ_BWing)) {
-					if ((craft->sFoilState & 1) == 0) {
-						craft->sFoilState ^= 2u;
-						craft->sFoilState |= 1u;
-						if (currentPlayerIdx == (unsigned int)g_localPlayer) {
+				if (g_objectTable[objIdx].objectType == OBJ_XWing ||
+					g_objectTable[objIdx].objectType == OBJ_BWing) {
+					if ((g_objectTable[objIdx].mobj->pCraft->sFoilState & 1) == 0) {
+						g_objectTable[objIdx].mobj->pCraft->sFoilState ^= 2u;
+						g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->sFoilState |= 1u;
+						if (playerIdx == (unsigned int)g_localPlayer) {
 #ifdef XWA_MODERN
-							fsfx_PlaySound(XwaCraftSounds_SFoil(currentPlayerIdx, 120), 0xffffu,
-										   currentPlayerIdx);
+							fsfx_PlaySound(XwaCraftSounds_SFoil(playerIdx, 120), 0xffffu, playerIdx);
 #else
-							fsfx_PlaySound(120, 0xffffu, currentPlayerIdx);
+							fsfx_PlaySound(120, 0xffffu, playerIdx);
 #endif
 						}
-						msg_emitInFlightMessage((craft->sFoilState & 2) ? MSG_SFOILS_CLOSING
-																		: MSG_SFOILS_OPENING,
-												(int)currentPlayerIdx);
+						if (g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->sFoilState & 2) {
+							msg_emitInFlightMessage(MSG_SFOILS_CLOSING, (int)playerIdx);
+						} else {
+							msg_emitInFlightMessage(MSG_SFOILS_OPENING, (int)playerIdx);
+						}
 					}
 				} else {
-					msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SFOIL, (int)currentPlayerIdx);
+					msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SFOIL, (int)playerIdx);
 				}
 				break;
 			case KEY_W:
 #ifdef XWA_MODERN
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag &&
-					(!g_players[currentPlayerIdx].currentSeatIdx ||
-					 XwaMissionSettings_GunnerWeaponSelectInSeat())) {
+				if (!g_players[playerIdx].hasCheckpointFlag &&
+					(!g_players[playerIdx].currentSeatIdx || XwaMissionSettings_GunnerWeaponSelectInSeat())) {
 #else
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag &&
-					!g_players[currentPlayerIdx].currentSeatIdx) {
+				if (!g_players[playerIdx].hasCheckpointFlag && !g_players[playerIdx].currentSeatIdx) {
 #endif
-					g_players[currentPlayerIdx].selectedWarhead =
-						(uint8_t)(g_players[currentPlayerIdx].selectedWarhead + 1);
-					if (g_players[currentPlayerIdx].selectedWeaponMode) {
-#ifdef XWA_MODERN
-						/* An empty second launcher is skipped. */
-						if (g_players[currentPlayerIdx].selectedWarhead >= craft->warheadLauncherCount ||
-							(XwaMissionSettings_TwoLauncherFixes() &&
-							 XwaWarheadLaunchers_Warheads(craft, 1) == 0)) {
-#else
-						if (g_players[currentPlayerIdx].selectedWarhead >= craft->warheadLauncherCount) {
-#endif
-							g_players[currentPlayerIdx].selectedWarhead = 0;
-							if (craft->cannonClassCount) {
-								g_players[currentPlayerIdx].selectedWeaponMode = 0;
-							}
-						}
-					} else if (g_players[currentPlayerIdx].selectedWarhead >= craft->cannonClassCount) {
-						g_players[currentPlayerIdx].selectedWarhead = 0;
-						if (craft->warheadLauncherCount) {
-							ModelDefIndex modelIndex = (ModelDefIndex)GetModelDefIndexFromType(
-								g_objectTable[(uint16_t)objIdx].objectType);
-							if (modelIndex != (ModelDefIndex)0xffffu) {
-								uint8_t firstSlot =
-									g_modelDefs[(uint16_t)modelIndex].warheadLauncherFirstSlot[0];
-								uint8_t primaryCount = craft->warheadData[firstSlot].count;
-								uint8_t secondaryCount = craft->warheadData[firstSlot + 1u].count;
-								if ((primaryCount + secondaryCount) == 0 &&
-									craft->warheadLauncherCount > 1u) {
-									firstSlot = g_modelDefs[(uint16_t)modelIndex].warheadLauncherFirstSlot[1];
-									primaryCount = craft->warheadData[firstSlot].count;
-									secondaryCount = craft->warheadData[firstSlot + 1u].count;
+					++g_players[playerIdx].selectedWarhead;
+					if (!g_players[playerIdx].selectedWeaponMode) {
+						if (g_players[playerIdx].selectedWarhead >= craft->cannonClassCount) {
+							if (craft->warheadLauncherCount) {
+								ModelDefIndex modelIndex;
+								unsigned int firstSlot;
+								uint8_t* primaryCount;
+								uint8_t* secondaryCount;
+								int ammo;
+
+								if (g_objectTable[g_players[playerIdx].objectIndex].objectType == OBJ_None) {
+									break;
 								}
-								if ((primaryCount + secondaryCount) != 0) {
-									g_players[currentPlayerIdx].selectedWeaponMode = 1;
-									g_players[currentPlayerIdx].missileLockState = 0;
+								modelIndex = (ModelDefIndex)GetModelDefIndexFromType(
+									g_objectTable[g_players[playerIdx].objectIndex].objectType);
+								if (modelIndex == (ModelDefIndex)0xffffu) {
+									break;
+								}
+								firstSlot = g_modelDefs[(uint16_t)modelIndex].warheadLauncherFirstSlot[0];
+								secondaryCount = &craft->warheadData[firstSlot + 1].count;
+								primaryCount = &craft->warheadData[firstSlot].count;
+								ammo = *primaryCount + *secondaryCount;
+								if (ammo == 0 && craft->warheadLauncherCount > 1u) {
+									firstSlot += 2;
+									secondaryCount = &craft->warheadData[firstSlot + 1].count;
+									primaryCount = &craft->warheadData[firstSlot].count;
+									ammo = *primaryCount + *secondaryCount;
+								}
+								if (ammo != 0) {
+									g_players[playerIdx].selectedWeaponMode = 1;
+									g_players[playerIdx].missileLockState = 0;
 									craft->warheadLockTicks = 0;
 									if ((craft->warheadLauncherFlags[0] & 0x7f) != 3) {
-										if ((craft->warheadLauncherFlags[0] & 0x80) == 0) {
-											if (primaryCount < secondaryCount) {
-												craft->warheadLauncherFlags[0] |= 0x80;
+										if (craft->warheadLauncherFlags[0] & 0x80) {
+											if (*secondaryCount < *primaryCount) {
+												craft->warheadLauncherFlags[0] &= 0x7f;
 											}
-										} else if (secondaryCount < primaryCount) {
-											craft->warheadLauncherFlags[0] &= 0x7f;
+										} else if (*primaryCount < *secondaryCount) {
+											craft->warheadLauncherFlags[0] |= 0x80;
 										}
 									}
 								}
 							}
-						}
+							g_players[playerIdx].selectedWarhead = 0;
 #ifdef XWA_MODERN
-						/* Switching to the warheads selects the second launcher
-						   when the first one is empty. */
-						if (XwaMissionSettings_TwoLauncherFixes() &&
-							g_players[currentPlayerIdx].selectedWeaponMode == 1 &&
-							craft->warheadLauncherCount > 1 && XwaWarheadLaunchers_Warheads(craft, 0) == 0) {
-							g_players[currentPlayerIdx].selectedWarhead = 1;
-						}
+							/* Switching to the warheads selects the second launcher
+							   when the first one is empty. */
+							if (XwaMissionSettings_TwoLauncherFixes() &&
+								g_players[playerIdx].selectedWeaponMode == 1 &&
+								craft->warheadLauncherCount > 1 &&
+								XwaWarheadLaunchers_Warheads(craft, 0) == 0) {
+								g_players[playerIdx].selectedWarhead = 1;
+							}
 #endif
-					}
-					if (g_players[currentPlayerIdx].selectedWeaponMode) {
-						if ((craft->workingSubsystems & 8) != 0) {
-							msg_emitInFlightMessage(
-								(uint16_t)(MSG_LAUNCHER_ARMED_PROTON +
-										   FlightAction_WarheadMessageBase(
-											   craft->warheadSlotTypeIds[g_players[currentPlayerIdx]
-																			 .selectedWarhead],
-											   currentPlayerIdx)),
-								(int)currentPlayerIdx);
-							fsfx_PlaySound(73, 0xffffu, currentPlayerIdx);
-						} else {
-							FlightAction_EmitSystemCondition(MSG_PROTON, MSG_DAMAGED, currentPlayerIdx);
-							fsfx_PlaySound(70, 0xffffu, currentPlayerIdx);
 						}
-					} else if ((craft->workingSubsystems & 0x10) != 0) {
-						msg_emitInFlightMessage(
-							(uint16_t)(g_players[currentPlayerIdx].selectedWarhead + MSG_LASERS_ARMED),
-							(int)currentPlayerIdx);
-						fsfx_PlaySound(g_players[currentPlayerIdx].selectedWarhead ? 72 : 71, 0xffffu,
-									   currentPlayerIdx);
 					} else {
-						FlightAction_EmitSystemCondition(
-							(uint16_t)(MSG_LASER + g_players[currentPlayerIdx].selectedWarhead), MSG_DAMAGED,
-							currentPlayerIdx);
-						fsfx_PlaySound(70, 0xffffu, currentPlayerIdx);
+#ifdef XWA_MODERN
+						/* An empty second launcher is skipped. */
+						if (g_players[playerIdx].selectedWarhead >= craft->warheadLauncherCount ||
+							(XwaMissionSettings_TwoLauncherFixes() &&
+							 XwaWarheadLaunchers_Warheads(craft, 1) == 0)) {
+#else
+						if (g_players[playerIdx].selectedWarhead >= craft->warheadLauncherCount) {
+#endif
+							if (craft->cannonClassCount) {
+								g_players[playerIdx].selectedWeaponMode = 0;
+							}
+							g_players[playerIdx].selectedWarhead = 0;
+						}
+					}
+
+					g_msgArgTable[1] = MSG_DAMAGED;
+					if (!g_players[playerIdx].selectedWeaponMode) {
+						if (craft->workingSubsystems & 0x10) {
+							msg_emitInFlightMessage(g_players[playerIdx].selectedWarhead + MSG_LASERS_ARMED,
+													(int)playerIdx);
+							if (!g_players[playerIdx].selectedWarhead) {
+								fsfx_PlaySound(71, 0xffffu, playerIdx);
+							} else {
+								fsfx_PlaySound(72, 0xffffu, playerIdx);
+							}
+						} else {
+							g_msgArgTable[0] = (uint16_t)(g_players[playerIdx].selectedWarhead + MSG_LASER);
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+							fsfx_PlaySound(70, 0xffffu, playerIdx);
+						}
+					} else {
+						if (craft->workingSubsystems & 8) {
+							uint16_t messageBase;
+
+							switch (craft->warheadSlotTypeIds[g_players[playerIdx].selectedWarhead]) {
+								case OBJ_WarheadTorpedo:
+									messageBase = 0;
+									break;
+								case OBJ_WarheadMissile:
+									messageBase = 1;
+									break;
+								case OBJ_WarheadAdvancedTorpedo:
+									messageBase = 2;
+									break;
+								case OBJ_WarheadAdvancedMissile:
+									messageBase = 3;
+									break;
+								case OBJ_WarheadSpaceBomb:
+									messageBase = 4;
+									break;
+								case OBJ_WarheadRocket:
+									messageBase = 5;
+									break;
+								case OBJ_WarheadMagPulse:
+									messageBase = 6;
+									break;
+								case OBJ_WarheadIonPulse:
+									messageBase = 7;
+									break;
+#ifdef XWA_MODERN
+								default:
+									/* The original uses the variable without setting it. */
+									messageBase = (uint16_t)playerIdx;
+									break;
+#endif
+							}
+							msg_emitInFlightMessage(messageBase + MSG_LAUNCHER_ARMED_PROTON, (int)playerIdx);
+							fsfx_PlaySound(73, 0xffffu, playerIdx);
+						} else {
+							g_msgArgTable[0] = MSG_PROTON;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+							fsfx_PlaySound(70, 0xffffu, playerIdx);
+						}
+					}
+				}
+				break;
+			case KEY_C:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->workingSubsystems & 2) {
+						if (craft->cmFireCooldownTimer == 0) {
+							if (craft->cmTypeId != 0) {
+								if (craft->cmAmmoCount != 0) {
+									if (craft->cmTypeId == 1) {
+										craft->chaffActiveTimer += 10;
+										msg_emitInFlightMessage(MSG_CHAFF_FIRED, (int)playerIdx);
+										if (g_missionFlightGroups
+													[g_objectTable[g_players[playerIdx].objectIndex]
+														 .flightGroupIdx]
+														.fg.status1 != 21 &&
+											g_missionFlightGroups
+													[g_objectTable[g_players[playerIdx].objectIndex]
+														 .flightGroupIdx]
+														.fg.status2 != 21) {
+											--craft->cmAmmoCount;
+										}
+										fsfx_PlaySound(21, 0xffffu, playerIdx);
+									} else if (laser_createcountermeasureprojectile(
+												   objIdx, OBJ_WarheadFlare) != 0xffff) {
+										msg_emitInFlightMessage(MSG_FLARE_FIRED, (int)playerIdx);
+										fsfx_PlaySound(23, 0xffffu, playerIdx);
+									}
+								} else {
+									msg_emitInFlightMessage(craft->cmTypeId + 456, (int)playerIdx);
+									fsfx_PlaySound(68, 0xffffu, playerIdx);
+								}
+							} else {
+								msg_emitInFlightMessage(MSG_NO_DCM, (int)playerIdx);
+								fsfx_PlaySound(68, 0xffffu, playerIdx);
+							}
+						}
+					} else {
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						g_msgArgTable[0] = MSG_COUNTERMEASURE;
+						g_msgArgTable[1] = MSG_UNAVAILABLE;
+						msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
 					}
 				}
 				break;
 			case KEY_X:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag &&
-					!g_players[currentPlayerIdx].currentSeatIdx) {
-					if (!g_players[currentPlayerIdx].selectedWeaponMode) {
-						if (objIdx != 0xffff && g_objectTable[(uint16_t)objIdx].genusId != GENUS_Fighter) {
-							if (g_players[currentPlayerIdx].turretAutoFireState) {
-								uint8_t i;
-								g_players[currentPlayerIdx].turretAutoFireState = 0;
-								msg_emitInFlightMessage(MSG_GUNNER_LINKED, (int)currentPlayerIdx);
-								for (i = 0; i < craft->laserSlotCount; ++i) {
-									if (craft->warheadData[i].weaponType >= 4) {
-										craft->warheadData[i].turretTargetObjIdx = -1;
-									}
+				if (!g_players[playerIdx].hasCheckpointFlag && !g_players[playerIdx].currentSeatIdx) {
+					if (g_objectTable[objIdx].genusId == GENUS_Fighter) {
+						if (!g_players[playerIdx].selectedWeaponMode) {
+							if (GetModelDefIndexFromType(g_objectTable[objIdx].objectType) != 0xffffu &&
+								g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+												g_objectTable[objIdx].objectType)]
+										.laserGroupSlotCount[g_players[playerIdx].selectedWarhead] != 1) {
+								uint16_t linkMode =
+									(uint16_t)(craft->laserLinkMode[g_players[playerIdx].selectedWarhead] +
+											   1);
+
+#ifdef XWA_MODERN
+								if (linkMode == 4 && craft->cannonClassCount == 2 &&
+									!XwaWeaponStats_LinkingRule(
+										(uint16_t)objIdx,
+										XWA_WEAPON_LINKING_PREVENT_PLAYER_LINKED_LASERS_ION)) {
+#else
+								if (linkMode == 4 && craft->cannonClassCount == 2) {
+#endif
+									craft->laserLinkMode[0] = 4;
+									craft->laserLinkMode[1] = 4;
 								}
-							} else {
-								g_players[currentPlayerIdx].turretAutoFireState = 1;
-								msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)currentPlayerIdx);
+								if (craft->cannonClassCount == 2) {
+#ifdef XWA_MODERN
+									if (linkMode > (XwaWeaponStats_LinkingRule(
+														(uint16_t)objIdx,
+														XWA_WEAPON_LINKING_PREVENT_PLAYER_LINKED_LASERS_ION)
+														? 3
+														: 4)) {
+#else
+									if (linkMode > 4) {
+#endif
+										linkMode = 1;
+										if (g_players[playerIdx].selectedWarhead) {
+											craft->laserLinkMode[0] = 1;
+										} else {
+											craft->laserLinkMode[1] = 1;
+										}
+									}
+								} else if (linkMode > 3) {
+									linkMode = 1;
+								}
+								if (g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+													g_objectTable[objIdx].objectType)]
+											.laserGroupSlotCount[g_players[playerIdx].selectedWarhead] != 4 &&
+									linkMode == 2) {
+									linkMode = 3;
+								}
+#ifdef XWA_MODERN
+								/* A weapon profile that sets the link mode replaces
+								   the mode the key picked. */
+								linkMode = (uint16_t)XwaWeaponStats_LaserLink((uint16_t)objIdx, linkMode);
+#endif
+								craft->laserLinkMode[g_players[playerIdx].selectedWarhead] =
+									(uint8_t)linkMode;
+								craft->laserLinkNextSlot[g_players[playerIdx].selectedWarhead] =
+									g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+													g_objectTable[objIdx].objectType)]
+										.laserGroupFirstSlot[g_players[playerIdx].selectedWarhead];
+								if (playerIdx == (unsigned int)g_localPlayer) {
+									msg_emitInFlightMessage(linkMode + MSG_LASERS_ARMED + 1, (int)playerIdx);
+								}
 							}
 						} else {
-							uint8_t mode;
-							uint8_t group = g_players[currentPlayerIdx].selectedWarhead;
-							ModelDefIndex modelIndex = (ModelDefIndex)GetModelDefIndexFromType(
-								g_objectTable[(uint16_t)objIdx].objectType);
-							if (modelIndex == (ModelDefIndex)0xffffu ||
-								g_modelDefs[(uint16_t)modelIndex].laserGroupSlotCount[group] == 1) {
-								fsfx_PlaySound(133, 0xffffu, currentPlayerIdx);
-								break;
-							}
-							mode = (uint8_t)(craft->laserLinkMode[group] + 1);
+							uint16_t messageBase;
+
+							craft->warheadLauncherFlags[g_players[playerIdx].selectedWarhead] ^= 2u;
+							switch (craft->warheadSlotTypeIds[g_players[playerIdx].selectedWarhead]) {
+								case OBJ_WarheadTorpedo:
+									messageBase = 0;
+									break;
+								case OBJ_WarheadMissile:
+									messageBase = 1;
+									break;
+								case OBJ_WarheadAdvancedTorpedo:
+									messageBase = 2;
+									break;
+								case OBJ_WarheadAdvancedMissile:
+									messageBase = 3;
+									break;
+								case OBJ_WarheadSpaceBomb:
+									messageBase = 4;
+									break;
+								case OBJ_WarheadRocket:
+									messageBase = 5;
+									break;
+								case OBJ_WarheadMagPulse:
+									messageBase = 6;
+									break;
+								case OBJ_WarheadIonPulse:
+									messageBase = 7;
+									break;
 #ifdef XWA_MODERN
-							if (mode == 4 && craft->cannonClassCount == 2 &&
-								!XwaWeaponStats_LinkingRule(
-									(uint16_t)objIdx, XWA_WEAPON_LINKING_PREVENT_PLAYER_LINKED_LASERS_ION)) {
-								craft->laserLinkMode[0] = 4;
-								craft->laserLinkMode[1] = 4;
-							}
-							if (mode > (craft->cannonClassCount == 2 &&
-												!XwaWeaponStats_LinkingRule(
-													(uint16_t)objIdx,
-													XWA_WEAPON_LINKING_PREVENT_PLAYER_LINKED_LASERS_ION)
-											? 4
-											: 3)) {
-#else
-							if (mode == 4 && craft->cannonClassCount == 2) {
-								craft->laserLinkMode[0] = 4;
-								craft->laserLinkMode[1] = 4;
-							}
-							if (mode > (craft->cannonClassCount == 2 ? 4 : 3)) {
+								default:
+									/* The original uses the variable without setting it. */
+									messageBase = (uint16_t)playerIdx;
+									break;
 #endif
-								mode = 1;
-								if (craft->cannonClassCount == 2) {
-									if (group) {
-										craft->laserLinkMode[0] = 1;
-									} else {
-										craft->laserLinkMode[1] = 1;
-									}
-								}
 							}
-							if (g_modelDefs[(uint16_t)modelIndex].laserGroupSlotCount[group] != 4 &&
-								mode == 2) {
-								mode = 3;
-							}
-#ifdef XWA_MODERN
-							/* A weapon profile that sets the link mode replaces
-							   the mode the key picked. */
-							mode = (uint8_t)XwaWeaponStats_LaserLink((uint16_t)objIdx, mode);
-#endif
-							craft->laserLinkMode[group] = mode;
-							craft->laserLinkNextSlot[group] =
-								g_modelDefs[(uint16_t)modelIndex].laserGroupFirstSlot[group];
-							if (currentPlayerIdx == (unsigned int)g_localPlayer) {
-								msg_emitInFlightMessage((uint16_t)(mode + MSG_LASERS_ARMED + 1),
-														(int)currentPlayerIdx);
+							if (craft->warheadLauncherFlags[g_players[playerIdx].selectedWarhead] & 2) {
+								msg_emitInFlightMessage(messageBase + MSG_LAUNCHER_DUAL_PROTON,
+														(int)playerIdx);
+							} else {
+								msg_emitInFlightMessage(messageBase + MSG_LAUNCHER_SINGLE_PROTON,
+														(int)playerIdx);
 							}
 						}
+					} else if (!g_players[playerIdx].selectedWeaponMode) {
+						if (g_players[playerIdx].turretAutoFireState) {
+							uint16_t slot;
+
+							g_players[playerIdx].turretAutoFireState = 0;
+							msg_emitInFlightMessage(MSG_GUNNER_LINKED, (int)playerIdx);
+							for (slot = 0; slot < craft->laserSlotCount; ++slot) {
+								if (craft->warheadData[slot].weaponType >= 4) {
+									craft->warheadData[slot].turretTargetObjIdx = -1;
+								}
+							}
+						} else {
+							g_players[playerIdx].turretAutoFireState = 1;
+							msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
+						}
 					} else {
-						uint8_t selected = g_players[currentPlayerIdx].selectedWarhead;
-						int msgBase = FlightAction_WarheadMessageBase(craft->warheadSlotTypeIds[selected],
-																	  currentPlayerIdx);
-						craft->warheadLauncherFlags[selected] ^= 2u;
-						msg_emitInFlightMessage(
-							(uint16_t)(msgBase + ((craft->warheadLauncherFlags[selected] & 2)
-													  ? MSG_LAUNCHER_DUAL_PROTON
-													  : MSG_LAUNCHER_SINGLE_PROTON)),
-							(int)currentPlayerIdx);
-					}
-					fsfx_PlaySound(133, 0xffffu, currentPlayerIdx);
-				}
-				break;
-			case KEY_Z:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					uint8_t convergeMode = g_modelDefs[craft->modelDefIndex].laserConvergeMode;
+						uint16_t messageBase;
+
+						craft->warheadLauncherFlags[g_players[playerIdx].selectedWarhead] ^= 2u;
+						switch (craft->warheadSlotTypeIds[g_players[playerIdx].selectedWarhead]) {
+							case OBJ_WarheadTorpedo:
+								messageBase = 0;
+								break;
+							case OBJ_WarheadMissile:
+								messageBase = 1;
+								break;
+							case OBJ_WarheadAdvancedTorpedo:
+								messageBase = 2;
+								break;
+							case OBJ_WarheadAdvancedMissile:
+								messageBase = 3;
+								break;
+							case OBJ_WarheadSpaceBomb:
+								messageBase = 4;
+								break;
+							case OBJ_WarheadRocket:
+								messageBase = 5;
+								break;
+							case OBJ_WarheadMagPulse:
+								messageBase = 6;
+								break;
+							case OBJ_WarheadIonPulse:
+								messageBase = 7;
+								break;
 #ifdef XWA_MODERN
-					if (XwaMissionSettings_NoPlayerLaserConvergence()) {
-						convergeMode = 0;
-					}
+							default:
+								/* The original uses the variable without setting it. */
+								messageBase = (uint16_t)playerIdx;
+								break;
 #endif
-					if (convergeMode == 1) {
-						craft->laserConvergeLevel = (uint8_t)((craft->laserConvergeLevel + 1) % 4);
-						msg_emitInFlightMessage(
-							(uint16_t)(craft->laserConvergeLevel + MSG_LASERS_CONVERGE_OFF),
-							(int)currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					} else if (convergeMode == 2) {
-						craft->laserConvergeLevel ^= 4u;
-						msg_emitInFlightMessage(
-							(uint16_t)(craft->laserConvergeLevel + MSG_LASERS_CONVERGE_OFF),
-							(int)currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					} else {
-						msg_emitInFlightMessage(MSG_LASERS_CONVERGE_NA, (int)currentPlayerIdx);
-						FlightAction_PlayAcceptedClick(currentPlayerIdx);
+						}
+						if (craft->warheadLauncherFlags[g_players[playerIdx].selectedWarhead] & 2) {
+							msg_emitInFlightMessage(messageBase + MSG_LAUNCHER_DUAL_PROTON, (int)playerIdx);
+						} else {
+							msg_emitInFlightMessage(messageBase + MSG_LAUNCHER_SINGLE_PROTON, (int)playerIdx);
+						}
 					}
+					fsfx_PlaySound(133, 0xffffu, playerIdx);
 				}
 				break;
-			case KEY_ALT_E:
-				if (!g_flightSimSideEffectsSuppressed && !g_players[currentPlayerIdx].hasCheckpointFlag) {
-					Player_ReleaseCarriedObject(currentPlayerIdx);
-					Player_HandleCraftDestruction(currentPlayerIdx);
-				}
-				break;
-			case KEY_ALT_1:
-				if (!g_players[currentPlayerIdx].viewState.playerInputBlocked) {
-					Player_SetTarget(Player_PickTargetInSight((int)currentPlayerIdx), (int)currentPlayerIdx);
-				}
-				break;
-			case KEY_ALT_2:
-				if (!g_players[currentPlayerIdx].viewState.playerInputBlocked) {
-					laser_fireplayerweapon((int)currentPlayerIdx);
-				}
-				break;
-			case KEY_PAD_0:
-				if (!g_flightSimSideEffectsSuppressed &&
-					(g_players[currentPlayerIdx].viewState.hudStateLive < 0x10u ||
-					 g_players[currentPlayerIdx].viewState.externalCameraActive)) {
-					g_players[currentPlayerIdx].viewState.hudAimXSnapState ^= 8u;
-					g_players[currentPlayerIdx].viewState.hudAimX =
-						(uint16_t)(g_players[currentPlayerIdx].viewState.hudAimXSnapState << 10);
-					if (!g_players[currentPlayerIdx].viewState.externalCameraActive &&
-						g_players[currentPlayerIdx].viewState.cameraFocusObjIdx ==
-							g_players[currentPlayerIdx].objectIndex) {
-						Hud_SetHudViewState(g_players[currentPlayerIdx].viewState.hudStateLive ^ 8,
-											(int)currentPlayerIdx);
-					}
-				}
-				break;
-			case KEY_PAD_MINUS: {
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					uint16_t oldSpeed = craft->throttleSpeed;
-					craft->throttleSpeed = (uint16_t)(craft->throttleSpeed - 2048);
-					if (craft->throttleSpeed > oldSpeed) {
-						craft->throttleSpeed = 0;
-					}
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			}
-			case KEY_F8:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					if ((craft->systemFlags & 0x100) == 0) {
-						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_BEAM, (int)currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					} else if ((craft->workingSubsystems & 0x100) != 0) {
-						craft->beamLevel = (uint8_t)((craft->beamLevel + 1) % 5);
-						msg_emitInFlightMessage((uint16_t)(craft->beamLevel + MSG_BEAM_REDIRECT_OFF),
-												(int)currentPlayerIdx);
-						fsfx_PlaySound(craft->beamLevel + 70, 0xffffu, currentPlayerIdx);
-					} else {
-						FlightAction_EmitSystemCondition(MSG_BEAM, MSG_DAMAGED, currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					}
-					if (!g_useHardware3D)
-						g_hudElementEnabled[9].enabled = 1;
+			case KEY_F:
+				if (!g_provingGroundsModeActive && !g_players[playerIdx].hasCheckpointFlag &&
+					!g_players[playerIdx].aiControlledFlag) {
+					Player_AutoGunnerToggle(playerIdx);
 				}
 				break;
 			case KEY_F9:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->laserRedirect = (uint8_t)((craft->laserRedirect + 1) % 5);
-					if (currentPlayerIdx == (unsigned int)g_localPlayer) {
-						if ((craft->workingSubsystems & 0x10) != 0) {
-							msg_emitInFlightMessage((uint16_t)(craft->laserRedirect + MSG_LASER_REDIRECT_OFF),
-													(int)currentPlayerIdx);
-						} else {
-							FlightAction_EmitSystemCondition(MSG_LASER, MSG_DAMAGED, currentPlayerIdx);
-						}
-						fsfx_PlaySound(craft->laserRedirect + 70, 0xffffu, currentPlayerIdx);
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					++craft->laserRedirect;
+					if (craft->laserRedirect >= 5) {
+						craft->laserRedirect = 0;
 					}
-					if (!g_useHardware3D)
-						g_hudElementEnabled[9].enabled = 1;
+					if (playerIdx == (unsigned int)g_localPlayer) {
+						if (craft->workingSubsystems & 0x10) {
+							msg_emitInFlightMessage(craft->laserRedirect + MSG_LASER_REDIRECT_OFF,
+													(int)playerIdx);
+						} else {
+							g_msgArgTable[0] = MSG_LASER;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+						}
+						fsfx_PlaySound(craft->laserRedirect + 70, 0xffffu, playerIdx);
+						if (!g_useHardware3D) {
+							g_hudElementEnabled[9].enabled = 1;
+						}
+					}
+				}
+				break;
+			case KEY_SEMICOLON:
+			case KEY_SHIFT_F9:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 1) {
+						int16_t laserDeficit = 0;
+						int shieldStep;
+						int shieldRequested;
+						int shieldRemoved;
+						int chargesToAdd;
+						uint16_t attempts;
+						unsigned int slot;
+#ifdef XWA_MODERN
+						int laserLimit;
+#endif
+
+						for (slot = 0; slot < craft->laserSlotCount; ++slot) {
+							if (craft->warheadData[slot].weaponType < 4) {
+								laserDeficit += 127 - craft->warheadData[slot].laserCharge;
+							}
+						}
+
+#ifdef XWA_MODERN
+						/* A mod can change how much charge one transfer moves. */
+						shieldStep = XwaWeaponRates_EnergyTransfer(
+							(unsigned int)objIdx,
+							GetModelDefIndexFromType(g_objectTable[objIdx].objectType) ==
+									GetModelDefIndexFromType(OBJ_MissileBoat)
+								? 32
+								: 4);
+						laserLimit = XwaWeaponRates_EnergyTransferLaserLimit((unsigned int)objIdx);
+						shieldRequested =
+							(laserDeficit > laserLimit ? laserLimit : laserDeficit) * shieldStep;
+#else
+						shieldStep = GetModelDefIndexFromType(g_objectTable[objIdx].objectType) ==
+											 GetModelDefIndexFromType(OBJ_MissileBoat)
+										 ? 32
+										 : 4;
+						if (laserDeficit > 100) {
+							laserDeficit = 100;
+						}
+						shieldRequested = (int16_t)(laserDeficit * shieldStep);
+#endif
+						if (craft->shieldDistribMode == 0) {
+							if (craft->shieldFront < shieldRequested) {
+								shieldRequested = craft->shieldFront;
+							}
+							craft->shieldFront -= shieldRequested;
+							shieldRemoved = shieldRequested;
+						} else if (craft->shieldDistribMode == 2) {
+							if (craft->shieldRear < shieldRequested) {
+								shieldRequested = craft->shieldRear;
+							}
+							craft->shieldRear -= shieldRequested;
+							shieldRemoved = shieldRequested;
+						} else {
+							int rearRemoved = shieldRequested >> 1;
+
+							shieldRemoved = shieldRequested >> 1;
+							if (craft->shieldFront < shieldRemoved) {
+								shieldRemoved = craft->shieldFront;
+							}
+							craft->shieldFront -= shieldRemoved;
+							if (craft->shieldRear < shieldRequested) {
+								rearRemoved = craft->shieldRear;
+							}
+							craft->shieldRear -= rearRemoved;
+							shieldRemoved += rearRemoved;
+						}
+
+						chargesToAdd = shieldRemoved / shieldStep;
+						if (chargesToAdd != 0) {
+							slot = 0;
+#ifdef XWA_MODERN
+							for (attempts = 0; chargesToAdd > 0 && attempts < laserLimit; ++attempts) {
+#else
+							for (attempts = 0; chargesToAdd > 0 && attempts < 100; ++attempts) {
+#endif
+								if (craft->warheadData[slot].laserCharge < 127 &&
+									craft->warheadData[slot].weaponType < 4) {
+									++craft->warheadData[slot].laserCharge;
+								}
+								--chargesToAdd;
+								++slot;
+								if (slot >= craft->laserSlotCount) {
+									slot = 0;
+								}
+							}
+							fsfx_PlaySound(67, 0xffffu, playerIdx);
+							msg_emitInFlightMessage(MSG_TRANSFER_TO_LASER, (int)playerIdx);
+						} else {
+							fsfx_PlaySound(68, 0xffffu, playerIdx);
+						}
+					} else {
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
+					}
+				}
+				break;
+			case KEY_S:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 1) {
+						if (craft->workingSubsystems & 1) {
+							if (GetModelDefIndexFromType(g_objectTable[objIdx].objectType) != 0xffffu) {
+								g_hudShieldPercentLabelsInitialized = 0;
+								++craft->shieldDistribMode;
+								if (craft->shieldDistribMode > 2) {
+									craft->shieldDistribMode = 0;
+									Player_TransferShieldBankEnergy(0, 1, (int)playerIdx);
+								} else if (craft->shieldDistribMode == 2) {
+									Player_TransferShieldBankEnergy(1, 0, (int)playerIdx);
+								} else {
+									int16_t totalShield;
+									int shieldScale;
+
+#ifdef XWA_MODERN
+									shieldScale = (uint16_t)MATH2_percentage(
+										(uint32_t)XwaStatsProfiles_Value(
+											(unsigned int)g_players[playerIdx].objectIndex, XWA_STATS_SHIELDS,
+											g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+															g_objectTable[g_players[playerIdx].objectIndex]
+																.objectType)]
+												.shieldStrength),
+										(uint32_t)Craft_GetObjectMaxShield(
+											(unsigned short)g_players[playerIdx].objectIndex));
+#else
+									shieldScale = (uint16_t)MATH2_percentage(
+										g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+														g_objectTable[g_players[playerIdx].objectIndex]
+															.objectType)]
+											.shieldStrength,
+										(uint32_t)Craft_GetObjectMaxShield(
+											(unsigned short)g_players[playerIdx].objectIndex));
+#endif
+									totalShield = (int16_t)(craft->shieldFront + craft->shieldRear);
+									if (totalShield > 0) {
+										int frontShield =
+											(uint16_t)MATH2_fraction((uint16_t)totalShield, shieldScale);
+
+										craft->shieldFront = frontShield;
+										craft->shieldRear = totalShield - frontShield;
+									}
+								}
+								msg_emitInFlightMessage(craft->shieldDistribMode + MSG_SHIELD_FULL_FWD,
+														(int)playerIdx);
+								fsfx_PlaySound(67, 0xffffu, playerIdx);
+							}
+						} else {
+							fsfx_PlaySound(68, 0xffffu, playerIdx);
+							g_msgArgTable[0] = MSG_SHIELDS;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+						}
+					} else {
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
+					}
 				}
 				break;
 			case KEY_F10:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					if ((craft->systemFlags & 1) == 0) {
-						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					} else if ((craft->workingSubsystems & 1) != 0) {
-						craft->shieldRedirect = (uint8_t)((craft->shieldRedirect + 1) % 5);
-						msg_emitInFlightMessage((uint16_t)(craft->shieldRedirect + MSG_SHIELD_REDIRECT_OFF),
-												(int)currentPlayerIdx);
-						fsfx_PlaySound(craft->shieldRedirect + 70, 0xffffu, currentPlayerIdx);
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 1) {
+						if (craft->workingSubsystems & 1) {
+							++craft->shieldRedirect;
+							if (craft->shieldRedirect >= 5) {
+								craft->shieldRedirect = 0;
+							}
+							msg_emitInFlightMessage(craft->shieldRedirect + MSG_SHIELD_REDIRECT_OFF,
+													(int)playerIdx);
+							fsfx_PlaySound(craft->shieldRedirect + 70, 0xffffu, playerIdx);
+						} else {
+							g_msgArgTable[0] = MSG_SHIELDS;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+							fsfx_PlaySound(68, 0xffffu, playerIdx);
+						}
+						if (!g_useHardware3D) {
+							g_hudElementEnabled[9].enabled = 1;
+						}
 					} else {
-						FlightAction_EmitSystemCondition(MSG_SHIELDS, MSG_DAMAGED, currentPlayerIdx);
-						FlightAction_PlayEngineClick(currentPlayerIdx);
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
 					}
-					if (!g_useHardware3D)
-						g_hudElementEnabled[9].enabled = 1;
 				}
 				break;
-			case KEY_F11:
-			case KEY_F12:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					int preset = g_currentActionKey != KEY_F11;
-					craft->throttleSpeed = (uint16_t)g_players[currentPlayerIdx].throttlePreset[preset];
-					craft->laserRedirect = g_players[currentPlayerIdx].laserPreset[preset];
-					if ((craft->systemFlags & 1) != 0)
-						craft->shieldRedirect = g_players[currentPlayerIdx].shieldPreset[preset];
-					if ((craft->systemFlags & 0x100) != 0)
-						craft->beamLevel = g_players[currentPlayerIdx].beamPreset[preset];
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			case KEY_SHIFT_F9:
-				if (!FlightAction_TransferShieldsToLasers(currentPlayerIdx, &g_objectTable[(uint16_t)objIdx],
-														  craft)) {
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			case KEY_SHIFT_F10:
-				FlightAction_TransferLasersToShields(currentPlayerIdx, &g_objectTable[(uint16_t)objIdx],
-													 craft);
-				break;
-			case KEY_SHIFT_F11:
-			case KEY_SHIFT_F12:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					int preset = g_currentActionKey != KEY_SHIFT_F11;
-					g_players[currentPlayerIdx].throttlePreset[preset] = (int16_t)craft->throttleSpeed;
-					g_players[currentPlayerIdx].laserPreset[preset] = craft->laserRedirect;
-					g_players[currentPlayerIdx].shieldPreset[preset] = craft->shieldRedirect;
-					g_players[currentPlayerIdx].beamPreset[preset] = craft->beamLevel;
-					if (currentPlayerIdx == (unsigned int)g_localPlayer) {
-						g_gameConfig.presetThrottle[preset] = 100u * craft->throttleSpeed / 0xffffu;
-						g_gameConfig.presetLaser[preset] = craft->laserRedirect;
-						g_gameConfig.presetShield[preset] = craft->shieldRedirect;
-						g_gameConfig.presetBeam[preset] = craft->beamLevel;
-					}
-					msg_emitInFlightMessage(MSG_CONFIGURATION_SAVED, (int)currentPlayerIdx);
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			case KEY_THROTTLE_1:
-			case KEY_THROTTLE_2:
-			case KEY_THROTTLE_3:
-			case KEY_THROTTLE_4:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 6) << 12);
-				}
-				break;
-			case KEY_THROTTLE_6:
-			case KEY_THROTTLE_7:
-			case KEY_THROTTLE_8:
-			case KEY_THROTTLE_9:
-			case KEY_THROTTLE_10:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 7) << 12);
-				}
-				break;
-			case KEY_THROTTLE_12:
-			case KEY_THROTTLE_13:
-			case KEY_THROTTLE_14:
-			case KEY_THROTTLE_15:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					craft->throttleSpeed = (uint16_t)((g_currentActionKey + 8) << 12);
-				}
-				break;
-			case KEY_MFD_OVERLAY:
-				if (!g_players[currentPlayerIdx].viewState.externalCameraActive) {
-					Hud_ToggleMfdOverlay((int)currentPlayerIdx);
-				}
-				break;
-			case KEY_EQUAL:
-			case KEY_PAD_PLUS: {
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag) {
-					uint16_t oldSpeed = craft->throttleSpeed;
-					craft->throttleSpeed = (uint16_t)(craft->throttleSpeed + 2048);
-					if (craft->throttleSpeed < oldSpeed) {
-						craft->throttleSpeed = 0xffffu;
-					}
-					FlightAction_PlayEngineClick(currentPlayerIdx);
-				}
-				break;
-			}
 #ifdef XWA_MODERN
-			case KEY_THROTTLE_STEP_UP:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_MoveThrottleThird(currentPlayerIdx, craft, 1);
-				break;
-			case KEY_THROTTLE_STEP_DOWN:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_MoveThrottleThird(currentPlayerIdx, craft, 0);
-				break;
-			case KEY_THROTTLE_PRESET_UP:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 1, 1);
-				break;
-			case KEY_THROTTLE_PRESET_DOWN:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 0, 1);
-				break;
-			case KEY_THROTTLE_PRESET_SILENT_UP:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 1, 0);
-				break;
-			case KEY_THROTTLE_PRESET_SILENT_DOWN:
-				if (!g_players[currentPlayerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(currentPlayerIdx, craft, 0, 0);
+			case KEY_K:
+				/* The original game ignores this key. */
+				XwaSlam_Toggle(playerIdx, (unsigned int)objIdx);
 				break;
 #endif
-			case KEY_SHIFT_B:
-				if (!g_players[currentPlayerIdx].aiControlledFlag)
-					Player_HandleResupplyCommand(currentPlayerIdx, 0xffff);
-				break;
-			case KEY_SHIFT_C:
-				Player_HandleCoverMeCommand((int)currentPlayerIdx, 0xffff);
-				break;
-			case KEY_SHIFT_D:
-				if (!g_players[currentPlayerIdx].aiControlledFlag)
-					Player_HandleDockBoardCommand(currentPlayerIdx);
-				break;
-			case KEY_SHIFT_P:
-				if (!g_players[currentPlayerIdx].aiControlledFlag)
-					Player_HandlePickupCommand(currentPlayerIdx);
-				break;
-			case KEY_SHIFT_R:
-				if (!g_players[currentPlayerIdx].aiControlledFlag)
-					Player_ReleaseCarriedObject(currentPlayerIdx);
-				break;
-			default:
-				break;
-		}
-	}
-
-	else {
-		switch (g_currentActionKey) {
-			case KEY_C:
-				if (g_players[currentPlayerIdx].mapCameraState > 1 &&
-					g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-					g_players[currentPlayerIdx].viewState.savedTargetX =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].world_x;
-					g_players[currentPlayerIdx].viewState.savedTargetY =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].world_y;
+			case KEY_L:
+				if (!g_players[playerIdx].viewState.externalCameraActive &&
+					!g_flightSimSideEffectsSuppressed && (g_flightPlayerCount == 1 || !g_asyncFlag) &&
+					!g_players[playerIdx].currentSeatIdx && !g_players[playerIdx].aiControlledFlag &&
+					g_players[playerIdx].currentTargetObjectIdx != 0xffffu &&
+					g_players[playerIdx].cockpitLookAvailable) {
+					g_players[playerIdx].cockpitVisible = 1;
+					g_players[playerIdx].padlockActive = g_players[playerIdx].padlockActive == 0;
+					if (!g_players[playerIdx].padlockActive) {
+						g_players[playerIdx].lookYawOffset = 0;
+						g_players[playerIdx].lookPitchOffset = 0;
+					}
 				}
 				break;
-			case KEY_H: {
-				uint8_t leftEnabled = g_players[currentPlayerIdx].mfd.enabled[1];
-				uint8_t rightEnabled = g_players[currentPlayerIdx].mfd.enabled[2];
-				if (leftEnabled != 1 || g_players[currentPlayerIdx].mfd.page[1] != 8) {
-					if (rightEnabled != 1 || g_players[currentPlayerIdx].mfd.page[2] != 8) {
-						if ((leftEnabled || rightEnabled) && leftEnabled == 1) {
-							if (rightEnabled == 1) {
-								Hud_SetMfdPage((int)currentPlayerIdx, 1, 8);
+#ifndef XWA_MODERN
+			case KEY_ALT_F12:
+				/* The original stops in the debugger here. */
+				__asm {
+					int 3
+				}
+				break;
+#endif
+			case KEY_APOSTROPHE:
+			case KEY_SHIFT_F10:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 1) {
+						if (craft->workingSubsystems & 1) {
+							if (GetModelDefIndexFromType(g_objectTable[objIdx].objectType) != 0xffffu) {
+								int maxShield;
+								int shieldDeficit;
+								int shieldStep;
+								int chargesToDrain;
+								uint16_t attempts;
+								unsigned int slot;
+#ifdef XWA_MODERN
+								int laserLimit;
+
+								maxShield = 2 * XwaStatsProfiles_Value(
+													(unsigned int)objIdx, XWA_STATS_SHIELDS,
+													g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+																	g_objectTable[objIdx].objectType)]
+														.shieldStrength);
+#else
+								maxShield =
+									2 * g_modelDefs[(uint16_t)GetModelDefIndexFromType(
+														g_objectTable[g_players[playerIdx].objectIndex]
+															.objectType)]
+											.shieldStrength;
+#endif
+								shieldDeficit = 2 * maxShield - craft->shieldFront - craft->shieldRear;
+								if (shieldDeficit < 0) {
+									shieldDeficit = 0;
+								}
+#ifdef XWA_MODERN
+								/* A mod can change how much shield energy one transfer moves, and
+								   what one unit of laser charge is worth. The loop below is then
+								   capped by the laser limit instead of 100. */
+								if (shieldDeficit >
+									XwaWeaponRates_EnergyTransferShieldLimit((unsigned int)objIdx)) {
+									shieldDeficit =
+										XwaWeaponRates_EnergyTransferShieldLimit((unsigned int)objIdx);
+								}
+								shieldStep = XwaWeaponRates_EnergyTransferToShields(
+									(unsigned int)objIdx,
+									XwaWeaponRates_EnergyTransfer(
+										(unsigned int)objIdx,
+										GetModelDefIndexFromType(g_objectTable[objIdx].objectType) ==
+												GetModelDefIndexFromType(OBJ_MissileBoat)
+											? 32
+											: 4));
+								laserLimit = XwaWeaponRates_EnergyTransferLaserLimit((unsigned int)objIdx);
+								chargesToDrain = shieldDeficit / shieldStep;
+#else
+								if (shieldDeficit > 800) {
+									shieldDeficit = 800;
+								}
+								if (GetModelDefIndexFromType(
+										g_objectTable[g_players[playerIdx].objectIndex].objectType) ==
+									GetModelDefIndexFromType(OBJ_MissileBoat)) {
+									shieldStep = 32;
+									chargesToDrain = shieldDeficit / 32;
+								} else {
+									shieldStep = 4;
+									chargesToDrain = shieldDeficit / 4;
+								}
+#endif
+								if (chargesToDrain != 0) {
+									slot = 0;
+#ifdef XWA_MODERN
+									for (attempts = 0; chargesToDrain > 0 && attempts < laserLimit;
+										 ++attempts) {
+#else
+									for (attempts = 0; chargesToDrain > 0 && attempts < 100; ++attempts) {
+#endif
+										if (craft->warheadData[slot].laserCharge > 0 &&
+											craft->warheadData[slot].weaponType < 4) {
+											--craft->warheadData[slot].laserCharge;
+											--chargesToDrain;
+											if (craft->shieldDistribMode == 0) {
+												if (craft->shieldFront < maxShield) {
+													craft->shieldFront += shieldStep;
+												} else if (craft->shieldRear < maxShield) {
+													craft->shieldRear += shieldStep;
+												}
+											} else if (craft->shieldDistribMode == 2) {
+												if (craft->shieldRear < maxShield) {
+													craft->shieldRear += shieldStep;
+												} else if (craft->shieldFront < maxShield) {
+													craft->shieldFront += shieldStep;
+												}
+											} else {
+												craft->shieldFront += shieldStep / 2;
+												craft->shieldRear += shieldStep / 2;
+											}
+										}
+										++slot;
+										if (slot >= craft->laserSlotCount) {
+											slot = 0;
+										}
+									}
+									if (craft->shieldFront > maxShield) {
+										craft->shieldFront = maxShield;
+									}
+									if (craft->shieldRear > maxShield) {
+										craft->shieldRear = maxShield;
+									}
+									fsfx_PlaySound(67, 0xffffu, playerIdx);
+									msg_emitInFlightMessage(MSG_TRANSFER_TO_SHIELDS, (int)playerIdx);
+								} else {
+									fsfx_PlaySound(68, 0xffffu, playerIdx);
+								}
 							} else {
-								Hud_ToggleMfdSide((int)currentPlayerIdx, 2);
-								Hud_SetMfdPage((int)currentPlayerIdx, 2, 8);
+								g_msgArgTable[0] = MSG_SHIELDS;
+								g_msgArgTable[1] = MSG_DAMAGED;
+								msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+							}
+						}
+					} else {
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_SHIELDS, (int)playerIdx);
+					}
+				}
+				break;
+			case KEY_B:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 0x100) {
+						if (craft->workingSubsystems & 0x100) {
+							if (!craft->beamActive) {
+								if (craft->beamPresent) {
+									craft->beamActive = 1;
+									craft->beamTimer = -1;
+									if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu ||
+										craft->beamTypeId == 3) {
+										msg_emitInFlightMessage(craft->beamTypeId + 301, (int)playerIdx);
+									} else {
+										msg_emitInFlightMessage(craft->beamTypeId + 313, (int)playerIdx);
+									}
+									if (craft->beamTypeId == 1) {
+										fsfx_PlaySound(79, 0xffffu, playerIdx);
+									}
+									if (craft->beamTypeId == 2) {
+										fsfx_PlaySound(82, 0xffffu, playerIdx);
+									}
+									if (craft->beamTypeId == 3) {
+										fsfx_PlaySound(85, 0xffffu, playerIdx);
+									}
+									if (craft->beamTypeId == 4) {
+										fsfx_PlaySound(87, 0xffffu, playerIdx);
+									}
+								} else {
+									fsfx_PlaySound(68, 0xffffu, playerIdx);
+									msg_emitInFlightMessage(MSG_BEAM_NO_ENERGY, (int)playerIdx);
+								}
+							} else {
+								craft->beamActive = 0;
+								craft->beamTimer = 0;
+								fsfx_PlaySound(68, 0xffffu, playerIdx);
+								msg_emitInFlightMessage(craft->beamTypeId + 307, (int)playerIdx);
 							}
 						} else {
-							Hud_ToggleMfdSide((int)currentPlayerIdx, 1);
-							Hud_SetMfdPage((int)currentPlayerIdx, 1, 8);
+							fsfx_PlaySound(68, 0xffffu, playerIdx);
+							g_msgArgTable[0] = MSG_BEAM;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
 						}
+					} else {
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_BEAM, (int)playerIdx);
 					}
 				}
 				break;
-			}
-			case KEY_Z:
-				if (g_players[currentPlayerIdx].mapCameraState <= 1) {
-					int focusObjIdx = g_players[currentPlayerIdx].viewState.cameraFocusObjIdx;
-					if (focusObjIdx != 0xffff) {
-						g_players[currentPlayerIdx].viewState.cameraDistance =
-							g_objectTypes[(uint16_t)g_objectTable[focusObjIdx].objectType].maxBoundsExtent +
-							512;
-					} else if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-						g_players[currentPlayerIdx].viewState.savedTargetX =
-							g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx]
-								.world_x;
-						g_players[currentPlayerIdx].viewState.savedTargetY =
-							g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx]
-								.world_y;
-						g_players[currentPlayerIdx].viewState.savedTargetZ =
-							g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx]
-								.world_z;
-						g_players[currentPlayerIdx].viewState.cameraDistance =
-							g_objectTypes[(uint16_t)g_objectTable[(uint16_t)g_players[currentPlayerIdx]
-																	  .currentTargetObjectIdx]
-											  .objectType]
-								.maxBoundsExtent +
-							512;
-						FVIEW_BuildCameraOrient(0, (int16_t)g_players[currentPlayerIdx].viewState.viewPitch,
-												(int16_t)g_players[currentPlayerIdx].viewState.viewYaw, 0, 0,
-												0, NULL, -1);
-						g_players[currentPlayerIdx].viewState.savedTargetX -=
-							Math_MulQ15(g_camMatR2_X, g_players[currentPlayerIdx].viewState.cameraDistance);
-						g_players[currentPlayerIdx].viewState.savedTargetY -=
-							Math_MulQ15(g_camMatR2_Y, g_players[currentPlayerIdx].viewState.cameraDistance);
-						g_players[currentPlayerIdx].viewState.savedTargetZ -=
-							Math_MulQ15(g_camMatR2_Z, g_players[currentPlayerIdx].viewState.cameraDistance);
+			case KEY_F8:
+				if (!g_players[playerIdx].hasCheckpointFlag) {
+					if (craft->systemFlags & 0x100) {
+						if (craft->workingSubsystems & 0x100) {
+							++craft->beamLevel;
+							if (craft->beamLevel >= 5) {
+								craft->beamLevel = 0;
+							}
+							msg_emitInFlightMessage(craft->beamLevel + MSG_BEAM_REDIRECT_OFF, (int)playerIdx);
+							fsfx_PlaySound(craft->beamLevel + 70, 0xffffu, playerIdx);
+						} else {
+							g_msgArgTable[0] = MSG_BEAM;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+							fsfx_PlaySound(68, 0xffffu, playerIdx);
+						}
+						if (!g_useHardware3D) {
+							g_hudElementEnabled[9].enabled = 1;
+						}
+					} else {
+						msg_emitInFlightMessage(MSG_NOT_EQUIPPED_BEAM, (int)playerIdx);
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
 					}
-				} else if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-					g_players[currentPlayerIdx].viewState.savedTargetX =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].world_x;
-					g_players[currentPlayerIdx].viewState.savedTargetY =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].world_y;
-					g_players[currentPlayerIdx].viewState.savedTargetZ =
-						g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx].world_z +
-						16 * g_objectTypes[(uint16_t)g_objectTable[(uint16_t)g_players[currentPlayerIdx]
-																	   .currentTargetObjectIdx]
-											   .objectType]
-								 .maxBoundsExtent;
 				}
 				break;
+			case KEY_ALT_1:
+				if (!g_players[playerIdx].viewState.playerInputBlocked) {
+					Player_SetTarget(Player_PickTargetInSight((int)playerIdx), (int)playerIdx);
+				}
+				break;
+			case KEY_ALT_2:
+				if (!g_players[playerIdx].viewState.playerInputBlocked) {
+					laser_fireplayerweapon((int)playerIdx);
+				}
+				break;
+			case KEY_H:
+				if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed &&
+					g_flightPlayerCount == 1) {
+					fsfx_PlaySound(61, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_HANGAR_RESTART, (int)playerIdx);
+					g_players[playerIdx].pendingActionId = 11;
+					g_players[playerIdx].pendingActionTimer = 1416;
+				}
+				break;
+			case KEY_ALT_E:
+				if (!g_flightSimSideEffectsSuppressed && !g_players[playerIdx].hasCheckpointFlag) {
+					Player_ReleaseCarriedObject(playerIdx);
+					Player_HandleCraftDestruction(playerIdx);
+				}
+				break;
+			case KEY_SHIFT_C:
+				Player_HandleCoverMeCommand((int)playerIdx, 0xffff);
+				break;
+			case KEY_SHIFT_B:
+				if (!g_players[playerIdx].aiControlledFlag) {
+					Player_HandleResupplyCommand(playerIdx, 0xffff);
+				}
+				break;
+			case KEY_SHIFT_D:
+				if (!g_players[playerIdx].aiControlledFlag) {
+					Player_HandleDockBoardCommand(playerIdx);
+				}
+				break;
+			case KEY_SHIFT_P:
+				if (!g_players[playerIdx].aiControlledFlag) {
+					Player_HandlePickupCommand(playerIdx);
+				}
+				break;
+			case KEY_SHIFT_R:
+				if (!g_players[playerIdx].aiControlledFlag) {
+					Player_ReleaseCarriedObject(playerIdx);
+				}
+				break;
+			default:
+				break;
+		}
+	} else {
+		switch (g_currentActionKey) {
 			case KEY_PAD_MINUS:
-				if (g_players[currentPlayerIdx].viewState.aimTargetIdx == 0xffff) {
-					if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-						g_players[currentPlayerIdx].viewState.aimTargetIdx =
-							(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx;
-						if (g_players[currentPlayerIdx].mapCameraState > 1) {
-							g_players[currentPlayerIdx].mapCameraState = 1;
-							g_players[currentPlayerIdx].viewState.hudAimX = 0;
-						}
+				if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
+					g_players[playerIdx].viewState.aimTargetIdx = 0xffff;
+				} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+					g_players[playerIdx].viewState.aimTargetIdx =
+						(uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+					if (g_players[playerIdx].mapCameraState > 1) {
+						g_players[playerIdx].mapCameraState = 1;
+						g_players[playerIdx].viewState.hudAimX = 0;
 					}
-				} else {
-					g_players[currentPlayerIdx].viewState.aimTargetIdx = 0xffff;
+				}
+				break;
+			case KEY_H:
+				if ((g_players[playerIdx].mfd.enabled[1] != 1 || g_players[playerIdx].mfd.page[1] != 8) &&
+					(g_players[playerIdx].mfd.enabled[2] != 1 || g_players[playerIdx].mfd.page[2] != 8)) {
+					if (!g_players[playerIdx].mfd.enabled[1] && !g_players[playerIdx].mfd.enabled[2]) {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+						Hud_SetMfdPage((int)playerIdx, 1, 8);
+					} else if (g_players[playerIdx].mfd.enabled[1] == 1 &&
+							   g_players[playerIdx].mfd.enabled[2] == 1) {
+						Hud_SetMfdPage((int)playerIdx, 1, 8);
+					} else if (g_players[playerIdx].mfd.enabled[1] == 1) {
+						Hud_ToggleMfdSide((int)playerIdx, 2);
+						Hud_SetMfdPage((int)playerIdx, 2, 8);
+					} else {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+						Hud_SetMfdPage((int)playerIdx, 1, 8);
+					}
+				}
+				break;
+			case KEY_C:
+				if (g_players[playerIdx].mapCameraState > 1 &&
+					g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+					g_players[playerIdx].viewState.savedTargetX =
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_x;
+					g_players[playerIdx].viewState.savedTargetY =
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_y;
+				}
+				break;
+			case KEY_Z:
+				if (g_players[playerIdx].mapCameraState > 1) {
+					if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+						g_players[playerIdx].viewState.savedTargetX =
+							g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_x;
+						g_players[playerIdx].viewState.savedTargetY =
+							g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_y;
+						g_players[playerIdx].viewState.savedTargetZ =
+							g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_z;
+						g_players[playerIdx].viewState.savedTargetZ +=
+							16 * g_objectTypes[(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx]
+																		   .currentTargetObjectIdx]
+												   .objectType]
+									 .maxBoundsExtent;
+					}
+				} else if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+					g_players[playerIdx].viewState.cameraDistance =
+						g_objectTypes[(uint16_t)
+										  g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+											  .objectType]
+							.maxBoundsExtent +
+						512;
+				} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+					g_players[playerIdx].viewState.savedTargetX =
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_x;
+					g_players[playerIdx].viewState.savedTargetY =
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_y;
+					g_players[playerIdx].viewState.savedTargetZ =
+						g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_z;
+					g_players[playerIdx].viewState.cameraDistance =
+						g_objectTypes[(uint16_t)
+										  g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+											  .objectType]
+							.maxBoundsExtent +
+						512;
+					FVIEW_BuildCameraOrient(0, (int16_t)g_players[playerIdx].viewState.viewPitch,
+											(int16_t)g_players[playerIdx].viewState.viewYaw, 0, 0, 0, NULL,
+											-1);
+					g_players[playerIdx].viewState.savedTargetX -=
+						Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+					g_players[playerIdx].viewState.savedTargetY -=
+						Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+					g_players[playerIdx].viewState.savedTargetZ -=
+						Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 				}
 				break;
 			default:
 				break;
 		}
 	}
-
 	switch (g_currentActionKey) {
-		case KEY_SHIFT_1:
-		case KEY_SHIFT_2:
-		case KEY_SHIFT_3:
-		case KEY_SHIFT_4: {
-			unsigned int dstPlayerIdx;
-			switch (g_currentActionKey) {
-				case KEY_SHIFT_1:
-					actionIndex = 0;
+		case KEY_CTRL_ENTER:
+			if (g_players[playerIdx].mapCameraState || (craft->workingSubsystems & 0x200)) {
+				if (g_activeFlightPlayerCount != 1 && !g_players[playerIdx].msgTypeId) {
+					g_players[playerIdx].msgTypeId = 1;
+					g_players[playerIdx].msgLength = 0;
+					g_players[playerIdx].msgText[0] = '_';
+					g_players[playerIdx].msgText[1] = '\0';
+					msg_addMessagePtr(0, g_players[playerIdx].msgText);
+					msg_emitInFlightMessage(MSG_ENTER_MESSAGE_TEAM, (int)playerIdx);
+				}
+			} else {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			}
+			break;
+		case KEY_TAB:
+			if (g_players[playerIdx].hudEnabled) {
+				if (!g_players[playerIdx].mfd.enabled[1] && g_players[playerIdx].mfd.enabled[2] == 1) {
+					if (g_players[playerIdx].mfd.page[2] == 6) {
+						Hud_ToggleMfdSide((int)playerIdx, 2);
+					} else {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+						Hud_SetMfdPage((int)playerIdx, 1, 6);
+					}
+				} else if (!g_players[playerIdx].mfd.enabled[2] && g_players[playerIdx].mfd.enabled[1] == 1) {
+					if (g_players[playerIdx].mfd.page[1] == 6) {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+					} else {
+						Hud_ToggleMfdSide((int)playerIdx, 2);
+						Hud_SetMfdPage((int)playerIdx, 2, 6);
+					}
+				} else if (!g_players[playerIdx].mfd.enabled[1] && !g_players[playerIdx].mfd.enabled[2]) {
+					Hud_ToggleMfdSide((int)playerIdx, 1);
+					Hud_SetMfdPage((int)playerIdx, 1, 6);
+				} else if (g_players[playerIdx].mfd.page[1] == 6 && g_players[playerIdx].mfd.page[2] == 6) {
+					Hud_ToggleMfdSide((int)playerIdx, 1);
+					Hud_ToggleMfdSide((int)playerIdx, 2);
+				} else if (g_players[playerIdx].mfd.page[1] == 6) {
+					Hud_ToggleMfdSide((int)playerIdx, 1);
+				} else if (g_players[playerIdx].mfd.page[2] == 6) {
+					Hud_ToggleMfdSide((int)playerIdx, 2);
+				} else {
+					Hud_SetMfdPage((int)playerIdx, 1, 6);
+				}
+			}
+			break;
+		case KEY_SPACE:
+			if (g_provingGroundsModeActive && g_yardChallengeMode >= 6u) {
+				Yard_PickUpR2D2Objective(playerIdx);
+			}
+			switch (g_players[playerIdx].pendingActionId) {
+				case 0:
+					if (g_players[playerIdx].mapCameraState) {
+						if (g_players[playerIdx].mapCameraState == 1) {
+							if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+								g_players[playerIdx].viewState.cameraDistance = collide_roughdistance3d(
+									g_players[playerIdx].viewState.savedTargetX -
+										g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+											.world_x,
+									g_players[playerIdx].viewState.savedTargetY -
+										g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+											.world_y,
+									g_players[playerIdx].viewState.savedTargetZ -
+										g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+											.world_z);
+								g_players[playerIdx].viewState.savedTargetX =
+									g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].world_x;
+								g_players[playerIdx].viewState.savedTargetY =
+									g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].world_y;
+							} else if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
+								g_players[playerIdx].viewState.cameraDistance = collide_roughdistance3d(
+									g_players[playerIdx].viewState.savedTargetX -
+										g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x,
+									g_players[playerIdx].viewState.savedTargetY -
+										g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_y,
+									g_players[playerIdx].viewState.savedTargetZ -
+										g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_z);
+								g_players[playerIdx].viewState.savedTargetX =
+									g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x;
+								g_players[playerIdx].viewState.savedTargetY =
+									g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_y;
+								g_players[playerIdx].viewState.cameraFocusObjIdx =
+									g_players[playerIdx].viewState.aimTargetIdx;
+							} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+								g_players[playerIdx].viewState.cameraDistance = collide_roughdistance3d(
+									g_players[playerIdx].viewState.savedTargetX -
+										g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+											.world_x,
+									g_players[playerIdx].viewState.savedTargetY -
+										g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+											.world_y,
+									g_players[playerIdx].viewState.savedTargetZ -
+										g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+											.world_z);
+								g_players[playerIdx].viewState.savedTargetX =
+									g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.world_x;
+								g_players[playerIdx].viewState.savedTargetY =
+									g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.world_y;
+								g_players[playerIdx].viewState.cameraFocusObjIdx =
+									(uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+							} else {
+								g_players[playerIdx].viewState.cameraDistance = 0x40000;
+								g_players[playerIdx].viewState.savedTargetZ = 0x40000;
+							}
+							g_players[playerIdx].viewState.aimTargetIdx = 0xffff;
+						} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+							g_players[playerIdx].viewState.cameraFocusObjIdx =
+								(uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+							g_players[playerIdx].viewState.cameraDistance = collide_roughdistance3d(
+								g_players[playerIdx].viewState.savedTargetX -
+									g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.world_x,
+								g_players[playerIdx].viewState.savedTargetY -
+									g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.world_y,
+								g_players[playerIdx].viewState.savedTargetZ -
+									g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.world_z);
+						}
+						g_players[playerIdx].mapCameraState ^= 0x80u;
+					}
 					break;
-				case KEY_SHIFT_2:
-					actionIndex = 1;
+				case 1:
+				case 5:
+					if (!g_players[playerIdx].mapCameraState) {
+						if (craft->workingSubsystems & 4) {
+							g_players[playerIdx].currentTargetObjectIdx =
+								g_players[playerIdx].pendingActionParam;
+							g_players[playerIdx].missileLockState = 0;
+							craft->warheadLockTicks = 0;
+							if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu &&
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+										.objectType != OBJ_None) {
+								msg_emitInFlightMessage(MSG_OBJECT_TARGETED, (int)playerIdx);
+							} else {
+								msg_emitInFlightMessage(MSG_OBJECT_DESTROYED, (int)playerIdx);
+							}
+							if ((uint16_t)g_players[playerIdx].pendingActionIssuerPlayerIdx ==
+								(unsigned int)g_localPlayer) {
+								int playerObjIdx = g_players[playerIdx].objectIndex;
+								CraftData* playerCraft = g_objectTable[playerObjIdx].mobj->pCraft;
+
+								if (g_players[playerIdx].pendingActionId == 1) {
+									msg_radioMessage((uint16_t)playerObjIdx, playerCraft,
+													 MSG_ACK_USING_TARGET, 6, 0);
+								} else {
+									msg_radioMessage((uint16_t)playerObjIdx, playerCraft, MSG_ACK_COVER_ME, 9,
+													 0);
+								}
+							}
+						} else {
+							g_msgArgTable[0] = MSG_TARGCOMPUTER;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+						}
+					}
 					break;
-				case KEY_SHIFT_3:
-					actionIndex = 2;
+				case 2:
+					if (!g_flightSimSideEffectsSuppressed) {
+						if (g_players[playerIdx].pendingActionParam == -1) {
+							if (g_players[playerIdx].connectedFlag == 1) {
+								unsigned int connectedCount;
+								uint16_t i;
+
+								if (g_flightPlayerCount == 1) {
+									if (g_missionFlightRuntimeState
+												.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+															   [TEAM_GOAL_PRIMARY] == 1 &&
+										Mission_ShouldApplyEndMissionPenalty(playerIdx)) {
+										g_missionFlightRuntimeState
+											.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+														   [TEAM_GOAL_PRIMARY] = 2;
+									}
+									if (g_missionFlightRuntimeState
+											.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+														   [TEAM_GOAL_PRIMARY] == 1) {
+										g_flightExitRequest = 1;
+									} else {
+										/* The original also compares g_hangarBackdropObjectType with 0
+										   here, but doesn't use the result. */
+										g_flightExitRequest = 1;
+										if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
+											g_missionHeader.body.goalsUnimportant &&
+											g_pilotData.numHumanPlayersLastMission == 1) {
+											g_missionFlightRuntimeState
+												.teamScores[TEAM_SCORE_MISSION]
+														   [(uint16_t)g_players[playerIdx].playerIff] -= 2000;
+										}
+										break;
+									}
+								}
+								connectedCount = 0;
+								for (i = 0; i < 8; ++i) {
+									if (g_players[i].connectedFlag == 1) {
+										++connectedCount;
+									}
+								}
+								if (connectedCount > 1) {
+									if (g_players[playerIdx].objectIndex != 0xffff) {
+										fsfx_UpdateBeamSystemLoop(0, playerIdx);
+										fsfx_UpdateIncomingMissileWarning(0);
+									}
+									Player_UnbindFromCurrentCraft(playerIdx, 0, 1);
+								}
+								Player_EndFlightParticipation((int)playerIdx);
+								if (playerIdx != (unsigned int)g_localPlayer) {
+									msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+									msg_emitInFlightMessage(MSG_PLAYER_QUIT, g_localPlayer);
+								}
+								if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
+									g_missionHeader.body.goalsUnimportant &&
+									g_pilotData.numHumanPlayersLastMission == 1 &&
+									g_missionFlightRuntimeState
+											.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+														   [TEAM_GOAL_PRIMARY] != 1) {
+									g_missionFlightRuntimeState
+										.teamScores[TEAM_SCORE_MISSION]
+												   [(uint16_t)g_players[playerIdx].playerIff] -= 2000;
+								}
+							} else {
+								if (playerIdx == (unsigned int)g_localPlayer) {
+									g_flightMissionEndPending = 1;
+								}
+								g_players[playerIdx].connectedFlag = 0;
+								Flight_UpdateActivePlayerCount();
+								if (NetSession_GetHostDplayId() !=
+									g_players[playerIdx].network.directPlayId) {
+									FlightNet_MarkPilotNetworkPlayerLeft((int)playerIdx);
+								}
+								if (playerIdx == (unsigned int)g_localPlayer &&
+									NetSession_GetLocalPlayerId() != 0) {
+									FlightNet_BroadcastLocalPlayerLeft();
+								}
+							}
+						} else {
+							if (!g_players[playerIdx].hasCheckpointFlag) {
+								if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
+									Hud_SetHudViewState(g_players[g_localPlayer].viewState.hudStateLive,
+														g_localPlayer);
+									g_filmOverlayActive = 0;
+									Hud_SyncLocalSoftwareHudMasks(1);
+								}
+#ifdef XWA_MODERN
+								Hangar_BeginEnterCraft((uint16_t)g_players[playerIdx].pendingActionParam);
+#else
+								Hangar_EnterCraft((uint16_t)g_players[playerIdx].pendingActionParam);
+#endif
+							}
+						}
+					}
+					break;
+				case 3:
+					if (!g_players[playerIdx].hasCheckpointFlag) {
+						g_players[playerIdx].mfd.reinforcementCommandAvailable = 0;
+						g_missionFlightRuntimeState
+							.teamReinforcementCalled[(uint16_t)g_players[playerIdx].playerIff] = 1;
+						g_missionFlightRuntimeState
+							.teamScores[TEAM_SCORE_BONUS_TENTHS][(uint16_t)g_players[playerIdx].playerIff] -=
+							5000;
+						if (g_players[playerIdx].iff == g_players[g_localPlayer].iff) {
+							msg_emitInFlightMessage(MSG_REINFORCE, (int)playerIdx);
+							fsfx_SpeakTacticalOfficerEvent(15, 176, 0xffffu, 0xffffu);
+						}
+					}
+					break;
+				case 4:
+					if (!g_players[playerIdx].mapCameraState) {
+						if (craft->workingSubsystems & 4) {
+							if (g_players[playerIdx].currentTargetObjectIdx ==
+								(uint16_t)g_players[playerIdx].pendingActionParam) {
+								uint16_t target = (uint16_t)Player_FindNearestEnemyFighter(
+									(int)playerIdx, (uint16_t)g_players[playerIdx].pendingActionParam);
+
+								if (target == 0xffffu) {
+									g_players[playerIdx].currentTargetObjectIdx = target;
+								} else {
+									Player_SetTarget(target, playerIdx);
+								}
+								if (g_players[playerIdx].pendingActionParam != -1) {
+									if (g_objectTable[(uint16_t)g_players[playerIdx].pendingActionParam]
+											.objectType != OBJ_None) {
+										msg_emitInFlightMessage(MSG_OBJECT_IGNORED, (int)playerIdx);
+									} else {
+										msg_emitInFlightMessage(MSG_OBJECT_DESTROYED, (int)playerIdx);
+									}
+									if ((uint16_t)g_players[playerIdx].pendingActionIssuerPlayerIdx ==
+										(unsigned int)g_localPlayer) {
+										int playerObjIdx = g_players[playerIdx].objectIndex;
+
+										msg_radioMessage((uint16_t)playerObjIdx,
+														 g_objectTable[playerObjIdx].mobj->pCraft,
+														 MSG_ACK_IGNORE_TARGET, (GameRand2() & 1) + 7, 0);
+									}
+								}
+							}
+						} else {
+							g_msgArgTable[0] = MSG_TARGCOMPUTER;
+							g_msgArgTable[1] = MSG_DAMAGED;
+							msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+						}
+					}
+					break;
+				case 6:
+					if (!g_players[playerIdx].mapCameraState && !g_players[playerIdx].hasCheckpointFlag) {
+						int partner;
+
+						if ((uint16_t)g_players[playerIdx].pendingActionIssuerPlayerIdx ==
+							(unsigned int)g_localPlayer) {
+							int playerObjIdx = g_players[playerIdx].objectIndex;
+
+							msg_radioMessage((uint16_t)playerObjIdx, g_objectTable[playerObjIdx].mobj->pCraft,
+											 MSG_ACK_HEAD_HOME, 3, 0);
+						}
+						Player_HandleHyperspaceCommand(craft, playerIdx, 4);
+						for (partner = 0; partner < XWA_PLAYER_COUNT; ++partner) {
+							if (partner != (int)playerIdx && g_players[partner].connectedFlag &&
+								g_players[partner].hasCheckpointFlag &&
+								g_players[partner].boundFlightGroupIdx ==
+									g_players[playerIdx].boundFlightGroupIdx) {
+								goto home_partner_found;
+							}
+						}
+						partner = -1;
+					home_partner_found:
+						if (partner != -1) {
+							Player_HandleHyperspaceCommand(craft, partner, 4);
+						}
+					}
+					break;
+				case 7:
+					if (!g_players[playerIdx].mapCameraState && !g_players[playerIdx].hasCheckpointFlag) {
+						craft->throttleSpeed = 0;
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						msg_emitInFlightMessage(MSG_WAITING_ENGINE_NO, (int)playerIdx);
+						if ((uint16_t)g_players[playerIdx].pendingActionIssuerPlayerIdx ==
+							(unsigned int)g_localPlayer) {
+							int playerObjIdx = g_players[playerIdx].objectIndex;
+
+							msg_radioMessage((uint16_t)playerObjIdx, g_objectTable[playerObjIdx].mobj->pCraft,
+											 MSG_ACK_WAITING, 4, 0);
+						}
+					}
+					break;
+				case 8:
+					if (!g_players[playerIdx].mapCameraState && !g_players[playerIdx].hasCheckpointFlag) {
+						craft->throttleSpeed = 0xffffu;
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						msg_emitInFlightMessage(MSG_GOING_ENGINE_FULL, (int)playerIdx);
+						if ((uint16_t)g_players[playerIdx].pendingActionIssuerPlayerIdx ==
+							(unsigned int)g_localPlayer) {
+							int playerObjIdx = g_players[playerIdx].objectIndex;
+
+							msg_radioMessage((uint16_t)playerObjIdx, g_objectTable[playerObjIdx].mobj->pCraft,
+											 MSG_ACK_GOING, 5, 0);
+						}
+					}
+					break;
+				case 9:
+					if (!g_players[playerIdx].mapCameraState && !g_players[playerIdx].hasCheckpointFlag) {
+						uint16_t target = (uint16_t)Player_FindNearestEnemyFighter(
+							(int)playerIdx, (uint16_t)g_players[playerIdx].pendingActionParam);
+
+						if (target == 0xffffu) {
+							g_players[playerIdx].currentTargetObjectIdx = target;
+						} else {
+							Player_SetTarget(target, playerIdx);
+						}
+						msg_emitInFlightMessage(MSG_OBJECT_TARGETED, (int)playerIdx);
+					}
+					break;
+				case 10:
+					if (!g_players[playerIdx].mapCameraState && !g_players[playerIdx].hasCheckpointFlag) {
+						int partner;
+
+						if (g_flightPlayerCount == 1) {
+							Player_CycleGunnerSeat(playerIdx, (void*)1);
+						}
+						Player_HandleHyperspaceCommand(craft, playerIdx,
+													   (char)g_players[playerIdx].pendingActionParam);
+						for (partner = 0; partner < XWA_PLAYER_COUNT; ++partner) {
+							if (partner != (int)playerIdx && g_players[partner].connectedFlag &&
+								g_players[partner].hasCheckpointFlag &&
+								g_players[partner].boundFlightGroupIdx ==
+									g_players[playerIdx].boundFlightGroupIdx) {
+								goto hyperspace_partner_found;
+							}
+						}
+						partner = -1;
+					hyperspace_partner_found:
+						if (partner != -1) {
+							Player_HandleHyperspaceCommand(craft, partner, 4);
+						}
+					}
+					break;
+				case 11:
+					if (!g_filmPlaybackMode) {
+						g_flightExitRequest = 2;
+						Hud_ClearFlightSurface();
+					}
 					break;
 				default:
-					actionIndex = 3;
 					break;
 			}
-			msg_addMessagePtr(0, NetSession_GetPlayerName((int)currentPlayerIdx));
-			msg_addMessagePtr(1, &g_playerTauntText[currentPlayerIdx][actionIndex * 70u]);
-			for (dstPlayerIdx = 0; dstPlayerIdx < 8; ++dstPlayerIdx) {
-				if (g_players[dstPlayerIdx].connectedFlag) {
-					g_msgSenderIff = 3;
-					msg_emitInFlightMessage(MSG_PLAYER_MESSAGE, (int)dstPlayerIdx);
-				}
-			}
-			msg_emitInFlightMessage(MSG_MESSAGE_SENT, (int)currentPlayerIdx);
-			return;
-		}
-		case KEY_STAR:
-		case KEY_PAD_STAR:
-			if (!g_flightSimSideEffectsSuppressed && !g_replayViewMode) {
-				if (!g_players[currentPlayerIdx].mapCameraState) {
-					if (!g_players[currentPlayerIdx].viewState.externalCameraActive) {
-						FlightAction_PlayEngineClick(currentPlayerIdx);
-					} else {
-						g_players[currentPlayerIdx].viewState.playerInputBlocked =
-							g_players[currentPlayerIdx].viewState.playerInputBlocked == 0;
-						FlightAction_PlayAcceptedClick(currentPlayerIdx);
-					}
-				} else if (g_players[currentPlayerIdx].viewState.cameraFocusObjIdx == 0xffff) {
-					Player_StepExtView((int)currentPlayerIdx);
+			g_players[playerIdx].pendingActionId = 0;
+			break;
+		case KEY_Q:
+			if (g_players[playerIdx].connectedFlag == 1) {
+				if ((g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
+					 g_missionHeader.body.goalsUnimportant && g_pilotData.numHumanPlayersLastMission == 1 &&
+					 g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+															   [TEAM_GOAL_PRIMARY] != 1) ||
+					(g_flightPlayerCount == 1 &&
+					 g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff]
+															   [TEAM_GOAL_PRIMARY] == 1 &&
+					 Mission_ShouldApplyEndMissionPenalty(playerIdx))) {
+					fsfx_PlaySound(61, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_END_MISSION_PENALTY, (int)playerIdx);
 				} else {
-					g_players[currentPlayerIdx].viewState.cameraFocusObjIdx = 0xffff;
+					fsfx_PlaySound(67, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_END_MISSION, (int)playerIdx);
+				}
+				g_players[playerIdx].pendingActionId = 2;
+				g_players[playerIdx].pendingActionParam = -1;
+				g_players[playerIdx].pendingActionTimer = 1888;
+			} else {
+				msg_emitInFlightMessage(MSG_YOU_MUST_WAIT, (int)playerIdx);
+			}
+			break;
+		case KEY_ALT_Q:
+			if (g_players[playerIdx].connectedFlag != 1) {
+				fsfx_PlaySound(67, 0xffffu, playerIdx);
+				fsfx_PlaySound(67, 0xffffu, playerIdx);
+				fsfx_PlaySound(61, 0xffffu, playerIdx);
+				if (g_players[playerIdx].network.directPlayId == NetSession_GetHostDplayId()) {
+					msg_emitInFlightMessage(MSG_END_MISSION_ABORT, (int)playerIdx);
+				} else {
+					msg_emitInFlightMessage(MSG_END_MISSION_DISCONNECT, (int)playerIdx);
+				}
+				g_players[playerIdx].pendingActionId = 2;
+				g_players[playerIdx].pendingActionParam = -1;
+				g_players[playerIdx].pendingActionTimer = 1888;
+			}
+			break;
+		case KEY_N: {
+			uint16_t candidate = (uint16_t)(g_players[playerIdx].currentTargetObjectIdx + 1);
+			uint32_t remaining;
+
+			if (candidate < g_activeRegionObjectSlotStart) {
+				candidate = (uint16_t)g_activeRegionObjectSlotStart;
+			}
+			if (candidate >= g_activeRegionCraftObjectSlotEnd) {
+				candidate = (uint16_t)g_activeRegionObjectSlotStart;
+			}
+			remaining = g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart;
+			while (remaining-- != 0) {
+				if (g_objectTable[candidate].objectType != OBJ_None &&
+					(g_objectTypes[(uint16_t)g_objectTable[candidate].objectType].flags & 4)) {
+					if (candidate != (uint16_t)g_players[playerIdx].currentTargetObjectIdx) {
+						Player_SetTarget(candidate, playerIdx);
+					}
+					remaining = 0;
+				}
+				++candidate;
+				if (candidate < g_activeRegionObjectSlotStart) {
+					candidate = (uint16_t)g_activeRegionObjectSlotStart;
+				}
+				if (candidate >= g_activeRegionCraftObjectSlotEnd) {
+					candidate = (uint16_t)g_activeRegionObjectSlotStart;
 				}
 			}
-			return;
-		case KEY_COMMA:
-			FlightAction_CycleTargetComponent(currentPlayerIdx, 1);
-			return;
-		case KEY_SLASH:
-		case KEY_PAD_SLASH:
-			if (!g_flightSimSideEffectsSuppressed && !g_players[currentPlayerIdx].mapCameraState) {
-				if (g_players[currentPlayerIdx].viewState.cameraFocusObjIdx ==
-					g_players[currentPlayerIdx].objectIndex) {
-					Player_StepExtView((int)currentPlayerIdx);
+			break;
+		}
+		case KEY_CONSOLE_TOGGLE:
+			if (g_consoleEnabled && g_flightPlayerCount <= 1 && g_players[playerIdx].hudEnabled) {
+				if (!g_players[playerIdx].mfd.consolePageAvailable) {
+					g_players[playerIdx].mfd.consolePageAvailable = 1;
+					if (!g_players[playerIdx].mfd.enabled[1]) {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+						Hud_ForceHudRefresh((int)playerIdx, 1);
+					}
+					Hud_SetMfdPage((int)playerIdx, 1, 7);
+				} else {
+					g_players[playerIdx].mfd.consolePageAvailable = 0;
+					if (g_players[playerIdx].mfd.page[1] == 7) {
+						Hud_SetMfdPage((int)playerIdx, 1, 1);
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+						if (g_players[playerIdx].mfd.enabled[2]) {
+							Hud_ForceHudRefresh((int)playerIdx, 2);
+						}
+					}
+					if (g_players[playerIdx].mfd.page[2] == 7) {
+						Hud_SetMfdPage((int)playerIdx, 2, 2);
+						Hud_ToggleMfdSide((int)playerIdx, 2);
+						if (g_players[playerIdx].mfd.enabled[1]) {
+							Hud_ForceHudRefresh((int)playerIdx, 1);
+						}
+					}
 				}
-				if (g_players[currentPlayerIdx].mapCameraState ||
-					g_players[currentPlayerIdx].viewState.cameraFocusObjIdx !=
-						g_players[currentPlayerIdx].objectIndex) {
-					return;
+			}
+			break;
+		case KEY_UP:
+			if (g_players[playerIdx].hudEnabled &&
+				g_players[playerIdx].mfd.page[g_players[playerIdx].mfd.activeIndex] == 6) {
+				unsigned int maxItem;
+
+				if (g_players[playerIdx].mfd.menuRow == 0) {
+					maxItem = g_players[playerIdx].mfdCommandMenuItemCount[0] - 1;
+				} else if (g_players[playerIdx].mfd.menuRow <= 8) {
+					maxItem = g_players[playerIdx].mfdCommandMenuItemCount[g_players[playerIdx].mfd.menuRow];
+				} else {
+					maxItem = g_mfdCommandSubMenuItemCount[g_players[playerIdx].mfd.menuRow / 10];
 				}
-				Hud_SetHudEnabled((int)currentPlayerIdx,
-								  g_players[currentPlayerIdx].viewState.externalCameraActive
-									  ? 0
-									  : g_players[currentPlayerIdx].savedHudEnabled);
+				if (maxItem != 0) {
+					uint16_t attempts;
+
+					--g_players[playerIdx].mfd.menuItem;
+					if (g_players[playerIdx].mfd.menuItem > maxItem) {
+						g_players[playerIdx].mfd.menuItem = (uint8_t)maxItem;
+					}
+					attempts = 0;
+					while (!Mfd_IsCommandMenuItemAvailable((uint16_t)playerIdx,
+														   g_players[playerIdx].mfd.menuRow,
+														   g_players[playerIdx].mfd.menuItem) &&
+						   attempts < maxItem) {
+						--g_players[playerIdx].mfd.menuItem;
+						++attempts;
+						if (g_players[playerIdx].mfd.menuItem > maxItem) {
+							g_players[playerIdx].mfd.menuItem = (uint8_t)maxItem;
+						}
+					}
+				}
 			}
-			return;
-		case KEY_0:
-			if ((g_players[currentPlayerIdx].mfd.enabled[1] == 1 &&
-				 g_players[currentPlayerIdx].mfd.page[1] == 6) ||
-				(g_players[currentPlayerIdx].mfd.enabled[2] == 1 &&
-				 g_players[currentPlayerIdx].mfd.page[2] == 6)) {
-				g_players[currentPlayerIdx].mfd.menuRow = 0;
-				g_players[currentPlayerIdx].mfd.menuItem = 0;
-				g_players[currentPlayerIdx].mfd.commandMenu.selectedTargetSlot = 0;
+			break;
+		case KEY_DOWN:
+			if (g_players[playerIdx].hudEnabled &&
+				g_players[playerIdx].mfd.page[g_players[playerIdx].mfd.activeIndex] == 6) {
+				unsigned int maxItem;
+
+				if (g_players[playerIdx].mfd.menuRow == 0) {
+					maxItem = g_players[playerIdx].mfdCommandMenuItemCount[0] - 1;
+				} else if (g_players[playerIdx].mfd.menuRow <= 8) {
+					maxItem = g_players[playerIdx].mfdCommandMenuItemCount[g_players[playerIdx].mfd.menuRow];
+				} else {
+					maxItem = g_mfdCommandSubMenuItemCount[g_players[playerIdx].mfd.menuRow / 10];
+				}
+				if (maxItem != 0) {
+					uint16_t attempts;
+
+					++g_players[playerIdx].mfd.menuItem;
+					if (g_players[playerIdx].mfd.menuItem > maxItem) {
+						g_players[playerIdx].mfd.menuItem = 0;
+					}
+					attempts = 0;
+					while (!Mfd_IsCommandMenuItemAvailable((uint16_t)playerIdx,
+														   g_players[playerIdx].mfd.menuRow,
+														   g_players[playerIdx].mfd.menuItem) &&
+						   attempts < maxItem) {
+						++g_players[playerIdx].mfd.menuItem;
+						++attempts;
+						if (g_players[playerIdx].mfd.menuItem > maxItem) {
+							g_players[playerIdx].mfd.menuItem = 0;
+						}
+					}
+				}
 			}
-			return;
+			break;
+		case KEY_PAD_ENTER:
+			if (g_players[playerIdx].mfd.page[g_players[playerIdx].mfd.activeIndex] == 6) {
+				if (g_players[playerIdx].mfd.menuRow == 0 &&
+					Mfd_IsCommandMenuItemAvailable((uint16_t)playerIdx, 0,
+												   g_players[playerIdx].mfd.menuItem)) {
+					++g_players[playerIdx].mfd.menuItem;
+				}
+				Mfd_SelectCommandMenuItem((int)playerIdx);
+			}
+			break;
 		case KEY_1:
 		case KEY_2:
 		case KEY_3:
@@ -10973,88 +10428,500 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 		case KEY_6:
 		case KEY_7:
 		case KEY_9:
-			if (g_players[currentPlayerIdx].hudEnabled && ((g_players[currentPlayerIdx].mfd.enabled[1] == 1 &&
-															g_players[currentPlayerIdx].mfd.page[1] == 6) ||
-														   (g_players[currentPlayerIdx].mfd.enabled[2] == 1 &&
-															g_players[currentPlayerIdx].mfd.page[2] == 6))) {
-				unsigned int item = g_currentActionKey - KEY_0;
-				if (g_players[currentPlayerIdx].mfd.menuRow > 8) {
-					if (item > (unsigned int)
-								   g_mfdCommandSubMenuItemCount[g_players[currentPlayerIdx].mfd.menuRow / 10])
-						return;
-				} else if (item > (unsigned int)g_players[currentPlayerIdx]
-									  .mfdCommandMenuItemCount[g_players[currentPlayerIdx].mfd.menuRow]) {
-					return;
+			if (g_players[playerIdx].hudEnabled &&
+				((g_players[playerIdx].mfd.enabled[1] == 1 && g_players[playerIdx].mfd.page[1] == 6) ||
+				 (g_players[playerIdx].mfd.enabled[2] == 1 && g_players[playerIdx].mfd.page[2] == 6))) {
+				int item = g_currentActionKey - KEY_0;
+				uint8_t menuRow = g_players[playerIdx].mfd.menuRow;
+
+				if (menuRow <= 8) {
+					if ((unsigned int)item > g_players[playerIdx].mfdCommandMenuItemCount[menuRow]) {
+						break;
+					}
+				} else if ((unsigned int)item > (unsigned int)g_mfdCommandSubMenuItemCount[menuRow / 10]) {
+					break;
 				}
-				if (g_players[currentPlayerIdx].mfd.menuRow == 0) {
-					if (item > 6) {
-						if (g_currentActionKey == KEY_7) {
-							if (g_players[currentPlayerIdx].mfd.commandMenu.commandableTargetCount < 2u) {
-								return;
-							}
-						} else if (g_currentActionKey == KEY_9 &&
-								   !g_players[currentPlayerIdx].mfd.reinforcementCommandAvailable) {
-							return;
+				if (g_players[playerIdx].mfd.menuRow == 0) {
+					if (item <= 6) {
+						if (g_players[playerIdx]
+								.mfd.commandMenu.targetSlotValid[g_currentActionKey - KEY_0] != 1) {
+							break;
 						}
-					} else if (g_players[currentPlayerIdx].savedCraftSettingsRaw[item + 3u] != 1) {
-						return;
+					} else if (item == 7) {
+						if (g_players[playerIdx].mfd.commandMenu.commandableTargetCount < 2) {
+							break;
+						}
+					} else if (item == 9) {
+						if (!g_players[playerIdx].mfd.reinforcementCommandAvailable) {
+							break;
+						}
 					}
 				}
-				g_players[currentPlayerIdx].mfd.menuItem = (uint8_t)item;
-				Mfd_SelectCommandMenuItem((int)currentPlayerIdx);
+				g_players[playerIdx].mfd.menuItem = (uint8_t)(g_currentActionKey - KEY_0);
+				Mfd_SelectCommandMenuItem((int)playerIdx);
 			}
-			return;
-		case KEY_LESS_THAN:
-			FlightAction_CycleTargetComponent(currentPlayerIdx, -1);
-			return;
-		case KEY_SHIFT_A:
-			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-				return;
+			break;
+		case KEY_0:
+			if ((g_players[playerIdx].mfd.enabled[1] == 1 && g_players[playerIdx].mfd.page[1] == 6) ||
+				(g_players[playerIdx].mfd.enabled[2] == 1 && g_players[playerIdx].mfd.page[2] == 6)) {
+				g_players[playerIdx].mfd.menuRow = 0;
+				g_players[playerIdx].mfd.menuItem = 0;
+				g_players[playerIdx].mfd.commandMenu.selectedTargetSlot = 0;
 			}
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
+			break;
+		case KEY_SHIFT_1:
+		case KEY_SHIFT_2:
+		case KEY_SHIFT_3:
+		case KEY_SHIFT_4: {
+			uint16_t i;
+
+			switch (g_currentActionKey) {
+				case KEY_SHIFT_1:
+					tauntIndex = 0;
+					break;
+				case KEY_SHIFT_2:
+					tauntIndex = 1;
+					break;
+				case KEY_SHIFT_3:
+					tauntIndex = 2;
+					break;
+				case KEY_SHIFT_4:
+					tauntIndex = 3;
+					break;
 			}
-			if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-				if (craft != NULL && craft->playerCommandAvoidTargetObjIdx ==
-										 g_players[currentPlayerIdx].currentTargetObjectIdx) {
-					craft->playerCommandAvoidTargetObjIdx = -1;
+			msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+			msg_addMessagePtr(1, &g_playerTauntText[playerIdx][tauntIndex * 70]);
+			for (i = 0; i < 8; ++i) {
+				if (g_players[i].connectedFlag) {
+					g_msgSenderIff = 3;
+					msg_emitInFlightMessage(MSG_PLAYER_MESSAGE, i);
 				}
-				Player_IssueAiWingmanTargetOrder((uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-												 0xffffu, MSG_ACK_USING_TARGET, 6, (int)currentPlayerIdx);
-				FlightAction_NotifySameTeamPlayersOfTarget(currentPlayerIdx, 1, MSG_USE_MY_TARGET);
 			}
-			return;
-		case KEY_SHIFT_E:
-			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
-				Player_HandleEvadeCommand((int)currentPlayerIdx, 0xffff);
+			msg_emitInFlightMessage(MSG_MESSAGE_SENT, (int)playerIdx);
+			break;
+		}
+		case KEY_T:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTargetAnyIFF(g_players[playerIdx].currentTargetObjectIdx, 1, (int)playerIdx),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTargetAnyIFF(g_players[playerIdx].targetCycleStart, 1, (int)playerIdx),
+					playerIdx);
 			}
-			return;
-		case KEY_SHIFT_F:
-			FlightAction_ToggleFilmRecording(currentPlayerIdx);
-			return;
-		case KEY_SHIFT_G:
-			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-				return;
+			break;
+		case KEY_Y:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTargetAnyIFF(g_players[playerIdx].currentTargetObjectIdx, -1, (int)playerIdx),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTargetAnyIFF(g_players[playerIdx].targetCycleStart, -1, (int)playerIdx),
+					playerIdx);
 			}
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
+			break;
+		case KEY_NEXT_PLAYER_CRAFT: {
+			uint16_t candidate = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+			uint16_t target = 0xffffu;
+			uint16_t remaining = (uint16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
+
+			while (remaining-- != 0) {
+				++candidate;
+				if (candidate >= g_activeRegionCraftObjectSlotEnd) {
+					candidate = (uint16_t)g_activeRegionObjectSlotStart;
+				}
+				if (candidate < g_activeRegionObjectSlotStart) {
+					candidate = (uint16_t)g_activeRegionObjectSlotStart;
+				}
+				if (g_objectTable[candidate].objectType == OBJ_None ||
+					g_objectTable[candidate].playerOwnerIdx == -1 ||
+					g_objectTable[candidate].playerOwnerIdx == (int)playerIdx ||
+					g_objectTable[candidate].genusId == GENUS_Explosion) {
+					continue;
+				}
+				/* A craft that uses its decoy beam can't be targeted. */
+				if (PLAYER_CRAFT_IS_DECOYED(candidate)) {
+					continue;
+				}
+				if (g_objectTable[candidate].regionIdx != g_players[playerIdx].regionIndex) {
+					continue;
+				}
+				if (!g_flightLocatePlayersEnabled) {
+					int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
+					int team = g_objectTable[candidate].mobj != NULL
+								   ? g_objectTable[candidate].mobj->team
+								   : g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
+
+					if (team != playerTeam && !g_missionTeams[playerTeam].allies[team]) {
+						continue;
+					}
+				}
+				if (g_objectTable[candidate].mobj->state == 0) {
+					g_curCraft = g_objectTable[candidate].mobj->pCraft;
+					if (g_curCraft->craftState == CRAFT_STATE_DYING ||
+						g_curCraft->craftState == CRAFT_STATE_DESTROYED ||
+						g_curCraft->craftState == CRAFT_STATE_IN_HYPERSPACE) {
+						continue;
+					}
+				}
+				target = candidate;
+				break;
 			}
-			FlightAction_CommandTargetGo(currentPlayerIdx);
-			return;
+			if (target != 0xffffu) {
+				Player_SetTarget(target, playerIdx);
+			} else if (!g_flightLocatePlayersEnabled) {
+				msg_emitInFlightMessage(MSG_NO_PLAYER_LOCATING, (int)playerIdx);
+			}
+			break;
+		}
+		case KEY_P:
+			if (g_flightLocatePlayersEnabled) {
+				uint16_t candidate = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+				uint32_t bestDistance = 0xffffffffu;
+				uint16_t target = 0xffffu;
+				uint16_t remaining =
+					(uint16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
+
+				while (remaining-- != 0) {
+					int playerTeam;
+					int team;
+
+					++candidate;
+					if (candidate >= g_activeRegionCraftObjectSlotEnd) {
+						candidate = (uint16_t)g_activeRegionObjectSlotStart;
+					}
+					if (candidate < g_activeRegionObjectSlotStart) {
+						candidate = (uint16_t)g_activeRegionObjectSlotStart;
+					}
+					if (g_objectTable[candidate].objectType == OBJ_None ||
+						g_objectTable[candidate].playerOwnerIdx == -1 ||
+						g_objectTable[candidate].playerOwnerIdx == (int)playerIdx ||
+						g_objectTable[candidate].genusId == GENUS_Explosion ||
+						g_objectTable[candidate].regionIdx != g_players[playerIdx].regionIndex) {
+						continue;
+					}
+					playerTeam = (uint16_t)g_players[playerIdx].playerIff;
+					team = g_objectTable[candidate].mobj != NULL
+							   ? g_objectTable[candidate].mobj->team
+							   : g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
+					if (team == playerTeam || g_missionTeams[playerTeam].allies[team]) {
+						continue;
+					}
+					if (PLAYER_CRAFT_IS_DECOYED(candidate)) {
+						continue;
+					}
+					if (g_objectTable[candidate].mobj->state == 0) {
+						g_curCraft = g_objectTable[candidate].mobj->pCraft;
+						if (g_curCraft->craftState == CRAFT_STATE_DYING ||
+							g_curCraft->craftState == CRAFT_STATE_DESTROYED ||
+							g_curCraft->craftState == CRAFT_STATE_IN_HYPERSPACE) {
+							continue;
+						}
+					}
+					if (g_players[playerIdx].objectIndex == 0xffff) {
+						Mission_ResolveObjectOrMissionPointWorldLoc(candidate, 0, 0, 0);
+						trig2_ctop(worldlocx - g_players[playerIdx].viewState.savedTargetX,
+								   worldlocy - g_players[playerIdx].viewState.savedTargetY,
+								   worldlocz - g_players[playerIdx].viewState.savedTargetZ);
+					} else {
+						pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex,
+														  candidate);
+					}
+					if ((uint32_t)trig2_polardistance < bestDistance) {
+						bestDistance = (uint32_t)trig2_polardistance;
+						target = candidate;
+					}
+				}
+				Player_SetTarget(target, playerIdx);
+			}
+			break;
+		case KEY_U: {
+			uint16_t candidate;
+			uint16_t target = 0xffffu;
+			uint16_t bestFramesAlive = 0xffffu;
+
+			for (candidate = (uint16_t)g_activeRegionObjectSlotStart;
+				 candidate < g_activeRegionCraftObjectSlotEnd; ++candidate) {
+				if (g_objectTable[candidate].objectType != OBJ_None &&
+					candidate != g_players[playerIdx].objectIndex &&
+					g_objectTable[candidate].genusId != GENUS_Explosion &&
+					g_objectTable[candidate].mobj->pCraft->leader_obj_idx == -1 &&
+					(g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_NORMAL ||
+					 g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_2 ||
+					 g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_LEAVING_HYPERSPACE) &&
+					!PLAYER_CRAFT_IS_DECOYED(candidate) &&
+					g_objectTable[candidate].mobj->framesAlive < bestFramesAlive) {
+					bestFramesAlive = g_objectTable[candidate].mobj->framesAlive;
+					target = candidate;
+				}
+			}
+			Player_SetTarget(target, playerIdx);
+			break;
+		}
+		case KEY_R:
+			Player_SetTarget((uint16_t)Player_FindNearestEnemyFighter((int)playerIdx, 0xffff), playerIdx);
+			break;
+		case KEY_E:
+			if (g_players[playerIdx].objectIndex != 0xffff) {
+				uint16_t candidate = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+				uint16_t target = 0xffffu;
+				int16_t remaining =
+					(int16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
+
+				while (remaining-- != 0) {
+					CraftData* candidateCraft;
+
+					++candidate;
+					if (candidate >= g_activeRegionCraftObjectSlotEnd) {
+						candidate = (uint16_t)g_activeRegionObjectSlotStart;
+					}
+					if (candidate < g_activeRegionObjectSlotStart) {
+						candidate = (uint16_t)g_activeRegionObjectSlotStart;
+					}
+					if (g_objectTable[candidate].objectType == OBJ_None || candidate == objIdx ||
+						g_objectTable[candidate].genusId == GENUS_Explosion) {
+						continue;
+					}
+					candidateCraft = g_objectTable[candidate].mobj->pCraft;
+					if (candidateCraft->workingSubsystems == 0 ||
+						candidateCraft->craftState != CRAFT_STATE_NORMAL ||
+						PLAYER_CRAFT_IS_DECOYED(candidate)) {
+						continue;
+					}
+					if (g_objectTable[candidate].playerOwnerIdx == -1) {
+						AiController* ai = pai_GetEffectiveAIController(candidateCraft);
+
+						if (ai->targetObjIdx == objIdx &&
+							(ai->maneuverMode == 12 || ai->maneuverMode == 23)) {
+							target = candidate;
+						} else {
+							unsigned int slot;
+
+							for (slot = 0; slot < candidateCraft->laserSlotCount; ++slot) {
+								if (candidateCraft->warheadData[slot].weaponType == 4 &&
+									(uint16_t)candidateCraft->warheadData[slot].turretTargetObjIdx ==
+										objIdx) {
+									target = candidate;
+									break;
+								}
+							}
+						}
+						if (target != 0xffffu) {
+							break;
+						}
+					} else if (craft->lastAttackerObjIdx == candidate &&
+							   (uint16_t)Mission_GameTimeToSeconds(g_missionElapsedClock.hours,
+																   g_missionElapsedClock.minutes,
+																   g_missionElapsedClock.seconds) -
+									   craft->lastHitTimestamp <
+								   5) {
+						target = candidate;
+						break;
+					} else if ((uint16_t)g_players[g_objectTable[candidate].playerOwnerIdx]
+								   .currentTargetObjectIdx == objIdx) {
+						int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
+						int team =
+							g_objectTable[candidate].mobj != NULL
+								? g_objectTable[candidate].mobj->team
+								: g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
+
+						if (team != playerTeam && !g_missionTeams[playerTeam].allies[team]) {
+							target = candidate;
+							break;
+						}
+					}
+				}
+				Player_SetTarget(target, playerIdx);
+			}
+			break;
+		case KEY_I: {
+			uint16_t candidate;
+			uint32_t bestDistance = 0xffffffffu;
+			uint16_t target = 0xffffu;
+
+			for (candidate = (uint16_t)g_projectileObjectSlotStart; candidate < g_projectileObjectSlotEnd;
+				 ++candidate) {
+				if (g_objectTable[candidate].objectType != OBJ_None &&
+					(g_objectTable[candidate].genusId == GENUS_PlayerProjectile ||
+					 g_objectTable[candidate].genusId == GENUS_NpcProjectile) &&
+					g_projectileWarheadClassByType[g_objectTable[candidate].objectType - OBJ_LaserRebel] &&
+					g_objectTable[candidate].mobj->pWarheadGuidance != NULL &&
+					g_objectTable[candidate].mobj->pWarheadGuidance->targetObjIdx ==
+						g_players[playerIdx].objectIndex) {
+					pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex,
+													  candidate);
+					if ((uint32_t)trig2_polardistance < bestDistance) {
+						bestDistance = (uint32_t)trig2_polardistance;
+						target = candidate;
+					}
+				}
+			}
+			if (target == 0xffffu) {
+				for (candidate = (uint16_t)g_projectileObjectSlotStart; candidate < g_projectileObjectSlotEnd;
+					 ++candidate) {
+					if (g_objectTable[candidate].objectType != OBJ_None &&
+						(g_objectTable[candidate].genusId == GENUS_PlayerProjectile ||
+						 g_objectTable[candidate].genusId == GENUS_NpcProjectile) &&
+						g_projectileWarheadClassByType[g_objectTable[candidate].objectType -
+													   OBJ_LaserRebel] &&
+						g_objectTable[candidate].mobj->pWarheadGuidance != NULL) {
+						uint16_t targetObjIdx = g_objectTable[candidate].mobj->pWarheadGuidance->targetObjIdx;
+
+						if (targetObjIdx != 0xffffu && g_objectTable[targetObjIdx].mobj != NULL &&
+							g_objectTable[targetObjIdx].mobj->state == 0) {
+							int team = g_objectTable[targetObjIdx].mobj->team;
+							int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
+
+							if (playerTeam == team || g_missionTeams[team].allies[playerTeam] == 1) {
+								pai_ObjectRefDirectionToObjectRef(
+									(unsigned int)g_players[playerIdx].objectIndex, candidate);
+								if ((uint32_t)trig2_polardistance < bestDistance) {
+									bestDistance = (uint32_t)trig2_polardistance;
+									target = candidate;
+								}
+							}
+						}
+					}
+				}
+			}
+			Player_SetTarget(target, playerIdx);
+			break;
+		}
+		case KEY_A:
+			Player_SetTarget(
+				Player_FindAttackerOfTarget((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+											(int16_t)g_players[playerIdx].objectIndex),
+				playerIdx);
+			break;
+		case KEY_F1:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, 1, (int)playerIdx, 2, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, 1, (int)playerIdx, 2, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_SHIFT_F1:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, -1, (int)playerIdx, 2, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, -1, (int)playerIdx, 2, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_F2:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, 1, (int)playerIdx, 5, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, 1, (int)playerIdx, 5, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_SHIFT_F2:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, -1, (int)playerIdx, 5, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, -1, (int)playerIdx, 5, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_F3:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, 1, (int)playerIdx, 3, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, 1, (int)playerIdx, 3, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_F4:
+		case KEY_SHIFT_F3:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].currentTargetObjectIdx, -1, (int)playerIdx, 3, 5),
+					playerIdx);
+			} else {
+				Player_SetTarget(
+					Player_CycleTarget(g_players[playerIdx].targetCycleStart, -1, (int)playerIdx, 3, 5),
+					playerIdx);
+			}
+			break;
+		case KEY_O:
+			if (g_provingGroundsModeActive) {
+				Yard_TargetCurrentObjective(playerIdx);
+#ifdef XWA_MODERN
+				/* A mission can make the O key target craft of some flight
+				   groups. */
+			} else if (XwaMissionSettings_TargetKey((int)playerIdx)) {
+#endif
+			} else {
+				uint16_t target = (uint16_t)Player_FindNearestObjective(0, (int)playerIdx);
+
+				if (target != 0xffffu) {
+					Player_SetTarget(target, playerIdx);
+				} else {
+					target = (uint16_t)Player_FindNearestObjective(2, (int)playerIdx);
+					if (target != 0xffffu) {
+						Player_SetTarget(target, playerIdx);
+					}
+				}
+			}
+			break;
+		case KEY_F5:
+		case KEY_F6:
+		case KEY_F7: {
+			uint16_t target = (uint16_t)g_players[playerIdx].targetPresetSlot[g_currentActionKey - KEY_F5];
+
+			if (target != 0xffffu && g_objectTable[target].objectType != OBJ_None &&
+				!PLAYER_CRAFT_IS_DECOYED(target)) {
+				Player_SetTarget(target, playerIdx);
+			}
+			break;
+		}
+		case KEY_SHIFT_F5:
+		case KEY_SHIFT_F6:
+		case KEY_SHIFT_F7:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				g_players[playerIdx].targetPresetSlot[g_currentActionKey - KEY_SHIFT_F5] =
+					g_players[playerIdx].currentTargetObjectIdx;
+				fsfx_PlaySound(75, 0xffffu, playerIdx);
+			} else {
+				fsfx_PlaySound(68, 0xffffu, playerIdx);
+			}
+			break;
+		case KEY_ALT_C:
+			g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
+			break;
 		case KEY_SHIFT_H:
 			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-				return;
+				break;
 			}
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
-			}
-			if (Player_CanRadioCommandCraft((uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-											(int)currentPlayerIdx)) {
-				uint16_t target = (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx;
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (Player_CanRadioCommandCraft((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+												   (int)playerIdx)) {
+				uint16_t target = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
 				AiController* ai;
+
 				g_curCraft = g_objectTable[target].mobj->pCraft;
 				ai = pai_GetEffectiveAIController(g_curCraft);
 				if (strcmp(g_planTable[ai->pendingPlanId].name, "flyhomeevadepln") &&
@@ -11068,541 +10935,806 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						}
 					}
 					g_curCraft->aiFlight.missionAbortedFlag = 1;
-					ai->pendingPlanId = (uint8_t)pai_findplanbyname(
-						g_objectTable[target].genusId == GENUS_Starship ? "starshipintohyperpln"
-																		: "flyhomeevadepln");
+					if (g_objectTable[target].genusId == GENUS_Starship) {
+						ai->pendingPlanId = (uint8_t)pai_findplanbyname("starshipintohyperpln");
+					} else {
+						ai->pendingPlanId = (uint8_t)pai_findplanbyname("flyhomeevadepln");
+					}
 					pai_setupcraftcontext(target);
 					pai_ApplyPendingPlanTargetAndManeuver(target);
 				}
 				msg_radioMessage(target, g_curCraft, MSG_ACK_HEAD_HOME, 3, 0);
 			}
-			return;
-		case KEY_SHIFT_I:
-			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-				return;
-			}
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
-			}
-			if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-				if (craft != NULL) {
-					craft->playerCommandAvoidTargetObjIdx =
-						g_players[currentPlayerIdx].currentTargetObjectIdx;
-				}
-				Player_IssueAiWingmanTargetOrder((uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-												 0xffffu, MSG_ACK_IGNORE_TARGET, (GameRand2() & 1) + 7,
-												 (int)currentPlayerIdx);
-				FlightAction_NotifySameTeamPlayersIgnoringTarget(currentPlayerIdx);
-			}
-			return;
-		case KEY_SHIFT_S:
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
-			}
-			if (!g_players[currentPlayerIdx].pendingActionId) {
-				g_msgSenderIff = g_players[currentPlayerIdx].iff;
-				if (FlightAction_TeamHasAvailableReinforcement(currentPlayerIdx)) {
-					if (g_missionFlightRuntimeState
-							.teamReinforcementCalled[(uint16_t)g_players[currentPlayerIdx].playerIff]) {
-						if (g_players[currentPlayerIdx].iff == g_players[g_localPlayer].iff) {
-							msg_emitInFlightMessage(MSG_NOMORE_REINFORCE, (int)currentPlayerIdx);
-							fsfx_SpeakTacticalOfficerEvent(15, 177, 0xffffu, 0xffffu);
-						}
-					} else {
-						if (g_players[currentPlayerIdx].iff == g_players[g_localPlayer].iff) {
-							msg_emitInFlightMessage(MSG_REINFORCE_CONFIRM, (int)currentPlayerIdx);
-						}
-						g_players[currentPlayerIdx].pendingActionId = 3;
-						g_players[currentPlayerIdx].pendingActionTimer = 1888;
-					}
-				} else {
-					if (g_players[currentPlayerIdx].iff == g_players[g_localPlayer].iff) {
-						msg_emitInFlightMessage(MSG_NO_REINFORCE, (int)currentPlayerIdx);
-						fsfx_SpeakTacticalOfficerEvent(15, 175, 0xffffu, 0xffffu);
-					}
-				}
-			}
-			return;
-		case KEY_SHIFT_U:
-			Player_HandleReportInCommand((int)currentPlayerIdx, 0xffff);
-			return;
+			break;
 		case KEY_SHIFT_W:
 			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-				return;
+				break;
 			}
-			if (!FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-				FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				return;
-			}
-			FlightAction_CommandTargetWait(currentPlayerIdx);
-			return;
-		case KEY_A:
-			Player_SetTarget(
-				Player_FindAttackerOfTarget((uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-											(int16_t)g_players[currentPlayerIdx].objectIndex),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_E:
-			Player_SetTarget(FlightAction_CycleAttackerTarget(currentPlayerIdx, craft),
-							 (int)currentPlayerIdx);
-			return;
-		case KEY_G:
-		case KEY_ALT_W:
-			if (g_players[currentPlayerIdx].viewState.externalCameraActive) {
-				Player_StepExtView((int)currentPlayerIdx);
-				Player_CycleGunnerSeat(currentPlayerIdx, NULL);
-				Hud_SetHudEnabled((int)currentPlayerIdx, g_players[currentPlayerIdx].savedHudEnabled);
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (Player_CanRadioCommandCraft((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+												   (int)playerIdx)) {
+				AiController* ai;
+
+				g_curCraft =
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].mobj->pCraft;
+				ai = pai_GetEffectiveAIController(g_curCraft);
+				if (strcmp(g_planTable[ai->pendingPlanId].name, "craftwaitforgopln") &&
+					strcmp(g_planTable[ai->pendingPlanId].name, "intohyperspacepln") &&
+					strcmp(g_planTable[ai->pendingPlanId].name, "outofhyperspacepln")) {
+					unsigned int slot;
+
+					ai->savedPlanId = ai->pendingPlanId;
+					if (g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].genusId ==
+						GENUS_Starship) {
+						ai->pendingPlanId = (uint8_t)pai_findplanbyname("starshipwaitforgopln");
+					} else {
+						ai->pendingPlanId = (uint8_t)pai_findplanbyname("craftwaitforgopln");
+					}
+					pai_setupcraftcontext((uint16_t)g_players[playerIdx].currentTargetObjectIdx);
+					pai_ApplyPendingPlanTargetAndManeuver(
+						(uint16_t)g_players[playerIdx].currentTargetObjectIdx);
+					for (slot = 0; slot < g_curCraft->laserSlotCount; ++slot) {
+						if (g_curCraft->warheadData[slot].weaponType >= 4) {
+							g_curCraft->warheadData[slot].turretTargetObjIdx = -1;
+						}
+					}
+					msg_radioMessage((uint16_t)g_players[playerIdx].currentTargetObjectIdx, g_curCraft,
+									 MSG_ACK_WAITING, 4, 0);
+				}
 			} else {
-				Player_CycleGunnerSeat(currentPlayerIdx, NULL);
+				uint16_t i;
+
+				for (i = 0; i < 8; ++i) {
+					if (g_players[i].objectIndex == (uint16_t)g_players[playerIdx].currentTargetObjectIdx) {
+						if (g_players[playerIdx].playerIff == g_players[i].playerIff) {
+							g_players[i].pendingActionId = 7;
+							g_players[i].pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
+							g_players[i].pendingActionTimer = 1416;
+							if (i == g_localPlayer) {
+								fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
+								msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+								msg_emitInFlightMessage(MSG_WAIT_FOR_ORDERS, g_localPlayer);
+							}
+						} else {
+							g_msgSenderIff = g_players[playerIdx].iff;
+							msg_emitInFlightMessage(MSG_NO_COMMLINK, (int)playerIdx);
+						}
+					}
+				}
 			}
-			return;
-		case KEY_I:
-			Player_SetTarget(FlightAction_FindIncomingWarheadTarget(currentPlayerIdx), (int)currentPlayerIdx);
-			return;
+			break;
+		case KEY_SHIFT_G:
+			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+				break;
+			}
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (Player_CanRadioCommandCraft((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+												   (int)playerIdx)) {
+				AiController* ai;
+
+				g_curCraft =
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].mobj->pCraft;
+				ai = pai_GetEffectiveAIController(g_curCraft);
+				if (!strcmp(g_planTable[ai->pendingPlanId].name, "craftwaitforgopln")) {
+					ai->pendingPlanId = ai->savedPlanId;
+					pai_setupcraftcontext((uint16_t)g_players[playerIdx].currentTargetObjectIdx);
+					pai_ApplyPendingPlanTargetAndManeuver(
+						(uint16_t)g_players[playerIdx].currentTargetObjectIdx);
+					msg_radioMessage((uint16_t)g_players[playerIdx].currentTargetObjectIdx, g_curCraft,
+									 MSG_ACK_GOING, 5, 0);
+				}
+			} else {
+				uint16_t i;
+
+				for (i = 0; i < 8; ++i) {
+					if (g_players[i].objectIndex == (uint16_t)g_players[playerIdx].currentTargetObjectIdx) {
+						if (g_players[playerIdx].playerIff == g_players[i].playerIff) {
+							g_players[i].pendingActionId = 8;
+							g_players[i].pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
+							g_players[i].pendingActionTimer = 1416;
+							if (i == g_localPlayer) {
+								fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
+								msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+								msg_emitInFlightMessage(MSG_GO_AHEAD, g_localPlayer);
+							}
+						} else {
+							g_msgSenderIff = g_players[playerIdx].iff;
+							msg_emitInFlightMessage(MSG_NO_COMMLINK, (int)playerIdx);
+						}
+					}
+				}
+			}
+			break;
+		case KEY_SHIFT_E:
+			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
+				Player_HandleEvadeCommand((int)playerIdx, 0xffff);
+			}
+			break;
+		case KEY_SHIFT_A:
+			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+				break;
+			}
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				uint16_t i;
+
+				if (craft != NULL && g_players[playerIdx].currentTargetObjectIdx ==
+										 (uint16_t)craft->playerCommandAvoidTargetObjIdx) {
+					craft->playerCommandAvoidTargetObjIdx = -1;
+				}
+				Player_IssueAiWingmanTargetOrder((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+												 0xffffu, MSG_ACK_USING_TARGET, 6, (int)playerIdx);
+				for (i = 0; i < 8; ++i) {
+					if (i != playerIdx && g_players[i].connectedFlag == 1 &&
+						g_players[i].playerIff == g_players[playerIdx].playerIff &&
+						g_players[i].objectIndex != 0xffff &&
+						(uint16_t)g_players[playerIdx].currentTargetObjectIdx != g_players[i].objectIndex &&
+						!g_players[i].pendingActionId &&
+						g_objectTable[g_players[i].objectIndex].mobj->pCraft != NULL &&
+						(g_objectTable[g_players[i].objectIndex].mobj->pCraft->workingSubsystems & 0x200)) {
+						g_players[i].pendingActionId = 1;
+						g_players[i].pendingActionParam = g_players[playerIdx].currentTargetObjectIdx;
+						g_players[i].pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
+						g_players[i].pendingActionTimer = 1416;
+						if (i == (unsigned int)g_localPlayer) {
+							fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
+							msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+							msg_emitInFlightMessage(MSG_USE_MY_TARGET, g_localPlayer);
+						}
+					}
+				}
+			}
+			break;
+		case KEY_SHIFT_I:
+			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+				break;
+			}
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+				uint16_t i;
+
+				if (craft != NULL) {
+					craft->playerCommandAvoidTargetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
+				}
+				Player_IssueAiWingmanTargetOrder((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+												 0xffffu, MSG_ACK_IGNORE_TARGET, (GameRand2() & 1) + 7,
+												 (int)playerIdx);
+				for (i = 0; i < 8; ++i) {
+					if (i != playerIdx && g_players[i].connectedFlag == 1 &&
+						g_players[i].playerIff == g_players[playerIdx].playerIff &&
+						g_players[i].objectIndex != 0xffff &&
+						g_players[i].currentTargetObjectIdx == g_players[playerIdx].currentTargetObjectIdx &&
+						(uint16_t)g_players[i].currentTargetObjectIdx != g_players[i].objectIndex &&
+						!g_players[i].pendingActionId &&
+						g_objectTable[g_players[i].objectIndex].mobj->pCraft != NULL &&
+						(g_objectTable[g_players[i].objectIndex].mobj->pCraft->workingSubsystems & 0x200)) {
+						g_players[i].pendingActionId = 4;
+						g_players[i].pendingActionParam = g_players[playerIdx].currentTargetObjectIdx;
+						g_players[i].pendingActionIssuerPlayerIdx = (int16_t)playerIdx;
+						g_players[i].pendingActionTimer = 1416;
+						if (i == (unsigned int)g_localPlayer) {
+							fsfx_PlaySound(127, 0xffffu, (unsigned int)g_localPlayer);
+							msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+							msg_emitInFlightMessage(MSG_IGNORE_MY_TARGET, g_localPlayer);
+						}
+					}
+				}
+			}
+			break;
+		case KEY_SHIFT_U:
+			Player_HandleReportInCommand((int)playerIdx, 0xffff);
+			break;
+		case KEY_SHIFT_S:
+			if (!g_players[playerIdx].mapCameraState &&
+				(craft == NULL || (craft->workingSubsystems & 0x200) == 0)) {
+				g_msgArgTable[0] = MSG_COMMUNICATIONS;
+				g_msgArgTable[1] = MSG_DAMAGED;
+				msg_emitInFlightMessage(MSG_SYSTEMCOND, (int)playerIdx);
+			} else if (!g_players[playerIdx].pendingActionId) {
+				uint16_t fgIdx;
+				uint8_t reinforcementsExist = 0;
+
+				for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
+					if (g_missionFgStats[fgIdx].arrivalEnabled) {
+						if ((g_missionFlightGroups[fgIdx].fg.arrival[0].triggers[0].condition == 20 &&
+							 g_missionFlightGroups[fgIdx].fg.arrival[0].triggers[0].variable ==
+								 g_players[playerIdx].playerIff) ||
+							(g_missionFlightGroups[fgIdx].fg.arrival[0].triggers[1].condition == 20 &&
+							 g_missionFlightGroups[fgIdx].fg.arrival[0].triggers[1].variable ==
+								 g_players[playerIdx].playerIff)) {
+							reinforcementsExist = 1;
+						}
+						if ((g_missionFlightGroups[fgIdx].fg.arrival[1].triggers[0].condition == 20 &&
+							 g_missionFlightGroups[fgIdx].fg.arrival[1].triggers[0].variable ==
+								 g_players[playerIdx].playerIff) ||
+							(g_missionFlightGroups[fgIdx].fg.arrival[1].triggers[1].condition == 20 &&
+							 g_missionFlightGroups[fgIdx].fg.arrival[1].triggers[1].variable ==
+								 g_players[playerIdx].playerIff)) {
+							reinforcementsExist = 1;
+						}
+					}
+				}
+				g_msgSenderIff = g_players[playerIdx].iff;
+				if (!reinforcementsExist) {
+					if (g_players[playerIdx].iff == g_players[g_localPlayer].iff) {
+						msg_emitInFlightMessage(MSG_NO_REINFORCE, (int)playerIdx);
+						fsfx_SpeakTacticalOfficerEvent(15, 175, 0xffffu, 0xffffu);
+					}
+				} else if (!g_missionFlightRuntimeState
+								.teamReinforcementCalled[(uint16_t)g_players[playerIdx].playerIff]) {
+					if (g_players[playerIdx].iff == g_players[g_localPlayer].iff) {
+						msg_emitInFlightMessage(MSG_REINFORCE_CONFIRM, (int)playerIdx);
+					}
+					g_players[playerIdx].pendingActionId = 3;
+					g_players[playerIdx].pendingActionTimer = 1888;
+				} else {
+					if (g_players[playerIdx].iff == g_players[g_localPlayer].iff) {
+						msg_emitInFlightMessage(MSG_NOMORE_REINFORCE, (int)playerIdx);
+						fsfx_SpeakTacticalOfficerEvent(15, 177, 0xffffu, 0xffffu);
+					}
+				}
+			}
+			break;
+		case KEY_SLASH:
+		case KEY_PAD_SLASH:
+			if (!g_flightSimSideEffectsSuppressed && !g_players[playerIdx].mapCameraState) {
+				if (g_players[playerIdx].viewState.cameraFocusObjIdx == g_players[playerIdx].objectIndex) {
+					Player_StepExtView((int)playerIdx);
+				}
+				if (!g_players[playerIdx].mapCameraState &&
+					g_players[playerIdx].viewState.cameraFocusObjIdx == g_players[playerIdx].objectIndex) {
+					if (g_players[playerIdx].viewState.externalCameraActive) {
+						Hud_SetHudEnabled((int)playerIdx, 0);
+					} else if (g_players[playerIdx].savedHudEnabled) {
+						Hud_SetHudEnabled((int)playerIdx, 1);
+					}
+				}
+			}
+			break;
+		case KEY_ALT_J:
+			if (!g_flightSimSideEffectsSuppressed && g_players[playerIdx].viewState.externalCameraActive) {
+				if (g_players[playerIdx].viewState.transitionTimer) {
+					g_players[playerIdx].viewState.transitionTimer = 0;
+				} else {
+					FlightView_FinishCameraFocusTransition((int)playerIdx, 5);
+				}
+			}
+			break;
+		case KEY_ALT_U:
+			if (!g_flightSimSideEffectsSuppressed && !g_players[playerIdx].mapCameraState) {
+				if (g_players[playerIdx].viewState.cameraFocusObjIdx != g_players[playerIdx].objectIndex) {
+					g_players[playerIdx].viewState.cameraFocusObjIdx = g_players[playerIdx].objectIndex;
+					Player_StepExtView((int)playerIdx);
+					if (g_players[playerIdx].viewState.externalCameraActive) {
+						Hud_SetHudEnabled((int)playerIdx, 0);
+					} else if (g_players[playerIdx].savedHudEnabled) {
+						Hud_SetHudEnabled((int)playerIdx, 1);
+					}
+				} else {
+					if (g_players[playerIdx].currentTargetObjectIdx == 0xffffu) {
+						break;
+					}
+					g_players[playerIdx].viewState.cameraFocusObjIdx =
+						(uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+					g_players[playerIdx].viewState.cameraDistance =
+						4 * g_objectTypes[(uint16_t)
+											  g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+												  .objectType]
+								.maxBoundsExtent;
+					if (g_players[playerIdx].viewState.cameraDistance > 0x2000) {
+						g_players[playerIdx].viewState.cameraDistance = 0x2000;
+					}
+					Player_StepExtView((int)playerIdx);
+					if (g_players[playerIdx].viewState.externalCameraActive) {
+						Hud_SetHudEnabled((int)playerIdx, 0);
+					} else if (g_players[playerIdx].savedHudEnabled) {
+						Hud_SetHudEnabled((int)playerIdx, 1);
+					}
+				}
+			}
+			break;
+		case KEY_ALT_N:
+			if (!g_flightSimSideEffectsSuppressed && !g_players[playerIdx].mapCameraState) {
+				if (g_players[playerIdx].viewState.cameraFocusObjIdx != g_players[playerIdx].objectIndex) {
+					g_players[playerIdx].viewState.cameraFocusObjIdx = g_players[playerIdx].objectIndex;
+					Player_StepExtView((int)playerIdx);
+				} else {
+					uint32_t bestFramesAlive = 99999;
+					uint32_t candidate = g_regionObjectSlotEnd / (uint32_t)g_missionRegionCount *
+											 g_players[playerIdx].regionIndex +
+										 g_craftObjectSlotsTotal / (uint32_t)g_missionRegionCount;
+					uint32_t candidateEnd =
+						candidate + g_projectileObjectSlotsTotal / (uint32_t)g_missionRegionCount;
+
+					for (; candidate < candidateEnd; ++candidate) {
+						if (g_objectTable[candidate].objectType != OBJ_None &&
+							g_players[playerIdx].objectIndex ==
+								(uint16_t)g_objectTable[candidate].mobj->sourceObjIdx &&
+							g_objectTable[candidate].mobj->framesAlive <= bestFramesAlive) {
+							bestFramesAlive = g_objectTable[candidate].mobj->framesAlive;
+							g_players[playerIdx].viewState.cameraFocusObjIdx = (int)candidate;
+							g_players[playerIdx].viewState.externalCameraActive = 1;
+							g_players[playerIdx].viewState.transitionTimer = 0;
+							g_players[playerIdx].viewState.savedHudStateByte =
+								g_players[playerIdx].viewState.hudStateLive;
+							g_players[playerIdx].viewState.savedHudAimX =
+								g_players[playerIdx].viewState.hudAimX;
+							g_players[playerIdx].viewState.savedHudAimY =
+								g_players[playerIdx].viewState.hudAimY;
+							g_players[playerIdx].viewState.cameraDistance =
+								4 *
+								g_objectTypes
+									[(uint16_t)g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+										 .objectType]
+										.maxBoundsExtent;
+							if (g_players[playerIdx].viewState.cameraDistance > 0x2000) {
+								g_players[playerIdx].viewState.cameraDistance = 0x2000;
+							}
+						}
+					}
+					Player_UpdateHudViewForCameraFocus((int)playerIdx);
+				}
+				if (g_players[playerIdx].viewState.externalCameraActive) {
+					Hud_SetHudEnabled((int)playerIdx, 0);
+				} else if (g_players[playerIdx].savedHudEnabled) {
+					Hud_SetHudEnabled((int)playerIdx, 1);
+				}
+			}
+			break;
+		case KEY_HUD_TOGGLE:
+			if (!g_players[playerIdx].viewState.externalCameraActive &&
+				g_players[playerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE) {
+				Hud_SetHudEnabled((int)playerIdx, g_players[playerIdx].hudEnabled == 0);
+				if (!g_players[playerIdx].mapCameraState && !g_inHangarReady) {
+					g_players[playerIdx].savedHudEnabled = g_players[playerIdx].hudEnabled;
+				}
+			}
+			break;
+		case KEY_STAR:
+		case KEY_PAD_STAR:
+			if (!g_flightSimSideEffectsSuppressed && !g_replayViewMode) {
+				if (g_players[playerIdx].mapCameraState) {
+					if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+						g_players[playerIdx].viewState.cameraFocusObjIdx = 0xffff;
+					} else {
+						Player_StepExtView((int)playerIdx);
+					}
+				} else if (g_players[playerIdx].viewState.externalCameraActive) {
+					g_players[playerIdx].viewState.playerInputBlocked =
+						g_players[playerIdx].viewState.playerInputBlocked == 0;
+					fsfx_PlaySound(67, 0xffffu, playerIdx);
+				} else {
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+				}
+			}
+			break;
+		case KEY_COMMA:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu &&
+				(uint16_t)g_players[playerIdx].currentTargetObjectIdx >= g_activeRegionObjectSlotStart &&
+				(uint16_t)g_players[playerIdx].currentTargetObjectIdx < g_activeRegionCraftObjectSlotEnd) {
+				CraftData* targetCraft =
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].mobj->pCraft;
+				uint16_t meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].objectType);
+				uint16_t attempts;
+
+				for (attempts = 0; attempts < meshCount; ++attempts) {
+					int component;
+
+					++g_players[playerIdx].selectedTargetComponent;
+					if ((uint16_t)g_players[playerIdx].selectedTargetComponent >= meshCount) {
+						g_players[playerIdx].selectedTargetComponent = 0;
+					}
+					component = (uint16_t)g_players[playerIdx].selectedTargetComponent;
+#ifdef XWA_MODERN
+					/* A model's `targetable` set limits the components that the
+					   player can target. */
+					if (targetCraft->componentState[component] == 0 &&
+						OptSynth_TypeMeshTargetable(
+							(unsigned int)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+								.objectType,
+							component)) {
+#else
+					if (targetCraft->componentState[component] == 0) {
+#endif
+						int objectType =
+							(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+								.objectType;
+						MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, component);
+
+						if (meshType != MESH_MiscHull && meshType != MESH_Antenna) {
+							int targetId = ModelMesh_GetTargetId(objectType, component);
+
+							/* Meshes with the same type and target id form one
+							   component. Only the first of them can be selected. */
+							if (targetId != 0 &&
+								(targetId != 1 || meshType == MESH_MainHull || meshType == MESH_Fuselage)) {
+								int typeMeshCount = ModelMesh_GetObjectTypeMeshCount(objectType);
+								int firstMesh;
+
+								for (firstMesh = 0; firstMesh < typeMeshCount; ++firstMesh) {
+									if (ModelMesh_GetTargetId(objectType, firstMesh) == targetId &&
+										ModelMesh_GetObjectTypeMeshType(objectType, firstMesh) == meshType) {
+										break;
+									}
+								}
+								if (firstMesh >= typeMeshCount || firstMesh != component) {
+									continue;
+								}
+							}
+							if (targetCraft
+									->componentHp[(uint16_t)g_players[playerIdx].selectedTargetComponent] !=
+								0) {
+								break;
+							}
+						}
+					}
+				}
+				fsfx_PlaySound(67, 0xffffu, playerIdx);
+			}
+			break;
+		case KEY_LESS_THAN:
+			if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu &&
+				(uint16_t)g_players[playerIdx].currentTargetObjectIdx >= g_activeRegionObjectSlotStart &&
+				(uint16_t)g_players[playerIdx].currentTargetObjectIdx < g_activeRegionCraftObjectSlotEnd) {
+				CraftData* targetCraft =
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].mobj->pCraft;
+				uint16_t meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(
+					g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].objectType);
+				uint16_t attempts;
+
+				for (attempts = 0; attempts < meshCount; ++attempts) {
+					int component;
+
+					--g_players[playerIdx].selectedTargetComponent;
+					if (g_players[playerIdx].selectedTargetComponent == -1) {
+						g_players[playerIdx].selectedTargetComponent = (int16_t)(meshCount - 1);
+					}
+					component = (uint16_t)g_players[playerIdx].selectedTargetComponent;
+#ifdef XWA_MODERN
+					/* A model's `targetable` set limits the components that the
+					   player can target. */
+					if (targetCraft->componentState[component] == 0 &&
+						OptSynth_TypeMeshTargetable(
+							(unsigned int)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+								.objectType,
+							component)) {
+#else
+					if (targetCraft->componentState[component] == 0) {
+#endif
+						int objectType =
+							(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+								.objectType;
+						MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, component);
+
+						if (meshType != MESH_MiscHull && meshType != MESH_Antenna) {
+							int targetId = ModelMesh_GetTargetId(objectType, component);
+
+							/* Meshes with the same type and target id form one
+							   component. Only the first of them can be selected. */
+							if (targetId != 0 &&
+								(targetId != 1 || meshType == MESH_MainHull || meshType == MESH_Fuselage)) {
+								int typeMeshCount = ModelMesh_GetObjectTypeMeshCount(objectType);
+								int firstMesh;
+
+								for (firstMesh = 0; firstMesh < typeMeshCount; ++firstMesh) {
+									if (ModelMesh_GetTargetId(objectType, firstMesh) == targetId &&
+										ModelMesh_GetObjectTypeMeshType(objectType, firstMesh) == meshType) {
+										break;
+									}
+								}
+								if (firstMesh >= typeMeshCount || firstMesh != component) {
+									continue;
+								}
+							}
+							if (targetCraft
+									->componentHp[(uint16_t)g_players[playerIdx].selectedTargetComponent] !=
+								0) {
+								break;
+							}
+						}
+					}
+				}
+				fsfx_PlaySound(67, 0xffffu, playerIdx);
+			}
+			break;
+		case KEY_LEFT:
+			if (g_players[playerIdx].hudEnabled) {
+				Hud_CycleActiveMfdPage((uint16_t)playerIdx, 0);
+			}
+			break;
+		case KEY_RIGHT:
+			if (g_players[playerIdx].hudEnabled) {
+				Hud_CycleActiveMfdPage((uint16_t)playerIdx, 1);
+			}
+			break;
+		case KEY_DELETE:
+			if (!g_players[playerIdx].hyperspacePhase && g_players[playerIdx].hudEnabled &&
+				(!g_players[playerIdx].mfd.enabled[0] || g_players[playerIdx].mapCameraState)) {
+				if (g_players[playerIdx].mfd.enabled[1] == 1) {
+					if (g_players[playerIdx].mfd.activeIndex == 1) {
+						Hud_ToggleMfdSide((int)playerIdx, 1);
+					} else {
+						Hud_ForceHudRefresh((int)playerIdx, 1);
+					}
+				} else {
+					Hud_ToggleMfdSide((int)playerIdx, 1);
+				}
+			}
+			break;
+		case KEY_PAGEDOWN:
+			if (!g_players[playerIdx].hyperspacePhase && g_players[playerIdx].hudEnabled &&
+				(!g_players[playerIdx].mfd.enabled[0] || g_players[playerIdx].mapCameraState)) {
+				if (g_players[playerIdx].mfd.enabled[2] == 1) {
+					if (g_players[playerIdx].mfd.activeIndex == 2) {
+						Hud_ToggleMfdSide((int)playerIdx, 2);
+					} else {
+						Hud_ForceHudRefresh((int)playerIdx, 2);
+					}
+				} else {
+					Hud_ToggleMfdSide((int)playerIdx, 2);
+				}
+			}
+			break;
+		case KEY_END:
+			if (!g_flightSimSideEffectsSuppressed && playerIdx == (unsigned int)g_localPlayer &&
+				g_players[g_localPlayer].hudEnabled &&
+				(!g_players[g_localPlayer].mfd.enabled[0] || g_players[g_localPlayer].mapCameraState)) {
+				g_hudElementEnabled[0].enabled = g_hudElementEnabled[0].enabled == 0;
+				if (!g_players[g_localPlayer].mapCameraState) {
+					g_savedHudCmdPanelEnabled = g_hudElementEnabled[0].enabled;
+				}
+				if (!g_useHardware3D) {
+					if (!g_filmPlaybackMode) {
+						Hud_UpdateHUDMask(3, g_hudElementEnabled[0].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					} else if (!g_filmOverlayActive) {
+						Hud_UpdateHUDMask(3, g_hudElementEnabled[0].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					}
+				}
+			}
+			break;
+		case KEY_INSERT:
+			if (!g_flightSimSideEffectsSuppressed && playerIdx == (unsigned int)g_localPlayer &&
+				g_players[g_localPlayer].hudEnabled && !g_players[g_localPlayer].mfd.enabled[0] &&
+				!g_players[g_localPlayer].mapCameraState) {
+				g_hudElementEnabled[1].enabled = g_hudElementEnabled[1].enabled == 0;
+				if (!g_useHardware3D) {
+					g_hudElementEnabled[4].enabled = 1;
+					if (!g_filmPlaybackMode) {
+						Hud_UpdateHUDMask(0, g_hudElementEnabled[1].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					} else if (!g_filmOverlayActive) {
+						Hud_UpdateHUDMask(0, g_hudElementEnabled[1].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					}
+				}
+			}
+			break;
+		case KEY_HOME:
+			if (!g_flightSimSideEffectsSuppressed && playerIdx == (unsigned int)g_localPlayer &&
+				g_players[g_localPlayer].hudEnabled && !g_players[g_localPlayer].mfd.enabled[0] &&
+				!g_players[g_localPlayer].mapCameraState) {
+				g_hudElementEnabled[3].enabled = g_hudElementEnabled[3].enabled == 0;
+				if (!g_useHardware3D) {
+					g_hudElementEnabled[6].enabled = 1;
+					if (!g_filmPlaybackMode) {
+						Hud_UpdateHUDMask(2, g_hudElementEnabled[3].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					} else if (!g_filmOverlayActive) {
+						Hud_UpdateHUDMask(2, g_hudElementEnabled[3].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					}
+				}
+			}
+			break;
+		case KEY_PAGEUP:
+			if (!g_flightSimSideEffectsSuppressed && playerIdx == (unsigned int)g_localPlayer &&
+				g_players[g_localPlayer].hudEnabled && !g_players[g_localPlayer].mfd.enabled[0] &&
+				!g_players[g_localPlayer].mapCameraState) {
+				g_hudElementEnabled[2].enabled = g_hudElementEnabled[2].enabled == 0;
+				if (!g_useHardware3D) {
+					g_hudElementEnabled[5].enabled = 1;
+					if (!g_filmPlaybackMode) {
+						Hud_UpdateHUDMask(1, g_hudElementEnabled[2].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					} else if (!g_filmOverlayActive) {
+						Hud_UpdateHUDMask(1, g_hudElementEnabled[2].enabled);
+						Hud_RedrawSoftwareHudFrame();
+					}
+				}
+			}
+			break;
 		case KEY_M:
 			if (!g_flightSimSideEffectsSuppressed && !g_provingGroundsModeActive &&
 				g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR &&
-				!g_players[currentPlayerIdx].hasCheckpointFlag &&
+				!g_players[playerIdx].hasCheckpointFlag &&
 #ifdef XWA_MODERN
 				/* No map in a mission that forces the player into the
 				   turret. */
 				(XwaMissionSettings_ForcePlayerInTurret() >= 0
 					 ? !XwaMissionSettings_ForcePlayerInTurret()
-					 : g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] != 1) &&
+					 : g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] != 1)) {
 #else
-				g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] != 1 &&
+				g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] != 1) {
 #endif
-				!FlightAction_HasCheckpointPartner(currentPlayerIdx) &&
-				g_players[currentPlayerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE) {
-				if (g_players[currentPlayerIdx].mapCameraState) {
-					if (g_players[currentPlayerIdx].connectedFlag != 2) {
-						uint8_t oldMapCameraState;
-						Mission_ProcessFlightGroupWaveCompletion(
-							g_players[currentPlayerIdx].boundFlightGroupIdx);
-						oldMapCameraState = g_players[currentPlayerIdx].mapCameraState;
-						g_players[currentPlayerIdx].mapCameraState = 0;
-						if (Player_BindToAvailableCraft(currentPlayerIdx, 0xffffu,
-														g_players[currentPlayerIdx].boundObjectSignature,
-														0)) {
-							g_players[currentPlayerIdx].mapCameraState = oldMapCameraState;
-						} else {
-							Hud_RestorePlayerHudState((int)currentPlayerIdx);
-							g_players[currentPlayerIdx].mapCameraState = 0;
-							if (currentPlayerIdx == (unsigned int)g_localPlayer) {
-								ForceFeedback_EnableEffects();
+				int partner;
+
+				for (partner = 0; partner < XWA_PLAYER_COUNT; ++partner) {
+					if (partner != (int)playerIdx && g_players[partner].connectedFlag &&
+						g_players[partner].hasCheckpointFlag &&
+						g_players[partner].boundFlightGroupIdx == g_players[playerIdx].boundFlightGroupIdx) {
+						goto map_partner_found;
+					}
+				}
+				partner = -1;
+			map_partner_found:
+				if (partner == -1 && g_players[playerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE) {
+					if (g_players[playerIdx].mapCameraState) {
+						if (g_players[playerIdx].connectedFlag != 2) {
+							uint16_t oldMapCameraState;
+
+							Mission_ProcessFlightGroupWaveCompletion(
+								g_players[playerIdx].boundFlightGroupIdx);
+							oldMapCameraState = g_players[playerIdx].mapCameraState;
+							g_players[playerIdx].mapCameraState = 0;
+							if (!Player_BindToAvailableCraft(playerIdx, 0xffffu,
+															 g_players[playerIdx].boundObjectSignature, 0)) {
+								Hud_RestorePlayerHudState((int)playerIdx);
+								g_players[playerIdx].mapCameraState = 0;
+								if (playerIdx == (unsigned int)g_localPlayer) {
+									ForceFeedback_EnableEffects();
+								}
+							} else {
+								g_players[playerIdx].mapCameraState = (uint8_t)oldMapCameraState;
 							}
 						}
-					}
-				} else {
-					uint16_t mapTargetObjIdx;
-					if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
-						g_filmOverlayActive = 0;
-						Hud_SyncLocalSoftwareHudMasks(1);
-					}
-					fsfx_UpdateBeamSystemLoop(0, currentPlayerIdx);
-					fsfx_UpdateIncomingMissileWarning(0);
-					fsfx_UpdateTargetingTone(0);
-					mapTargetObjIdx = g_players[currentPlayerIdx].currentTargetObjectIdx;
-					if (mapTargetObjIdx == 0xffff) {
-						mapTargetObjIdx = (uint16_t)g_players[currentPlayerIdx].objectIndex;
-					}
-					g_players[currentPlayerIdx].altViewObjectIdx = g_players[currentPlayerIdx].objectIndex;
-					Player_UnbindFromCurrentCraft(currentPlayerIdx, 0, 0);
-					Hud_EnterPlayerMapView((int)currentPlayerIdx);
-					Hud_SetHudViewState(21, (int)currentPlayerIdx);
-					g_players[currentPlayerIdx].viewState.playerInputBlocked = 1;
-					g_players[currentPlayerIdx].viewState.externalCameraActive = 1;
-					g_players[currentPlayerIdx].viewState.transitionTimer = 0;
-					g_players[currentPlayerIdx].viewState.cameraDistance = 0x40000;
-					if (mapTargetObjIdx != 0xffff) {
+					} else {
+						uint16_t mapTargetObjIdx;
+
+						if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
+							g_filmOverlayActive = 0;
+							Hud_SyncLocalSoftwareHudMasks(1);
+						}
+						fsfx_UpdateBeamSystemLoop(0, playerIdx);
+						fsfx_UpdateIncomingMissileWarning(0);
+						fsfx_UpdateTargetingTone(0);
+						mapTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+						if (mapTargetObjIdx == 0xffffu) {
+							mapTargetObjIdx = (uint16_t)g_players[playerIdx].objectIndex;
+						}
+						g_players[playerIdx].altViewObjectIdx = g_players[playerIdx].objectIndex;
+						Player_UnbindFromCurrentCraft(playerIdx, 0, 0);
+						Hud_EnterPlayerMapView((int)playerIdx);
+						Hud_SetHudViewState(21, (int)playerIdx);
+						g_players[playerIdx].viewState.playerInputBlocked = 1;
+						g_players[playerIdx].viewState.externalCameraActive = 1;
+						g_players[playerIdx].viewState.transitionTimer = 0;
+						g_players[playerIdx].viewState.cameraDistance = 0x40000;
+						if (mapTargetObjIdx != 0xffffu) {
 #ifdef XWA_MODERN
-						/* In this call, a mod's map enter sound replaces the
-						   target select sound. */
-						XwaCraftSounds_SetMapEnter(1);
-						Player_SetTarget(mapTargetObjIdx, currentPlayerIdx);
-						XwaCraftSounds_SetMapEnter(0);
+							/* In this call, a mod's map enter sound replaces the
+							   target select sound. */
+							XwaCraftSounds_SetMapEnter(1);
+							Player_SetTarget(mapTargetObjIdx, playerIdx);
+							XwaCraftSounds_SetMapEnter(0);
 #else
-						Player_SetTarget(mapTargetObjIdx, currentPlayerIdx);
+							Player_SetTarget(mapTargetObjIdx, playerIdx);
 #endif
+						}
+						g_players[playerIdx].viewState.cameraFocusObjIdx = 0xffff;
+						g_players[playerIdx].viewState.aimTargetIdx = 0xffff;
+						g_players[playerIdx].viewState.savedTargetZ = 0x40000;
+						if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
+							g_players[playerIdx].viewState.savedTargetX =
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_x;
+							g_players[playerIdx].viewState.savedTargetY =
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx].world_y;
+							g_players[playerIdx].viewState.cameraDistance =
+								16 * g_objectTypes[(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx]
+																			   .currentTargetObjectIdx]
+													   .objectType]
+										 .maxBoundsExtent;
+						}
+						g_players[playerIdx].pendingActionTimer = 0;
+						g_players[playerIdx].pendingActionId = 0;
+						fsfx_UpdatePlayerEngineLoop();
+						fsfx_UpdateChaffLoop();
+						fsfx_UpdateBeamEffectLoops();
+						if (playerIdx == (unsigned int)g_localPlayer) {
+							ForceFeedback_StopAllEffects();
+						}
 					}
-					g_players[currentPlayerIdx].viewState.cameraFocusObjIdx = 0xffff;
-					g_players[currentPlayerIdx].viewState.aimTargetIdx = 0xffff;
-					g_players[currentPlayerIdx].viewState.savedTargetZ = 0x40000;
-					if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
-						ObjectRecord* targetObj =
-							&g_objectTable[(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx];
-						g_players[currentPlayerIdx].viewState.savedTargetX = targetObj->world_x;
-						g_players[currentPlayerIdx].viewState.savedTargetY = targetObj->world_y;
-						g_players[currentPlayerIdx].viewState.cameraDistance =
-							16 * g_objectTypes[(uint16_t)targetObj->objectType].maxBoundsExtent;
-					}
-					g_players[currentPlayerIdx].pendingActionTimer = 0;
-					g_players[currentPlayerIdx].pendingActionId = 0;
-					fsfx_UpdatePlayerEngineLoop();
-					fsfx_UpdateChaffLoop();
-					fsfx_UpdateBeamEffectLoops();
-					if (currentPlayerIdx == (unsigned int)g_localPlayer)
-						ForceFeedback_StopAllEffects();
 				}
 			}
-			return;
-		case KEY_N:
-			Player_SetTarget(FlightAction_CycleFlaggedTarget(currentPlayerIdx), (int)currentPlayerIdx);
-			return;
-		case KEY_O:
-			if (g_provingGroundsModeActive) {
-				Yard_TargetCurrentObjective(currentPlayerIdx);
+			break;
+		case KEY_SHIFT_F:
+			if (g_flightPlayerCount == 1 && g_filmFeatureEnabled &&
+				g_players[playerIdx].objectIndex != 0xffff && !g_provingGroundsModeActive &&
+				g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->craftState !=
+					CRAFT_STATE_DEATH_STAR_GUIDED) {
+				if (!g_filmPlaybackMode) {
+					if (!g_filmRecording) {
+						fsfx_PlaySound(67, 0xffffu, (unsigned int)g_localPlayer);
+						g_filmRecording = 1;
 #ifdef XWA_MODERN
-				/* A mission can make the O key target craft of some flight
-				   groups. */
-			} else if (XwaMissionSettings_TargetKey((int)currentPlayerIdx)) {
+						g_filmFile = File_Open(AERON_VFS_ROOT_USER, "film\\tempfilm.tmp", "wb");
+#else
+						g_filmFile = (AeronFile*)fopen("film\\tempfilm.tmp", "wb");
 #endif
+						if (g_filmFile == NULL) {
+							g_filmRecording = 0;
+						}
+						g_filmWriteBufferedBytes = 0;
+					} else if (g_filmRecording == 1) {
+						/* The film header has not been written yet. */
+					} else if (g_filmRecording == 2) {
+#ifndef XWA_MODERN
+						char* filmName;
+						char filmPath[256];
+#endif
+
+						Film_FlushWriteBuffer();
+#ifdef XWA_MODERN
+						File_Close(g_filmFile);
+#else
+						fclose((FILE*)g_filmFile);
+#endif
+						g_filmFile = NULL;
+						g_filmRecording = 0;
+						g_inputTimestamp = Time_GetFrameDelta() + g_inputTimestamp;
+						Sound_StopAllInstances();
+						Music_PauseIfInitialized();
+#ifdef XWA_MODERN
+						Flight_BeginFilmSave(FLIGHT_FILM_SAVE_STOP_KEY);
+#else
+						filmName = FlightFilm_RunNamePrompt();
+						if (filmName != NULL && filmName[0] != '\0') {
+							sprintf(filmPath, "film\\%s.flm", filmName);
+							remove(filmPath);
+							rename("film\\tempfilm.tmp", filmPath);
+						}
+						Music_ResumeIfInitialized();
+						Time_GetFrameDelta();
+						g_actionKey = KEY_NONE;
+						sub_4D4640();
+#endif
+					}
+				} else if (g_filmPlaybackMode == 2) {
+					g_filmPlaybackMode = 3;
+				}
+			}
+			break;
+		case KEY_G:
+		case KEY_ALT_W:
+			if (g_players[playerIdx].viewState.externalCameraActive) {
+				Player_StepExtView((int)playerIdx);
+				Player_CycleGunnerSeat(playerIdx, NULL);
+				Hud_SetHudEnabled((int)playerIdx, g_players[playerIdx].savedHudEnabled);
 			} else {
-				int target = Player_FindNearestObjective(0, (int)currentPlayerIdx);
-				if (target == 0xffff)
-					target = Player_FindNearestObjective(2, (int)currentPlayerIdx);
-				Player_SetTarget(target, (int)currentPlayerIdx);
+				Player_CycleGunnerSeat(playerIdx, NULL);
 			}
-			return;
-		case KEY_P:
-			if (g_flightLocatePlayersEnabled) {
-				Player_SetTarget(FlightAction_FindNearestLocatedHostilePlayerTarget(currentPlayerIdx),
-								 (int)currentPlayerIdx);
-			}
-			return;
-		case KEY_Q:
-			if (g_players[currentPlayerIdx].connectedFlag == 1) {
-				if ((g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
-					 g_missionHeader.body.goalsUnimportant && g_pilotData.numHumanPlayersLastMission == 1 &&
-					 g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[currentPlayerIdx]
-																	.playerIff][TEAM_GOAL_PRIMARY] != 1) ||
-					(g_flightPlayerCount == 1 &&
-					 g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[currentPlayerIdx]
-																	.playerIff][TEAM_GOAL_PRIMARY] == 1 &&
-					 Mission_ShouldApplyEndMissionPenalty(currentPlayerIdx))) {
-					fsfx_PlaySound(61, 0xffffu, currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_END_MISSION_PENALTY, (int)currentPlayerIdx);
-				} else {
-					FlightAction_PlayAcceptedClick(currentPlayerIdx);
-					msg_emitInFlightMessage(MSG_END_MISSION, (int)currentPlayerIdx);
-				}
-				g_players[currentPlayerIdx].pendingActionId = 2;
-				g_players[currentPlayerIdx].pendingActionParam = -1;
-				g_players[currentPlayerIdx].pendingActionTimer = 1888;
-			} else {
-				msg_emitInFlightMessage(MSG_YOU_MUST_WAIT, (int)currentPlayerIdx);
-			}
-			return;
-		case KEY_R:
-			Player_SetTarget(Player_FindNearestEnemyFighter(currentPlayerIdx, 0xffff), (int)currentPlayerIdx);
-			return;
-		case KEY_T:
-			Player_SetTarget(
-				Player_CycleTargetAnyIFF(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-											 ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-											 : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-										 1, (int)currentPlayerIdx),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_U:
-			Player_SetTarget(FlightAction_FindNewestLeaderTarget(currentPlayerIdx), (int)currentPlayerIdx);
-			return;
-		case KEY_Y:
-			Player_SetTarget(
-				Player_CycleTargetAnyIFF(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-											 ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-											 : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-										 -1, (int)currentPlayerIdx),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_ALT_C:
-			g_players[currentPlayerIdx].currentTargetObjectIdx = 0xffffu;
-			return;
-		case KEY_ALT_J:
-			if (!g_flightSimSideEffectsSuppressed &&
-				g_players[currentPlayerIdx].viewState.externalCameraActive) {
-				if (g_players[currentPlayerIdx].viewState.transitionTimer) {
-					g_players[currentPlayerIdx].viewState.transitionTimer = 0;
-				} else {
-					FlightView_FinishCameraFocusTransition((int)currentPlayerIdx, 5);
-				}
-			}
-			return;
-		case KEY_ALT_N:
-			FlightAction_FocusNewestPlayerProjectile(currentPlayerIdx);
-			return;
-		case KEY_ALT_Q:
-			FlightAction_RequestAbortOrDisconnect(currentPlayerIdx);
-			return;
-		case KEY_ALT_U:
-			if (!g_flightSimSideEffectsSuppressed && !g_players[currentPlayerIdx].mapCameraState) {
-				if (g_players[currentPlayerIdx].viewState.cameraFocusObjIdx ==
-					g_players[currentPlayerIdx].objectIndex) {
-					if (g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu) {
-						return;
-					}
-					g_players[currentPlayerIdx].viewState.cameraFocusObjIdx =
-						(uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx;
-					g_players[currentPlayerIdx].viewState.cameraDistance =
-						4 * g_objectTypes[(uint16_t)g_objectTable[(uint16_t)g_players[currentPlayerIdx]
-																	  .currentTargetObjectIdx]
-											  .objectType]
-								.maxBoundsExtent;
-					if (g_players[currentPlayerIdx].viewState.cameraDistance > 0x2000) {
-						g_players[currentPlayerIdx].viewState.cameraDistance = 0x2000;
-					}
-				} else {
-					g_players[currentPlayerIdx].viewState.cameraFocusObjIdx =
-						g_players[currentPlayerIdx].objectIndex;
-				}
-				Player_StepExtView((int)currentPlayerIdx);
-				FlightAction_UpdateHudForExternalCamera(currentPlayerIdx);
-			}
-			return;
-		case KEY_SPACE | KEY_ALT_E:
-			if (g_players[currentPlayerIdx].hudEnabled)
-				Hud_CycleActiveMfdPage((uint16_t)currentPlayerIdx, 0);
-			return;
-		case (KEY_SPACE | KEY_ALT_E | 1):
-			if (g_players[currentPlayerIdx].hudEnabled)
-				Hud_CycleActiveMfdPage((uint16_t)currentPlayerIdx, 1);
-			return;
-		case (KEY_QUOTES | KEY_ALT_E):
-			FlightAction_CycleMfdCommandMenuItem(currentPlayerIdx, -1);
-			return;
-		case (KEY_QUOTES | KEY_ALT_E | 1):
-			FlightAction_CycleMfdCommandMenuItem(currentPlayerIdx, 1);
-			return;
-		case KEY_INSERT:
-			if (!g_flightSimSideEffectsSuppressed && currentPlayerIdx == (unsigned int)g_localPlayer &&
-				g_players[currentPlayerIdx].hudEnabled && !g_players[currentPlayerIdx].mfd.enabled[0] &&
-				!g_players[currentPlayerIdx].mapCameraState) {
-				int enabled = g_hudElementEnabled[1].enabled == 0;
-				g_hudElementEnabled[1].enabled = (uint8_t)enabled;
-				if (!g_useHardware3D) {
-					g_hudElementEnabled[4].enabled = 1;
-					if (!g_filmPlaybackMode || !g_filmOverlayActive) {
-						Hud_UpdateHUDMask(0, enabled);
-						Hud_RedrawSoftwareHudFrame();
-					}
-				}
-			}
-			return;
-		case KEY_DELETE:
-			if (!g_players[currentPlayerIdx].hyperspacePhase && g_players[currentPlayerIdx].hudEnabled &&
-				(!g_players[currentPlayerIdx].mfd.enabled[0] || g_players[currentPlayerIdx].mapCameraState)) {
-				if (g_players[currentPlayerIdx].mfd.enabled[1] == 1) {
-					if (g_players[currentPlayerIdx].mfd.activeIndex == 1)
-						Hud_ToggleMfdSide((int)currentPlayerIdx, 1);
-					else
-						Hud_ForceHudRefresh((int)currentPlayerIdx, 1);
-				} else {
-					Hud_ToggleMfdSide((int)currentPlayerIdx, 1);
-				}
-			}
-			return;
-		case KEY_HOME:
-			if (!g_flightSimSideEffectsSuppressed && currentPlayerIdx == (unsigned int)g_localPlayer &&
-				g_players[currentPlayerIdx].hudEnabled && !g_players[currentPlayerIdx].mfd.enabled[0] &&
-				!g_players[currentPlayerIdx].mapCameraState) {
-				int enabled = g_hudElementEnabled[3].enabled == 0;
-				g_hudElementEnabled[3].enabled = (uint8_t)enabled;
-				if (!g_useHardware3D) {
-					g_hudElementEnabled[6].enabled = 1;
-					if (!g_filmPlaybackMode || !g_filmOverlayActive) {
-						Hud_UpdateHUDMask(2, enabled);
-						Hud_RedrawSoftwareHudFrame();
-					}
-				}
-			}
-			return;
-		case KEY_END:
-			if (!g_flightSimSideEffectsSuppressed && currentPlayerIdx == (unsigned int)g_localPlayer &&
-				g_players[currentPlayerIdx].hudEnabled &&
-				(!g_players[currentPlayerIdx].mfd.enabled[0] || g_players[currentPlayerIdx].mapCameraState)) {
-				int enabled = g_hudElementEnabled[0].enabled == 0;
-				g_hudElementEnabled[0].enabled = (uint8_t)enabled;
-				if (!g_players[currentPlayerIdx].mapCameraState)
-					g_savedHudCmdPanelEnabled = (uint8_t)enabled;
-				if (!g_useHardware3D && (!g_filmPlaybackMode || !g_filmOverlayActive)) {
-					Hud_UpdateHUDMask(3, enabled);
-					Hud_RedrawSoftwareHudFrame();
-				}
-			}
-			return;
-		case KEY_PAGEUP:
-			if (!g_flightSimSideEffectsSuppressed && currentPlayerIdx == (unsigned int)g_localPlayer &&
-				g_players[currentPlayerIdx].hudEnabled && !g_players[currentPlayerIdx].mfd.enabled[0] &&
-				!g_players[currentPlayerIdx].mapCameraState) {
-				int enabled = g_hudElementEnabled[2].enabled == 0;
-				g_hudElementEnabled[2].enabled = (uint8_t)enabled;
-				if (!g_useHardware3D) {
-					g_hudElementEnabled[5].enabled = 1;
-					if (!g_filmPlaybackMode || !g_filmOverlayActive) {
-						Hud_UpdateHUDMask(1, enabled);
-						Hud_RedrawSoftwareHudFrame();
-					}
-				}
-			}
-			return;
-		case KEY_PAGEDOWN:
-			if (!g_players[currentPlayerIdx].hyperspacePhase && g_players[currentPlayerIdx].hudEnabled &&
-				(!g_players[currentPlayerIdx].mfd.enabled[0] || g_players[currentPlayerIdx].mapCameraState)) {
-				if (g_players[currentPlayerIdx].mfd.enabled[2] == 1) {
-					if (g_players[currentPlayerIdx].mfd.activeIndex == 2)
-						Hud_ToggleMfdSide((int)currentPlayerIdx, 2);
-					else
-						Hud_ForceHudRefresh((int)currentPlayerIdx, 2);
-				} else {
-					Hud_ToggleMfdSide((int)currentPlayerIdx, 2);
-				}
-			}
-			return;
-		case (KEY_PAD_PLUS | 1):
-			if (g_players[currentPlayerIdx].mfd.page[g_players[currentPlayerIdx].mfd.activeIndex] == 6) {
-				if (g_players[currentPlayerIdx].mfd.menuRow != 0 ||
-					!Mfd_IsCommandMenuItemAvailable((uint16_t)currentPlayerIdx, 0,
-													g_players[currentPlayerIdx].mfd.menuItem)) {
-					Mfd_SelectCommandMenuItem((int)currentPlayerIdx);
-				} else {
-					++g_players[currentPlayerIdx].mfd.menuItem;
-					Mfd_SelectCommandMenuItem((int)currentPlayerIdx);
-				}
-			}
-			return;
-		case KEY_F1:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   1, (int)currentPlayerIdx, 2, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_F2:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   1, (int)currentPlayerIdx, 5, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_F3:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   1, (int)currentPlayerIdx, 3, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_F4:
-		case KEY_SHIFT_F3:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   -1, (int)currentPlayerIdx, 3, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_F5:
-		case KEY_F6:
-		case KEY_F7: {
-			uint16_t slot = (uint16_t)(g_currentActionKey - KEY_F5);
-			if (g_players[currentPlayerIdx].targetPresetSlot[slot] != -1 &&
-				g_objectTable[(uint16_t)g_players[currentPlayerIdx].targetPresetSlot[slot]].objectType !=
-					OBJ_None) {
-				ObjectRecord* presetObj =
-					&g_objectTable[(uint16_t)g_players[currentPlayerIdx].targetPresetSlot[slot]];
-				CraftData* presetCraft = presetObj->mobj != NULL ? presetObj->mobj->pCraft : NULL;
-				if (!FlightAction_IsPlayerTractorBeamVictim(
-						(uint16_t)g_players[currentPlayerIdx].targetPresetSlot[slot], presetObj,
-						presetCraft)) {
-					Player_SetTarget(g_players[currentPlayerIdx].targetPresetSlot[slot],
-									 (int)currentPlayerIdx);
-				}
-			}
-			return;
-		}
-		case KEY_SHIFT_F1:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   -1, (int)currentPlayerIdx, 2, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_SHIFT_F2:
-			Player_SetTarget(
-				Player_CycleTarget(g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu
-									   ? (uint16_t)g_players[currentPlayerIdx].targetCycleStart
-									   : (uint16_t)g_players[currentPlayerIdx].currentTargetObjectIdx,
-								   -1, (int)currentPlayerIdx, 5, 5),
-				(int)currentPlayerIdx);
-			return;
-		case KEY_SHIFT_F5:
-		case KEY_SHIFT_F6:
-		case KEY_SHIFT_F7: {
-			uint16_t slot = (uint16_t)(g_currentActionKey - KEY_SHIFT_F5);
-			if (g_players[currentPlayerIdx].currentTargetObjectIdx == 0xffffu) {
-				FlightAction_PlayEngineClick(currentPlayerIdx);
-			} else {
-				g_players[currentPlayerIdx].targetPresetSlot[slot] =
-					g_players[currentPlayerIdx].currentTargetObjectIdx;
-				fsfx_PlaySound(75, 0xffffu, currentPlayerIdx);
-			}
-			return;
-		}
-		case KEY_CONSOLE_TOGGLE:
-			FlightAction_ToggleConsoleMfd(currentPlayerIdx);
-			return;
-		case KEY_NEXT_PLAYER_CRAFT: {
-			uint16_t target = FlightAction_FindNextPlayerCraftTarget(currentPlayerIdx);
-			if (target == 0xffffu) {
-				if (!g_flightLocatePlayersEnabled) {
-					msg_emitInFlightMessage(MSG_NO_PLAYER_LOCATING, (int)currentPlayerIdx);
-				}
-			} else {
-				Player_SetTarget(target, (int)currentPlayerIdx);
-			}
-		}
-			return;
-		case KEY_HUD_TOGGLE:
-			if (!g_players[currentPlayerIdx].viewState.externalCameraActive &&
-				g_players[currentPlayerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE) {
-				Hud_SetHudEnabled((int)currentPlayerIdx, g_players[currentPlayerIdx].hudEnabled == 0);
-				if (!g_players[currentPlayerIdx].mapCameraState && !g_inHangarReady) {
-					g_players[currentPlayerIdx].savedHudEnabled = g_players[currentPlayerIdx].hudEnabled;
-				}
-			}
-			return;
+			break;
 		default:
 			break;
 	}
-
-	if (g_currentActionKey != KEY_SPACE) {
-		if (g_currentActionKey != KEY_TAB) {
-			if (g_currentActionKey == KEY_ENTER) {
-				if (FlightAction_HasCommandSystem(currentPlayerIdx, craft)) {
-					if (g_activeFlightPlayerCount != 1 && !g_players[currentPlayerIdx].msgTypeId) {
-						g_players[currentPlayerIdx].msgTypeId = 1;
-						g_players[currentPlayerIdx].msgLength = 0;
-						g_players[currentPlayerIdx].msgText[0] = '_';
-						g_players[currentPlayerIdx].msgText[1] = '\0';
-						msg_addMessagePtr(0, g_players[currentPlayerIdx].msgText);
-						msg_emitInFlightMessage(MSG_ENTER_MESSAGE_TEAM, (int)currentPlayerIdx);
-					}
-				} else {
-					FlightAction_EmitSystemCondition(MSG_COMMUNICATIONS, MSG_DAMAGED, currentPlayerIdx);
-				}
-			}
-			return;
-		}
-		FlightAction_SelectMfdCommandMenu(currentPlayerIdx);
-		return;
-	}
-
-	FlightAction_ConfirmPendingAction(currentPlayerIdx, craft);
 }
 
 // FUNCTION: XWA 0x434420
@@ -11658,50 +11790,14 @@ void FlightInput_ApplyDeadzone(void) {
 int Console_HandleKey(uint16_t key, unsigned int playerIdx);
 #endif
 
-static __inline int Flight_UpdateEntity_IsDeadCameraObject(uint16_t objectType) {
-	return objectType == OBJ_None ||
-		   (objectType >= OBJ_ExplosionTextureGroup2000 && objectType <= OBJ_AnimationTextureGroup2008);
-}
-
-static __inline void Flight_UpdateEntity_NotifyPlayerNoMore(unsigned int playerIdx) {
-	unsigned int i;
-	int connectedCount = 0;
-
-	msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-	msg_emitInFlightMessage(MSG_PLAYER_NO_MORE, g_localPlayer);
-
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		if (g_players[i].connectedFlag == 1) {
-			++connectedCount;
-		}
-	}
-	if (g_players[g_localPlayer].connectedFlag == 1) {
-		if (connectedCount == 1) {
-			msg_emitInFlightMessage(MSG_1_PLAYER, g_localPlayer);
-		} else {
-			g_msgArgTable[0] = (uint16_t)connectedCount;
-			msg_emitInFlightMessage(MSG_MORE_PLAYERS, g_localPlayer);
-		}
-	}
-}
-
-static __inline int Flight_UpdateEntity_FindCheckpointPartner(unsigned int playerIdx) {
-	int i;
-
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		if (i != playerIdx && g_players[i].connectedFlag && g_players[i].hasCheckpointFlag &&
-			g_players[i].boundFlightGroupIdx == g_players[playerIdx].boundFlightGroupIdx) {
-			return i;
-		}
-	}
-	return -1;
-}
-
+#ifdef XWA_MODERN
+/* The options dialog stays open over several frames in the modern build. These
+   functions open it, and finish its work once the player closes it. */
 static GameConfig g_flightOptionsModalOldConfig;
 static unsigned int g_flightOptionsModalPlayerIdx;
 static int g_flightOptionsModalPending;
 
-static __inline int Flight_UpdateEntity_OpenOptions(unsigned int playerIdx) {
+static int Flight_ModernOpenOptions(unsigned int playerIdx) {
 	int exitToFrontend;
 
 	if (!g_flightOptionsModalPending) {
@@ -11766,146 +11862,10 @@ int Flight_ContinueOptionsModal(void) {
 		return 0;
 	}
 
-	(void)Flight_UpdateEntity_OpenOptions(g_flightOptionsModalPlayerIdx);
+	(void)Flight_ModernOpenOptions(g_flightOptionsModalPlayerIdx);
 	return 1;
 }
 
-static __inline int Flight_UpdateEntity_HandleLocalHotkeys(unsigned int playerIdx) {
-	if (playerIdx != (unsigned int)g_localPlayer || g_flightSimSideEffectsSuppressed) {
-		return 0;
-	}
-
-	if (g_flightOptionsModalPending || FlightDisplay_IsFrontendModalActive()) {
-		return Flight_UpdateEntity_OpenOptions(playerIdx);
-	}
-
-	switch (g_currentActionKey) {
-		case KEY_ESCAPE:
-			return Flight_UpdateEntity_OpenOptions(playerIdx);
-		case 131:
-			if (!g_filmPlaybackMode && !g_filmRecording) {
-				g_flightGraphicsDetailPreset = (uint8_t)(g_flightGraphicsDetailPreset + 1);
-				if (g_flightGraphicsDetailPreset >= 4u) {
-					g_flightGraphicsDetailPreset = 0;
-				}
-				Flight_ApplyGraphicsDetailPreset(g_flightGraphicsDetailPreset);
-				msg_emitInFlightMessage((uint16_t)(g_flightGraphicsDetailPreset + 109), (int)playerIdx);
-				fsfx_PlaySound(68, 0xffffu, playerIdx);
-			}
-			break;
-		case KEY_ALT_F: {
-			unsigned int strength = ForceFeedback_GetStrength() + 1250;
-			if (strength > 10000u) {
-				strength = 0;
-			}
-			ForceFeedback_SetStrength(strength);
-			fsfx_PlaySound(68, 0xffffu, playerIdx);
-			g_msgArgTable[0] = (uint16_t)(strength / 1250u);
-			g_msgArgTable[1] = 8;
-			msg_emitInFlightMessage(MSG_FFEEDBACK, (int)playerIdx);
-			break;
-		}
-		case 134: {
-			unsigned int strength = ForceFeedback_GetCenteringStrength() + 1250;
-			if (strength > 10000u) {
-				strength = 0;
-			}
-			ForceFeedback_SetCenteringStrength(strength);
-			fsfx_PlaySound(68, 0xffffu, playerIdx);
-			g_msgArgTable[0] = (uint16_t)(strength / 1250u);
-			g_msgArgTable[1] = 8;
-			msg_emitInFlightMessage(MSG_FFEEDBACK_CENTERING, (int)playerIdx);
-			break;
-		}
-		case 136:
-			g_sw3dSkipOddScanlines = g_sw3dSkipOddScanlines == 0;
-			break;
-		case 140:
-			g_unusedFlightAction140ToggleFlag = g_unusedFlightAction140ToggleFlag == 0;
-			break;
-		case 143:
-#ifdef XWA_MODERN
-			XwaFlightPauseTask_Request(playerIdx);
-#else
-			if (g_flightPlayerCount == 1) {
-				if (g_filmPlaybackMode || g_filmRecording) {
-					g_actionKey = KEY_NONE;
-					if (g_filmRecording) {
-						msg_emitInFlightMessage(MSG_FILM_NO_PAUSE, (int)playerIdx);
-						fsfx_PlaySound(63, 0xffffu, playerIdx);
-					}
-				} else {
-					int16_t nextKey;
-
-					g_inputTimestamp += Time_GetFrameDelta();
-					fsfx_PlaySound(68, 0xffffu, playerIdx);
-					msg_emitInFlightMessage(MSG_MISSION_PAUSED, (int)playerIdx);
-					if (g_useHardware3D) {
-						RenderScene_Initialize(1);
-						FlightText_FlushQueue();
-						RenderScene_DrawVisibleFaces();
-					} else {
-						FlightSw_SetRenderTarget(NULL, 0, 0, 0);
-						FlightSurface_Lock();
-						FlightText_SetClipRect(0, 0, g_screenWidth, g_screenHeight);
-						g_flightFillClipRectFn();
-						FlightSurface_Unlock();
-						Hud_BlitSoftwareHudTextPanes();
-					}
-					FlightDisplay_Flip();
-					Sound_StopAllInstances();
-					Music_PauseIfInitialized();
-					do {
-						nextKey = 0;
-						if (FlightInput_HasKeyReady()) {
-							nextKey = FlightInput_GetNextKey();
-						}
-					} while (!nextKey);
-					Music_ResumeIfInitialized();
-					Time_GetFrameDelta();
-					msg_emitInFlightMessage(MSG_MISSION_RESUMED, (int)playerIdx);
-					g_actionKey = KEY_NONE;
-					sub_4D4640();
-				}
-			}
-#endif
-			break;
-		case 146:
-			g_flightSystemMessagesEnabled = g_flightSystemMessagesEnabled == 0;
-			msg_emitInFlightMessage(g_flightSystemMessagesEnabled ? MSG_SYSTEMSGS_ENABLED
-																  : MSG_SYSTEMSGS_DISABLED,
-									(int)playerIdx);
-			break;
-		case 149:
-			fsfx_PlaySound(68, 0xffffu, playerIdx);
-			msg_emitInFlightMessage(MSG_VERSION, (int)playerIdx);
-			break;
-		case 152:
-			g_flightRenderStatsDumpRequested = 1;
-			break;
-		case KEY_SCROLL_LOCK:
-			if (!g_players[playerIdx].currentSeatIdx && g_flightPlayerCount == 1 && !g_filmPlaybackMode) {
-				uint8_t oldEnabled = g_padlockMouseLookEnabled;
-				g_padlockMouseLookEnabled = oldEnabled == 0;
-				if (!oldEnabled) {
-					g_padlockMouseLookIgnoreNextDelta = 1;
-				}
-			}
-			break;
-		case 232:
-			if (!g_filmPlaybackMode) {
-				fsfx_PlaySound(68, 0xffffu, playerIdx);
-				FlightScreenshot_Capture();
-			}
-			break;
-		default:
-			break;
-	}
-
-	return 0;
-}
-
-#ifdef XWA_MODERN
 static __inline int Flight_ModernScaleLegacyPerAdvanceValue(int value) {
 	if (!XwaModernFlightTiming_IsHighRate()) {
 		return value;
@@ -11940,82 +11900,6 @@ static __inline void Flight_ModernResetMapCameraStep(unsigned int playerIdx) {
 }
 #endif
 
-static __inline void Flight_UpdateEntity_SendTypedMessage(unsigned int playerIdx, const char* text) {
-	unsigned int dst;
-	PlayerData* player = &g_players[playerIdx];
-
-	msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
-	msg_addMessagePtr(1, (void*)text);
-	for (dst = 0; dst < XWA_PLAYER_COUNT; ++dst) {
-		int emit = 0;
-		if (!g_players[dst].connectedFlag) {
-			continue;
-		}
-		g_msgSenderIff = 3;
-		if (player->msgTypeId == 1) {
-			if ((uint16_t)player->playerIff == (uint16_t)g_players[dst].playerIff) {
-				emit = 1;
-			}
-		} else if (player->msgTypeId == 2) {
-			int dstTeam = (uint16_t)g_players[dst].playerIff;
-			if ((uint16_t)player->playerIff != dstTeam &&
-				!g_missionTeams[dstTeam].allies[(uint16_t)player->playerIff]) {
-				emit = 1;
-			}
-		} else {
-			emit = 1;
-		}
-		if (emit) {
-			msg_emitInFlightMessage(MSG_PLAYER_MESSAGE, (int)dst);
-		}
-	}
-	player->msgTypeId = 0;
-	msg_emitInFlightMessage(MSG_MESSAGE_SENT, (int)playerIdx);
-}
-
-static __inline int16_t Flight_UpdateEntity_SmoothAxis(int16_t current, int target,
-													   uint16_t smoothingStepScale) {
-	int16_t delta = (int16_t)(target - current);
-	int16_t step;
-
-	if (!delta) {
-		return current;
-	}
-	step = (int16_t)delta;
-	if (delta < 0) {
-		step = (int16_t)-step;
-	}
-	if (step < 8) {
-		return (int16_t)(current + delta);
-	}
-	if (smoothingStepScale > 4u) {
-		step = (int16_t)(step / (int)smoothingStepScale);
-		if (!step) {
-			step = 1;
-		}
-		step = (int16_t)(step * 4);
-	}
-	if (delta < 0) {
-		return (int16_t)(current - step);
-	}
-	return (int16_t)(current + step);
-}
-
-static __inline void Flight_UpdateEntity_ClampMapTarget(PlayerViewState* view) {
-	if (view->savedTargetX < -0x1000000)
-		view->savedTargetX = -0x1000000;
-	if (view->savedTargetX > 0x1000000)
-		view->savedTargetX = 0x1000000;
-	if (view->savedTargetY < -0x1000000)
-		view->savedTargetY = -0x1000000;
-	if (view->savedTargetY > 0x1000000)
-		view->savedTargetY = 0x1000000;
-	if (view->savedTargetZ < -0x1000000)
-		view->savedTargetZ = -0x1000000;
-	if (view->savedTargetZ > 0x1000000)
-		view->savedTargetZ = 0x1000000;
-}
-
 // FUNCTION: XWA 0x4F9320
 void Flight_UpdateEntity(unsigned int playerIdx) {
 #ifndef XWA_MODERN
@@ -12032,7 +11916,9 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 		focusObjIdx = g_players[playerIdx].viewState.cameraFocusObjIdx;
 		if (focusObjIdx != 0xffff &&
-			Flight_UpdateEntity_IsDeadCameraObject((uint16_t)g_objectTable[focusObjIdx].objectType)) {
+			(g_objectTable[focusObjIdx].objectType == OBJ_None ||
+			 (g_objectTable[focusObjIdx].objectType >= OBJ_ExplosionTextureGroup2000 &&
+			  g_objectTable[focusObjIdx].objectType <= OBJ_AnimationTextureGroup2008))) {
 			if (g_players[playerIdx].mapCameraState) {
 				g_players[playerIdx].viewState.cameraFocusObjIdx = 0xffff;
 			} else {
@@ -12055,8 +11941,11 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 		if (g_filmPlaybackMode && g_filmOverlayActive == 1 && playerIdx == (unsigned int)g_localPlayer) {
 			if (g_filmOverlayViewState.cameraFocusObjIdx != 0xffff &&
-				Flight_UpdateEntity_IsDeadCameraObject(
-					(uint16_t)g_objectTable[g_filmOverlayViewState.cameraFocusObjIdx].objectType)) {
+				(g_objectTable[g_filmOverlayViewState.cameraFocusObjIdx].objectType == OBJ_None ||
+				 (g_objectTable[g_filmOverlayViewState.cameraFocusObjIdx].objectType >=
+					  OBJ_ExplosionTextureGroup2000 &&
+				  g_objectTable[g_filmOverlayViewState.cameraFocusObjIdx].objectType <=
+					  OBJ_AnimationTextureGroup2008))) {
 				int objectIndex = g_players[g_localPlayer].objectIndex;
 
 				g_filmOverlayViewState.transitionTimer = 0;
@@ -12115,15 +12004,21 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 		g_currentActionKey = KEY_NONE;
 	}
 
+	if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed) {
 #ifdef XWA_MODERN
-	if (Flight_UpdateEntity_HandleLocalHotkeys(playerIdx)) {
-		return;
-	}
-	if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed) {
+		if (g_flightOptionsModalPending || FlightDisplay_IsFrontendModalActive()) {
+			if (Flight_ModernOpenOptions(playerIdx)) {
+				return;
+			}
+		} else
+#endif
+			switch (g_currentActionKey) {
+				case KEY_ESCAPE:
+#ifdef XWA_MODERN
+					if (Flight_ModernOpenOptions(playerIdx)) {
+						return;
+					}
 #else
-	if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed) {
-		switch (g_currentActionKey) {
-			case KEY_ESCAPE:
 				if (g_flightPlayerCount == 1) {
 					if (g_filmPlaybackMode || g_filmRecording) {
 						g_actionKey = KEY_NONE;
@@ -12166,38 +12061,42 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						}
 					}
 				}
-				break;
-			case 152:
-				g_flightRenderStatsDumpRequested = 1;
-				break;
-			case KEY_ALT_F: {
-				unsigned int strength = ForceFeedback_GetStrength() + 1250;
-				if (strength > 10000u) {
-					strength = 0;
+#endif
+					break;
+				case 152:
+					g_flightRenderStatsDumpRequested = 1;
+					break;
+				case KEY_ALT_F: {
+					unsigned int strength = ForceFeedback_GetStrength() + 1250;
+					if (strength > 10000u) {
+						strength = 0;
+					}
+					ForceFeedback_SetStrength(strength);
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					g_msgArgTable[0] = (uint16_t)(strength / 1250u);
+					g_msgArgTable[1] = 8;
+					msg_emitInFlightMessage(MSG_FFEEDBACK, (int)playerIdx);
+					break;
 				}
-				ForceFeedback_SetStrength(strength);
-				fsfx_PlaySound(68, 0xffffu, playerIdx);
-				g_msgArgTable[0] = (uint16_t)(strength / 1250u);
-				g_msgArgTable[1] = 8;
-				msg_emitInFlightMessage(MSG_FFEEDBACK, (int)playerIdx);
-				break;
-			}
-			case 134: {
-				unsigned int strength = ForceFeedback_GetCenteringStrength() + 1250;
-				if (strength > 10000u) {
-					strength = 0;
+				case 134: {
+					unsigned int strength = ForceFeedback_GetCenteringStrength() + 1250;
+					if (strength > 10000u) {
+						strength = 0;
+					}
+					ForceFeedback_SetCenteringStrength(strength);
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					g_msgArgTable[0] = (uint16_t)(strength / 1250u);
+					g_msgArgTable[1] = 8;
+					msg_emitInFlightMessage(MSG_FFEEDBACK_CENTERING, (int)playerIdx);
+					break;
 				}
-				ForceFeedback_SetCenteringStrength(strength);
-				fsfx_PlaySound(68, 0xffffu, playerIdx);
-				g_msgArgTable[0] = (uint16_t)(strength / 1250u);
-				g_msgArgTable[1] = 8;
-				msg_emitInFlightMessage(MSG_FFEEDBACK_CENTERING, (int)playerIdx);
-				break;
-			}
-			case 136:
-				g_sw3dSkipOddScanlines = g_sw3dSkipOddScanlines == 0;
-				break;
-			case 143:
+				case 136:
+					g_sw3dSkipOddScanlines = g_sw3dSkipOddScanlines == 0;
+					break;
+				case 143:
+#ifdef XWA_MODERN
+					XwaFlightPauseTask_Request(playerIdx);
+#else
 				if (g_flightPlayerCount == 1) {
 					if (g_filmPlaybackMode || g_filmRecording) {
 						g_actionKey = KEY_NONE;
@@ -12239,53 +12138,55 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						sub_4D4640();
 					}
 				}
-				break;
-			case 149:
-				fsfx_PlaySound(68, 0xffffu, playerIdx);
-				msg_emitInFlightMessage(MSG_VERSION, (int)playerIdx);
-				break;
-			case 232:
-				if (!g_filmPlaybackMode) {
-					fsfx_PlaySound(68, 0xffffu, playerIdx);
-					FlightScreenshot_Capture();
-				}
-				break;
-			case 131:
-				if (!g_filmPlaybackMode && !g_filmRecording) {
-					g_flightGraphicsDetailPreset = (uint8_t)(g_flightGraphicsDetailPreset + 1);
-					if (g_flightGraphicsDetailPreset >= 4u) {
-						g_flightGraphicsDetailPreset = 0;
-					}
-					Flight_ApplyGraphicsDetailPreset(g_flightGraphicsDetailPreset);
-					msg_emitInFlightMessage((uint16_t)(g_flightGraphicsDetailPreset + 109), (int)playerIdx);
-					fsfx_PlaySound(68, 0xffffu, playerIdx);
-				}
-				break;
-			case 140:
-				g_unusedFlightAction140ToggleFlag = g_unusedFlightAction140ToggleFlag == 0;
-				break;
-			case 146:
-				if (g_flightSystemMessagesEnabled) {
-					g_flightSystemMessagesEnabled = 0;
-					msg_emitInFlightMessage(MSG_SYSTEMSGS_DISABLED, (int)playerIdx);
-				} else {
-					g_flightSystemMessagesEnabled = 1;
-					msg_emitInFlightMessage(MSG_SYSTEMSGS_ENABLED, (int)playerIdx);
-				}
-				break;
-			case KEY_SCROLL_LOCK:
-				if (!g_players[playerIdx].currentSeatIdx && g_flightPlayerCount == 1 && !g_filmPlaybackMode) {
-					uint8_t oldEnabled = g_padlockMouseLookEnabled;
-					g_padlockMouseLookEnabled = oldEnabled == 0;
-					if (!oldEnabled) {
-						g_padlockMouseLookIgnoreNextDelta = 1;
-					}
-				}
-				break;
-			default:
-				break;
-		}
 #endif
+					break;
+				case 149:
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_VERSION, (int)playerIdx);
+					break;
+				case 232:
+					if (!g_filmPlaybackMode) {
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+						FlightScreenshot_Capture();
+					}
+					break;
+				case 131:
+					if (!g_filmPlaybackMode && !g_filmRecording) {
+						g_flightGraphicsDetailPreset = (uint8_t)(g_flightGraphicsDetailPreset + 1);
+						if (g_flightGraphicsDetailPreset >= 4u) {
+							g_flightGraphicsDetailPreset = 0;
+						}
+						Flight_ApplyGraphicsDetailPreset(g_flightGraphicsDetailPreset);
+						msg_emitInFlightMessage((uint16_t)(g_flightGraphicsDetailPreset + 109),
+												(int)playerIdx);
+						fsfx_PlaySound(68, 0xffffu, playerIdx);
+					}
+					break;
+				case 140:
+					g_unusedFlightAction140ToggleFlag = g_unusedFlightAction140ToggleFlag == 0;
+					break;
+				case 146:
+					if (g_flightSystemMessagesEnabled) {
+						g_flightSystemMessagesEnabled = 0;
+						msg_emitInFlightMessage(MSG_SYSTEMSGS_DISABLED, (int)playerIdx);
+					} else {
+						g_flightSystemMessagesEnabled = 1;
+						msg_emitInFlightMessage(MSG_SYSTEMSGS_ENABLED, (int)playerIdx);
+					}
+					break;
+				case KEY_SCROLL_LOCK:
+					if (!g_players[playerIdx].currentSeatIdx && g_flightPlayerCount == 1 &&
+						!g_filmPlaybackMode) {
+						uint8_t oldEnabled = g_padlockMouseLookEnabled;
+						g_padlockMouseLookEnabled = oldEnabled == 0;
+						if (!oldEnabled) {
+							g_padlockMouseLookIgnoreNextDelta = 1;
+						}
+					}
+					break;
+				default:
+					break;
+			}
 		DInput_ReadKeyboardState();
 		/* The keyboard look actions, keypad 2, 4, 5, 6 and 8 by default. */
 #ifdef XWA_MODERN
@@ -12444,27 +12345,75 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			!g_players[playerIdx].hasCheckpointFlag &&
 			g_objectTable[g_players[playerIdx].objectIndex].objectType == OBJ_None) {
 			int partner;
+			int connectedCount;
+			unsigned int i;
 
 			Mission_ProcessFlightGroupWaveCompletion(g_players[playerIdx].boundFlightGroupIdx);
 			if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH ||
 				Player_BindToAvailableCraft(playerIdx, 0xffffu, 0, 0)) {
 				Player_EndFlightParticipation((int)playerIdx);
 				if (playerIdx != (unsigned int)g_localPlayer) {
-					Flight_UpdateEntity_NotifyPlayerNoMore(playerIdx);
+					msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+					msg_emitInFlightMessage(MSG_PLAYER_NO_MORE, g_localPlayer);
+					connectedCount = 0;
+					for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+						if (g_players[i].connectedFlag == 1) {
+							++connectedCount;
+						}
+					}
+					if (g_players[g_localPlayer].connectedFlag == 1) {
+						if (connectedCount == 1) {
+							msg_emitInFlightMessage(MSG_1_PLAYER, g_localPlayer);
+						} else {
+							g_msgArgTable[0] = (uint16_t)connectedCount;
+							msg_emitInFlightMessage(MSG_MORE_PLAYERS, g_localPlayer);
+						}
+					}
 				}
-				partner = Flight_UpdateEntity_FindCheckpointPartner(playerIdx);
+				for (partner = 0; partner < XWA_PLAYER_COUNT; ++partner) {
+					if (partner != (int)playerIdx && g_players[partner].connectedFlag &&
+						g_players[partner].hasCheckpointFlag &&
+						g_players[partner].boundFlightGroupIdx == g_players[playerIdx].boundFlightGroupIdx) {
+						goto ended_partner_found;
+					}
+				}
+				partner = -1;
+			ended_partner_found:
 				if (partner != -1) {
 					Player_EndFlightParticipation(partner);
 					if (partner != g_localPlayer) {
-						Flight_UpdateEntity_NotifyPlayerNoMore((unsigned int)partner);
+						msg_addMessagePtr(0, NetSession_GetPlayerName(partner));
+						msg_emitInFlightMessage(MSG_PLAYER_NO_MORE, g_localPlayer);
+						connectedCount = 0;
+						for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+							if (g_players[i].connectedFlag == 1) {
+								++connectedCount;
+							}
+						}
+						if (g_players[g_localPlayer].connectedFlag == 1) {
+							if (connectedCount == 1) {
+								msg_emitInFlightMessage(MSG_1_PLAYER, g_localPlayer);
+							} else {
+								g_msgArgTable[0] = (uint16_t)connectedCount;
+								msg_emitInFlightMessage(MSG_MORE_PLAYERS, g_localPlayer);
+							}
+						}
 					}
 				}
 			} else {
 				if (playerIdx == (unsigned int)g_localPlayer) {
 					msg_emitLocalPlayerCraftMessage(MSG_PREVIOUS_DESTROYED);
 				}
-				partner = Flight_UpdateEntity_FindCheckpointPartner(playerIdx);
-				if (partner == g_localPlayer) {
+				for (partner = 0; partner < XWA_PLAYER_COUNT; ++partner) {
+					if (partner != (int)playerIdx && g_players[partner].connectedFlag &&
+						g_players[partner].hasCheckpointFlag &&
+						g_players[partner].boundFlightGroupIdx == g_players[playerIdx].boundFlightGroupIdx) {
+						goto rebound_partner_found;
+					}
+				}
+				partner = -1;
+			rebound_partner_found:
+				if (partner != -1 && partner == g_localPlayer) {
 					msg_emitLocalPlayerCraftMessage(MSG_PREVIOUS_DESTROYED);
 				}
 			}
@@ -12496,14 +12445,18 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				}
 			} else {
 				if (savedTargetKeyMods == 2 && g_players[playerIdx].keyModsHoldTimer < 59u) {
-					int target = 0xffff;
+					uint16_t target;
+
 					if (g_players[playerIdx].mapCameraState) {
-						target = FlightMap_PickObjectNearestScreenCenter((int)playerIdx);
+						target = (uint16_t)FlightMap_PickObjectNearestScreenCenter((int)playerIdx);
+						if (target != 0xffffu) {
+							Player_SetTarget(target, (int)playerIdx);
+						}
 					} else if (!g_players[playerIdx].viewState.playerInputBlocked) {
-						target = Player_PickTargetInSight((int)playerIdx);
-					}
-					if ((uint16_t)target != 0xffffu) {
-						Player_SetTarget(target, (int)playerIdx);
+						target = (uint16_t)Player_PickTargetInSight((int)playerIdx);
+						if (target != 0xffffu) {
+							Player_SetTarget(target, (int)playerIdx);
+						}
 					}
 				}
 				g_players[playerIdx].savedKeyMods = g_flightKeyMods;
@@ -12530,6 +12483,9 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 		}
 #endif
 	} else {
+		unsigned int dst;
+		int emit;
+
 		switch (g_currentActionKey) {
 			case KEY_ESCAPE:
 				g_players[playerIdx].msgTypeId = 0;
@@ -12541,8 +12497,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					g_players[playerIdx].msgTypeId = 1;
 				}
 				msg_addMessagePtr(0, g_players[playerIdx].msgText);
-				msg_emitInFlightMessage((uint16_t)(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE),
-										(int)playerIdx);
+				msg_emitInFlightMessage(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE, (int)playerIdx);
 				break;
 			case KEY_BACKSPACE:
 				if (g_players[playerIdx].msgLength) {
@@ -12551,23 +12506,69 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					g_players[playerIdx].msgText[g_players[playerIdx].msgLength + 1] = '\0';
 				}
 				msg_addMessagePtr(0, g_players[playerIdx].msgText);
-				msg_emitInFlightMessage((uint16_t)(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE),
-										(int)playerIdx);
+				msg_emitInFlightMessage(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE, (int)playerIdx);
 				break;
 			case KEY_ENTER:
 				g_players[playerIdx].msgText[g_players[playerIdx].msgLength] = '\0';
-				Flight_UpdateEntity_SendTypedMessage(playerIdx, g_players[playerIdx].msgText);
+				msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+				msg_addMessagePtr(1, g_players[playerIdx].msgText);
+				for (dst = 0; dst < XWA_PLAYER_COUNT; ++dst) {
+					if (g_players[dst].connectedFlag) {
+						emit = 0;
+						g_msgSenderIff = 3;
+						if (g_players[playerIdx].msgTypeId == 1) {
+							if (g_players[playerIdx].playerIff == g_players[dst].playerIff) {
+								emit = 1;
+							}
+						} else if (g_players[playerIdx].msgTypeId == 2) {
+							if (g_players[playerIdx].playerIff != g_players[dst].playerIff &&
+								!g_missionTeams[(uint16_t)g_players[dst].playerIff]
+									 .allies[(uint16_t)g_players[playerIdx].playerIff]) {
+								emit = 1;
+							}
+						} else {
+							emit = 1;
+						}
+						if (emit) {
+							msg_emitInFlightMessage(MSG_PLAYER_MESSAGE, (int)dst);
+						}
+					}
+				}
+				g_players[playerIdx].msgTypeId = 0;
+				msg_emitInFlightMessage(MSG_MESSAGE_SENT, (int)playerIdx);
 				break;
 			case KEY_ALT_1:
 			case KEY_ALT_2:
 			case KEY_ALT_3:
-			case KEY_ALT_4: {
-				unsigned int tauntIdx = (unsigned int)g_currentActionKey - 155u;
+			case KEY_ALT_4:
 				g_players[playerIdx].msgText[g_players[playerIdx].msgLength] = '\0';
-				Flight_UpdateEntity_SendTypedMessage(playerIdx,
-													 &g_playerTauntText[playerIdx][tauntIdx * 70u]);
+				msg_addMessagePtr(0, NetSession_GetPlayerName((int)playerIdx));
+				msg_addMessagePtr(1, &g_playerTauntText[playerIdx][(g_currentActionKey - KEY_ALT_1) * 70]);
+				for (dst = 0; dst < XWA_PLAYER_COUNT; ++dst) {
+					if (g_players[dst].connectedFlag) {
+						emit = 0;
+						g_msgSenderIff = 3;
+						if (g_players[playerIdx].msgTypeId == 1) {
+							if (g_players[playerIdx].playerIff == g_players[dst].playerIff) {
+								emit = 1;
+							}
+						} else if (g_players[playerIdx].msgTypeId == 2) {
+							if (g_players[playerIdx].playerIff != g_players[dst].playerIff &&
+								!g_missionTeams[(uint16_t)g_players[dst].playerIff]
+									 .allies[(uint16_t)g_players[playerIdx].playerIff]) {
+								emit = 1;
+							}
+						} else {
+							emit = 1;
+						}
+						if (emit) {
+							msg_emitInFlightMessage(MSG_PLAYER_MESSAGE, (int)dst);
+						}
+					}
+				}
+				g_players[playerIdx].msgTypeId = 0;
+				msg_emitInFlightMessage(MSG_MESSAGE_SENT, (int)playerIdx);
 				break;
-			}
 			default:
 				if (g_currentActionKey) {
 					if (g_players[playerIdx].msgLength < 48u) {
@@ -12583,8 +12584,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					break;
 				}
 				msg_addMessagePtr(0, g_players[playerIdx].msgText);
-				msg_emitInFlightMessage((uint16_t)(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE),
-										(int)playerIdx);
+				msg_emitInFlightMessage(g_players[playerIdx].msgTypeId + MSG_PLAYER_MESSAGE, (int)playerIdx);
 				break;
 		}
 	}
@@ -12603,39 +12603,43 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 	if (g_players[playerIdx].viewState.playerInputBlocked || g_players[playerIdx].mapCameraState) {
 		do {
-			PlayerViewState* view = &g_players[playerIdx].viewState;
-			uint8_t mapState = g_players[playerIdx].mapCameraState;
 			int16_t yawDelta;
 			int16_t pitchDelta;
 			int16_t zoomMode;
 			int16_t step;
 
-			if (mapState) {
-				if ((mapState & 0x80u) == 0) {
-					uint8_t timer = (uint8_t)(mapState & 0x7fu);
-					if (timer > 1u && !g_flightSimSideEffectsSuppressed) {
-						if (timer <= (uint16_t)g_elapsedTicks) {
-							timer = (uint8_t)((uint16_t)g_elapsedTicks + 1u);
+			if (g_players[playerIdx].mapCameraState) {
+				int16_t timer;
+
+				timer = (int16_t)(g_players[playerIdx].mapCameraState & 0x7f);
+				if (g_players[playerIdx].mapCameraState & 0x80) {
+					if (timer < 127) {
+						if (!g_flightSimSideEffectsSuppressed) {
+							if (timer + g_elapsedTicks > 127) {
+								timer = (int16_t)(127 - g_elapsedTicks);
+							}
+							timer += g_elapsedTicks;
+							g_players[playerIdx].mapCameraState = (uint8_t)(timer | 0x80);
 						}
-						g_players[playerIdx].mapCameraState = (uint8_t)(timer - (uint16_t)g_elapsedTicks);
+					} else {
+						if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+							g_players[playerIdx].viewState.savedTargetX =
+								g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].world_x;
+							g_players[playerIdx].viewState.savedTargetY =
+								g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].world_y;
+							g_players[playerIdx].viewState.savedTargetZ =
+								g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].world_z;
+							g_players[playerIdx].viewState.savedTargetZ +=
+								g_players[playerIdx].viewState.cameraDistance;
+						}
+						g_players[playerIdx].viewState.cameraFocusObjIdx = 0xffff;
 					}
-				} else {
-					uint8_t timer = (uint8_t)(mapState & 0x7fu);
-					if (timer >= 127u) {
-						if (view->cameraFocusObjIdx != 0xffff) {
-							view->savedTargetX = g_objectTable[view->cameraFocusObjIdx].world_x;
-							view->savedTargetY = g_objectTable[view->cameraFocusObjIdx].world_y;
-							view->savedTargetZ =
-								g_objectTable[view->cameraFocusObjIdx].world_z + view->cameraDistance;
-						}
-						view->cameraFocusObjIdx = 0xffff;
-					} else if (!g_flightSimSideEffectsSuppressed) {
-						if ((uint16_t)g_elapsedTicks + timer > 127u) {
-							timer = (uint8_t)(127u - (uint16_t)g_elapsedTicks);
-						}
-						g_players[playerIdx].mapCameraState =
-							(uint8_t)(((uint16_t)g_elapsedTicks + timer) | 0x80u);
+				} else if (timer > 1 && !g_flightSimSideEffectsSuppressed) {
+					if (timer <= g_elapsedTicks) {
+						timer = (int16_t)(g_elapsedTicks + 1);
 					}
+					timer -= g_elapsedTicks;
+					g_players[playerIdx].mapCameraState = (uint8_t)timer;
 				}
 			}
 
@@ -12648,14 +12652,16 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					g_scaledInputPitch = 0;
 				}
 #else
-				int yawMagnitude = g_scaledInputYaw;
-				int pitchMagnitude = g_scaledInputPitch;
+				int16_t yawMagnitude;
+				int16_t pitchMagnitude;
 
-				if ((uint16_t)g_scaledInputYaw >= 0x8000u) {
-					yawMagnitude = (int16_t)-g_scaledInputYaw;
+				yawMagnitude = g_scaledInputYaw;
+				pitchMagnitude = g_scaledInputPitch;
+				if (yawMagnitude < 0) {
+					yawMagnitude = (int16_t)-yawMagnitude;
 				}
-				if ((uint16_t)g_scaledInputPitch >= 0x8000u) {
-					pitchMagnitude = (int16_t)-g_scaledInputPitch;
+				if (pitchMagnitude < 0) {
+					pitchMagnitude = (int16_t)-pitchMagnitude;
 				}
 				if (yawMagnitude < 128) {
 					g_scaledInputYaw = 0;
@@ -12668,35 +12674,35 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			yawDelta = (int16_t)MATH2_ABoverC32(g_scaledInputYaw, (uint16_t)g_elapsedTicks, 236);
 			pitchDelta = (int16_t)MATH2_ABoverC32(g_scaledInputPitch, (uint16_t)g_elapsedTicks, 236);
 
-			if (g_players[playerIdx].mapCameraState & 0x80u) {
-				int panScale = (view->savedTargetZ >> 14) + 1;
-				view->savedTargetX += yawDelta * panScale;
-				view->savedTargetY += pitchDelta * panScale;
-			} else {
-				if (view->cameraFocusObjIdx == 0xffff) {
-					if (pitchDelta || yawDelta) {
-						FlightView_RotateViewByInput(pitchDelta, (int16_t)-yawDelta, (int)playerIdx);
-					}
-				} else {
-					view->hudAimY = (uint16_t)(view->hudAimY + (uint16_t)yawDelta);
-					view->hudAimX = (uint16_t)(view->hudAimX + (uint16_t)pitchDelta);
-				}
+			if (g_players[playerIdx].mapCameraState & 0x80) {
+				g_players[playerIdx].viewState.savedTargetX +=
+					((g_players[playerIdx].viewState.savedTargetZ >> 14) + 1) * yawDelta;
+				g_players[playerIdx].viewState.savedTargetY +=
+					((g_players[playerIdx].viewState.savedTargetZ >> 14) + 1) * pitchDelta;
+			} else if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+				g_players[playerIdx].viewState.hudAimY += yawDelta;
+				g_players[playerIdx].viewState.hudAimX += pitchDelta;
+			} else if (pitchDelta || yawDelta) {
+				FlightView_RotateViewByInput(pitchDelta, -yawDelta, (int)playerIdx);
 			}
 
 			zoomMode = (int16_t)(g_flightKeyMods & 0x0f);
 			if (zoomMode != 1 && zoomMode != 2) {
-				if (g_players[playerIdx].mapCameraState && view->cameraDistanceStep > 0x100u) {
+				if (g_players[playerIdx].mapCameraState &&
+					g_players[playerIdx].viewState.cameraDistanceStep > 0x100u) {
 #ifdef XWA_MODERN
-					view->cameraDistanceStep =
-						(uint16_t)(view->cameraDistanceStep -
-								   Flight_ModernScaleMapCameraStep((view->cameraDistanceStep >> 3) + 32,
-																   playerIdx, -1));
+					g_players[playerIdx].viewState.cameraDistanceStep =
+						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep -
+								   Flight_ModernScaleMapCameraStep(
+									   (g_players[playerIdx].viewState.cameraDistanceStep >> 3) + 32,
+									   playerIdx, -1));
 #else
-					view->cameraDistanceStep =
-						(uint16_t)(view->cameraDistanceStep - (view->cameraDistanceStep >> 3) - 32);
+					g_players[playerIdx].viewState.cameraDistanceStep =
+						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep -
+								   (g_players[playerIdx].viewState.cameraDistanceStep >> 3) - 32);
 #endif
 				} else {
-					view->cameraDistanceStep = 32;
+					g_players[playerIdx].viewState.cameraDistanceStep = 32;
 #ifdef XWA_MODERN
 					Flight_ModernResetMapCameraStep(playerIdx);
 #endif
@@ -12706,57 +12712,66 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 					Flight_ModernResetMapCameraStep(playerIdx);
 #endif
-					if ((view->savedTargetZ & ~1) <= 57344) {
-						view->cameraDistanceStep = (uint16_t)(view->savedTargetZ >> 1);
+					if ((g_players[playerIdx].viewState.savedTargetZ & ~1) > 57344) {
+						g_players[playerIdx].viewState.cameraDistanceStep = 28672;
 					} else {
-						view->cameraDistanceStep = 28672;
+						g_players[playerIdx].viewState.cameraDistanceStep =
+							(uint16_t)(g_players[playerIdx].viewState.savedTargetZ >> 1);
 					}
-					if (view->cameraDistanceStep < 0x800u) {
-						view->cameraDistanceStep = 0x800;
+					if (g_players[playerIdx].viewState.cameraDistanceStep < 0x800u) {
+						g_players[playerIdx].viewState.cameraDistanceStep = 0x800;
 					}
 				} else if (g_players[playerIdx].mapCameraState == 1) {
-					if (view->cameraFocusObjIdx != 0xffff) {
+					if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 #ifdef XWA_MODERN
 						Flight_ModernResetMapCameraStep(playerIdx);
 #endif
-						if ((view->cameraDistance & ~1) <= 57344) {
-							view->cameraDistanceStep = (uint16_t)(view->cameraDistance >> 1);
+						if ((g_players[playerIdx].viewState.cameraDistance & ~1) > 57344) {
+							g_players[playerIdx].viewState.cameraDistanceStep = 28672;
 						} else {
-							view->cameraDistanceStep = 28672;
+							g_players[playerIdx].viewState.cameraDistanceStep =
+								(uint16_t)(g_players[playerIdx].viewState.cameraDistance >> 1);
 						}
-						if (view->cameraDistanceStep < 0x100u) {
-							view->cameraDistanceStep = 0x100;
+						if (g_players[playerIdx].viewState.cameraDistanceStep < 0x100u) {
+							g_players[playerIdx].viewState.cameraDistanceStep = 0x100;
 						}
-					} else if (view->aimTargetIdx != 0xffff) {
+					} else if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
 #ifdef XWA_MODERN
 						Flight_ModernResetMapCameraStep(playerIdx);
 #endif
 						int dist = collide_roughdistance3d(
-							g_objectTable[view->aimTargetIdx].world_x - view->savedTargetX,
-							g_objectTable[view->aimTargetIdx].world_y - view->savedTargetY,
-							g_objectTable[view->aimTargetIdx].world_z - view->savedTargetZ);
-						if (dist <= 28672) {
-							view->cameraDistanceStep = (uint16_t)dist;
+							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x -
+								g_players[playerIdx].viewState.savedTargetX,
+							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_y -
+								g_players[playerIdx].viewState.savedTargetY,
+							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_z -
+								g_players[playerIdx].viewState.savedTargetZ);
+						if (dist > 28672) {
+							g_players[playerIdx].viewState.cameraDistanceStep = 28672;
 						} else {
-							view->cameraDistanceStep = 28672;
+							g_players[playerIdx].viewState.cameraDistanceStep = (uint16_t)dist;
 						}
-						if (view->cameraDistanceStep < 0x400u) {
-							view->cameraDistanceStep = 0x400;
+						if (g_players[playerIdx].viewState.cameraDistanceStep < 0x400u) {
+							g_players[playerIdx].viewState.cameraDistanceStep = 0x400;
 						}
 					} else {
 #ifdef XWA_MODERN
-						view->cameraDistanceStep =
-							(uint16_t)(view->cameraDistanceStep +
+						g_players[playerIdx].viewState.cameraDistanceStep =
+							(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
 									   Flight_ModernScaleMapCameraStep(
-										   ((uint16_t)(view->cameraDistanceStep + 32) >> 3) + 32, playerIdx,
-										   1));
+										   ((uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
+													   32) >>
+											3) +
+											   32,
+										   playerIdx, 1));
 #else
-						view->cameraDistanceStep =
-							(uint16_t)(((uint16_t)(view->cameraDistanceStep + 32) >> 3) +
-									   view->cameraDistanceStep + 32);
+						g_players[playerIdx].viewState.cameraDistanceStep =
+							(uint16_t)(((uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep + 32) >>
+										3) +
+									   g_players[playerIdx].viewState.cameraDistanceStep + 32);
 #endif
-						if (view->cameraDistanceStep > 0x4000u) {
-							view->cameraDistanceStep = 0x4000;
+						if (g_players[playerIdx].viewState.cameraDistanceStep > 0x4000u) {
+							g_players[playerIdx].viewState.cameraDistanceStep = 0x4000;
 #ifdef XWA_MODERN
 							Flight_ModernResetMapCameraStep(playerIdx);
 #endif
@@ -12764,13 +12779,15 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					}
 				} else {
 #ifdef XWA_MODERN
-					view->cameraDistanceStep = (uint16_t)(view->cameraDistanceStep +
-														  Flight_ModernScaleMapCameraStep(32, playerIdx, 1));
+					g_players[playerIdx].viewState.cameraDistanceStep =
+						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
+								   Flight_ModernScaleMapCameraStep(32, playerIdx, 1));
 #else
-					view->cameraDistanceStep = (uint16_t)(view->cameraDistanceStep + 32);
+					g_players[playerIdx].viewState.cameraDistanceStep =
+						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep + 32);
 #endif
-					if (view->cameraDistanceStep > 0x400u) {
-						view->cameraDistanceStep = 0x400;
+					if (g_players[playerIdx].viewState.cameraDistanceStep > 0x400u) {
+						g_players[playerIdx].viewState.cameraDistanceStep = 0x400;
 #ifdef XWA_MODERN
 						Flight_ModernResetMapCameraStep(playerIdx);
 #endif
@@ -12779,106 +12796,174 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 				if (zoomMode == 1) {
 					if (!g_players[playerIdx].mapCameraState) {
-						step = (int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-														(uint16_t)g_elapsedTicks, 236);
-						view->cameraDistance -= step;
-						if (view->cameraDistance < 80) {
-							view->cameraDistance = 80;
+						step = (int16_t)MATH2_ABoverC32(
+							(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+							(uint16_t)g_elapsedTicks, 236);
+						g_players[playerIdx].viewState.cameraDistance -= step;
+						if (g_players[playerIdx].viewState.cameraDistance < 80) {
+							g_players[playerIdx].viewState.cameraDistance = 80;
 						}
-					} else if (view->cameraFocusObjIdx != 0xffff) {
+					} else if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 						int minDist;
-						step = (int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-														(uint16_t)g_elapsedTicks, 236);
-						view->cameraDistance -= step;
-						minDist = g_objectTypes[(uint16_t)g_objectTable[view->cameraFocusObjIdx].objectType]
-									  .maxBoundsExtent +
-								  512;
-						if (view->cameraDistance < minDist) {
-							view->cameraDistance = minDist;
+						step = (int16_t)MATH2_ABoverC32(
+							(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+							(uint16_t)g_elapsedTicks, 236);
+						g_players[playerIdx].viewState.cameraDistance -= step;
+						minDist =
+							g_objectTypes[(uint16_t)
+											  g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]
+												  .objectType]
+								.maxBoundsExtent +
+							512;
+						if (g_players[playerIdx].viewState.cameraDistance < minDist) {
+							g_players[playerIdx].viewState.cameraDistance = minDist;
 						}
 					} else {
-						FVIEW_BuildCameraOrient(0, (int16_t)view->viewPitch, (int16_t)view->viewYaw, 0,
-												view->aimTargetIdx == 0xffff ? (int16_t)view->hudAimX : 0,
-												view->aimTargetIdx == 0xffff ? (int16_t)view->hudAimY : 0,
+						FVIEW_BuildCameraOrient(0, (int16_t)g_players[playerIdx].viewState.viewPitch,
+												(int16_t)g_players[playerIdx].viewState.viewYaw, 0,
+												g_players[playerIdx].viewState.aimTargetIdx == 0xffff
+													? (int16_t)g_players[playerIdx].viewState.hudAimX
+													: 0,
+												g_players[playerIdx].viewState.aimTargetIdx == 0xffff
+													? (int16_t)g_players[playerIdx].viewState.hudAimY
+													: 0,
 												NULL, (int)playerIdx);
-						view->savedTargetX +=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetX +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_X);
-						view->savedTargetY +=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetY +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_Y);
-						view->savedTargetZ +=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetZ +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_Z);
-						if (view->aimTargetIdx != 0xffff) {
+						if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
 							int targetDistance = collide_roughdistance3d(
-								g_objectTable[view->aimTargetIdx].world_x - view->savedTargetX,
-								g_objectTable[view->aimTargetIdx].world_y - view->savedTargetY,
-								g_objectTable[view->aimTargetIdx].world_z - view->savedTargetZ);
+								g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x -
+									g_players[playerIdx].viewState.savedTargetX,
+								g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_y -
+									g_players[playerIdx].viewState.savedTargetY,
+								g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_z -
+									g_players[playerIdx].viewState.savedTargetZ);
 							if (targetDistance <
-								g_objectTypes[(uint16_t)g_objectTable[view->aimTargetIdx].objectType]
+								g_objectTypes[(uint16_t)
+												  g_objectTable[g_players[playerIdx].viewState.aimTargetIdx]
+													  .objectType]
 										.maxBoundsExtent +
 									512) {
 #ifdef XWA_MODERN
 								int correction =
 									targetDistance -
-									g_objectTypes[(uint16_t)g_objectTable[view->aimTargetIdx].objectType]
-										.maxBoundsExtent -
+									g_objectTypes
+										[(uint16_t)g_objectTable[g_players[playerIdx].viewState.aimTargetIdx]
+											 .objectType]
+											.maxBoundsExtent -
 									512;
 #else
 								int correction =
 									targetDistance -
-									g_objectTypes[(uint16_t)g_objectTable[view->cameraFocusObjIdx].objectType]
+									g_objectTypes[(uint16_t)g_objectTable[g_players[playerIdx]
+																			  .viewState.cameraFocusObjIdx]
+													  .objectType]
 										.maxBoundsExtent -
 									512;
 #endif
-								view->savedTargetX += Math_MulQ15(correction, g_camMatR2_X);
-								view->savedTargetY += Math_MulQ15(correction, g_camMatR2_Y);
-								view->savedTargetZ += Math_MulQ15(correction, g_camMatR2_Z);
+								g_players[playerIdx].viewState.savedTargetX +=
+									Math_MulQ15(correction, g_camMatR2_X);
+								g_players[playerIdx].viewState.savedTargetY +=
+									Math_MulQ15(correction, g_camMatR2_Y);
+								g_players[playerIdx].viewState.savedTargetZ +=
+									Math_MulQ15(correction, g_camMatR2_Z);
 							}
 						}
-						if (g_players[playerIdx].mapCameraState > 1u && view->savedTargetZ < 80) {
-							view->savedTargetZ = 80;
+						if (g_players[playerIdx].mapCameraState > 1u &&
+							g_players[playerIdx].viewState.savedTargetZ < 80) {
+							g_players[playerIdx].viewState.savedTargetZ = 80;
 						}
-						Flight_UpdateEntity_ClampMapTarget(view);
+						if (g_players[playerIdx].viewState.savedTargetX < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetX = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetX > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetX = 0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetY < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetY = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetY > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetY = 0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetZ < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetZ = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetZ > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetZ = 0x1000000;
+						}
 					}
 				} else {
 					if (!g_players[playerIdx].mapCameraState) {
-						step = (int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-														(uint16_t)g_elapsedTicks, 236);
-						view->cameraDistance += step;
-						if (view->cameraDistance > 0x2000) {
-							view->cameraDistance = 0x2000;
+						step = (int16_t)MATH2_ABoverC32(
+							(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+							(uint16_t)g_elapsedTicks, 236);
+						g_players[playerIdx].viewState.cameraDistance += step;
+						if (g_players[playerIdx].viewState.cameraDistance > 0x2000) {
+							g_players[playerIdx].viewState.cameraDistance = 0x2000;
 						}
-					} else if (view->cameraFocusObjIdx != 0xffff) {
-						step = (int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-														(uint16_t)g_elapsedTicks, 236);
-						view->cameraDistance += step;
+					} else if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
+						step = (int16_t)MATH2_ABoverC32(
+							(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+							(uint16_t)g_elapsedTicks, 236);
+						g_players[playerIdx].viewState.cameraDistance += step;
 					} else {
-						int16_t hudAimX = 0;
-						int16_t hudAimY = 0;
-						if (view->aimTargetIdx == 0xffff) {
-							hudAimX = (int16_t)view->hudAimX;
-							hudAimY = (int16_t)view->hudAimY;
+						if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
+							FVIEW_BuildCameraOrient(0, g_players[playerIdx].viewState.viewPitch,
+													g_players[playerIdx].viewState.viewYaw, 0, 0, 0, NULL,
+													(int)playerIdx);
+						} else {
+							FVIEW_BuildCameraOrient(0, g_players[playerIdx].viewState.viewPitch,
+													g_players[playerIdx].viewState.viewYaw, 0,
+													g_players[playerIdx].viewState.hudAimX,
+													g_players[playerIdx].viewState.hudAimY, NULL,
+													(int)playerIdx);
 						}
-						FVIEW_BuildCameraOrient(0, (int16_t)view->viewPitch, (int16_t)view->viewYaw, 0,
-												hudAimX, hudAimY, NULL, (int)playerIdx);
-						view->savedTargetX -=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetX -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_X);
-						view->savedTargetY -=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetY -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_Y);
-						view->savedTargetZ -=
-							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-																 (uint16_t)g_elapsedTicks, 236),
+						g_players[playerIdx].viewState.savedTargetZ -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32(
+											(int16_t)g_players[playerIdx].viewState.cameraDistanceStep,
+											(uint16_t)g_elapsedTicks, 236),
 										g_camMatR2_Z);
-						Flight_UpdateEntity_ClampMapTarget(view);
+						if (g_players[playerIdx].viewState.savedTargetX < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetX = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetX > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetX = 0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetY < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetY = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetY > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetY = 0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetZ < -0x1000000) {
+							g_players[playerIdx].viewState.savedTargetZ = -0x1000000;
+						}
+						if (g_players[playerIdx].viewState.savedTargetZ > 0x1000000) {
+							g_players[playerIdx].viewState.savedTargetZ = 0x1000000;
+						}
 					}
 				}
 			}
@@ -12889,17 +12974,17 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 	if (g_players[playerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE) {
 		CraftData* craft;
 		uint16_t throttleScale;
-		int swappedControls;
-		int powerMargin;
-		int powerScale;
+		uint16_t swappedControls;
+		int16_t powerMargin;
+		uint16_t powerScale;
 		uint16_t rollRate;
 		uint16_t pitchRate;
-		int yawTarget;
-		int rollTarget;
-		int pitchTargetLocal;
-		int rollWhole;
+		int16_t yawTarget;
+		int16_t rollTarget;
+		int16_t pitchTargetLocal;
+		uint16_t rollWhole;
 		uint16_t rollFrac;
-		int pitchWhole;
+		uint16_t pitchWhole;
 		uint16_t pitchFrac;
 
 		craft = g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft;
@@ -13014,20 +13099,91 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 		}
 
 		if (g_players[playerIdx].gap71_field16 == (int16_t)swappedControls) {
-			uint16_t smoothingStepScale = g_simStepScale;
+			int16_t delta;
+			int16_t step;
 #ifdef XWA_MODERN
+			uint16_t smoothingStepScale = g_simStepScale;
+
 			if (seatIdx >= 0 && !swappedControls && !g_players[playerIdx].viewState.externalCameraActive &&
 				XwaModernFlightTiming_IsHighRate()) {
-				/* Turret input is reset after aiming; retain the legacy eight-tick input response. */
+				/* The turret input is cleared after each aiming step, so keep the original response
+				   of eight ticks. */
 				smoothingStepScale = 236 / 8;
 			}
+#define FLIGHT_SMOOTHING_STEP_SCALE smoothingStepScale
+#else
+#define FLIGHT_SMOOTHING_STEP_SCALE g_simStepScale
 #endif
-			g_players[playerIdx].smoothedInputYaw = Flight_UpdateEntity_SmoothAxis(
-				g_players[playerIdx].smoothedInputYaw, yawTarget, smoothingStepScale);
-			g_players[playerIdx].smoothedInputPitch = Flight_UpdateEntity_SmoothAxis(
-				g_players[playerIdx].smoothedInputPitch, pitchTargetLocal, smoothingStepScale);
-			g_players[playerIdx].smoothedInputRoll = Flight_UpdateEntity_SmoothAxis(
-				g_players[playerIdx].smoothedInputRoll, rollTarget, smoothingStepScale);
+
+			delta = (int16_t)(yawTarget - g_players[playerIdx].smoothedInputYaw);
+			if (delta != 0) {
+				step = delta;
+				if (delta < 0) {
+					step = (int16_t)-step;
+				}
+				if (step < 8) {
+					g_players[playerIdx].smoothedInputYaw += delta;
+				} else {
+					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
+						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+						if (step == 0) {
+							step = 1;
+						}
+						step = (int16_t)(step * 4);
+					}
+					if (delta < 0) {
+						g_players[playerIdx].smoothedInputYaw -= step;
+					} else {
+						g_players[playerIdx].smoothedInputYaw += step;
+					}
+				}
+			}
+			delta = (int16_t)(pitchTargetLocal - g_players[playerIdx].smoothedInputPitch);
+			if (delta != 0) {
+				step = delta;
+				if (delta < 0) {
+					step = (int16_t)-step;
+				}
+				if (step < 8) {
+					g_players[playerIdx].smoothedInputPitch += delta;
+				} else {
+					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
+						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+						if (step == 0) {
+							step = 1;
+						}
+						step = (int16_t)(step * 4);
+					}
+					if (delta < 0) {
+						g_players[playerIdx].smoothedInputPitch -= step;
+					} else {
+						g_players[playerIdx].smoothedInputPitch += step;
+					}
+				}
+			}
+			delta = (int16_t)(rollTarget - g_players[playerIdx].smoothedInputRoll);
+			if (delta != 0) {
+				step = delta;
+				if (delta < 0) {
+					step = (int16_t)-step;
+				}
+				if (step < 8) {
+					g_players[playerIdx].smoothedInputRoll += delta;
+				} else {
+					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
+						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+						if (step == 0) {
+							step = 1;
+						}
+						step = (int16_t)(step * 4);
+					}
+					if (delta < 0) {
+						g_players[playerIdx].smoothedInputRoll -= step;
+					} else {
+						g_players[playerIdx].smoothedInputRoll += step;
+					}
+				}
+			}
 		} else {
 			g_players[playerIdx].smoothedInputYaw = 0;
 			g_players[playerIdx].smoothedInputRoll = 0;

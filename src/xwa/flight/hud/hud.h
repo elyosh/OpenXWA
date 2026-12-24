@@ -64,7 +64,7 @@ typedef char hud_in_flight_message_record_size[(sizeof(HudInFlightMessageRecord)
 typedef char player_flight_transient_timers_size[(sizeof(PlayerFlightTransientTimers) == 0x1A) ? 1 : -1];
 
 typedef struct HudElementEnabled {
-	unsigned char enabled;
+	signed char enabled;
 	unsigned char reserved[3];
 } HudElementEnabled;
 

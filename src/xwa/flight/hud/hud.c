@@ -6186,7 +6186,7 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 	FlightTexQuad quad;
 	FlightTexQuad chargeQuads[XWA_CRAFT_WEAPON_SLOT_COUNT];
 	CraftData* craft;
-	uint8_t* chargePtr;
+	int8_t* chargePtr;
 	int* anchorY;
 	uint16_t startWeapon;
 	uint16_t endWeapon;

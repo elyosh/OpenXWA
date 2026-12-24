@@ -152,7 +152,7 @@ typedef struct WarheadInventoryEntry {
 	uint16_t projectileTypeId;
 	uint8_t weaponType;
 	uint8_t weaponGroupIdx;
-	uint8_t laserCharge;
+	int8_t laserCharge;
 	uint8_t count;
 	int16_t turretRotBucket;
 	uint8_t lastFireMeshIdx;
