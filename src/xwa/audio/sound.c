@@ -13,10 +13,10 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/frontend_sound.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifndef XWA_MODERN
 #include <stdio.h>
@@ -261,20 +261,6 @@ uint8_t Sound_Init_Sound_Engine(void* hwnd) {
 	return 1;
 }
 
-static __inline int Sound_FindEffectByNameInline(const char* name, int soundCount) {
-	int soundId;
-
-	soundId = soundCount - 1;
-	while (soundId >= 0) {
-		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
-			break;
-		}
-		--soundId;
-	}
-
-	return soundId;
-}
-
 static __inline uint8_t Sound_StopOldestInstanceByName(const char* name) {
 	int soundId;
 
@@ -300,7 +286,7 @@ static __inline uint8_t Sound_UnloadEffectByName(const char* name) {
 		return 0;
 	}
 
-	soundId = Sound_FindEffectByNameInline(name, g_soundCount);
+	soundId = Sound_FindEffectByName(name);
 	if (soundId == -1) {
 		return 0;
 	}
@@ -492,8 +478,21 @@ void Sound_UnloadAllEffects(void) {
 	} while (defIndex >= 0);
 }
 
+// The original also inlines this function in Sound_UnloadAllEffects and Sound_Shutdown_Sound_Engine.
 // FUNCTION: XWA 0x4DC8C0
-int Sound_FindEffectByName(const char* name) { return Sound_FindEffectByNameInline(name, g_soundCount); }
+extern __inline int Sound_FindEffectByName(const char* name) {
+	int soundId;
+
+	soundId = g_soundCount - 1;
+	while (soundId >= 0) {
+		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
+			break;
+		}
+		--soundId;
+	}
+
+	return soundId;
+}
 
 #ifndef XWA_MODERN
 #pragma function(memcpy)
@@ -1171,13 +1170,13 @@ uint8_t Sound_PlayEffectNow(int soundId, int param2, int loop, int priority, int
 			if (mobj) {
 				if (mobj->moveVectorDirty) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
-					velX = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveX_Q15);
-					velY = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveY_Q15);
-					velZ = (float)Xwa_Q15Mul((int)mobj->speed, g_fviewMoveZ_Q15);
+					velX = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveX_Q15);
+					velY = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveY_Q15);
+					velZ = (float)Math_MulQ15((int)mobj->speed, g_fviewMoveZ_Q15);
 				} else {
-					velX = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveX);
-					velY = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveY);
-					velZ = (float)Xwa_Q15Mul((int)mobj->speed, mobj->moveZ);
+					velX = (float)Math_MulQ15((int)mobj->speed, mobj->moveX);
+					velY = (float)Math_MulQ15((int)mobj->speed, mobj->moveY);
+					velZ = (float)Math_MulQ15((int)mobj->speed, mobj->moveZ);
 				}
 				posX = (float)mobj->prevWorldX;
 				posY = (float)mobj->prevWorldY;
@@ -1321,7 +1320,7 @@ uint8_t Sound_FlushQueuedEffects(void) {
 }
 
 static inline void Sound_SetSpeedAlongDirection(float* output, int direction, uint16_t speed) {
-	*output = (float)Xwa_Q15MulReuseFirstSlot(direction, (int)speed);
+	*output = (float)Math_MulQ15(direction, (int)speed);
 }
 
 // FUNCTION: XWA 0x4DC930

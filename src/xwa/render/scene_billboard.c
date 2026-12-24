@@ -3,9 +3,9 @@
 #include "xwa/render/renderer_internal.h"
 
 #include "xwa/flight/flight.h"
-#include "xwa/math/fixed.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
@@ -212,7 +212,7 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 }
 
 static __inline int Backdrop_ScaleAxisComponent(int extent, int axisComponent) {
-	return Xwa_Q15MulReuseFirstSlot(axisComponent, extent);
+	return Math_MulQ15(axisComponent, extent);
 }
 
 static __inline int Backdrop_ComputeTextureAxisExtent(uint16_t texSize, uint16_t screenScale) {
@@ -3265,10 +3265,10 @@ void RenderBillboard_DrawRollAlignedObjectModel(uint16_t objectIndex) {
 		FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
 	}
 
-	sideDot = Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX, obj->mobj->cachedSideY,
-								obj->mobj->cachedSideZ);
-	upDot = Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX, obj->mobj->cachedUpY,
-							  obj->mobj->cachedUpZ);
+	sideDot = Math_Dot3Q15(obj->mobj->cachedSideX, obj->mobj->cachedSideY, obj->mobj->cachedSideZ, deltaX,
+						   deltaY, deltaZ);
+	upDot = Math_Dot3Q15(obj->mobj->cachedUpX, obj->mobj->cachedUpY, obj->mobj->cachedUpZ, deltaX, deltaY,
+						 deltaZ);
 
 	savedRoll = obj->roll;
 	obj->roll = (Q16Angle)(obj->roll + trig2_arctan(upDot, sideDot) - 0x4000u);

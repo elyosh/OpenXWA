@@ -1397,6 +1397,7 @@ static void FlightResources_LoadFileIntoBuffer(const char* fileName, uint8_t* ds
 }
 
 #ifndef XWA_MODERN
+// FUNCTION: XWA 0x433B40
 int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFail, int locationMode) {
 	int retryCount;
 	int16_t key;

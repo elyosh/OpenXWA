@@ -24,13 +24,13 @@
 #include "xwa/flight/yard.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/camera/exterior_hud.h"
 #include "xwa_runtime/models/articulation.h"
@@ -3591,9 +3591,9 @@ static __inline void Player_BackDeathCameraAwayFromObject(unsigned int playerIdx
 
 	modelForwardOffset =
 		((int16_t)g_modelDefs[modelIndex].boundSizeY << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) + 1;
-	g_players[playerIdx].viewState.savedTargetX -= Xwa_Q15Mul(mobj->cachedFwdX, modelForwardOffset);
-	g_players[playerIdx].viewState.savedTargetY -= Xwa_Q15Mul(mobj->cachedFwdY, modelForwardOffset);
-	g_players[playerIdx].viewState.savedTargetZ -= Xwa_Q15Mul(mobj->cachedFwdZ, modelForwardOffset);
+	g_players[playerIdx].viewState.savedTargetX -= Math_MulQ15(mobj->cachedFwdX, modelForwardOffset);
+	g_players[playerIdx].viewState.savedTargetY -= Math_MulQ15(mobj->cachedFwdY, modelForwardOffset);
+	g_players[playerIdx].viewState.savedTargetZ -= Math_MulQ15(mobj->cachedFwdZ, modelForwardOffset);
 }
 
 // FUNCTION: XWA 0x5064D0

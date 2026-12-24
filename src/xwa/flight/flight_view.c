@@ -13,6 +13,7 @@
 #include "xwa/flight/starfield.h"
 #include "xwa/flight/yard.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "aeron/log.h"
 #include "xwa_runtime/camera/camera_motion.h"
@@ -478,43 +479,19 @@ void FlightView_RenderCockpitModel(void) {
 		do {
 			int dot_Q15;
 
-			dot_Q15 = g_curMatR0_X;
-			dot_Q15 = dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-					  g_curMatR0_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-					  g_curMatR0_Z * g_directionalLights[lightIdx].worldDirZ_Q15;
-			if (dot_Q15 >= 0x40000000) {
-				dot_Q15 = 0x3fffffff;
-			}
-			if (dot_Q15 <= (int32_t)0xc0000000u) {
-				dot_Q15 = (int32_t)0xc0010000u;
-			}
-			dot_Q15 >>= 15;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
 			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-			dot_Q15 = g_curMatR2_X;
-			dot_Q15 = dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-					  g_curMatR2_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-					  g_curMatR2_Z * g_directionalLights[lightIdx].worldDirZ_Q15;
-			if (dot_Q15 >= 0x40000000) {
-				dot_Q15 = 0x3fffffff;
-			}
-			if (dot_Q15 <= (int32_t)0xc0000000u) {
-				dot_Q15 = (int32_t)0xc0010000u;
-			}
-			dot_Q15 >>= 15;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
 			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-			dot_Q15 = g_curMatR1_X;
-			dot_Q15 = dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
-					  g_curMatR1_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
-					  g_curMatR1_Z * g_directionalLights[lightIdx].worldDirZ_Q15;
-			if (dot_Q15 >= 0x40000000) {
-				dot_Q15 = 0x3fffffff;
-			}
-			if (dot_Q15 <= (int32_t)0xc0000000u) {
-				dot_Q15 = (int32_t)0xc0010000u;
-			}
-			dot_Q15 >>= 15;
+			dot_Q15 = Math_Dot3Q15Wrapped(
+				g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_directionalLights[lightIdx].worldDirX_Q15,
+				g_directionalLights[lightIdx].worldDirY_Q15, g_directionalLights[lightIdx].worldDirZ_Q15);
 			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 			++lightIdx;
 		} while (lightIdx < g_dirLightCount);
@@ -566,18 +543,18 @@ int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDur
 	predictedMoveY = 0;
 	predictedMoveZ = 0;
 	if (focusObj->mobj->velocityOverrideActive != 0) {
-		predictedMoveX = Xwa_Q15MulReuseFirstSlot(focusObj->mobj->velocityOverrideDirX,
-												  (int)focusObj->mobj->velocityOverrideSpeed);
-		predictedMoveY = Xwa_Q15MulReuseFirstSlot(focusObj->mobj->velocityOverrideDirY,
-												  (int)focusObj->mobj->velocityOverrideSpeed);
-		predictedMoveZ = Xwa_Q15MulReuseFirstSlot(focusObj->mobj->velocityOverrideDirZ,
-												  (int)focusObj->mobj->velocityOverrideSpeed);
+		predictedMoveX =
+			Math_MulQ15(focusObj->mobj->velocityOverrideDirX, (int)focusObj->mobj->velocityOverrideSpeed);
+		predictedMoveY =
+			Math_MulQ15(focusObj->mobj->velocityOverrideDirY, (int)focusObj->mobj->velocityOverrideSpeed);
+		predictedMoveZ =
+			Math_MulQ15(focusObj->mobj->velocityOverrideDirZ, (int)focusObj->mobj->velocityOverrideSpeed);
 	}
 
 	if (focusObj->mobj->velocityOverrideActive == 0 || focusObj->mobj->velocityOverrideDuration != 0) {
-		predictedMoveX += Xwa_Q15MulReuseFirstSlot(focusObj->mobj->moveX, moveScale);
-		predictedMoveY += Xwa_Q15MulReuseFirstSlot(focusObj->mobj->moveY, moveScale);
-		predictedMoveZ += Xwa_Q15MulReuseFirstSlot(focusObj->mobj->moveZ, moveScale);
+		predictedMoveX += Math_MulQ15(focusObj->mobj->moveX, moveScale);
+		predictedMoveY += Math_MulQ15(focusObj->mobj->moveY, moveScale);
+		predictedMoveZ += Math_MulQ15(focusObj->mobj->moveZ, moveScale);
 	}
 
 	g_players[player].viewState.viewRoll = focusObj->roll;
@@ -595,11 +572,11 @@ int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDur
 	g_players[player].viewState.savedTargetZ = savedMoveZ + focusObj->world_z;
 
 	g_players[player].viewState.savedTargetX -=
-		Xwa_Q15MulReuseFirstSlot(g_players[player].viewState.cameraDistance, g_camMatR2_X);
+		Math_MulQ15(g_players[player].viewState.cameraDistance, g_camMatR2_X);
 	g_players[player].viewState.savedTargetY -=
-		Xwa_Q15MulReuseFirstSlot(g_players[player].viewState.cameraDistance, g_camMatR2_Y);
+		Math_MulQ15(g_players[player].viewState.cameraDistance, g_camMatR2_Y);
 	g_players[player].viewState.savedTargetZ -=
-		Xwa_Q15MulReuseFirstSlot(g_players[player].viewState.cameraDistance, g_camMatR2_Z);
+		Math_MulQ15(g_players[player].viewState.cameraDistance, g_camMatR2_Z);
 
 	{
 		ObjectRecord* objectTable;
@@ -624,9 +601,9 @@ int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDur
 			g_curModelMaxExtent = halfExtent;
 		}
 
-		clearanceX = Xwa_Q15MulReuseFirstSlot(halfExtent, g_camMatR2_X);
-		clearanceY = Xwa_Q15MulReuseFirstSlot(g_curModelMaxExtent, g_camMatR2_Y);
-		clearanceZ = Xwa_Q15MulReuseFirstSlot(g_curModelMaxExtent, g_camMatR2_Z);
+		clearanceX = Math_MulQ15(halfExtent, g_camMatR2_X);
+		clearanceY = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Y);
+		clearanceZ = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Z);
 		if (extentShift != 0) {
 			clearanceX <<= extentShift;
 			clearanceY <<= extentShift;
@@ -728,12 +705,12 @@ void FlightView_UpdatePlaybackCamera(int playerIdx) {
 						g_players[playerIdx].viewState.savedTargetY = worldlocy;
 						g_players[playerIdx].viewState.savedTargetZ = worldlocz;
 
-						g_players[playerIdx].viewState.savedTargetX -= Xwa_Q15MulReuseFirstSlot(
-							g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
-						g_players[playerIdx].viewState.savedTargetY -= Xwa_Q15MulReuseFirstSlot(
-							g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
-						g_players[playerIdx].viewState.savedTargetZ -= Xwa_Q15MulReuseFirstSlot(
-							g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+						g_players[playerIdx].viewState.savedTargetX -=
+							Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+						g_players[playerIdx].viewState.savedTargetY -=
+							Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+						g_players[playerIdx].viewState.savedTargetZ -=
+							Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 
 						{
 							int extentShift;
@@ -758,9 +735,9 @@ void FlightView_UpdatePlaybackCamera(int playerIdx) {
 								g_curModelMaxExtent = halfExtent;
 							}
 
-							clearanceX = Xwa_Q15MulReuseFirstSlot(halfExtent, g_camMatR2_X);
-							clearanceY = Xwa_Q15MulReuseFirstSlot(g_curModelMaxExtent, g_camMatR2_Y);
-							clearanceZ = Xwa_Q15MulReuseFirstSlot(g_curModelMaxExtent, g_camMatR2_Z);
+							clearanceX = Math_MulQ15(halfExtent, g_camMatR2_X);
+							clearanceY = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Y);
+							clearanceZ = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Z);
 							if (extentShift != 0) {
 								clearanceX <<= extentShift;
 								clearanceY <<= extentShift;
@@ -968,11 +945,11 @@ void FlightView_UpdatePlayerCamera(int playerIdx) {
 				g_players[playerIdx].viewState.savedTargetZ = worldlocz;
 
 				g_players[playerIdx].viewState.savedTargetX -=
-					Xwa_Q15Mul(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+					Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
 				g_players[playerIdx].viewState.savedTargetY -=
-					Xwa_Q15Mul(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+					Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
 				g_players[playerIdx].viewState.savedTargetZ -=
-					Xwa_Q15Mul(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+					Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 
 				{
 					int extentShift;
@@ -997,9 +974,9 @@ void FlightView_UpdatePlayerCamera(int playerIdx) {
 						g_curModelMaxExtent = halfExtent;
 					}
 
-					clearanceX = Xwa_Q15Mul(halfExtent, g_camMatR2_X);
-					clearanceY = Xwa_Q15Mul(g_curModelMaxExtent, g_camMatR2_Y);
-					clearanceZ = Xwa_Q15Mul(g_curModelMaxExtent, g_camMatR2_Z);
+					clearanceX = Math_MulQ15(halfExtent, g_camMatR2_X);
+					clearanceY = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Y);
+					clearanceZ = Math_MulQ15(g_curModelMaxExtent, g_camMatR2_Z);
 					if (extentShift != 0) {
 						clearanceX <<= extentShift;
 						clearanceY <<= extentShift;
@@ -1385,12 +1362,12 @@ char FlightView_IsLensFlareSourceVisible(int worldX, int worldY, int worldZ) {
 		worldY = worldY - playerObj->world_y;
 		worldZ = worldZ - playerObj->world_z;
 
-		localSegmentStart[0] = (float)Xwa_Dot3Q15Inline(worldX, worldY, worldZ, mobj->cachedSideX,
-														mobj->cachedSideY, mobj->cachedSideZ);
-		localSegmentStart[1] = -(float)Xwa_Dot3Q15Inline(worldX, worldY, worldZ, mobj->cachedFwdX,
-														 mobj->cachedFwdY, mobj->cachedFwdZ);
-		localSegmentStart[2] = (float)Xwa_Dot3Q15Inline(worldX, worldY, worldZ, mobj->cachedUpX,
-														mobj->cachedUpY, mobj->cachedUpZ);
+		localSegmentStart[0] = (float)Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+												   worldX, worldY, worldZ);
+		localSegmentStart[1] = -(float)Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
+													worldX, worldY, worldZ);
+		localSegmentStart[2] =
+			(float)Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, worldX, worldY, worldZ);
 
 		if (collide_CheckLocalSweepAgainstObjectModel((unsigned int)g_players[g_localPlayer].objectIndex,
 													  (unsigned int)g_players[g_localPlayer].objectIndex,
@@ -2074,24 +2051,18 @@ char FlightView_Render(void) {
 							lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
 							lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
 							lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-							dot_Q15 = g_curMatR0_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR0_Y * lightWorldY +
-																  g_curMatR0_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirX =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR2_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR2_Y * lightWorldY +
-																  g_curMatR2_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirY =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR1_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR1_Y * lightWorldY +
-																  g_curMatR1_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirZ =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
@@ -2144,24 +2115,18 @@ char FlightView_Render(void) {
 							lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
 							lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
 							lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-							dot_Q15 = g_curMatR0_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR0_Y * lightWorldY +
-																  g_curMatR0_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirX =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR2_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR2_Y * lightWorldY +
-																  g_curMatR2_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirY =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR1_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR1_Y * lightWorldY +
-																  g_curMatR1_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirZ =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
@@ -2207,24 +2172,18 @@ char FlightView_Render(void) {
 							lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
 							lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
 							lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-							dot_Q15 = g_curMatR0_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR0_Y * lightWorldY +
-																  g_curMatR0_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirX =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR2_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR2_Y * lightWorldY +
-																  g_curMatR2_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirY =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-							dot_Q15 = g_curMatR1_X;
-							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
-																  g_curMatR1_Y * lightWorldY +
-																  g_curMatR1_Z * lightWorldZ);
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
 							g_directionalLights[lightIdx].localDirZ =
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
@@ -2266,19 +2225,16 @@ char FlightView_Render(void) {
 						lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
 						lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
 						lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-						dot_Q15 = g_curMatR0_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR0_Y * lightWorldY + g_curMatR0_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = g_curMatR2_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR2_Y * lightWorldY + g_curMatR2_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = g_curMatR1_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR1_Y * lightWorldY + g_curMatR1_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 					}
 				}
@@ -2291,19 +2247,16 @@ char FlightView_Render(void) {
 						lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
 						lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
 						lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-						dot_Q15 = g_curMatR0_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR0_Y * lightWorldY + g_curMatR0_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = g_curMatR2_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR2_Y * lightWorldY + g_curMatR2_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = g_curMatR1_X;
-						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
-							dot_Q15 * lightWorldX + g_curMatR1_Y * lightWorldY + g_curMatR1_Z * lightWorldZ);
+						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, lightWorldX,
+													  lightWorldY, lightWorldZ);
 						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 					}
 					FlightLight_BuildObjectPointLights(obj);
@@ -2495,11 +2448,11 @@ void FVIEW_calcrotatemove(Q16Angle angleA, Q16Angle angleB, ObjectRecord* objRec
 	g_curMatR0_X = cosNegB;
 	g_curMatR0_Y = sinNegB;
 	g_curMatR0_Z = 0;
-	g_curMatR2_X = Xwa_Q15MulReuseFirstSlot(-sinNegB, cosC000MinusA);
-	g_curMatR2_Y = Xwa_Q15MulReuseFirstSlot(cosNegB, cosC000MinusA);
+	g_curMatR2_X = Math_MulQ15(-sinNegB, cosC000MinusA);
+	g_curMatR2_Y = Math_MulQ15(cosNegB, cosC000MinusA);
 	g_curMatR2_Z = sinC000MinusA;
-	g_curMatR1_X = -Xwa_Q15MulReuseFirstSlot(sinNegB, sinC000MinusA);
-	g_curMatR1_Y = -Xwa_Q15MulReuseFirstSlot(-cosNegB, sinC000MinusA);
+	g_curMatR1_X = -Math_MulQ15(sinNegB, sinC000MinusA);
+	g_curMatR1_Y = -Math_MulQ15(-cosNegB, sinC000MinusA);
 	g_curMatR1_Z = -cosC000MinusA;
 
 	moveX = -g_curMatR2_X;
@@ -2534,7 +2487,6 @@ void FVIEW_transformaxes(int axisX_Q15, int axisY_Q15, int axisZ_Q15, int16_t an
 	int angle;
 	int16_t cosAngle;
 	int16_t sinAngle;
-	int16_t oneMinusCos;
 	int m00;
 	int m01;
 	int m02;
@@ -2544,9 +2496,6 @@ void FVIEW_transformaxes(int axisX_Q15, int axisY_Q15, int axisZ_Q15, int16_t an
 	int m20;
 	int m21;
 	int m22;
-	int oldX;
-	int oldY;
-	int oldZ;
 	int newX;
 	int newY;
 	int newZ;
@@ -2560,70 +2509,56 @@ void FVIEW_transformaxes(int axisX_Q15, int axisY_Q15, int axisZ_Q15, int16_t an
 	sinAngle = trig2_getsignedsin(angle);
 
 	if (cosAngle >= 0) {
+		int oneMinusCos;
+
 		oneMinusCos = 0x7fff - cosAngle;
-		m00 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + oneMinusCos * ((axisX_Q15 * axisX_Q15) >> 15));
-		m01 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisZ_Q15, sinAngle) * 32768) +
-										  oneMinusCos * ((axisY_Q15 * axisX_Q15) >> 15));
-		m02 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisY_Q15, sinAngle)) +
-										  oneMinusCos * ((axisZ_Q15 * axisX_Q15) >> 15));
-		m10 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisZ_Q15, sinAngle)) +
-										  oneMinusCos * Xwa_Q15Mul(axisY_Q15, axisX_Q15));
-		m11 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + oneMinusCos * ((axisY_Q15 * axisY_Q15) >> 15));
-		m12 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisX_Q15, sinAngle) * 32768) +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisY_Q15));
-		m20 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisY_Q15, sinAngle) * 32768) +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisX_Q15));
-		m21 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisX_Q15, sinAngle)) +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisY_Q15));
-		m22 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + oneMinusCos * ((axisZ_Q15 * axisZ_Q15) >> 15));
+		m00 = Math_RodriguesTermNonnegativeCos(axisX_Q15, axisX_Q15, oneMinusCos, cosAngle);
+		m01 = Math_RodriguesTermNonnegativeCos(axisX_Q15, axisY_Q15, oneMinusCos,
+											   Math_MulQ15(sinAngle, axisZ_Q15));
+		m02 = Math_RodriguesTermNonnegativeCos(axisX_Q15, axisZ_Q15, oneMinusCos,
+											   -Math_MulQ15(sinAngle, axisY_Q15));
+		m10 = Math_RodriguesTermNonnegativeCos(axisX_Q15, axisY_Q15, oneMinusCos,
+											   -Math_MulQ15(sinAngle, axisZ_Q15));
+		m11 = Math_RodriguesTermNonnegativeCos(axisY_Q15, axisY_Q15, oneMinusCos, cosAngle);
+		m12 = Math_RodriguesTermNonnegativeCos(axisY_Q15, axisZ_Q15, oneMinusCos,
+											   Math_MulQ15(sinAngle, axisX_Q15));
+		m20 = Math_RodriguesTermNonnegativeCos(axisX_Q15, axisZ_Q15, oneMinusCos,
+											   Math_MulQ15(sinAngle, axisY_Q15));
+		m21 = Math_RodriguesTermNonnegativeCos(axisY_Q15, axisZ_Q15, oneMinusCos,
+											   -Math_MulQ15(sinAngle, axisX_Q15));
+		m22 = Math_RodriguesTermNonnegativeCos(axisZ_Q15, axisZ_Q15, oneMinusCos, cosAngle);
 	} else {
-		oneMinusCos = -cosAngle;
-		m00 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisX_Q15 * axisX_Q15 +
-										  oneMinusCos * ((axisX_Q15 * axisX_Q15) >> 15));
-		m01 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisZ_Q15, sinAngle) * 32768) + axisY_Q15 * axisX_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisY_Q15, axisX_Q15));
-		m02 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisY_Q15, sinAngle)) + axisZ_Q15 * axisX_Q15 +
-										  oneMinusCos * ((axisZ_Q15 * axisX_Q15) >> 15));
-		m10 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisZ_Q15, sinAngle)) + axisY_Q15 * axisX_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisY_Q15, axisX_Q15));
-		m11 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisY_Q15 * axisY_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisY_Q15, axisY_Q15));
-		m12 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisX_Q15, sinAngle) * 32768) + axisZ_Q15 * axisY_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisY_Q15));
-		m20 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15Mul(axisY_Q15, sinAngle) * 32768) + axisZ_Q15 * axisX_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisX_Q15));
-		m21 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15Mul(axisX_Q15, sinAngle)) + axisZ_Q15 * axisY_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisY_Q15));
-		m22 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisZ_Q15 * axisZ_Q15 +
-										  oneMinusCos * Xwa_Q15Mul(axisZ_Q15, axisZ_Q15));
+		int absCos;
+
+		absCos = -cosAngle;
+		m00 = Math_RodriguesTermNegativeCos(axisX_Q15, axisX_Q15, absCos, cosAngle);
+		m01 = Math_RodriguesTermNegativeCos(axisX_Q15, axisY_Q15, absCos, Math_MulQ15(sinAngle, axisZ_Q15));
+		m02 = Math_RodriguesTermNegativeCos(axisX_Q15, axisZ_Q15, absCos, -Math_MulQ15(sinAngle, axisY_Q15));
+		m10 = Math_RodriguesTermNegativeCos(axisX_Q15, axisY_Q15, absCos, -Math_MulQ15(sinAngle, axisZ_Q15));
+		m11 = Math_RodriguesTermNegativeCos(axisY_Q15, axisY_Q15, absCos, cosAngle);
+		m12 = Math_RodriguesTermNegativeCos(axisY_Q15, axisZ_Q15, absCos, Math_MulQ15(sinAngle, axisX_Q15));
+		m20 = Math_RodriguesTermNegativeCos(axisX_Q15, axisZ_Q15, absCos, Math_MulQ15(sinAngle, axisY_Q15));
+		m21 = Math_RodriguesTermNegativeCos(axisY_Q15, axisZ_Q15, absCos, -Math_MulQ15(sinAngle, axisX_Q15));
+		m22 = Math_RodriguesTermNegativeCos(axisZ_Q15, axisZ_Q15, absCos, cosAngle);
 	}
 
-	oldX = g_curMatR0_X;
-	oldY = g_curMatR0_Y;
-	oldZ = g_curMatR0_Z;
-	newX = Xwa_WrappedMulAdd3Q15(m20, oldZ, m10, oldY, m00, oldX);
-	newY = Xwa_WrappedMulAdd3Q15(m21, oldZ, m11, oldY, m01, oldX);
-	newZ = Xwa_WrappedMulAdd3Q15(m22, oldZ, m12, oldY, m02, oldX);
+	newX = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, m00, m10, m20);
+	newY = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, m01, m11, m21);
+	newZ = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, m02, m12, m22);
 	g_curMatR0_X = newX;
 	g_curMatR0_Y = newY;
 	g_curMatR0_Z = newZ;
 
-	oldX = g_curMatR1_X;
-	oldY = g_curMatR1_Y;
-	oldZ = g_curMatR1_Z;
-	newX = Xwa_WrappedMulAdd3Q15(m20, oldZ, m10, oldY, m00, oldX);
-	newY = Xwa_WrappedMulAdd3Q15(m21, oldZ, m11, oldY, m01, oldX);
-	newZ = Xwa_WrappedMulAdd3Q15(m22, oldZ, m12, oldY, m02, oldX);
+	newX = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, m00, m10, m20);
+	newY = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, m01, m11, m21);
+	newZ = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, m02, m12, m22);
 	g_curMatR1_X = newX;
 	g_curMatR1_Y = newY;
 	g_curMatR1_Z = newZ;
 
-	oldX = g_curMatR2_X;
-	oldY = g_curMatR2_Y;
-	oldZ = g_curMatR2_Z;
-	newX = Xwa_WrappedMulAdd3Q15(m20, oldZ, m10, oldY, m00, oldX);
-	newY = Xwa_WrappedMulAdd3Q15(m21, oldZ, m11, oldY, m01, oldX);
-	newZ = Xwa_WrappedMulAdd3Q15(m22, oldZ, m12, oldY, m02, oldX);
+	newX = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, m00, m10, m20);
+	newY = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, m01, m11, m21);
+	newZ = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, m02, m12, m22);
 	g_curMatR2_X = newX;
 	g_curMatR2_Y = newY;
 	g_curMatR2_Z = newZ;
@@ -2640,17 +2575,13 @@ void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYaw
 	int16_t sinPitch;
 	int16_t cosPitchSinYaw;
 	int16_t sinPitchSinYaw;
-	int16_t negSinYaw;
+	int negSinYaw;
 	int16_t cosPitchCosYaw;
 	int16_t sinPitchCosYaw;
-	int16_t negSinPitch;
-	int zeroCoeff;
-	int oldX;
-	int oldY;
-	int oldZ;
-	int newX;
-	int newY;
-	int newZ;
+	int negSinPitch;
+	int16_t newX;
+	int16_t newY;
+	int16_t newZ;
 
 	(void)playerIdx;
 
@@ -2682,43 +2613,39 @@ void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYaw
 	sinYaw = trig2_getsignedsin((int16_t)yawNegQ16);
 	cosPitch = trig2_getsignedcos((int16_t)pitchQ16);
 	sinPitch = trig2_getsignedsin((int16_t)pitchQ16);
-	cosPitchSinYaw = (int16_t)Xwa_Q15Mul(cosPitch, sinYaw);
-	sinPitchSinYaw = (int16_t)Xwa_Q15Mul(sinPitch, sinYaw);
+	cosPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, cosPitch);
+	sinPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, sinPitch);
+	cosPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, cosPitch);
+	sinPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, sinPitch);
 	negSinYaw = (int16_t)-sinYaw;
-	cosPitchCosYaw = (int16_t)Xwa_Q15Mul(cosPitch, cosYaw);
-	sinPitchCosYaw = (int16_t)Xwa_Q15Mul(sinPitch, cosYaw);
 	negSinPitch = (int16_t)-sinPitch;
-	zeroCoeff = (int16_t)((uint16_t)cosPitch - (uint16_t)cosPitch);
 
-	oldX = g_curMatR0_X;
-	oldY = g_curMatR0_Y;
-	oldZ = g_curMatR0_Z;
-	newX = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, zeroCoeff, oldZ);
-	newY = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newZ = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR0_X = (int16_t)newX;
-	g_curMatR0_Y = (int16_t)newY;
-	g_curMatR0_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR0_X = newX;
+	g_curMatR0_Y = newY;
+	g_curMatR0_Z = newZ;
 
-	oldX = g_curMatR1_X;
-	oldY = g_curMatR1_Y;
-	oldZ = g_curMatR1_Z;
-	newX = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, zeroCoeff, oldZ);
-	newY = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newZ = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR1_X = (int16_t)newX;
-	g_curMatR1_Y = (int16_t)newY;
-	g_curMatR1_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR1_X = newX;
+	g_curMatR1_Y = newY;
+	g_curMatR1_Z = newZ;
 
-	oldX = g_curMatR2_X;
-	oldY = g_curMatR2_Y;
-	oldZ = g_curMatR2_Z;
-	newX = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, zeroCoeff, oldZ);
-	newY = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newZ = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR2_X = (int16_t)newX;
-	g_curMatR2_Y = (int16_t)newY;
-	g_curMatR2_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR2_X = newX;
+	g_curMatR2_Y = newY;
+	g_curMatR2_Z = newZ;
 
 	g_filmOverlayViewState.viewRoll = (uint16_t)(int16_t)-(int16_t)trig2_arctan(g_curMatR0_Y, g_curMatR0_X);
 }
@@ -2751,14 +2678,13 @@ void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjId
 	int16_t sinPitch;
 	int16_t cosPitchSinYaw;
 	int16_t sinPitchSinYaw;
-	int16_t negSinYaw;
+	int negSinYaw;
 	int16_t cosPitchCosYaw;
 	int16_t sinPitchCosYaw;
-	int16_t negSinPitch;
-	int oldX;
-	int oldY;
-	int oldZ;
-	Vec3i newRow;
+	int negSinPitch;
+	int16_t newX;
+	int16_t newY;
+	int16_t newZ;
 	int rollQ16;
 
 	if (g_objectTable[shipObjIdx].mobj->orientMatrixDirty) {
@@ -2790,58 +2716,43 @@ void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjId
 	sinYaw = trig2_getsignedsin((int16_t)yawNegQ16);
 	cosPitch = trig2_getsignedcos((int16_t)newPitchQ16);
 	sinPitch = trig2_getsignedsin((int16_t)newPitchQ16);
-	cosPitchSinYaw = (int16_t)Xwa_Q15Mul(cosPitch, sinYaw);
-	sinPitchSinYaw = (int16_t)Xwa_Q15Mul(sinPitch, sinYaw);
+	cosPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, cosPitch);
+	sinPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, sinPitch);
+	cosPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, cosPitch);
+	sinPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, sinPitch);
 	negSinYaw = (int16_t)-sinYaw;
-	cosPitchCosYaw = (int16_t)Xwa_Q15Mul(cosPitch, cosYaw);
-	sinPitchCosYaw = (int16_t)Xwa_Q15Mul(sinPitch, cosYaw);
 	negSinPitch = (int16_t)-sinPitch;
 
-	oldX = g_curMatR0_X;
-	oldY = g_curMatR0_Y;
-	oldZ = g_curMatR0_Z;
-	newRow.x = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, 0, oldZ);
-	newRow.y = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newRow.z = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR0_X = (int16_t)newRow.x;
-	g_curMatR0_Y = (int16_t)newRow.y;
-	g_curMatR0_Z = (int16_t)newRow.z;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR0_X = newX;
+	g_curMatR0_Y = newY;
+	g_curMatR0_Z = newZ;
 
-	oldX = g_curMatR1_X;
-	oldY = g_curMatR1_Y;
-	oldZ = g_curMatR1_Z;
-	newRow.x = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, 0, oldZ);
-	newRow.y = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newRow.z = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR1_X = (int16_t)newRow.x;
-	g_curMatR1_Y = (int16_t)newRow.y;
-	g_curMatR1_Z = (int16_t)newRow.z;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR1_X = newX;
+	g_curMatR1_Y = newY;
+	g_curMatR1_Z = newZ;
 
-	oldX = g_curMatR2_X;
-	oldY = g_curMatR2_Y;
-	oldZ = g_curMatR2_Z;
-	newRow.x = Xwa_WrappedMulAdd3Q15(cosYaw, oldX, negSinYaw, oldY, 0, oldZ);
-	newRow.y = Xwa_WrappedMulAdd3Q15(cosPitchSinYaw, oldX, cosPitchCosYaw, oldY, negSinPitch, oldZ);
-	newRow.z = Xwa_WrappedMulAdd3Q15(sinPitchSinYaw, oldX, sinPitchCosYaw, oldY, cosPitch, oldZ);
-	g_curMatR2_X = (int16_t)newRow.x;
-	g_curMatR2_Y = (int16_t)newRow.y;
-	g_curMatR2_Z = (int16_t)newRow.z;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR2_X = newX;
+	g_curMatR2_Y = newY;
+	g_curMatR2_Z = newZ;
 
 	rollQ16 = -trig2_arctan(g_curMatR0_Y, g_curMatR0_X);
 	g_objectTable[shipObjIdx].yaw = (uint16_t)yawNegQ16;
 	g_objectTable[shipObjIdx].roll = (uint16_t)rollQ16;
-}
-
-static __inline void FlightView_RecomposeViewRow(int oldX, int oldY, int oldZ, int coeffX0, int coeffY0,
-												 int coeffZ0, int coeffX1, int coeffY1, int coeffZ1,
-												 int coeffX2, int coeffY2, int coeffZ2, int* newX, int* newY,
-												 int* newZ) {
-	*newX = Xwa_SaturateWrappedQ30ToQ15(
-		(int32_t)((uint32_t)(coeffX0 * oldX) + (uint32_t)(coeffY0 * oldY) + (uint32_t)(coeffZ0 * oldZ)));
-	*newY = Xwa_SaturateWrappedQ30ToQ15(
-		(int32_t)((uint32_t)(coeffX1 * oldX) + (uint32_t)(coeffY1 * oldY) + (uint32_t)(coeffZ1 * oldZ)));
-	*newZ = Xwa_SaturateWrappedQ30ToQ15(
-		(int32_t)((uint32_t)(coeffX2 * oldX) + (uint32_t)(coeffY2 * oldY) + (uint32_t)(coeffZ2 * oldZ)));
 }
 
 // FUNCTION: XWA 0x4A12E0
@@ -2849,20 +2760,19 @@ void FlightView_RotateViewByInput(int pitchDeltaQ16, int negYawDeltaQ16, int pla
 	int pitchQ16;
 	int yawRawQ16;
 	int yawNegQ16;
-	int cosYaw;
-	int sinYaw;
-	int cosPitch;
-	int sinPitch;
-	int cosPitchSinYaw;
-	int sinPitchSinYaw;
+	int16_t cosYaw;
+	int16_t sinYaw;
+	int16_t cosPitch;
+	int16_t sinPitch;
+	int16_t cosPitchSinYaw;
+	int16_t sinPitchSinYaw;
 	int negSinYaw;
-	int cosPitchCosYaw;
-	int sinPitchCosYaw;
+	int16_t cosPitchCosYaw;
+	int16_t sinPitchCosYaw;
 	int negSinPitch;
-	int zeroCoeff;
-	int newX;
-	int newY;
-	int newZ;
+	int16_t newX;
+	int16_t newY;
+	int16_t newZ;
 	int rollQ16;
 
 	FVIEW_BuildCameraOrient(g_players[playerIdx].viewState.viewRoll,
@@ -2895,37 +2805,39 @@ void FlightView_RotateViewByInput(int pitchDeltaQ16, int negYawDeltaQ16, int pla
 	sinYaw = trig2_getsignedsin(yawNegQ16);
 	cosPitch = trig2_getsignedcos(pitchQ16);
 	sinPitch = trig2_getsignedsin(pitchQ16);
-	cosPitchSinYaw = Xwa_Q15Mul((int16_t)cosPitch, (int16_t)sinYaw);
-	sinPitchSinYaw = Xwa_Q15Mul((int16_t)sinPitch, (int16_t)sinYaw);
-	negSinYaw = -sinYaw;
-	cosPitchCosYaw = Xwa_Q15Mul((int16_t)cosPitch, (int16_t)cosYaw);
-	sinPitchCosYaw = Xwa_Q15Mul((int16_t)sinPitch, (int16_t)cosYaw);
-	negSinPitch = -sinPitch;
-	zeroCoeff = (int16_t)((uint16_t)cosPitch - (uint16_t)cosPitch);
+	cosPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, cosPitch);
+	sinPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, sinPitch);
+	cosPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, cosPitch);
+	sinPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, sinPitch);
+	negSinYaw = (int16_t)-sinYaw;
+	negSinPitch = (int16_t)-sinPitch;
 
-	FlightView_RecomposeViewRow(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, (int16_t)cosYaw, (int16_t)negSinYaw,
-								zeroCoeff, (int16_t)cosPitchSinYaw, (int16_t)cosPitchCosYaw,
-								(int16_t)negSinPitch, (int16_t)sinPitchSinYaw, (int16_t)sinPitchCosYaw,
-								(int16_t)cosPitch, &newX, &newY, &newZ);
-	g_curMatR0_X = (int16_t)newX;
-	g_curMatR0_Y = (int16_t)newY;
-	g_curMatR0_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR0_X = newX;
+	g_curMatR0_Y = newY;
+	g_curMatR0_Z = newZ;
 
-	FlightView_RecomposeViewRow(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, (int16_t)cosYaw, (int16_t)negSinYaw,
-								zeroCoeff, (int16_t)cosPitchSinYaw, (int16_t)cosPitchCosYaw,
-								(int16_t)negSinPitch, (int16_t)sinPitchSinYaw, (int16_t)sinPitchCosYaw,
-								(int16_t)cosPitch, &newX, &newY, &newZ);
-	g_curMatR1_X = (int16_t)newX;
-	g_curMatR1_Y = (int16_t)newY;
-	g_curMatR1_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR1_X = newX;
+	g_curMatR1_Y = newY;
+	g_curMatR1_Z = newZ;
 
-	FlightView_RecomposeViewRow(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, (int16_t)cosYaw, (int16_t)negSinYaw,
-								zeroCoeff, (int16_t)cosPitchSinYaw, (int16_t)cosPitchCosYaw,
-								(int16_t)negSinPitch, (int16_t)sinPitchSinYaw, (int16_t)sinPitchCosYaw,
-								(int16_t)cosPitch, &newX, &newY, &newZ);
-	g_curMatR2_X = (int16_t)newX;
-	g_curMatR2_Y = (int16_t)newY;
-	g_curMatR2_Z = (int16_t)newZ;
+	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosYaw, negSinYaw, 0);
+	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosPitchSinYaw,
+										cosPitchCosYaw, negSinPitch);
+	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, sinPitchSinYaw,
+										sinPitchCosYaw, cosPitch);
+	g_curMatR2_X = newX;
+	g_curMatR2_Y = newY;
+	g_curMatR2_Z = newZ;
 
 	rollQ16 = -trig2_arctan(g_curMatR0_Y, g_curMatR0_X);
 	g_players[playerIdx].viewState.viewRoll = (uint16_t)(int16_t)rollQ16;
@@ -2988,15 +2900,15 @@ int pai_calcrotatedpoint(ObjectRecord* objRecord, ModelHardpointCoord sideArg, M
 		FVIEW_calcrotateorient(objRecord->roll, objRecord->angleD, objRecord);
 	}
 
-	g_rotatedX = Xwa_Q15Mul(mobj->cachedSideX, sideArg);
-	g_rotatedX += Xwa_Q15Mul(mobj->cachedUpX, upArg);
-	g_rotatedX += Xwa_Q15Mul(mobj->cachedFwdX, fwdArg);
-	g_rotatedY = Xwa_Q15Mul(mobj->cachedSideY, sideArg);
-	g_rotatedY += Xwa_Q15Mul(mobj->cachedUpY, upArg);
-	g_rotatedY += Xwa_Q15Mul(mobj->cachedFwdY, fwdArg);
-	g_rotatedZ = Xwa_Q15Mul(mobj->cachedSideZ, sideArg);
-	g_rotatedZ += Xwa_Q15Mul(mobj->cachedUpZ, upArg);
-	g_rotatedZ += Xwa_Q15Mul(mobj->cachedFwdZ, fwdArg);
+	g_rotatedX = Math_MulQ15(mobj->cachedSideX, sideArg);
+	g_rotatedX += Math_MulQ15(mobj->cachedUpX, upArg);
+	g_rotatedX += Math_MulQ15(mobj->cachedFwdX, fwdArg);
+	g_rotatedY = Math_MulQ15(mobj->cachedSideY, sideArg);
+	g_rotatedY += Math_MulQ15(mobj->cachedUpY, upArg);
+	g_rotatedY += Math_MulQ15(mobj->cachedFwdY, fwdArg);
+	g_rotatedZ = Math_MulQ15(mobj->cachedSideZ, sideArg);
+	g_rotatedZ += Math_MulQ15(mobj->cachedUpZ, upArg);
+	g_rotatedZ += Math_MulQ15(mobj->cachedFwdZ, fwdArg);
 	return g_rotatedZ;
 }
 
@@ -3010,15 +2922,15 @@ int pai_RotateLocalVectorToWorldScratch(ObjectRecord* objRecord, int localSide, 
 		FVIEW_calcrotateorient(objRecord->roll, objRecord->angleD, objRecord);
 	}
 
-	g_rotatedX = Xwa_Q15Mul(mobj->cachedSideX, localSide);
-	g_rotatedX += Xwa_Q15Mul(mobj->cachedUpX, localUp);
-	g_rotatedX += Xwa_Q15Mul(mobj->cachedFwdX, localFwd);
-	g_rotatedY = Xwa_Q15Mul(mobj->cachedSideY, localSide);
-	g_rotatedY += Xwa_Q15Mul(mobj->cachedUpY, localUp);
-	g_rotatedY += Xwa_Q15Mul(mobj->cachedFwdY, localFwd);
-	g_rotatedZ = Xwa_Q15Mul(mobj->cachedSideZ, localSide);
-	g_rotatedZ += Xwa_Q15Mul(mobj->cachedUpZ, localUp);
-	g_rotatedZ += Xwa_Q15Mul(mobj->cachedFwdZ, localFwd);
+	g_rotatedX = Math_MulQ15(mobj->cachedSideX, localSide);
+	g_rotatedX += Math_MulQ15(mobj->cachedUpX, localUp);
+	g_rotatedX += Math_MulQ15(mobj->cachedFwdX, localFwd);
+	g_rotatedY = Math_MulQ15(mobj->cachedSideY, localSide);
+	g_rotatedY += Math_MulQ15(mobj->cachedUpY, localUp);
+	g_rotatedY += Math_MulQ15(mobj->cachedFwdY, localFwd);
+	g_rotatedZ = Math_MulQ15(mobj->cachedSideZ, localSide);
+	g_rotatedZ += Math_MulQ15(mobj->cachedUpZ, localUp);
+	g_rotatedZ += Math_MulQ15(mobj->cachedFwdZ, localFwd);
 	return g_rotatedZ;
 }
 
@@ -3031,28 +2943,28 @@ void pai_RotateLocalVectorToWorldScratchMaybeStatic(ObjectRecord* objRecord, int
 			FVIEW_calcrotateorient(objRecord->roll, objRecord->angleD, objRecord);
 		}
 
-		g_rotatedX = Xwa_Q15MulReuseFirstSlot(localSide, objRecord->mobj->cachedSideX);
-		g_rotatedX += Xwa_Q15MulReuseFirstSlot(localUp, objRecord->mobj->cachedUpX);
-		g_rotatedX += Xwa_Q15MulReuseFirstSlot(localFwd, objRecord->mobj->cachedFwdX);
-		g_rotatedY = Xwa_Q15MulReuseFirstSlot(localSide, objRecord->mobj->cachedSideY);
-		g_rotatedY += Xwa_Q15MulReuseFirstSlot(localUp, objRecord->mobj->cachedUpY);
-		g_rotatedY += Xwa_Q15MulReuseFirstSlot(localFwd, objRecord->mobj->cachedFwdY);
-		g_rotatedZ = Xwa_Q15MulReuseFirstSlot(localSide, objRecord->mobj->cachedSideZ);
-		g_rotatedZ += Xwa_Q15MulReuseFirstSlot(localUp, objRecord->mobj->cachedUpZ);
-		g_rotatedZ += Xwa_Q15MulReuseFirstSlot(localFwd, objRecord->mobj->cachedFwdZ);
+		g_rotatedX = Math_MulQ15(localSide, objRecord->mobj->cachedSideX);
+		g_rotatedX += Math_MulQ15(localUp, objRecord->mobj->cachedUpX);
+		g_rotatedX += Math_MulQ15(localFwd, objRecord->mobj->cachedFwdX);
+		g_rotatedY = Math_MulQ15(localSide, objRecord->mobj->cachedSideY);
+		g_rotatedY += Math_MulQ15(localUp, objRecord->mobj->cachedUpY);
+		g_rotatedY += Math_MulQ15(localFwd, objRecord->mobj->cachedFwdY);
+		g_rotatedZ = Math_MulQ15(localSide, objRecord->mobj->cachedSideZ);
+		g_rotatedZ += Math_MulQ15(localUp, objRecord->mobj->cachedUpZ);
+		g_rotatedZ += Math_MulQ15(localFwd, objRecord->mobj->cachedFwdZ);
 	} else {
 		FVIEW_calcrotatemove(objRecord->pitch, objRecord->yaw, NULL);
 		FVIEW_calcrotateorient(objRecord->roll, objRecord->angleD, NULL);
 
-		g_rotatedX = Xwa_Q15MulReuseFirstSlot(localSide, g_fviewSideX_Q15);
-		g_rotatedX += Xwa_Q15MulReuseFirstSlot(localUp, g_fviewUpX_Q15);
-		g_rotatedX += Xwa_Q15MulReuseFirstSlot(localFwd, g_fviewFwdX_Q15);
-		g_rotatedY = Xwa_Q15MulReuseFirstSlot(localSide, g_fviewSideY_Q15);
-		g_rotatedY += Xwa_Q15MulReuseFirstSlot(localUp, g_fviewUpY_Q15);
-		g_rotatedY += Xwa_Q15MulReuseFirstSlot(localFwd, g_fviewFwdY_Q15);
-		g_rotatedZ = Xwa_Q15MulReuseFirstSlot(localSide, g_fviewSideZ_Q15);
-		g_rotatedZ += Xwa_Q15MulReuseFirstSlot(localUp, g_fviewUpZ_Q15);
-		g_rotatedZ += Xwa_Q15MulReuseFirstSlot(localFwd, g_fviewFwdZ_Q15);
+		g_rotatedX = Math_MulQ15(localSide, g_fviewSideX_Q15);
+		g_rotatedX += Math_MulQ15(localUp, g_fviewUpX_Q15);
+		g_rotatedX += Math_MulQ15(localFwd, g_fviewFwdX_Q15);
+		g_rotatedY = Math_MulQ15(localSide, g_fviewSideY_Q15);
+		g_rotatedY += Math_MulQ15(localUp, g_fviewUpY_Q15);
+		g_rotatedY += Math_MulQ15(localFwd, g_fviewFwdY_Q15);
+		g_rotatedZ = Math_MulQ15(localSide, g_fviewSideZ_Q15);
+		g_rotatedZ += Math_MulQ15(localUp, g_fviewUpZ_Q15);
+		g_rotatedZ += Math_MulQ15(localFwd, g_fviewFwdZ_Q15);
 	}
 }
 
@@ -3062,12 +2974,12 @@ void pai_RotateVectorByExplicitAnglesScratch(int localSide, int localUp, int loc
 	FVIEW_calcrotatemove((int16_t)pitch, (int16_t)yaw, NULL);
 	FVIEW_calcrotateorient(roll, angleD, NULL);
 
-	g_rotatedX = Xwa_Q15Mul(g_fviewSideX_Q15, localSide) + Xwa_Q15Mul(g_fviewUpX_Q15, localUp) +
-				 Xwa_Q15Mul(g_fviewFwdX_Q15, localFwd);
-	g_rotatedY = Xwa_Q15Mul(g_fviewSideY_Q15, localSide) + Xwa_Q15Mul(g_fviewUpY_Q15, localUp) +
-				 Xwa_Q15Mul(g_fviewFwdY_Q15, localFwd);
-	g_rotatedZ = Xwa_Q15Mul(g_fviewSideZ_Q15, localSide) + Xwa_Q15Mul(g_fviewUpZ_Q15, localUp) +
-				 Xwa_Q15Mul(g_fviewFwdZ_Q15, localFwd);
+	g_rotatedX = Math_MulQ15(g_fviewSideX_Q15, localSide) + Math_MulQ15(g_fviewUpX_Q15, localUp) +
+				 Math_MulQ15(g_fviewFwdX_Q15, localFwd);
+	g_rotatedY = Math_MulQ15(g_fviewSideY_Q15, localSide) + Math_MulQ15(g_fviewUpY_Q15, localUp) +
+				 Math_MulQ15(g_fviewFwdY_Q15, localFwd);
+	g_rotatedZ = Math_MulQ15(g_fviewSideZ_Q15, localSide) + Math_MulQ15(g_fviewUpZ_Q15, localUp) +
+				 Math_MulQ15(g_fviewFwdZ_Q15, localFwd);
 }
 
 // FUNCTION: XWA 0x43F8E0
@@ -3338,57 +3250,48 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 int FVIEW_ComputeObjectViewMatrix(void) {
 	int value;
 
-	value = g_curMatR0_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(*(&value) * g_camMatR0_X + g_curMatR0_Y * g_camMatR0_Y +
-										g_curMatR0_Z * g_camMatR0_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_camMatR0_X, g_camMatR0_Y,
+								g_camMatR0_Z);
 	g_objViewMatF_R0_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_X = value;
 
-	value = g_curMatR0_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR0_Y * g_camMatR1_Y +
-										g_curMatR0_Z * g_camMatR1_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_camMatR1_X, g_camMatR1_Y,
+								g_camMatR1_Z);
 	g_objViewMatF_R0_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_Y = value;
 
-	value = g_curMatR0_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR0_Y * g_camMatR2_Y +
-										g_curMatR0_Z * g_camMatR2_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, g_camMatR2_X, g_camMatR2_Y,
+								g_camMatR2_Z);
 	g_objViewMatF_R0_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_Z = value;
 
-	value = g_curMatR2_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR0_X + g_curMatR2_Y * g_camMatR0_Y +
-										g_curMatR2_Z * g_camMatR0_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_camMatR0_X, g_camMatR0_Y,
+								g_camMatR0_Z);
 	g_objViewMatF_R1_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_X = value;
 
-	value = g_curMatR2_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR2_Y * g_camMatR1_Y +
-										g_curMatR2_Z * g_camMatR1_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_camMatR1_X, g_camMatR1_Y,
+								g_camMatR1_Z);
 	g_objViewMatF_R1_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_Y = value;
 
-	value = g_curMatR2_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR2_Y * g_camMatR2_Y +
-										g_curMatR2_Z * g_camMatR2_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, g_camMatR2_X, g_camMatR2_Y,
+								g_camMatR2_Z);
 	g_objViewMatF_R1_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_Z = value;
 
-	value = g_curMatR1_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR0_X + g_curMatR1_Y * g_camMatR0_Y +
-										g_curMatR1_Z * g_camMatR0_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_camMatR0_X, g_camMatR0_Y,
+								g_camMatR0_Z);
 	g_objViewMatF_R2_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_X = value;
 
-	value = g_curMatR1_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR1_Y * g_camMatR1_Y +
-										g_curMatR1_Z * g_camMatR1_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_camMatR1_X, g_camMatR1_Y,
+								g_camMatR1_Z);
 	g_objViewMatF_R2_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_Y = value;
 
-	value = g_curMatR1_X;
-	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR1_Y * g_camMatR2_Y +
-										g_curMatR1_Z * g_camMatR2_Z);
+	value = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, g_camMatR2_X, g_camMatR2_Y,
+								g_camMatR2_Z);
 	g_objViewMatF_R2_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_Z = value;
 

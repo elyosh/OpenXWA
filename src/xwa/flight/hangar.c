@@ -41,7 +41,6 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #ifdef XWA_MODERN
@@ -70,6 +69,7 @@
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -2979,9 +2979,9 @@ void Hangar_RenderFourStepCameraTransition(void) {
 
 		FlightView_UpdatePlayerCamera(g_localPlayer);
 		if (step == 0) {
-			stepX = Xwa_Q15MulReuseFirstSlot(g_curMatR2_X, 0x4000);
-			stepY = Xwa_Q15MulReuseFirstSlot(g_curMatR2_Y, 0x4000);
-			stepZ = Xwa_Q15MulReuseFirstSlot(g_curMatR2_Z, 0x4000);
+			stepX = Math_MulQ15(g_curMatR2_X, 0x4000);
+			stepY = Math_MulQ15(g_curMatR2_Y, 0x4000);
+			stepZ = Math_MulQ15(g_curMatR2_Z, 0x4000);
 		}
 
 #ifdef XWA_MODERN

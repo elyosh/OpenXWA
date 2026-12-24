@@ -80,9 +80,9 @@ int FrontImage_FindResourceByName(const char* name);
 int FrontImage_BSearchResource(ResourceEntry* table, int hi, const char* key);
 
 int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette, int compress);
-int FlicChunk_Color(XwaFile* stream, unsigned char* paletteRgbx);
-int FlicChunk_DeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
-int FlicChunk_ByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
+int FrontImage_FlicChunkColor(XwaFile* stream, unsigned char* paletteRgbx);
+int FrontImage_FlicChunkDeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
+int FrontImage_FlicChunkByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image);
 void FrontImage_ReadBmpPalette(XwaFile* stream, char* dest, int count);
 int FrontImage_DecodeBmp4bpp(XwaFile* stream, void* dstPixels, const FrontImageBmpFileHeader* fileHeader,
 							 int* infoHeader);

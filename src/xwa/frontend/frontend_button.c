@@ -40,6 +40,7 @@ void FrontendButton_EnableOverlayText(void) {
 // FUNCTION: XWA 0x556AF0
 void FrontendButton_DisableOverlayText(void) { g_buttonOverlayTextEnabled = 0; }
 
+// FUNCTION: XWA 0x556B00
 void FrontendButton_UsePressedOverlayStyle(void) { g_buttonOverlayPressedStyle = 1; }
 
 // FUNCTION: XWA 0x556B10

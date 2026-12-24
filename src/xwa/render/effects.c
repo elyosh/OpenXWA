@@ -4,6 +4,7 @@
 #include "xwa/flight/flight.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
@@ -1726,17 +1727,17 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 							(int)(uint16_t)g_elapsedTicks * ((4660 * (int)mobj->speed + 128) >> 8) / 236;
 #endif
 						if (mobj->velocityOverrideActive) {
-							baseVelX = (float)Xwa_Q15Mul(moveScale, mobj->velocityOverrideDirX);
-							baseVelY = (float)Xwa_Q15Mul(
+							baseVelX = (float)Math_MulQ15(moveScale, mobj->velocityOverrideDirX);
+							baseVelY = (float)Math_MulQ15(
 								moveScale, g_objectTable[effect->objectIdx].mobj->velocityOverrideDirY);
-							baseVelZ = (float)Xwa_Q15Mul(
+							baseVelZ = (float)Math_MulQ15(
 								moveScale, g_objectTable[effect->objectIdx].mobj->velocityOverrideDirZ);
 						} else {
-							baseVelX = (float)Xwa_Q15Mul(moveScale, mobj->moveX);
+							baseVelX = (float)Math_MulQ15(moveScale, mobj->moveX);
 							baseVelY =
-								(float)Xwa_Q15Mul(moveScale, g_objectTable[effect->objectIdx].mobj->moveY);
+								(float)Math_MulQ15(moveScale, g_objectTable[effect->objectIdx].mobj->moveY);
 							baseVelZ =
-								(float)Xwa_Q15Mul(moveScale, g_objectTable[effect->objectIdx].mobj->moveZ);
+								(float)Math_MulQ15(moveScale, g_objectTable[effect->objectIdx].mobj->moveZ);
 						}
 						sourceVelocity.x = baseVelX * effect->sourceVelocityScale;
 						sourceVelocity.y = baseVelY * effect->sourceVelocityScale;
@@ -2989,9 +2990,9 @@ void ObjectTrail_Update(ObjectTrailEmitter* trail) {
 	point = ObjectTrail_AllocPoint();
 	++trail->pointCount;
 
-	offsetX = Xwa_Q15Mul(mobj->moveX, trail->forwardOffset);
-	offsetY = Xwa_Q15Mul(mobj->moveY, trail->forwardOffset);
-	offsetZ = Xwa_Q15Mul(mobj->moveZ, trail->forwardOffset);
+	offsetX = Math_MulQ15(mobj->moveX, trail->forwardOffset);
+	offsetY = Math_MulQ15(mobj->moveY, trail->forwardOffset);
+	offsetZ = Math_MulQ15(mobj->moveZ, trail->forwardOffset);
 
 	point->world.x = (float)(offsetX + g_objectTable[trail->objectIndex].world_x);
 	point->world.y = (float)(offsetY + g_objectTable[trail->objectIndex].world_y);
@@ -3164,6 +3165,7 @@ void RenderBatch_FreeDataPools(void) {
 	g_renderBatchFreeList = NULL;
 }
 
+// FUNCTION: XWA 0x4C6020
 void RenderBatch_FreeDataPoolsThunk(void) { RenderBatch_FreeDataPools(); }
 
 // FUNCTION: XWA 0x4CC1A0

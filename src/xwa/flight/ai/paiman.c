@@ -3,8 +3,8 @@
 #include "xwa/flight/hangar.h"
 #include "xwa/flight/starfield.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/rank_tables.h"
 #include "xwa_runtime/models/ai_attack.h"
@@ -78,8 +78,6 @@ static char paiman_zoommaneuver(void);
 static char paiman_speedawaymaneuver(void);
 static char paiman_avoidstarshipmaneuver(void);
 static char paiman_setupattackmaneuver(void);
-static __inline int paiman_LocalDotQ15UnsignedShift(int dx, int dy, int dz, int16_t axisX, int16_t axisY,
-													int16_t axisZ);
 static char paiman_attackmaneuver(void);
 static char paiman_turninsidemaneuver(void);
 static char paiman_outofhangarmaneuver(void);
@@ -957,11 +955,6 @@ static char paiman_setupattackmaneuver(void) {
 	return 0;
 }
 
-static __inline int paiman_LocalDotQ15UnsignedShift(int dx, int dy, int dz, int16_t axisX, int16_t axisY,
-													int16_t axisZ) {
-	return Xwa_Dot3Q15ReuseXSlot(dx, dy, dz, axisX, axisY, axisZ);
-}
-
 // FUNCTION: XWA 0x4B4EB0
 void paiman_initworkonmaneuver(void) {
 	int targetObjIdx;
@@ -994,12 +987,12 @@ void paiman_initworkonmaneuver(void) {
 			FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, targetObj);
 		}
 
-		g_rotatedX = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedSideX,
-										   targetMobj->cachedSideY, targetMobj->cachedSideZ);
-		g_rotatedY = -Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedFwdX,
-											targetMobj->cachedFwdY, targetMobj->cachedFwdZ);
-		g_rotatedZ = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, targetMobj->cachedUpX,
-										   targetMobj->cachedUpY, targetMobj->cachedUpZ);
+		g_rotatedX = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedSideY, targetMobj->cachedSideZ,
+								  deltaX, deltaY, deltaZ);
+		g_rotatedY = -Math_Dot3Q15(targetMobj->cachedFwdX, targetMobj->cachedFwdY, targetMobj->cachedFwdZ,
+								   deltaX, deltaY, deltaZ);
+		g_rotatedZ = Math_Dot3Q15(targetMobj->cachedUpX, targetMobj->cachedUpY, targetMobj->cachedUpZ, deltaX,
+								  deltaY, deltaZ);
 
 		order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
 					 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
@@ -1020,12 +1013,12 @@ void paiman_initworkonmaneuver(void) {
 		vertexY = -ModelMesh_GetVertexY((uint16_t)targetObj->objectType, meshIdx, vertexIdx);
 		vertexZ = ModelMesh_GetVertexZ((uint16_t)targetObj->objectType, meshIdx, vertexIdx);
 
-		g_rotatedX = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideX,
-										   targetMobj->cachedFwdX, targetMobj->cachedUpX);
-		g_rotatedY = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideY,
-										   targetMobj->cachedFwdY, targetMobj->cachedUpY);
-		g_rotatedZ = Xwa_Dot3Q15ReuseXSlot(vertexX, vertexY, vertexZ, targetMobj->cachedSideZ,
-										   targetMobj->cachedFwdZ, targetMobj->cachedUpZ);
+		g_rotatedX = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedUpX, targetMobj->cachedFwdX,
+								  vertexX, vertexZ, vertexY);
+		g_rotatedY = Math_Dot3Q15(targetMobj->cachedSideY, targetMobj->cachedUpY, targetMobj->cachedFwdY,
+								  vertexX, vertexZ, vertexY);
+		g_rotatedZ = Math_Dot3Q15(targetMobj->cachedSideZ, targetMobj->cachedUpZ, targetMobj->cachedFwdZ,
+								  vertexX, vertexZ, vertexY);
 
 		g_paiContext.aiController->aimPointX = g_rotatedX + targetObj->world_x;
 		g_paiContext.aiController->aimPointY = g_rotatedY + targetObj->world_y;
@@ -1120,12 +1113,12 @@ void paiman_initattackmaneuver(void) {
 				FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, targetObj);
 			}
 
-			localSide = paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedSideX,
-														targetMobj->cachedSideY, targetMobj->cachedSideZ);
-			localFwd = -paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedFwdX,
-														targetMobj->cachedFwdY, targetMobj->cachedFwdZ);
-			localUp = paiman_LocalDotQ15UnsignedShift(dx, dy, dz, targetMobj->cachedUpX,
-													  targetMobj->cachedUpY, targetMobj->cachedUpZ);
+			localSide = Math_Dot3Q15(targetMobj->cachedSideX, targetMobj->cachedSideY,
+									 targetMobj->cachedSideZ, dx, dy, dz);
+			localFwd = -Math_Dot3Q15(targetMobj->cachedFwdX, targetMobj->cachedFwdY, targetMobj->cachedFwdZ,
+									 dx, dy, dz);
+			localUp =
+				Math_Dot3Q15(targetMobj->cachedUpX, targetMobj->cachedUpY, targetMobj->cachedUpZ, dx, dy, dz);
 
 			targetComponent = 0xffff;
 			if (meshTypeFilter != MESH_Default) {
@@ -5103,16 +5096,16 @@ static char paiman_intohyperspacemaneuver(void) {
 					}
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointX =
-						paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedSideX,
-														selfMobj->cachedSideY, selfMobj->cachedSideZ);
+						Math_Dot3Q15(selfMobj->cachedSideX, selfMobj->cachedSideY, selfMobj->cachedSideZ,
+									 deltaX, deltaY, deltaZ);
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointY =
-						-paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedFwdX,
-														 selfMobj->cachedFwdY, selfMobj->cachedFwdZ);
+						-Math_Dot3Q15(selfMobj->cachedFwdX, selfMobj->cachedFwdY, selfMobj->cachedFwdZ,
+									  deltaX, deltaY, deltaZ);
 					selfMobj = selfObj->mobj;
 					g_paiContext.aiController->aimPointZ =
-						paiman_LocalDotQ15UnsignedShift(deltaX, deltaY, deltaZ, selfMobj->cachedUpX,
-														selfMobj->cachedUpY, selfMobj->cachedUpZ);
+						Math_Dot3Q15(selfMobj->cachedUpX, selfMobj->cachedUpY, selfMobj->cachedUpZ, deltaX,
+									 deltaY, deltaZ);
 				} else {
 					g_paiContext.aiController->aimPointX = 0;
 					g_paiContext.aiController->aimPointY = 0;

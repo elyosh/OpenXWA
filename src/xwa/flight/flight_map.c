@@ -17,12 +17,12 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/object.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // GLOBAL: XWA 0x749AB8
 int g_unusedFlightMapRenderFlag;
@@ -447,11 +447,11 @@ void FlightMap_UpdateCamera(int playerIdx) {
 								(int16_t)g_players[playerIdx].viewState.hudAimY, NULL, -1);
 		if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 			g_players[playerIdx].viewState.savedTargetX -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
 			g_players[playerIdx].viewState.savedTargetY -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
 			g_players[playerIdx].viewState.savedTargetZ -=
-				Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+				Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 		}
 		return;
 	}
@@ -495,11 +495,11 @@ void FlightMap_UpdateCamera(int playerIdx) {
 
 	if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 		g_players[playerIdx].viewState.savedTargetX -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_X);
 		g_players[playerIdx].viewState.savedTargetY -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Y);
 		g_players[playerIdx].viewState.savedTargetZ -=
-			Xwa_Q15MulReuseFirstSlot(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
+			Math_MulQ15(g_players[playerIdx].viewState.cameraDistance, g_camMatR2_Z);
 	}
 
 	if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
@@ -818,16 +818,14 @@ void FlightMap_DrawObjectPass(int pass) {
 														   g_objectTable[objectIdx].angleD,
 														   &g_objectTable[objectIdx]);
 								}
-								g_camRelWorldX += Xwa_Q15MulReuseFirstSlot(0x100, mobj->moveX);
-								g_camRelWorldY += Xwa_Q15MulReuseFirstSlot(0x100, mobj->moveY);
+								g_camRelWorldX += Math_MulQ15(0x100, mobj->moveX);
+								g_camRelWorldY += Math_MulQ15(0x100, mobj->moveY);
 								if (mobj->speed >= 0x400u) {
 									g_camRelWorldX += mobj->moveX;
 									g_camRelWorldY += mobj->moveY;
 								} else {
-									g_camRelWorldX +=
-										Xwa_Q15MulReuseFirstSlot((int)(32 * mobj->speed), mobj->moveX);
-									g_camRelWorldY +=
-										Xwa_Q15MulReuseFirstSlot((int)(32 * mobj->speed), mobj->moveY);
+									g_camRelWorldX += Math_MulQ15((int)(32 * mobj->speed), mobj->moveX);
+									g_camRelWorldY += Math_MulQ15((int)(32 * mobj->speed), mobj->moveY);
 								}
 
 								nextViewX = TRANSFM2_CamMatDotRow0(

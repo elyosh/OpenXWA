@@ -15,12 +15,12 @@
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_mission.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <math.h>
 #include <stdbool.h>

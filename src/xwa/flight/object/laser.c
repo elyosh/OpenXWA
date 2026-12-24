@@ -19,7 +19,6 @@
 #include "xwa/flight/player/player.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
@@ -50,6 +49,7 @@
 #include <string.h>
 
 #include "xwa/flight/object/projectile_tables.inc"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // GLOBAL: XWA 0x5FE738
 const uint16_t g_warheadLeadErrorModulusByAiLevel[6] = { 15, 10, 6, 5, 2, 0 };
@@ -834,15 +834,15 @@ static __inline void laser_RotateWorldDeltaToObjectLocal(ObjectRecord* obj, int 
 	sideZ = obj->mobj->cachedSideZ;
 	sideY = obj->mobj->cachedSideY;
 	sideX = obj->mobj->cachedSideX;
-	g_rotatedX = Xwa_Dot3Q15Inline(sideX, sideY, sideZ, dx, dy, dz);
+	g_rotatedX = Math_Dot3Q15(sideX, sideY, sideZ, dx, dy, dz);
 	fwdZ = obj->mobj->cachedFwdZ;
 	fwdY = obj->mobj->cachedFwdY;
 	fwdX = obj->mobj->cachedFwdX;
-	g_rotatedY = -Xwa_Dot3Q15Inline(fwdX, fwdY, fwdZ, dx, dy, dz);
+	g_rotatedY = -Math_Dot3Q15(fwdX, fwdY, fwdZ, dx, dy, dz);
 	upZ = obj->mobj->cachedUpZ;
 	upY = obj->mobj->cachedUpY;
 	upX = obj->mobj->cachedUpX;
-	g_rotatedZ = Xwa_Dot3Q15Inline(upX, upY, upZ, dx, dy, dz);
+	g_rotatedZ = Math_Dot3Q15(upX, upY, upZ, dx, dy, dz);
 }
 
 static __inline void laser_RotateObjectLocalToWorldOffset(ObjectRecord* obj, int localSide, int localUp,
@@ -860,15 +860,15 @@ static __inline void laser_RotateObjectLocalToWorldOffset(ObjectRecord* obj, int
 	fwdX = obj->mobj->cachedFwdX;
 	upX = obj->mobj->cachedUpX;
 	sideX = obj->mobj->cachedSideX;
-	g_rotatedX = Xwa_Dot3Q15Inline(sideX, upX, fwdX, localSide, localUp, localFwd);
+	g_rotatedX = Math_Dot3Q15(sideX, upX, fwdX, localSide, localUp, localFwd);
 	upY = obj->mobj->cachedUpY;
 	fwdY = obj->mobj->cachedFwdY;
 	sideY = obj->mobj->cachedSideY;
-	g_rotatedY = Xwa_Dot3Q15Inline(sideY, upY, fwdY, localSide, localUp, localFwd);
+	g_rotatedY = Math_Dot3Q15(sideY, upY, fwdY, localSide, localUp, localFwd);
 	fwdZ = obj->mobj->cachedFwdZ;
 	upZ = obj->mobj->cachedUpZ;
 	sideZ = obj->mobj->cachedSideZ;
-	g_rotatedZ = Xwa_Dot3Q15Inline(sideZ, upZ, fwdZ, localSide, localUp, localFwd);
+	g_rotatedZ = Math_Dot3Q15(sideZ, upZ, fwdZ, localSide, localUp, localFwd);
 }
 
 static __inline uint16_t laser_ComputeLauncherCooldownTicks(
@@ -1582,12 +1582,12 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 		int offsetY;
 		int offsetZ;
 
-		offsetX = Xwa_Q15MulReuseFirstSlot(g_fviewMoveX_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
-		offsetY = Xwa_Q15MulReuseFirstSlot(g_fviewMoveY_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
-		offsetZ = Xwa_Q15MulReuseFirstSlot(g_fviewMoveZ_Q15,
-										   g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
+		offsetX =
+			Math_MulQ15(g_fviewMoveX_Q15, g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
+		offsetY =
+			Math_MulQ15(g_fviewMoveY_Q15, g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
+		offsetZ =
+			Math_MulQ15(g_fviewMoveZ_Q15, g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
 		g_objectTable[projectileObjIdx].world_x = launchX + offsetX;
 		g_objectTable[projectileObjIdx].world_y = launchY + offsetY;
 		g_objectTable[projectileObjIdx].world_z = launchZ + offsetZ;
@@ -2092,9 +2092,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 				int16_t moveY;
 				int16_t moveZ;
 
-				aimTargetX = firerObj->world_x + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdX);
-				aimTargetY = firerObj->world_y + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdY);
-				aimTargetZ = firerObj->world_z + Xwa_Q15Mul(convergeDistance, firerObj->mobj->cachedFwdZ);
+				aimTargetX = firerObj->world_x + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdX);
+				aimTargetY = firerObj->world_y + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdY);
+				aimTargetZ = firerObj->world_z + Math_MulQ15(convergeDistance, firerObj->mobj->cachedFwdZ);
 				deltaX = (double)(aimTargetX - spawnX);
 				deltaY = (double)(aimTargetY - spawnY);
 				deltaZ = (double)(aimTargetZ - spawnZ);
@@ -2150,9 +2150,9 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 				int offsetZ;
 
 				muzzleOffset = g_projectileLaunchOffsetByType[projectileTypeIdx];
-				offsetX = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveX);
-				offsetY = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveY);
-				offsetZ = Xwa_Q15MulReuseFirstSlot(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveZ);
+				offsetX = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveX);
+				offsetY = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveY);
+				offsetZ = Math_MulQ15(muzzleOffset, g_objectTable[projectileObjIdx].mobj->moveZ);
 				g_objectTable[projectileObjIdx].world_x = spawnX + offsetX;
 				g_objectTable[projectileObjIdx].world_y = spawnY + offsetY;
 				g_objectTable[projectileObjIdx].world_z = spawnZ + offsetZ;
@@ -3209,11 +3209,9 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 			int offsetY;
 			int offsetZ;
 
-			offsetX = Xwa_Q15Mul(g_fviewMoveX_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetY =
-				Xwa_Q15MulReuseFirstSlot(g_fviewMoveY_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetZ =
-				Xwa_Q15MulReuseFirstSlot(g_fviewMoveZ_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
+			offsetX = Math_MulQ15(g_fviewMoveX_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
+			offsetY = Math_MulQ15(g_fviewMoveY_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
+			offsetZ = Math_MulQ15(g_fviewMoveZ_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
 			g_objectTable[projectileObjIdx].world_x = mineX + offsetX;
 			g_objectTable[projectileObjIdx].world_y = mineY + offsetY;
 			g_objectTable[projectileObjIdx].world_z = mineZ + offsetZ;
@@ -3536,9 +3534,9 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			launchOffset = ModelBounds_GetSizeY(projectileObj->objectType);
 			launchOffset += ModelBounds_GetMaxY(ownerObjectType);
 			FVIEW_calcrotatemove(projectileObj->pitch, projectileObj->yaw, projectileObj);
-			trig2_xmovedist = Xwa_Q15Mul(projectileObj->mobj->moveX, (uint16_t)launchOffset);
-			trig2_ymovedist = Xwa_Q15Mul(projectileObj->mobj->moveY, (uint16_t)launchOffset);
-			trig2_zmovedist = Xwa_Q15Mul(projectileObj->mobj->moveZ, (uint16_t)launchOffset);
+			trig2_xmovedist = Math_MulQ15(projectileObj->mobj->moveX, (uint16_t)launchOffset);
+			trig2_ymovedist = Math_MulQ15(projectileObj->mobj->moveY, (uint16_t)launchOffset);
+			trig2_zmovedist = Math_MulQ15(projectileObj->mobj->moveZ, (uint16_t)launchOffset);
 			Object_AddTrigMoveDeltaAndClampWorldPosition(projectileObj);
 		}
 

@@ -31,7 +31,6 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #ifdef XWA_MODERN
@@ -52,6 +51,7 @@
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/gunner_seats.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #include "xwa_runtime/timing/host_clock.h"
 
 #include <math.h>
@@ -9502,6 +9502,7 @@ static __inline void Hud_DrawProvingGroundStatusTextPanel(void) {
 						g_hudProvingGroundStatusTextSurfaceHeight, 0x113u, 11u);
 }
 
+// FUNCTION: XWA 0x475A20
 void Hud_DrawRadarBlips(void) {
 	void(XWA_HUD_STDCALL * debugOutput)(const char*);
 	CraftData* playerCraft;
@@ -9645,25 +9646,25 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 	}
 
 	if (g_players[g_localPlayer].currentSeatIdx) {
-		depth = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[0]) +
-				Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[1]) +
-				Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[2]);
-		radarRelX = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[3]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[4]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[5]);
-		radarRelY = Xwa_Q15MulReuseFirstSlot(relWorldX, g_players[g_localPlayer].turretCamMat[6]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_players[g_localPlayer].turretCamMat[7]) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_players[g_localPlayer].turretCamMat[8]);
+		depth = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[0]) +
+				Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[1]) +
+				Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[2]);
+		radarRelX = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[3]) +
+					Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[4]) +
+					Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[5]);
+		radarRelY = Math_MulQ15(relWorldX, g_players[g_localPlayer].turretCamMat[6]) +
+					Math_MulQ15(relWorldY, g_players[g_localPlayer].turretCamMat[7]) +
+					Math_MulQ15(relWorldZ, g_players[g_localPlayer].turretCamMat[8]);
 	} else {
-		depth = Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedFwdX) +
-				Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedFwdY) +
-				Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedFwdZ);
-		radarRelX = Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedSideX) +
-					Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedSideY) +
-					Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedSideZ);
-		radarRelY = -(Xwa_Q15MulReuseFirstSlot(relWorldX, g_objectTable[playerObjIdx].mobj->cachedUpX) +
-					  Xwa_Q15MulReuseFirstSlot(relWorldY, g_objectTable[playerObjIdx].mobj->cachedUpY) +
-					  Xwa_Q15MulReuseFirstSlot(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedUpZ));
+		depth = Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedFwdX) +
+				Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedFwdY) +
+				Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedFwdZ);
+		radarRelX = Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedSideX) +
+					Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedSideY) +
+					Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedSideZ);
+		radarRelY = -(Math_MulQ15(relWorldX, g_objectTable[playerObjIdx].mobj->cachedUpX) +
+					  Math_MulQ15(relWorldY, g_objectTable[playerObjIdx].mobj->cachedUpY) +
+					  Math_MulQ15(relWorldZ, g_objectTable[playerObjIdx].mobj->cachedUpZ));
 	}
 
 	if (depth < 0) {
@@ -11306,12 +11307,12 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 									(int16_t)g_players[playerIdx].viewState.viewPitch,
 									(int16_t)g_players[playerIdx].viewState.viewYaw, 0, 0, 0, NULL, -1);
 
-			localX = Xwa_WrappedMulAdd3Q15(g_camMatR0_Z, (int16_t)normRelZ, g_camMatR0_X, (int16_t)normRelX,
-										   g_camMatR0_Y, (int16_t)normRelY);
-			localZ = Xwa_Dot3Q15Wrapped(g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z, (int16_t)normRelX,
-										(int16_t)normRelY, (int16_t)normRelZ);
-			localY = Xwa_Dot3Q15Wrapped(g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z, (int16_t)normRelX,
-										(int16_t)normRelY, (int16_t)normRelZ);
+			localX = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
+			localZ = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
+			localY = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
 
 			trig2_ctop(localX, localZ, localY);
 			FVIEW_BuildCameraOrient(g_players[playerIdx].viewState.viewRoll,
@@ -11331,21 +11332,14 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 
 			playerObj = &g_objectTable[g_players[playerIdx].objectIndex];
 			playerMobj = playerObj->mobj;
-#ifdef XWA_MODERN
-			localX =
-				Xwa_WrappedMulAdd3Q15(playerMobj->cachedSideY, (int16_t)normRelY, playerMobj->cachedSideX,
-									  (int16_t)normRelX, playerMobj->cachedSideZ, (int16_t)normRelZ);
-#else
-			localX = playerMobj->cachedSideZ * (int16_t)normRelZ +
-					 playerMobj->cachedSideY * (int16_t)normRelY +
-					 playerMobj->cachedSideX * (int16_t)normRelX;
-			localX = Xwa_SaturateWrappedQ30ToQ15(localX);
-#endif
+			localX = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 playerMobj->cachedSideX, playerMobj->cachedSideY,
+										 playerMobj->cachedSideZ);
 			localZ =
-				Xwa_Dot3Q15Wrapped(playerMobj->cachedFwdX, playerMobj->cachedFwdY, playerMobj->cachedFwdZ,
-								   (int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ);
-			localY = Xwa_Dot3Q15Wrapped(playerMobj->cachedUpX, playerMobj->cachedUpY, playerMobj->cachedUpZ,
-										(int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ);
+				Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+									playerMobj->cachedFwdX, playerMobj->cachedFwdY, playerMobj->cachedFwdZ);
+			localY = Math_Dot3Q15Wrapped((int16_t)normRelX, (int16_t)normRelY, (int16_t)normRelZ,
+										 playerMobj->cachedUpX, playerMobj->cachedUpY, playerMobj->cachedUpZ);
 
 			trig2_ctop(localX, localZ, localY);
 			playerObj = &g_objectTable[g_players[playerIdx].objectIndex];
@@ -11417,9 +11411,9 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 		 * the camera rotates. */
 		g_hudCrtCameraDistance = (int32_t)((uint32_t)cameraDistance << (uint8_t)fitDistanceShift);
 #endif
-		g_players[playerIdx].viewState.savedTargetX = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_X);
-		g_players[playerIdx].viewState.savedTargetY = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_Y);
-		g_players[playerIdx].viewState.savedTargetZ = Xwa_Q15MulReuseFirstSlot(cameraDistance, g_camMatR2_Z);
+		g_players[playerIdx].viewState.savedTargetX = Math_MulQ15(cameraDistance, g_camMatR2_X);
+		g_players[playerIdx].viewState.savedTargetY = Math_MulQ15(cameraDistance, g_camMatR2_Y);
+		g_players[playerIdx].viewState.savedTargetZ = Math_MulQ15(cameraDistance, g_camMatR2_Z);
 		if ((uint16_t)fitDistanceShift != 0) {
 			g_players[playerIdx].viewState.savedTargetX <<= fitDistanceShift;
 			g_players[playerIdx].viewState.savedTargetY <<= fitDistanceShift;

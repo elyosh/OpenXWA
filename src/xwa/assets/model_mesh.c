@@ -5,10 +5,10 @@
 #include "xwa/flight/fediskio.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/frontend_display.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <string.h>
 
@@ -44,7 +44,7 @@ ObjectTypeMeshCache g_exteriorModelMeshCache;
 const float g_modelMeshZeroFloat = 0.0f;
 
 // FUNCTION: XWA 0x485190
-__inline int ModelMesh_GetCount(int modelSlot) {
+extern __inline int ModelMesh_GetCount(int modelSlot) {
 	uint16_t modelHandle;
 	OptimizedPolyObject* model;
 	int meshCount;
@@ -3066,55 +3066,37 @@ void ModelMesh_ApplyAnimatedMeshRotationToPoint(int angleQ16, unsigned int objec
 		int oneMinusCos;
 
 		oneMinusCos = 0x7fff - cosAngle;
-		m00 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisX, axisX));
-		m01 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisZ, sinAngle) * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisY, axisX));
-		m02 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisY, sinAngle)) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisX));
-		m10 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisZ, sinAngle)) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisY, axisX));
-		m11 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisY, axisY));
-		m12 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisX, sinAngle) * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisY));
-		m20 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisY, sinAngle) * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisX));
-		m21 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisX, sinAngle)) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisY));
-		m22 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) +
-										  oneMinusCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisZ));
+		m00 = Math_RodriguesTermNonnegativeCos(axisX, axisX, oneMinusCos, cosAngle);
+		m01 = Math_RodriguesTermNonnegativeCos(axisX, axisY, oneMinusCos, Math_MulQ15(sinAngle, axisZ));
+		m02 = Math_RodriguesTermNonnegativeCos(axisX, axisZ, oneMinusCos, -Math_MulQ15(sinAngle, axisY));
+		m10 = Math_RodriguesTermNonnegativeCos(axisX, axisY, oneMinusCos, -Math_MulQ15(sinAngle, axisZ));
+		m11 = Math_RodriguesTermNonnegativeCos(axisY, axisY, oneMinusCos, cosAngle);
+		m12 = Math_RodriguesTermNonnegativeCos(axisY, axisZ, oneMinusCos, Math_MulQ15(sinAngle, axisX));
+		m20 = Math_RodriguesTermNonnegativeCos(axisX, axisZ, oneMinusCos, Math_MulQ15(sinAngle, axisY));
+		m21 = Math_RodriguesTermNonnegativeCos(axisY, axisZ, oneMinusCos, -Math_MulQ15(sinAngle, axisX));
+		m22 = Math_RodriguesTermNonnegativeCos(axisZ, axisZ, oneMinusCos, cosAngle);
 	} else {
 		int absCos;
 
 		absCos = -cosAngle;
-		m00 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisX * axisX +
-										  absCos * Xwa_Q15MulReuseFirstSlot(axisX, axisX));
-		m01 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisZ, sinAngle) * 32768) +
-										  axisY * axisX + absCos * Xwa_Q15MulReuseFirstSlot(axisY, axisX));
-		m02 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisY, sinAngle)) +
-										  axisZ * axisX + absCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisX));
-		m10 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisZ, sinAngle)) +
-										  axisY * axisX + absCos * Xwa_Q15MulReuseFirstSlot(axisY, axisX));
-		m11 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisY * axisY +
-										  absCos * Xwa_Q15MulReuseFirstSlot(axisY, axisY));
-		m12 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisX, sinAngle) * 32768) +
-										  axisZ * axisY + absCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisY));
-		m20 = Xwa_SaturateWrappedQ30ToQ15((Xwa_Q15MulReuseFirstSlot(axisY, sinAngle) * 32768) +
-										  axisZ * axisX + absCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisX));
-		m21 = Xwa_SaturateWrappedQ30ToQ15((-32768 * Xwa_Q15MulReuseFirstSlot(axisX, sinAngle)) +
-										  axisZ * axisY + absCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisY));
-		m22 = Xwa_SaturateWrappedQ30ToQ15((cosAngle * 32768) + axisZ * axisZ +
-										  absCos * Xwa_Q15MulReuseFirstSlot(axisZ, axisZ));
+		m00 = Math_RodriguesTermNegativeCos(axisX, axisX, absCos, cosAngle);
+		m01 = Math_RodriguesTermNegativeCos(axisX, axisY, absCos, Math_MulQ15(sinAngle, axisZ));
+		m02 = Math_RodriguesTermNegativeCos(axisX, axisZ, absCos, -Math_MulQ15(sinAngle, axisY));
+		m10 = Math_RodriguesTermNegativeCos(axisX, axisY, absCos, -Math_MulQ15(sinAngle, axisZ));
+		m11 = Math_RodriguesTermNegativeCos(axisY, axisY, absCos, cosAngle);
+		m12 = Math_RodriguesTermNegativeCos(axisY, axisZ, absCos, Math_MulQ15(sinAngle, axisX));
+		m20 = Math_RodriguesTermNegativeCos(axisX, axisZ, absCos, Math_MulQ15(sinAngle, axisY));
+		m21 = Math_RodriguesTermNegativeCos(axisY, axisZ, absCos, -Math_MulQ15(sinAngle, axisX));
+		m22 = Math_RodriguesTermNegativeCos(axisZ, axisZ, absCos, cosAngle);
 	}
 
 	pointX = localX - (int)rotScale->pivot.x;
 	pointY = localY + (int)rotScale->pivot.y;
 	pointZ = localZ - (int)rotScale->pivot.z;
 
-	transformedX = Xwa_WrappedMulAdd3Q15(m00, pointX, m10, pointY, m20, pointZ);
-	transformedY = Xwa_WrappedMulAdd3Q15(m01, pointX, m11, pointY, m21, pointZ);
-	transformedZ = Xwa_WrappedMulAdd3Q15(m02, pointX, m12, pointY, m22, pointZ);
+	transformedX = Math_Dot3Q15Wrapped(pointX, pointY, pointZ, m00, m10, m20);
+	transformedY = Math_Dot3Q15Wrapped(pointX, pointY, pointZ, m01, m11, m21);
+	transformedZ = Math_Dot3Q15Wrapped(pointX, pointY, pointZ, m02, m12, m22);
 
 	g_rotatedZ = (int)rotScale->pivot.z + transformedZ;
 	g_rotatedY = transformedY - (int)rotScale->pivot.y;

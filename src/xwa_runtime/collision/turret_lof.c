@@ -8,11 +8,11 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/collision/sweep_cull.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <float.h>
 #include <math.h>
@@ -504,9 +504,9 @@ static void TurretLof_ToModelFrame(const ObjectRecord* obj, int x, int y, int z,
 	const int dy = y - obj->world_y;
 	const int dz = z - obj->world_z;
 
-	out[0] = Xwa_Dot3Q15Inline(dx, dy, dz, mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ);
-	out[1] = -Xwa_Dot3Q15Inline(dx, dy, dz, mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ);
-	out[2] = Xwa_Dot3Q15Inline(dx, dy, dz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
+	out[0] = Math_Dot3Q15(dx, dy, dz, mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ);
+	out[1] = -Math_Dot3Q15(dx, dy, dz, mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ);
+	out[2] = Math_Dot3Q15(dx, dy, dz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
 }
 
 int XwaTurretLof_Check(uint16_t objIdx, const int hardpoint[3]) {

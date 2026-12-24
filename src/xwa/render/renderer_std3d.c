@@ -6,6 +6,7 @@
 // GLOBAL: XWA 0x5ABC30
 const float g_std3DFrameIncrement = 1.0f;
 
+// FUNCTION: XWA 0x44A5E0
 int Renderer_FlushTextureCacheAndReturnTrue(void) {
 	std3D_FlushTextureCache();
 	return 1;

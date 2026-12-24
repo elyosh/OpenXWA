@@ -4322,7 +4322,7 @@ int Mission_DecodeOrderTime(uint8_t encodedTime) {
 }
 
 // FUNCTION: XWA 0x4DA310
-__inline int Mission_GameTimeToSeconds(uint8_t hours, uint8_t minutes, uint8_t seconds) {
+extern __inline int Mission_GameTimeToSeconds(uint8_t hours, uint8_t minutes, uint8_t seconds) {
 	return seconds + 60 * (minutes + 60 * hours);
 }
 

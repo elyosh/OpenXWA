@@ -7,8 +7,8 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -536,11 +536,10 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 			const int relY = worldY - source->world_y;
 			const int relZ = worldZ - source->world_z;
 			const int side =
-				Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
+				Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
 			const int fwd =
-				Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
-			const int up =
-				Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+				Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
+			const int up = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 
 			EffectRecords_SetComponent(
 				record, (uint16_t)ModelMesh_FindNearestByBounds((uint16_t)source->objectType, side, -fwd, up),

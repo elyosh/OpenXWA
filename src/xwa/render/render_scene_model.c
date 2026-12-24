@@ -1,6 +1,7 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/string.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_weapons.h"
@@ -368,45 +369,45 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 					FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
 				}
 				localStartX =
-					Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-									  request->geom.segment.startWorldX, request->geom.segment.startWorldY,
-									  request->geom.segment.startWorldZ);
-				localStartY = -Xwa_Dot3Q15Inline(
+					Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+								 request->geom.segment.startWorldX, request->geom.segment.startWorldY,
+								 request->geom.segment.startWorldZ);
+				localStartY = -Math_Dot3Q15(
 					mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, request->geom.segment.startWorldX,
 					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Xwa_Dot3Q15Inline(
+				localStartZ = Math_Dot3Q15(
 					mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, request->geom.segment.startWorldX,
 					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localEndX = Xwa_Dot3Q15Inline(
-					mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndY = -Xwa_Dot3Q15Inline(
-					mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndZ = Xwa_Dot3Q15Inline(
-					mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
+				localEndX = Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										 request->geom.segment.endWorldZ);
+				localEndY = -Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
+										  request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										  request->geom.segment.endWorldZ);
+				localEndZ = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ,
+										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										 request->geom.segment.endWorldZ);
 			} else {
 				FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
 				FVIEW_calcrotateorient(obj->roll, obj->angleD, NULL);
-				localStartX = Xwa_Dot3Q15Inline(
+				localStartX = Math_Dot3Q15(
 					g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, request->geom.segment.startWorldX,
 					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartY = -Xwa_Dot3Q15Inline(
+				localStartY = -Math_Dot3Q15(
 					g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, request->geom.segment.startWorldX,
 					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Xwa_Dot3Q15Inline(
+				localStartZ = Math_Dot3Q15(
 					g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, request->geom.segment.startWorldX,
 					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localEndX = Xwa_Dot3Q15Inline(
-					g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndY = -Xwa_Dot3Q15Inline(
-					g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
-				localEndZ = Xwa_Dot3Q15Inline(
-					g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, request->geom.segment.endWorldX,
-					request->geom.segment.endWorldY, request->geom.segment.endWorldZ);
+				localEndX = Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15,
+										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										 request->geom.segment.endWorldZ);
+				localEndY = -Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15,
+										  request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										  request->geom.segment.endWorldZ);
+				localEndZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15,
+										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
+										 request->geom.segment.endWorldZ);
 			}
 
 			patch->center.x = (float)(localStartX >> 1);

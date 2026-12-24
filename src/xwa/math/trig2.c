@@ -492,7 +492,7 @@ int trig2_cosinewordmult(int value, int angle) {
 }
 
 // FUNCTION: XWA 0x4EA760
-__inline int trig2_sinedwordmult(int value, int angle) {
+extern __inline int trig2_sinedwordmult(int value, int angle) {
 	uint32_t sign;
 	uint16_t tableValue;
 	uint32_t lo;
@@ -515,7 +515,7 @@ __inline int trig2_sinedwordmult(int value, int angle) {
 }
 
 // FUNCTION: XWA 0x4EA840
-__inline int trig2_cosinedwordmult(int value, int angle) {
+extern __inline int trig2_cosinedwordmult(int value, int angle) {
 	uint32_t sign;
 	uint16_t tableValue;
 	uint32_t lo;

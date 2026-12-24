@@ -19,6 +19,7 @@
 #include "xwa/flight/object/laser.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #ifndef XWA_MODERN
 __declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
@@ -1788,20 +1789,9 @@ void EngineGlow_BuildRectQuadCorners(const OptEngineGlow* glow, int* viewQuad, f
 void EngineGlow_ExtrudeQuadAlongViewNormal(int* viewQuad, const int* lookAxisView, int depthScaleQ15) {
 	int centerDot;
 	int cornerIndex;
-	int lookX;
-	int lookY;
-	int lookZ;
-	int centerX;
-	int centerY;
-	int centerZ;
 
-	lookZ = lookAxisView[2];
-	lookY = lookAxisView[1];
-	lookX = lookAxisView[0];
-	centerZ = viewQuad[2];
-	centerY = viewQuad[1];
-	centerX = viewQuad[0];
-	centerDot = Xwa_Dot3Q15ReuseXSlot(lookX, lookY, lookZ, centerX, centerY, centerZ);
+	centerDot = Math_Dot3Q15(viewQuad[0], viewQuad[1], viewQuad[2], lookAxisView[0], lookAxisView[1],
+							 lookAxisView[2]);
 
 	for (cornerIndex = 1; cornerIndex < 5; ++cornerIndex) {
 		int zDelta;
@@ -1820,18 +1810,18 @@ void EngineGlow_ExtrudeQuadAlongViewNormal(int* viewQuad, const int* lookAxisVie
 		}
 		zDelta -= otherZ;
 
-		deltaX = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[0]);
-		deltaY = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[1]);
-		deltaZ = Xwa_Q15MulReuseFirstSlot(zDelta, lookAxisView[2]);
+		deltaX = Math_MulQ15(zDelta, lookAxisView[0]);
+		deltaY = Math_MulQ15(zDelta, lookAxisView[1]);
+		deltaZ = Math_MulQ15(zDelta, lookAxisView[2]);
 		if (zDelta < 0) {
 			scaleQ15 = 10000;
 		} else {
 			scaleQ15 = depthScaleQ15;
 		}
 
-		deltaX = Xwa_Q15MulReuseFirstSlot(deltaX, scaleQ15);
-		deltaY = Xwa_Q15MulReuseFirstSlot(deltaY, scaleQ15);
-		deltaZ = Xwa_Q15MulReuseFirstSlot(deltaZ, scaleQ15);
+		deltaX = Math_MulQ15(deltaX, scaleQ15);
+		deltaY = Math_MulQ15(deltaY, scaleQ15);
+		deltaZ = Math_MulQ15(deltaZ, scaleQ15);
 		viewQuad[cornerIndex * 3 + 2] += deltaZ;
 		viewQuad[cornerIndex * 3] += deltaX;
 		viewQuad[cornerIndex * 3 + 1] += deltaY;
@@ -2002,10 +1992,10 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 		centerY = outViewQuad[1];
 		centerZ = outViewQuad[2];
 
-		dotFirst = Xwa_Q15Mul(firstAxisView[0], centerX) + Xwa_Q15Mul(firstAxisView[1], centerY) +
-				   Xwa_Q15Mul(firstAxisView[2], centerZ);
-		dotSecond = Xwa_Q15Mul(secondAxisView[0], centerX) + Xwa_Q15Mul(secondAxisView[1], centerY) +
-					Xwa_Q15Mul(secondAxisView[2], centerZ);
+		dotFirst = Math_Dot3Q15(outViewQuad[0], outViewQuad[1], outViewQuad[2], firstAxisView[0],
+								firstAxisView[1], firstAxisView[2]);
+		dotSecond = Math_Dot3Q15(outViewQuad[0], outViewQuad[1], outViewQuad[2], secondAxisView[0],
+								 secondAxisView[1], secondAxisView[2]);
 		dotSecondForLength = (float)dotSecond;
 		dotLength =
 			(float)sqrt((double)dotFirst * (double)dotFirst + dotSecondForLength * dotSecondForLength);
@@ -2074,9 +2064,7 @@ int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const Op
 	int deltaX;
 	int deltaY;
 	int deltaZ;
-	int cachedUpX;
-	int cachedUpY;
-	int cachedUpZ;
+	int upDot;
 	int roughDistance;
 	double viewUpRatio;
 
@@ -2085,16 +2073,12 @@ int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const Op
 	deltaX = g_players[g_localPlayer].viewState.savedTargetX - obj->world_x;
 	deltaY = g_players[g_localPlayer].viewState.savedTargetY - obj->world_y;
 	deltaZ = g_players[g_localPlayer].viewState.savedTargetZ - obj->world_z;
-	objIdx = deltaX;
 
 	mobj = obj->mobj;
-	cachedUpZ = mobj->cachedUpZ;
-	cachedUpY = mobj->cachedUpY;
-	cachedUpX = mobj->cachedUpX;
-	objIdx = Xwa_Dot3Q15ReuseXSlot(cachedUpX, cachedUpY, cachedUpZ, objIdx, deltaY, deltaZ);
+	upDot = Math_Dot3Q15(deltaX, deltaY, deltaZ, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
 
 	roughDistance = collide_roughdistance3d(deltaX, deltaY, deltaZ);
-	viewUpRatio = (double)objIdx / (double)(unsigned int)roughDistance;
+	viewUpRatio = (double)upDot / (double)(unsigned int)roughDistance;
 	if (viewUpRatio > 0.15000001f) {
 		sortDepth += (int)(glow->dimensions.x * viewUpRatio);
 		return sortDepth;

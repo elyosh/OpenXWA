@@ -400,7 +400,7 @@ extern uint32_t g_unusedForceFeedbackPrevSpeedSnapshotHigh;
 extern uint32_t g_worldChecksum[16];
 extern uint32_t peerChecksum[16];
 extern int g_flightNetLocalResyncChecksums[128];
-extern int g_flightNetRemoteResyncChecksums[125];
+extern int g_flightNetRemoteResyncChecksums[126];
 extern FlightNetWorldStateChunkPacket g_flightNetWorldStateChunkPackets[16];
 extern int g_flightNetRecoverySavedInputTimestamp;
 extern int g_flightNetWorldChecksumResetAccumMs;

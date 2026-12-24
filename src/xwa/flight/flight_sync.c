@@ -6,11 +6,11 @@
 #include "xwa/flight/net_session.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/yard.h"
-#include "xwa/math/fixed.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -55,7 +55,7 @@ void FlightSync_QueuePredictedRemoteInputFrames(int predictedFrameDelta) {
 }
 
 // FUNCTION: XWA 0x4F8260
-__inline void FlightSync_DiscardPredictedInputFrames(int playerIdx) {
+extern __inline void FlightSync_DiscardPredictedInputFrames(int playerIdx) {
 	int frameIdx;
 	InputFrame* frame;
 	InputFrame* frameBase;
@@ -321,12 +321,9 @@ void FlightSync_ApplyRemotePlayerRenderSmoothing(void) {
 
 			scaledSpeed = (4660 * (int)g_remotePlayerRenderSamples[playerIdx].speedMagnitude + 128) >> 8;
 			extrapolatedTicks = (int)(int32_t)((uint32_t)elapsedTicks * (uint32_t)scaledSpeed) / 236;
-			sampleWorldX += Xwa_Q15MulReuseFirstSlot((int)g_remotePlayerRenderSamples[playerIdx].moveX,
-													 extrapolatedTicks);
-			sampleWorldY += Xwa_Q15MulReuseFirstSlot((int)g_remotePlayerRenderSamples[playerIdx].moveY,
-													 extrapolatedTicks);
-			sampleWorldZ += Xwa_Q15MulReuseFirstSlot((int)g_remotePlayerRenderSamples[playerIdx].moveZ,
-													 extrapolatedTicks);
+			sampleWorldX += Math_MulQ15((int)g_remotePlayerRenderSamples[playerIdx].moveX, extrapolatedTicks);
+			sampleWorldY += Math_MulQ15((int)g_remotePlayerRenderSamples[playerIdx].moveY, extrapolatedTicks);
+			sampleWorldZ += Math_MulQ15((int)g_remotePlayerRenderSamples[playerIdx].moveZ, extrapolatedTicks);
 		}
 
 		deltaX = obj->world_x - sampleWorldX;
@@ -339,9 +336,9 @@ void FlightSync_ApplyRemotePlayerRenderSmoothing(void) {
 			blendFrac = 0x4000;
 		}
 
-		deltaX = Xwa_Q15MulReuseFirstSlot(blendFrac, deltaX);
-		deltaY = Xwa_Q15MulReuseFirstSlot(blendFrac, deltaY);
-		deltaZ = Xwa_Q15MulReuseFirstSlot(blendFrac, deltaZ);
+		deltaX = Math_MulQ15(blendFrac, deltaX);
+		deltaY = Math_MulQ15(blendFrac, deltaY);
+		deltaZ = Math_MulQ15(blendFrac, deltaZ);
 		obj->world_x = sampleWorldX + deltaX;
 		obj->world_y = sampleWorldY + deltaY;
 		obj->world_z = sampleWorldZ + deltaZ;

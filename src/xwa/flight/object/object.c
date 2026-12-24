@@ -20,12 +20,12 @@
 #include "xwa/flight/player/player.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/projectile_tables.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
@@ -1030,12 +1030,12 @@ uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx) {
 			if (object->mobj->moveVectorDirty) {
 				FVIEW_calcrotatemove((int16_t)object->pitch, (int16_t)object->yaw, object);
 			}
-			trig2_xmovedist = Xwa_Q15MulReuseFirstSlot(object->mobj->moveX, (int)moveDistance);
-			trig2_ymovedist = Xwa_Q15MulReuseFirstSlot(object->mobj->moveY, (int)moveDistance);
+			trig2_xmovedist = Math_MulQ15(object->mobj->moveX, (int)moveDistance);
+			trig2_ymovedist = Math_MulQ15(object->mobj->moveY, (int)moveDistance);
 			{
 				int zMove;
 
-				zMove = Xwa_Q15MulReuseFirstSlot(object->mobj->moveZ, (int)moveDistance);
+				zMove = Math_MulQ15(object->mobj->moveZ, (int)moveDistance);
 				trig2_xmovedist <<= 2;
 				trig2_ymovedist <<= 2;
 				trig2_zmovedist = zMove * 4;
@@ -1081,12 +1081,12 @@ int Object_SpawnExplosionSpriteCloud(ObjectRecord* sourceObj, int sourceGenus) {
 		int offsetZ;
 		float stepScale;
 
-		offsetX = Xwa_Q15MulReuseFirstSlot(ModelBounds_GetMinY((uint16_t)sourceObj->objectType),
-										   sourceObj->mobj->cachedFwdX);
-		offsetY = Xwa_Q15MulReuseFirstSlot(ModelBounds_GetMinY((uint16_t)sourceObj->objectType),
-										   sourceObj->mobj->cachedFwdY);
-		offsetZ = Xwa_Q15MulReuseFirstSlot(ModelBounds_GetMinY((uint16_t)sourceObj->objectType),
-										   sourceObj->mobj->cachedFwdZ);
+		offsetX =
+			Math_MulQ15(ModelBounds_GetMinY((uint16_t)sourceObj->objectType), sourceObj->mobj->cachedFwdX);
+		offsetY =
+			Math_MulQ15(ModelBounds_GetMinY((uint16_t)sourceObj->objectType), sourceObj->mobj->cachedFwdY);
+		offsetZ =
+			Math_MulQ15(ModelBounds_GetMinY((uint16_t)sourceObj->objectType), sourceObj->mobj->cachedFwdZ);
 		startX = sourceObj->world_x - offsetX;
 		startY = sourceObj->world_y - offsetY;
 		startZ = sourceObj->world_z - offsetZ;
@@ -1419,13 +1419,13 @@ static __inline void Object_ComputeVelocityOverrideMove(ObjectRecord* obj) {
 	int zComponent;
 	trig2_xmovedist =
 		24 *
-		((int)((uint16_t)g_elapsedTicks * (uint32_t)Xwa_Q15Mul(speedQ16, obj->mobj->velocityOverrideDirX)) /
+		((int)((uint16_t)g_elapsedTicks * (uint32_t)Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirX)) /
 		 236);
 	trig2_ymovedist =
 		24 *
-		((int)((uint16_t)g_elapsedTicks * (uint32_t)Xwa_Q15Mul(speedQ16, obj->mobj->velocityOverrideDirY)) /
+		((int)((uint16_t)g_elapsedTicks * (uint32_t)Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirY)) /
 		 236);
-	zComponent = Xwa_Q15Mul(speedQ16, obj->mobj->velocityOverrideDirZ);
+	zComponent = Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirZ);
 	trig2_xmovedist >>= 16;
 	trig2_ymovedist >>= 16;
 	trig2_zmovedist = (24 * (((int)(uint16_t)g_elapsedTicks * zComponent) / 236)) >> 16;
@@ -1492,9 +1492,9 @@ static void Object_AddForwardMove(MobileObject* mobj, uint16_t scalar) {
 	trig2_ymovedist += Object_StepQ15(mobj->moveY, scalar, &mobj->moveFractionY);
 	trig2_zmovedist += Object_StepQ15(mobj->moveZ, scalar, &mobj->moveFractionZ);
 #else
-	trig2_xmovedist += Xwa_Q15Mul((int16_t)mobj->moveX, scalar);
-	trig2_ymovedist += Xwa_Q15Mul((int16_t)mobj->moveY, scalar);
-	trig2_zmovedist += Xwa_Q15Mul((int16_t)mobj->moveZ, scalar);
+	trig2_xmovedist += Math_MulQ15((int16_t)mobj->moveX, scalar);
+	trig2_ymovedist += Math_MulQ15((int16_t)mobj->moveY, scalar);
+	trig2_zmovedist += Math_MulQ15((int16_t)mobj->moveZ, scalar);
 #endif
 }
 
@@ -2585,9 +2585,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 				if (fm->moveVectorDirty) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
 				}
-				trig2_xmovedist = Xwa_Q15Mul((int16_t)obj->mobj->moveX, (uint16_t)fwdScalar);
-				trig2_ymovedist = Xwa_Q15Mul((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
-				trig2_zmovedist = Xwa_Q15Mul((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
+				trig2_xmovedist = Math_MulQ15((int16_t)obj->mobj->moveX, (uint16_t)fwdScalar);
+				trig2_ymovedist = Math_MulQ15((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
+				trig2_zmovedist = Math_MulQ15((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
 				Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
 				goto advance;
 
@@ -2610,9 +2610,9 @@ void Object_UpdateLifetimeAndMovement(void) {
 				}
 				snm = obj->mobj;
 				if (!snm->velocityOverrideActive || snm->velocityOverrideDuration) {
-					trig2_xmovedist += Xwa_Q15Mul((int16_t)snm->moveX, (uint16_t)fwdScalar);
-					trig2_ymovedist += Xwa_Q15Mul((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
-					trig2_zmovedist += Xwa_Q15Mul((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
+					trig2_xmovedist += Math_MulQ15((int16_t)snm->moveX, (uint16_t)fwdScalar);
+					trig2_ymovedist += Math_MulQ15((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
+					trig2_zmovedist += Math_MulQ15((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
 				}
 				Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
 				goto advance;

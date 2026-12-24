@@ -1428,7 +1428,7 @@ int pai_IsObjectTargetableNearCurrentPoint(int unused, unsigned int objIdx, int 
 }
 
 // FUNCTION: XWA 0x4A2B50
-bool __inline pai_IsObjectWithinCurrentPointRange(unsigned int objIdx, unsigned int maxRangeScore) {
+extern __inline bool pai_IsObjectWithinCurrentPointRange(unsigned int objIdx, unsigned int maxRangeScore) {
 	ObjectRecord* object;
 	int deltaX;
 	int deltaY;

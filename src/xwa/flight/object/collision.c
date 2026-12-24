@@ -26,7 +26,6 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
@@ -36,6 +35,7 @@
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/collision/sweep_cull.h"
 #include "xwa_runtime/models/collision_bvh.h"
@@ -255,10 +255,6 @@ typedef struct CollisionTargetRangeScratch {
 	int hitOffsetY;
 	int hitOffsetZ;
 } CollisionTargetRangeScratch;
-
-static __inline int collide_DotQ15(int x, int y, int z, int basisX, int basisY, int basisZ) {
-	return Xwa_Dot3Q15ReuseXSlot(x, y, z, basisX, basisY, basisZ);
-}
 
 static __inline int collide_MulWrap32(int a, int b) { return (int)((uint32_t)a * (uint32_t)b); }
 
@@ -633,9 +629,9 @@ uint16_t collide_checkboxcollision(int radius) {
 	g_collisionHitOffsetX = probeDeltaX;
 	g_collisionHitOffsetZ = probeDeltaZ;
 	scaleQ15 = (uint16_t)tEnter << 7;
-	g_collisionHitOffsetX = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetX);
-	g_collisionHitOffsetY = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetY);
-	g_collisionHitOffsetZ = Xwa_Q15MulReuseFirstSlot(scaleQ15, g_collisionHitOffsetZ);
+	g_collisionHitOffsetX = Math_MulQ15(scaleQ15, g_collisionHitOffsetX);
+	g_collisionHitOffsetY = Math_MulQ15(scaleQ15, g_collisionHitOffsetY);
+	g_collisionHitOffsetZ = Math_MulQ15(scaleQ15, g_collisionHitOffsetZ);
 
 	normalEndX = g_collisionSweepEndX;
 	normalProbeX = g_collisionProbeWorldX;
@@ -1213,9 +1209,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 			float deltaZ;
 			float invLen;
 
-			aimTargetX = shooterObj->world_x + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdX);
-			aimTargetY = shooterObj->world_y + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdY);
-			aimTargetZ = shooterObj->world_z + Xwa_Q15Mul(convergeDistance, shooterObj->mobj->cachedFwdZ);
+			aimTargetX = shooterObj->world_x + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdX);
+			aimTargetY = shooterObj->world_y + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdY);
+			aimTargetZ = shooterObj->world_z + Math_MulQ15(convergeDistance, shooterObj->mobj->cachedFwdZ);
 			deltaX = (float)(aimTargetX - muzzleWorldX);
 			deltaY = (float)(aimTargetY - muzzleWorldY);
 			deltaZ = (float)(aimTargetZ - muzzleWorldZ);
@@ -1234,16 +1230,16 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 	}
 
 	if (turretSeatIdx == -1) {
-		g_collisionProbeWorldX = g_collisionSegmentStartWorldX + Xwa_Q15Mul(projectileDistance, aimMoveX);
-		g_collisionProbeWorldY = g_collisionSegmentStartWorldY + Xwa_Q15Mul(projectileDistance, aimMoveY);
-		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ + Xwa_Q15Mul(projectileDistance, aimMoveZ);
+		g_collisionProbeWorldX = g_collisionSegmentStartWorldX + Math_MulQ15(projectileDistance, aimMoveX);
+		g_collisionProbeWorldY = g_collisionSegmentStartWorldY + Math_MulQ15(projectileDistance, aimMoveY);
+		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ + Math_MulQ15(projectileDistance, aimMoveZ);
 	} else {
 		g_collisionProbeWorldX = g_collisionSegmentStartWorldX +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[0]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[0]);
 		g_collisionProbeWorldY = g_collisionSegmentStartWorldY +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[1]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[1]);
 		g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ +
-								 Xwa_Q15Mul(projectileDistance, g_players[g_localPlayer].turretCamMat[2]);
+								 Math_MulQ15(projectileDistance, g_players[g_localPlayer].turretCamMat[2]);
 	}
 
 	if (g_objectTable[targetIdx].mobj != NULL) {
@@ -1274,9 +1270,9 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 		if (targetMobj->moveVectorDirty) {
 			FVIEW_calcrotatemove(targetObj->pitch, targetObj->yaw, targetObj);
 		}
-		g_collisionSweepEndX = g_collisionSweepStartX + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveX);
-		g_collisionSweepEndY = g_collisionSweepStartY + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveY);
-		g_collisionSweepEndZ = g_collisionSweepStartZ + Xwa_Q15Mul(targetDistance, targetObj->mobj->moveZ);
+		g_collisionSweepEndX = g_collisionSweepStartX + Math_MulQ15(targetDistance, targetObj->mobj->moveX);
+		g_collisionSweepEndY = g_collisionSweepStartY + Math_MulQ15(targetDistance, targetObj->mobj->moveY);
+		g_collisionSweepEndZ = g_collisionSweepStartZ + Math_MulQ15(targetDistance, targetObj->mobj->moveZ);
 		g_collisionStagedModelProbe = 1;
 		result = (uint16_t)collide_lasercraftcollide(shooterIdx, targetIdx);
 	} else {
@@ -1331,11 +1327,11 @@ uint16_t collide_craftstarshipcollision(uint16_t craftObjIdx, int lookaheadFrame
 	}
 
 	g_collisionProbeWorldX = g_collisionSegmentStartWorldX +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveX);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveX);
 	g_collisionProbeWorldY = g_collisionSegmentStartWorldY +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveY);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveY);
 	g_collisionProbeWorldZ = g_collisionSegmentStartWorldZ +
-							 (int)simLookaheadScale * Xwa_Q15Mul((uint16_t)moveScale, craftObj->mobj->moveZ);
+							 (int)simLookaheadScale * Math_MulQ15((uint16_t)moveScale, craftObj->mobj->moveZ);
 
 	scanObjIdx = g_activeRegionObjectSlotStart;
 	while ((uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd) {
@@ -1363,13 +1359,13 @@ uint16_t collide_craftstarshipcollision(uint16_t craftObjIdx, int lookaheadFrame
 
 			g_collisionSweepEndX =
 				g_collisionSweepStartX +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveX);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveX);
 			g_collisionSweepEndY =
 				g_collisionSweepStartY +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveY);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveY);
 			g_collisionSweepEndZ =
 				g_collisionSweepStartZ +
-				(int)simLookaheadScale * Xwa_Q15Mul(candidateMoveScale, candidateObj->mobj->moveZ);
+				(int)simLookaheadScale * Math_MulQ15(candidateMoveScale, candidateObj->mobj->moveZ);
 
 			if ((uint16_t)collide_lasercraftcollide(craftIdx, candidateIdx) != 0) {
 				return (uint16_t)scanObjIdx;
@@ -2884,12 +2880,12 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 				worldPos[0] = (float)g_objectTable[objIdx].world_x;
 				worldPos[1] = (float)g_objectTable[objIdx].world_y;
 				worldPos[2] = (float)g_objectTable[objIdx].world_z;
-				worldVelocity[0] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveX,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[1] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveY,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[2] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveZ,
-																   g_objectTable[objIdx].mobj->speed);
+				worldVelocity[0] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveX, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[1] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveY, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[2] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveZ, g_objectTable[objIdx].mobj->speed);
 				if (g_objRenderState[objIdx].drawnThisFrame) {
 #ifdef XWA_MODERN
 					ParticleEffect* effect =
@@ -2913,12 +2909,11 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 				worldPos[0] = (float)g_objectTable[objIdx].world_x;
 				worldPos[1] = (float)g_objectTable[objIdx].world_y;
 				worldPos[2] = (float)g_objectTable[objIdx].world_z;
-				worldVelocity[0] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveX,
-																   g_objectTable[objIdx].mobj->speed);
-				worldVelocity[1] = (float)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveY,
-																   g_objectTable[objIdx].mobj->speed);
-				(void)Xwa_Q15MulReuseFirstSlot(g_objectTable[objIdx].mobj->moveZ,
-											   g_objectTable[objIdx].mobj->speed);
+				worldVelocity[0] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveX, g_objectTable[objIdx].mobj->speed);
+				worldVelocity[1] =
+					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveY, g_objectTable[objIdx].mobj->speed);
+				(void)Math_MulQ15(g_objectTable[objIdx].mobj->moveZ, g_objectTable[objIdx].mobj->speed);
 				break;
 		}
 	}
@@ -3746,12 +3741,12 @@ void collide_ApplyHostileProximityWeaponDisruption(int ownerObjIdx, int hostileO
 			}
 		}
 
-		localSide = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedSideX,
-								   hostileObj->mobj->cachedSideY, hostileObj->mobj->cachedSideZ);
-		localFwd = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedFwdX,
-								  hostileObj->mobj->cachedFwdY, hostileObj->mobj->cachedFwdZ);
-		localUp = collide_DotQ15(deltaX, deltaY, deltaZ, hostileObj->mobj->cachedUpX,
-								 hostileObj->mobj->cachedUpY, hostileObj->mobj->cachedUpZ);
+		localSide = Math_Dot3Q15(hostileObj->mobj->cachedSideX, hostileObj->mobj->cachedSideY,
+								 hostileObj->mobj->cachedSideZ, deltaX, deltaY, deltaZ);
+		localFwd = Math_Dot3Q15(hostileObj->mobj->cachedFwdX, hostileObj->mobj->cachedFwdY,
+								hostileObj->mobj->cachedFwdZ, deltaX, deltaY, deltaZ);
+		localUp = Math_Dot3Q15(hostileObj->mobj->cachedUpX, hostileObj->mobj->cachedUpY,
+							   hostileObj->mobj->cachedUpZ, deltaX, deltaY, deltaZ);
 
 		attachSide = g_modelDefs[(uint16_t)modelIndex].meshAttachData[5];
 		attachUp = g_modelDefs[(uint16_t)modelIndex].meshAttachData[6];
@@ -3925,22 +3920,22 @@ void collide_TransformHitIntoObjectLocalFrame(unsigned int objIdx, int* outDirX,
 	normalX = (int)(g_collisionImpactEffectNormal.x * 32767.0);
 	normalY = (int)-(g_collisionImpactEffectNormal.y * 32767.0);
 	normalZ = (int)(g_collisionImpactEffectNormal.z * 32767.0);
-	*outDirX = Xwa_Q15Mul(normalX, g_fviewSideX_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpX_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdX_Q15);
-	*outDirY = Xwa_Q15Mul(normalX, g_fviewSideY_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpY_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdY_Q15);
-	*outDirZ = Xwa_Q15Mul(normalX, g_fviewSideZ_Q15) + Xwa_Q15Mul(normalZ, g_fviewUpZ_Q15) +
-			   Xwa_Q15Mul(normalY, g_fviewFwdZ_Q15);
+	*outDirX = Math_MulQ15(normalX, g_fviewSideX_Q15) + Math_MulQ15(normalZ, g_fviewUpX_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdX_Q15);
+	*outDirY = Math_MulQ15(normalX, g_fviewSideY_Q15) + Math_MulQ15(normalZ, g_fviewUpY_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdY_Q15);
+	*outDirZ = Math_MulQ15(normalX, g_fviewSideZ_Q15) + Math_MulQ15(normalZ, g_fviewUpZ_Q15) +
+			   Math_MulQ15(normalY, g_fviewFwdZ_Q15);
 
 	localX = (int)g_collisionImpactEffectCenter.x;
 	localY = (int)-g_collisionImpactEffectCenter.y;
 	localZ = (int)g_collisionImpactEffectCenter.z;
-	*outLocalX = Xwa_Q15Mul(localX, g_fviewSideX_Q15) + Xwa_Q15Mul(localZ, g_fviewUpX_Q15) +
-				 Xwa_Q15Mul(localY, g_fviewFwdX_Q15);
-	*outLocalY = Xwa_Q15Mul(localX, g_fviewSideY_Q15) + Xwa_Q15Mul(localZ, g_fviewUpY_Q15) +
-				 Xwa_Q15Mul(localY, g_fviewFwdY_Q15);
-	result = Xwa_Q15Mul(localX, g_fviewSideZ_Q15);
-	*outLocalZ = result + Xwa_Q15Mul(localZ, g_fviewUpZ_Q15) + Xwa_Q15Mul(localY, g_fviewFwdZ_Q15);
+	*outLocalX = Math_MulQ15(localX, g_fviewSideX_Q15) + Math_MulQ15(localZ, g_fviewUpX_Q15) +
+				 Math_MulQ15(localY, g_fviewFwdX_Q15);
+	*outLocalY = Math_MulQ15(localX, g_fviewSideY_Q15) + Math_MulQ15(localZ, g_fviewUpY_Q15) +
+				 Math_MulQ15(localY, g_fviewFwdY_Q15);
+	result = Math_MulQ15(localX, g_fviewSideZ_Q15);
+	*outLocalZ = result + Math_MulQ15(localZ, g_fviewUpZ_Q15) + Math_MulQ15(localY, g_fviewFwdZ_Q15);
 }
 
 // FUNCTION: XWA 0x4DED00
@@ -3977,36 +3972,29 @@ void collide_TransformSweepToModelLocal(ObjectRecord* targetObj, int* worldEnd, 
 		}
 
 		projected.endSide =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ);
-		endFwd = Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ);
+			Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, endDx, endDy, endDz);
+		endFwd = Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, endDx, endDy, endDz);
 		projected.endUp =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
-		projected.startSide = Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedSideX,
-												mobj->cachedSideY, mobj->cachedSideZ);
-		startFwd = Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedFwdX, mobj->cachedFwdY,
-									 mobj->cachedFwdZ);
+			Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, endDx, endDy, endDz);
+		projected.startSide =
+			Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, startDx, startDy, startDz);
+		startFwd =
+			Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, startDx, startDy, startDz);
 		projected.startUp =
-			Xwa_Dot3Q15Inline(startDx, startDy, startDz, mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ);
+			Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, startDx, startDy, startDz);
 	} else {
 		FVIEW_calcrotatemove(targetObj->pitch, targetObj->yaw, NULL);
 		FVIEW_calcrotateorient(targetObj->roll, targetObj->angleD, NULL);
 
-		projected.endSide = g_fviewSideX_Q15;
 		projected.endSide =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, projected.endSide, g_fviewSideY_Q15, g_fviewSideZ_Q15);
-		endFwd = g_fviewFwdX_Q15;
-		endFwd = Xwa_Dot3Q15Inline(endDx, endDy, endDz, endFwd, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-		projected.endUp = g_fviewUpX_Q15;
-		projected.endUp =
-			Xwa_Dot3Q15Inline(endDx, endDy, endDz, projected.endUp, g_fviewUpY_Q15, g_fviewUpZ_Q15);
-		projected.startSide = g_fviewSideX_Q15;
-		projected.startSide = Xwa_Dot3Q15Inline(startDx, startDy, startDz, projected.startSide,
-												g_fviewSideY_Q15, g_fviewSideZ_Q15);
-		startFwd = g_fviewFwdX_Q15;
-		startFwd = Xwa_Dot3Q15Inline(startDx, startDy, startDz, startFwd, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-		projected.startUp = g_fviewUpX_Q15;
+			Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, endDx, endDy, endDz);
+		endFwd = Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, endDx, endDy, endDz);
+		projected.endUp = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, endDx, endDy, endDz);
+		projected.startSide =
+			Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, startDx, startDy, startDz);
+		startFwd = Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, startDx, startDy, startDz);
 		projected.startUp =
-			Xwa_Dot3Q15Inline(startDx, startDy, startDz, projected.startUp, g_fviewUpY_Q15, g_fviewUpZ_Q15);
+			Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, startDx, startDy, startDz);
 	}
 
 	g_collideSweepWalkerStart.x = (float)projected.startSide;
@@ -4661,11 +4649,11 @@ char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, un
 										   &g_objectTable[damageSourceObjIdx]);
 				}
 				viewState->cameraPanDeltaX =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdX);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdX);
 				viewState->cameraPanDeltaY =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdY);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdY);
 				viewState->cameraPanDeltaZ =
-					-Xwa_Q15Mul(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdZ);
+					-Math_MulQ15(magnitude, g_objectTable[damageSourceObjIdx].mobj->cachedFwdZ);
 			}
 		}
 	}
@@ -5533,8 +5521,8 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 			hitOffY = (int16_t)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY);
 			hitOffZ = (int16_t)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ);
 
-			dotFwd = Xwa_Dot3Q15Wrapped(targetMobj->cachedFwdX, targetMobj->cachedFwdY,
-										targetMobj->cachedFwdZ, hitOffX, hitOffY, hitOffZ);
+			dotFwd = Math_Dot3Q15Wrapped(targetMobj->cachedFwdX, targetMobj->cachedFwdY,
+										 targetMobj->cachedFwdZ, hitOffX, hitOffY, hitOffZ);
 			forwardPositive = ((int16_t)dotFwd >= 0);
 
 			targetPlayerOwner = g_objectTable[targetObjIdx].playerOwnerIdx;
@@ -5546,8 +5534,8 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 					int hx = (int16_t)(g_collisionProbeWorldX - g_collisionSegmentStartWorldX);
 					int hy = (int16_t)(g_collisionProbeWorldY - g_collisionSegmentStartWorldY);
 					int hz = (int16_t)(g_collisionProbeWorldZ - g_collisionSegmentStartWorldZ);
-					int dotSide = Xwa_Dot3Q15Wrapped(targetMobj->cachedSideX, targetMobj->cachedSideY,
-													 targetMobj->cachedSideZ, hx, hy, hz);
+					int dotSide = Math_Dot3Q15Wrapped(targetMobj->cachedSideX, targetMobj->cachedSideY,
+													  targetMobj->cachedSideZ, hx, hy, hz);
 					uint32_t sq = (uint32_t)(hx * hx) + (uint32_t)(hy * hy) + (uint32_t)(hz * hz);
 					int distHalf = (int32_t)sq >> 1;
 
@@ -5714,12 +5702,12 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 				int relX = g_collisionSegmentStartWorldX + g_collisionHitOffsetX - obj->world_x;
 				int relY = g_collisionSegmentStartWorldY + (g_collisionHitOffsetY - obj->world_y);
 				int relZ = g_collisionSegmentStartWorldZ + (g_collisionHitOffsetZ - obj->world_z);
-				int localSide = Xwa_Dot3Q15Inline(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-												  relX, relY, relZ);
+				int localSide =
+					Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ, relX, relY, relZ);
 				int localFwd =
-					Xwa_Dot3Q15Inline(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
+					Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, relX, relY, relZ);
 				int localUp =
-					Xwa_Dot3Q15Inline(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
+					Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 				uint16_t mesh =
 					ModelMesh_FindNearestByBounds((uint16_t)obj->objectType, localSide, -localFwd, localUp);
 #ifdef XWA_MODERN
@@ -6333,14 +6321,14 @@ void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
 		FVIEW_calcrotateorient(sourceObj->roll, sourceObj->angleD, sourceObj);
 	}
 
-	localSide = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedSideX,
-									  sourceObj->mobj->cachedSideY, sourceObj->mobj->cachedSideZ);
-	localForward = -Xwa_Dot3Q15Inline(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedFwdX,
-									  sourceObj->mobj->cachedFwdY, sourceObj->mobj->cachedFwdZ);
+	localSide = Math_Dot3Q15(sourceObj->mobj->cachedSideX, sourceObj->mobj->cachedSideY,
+							 sourceObj->mobj->cachedSideZ, deltaX, deltaY, deltaZ);
+	localForward = -Math_Dot3Q15(sourceObj->mobj->cachedFwdX, sourceObj->mobj->cachedFwdY,
+								 sourceObj->mobj->cachedFwdZ, deltaX, deltaY, deltaZ);
 	if (localForward < -sourceBoundsExtent)
 		return;
-	localUp = Xwa_Dot3Q15ReuseXSlot(deltaX, deltaY, deltaZ, sourceObj->mobj->cachedUpX,
-									sourceObj->mobj->cachedUpY, sourceObj->mobj->cachedUpZ);
+	localUp = Math_Dot3Q15(sourceObj->mobj->cachedUpX, sourceObj->mobj->cachedUpY, sourceObj->mobj->cachedUpZ,
+						   deltaX, deltaY, deltaZ);
 
 	sourceCraft = sourceObj->mobj->pCraft;
 	meshCount = ModelMesh_GetObjectTypeMeshCount(sourceObj->objectType);
@@ -6497,8 +6485,7 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	normY = (int16_t)(int)(my / mag);
 	normX = (int16_t)(int)(mx / mag);
 
-	dot = Xwa_Q15MulInline(-outDir.z, normZ) + Xwa_Q15MulInline(-outDir.y, normY) +
-		  Xwa_Q15MulInline(-outDir.x, normX);
+	dot = Math_Dot3Q15(-outDir.x, -outDir.y, -outDir.z, normX, normY, normZ);
 	absDot = (dot <= 0) ? -dot : dot;
 	proj = (int)((float)absDot * mag * g_collideRicochetProjectionScale);
 
@@ -6538,11 +6525,11 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	surfaceBackoff = 20;
 
 	g_objectTable[objectObjIdx].world_x =
-		outLocalX + Xwa_Q15Mul(surfaceBackoff, outDir.x) + g_objectTable[hitAgainstObjIdx].world_x;
+		outLocalX + Math_MulQ15(surfaceBackoff, outDir.x) + g_objectTable[hitAgainstObjIdx].world_x;
 	g_objectTable[objectObjIdx].world_y =
-		outLocalY + Xwa_Q15Mul(surfaceBackoff, outDir.y) + g_objectTable[hitAgainstObjIdx].world_y;
+		outLocalY + Math_MulQ15(surfaceBackoff, outDir.y) + g_objectTable[hitAgainstObjIdx].world_y;
 	g_objectTable[objectObjIdx].world_z =
-		outLocalZ + Xwa_Q15Mul(surfaceBackoff, outDir.z) + g_objectTable[hitAgainstObjIdx].world_z;
+		outLocalZ + Math_MulQ15(surfaceBackoff, outDir.z) + g_objectTable[hitAgainstObjIdx].world_z;
 	if (g_collideSweepAuxHardpointIdx != -1) {
 		int worldX = g_objectTable[objectObjIdx].world_x;
 		int worldY = g_objectTable[objectObjIdx].world_y;
@@ -7504,14 +7491,9 @@ void collide_collisions(void) {
 					int ry = (int16_t)(g_collisionSweepEndY - g_collisionSweepStartY);
 					int rx = (int16_t)(g_collisionSweepEndX - g_collisionSweepStartX);
 					MobileObject* smo = obj->mobj;
-					int dot = rz * smo->cachedFwdZ + ry * smo->cachedFwdY + rx * smo->cachedFwdX;
-					if (dot >= 0x40000000) {
-						dot = 0x3FFFFFFF;
-					}
-					if (dot <= -1073741824) {
-						dot = -1073676288;
-					}
-					collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, (((dot >> 15) & 0x8000) != 0), 0);
+					int dot =
+						Math_Dot3Q15Wrapped(smo->cachedFwdX, smo->cachedFwdY, smo->cachedFwdZ, rx, ry, rz);
+					collide_damagecraft(sourceObjIdx, 0xFFFFu, candIdx, (int16_t)dot < 0, 0);
 				}
 				goto finalize;
 			} else {

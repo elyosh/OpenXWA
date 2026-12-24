@@ -45,7 +45,6 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/input/dinput.h"
 #include "xwa/input/forcefeedback.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"
@@ -57,6 +56,7 @@
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/input/flight_controls.h"
 #include "xwa_runtime/models/articulation.h"
@@ -349,7 +349,7 @@ uint32_t peerChecksum[16];
 // GLOBAL: XWA 0x76E620
 int g_flightNetLocalResyncChecksums[128];
 // GLOBAL: XWA 0x76EC60
-int g_flightNetRemoteResyncChecksums[125];
+int g_flightNetRemoteResyncChecksums[126];
 // GLOBAL: XWA 0x76EE60
 FlightNetWorldStateChunkPacket g_flightNetWorldStateChunkPackets[16];
 // GLOBAL: XWA 0x76EA24
@@ -1685,17 +1685,14 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 				}
 
 				sideRandom = (int16_t)((GameRand2() & 0x3ffu) - 0x200);
-				sideX =
-					Xwa_Q15MulReuseFirstSlot(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideX);
-				sideY =
-					Xwa_Q15MulReuseFirstSlot(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideY);
-				sideZ =
-					Xwa_Q15MulReuseFirstSlot(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideZ);
+				sideX = Math_MulQ15(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideX);
+				sideY = Math_MulQ15(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideY);
+				sideZ = Math_MulQ15(sideRandom, g_objectTable[localPlayerObjIdx].mobj->cachedSideZ);
 
 				upRandom = (int16_t)((GameRand2() & 0x3ffu) - 0x200);
-				upX = Xwa_Q15MulReuseFirstSlot(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpX);
-				upY = Xwa_Q15MulReuseFirstSlot(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpY);
-				upZ = Xwa_Q15MulReuseFirstSlot(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpZ);
+				upX = Math_MulQ15(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpX);
+				upY = Math_MulQ15(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpY);
+				upZ = Math_MulQ15(upRandom, g_objectTable[localPlayerObjIdx].mobj->cachedUpZ);
 
 				playerMobj = g_objectTable[localPlayerObjIdx].mobj;
 				playerWorldY += (int16_t)(upY + sideY + (playerMobj->cachedFwdY >> 4));
@@ -2151,23 +2148,21 @@ void FlightObject_UpdateSpecialBehavior(void) {
 							FVIEW_calcrotateorient(to->roll, to->angleD, to);
 						}
 						tm = to->mobj;
-						side = Xwa_Dot3Q15Inline(tm->cachedSideX, tm->cachedSideY, tm->cachedSideZ, worldlocx,
-												 worldlocy, worldlocz);
-						fwd = Xwa_Dot3Q15Inline(tm->cachedFwdX, tm->cachedFwdY, tm->cachedFwdZ, worldlocx,
-												worldlocy, worldlocz);
-						up = Xwa_Dot3Q15Inline(tm->cachedUpX, tm->cachedUpY, tm->cachedUpZ, worldlocx,
-											   worldlocy, worldlocz);
+						side = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedSideX, tm->cachedSideY,
+											tm->cachedSideZ);
+						fwd = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedFwdX, tm->cachedFwdY,
+										   tm->cachedFwdZ);
+						up = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedUpX, tm->cachedUpY,
+										  tm->cachedUpZ);
 						worldlocx = side - (int)rs->pivot.x;
 						worldlocy = -(fwd + (int)rs->pivot.y);
 						worldlocz = up - (int)rs->pivot.z;
-						rotationProj =
-							Xwa_Dot3Q15Inline((int)rs->rotationAxis.x, (int)rs->rotationAxis.y,
-											  (int)rs->rotationAxis.z, worldlocx, worldlocy, worldlocz);
-						dirProj =
-							Xwa_Dot3Q15Inline((int)rs->directionAxis.x, (int)rs->directionAxis.y,
-											  (int)rs->directionAxis.z, worldlocx, worldlocy, worldlocz);
-						upProj = Xwa_Dot3Q15Inline((int)rs->upAxis.x, (int)rs->upAxis.y, (int)rs->upAxis.z,
-												   worldlocx, worldlocy, worldlocz);
+						rotationProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->rotationAxis.x,
+													(int)rs->rotationAxis.y, (int)rs->rotationAxis.z);
+						dirProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->directionAxis.x,
+											   (int)rs->directionAxis.y, (int)rs->directionAxis.z);
+						upProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->upAxis.x,
+											  (int)rs->upAxis.y, (int)rs->upAxis.z);
 						(void)rotationProj;
 						g_curCraft->meshRotation[meshIdx] = (uint8_t)(trig2_arctan(upProj, dirProj) >> 8);
 					}
@@ -4794,69 +4789,11 @@ void Flight_RestoreWorldState(void) {
 #endif
 }
 
-// Craft steering embeds this arithmetic; other callers use the public wrapper.
-static __inline void Flight_AccelerateHyperspaceSpeedInline(int objectIdx, int acceleration) {
-	uint32_t product;
-	uint32_t wholeQuotient;
-	uint16_t wholeDelta;
-	uint16_t fracDelta;
-	MobileObject* mobj;
-	uint16_t oldRemainder;
-
-	product = (uint32_t)(uint16_t)g_elapsedTicks * (uint32_t)acceleration;
-	wholeQuotient = product / 236u;
-	wholeDelta = (uint16_t)wholeQuotient;
-	fracDelta = (uint16_t)(((product - wholeQuotient * 236u) << 16) / 236u);
-
-	mobj = g_objectTable[objectIdx].mobj;
-	oldRemainder = mobj->speedRemainder;
-	mobj->speedRemainder = (uint16_t)(oldRemainder + fracDelta);
-	if (g_objectTable[objectIdx].mobj->speedRemainder < oldRemainder) {
-		++g_objectTable[objectIdx].mobj->speed;
-	}
-
-	g_objectTable[objectIdx].mobj->speed += wholeDelta;
-	if (g_objectTable[objectIdx].mobj->speed > 3600u) {
-		g_objectTable[objectIdx].mobj->speed = 3600;
-	}
-}
-
-// FUNCTION: XWA 0x42D220
-void Flight_AccelerateHyperspaceSpeed(int objectIdx, int acceleration) {
-	Flight_AccelerateHyperspaceSpeedInline(objectIdx, acceleration);
-}
-
-static __inline void Flight_DecelerateHyperspaceSpeedInline(int objectIdx, int deceleration) {
-	uint32_t product;
-	uint32_t wholeQuotient;
-	uint16_t wholeDelta;
-	uint16_t fracDelta;
-	MobileObject* mobj;
-	uint16_t oldRemainder;
-
-	product = (uint32_t)(uint16_t)g_elapsedTicks * (uint32_t)deceleration;
-	wholeQuotient = product / 236u;
-	wholeDelta = (uint16_t)wholeQuotient;
-	fracDelta = (uint16_t)(((product - wholeQuotient * 236u) << 16) / 236u);
-
-	mobj = g_objectTable[objectIdx].mobj;
-	oldRemainder = mobj->speedRemainder;
-	mobj->speedRemainder = (uint16_t)(oldRemainder - fracDelta);
-	if (g_objectTable[objectIdx].mobj->speedRemainder > oldRemainder) {
-		--g_objectTable[objectIdx].mobj->speed;
-	}
-
-	g_objectTable[objectIdx].mobj->speed -= wholeDelta;
-	if (g_objectTable[objectIdx].mobj->speed > 0x8000u) {
-		g_objectTable[objectIdx].mobj->speed = 0;
-	}
-}
-
-// FUNCTION: XWA 0x42D2E0
-void Flight_DecelerateHyperspaceSpeed(int objectIdx, int deceleration) {
-	Flight_DecelerateHyperspaceSpeedInline(objectIdx, deceleration);
-}
-
+#ifndef XWA_MODERN
+// The original calls the two hyperspace speed functions here instead of inlining them. This function
+// was probably in another source file.
+#pragma inline_depth(0)
+#endif
 // FUNCTION: XWA 0x4034D0
 // Advances one player's hyperspace/region-transition state machine: outbound
 // departure (craft removal / save / wave handling), inter-region transfer
@@ -5291,6 +5228,9 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 			break;
 	}
 }
+#ifndef XWA_MODERN
+#pragma inline_depth()
+#endif
 
 // FUNCTION: XWA 0x42CF90
 void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allowDecel, int fracQ16) {
@@ -5410,6 +5350,62 @@ void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allo
 		if (g_objectTable[objectIdx].mobj->speed > 0x8000u) {
 			g_objectTable[objectIdx].mobj->speed = 0;
 		}
+	}
+}
+
+// The original also inlines this function in Flight_UpdateCraftSteeringAndSpeed.
+// FUNCTION: XWA 0x42D220
+extern __inline void Flight_AccelerateHyperspaceSpeed(int objectIdx, int acceleration) {
+	uint32_t product;
+	uint32_t wholeQuotient;
+	uint16_t wholeDelta;
+	uint16_t fracDelta;
+	MobileObject* mobj;
+	uint16_t oldRemainder;
+
+	product = (uint32_t)(uint16_t)g_elapsedTicks * (uint32_t)acceleration;
+	wholeQuotient = product / 236u;
+	wholeDelta = (uint16_t)wholeQuotient;
+	fracDelta = (uint16_t)(((product - wholeQuotient * 236u) << 16) / 236u);
+
+	mobj = g_objectTable[objectIdx].mobj;
+	oldRemainder = mobj->speedRemainder;
+	mobj->speedRemainder = (uint16_t)(oldRemainder + fracDelta);
+	if (g_objectTable[objectIdx].mobj->speedRemainder < oldRemainder) {
+		++g_objectTable[objectIdx].mobj->speed;
+	}
+
+	g_objectTable[objectIdx].mobj->speed += wholeDelta;
+	if (g_objectTable[objectIdx].mobj->speed > 3600u) {
+		g_objectTable[objectIdx].mobj->speed = 3600;
+	}
+}
+
+// The original also inlines this function in Flight_UpdateCraftSteeringAndSpeed.
+// FUNCTION: XWA 0x42D2E0
+extern __inline void Flight_DecelerateHyperspaceSpeed(int objectIdx, int deceleration) {
+	uint32_t product;
+	uint32_t wholeQuotient;
+	uint16_t wholeDelta;
+	uint16_t fracDelta;
+	MobileObject* mobj;
+	uint16_t oldRemainder;
+
+	product = (uint32_t)(uint16_t)g_elapsedTicks * (uint32_t)deceleration;
+	wholeQuotient = product / 236u;
+	wholeDelta = (uint16_t)wholeQuotient;
+	fracDelta = (uint16_t)(((product - wholeQuotient * 236u) << 16) / 236u);
+
+	mobj = g_objectTable[objectIdx].mobj;
+	oldRemainder = mobj->speedRemainder;
+	mobj->speedRemainder = (uint16_t)(oldRemainder - fracDelta);
+	if (g_objectTable[objectIdx].mobj->speedRemainder > oldRemainder) {
+		--g_objectTable[objectIdx].mobj->speed;
+	}
+
+	g_objectTable[objectIdx].mobj->speed -= wholeDelta;
+	if (g_objectTable[objectIdx].mobj->speed > 0x8000u) {
+		g_objectTable[objectIdx].mobj->speed = 0;
 	}
 }
 
@@ -6067,7 +6063,7 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 
 				case CRAFT_STATE_2:
 					if (g_objectTable[(uint16_t)slot].mobj->speed > 0u) {
-						Flight_DecelerateHyperspaceSpeedInline((uint16_t)slot, 20);
+						Flight_DecelerateHyperspaceSpeed((uint16_t)slot, 20);
 					}
 					break;
 
@@ -6098,10 +6094,10 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 						/* A departure at a set speed has its own acceleration. */
 						if (!XwaCraftHyperspace_StepDeparture((uint16_t)slot))
 #endif
-							Flight_AccelerateHyperspaceSpeedInline((uint16_t)slot, 1500);
+							Flight_AccelerateHyperspaceSpeed((uint16_t)slot, 1500);
 					} else {
 						if (g_objectTable[(uint16_t)slot].mobj->speed > 0u) {
-							Flight_DecelerateHyperspaceSpeedInline((uint16_t)slot, 20);
+							Flight_DecelerateHyperspaceSpeed((uint16_t)slot, 20);
 						}
 						if (g_objectTable[(uint16_t)slot].mobj->speed == 0) {
 							g_curCraft->craftState = CRAFT_STATE_NORMAL;
@@ -7920,18 +7916,18 @@ process_film_overlay_input:
 			}
 			if (distanceMode == 1) {
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetX += Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_X);
+				g_filmOverlayViewState.savedTargetX += Math_MulQ15(moveStep, g_camMatR2_X);
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetY += Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_Y);
+				g_filmOverlayViewState.savedTargetY += Math_MulQ15(moveStep, g_camMatR2_Y);
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetZ += Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_Z);
+				g_filmOverlayViewState.savedTargetZ += Math_MulQ15(moveStep, g_camMatR2_Z);
 			} else {
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetX -= Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_X);
+				g_filmOverlayViewState.savedTargetX -= Math_MulQ15(moveStep, g_camMatR2_X);
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetY -= Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_Y);
+				g_filmOverlayViewState.savedTargetY -= Math_MulQ15(moveStep, g_camMatR2_Y);
 				moveStep = (int16_t)MATH2_ABoverC32(distanceStep, (uint16_t)g_elapsedTicks, 236);
-				g_filmOverlayViewState.savedTargetZ -= Xwa_Q15MulReuseFirstSlot(moveStep, g_camMatR2_Z);
+				g_filmOverlayViewState.savedTargetZ -= Math_MulQ15(moveStep, g_camMatR2_Z);
 			}
 
 			if (g_filmOverlayViewState.savedTargetX < -0x1000000) {
@@ -10851,11 +10847,11 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 												(int16_t)g_players[currentPlayerIdx].viewState.viewYaw, 0, 0,
 												0, NULL, -1);
 						g_players[currentPlayerIdx].viewState.savedTargetX -=
-							Xwa_Q15Mul(g_camMatR2_X, g_players[currentPlayerIdx].viewState.cameraDistance);
+							Math_MulQ15(g_camMatR2_X, g_players[currentPlayerIdx].viewState.cameraDistance);
 						g_players[currentPlayerIdx].viewState.savedTargetY -=
-							Xwa_Q15Mul(g_camMatR2_Y, g_players[currentPlayerIdx].viewState.cameraDistance);
+							Math_MulQ15(g_camMatR2_Y, g_players[currentPlayerIdx].viewState.cameraDistance);
 						g_players[currentPlayerIdx].viewState.savedTargetZ -=
-							Xwa_Q15Mul(g_camMatR2_Z, g_players[currentPlayerIdx].viewState.cameraDistance);
+							Math_MulQ15(g_camMatR2_Z, g_players[currentPlayerIdx].viewState.cameraDistance);
 					}
 				} else if (g_players[currentPlayerIdx].currentTargetObjectIdx != 0xffffu) {
 					g_players[currentPlayerIdx].viewState.savedTargetX =
@@ -12409,17 +12405,17 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].angleD,
 						&g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx]);
 				}
-				side = Xwa_Dot3Q15Inline(
+				side = Math_Dot3Q15(
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedSideX,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedSideY,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedSideZ, dx, dy,
 					dz);
-				fwd = Xwa_Dot3Q15Inline(
+				fwd = Math_Dot3Q15(
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedFwdX,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedFwdY,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedFwdZ, dx, dy,
 					dz);
-				up = Xwa_Dot3Q15Inline(
+				up = Math_Dot3Q15(
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedUpX,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedUpY,
 					g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx].mobj->cachedUpZ, dx, dy,
@@ -12805,18 +12801,18 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 												view->aimTargetIdx == 0xffff ? (int16_t)view->hudAimX : 0,
 												view->aimTargetIdx == 0xffff ? (int16_t)view->hudAimY : 0,
 												NULL, (int)playerIdx);
-						view->savedTargetX += Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_X);
-						view->savedTargetY += Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_Y);
-						view->savedTargetZ += Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_Z);
+						view->savedTargetX +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_X);
+						view->savedTargetY +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_Y);
+						view->savedTargetZ +=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_Z);
 						if (view->aimTargetIdx != 0xffff) {
 							int targetDistance = collide_roughdistance3d(
 								g_objectTable[view->aimTargetIdx].world_x - view->savedTargetX,
@@ -12839,9 +12835,9 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 										.maxBoundsExtent -
 									512;
 #endif
-								view->savedTargetX += Xwa_Q15MulReuseFirstSlot(correction, g_camMatR2_X);
-								view->savedTargetY += Xwa_Q15MulReuseFirstSlot(correction, g_camMatR2_Y);
-								view->savedTargetZ += Xwa_Q15MulReuseFirstSlot(correction, g_camMatR2_Z);
+								view->savedTargetX += Math_MulQ15(correction, g_camMatR2_X);
+								view->savedTargetY += Math_MulQ15(correction, g_camMatR2_Y);
+								view->savedTargetZ += Math_MulQ15(correction, g_camMatR2_Z);
 							}
 						}
 						if (g_players[playerIdx].mapCameraState > 1u && view->savedTargetZ < 80) {
@@ -12870,18 +12866,18 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						}
 						FVIEW_BuildCameraOrient(0, (int16_t)view->viewPitch, (int16_t)view->viewYaw, 0,
 												hudAimX, hudAimY, NULL, (int)playerIdx);
-						view->savedTargetX -= Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_X);
-						view->savedTargetY -= Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_Y);
-						view->savedTargetZ -= Xwa_Q15MulReuseFirstSlot(
-							(int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
-													 (uint16_t)g_elapsedTicks, 236),
-							g_camMatR2_Z);
+						view->savedTargetX -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_X);
+						view->savedTargetY -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_Y);
+						view->savedTargetZ -=
+							Math_MulQ15((int16_t)MATH2_ABoverC32((int16_t)view->cameraDistanceStep,
+																 (uint16_t)g_elapsedTicks, 236),
+										g_camMatR2_Z);
 						Flight_UpdateEntity_ClampMapTarget(view);
 					}
 				}

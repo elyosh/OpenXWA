@@ -9,6 +9,7 @@
 #include "xwa/flight/flight_map.h"
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
 
 // GLOBAL: XWA 0x7CA180
@@ -178,17 +179,14 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 	}
 
 	if (g_players[playerIdx].currentSeatIdx != 0) {
-		forwardScore = Xwa_Q15MulReuseFirstSlot((int16_t)deltaX, g_players[playerIdx].turretCamMat[0]) +
-					   Xwa_Q15MulReuseFirstSlot((int16_t)deltaY, g_players[playerIdx].turretCamMat[1]) +
-					   Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ, g_players[playerIdx].turretCamMat[2]);
+		forwardScore = Math_MulQ15((int16_t)deltaX, g_players[playerIdx].turretCamMat[0]) +
+					   Math_MulQ15((int16_t)deltaY, g_players[playerIdx].turretCamMat[1]) +
+					   Math_MulQ15((int16_t)deltaZ, g_players[playerIdx].turretCamMat[2]);
 	} else {
 		forwardScore =
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaX,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdX) +
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaY,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdY) +
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdZ);
+			Math_MulQ15((int16_t)deltaX, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdX) +
+			Math_MulQ15((int16_t)deltaY, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdY) +
+			Math_MulQ15((int16_t)deltaZ, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedFwdZ);
 	}
 
 	if (forwardScore <= 0 || forwardScore > 0x20000) {
@@ -200,17 +198,14 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 	}
 
 	if (g_players[playerIdx].currentSeatIdx != 0) {
-		sideScore = Xwa_Q15MulReuseFirstSlot((int16_t)deltaX, g_players[playerIdx].turretCamMat[3]) +
-					Xwa_Q15MulReuseFirstSlot((int16_t)deltaY, g_players[playerIdx].turretCamMat[4]) +
-					Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ, g_players[playerIdx].turretCamMat[5]);
+		sideScore = Math_MulQ15((int16_t)deltaX, g_players[playerIdx].turretCamMat[3]) +
+					Math_MulQ15((int16_t)deltaY, g_players[playerIdx].turretCamMat[4]) +
+					Math_MulQ15((int16_t)deltaZ, g_players[playerIdx].turretCamMat[5]);
 	} else {
 		sideScore =
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaX,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideX) +
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaY,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideY) +
-			Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ,
-									 g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideZ);
+			Math_MulQ15((int16_t)deltaX, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideX) +
+			Math_MulQ15((int16_t)deltaY, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideY) +
+			Math_MulQ15((int16_t)deltaZ, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedSideZ);
 	}
 
 	if (sideScore < 0) {
@@ -223,16 +218,14 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 	}
 
 	if (g_players[playerIdx].currentSeatIdx != 0) {
-		upScore = Xwa_Q15MulReuseFirstSlot((int16_t)deltaX, g_players[playerIdx].turretCamMat[6]) +
-				  Xwa_Q15MulReuseFirstSlot((int16_t)deltaY, g_players[playerIdx].turretCamMat[7]) +
-				  Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ, g_players[playerIdx].turretCamMat[8]);
+		upScore = Math_MulQ15((int16_t)deltaX, g_players[playerIdx].turretCamMat[6]) +
+				  Math_MulQ15((int16_t)deltaY, g_players[playerIdx].turretCamMat[7]) +
+				  Math_MulQ15((int16_t)deltaZ, g_players[playerIdx].turretCamMat[8]);
 	} else {
-		upScore = Xwa_Q15MulReuseFirstSlot((int16_t)deltaX,
-										   g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpX) +
-				  Xwa_Q15MulReuseFirstSlot((int16_t)deltaY,
-										   g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpY) +
-				  Xwa_Q15MulReuseFirstSlot((int16_t)deltaZ,
-										   g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpZ);
+		upScore =
+			Math_MulQ15((int16_t)deltaX, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpX) +
+			Math_MulQ15((int16_t)deltaY, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpY) +
+			Math_MulQ15((int16_t)deltaZ, g_objectTable[g_players[playerIdx].objectIndex].mobj->cachedUpZ);
 	}
 
 	if (upScore < 0) {

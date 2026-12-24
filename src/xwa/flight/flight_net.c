@@ -80,14 +80,8 @@ typedef char flight_net_options_wire_size[(sizeof(FlightNetOptionsWire) == 52) ?
 typedef char flight_net_options_packet_size[(sizeof(FlightNetOptionsPacket) == 56) ? 1 : -1];
 typedef char flight_net_taunt_packet_size[(sizeof(FlightNetTauntPacket) == 288) ? 1 : -1];
 
-static __inline uint32_t FlightNet_PeekPacketDword(const uint8_t* packet) {
-	uint32_t value;
-
-	memcpy(&value, packet, sizeof(value));
-	return value;
-}
 // FUNCTION: XWA 0x4EB010
-char* FlightNet_GetStatusPlayerName(void) {
+extern __inline char* FlightNet_GetStatusPlayerName(void) {
 	int playerSlot;
 	int statusDpid;
 
@@ -111,293 +105,282 @@ char* FlightNet_GetStatusPlayerName(void) {
 	return NetSession_GetPlayerName(playerSlot);
 }
 
-static uint32_t FlightNet_PresetThrottleToWire(uint8_t presetThrottle) {
-	return 0xffffu * (uint32_t)presetThrottle / 100u;
-}
-
-static void FlightNet_CopyLocalOptionsToPlayer(PlayerData* player) {
-	player->network.flightResolutionMode = (uint16_t)g_flightResolutionMode;
-	player->pilotRating = (uint16_t)g_pilotData.pilotRating;
-	player->throttlePreset[0] = (int16_t)FlightNet_PresetThrottleToWire(g_gameConfig.presetThrottle[0]);
-	player->laserPreset[0] = g_gameConfig.presetLaser[0];
-	player->shieldPreset[0] = g_gameConfig.presetShield[0];
-	player->beamPreset[0] = g_gameConfig.presetBeam[0];
-	player->throttlePreset[1] = (int16_t)FlightNet_PresetThrottleToWire(g_gameConfig.presetThrottle[1]);
-	player->laserPreset[1] = g_gameConfig.presetLaser[1];
-	player->shieldPreset[1] = g_gameConfig.presetShield[1];
-	player->beamPreset[1] = g_gameConfig.presetBeam[1];
-}
-
-static void FlightNet_ResetHostPlayerOptions(void) {
-	int playerIdx;
-
-	for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
-		PlayerData* player;
-
-		player = &g_players[playerIdx];
-		player->network.flightResolutionMode = 0;
-		player->pilotRating = 0;
-		player->throttlePreset[0] = 0x5555;
-		player->laserPreset[0] = 0;
-		player->shieldPreset[0] = 0;
-		player->beamPreset[0] = 0;
-		player->throttlePreset[1] = -1;
-		player->laserPreset[1] = 2;
-		player->shieldPreset[1] = 2;
-		player->beamPreset[1] = 2;
-		player->yawRollSwap = 0;
-		if (playerIdx != g_localPlayer) {
-			player->cockpitLookAvailable = 0;
-			player->cockpitToggleAvailable = 0;
-		}
-	}
-}
-
-static void FlightNet_StoreOptionsFromWire(PlayerData* player, const FlightNetOptionsWire* options) {
-	player->network.flightResolutionMode = (uint16_t)options->flightResolutionMode;
-	player->pilotRating = (uint16_t)options->pilotRating;
-	player->cockpitLookAvailable = (uint8_t)options->cockpitLookAvailable;
-	player->cockpitToggleAvailable = (char)options->cockpitToggleAvailable;
-	player->throttlePreset[0] = (int16_t)options->throttlePreset0;
-	player->laserPreset[0] = (uint8_t)options->laserPreset0;
-	player->shieldPreset[0] = (uint8_t)options->shieldPreset0;
-	player->beamPreset[0] = (uint8_t)options->beamPreset0;
-	player->throttlePreset[1] = (int16_t)options->throttlePreset1;
-	player->laserPreset[1] = (uint8_t)options->laserPreset1;
-	player->shieldPreset[1] = (uint8_t)options->shieldPreset1;
-	player->beamPreset[1] = (uint8_t)options->beamPreset1;
-	player->yawRollSwap = (uint8_t)options->yawRollSwap;
-}
-
-static void FlightNet_LoadOptionsWireFromPlayer(FlightNetOptionsWire* options, const PlayerData* player) {
-	options->flightResolutionMode = player->network.flightResolutionMode;
-	options->pilotRating = player->pilotRating;
-	options->cockpitLookAvailable = (int8_t)player->cockpitLookAvailable;
-	options->cockpitToggleAvailable = (int8_t)player->cockpitToggleAvailable;
-	options->throttlePreset0 = (uint16_t)player->throttlePreset[0];
-	options->laserPreset0 = player->laserPreset[0];
-	options->shieldPreset0 = player->shieldPreset[0];
-	options->beamPreset0 = player->beamPreset[0];
-	options->throttlePreset1 = (uint16_t)player->throttlePreset[1];
-	options->laserPreset1 = player->laserPreset[1];
-	options->shieldPreset1 = player->shieldPreset[1];
-	options->beamPreset1 = player->beamPreset[1];
-	options->yawRollSwap = player->yawRollSwap;
-}
-
-static void FlightNet_FillLocalOptionsWire(FlightNetOptionsWire* options) {
-	options->flightResolutionMode = (uint32_t)g_flightResolutionMode;
-	options->pilotRating = (uint32_t)g_pilotData.pilotRating;
-	options->cockpitLookAvailable = (int8_t)g_players[g_localPlayer].cockpitLookAvailable;
-	options->cockpitToggleAvailable = (int8_t)g_players[g_localPlayer].cockpitToggleAvailable;
-	options->throttlePreset0 = FlightNet_PresetThrottleToWire(g_gameConfig.presetThrottle[0]);
-	options->laserPreset0 = g_gameConfig.presetLaser[0];
-	options->shieldPreset0 = g_gameConfig.presetShield[0];
-	options->beamPreset0 = g_gameConfig.presetBeam[0];
-	options->throttlePreset1 = FlightNet_PresetThrottleToWire(g_gameConfig.presetThrottle[1]);
-	options->laserPreset1 = g_gameConfig.presetLaser[1];
-	options->shieldPreset1 = g_gameConfig.presetShield[1];
-	options->beamPreset1 = g_gameConfig.presetBeam[1];
-	options->yawRollSwap = 0;
-}
-
-static void FlightNet_DrawStillLoadingForSender(int senderDpid, int* stillLoadingAltText,
-												uint32_t* lastStillLoadingUiTime, char* line1) {
-	uint32_t nowMs;
-
-	nowMs = timeGetTime();
-	if ((int32_t)(nowMs - *lastStillLoadingUiTime) <= 200) {
-		return;
-	}
-
-	*lastStillLoadingUiTime = nowMs;
-	{
-		int playerSlot;
-		char* playerName;
-
-		playerSlot = NetSession_FindPlayerSlotByDpid(senderDpid);
-		playerName = NetSession_GetPlayerName(playerSlot);
-		if (playerName != NULL) {
-			strcpy(line1, playerName);
-			strcat(line1, g_strDiskIoMessages[*stillLoadingAltText ? 35 : 34]);
-			*stillLoadingAltText = !*stillLoadingAltText;
-		} else {
-			strcpy(line1, g_strDiskIoMessages[33]);
-		}
-	}
-
-	FlightAlert_DrawBox(3, line1, NULL, 0x30u);
-}
-
-static void FlightNet_CopyRosterOptionsFromPacket(const FlightNetRosterOptionsPacket* packet) {
-	int playerIdx;
-
-	g_flightConfNewNet = (int)packet->newNet;
-	for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
-		FlightNet_StoreOptionsFromWire(&g_players[playerIdx], &packet->options[playerIdx]);
-	}
-}
-
-static int FlightNet_SendLocalTauntsAndCollectAll(int* stillLoadingAltText, uint32_t* lastStillLoadingUiTime,
-												  char* line1) {
-	FlightNetTauntPacket tauntPacket;
-	int receivedTauntCount;
-	int senderDpid;
-	int outAux;
-
-	tauntPacket.packetType = 32;
-	tauntPacket.playerIdx = (uint32_t)g_localPlayer;
-	memcpy(tauntPacket.taunts, g_gameConfig.taunt1, sizeof(tauntPacket.taunts));
-	memcpy(g_flightNetScratchPacket, &tauntPacket, sizeof(tauntPacket));
-	NetSession_SendPacket(0, g_flightNetScratchPacket, sizeof(tauntPacket));
-
-	receivedTauntCount = 0;
-	NetSession_CountActivePlayers();
-	while (receivedTauntCount < NetSession_CountActivePlayers()) {
-		const FlightNetTauntPacket* packet;
-
-		packet = (const FlightNetTauntPacket*)NetSession_WaitForGamePacket(&senderDpid, &outAux, 30);
-		if (packet == NULL) {
-			break;
-		}
-
-		if (packet->packetType == 29) {
-			FlightNet_DrawStillLoadingForSender(senderDpid, stillLoadingAltText, lastStillLoadingUiTime,
-												line1);
-		} else if (packet->packetType == 32) {
-			memcpy(g_playerTauntText[packet->playerIdx], packet->taunts, sizeof(tauntPacket.taunts));
-			++receivedTauntCount;
-		}
-	}
-
-	return 1;
-}
-
 // FUNCTION: XWA 0x4EB090
 int FlightNet_SyncPlayerOptionsAndTaunts(void) {
 	int senderDpid;
 	int outAux;
 	int stillLoadingAltText;
 	uint32_t lastStillLoadingUiTime;
+	int hostDpid;
+	int playerIdx;
+	uint32_t nowMs;
+	char* playerName;
 	char line1[256];
 
 	stillLoadingAltText = 1;
 	lastStillLoadingUiTime = 0;
-	senderDpid = NetSession_GetHostDplayId();
+	hostDpid = NetSession_GetHostDplayId();
 
-	if (g_activeFlightPlayerCount <= 1) {
-		FlightNet_CopyLocalOptionsToPlayer(&g_players[0]);
-		g_players[0].yawRollSwap = 0;
-		memcpy(g_playerTauntText, g_gameConfig.taunt1, sizeof(g_gameConfig.taunt1) * 4u);
-		return 1;
-	}
+	if (g_activeFlightPlayerCount > 1) {
+		int receivedTauntCount;
+		const int* packet;
 
-	if (NetSession_GetLocalPlayerId() != 0) {
-		int receivedOptionsCount;
-		int playerCount;
-		uint32_t lastPacketTime;
-		FlightNetRosterOptionsPacket rosterPacket;
+		if (NetSession_GetLocalPlayerId() != 0) {
+			int receivedOptionsCount;
+			uint32_t lastPacketTime;
 
-		FlightNet_ResetHostPlayerOptions();
-		NetSession_CountActivePlayers();
-		FlightNet_CopyLocalOptionsToPlayer(&g_players[g_localPlayer]);
-		if (g_activeFlightPlayerCount < XWA_PLAYER_COUNT) {
-			g_players[g_activeFlightPlayerCount].yawRollSwap = 1;
-		}
-
-		FlightAlert_SaveBoxBackground();
-		FlightAlert_DrawBox(1, g_strDiskIoMessages[32], NULL, 0x30u);
-
-		receivedOptionsCount = 0;
-		lastPacketTime = timeGetTime();
-		while (receivedOptionsCount < NetSession_CountActivePlayers() - 1) {
-			const FlightNetOptionsPacket* packet;
-			uint32_t nowMs;
-
-			packet = (const FlightNetOptionsPacket*)NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
-			nowMs = timeGetTime();
-			if (packet != NULL) {
-				lastPacketTime = nowMs;
-				if (packet->packetType == 29) {
-					FlightNet_DrawStillLoadingForSender(senderDpid, &stillLoadingAltText,
-														&lastStillLoadingUiTime, line1);
+			for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
+				g_players[playerIdx].network.flightResolutionMode = 0;
+				g_players[playerIdx].pilotRating = 0;
+				g_players[playerIdx].throttlePreset[0] = 0x5555;
+				g_players[playerIdx].laserPreset[0] = 0;
+				g_players[playerIdx].shieldPreset[0] = 0;
+				g_players[playerIdx].beamPreset[0] = 0;
+				g_players[playerIdx].throttlePreset[1] = -1;
+				g_players[playerIdx].laserPreset[1] = 2;
+				g_players[playerIdx].shieldPreset[1] = 2;
+				g_players[playerIdx].beamPreset[1] = 2;
+				g_players[playerIdx].yawRollSwap = 0;
+				if (playerIdx != g_localPlayer) {
+					g_players[playerIdx].cockpitLookAvailable = 0;
+					g_players[playerIdx].cockpitToggleAvailable = 0;
 				}
-				if (packet->packetType == 17) {
-					int playerSlot;
+			}
+			NetSession_CountActivePlayers();
+			g_players[g_localPlayer].network.flightResolutionMode = (uint16_t)g_flightResolutionMode;
+			g_players[g_localPlayer].pilotRating = (uint16_t)g_pilotData.pilotRating;
+			g_players[g_localPlayer].throttlePreset[0] =
+				(int16_t)(0xffffu * g_gameConfig.presetThrottle[0] / 100u);
+			g_players[g_localPlayer].laserPreset[0] = g_gameConfig.presetLaser[0];
+			g_players[g_localPlayer].shieldPreset[0] = g_gameConfig.presetShield[0];
+			g_players[g_localPlayer].beamPreset[0] = g_gameConfig.presetBeam[0];
+			g_players[g_localPlayer].throttlePreset[1] =
+				(int16_t)(0xffffu * g_gameConfig.presetThrottle[1] / 100u);
+			g_players[g_localPlayer].laserPreset[1] = g_gameConfig.presetLaser[1];
+			g_players[g_localPlayer].shieldPreset[1] = g_gameConfig.presetShield[1];
+			g_players[g_localPlayer].beamPreset[1] = g_gameConfig.presetBeam[1];
+#ifdef XWA_MODERN
+			/* The index is the player count here, not a player. With eight players
+			   the original writes past the end of the table. */
+			if (playerIdx < XWA_PLAYER_COUNT)
+#endif
+				g_players[playerIdx].yawRollSwap = 1;
 
-					playerSlot = NetSession_FindPlayerSlotByDpid(senderDpid);
-					FlightNet_StoreOptionsFromWire(&g_players[playerSlot], &packet->options);
-					++receivedOptionsCount;
+			FlightAlert_SaveBoxBackground();
+			FlightAlert_DrawBox(1, g_strDiskIoMessages[32], NULL, 0x30u);
+
+			receivedOptionsCount = 0;
+			lastPacketTime = timeGetTime();
+			while (receivedOptionsCount < NetSession_CountActivePlayers() - 1) {
+				packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+				nowMs = timeGetTime();
+				if (packet != NULL) {
+					lastPacketTime = nowMs;
+					if (packet[0] == 29) {
+						nowMs = timeGetTime();
+						if ((int32_t)(nowMs - lastStillLoadingUiTime) > 200) {
+							lastStillLoadingUiTime = nowMs;
+							playerName =
+								NetSession_GetPlayerName(NetSession_FindPlayerSlotByDpid(senderDpid));
+							if (playerName == NULL) {
+								strcpy(line1, g_strDiskIoMessages[33]);
+							} else {
+								strcpy(line1, playerName);
+								stillLoadingAltText = !stillLoadingAltText;
+								strcat(line1, stillLoadingAltText ? g_strDiskIoMessages[34]
+																  : g_strDiskIoMessages[35]);
+							}
+							FlightAlert_DrawBox(3, line1, NULL, 0x30u);
+						}
+					}
+					if (packet[0] == 17) {
+						const FlightNetOptionsWire* options;
+
+						options = &((const FlightNetOptionsPacket*)packet)->options;
+						playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
+						g_players[playerIdx].network.flightResolutionMode =
+							(uint16_t)options->flightResolutionMode;
+						g_players[playerIdx].pilotRating = (uint16_t)options->pilotRating;
+						g_players[playerIdx].cockpitLookAvailable = (uint8_t)options->cockpitLookAvailable;
+						g_players[playerIdx].cockpitToggleAvailable = (char)options->cockpitToggleAvailable;
+						g_players[playerIdx].throttlePreset[0] = (int16_t)options->throttlePreset0;
+						g_players[playerIdx].laserPreset[0] = (uint8_t)options->laserPreset0;
+						g_players[playerIdx].shieldPreset[0] = (uint8_t)options->shieldPreset0;
+						g_players[playerIdx].beamPreset[0] = (uint8_t)options->beamPreset0;
+						g_players[playerIdx].throttlePreset[1] = (int16_t)options->throttlePreset1;
+						g_players[playerIdx].laserPreset[1] = (uint8_t)options->laserPreset1;
+						g_players[playerIdx].shieldPreset[1] = (uint8_t)options->shieldPreset1;
+						g_players[playerIdx].beamPreset[1] = (uint8_t)options->beamPreset1;
+						g_players[playerIdx].yawRollSwap = (uint8_t)options->yawRollSwap;
+						++receivedOptionsCount;
+					}
+				} else if (nowMs - lastPacketTime > 60000u) {
+					return 0;
 				}
-			} else if (nowMs - lastPacketTime > 60000u) {
-				return 0;
+			}
+
+			FlightAlert_RestoreBoxBackground();
+
+			{
+				FlightNetRosterOptionsPacket* roster;
+
+				roster = (FlightNetRosterOptionsPacket*)g_flightNetScratchPacket;
+				roster->packetType = 18;
+				roster->newNet = (uint32_t)g_flightConfNewNet;
+				for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
+					roster->options[playerIdx].flightResolutionMode =
+						g_players[playerIdx].network.flightResolutionMode;
+					roster->options[playerIdx].pilotRating = g_players[playerIdx].pilotRating;
+					roster->options[playerIdx].cockpitLookAvailable =
+						(int8_t)g_players[playerIdx].cockpitLookAvailable;
+					roster->options[playerIdx].cockpitToggleAvailable =
+						(int8_t)g_players[playerIdx].cockpitToggleAvailable;
+					roster->options[playerIdx].throttlePreset0 =
+						(uint16_t)g_players[playerIdx].throttlePreset[0];
+					roster->options[playerIdx].laserPreset0 = g_players[playerIdx].laserPreset[0];
+					roster->options[playerIdx].shieldPreset0 = g_players[playerIdx].shieldPreset[0];
+					roster->options[playerIdx].beamPreset0 = g_players[playerIdx].beamPreset[0];
+					roster->options[playerIdx].throttlePreset1 =
+						(uint16_t)g_players[playerIdx].throttlePreset[1];
+					roster->options[playerIdx].laserPreset1 = g_players[playerIdx].laserPreset[1];
+					roster->options[playerIdx].shieldPreset1 = g_players[playerIdx].shieldPreset[1];
+					roster->options[playerIdx].beamPreset1 = g_players[playerIdx].beamPreset[1];
+					roster->options[playerIdx].yawRollSwap = g_players[playerIdx].yawRollSwap;
+				}
+			}
+			NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 52 * g_activeFlightPlayerCount + 8);
+
+			do {
+				packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+				if (packet == NULL) {
+					return 0;
+				}
+			} while (packet[0] != 18);
+		} else {
+			FlightNetOptionsPacket* request;
+
+			request = (FlightNetOptionsPacket*)g_flightNetScratchPacket;
+			request->packetType = 17;
+			request->options.flightResolutionMode = (uint32_t)g_flightResolutionMode;
+			request->options.pilotRating = (uint32_t)g_pilotData.pilotRating;
+			request->options.cockpitLookAvailable = (int8_t)g_players[g_localPlayer].cockpitLookAvailable;
+			request->options.cockpitToggleAvailable = (int8_t)g_players[g_localPlayer].cockpitToggleAvailable;
+			request->options.throttlePreset0 = 0xffffu * g_gameConfig.presetThrottle[0] / 100u;
+			request->options.laserPreset0 = g_gameConfig.presetLaser[0];
+			request->options.shieldPreset0 = g_gameConfig.presetShield[0];
+			request->options.beamPreset0 = g_gameConfig.presetBeam[0];
+			request->options.throttlePreset1 = 0xffffu * g_gameConfig.presetThrottle[1] / 100u;
+			request->options.laserPreset1 = g_gameConfig.presetLaser[1];
+			request->options.shieldPreset1 = g_gameConfig.presetShield[1];
+			request->options.beamPreset1 = g_gameConfig.presetBeam[1];
+			request->options.yawRollSwap = 0;
+			NetSession_SendPacket(hostDpid, g_flightNetScratchPacket, sizeof(FlightNetOptionsPacket));
+
+			FlightAlert_SaveBoxBackground();
+			FlightAlert_DrawBox(1, g_strDiskIoMessages[32], NULL, 0x30u);
+			do {
+				packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+				if (packet == NULL) {
+					return 0;
+				}
+				if (packet[0] == 29) {
+					nowMs = timeGetTime();
+					if ((int32_t)(nowMs - lastStillLoadingUiTime) > 200) {
+						lastStillLoadingUiTime = nowMs;
+						playerName = NetSession_GetPlayerName(NetSession_FindPlayerSlotByDpid(senderDpid));
+						if (playerName == NULL) {
+							strcpy(line1, g_strDiskIoMessages[33]);
+						} else {
+							strcpy(line1, playerName);
+							stillLoadingAltText = !stillLoadingAltText;
+							strcat(line1,
+								   stillLoadingAltText ? g_strDiskIoMessages[34] : g_strDiskIoMessages[35]);
+						}
+						FlightAlert_DrawBox(3, line1, NULL, 0x30u);
+					}
+				}
+			} while (packet[0] != 18);
+
+			{
+				const FlightNetRosterOptionsPacket* roster;
+
+				roster = (const FlightNetRosterOptionsPacket*)packet;
+				g_flightConfNewNet = (int)roster->newNet;
+				for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
+					g_players[playerIdx].network.flightResolutionMode =
+						(uint16_t)roster->options[playerIdx].flightResolutionMode;
+					g_players[playerIdx].pilotRating = (uint16_t)roster->options[playerIdx].pilotRating;
+					g_players[playerIdx].cockpitLookAvailable =
+						(uint8_t)roster->options[playerIdx].cockpitLookAvailable;
+					g_players[playerIdx].cockpitToggleAvailable =
+						(char)roster->options[playerIdx].cockpitToggleAvailable;
+					g_players[playerIdx].throttlePreset[0] =
+						(int16_t)roster->options[playerIdx].throttlePreset0;
+					g_players[playerIdx].laserPreset[0] = (uint8_t)roster->options[playerIdx].laserPreset0;
+					g_players[playerIdx].shieldPreset[0] = (uint8_t)roster->options[playerIdx].shieldPreset0;
+					g_players[playerIdx].beamPreset[0] = (uint8_t)roster->options[playerIdx].beamPreset0;
+					g_players[playerIdx].throttlePreset[1] =
+						(int16_t)roster->options[playerIdx].throttlePreset1;
+					g_players[playerIdx].laserPreset[1] = (uint8_t)roster->options[playerIdx].laserPreset1;
+					g_players[playerIdx].shieldPreset[1] = (uint8_t)roster->options[playerIdx].shieldPreset1;
+					g_players[playerIdx].beamPreset[1] = (uint8_t)roster->options[playerIdx].beamPreset1;
+					g_players[playerIdx].yawRollSwap = (uint8_t)roster->options[playerIdx].yawRollSwap;
+				}
 			}
 		}
-
-		FlightAlert_RestoreBoxBackground();
-
-		playerCount = g_activeFlightPlayerCount;
-		rosterPacket.packetType = 18;
-		rosterPacket.newNet = (uint32_t)g_flightConfNewNet;
-		for (senderDpid = 0; senderDpid < playerCount; ++senderDpid) {
-			FlightNet_LoadOptionsWireFromPlayer(&rosterPacket.options[senderDpid], &g_players[senderDpid]);
-		}
-		memcpy(g_flightNetScratchPacket, &rosterPacket,
-			   offsetof(FlightNetRosterOptionsPacket, options) +
-				   (size_t)playerCount * sizeof(rosterPacket.options[0]));
-		NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 52 * playerCount + 8);
-
-		for (;;) {
-			const FlightNetRosterOptionsPacket* packet;
-
-			packet =
-				(const FlightNetRosterOptionsPacket*)NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
-			if (packet == NULL) {
-				return 0;
-			}
-			if (packet->packetType == 18) {
-				break;
-			}
-		}
-	} else {
-		FlightNetOptionsPacket optionsPacket;
-
-		optionsPacket.packetType = 17;
-		FlightNet_FillLocalOptionsWire(&optionsPacket.options);
-		memcpy(g_flightNetScratchPacket, &optionsPacket, sizeof(optionsPacket));
-		NetSession_SendPacket(senderDpid, g_flightNetScratchPacket, sizeof(optionsPacket));
-
-		FlightAlert_SaveBoxBackground();
-		FlightAlert_DrawBox(1, g_strDiskIoMessages[32], NULL, 0x30u);
-		for (;;) {
-			const FlightNetRosterOptionsPacket* packet;
-
-			packet =
-				(const FlightNetRosterOptionsPacket*)NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
-			if (packet == NULL) {
-				return 0;
-			}
-			if (packet->packetType == 29) {
-				FlightNet_DrawStillLoadingForSender(senderDpid, &stillLoadingAltText, &lastStillLoadingUiTime,
-													line1);
-			}
-			if (packet->packetType == 18) {
-				FlightNet_CopyRosterOptionsFromPacket(packet);
-				break;
-			}
-		}
-	}
-
-	{
-		int playerIdx;
 
 		for (playerIdx = 0; playerIdx < g_activeFlightPlayerCount; ++playerIdx) {
 			g_players[playerIdx].cockpitVisible = g_players[playerIdx].cockpitLookAvailable != 0;
 		}
+
+		g_flightNetScratchPacket[0] = 32;
+		g_flightNetScratchPacket[1] = (uint32_t)g_localPlayer;
+		memcpy(&g_flightNetScratchPacket[2], g_gameConfig.taunt1, sizeof(g_playerTauntText[0]));
+		NetSession_SendPacket(0, g_flightNetScratchPacket, sizeof(FlightNetTauntPacket));
+
+		receivedTauntCount = 0;
+		NetSession_CountActivePlayers();
+		while (receivedTauntCount < NetSession_CountActivePlayers()) {
+			packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 30);
+			if (packet == NULL) {
+				break;
+			}
+			if (packet[0] == 29) {
+				nowMs = timeGetTime();
+				if ((int32_t)(nowMs - lastStillLoadingUiTime) > 200) {
+					lastStillLoadingUiTime = nowMs;
+					playerName = NetSession_GetPlayerName(NetSession_FindPlayerSlotByDpid(senderDpid));
+					if (playerName == NULL) {
+						strcpy(line1, g_strDiskIoMessages[33]);
+					} else {
+						strcpy(line1, playerName);
+						stillLoadingAltText = !stillLoadingAltText;
+						strcat(line1,
+							   stillLoadingAltText ? g_strDiskIoMessages[34] : g_strDiskIoMessages[35]);
+					}
+					FlightAlert_DrawBox(3, line1, NULL, 0x30u);
+				}
+			} else if (packet[0] == 32) {
+				memcpy(g_playerTauntText[packet[1]], &packet[2], sizeof(g_playerTauntText[0]));
+				++receivedTauntCount;
+			}
+		}
+		FlightAlert_RestoreBoxBackground();
+	} else {
+		g_players[0].network.flightResolutionMode = (uint16_t)g_flightResolutionMode;
+		g_players[0].pilotRating = (uint16_t)g_pilotData.pilotRating;
+		g_players[0].throttlePreset[0] = (int16_t)(0xffffu * g_gameConfig.presetThrottle[0] / 100u);
+		g_players[0].laserPreset[0] = g_gameConfig.presetLaser[0];
+		g_players[0].shieldPreset[0] = g_gameConfig.presetShield[0];
+		g_players[0].beamPreset[0] = g_gameConfig.presetBeam[0];
+		g_players[0].throttlePreset[1] = (int16_t)(0xffffu * g_gameConfig.presetThrottle[1] / 100u);
+		g_players[0].laserPreset[1] = g_gameConfig.presetLaser[1];
+		g_players[0].shieldPreset[1] = g_gameConfig.presetShield[1];
+		g_players[0].beamPreset[1] = g_gameConfig.presetBeam[1];
+		g_players[0].yawRollSwap = 0;
+		memcpy(g_playerTauntText, g_gameConfig.taunt1, sizeof(g_playerTauntText[0]));
 	}
 
-	FlightNet_SendLocalTauntsAndCollectAll(&stillLoadingAltText, &lastStillLoadingUiTime, line1);
-	FlightAlert_RestoreBoxBackground();
 	return 1;
 }
 
@@ -414,13 +397,13 @@ int FlightNet_SendStillLoadingPulse(void) {
 }
 
 // FUNCTION: XWA 0x4EBDF0
-int FlightNet_BroadcastLocalPlayerLeft(void) {
+extern __inline int FlightNet_BroadcastLocalPlayerLeft(void) {
 	g_flightNetScratchPacket[0] = 8;
 	return NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 4);
 }
 
 // FUNCTION: XWA 0x4EBE30
-int FlightNet_BroadcastPlayerDisconnected(int playerIdx) {
+extern __inline int FlightNet_BroadcastPlayerDisconnected(int playerIdx) {
 	int result;
 
 	g_flightNetScratchPacket[0] = 3;
@@ -431,643 +414,48 @@ int FlightNet_BroadcastPlayerDisconnected(int playerIdx) {
 }
 
 // FUNCTION: XWA 0x4EBE70
-int FlightNet_BroadcastPlayerAbort(int playerIdx) {
+extern __inline int FlightNet_BroadcastPlayerAbort(int playerIdx) {
 	g_flightNetScratchPacket[0] = 21;
 	g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
 	return NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8);
 }
 
-static int FlightNet_FillWorldChecksumPacket(uint32_t packetType, const int* worldChecksum,
-											 const int* peerChecksum, int checksumDwordCount) {
-	int checksumBytes;
-
-	checksumBytes = 4 * checksumDwordCount;
-	g_flightNetScratchPacket[0] = packetType;
-	g_flightNetScratchPacket[1] = (uint32_t)g_serverTickTime;
-	memcpy(&g_flightNetScratchPacket[2], worldChecksum, (size_t)checksumBytes);
-	memcpy(&g_flightNetScratchPacket[2 + checksumDwordCount], peerChecksum, (size_t)checksumBytes);
-	return 8 * checksumDwordCount + 8;
-}
-
 // FUNCTION: XWA 0x4EDB80
 int FlightNet_SendWorldChecksumToLocalPlayer(const int* worldChecksum, const int* peerChecksum,
 											 int checksumDwordCount) {
-	int packetSize;
-
-	packetSize = FlightNet_FillWorldChecksumPacket(4, worldChecksum, peerChecksum, checksumDwordCount);
-	return NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, packetSize);
+	g_flightNetScratchPacket[0] = 4;
+	g_flightNetScratchPacket[1] = (uint32_t)g_serverTickTime;
+	memcpy(&g_flightNetScratchPacket[2], worldChecksum, (size_t)checksumDwordCount * sizeof(int));
+	memcpy(&g_flightNetScratchPacket[2 + checksumDwordCount], peerChecksum,
+		   (size_t)checksumDwordCount * sizeof(int));
+	return NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket,
+								 8 * checksumDwordCount + 8);
 }
 
 // FUNCTION: XWA 0x4EDC00
 int FlightNet_BroadcastWorldChecksum(const int* worldChecksum, const int* peerChecksum,
 									 int checksumDwordCount) {
-	int packetSize;
-
-	packetSize = FlightNet_FillWorldChecksumPacket(24, worldChecksum, peerChecksum, checksumDwordCount);
-	return NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, packetSize);
+	g_flightNetScratchPacket[0] = 24;
+	g_flightNetScratchPacket[1] = (uint32_t)g_serverTickTime;
+	memcpy(&g_flightNetScratchPacket[2], worldChecksum, (size_t)checksumDwordCount * sizeof(int));
+	memcpy(&g_flightNetScratchPacket[2 + checksumDwordCount], peerChecksum,
+		   (size_t)checksumDwordCount * sizeof(int));
+	return NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8 * checksumDwordCount + 8);
 }
 
 // FUNCTION: XWA 0x4EBEA0
-void FlightNet_MarkPilotNetworkPlayerLeft(int playerIdx) {
+extern __inline void FlightNet_MarkPilotNetworkPlayerLeft(int playerIdx) {
 	int i;
-	int directPlayId;
 
+	for (i = 0; i < 8; ++i) {
+		if (g_pilotData.networkPlayers[i].directPlayId == g_players[playerIdx].network.directPlayId) {
+			goto found;
+		}
+	}
 	i = 0;
-	directPlayId = g_players[playerIdx].network.directPlayId;
-	for (; i < 8; ++i) {
-		if (g_pilotData.networkPlayers[i].directPlayId == directPlayId) {
-			break;
-		}
-	}
-	i &= 7;
 
+found:
 	g_pilotData.networkPlayers[i].m60 = 1;
-}
-
-static void FlightNet_MarkLocalAbortAndPilotLeft(void) {
-	int localPlayer;
-
-	localPlayer = g_localPlayer;
-	g_playerAbortFlags[localPlayer] = 1;
-	g_flightMissionEndPending = 1;
-	g_players[localPlayer].connectedFlag = 0;
-	FlightNet_MarkPilotNetworkPlayerLeft(localPlayer);
-}
-
-static void FlightNet_SendPlayerAbortPacket(int directPlayId, int playerIdx, int broadcast) {
-	g_flightNetScratchPacket[0] = 21;
-	g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
-	if (broadcast) {
-		NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8);
-	} else {
-		NetSession_SendPacket(directPlayId, g_flightNetScratchPacket, 8);
-	}
-}
-
-static const uint8_t* FlightNet_DecodeRemoteInputFrame(int playerIdx, const uint8_t* cursor,
-													   int* outTimestamp, FlightInputFrameRecord* input) {
-	uint8_t code;
-	uint8_t deltaCode;
-	int timestamp;
-	uint8_t highByte;
-	uint8_t b0;
-	uint8_t b1;
-	uint8_t b2;
-
-	memset(input, 0, sizeof(*input));
-
-	code = *cursor++;
-	deltaCode = code & 0x7f;
-	if (deltaCode == 0x7f) {
-		timestamp = (int)FlightNet_PeekPacketDword(cursor);
-		cursor += 4;
-	} else {
-		int lastCode;
-
-		lastCode = g_flightNetLastInputDeltaCodeByPlayer[playerIdx];
-		if ((lastCode & 0x7f) > deltaCode) {
-			lastCode += 128;
-		}
-		timestamp = (lastCode & 0xffffff80) | deltaCode;
-	}
-
-	if ((code & 0x80) != 0) {
-		highByte = *cursor++;
-	} else {
-		highByte = 0;
-	}
-
-	g_flightNetLastInputDeltaCodeByPlayer[playerIdx] = timestamp;
-
-	b0 = cursor[0];
-	b1 = cursor[1];
-	b2 = cursor[2];
-	cursor += 3;
-
-	input->key = (uint16_t)(highByte | ((uint16_t)(b2 & 1) << 8));
-	input->axisX = (int8_t)(b0 & 0xfe);
-	input->axisY = (int8_t)(b1 & 0xfe);
-	input->axisR = (int8_t)(b2 & 0xfe);
-	input->keyMods = (uint8_t)((b0 & 1) | ((b1 & 1) << 1));
-	*outTimestamp = timestamp;
-	return cursor;
-}
-
-static void FlightNet_InsertDecodedRemoteInput(int playerIdx, int timestamp,
-											   const FlightInputFrameRecord* input) {
-	InputFrame* inserted;
-
-	inserted = FlightSync_InsertInputFrame(playerIdx, timestamp, input);
-	if (inserted != NULL) {
-		inserted->valid = 1;
-		inserted->applied = NetSession_GetLocalPlayerId() != 0;
-	}
-}
-
-static void FlightNet_HandleRemoteInputPacket(int senderDpid, const uint8_t* packet, int batched) {
-	int playerIdx;
-
-	playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
-	if (!g_players[playerIdx].connectedFlag) {
-		FlightNet_SendPlayerAbortPacket(senderDpid, playerIdx, 0);
-		return;
-	}
-
-	if (g_flightNetPeerSilenceTicks[playerIdx] > 0) {
-		g_flightNetPeerSilenceTicks[playerIdx] = 0;
-	}
-	FlightSync_DiscardPredictedInputFrames(playerIdx);
-
-	if (!batched) {
-		FlightInputFrameRecord input;
-		int timestamp;
-
-		FlightNet_DecodeRemoteInputFrame(playerIdx, packet + 4, &timestamp, &input);
-		FlightNet_InsertDecodedRemoteInput(playerIdx, timestamp, &input);
-		return;
-	}
-
-	{
-		int frameCount;
-		const uint8_t* cursor;
-
-		frameCount = packet[4];
-		cursor = packet + 5;
-		while (frameCount > 0) {
-			FlightInputFrameRecord input;
-			int timestamp;
-
-			cursor = FlightNet_DecodeRemoteInputFrame(playerIdx, cursor, &timestamp, &input);
-			FlightNet_InsertDecodedRemoteInput(playerIdx, timestamp, &input);
-			--frameCount;
-		}
-	}
-}
-
-static void FlightNet_ResetPeerSilenceForPacket(int senderDpid) {
-	if (senderDpid == NetSession_GetHostDplayId()) {
-		g_flightNetHostTimeoutElapsedMs = 0;
-	} else {
-		int playerIdx;
-
-		playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
-		if (g_players[playerIdx].connectedFlag && g_flightNetPeerSilenceTicks[playerIdx] > 0) {
-			g_flightNetPeerSilenceTicks[playerIdx] = 0;
-		}
-	}
-}
-
-static void FlightNet_HandleAbortPacket(const int* packet) {
-	unsigned int playerIdx;
-
-	playerIdx = (unsigned int)packet[1];
-	if (playerIdx < XWA_PLAYER_COUNT) {
-		g_playerAbortFlags[playerIdx] = 1;
-	}
-	if (playerIdx == (unsigned int)g_localPlayer) {
-		FlightNet_MarkLocalAbortAndPilotLeft();
-	}
-}
-
-static void FlightNet_HandleClockProbePacket(int senderDpid, const int* packet) {
-	int sample;
-	int currentLead;
-
-	g_flightNetScratchPacket[0] = 31;
-	g_flightNetScratchPacket[1] = (uint32_t)packet[1];
-	NetSession_SendPacket(senderDpid, g_flightNetScratchPacket, 8);
-
-	sample = packet[2];
-	if (!g_asyncFlag || g_activeFlightPlayerCount < g_flightNetSmallSessionPlayerThreshold) {
-		sample >>= 1;
-	}
-
-	currentLead = g_flightNetClockLeadAllowanceMs;
-	if (sample > currentLead) {
-		int delta;
-
-		delta = (sample - currentLead) >> 1;
-		if (delta == 0) {
-			delta = 1;
-		}
-		currentLead += delta;
-	} else if (sample < currentLead) {
-		int delta;
-
-		delta = (currentLead - sample) >> 1;
-		if (delta == 0) {
-			delta = 1;
-		}
-		currentLead -= delta;
-	}
-
-	g_flightNetClockLeadAllowanceMs = currentLead;
-	if (g_asyncFlag && g_flightNetClockLeadAllowanceMs < 130) {
-		g_flightNetClockLeadAllowanceMs = 130;
-	}
-}
-
-static void FlightNet_HandleClockProbeAckPacket(const int* packet) {
-	if (NetSession_GetLocalPlayerId() == 0 && g_flightNetClockProbeTimestamp == packet[1]) {
-		int sample;
-
-		sample = g_inputTimestamp + g_flightNetClockAdjustAccumTicks + 20 - packet[1];
-		if (sample < 472) {
-			if (sample > g_flightNetClockLeadAllowanceMs) {
-				int delta;
-
-				delta = (sample - g_flightNetClockLeadAllowanceMs) >> 1;
-				if (delta == 0) {
-					delta = 1;
-				}
-				g_flightNetClockLeadAllowanceMs += delta;
-			} else if (sample < g_flightNetClockLeadAllowanceMs) {
-				int delta;
-
-				delta = (g_flightNetClockLeadAllowanceMs - sample) >> 1;
-				if (delta == 0) {
-					delta = 1;
-				}
-				g_flightNetClockLeadAllowanceMs -= delta;
-			}
-		}
-	}
-}
-
-static void FlightNet_PrepareResyncChunkAck(const int* packet) {
-	const uint8_t* record;
-	int dstOffset;
-
-	record = (const uint8_t*)&packet[3];
-	dstOffset = packet[3];
-	while (dstOffset != -1) {
-		int chunkSize;
-
-		memcpy(&chunkSize, record + 4, sizeof(chunkSize));
-		FlightSync_CopyWorldStateResyncChunk(record + 8, dstOffset, (uint32_t)chunkSize);
-		record += 8 + chunkSize;
-		memcpy(&dstOffset, record, sizeof(dstOffset));
-	}
-
-	g_flightNetScratchPacket[0] = 16;
-	g_flightNetScratchPacket[1] = (uint32_t)packet[2];
-}
-
-static void FlightNet_HandleResyncChunkPacket(const int* packet) {
-	FlightNet_PrepareResyncChunkAck(packet);
-	NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 8);
-}
-
-static int FlightNet_RunClientWorldStateResyncWait(int packetSize) {
-	int countdownState;
-
-	countdownState = -1;
-	while (1) {
-		int hostDpid;
-
-		hostDpid = NetSession_GetHostDplayId();
-		NetSession_SendPacket(hostDpid, g_flightNetScratchPacket, packetSize);
-
-		if (FlightInput_HasKeyReady() && FlightInput_GetNextKey() == 27) {
-			FlightNet_SendPlayerAbortPacket(0, g_localPlayer, 1);
-			FlightNet_MarkLocalAbortAndPilotLeft();
-			return 0;
-		}
-
-		while (1) {
-			int senderDpid;
-			int outAux;
-			int* packet;
-			int savedInputTimestamp;
-			int timeoutBucket;
-
-			savedInputTimestamp = g_inputTimestamp;
-			g_inputTimestamp += (int)Time_GetFrameDelta();
-			g_flightNetHostTimeoutElapsedMs += g_inputTimestamp - savedInputTimestamp;
-			g_inputTimestamp = savedInputTimestamp;
-
-			if (g_flightNetHostTimeoutElapsedMs > 7080) {
-				FlightAlert_RestoreBoxBackground();
-				return 0;
-			}
-
-			timeoutBucket = (7080 - g_flightNetHostTimeoutElapsedMs) / 118;
-			if (timeoutBucket != countdownState) {
-				countdownState = timeoutBucket;
-				if (timeoutBucket < 50) {
-					char line[80];
-
-					sprintf(line, g_strDiskIoMessages[31], timeoutBucket / 2, 5 * (timeoutBucket & 1));
-					FlightAlert_DrawBox(3, line, NULL, 0x30u);
-				} else if ((timeoutBucket & 1) != 0) {
-					FlightAlert_DrawBox(3, g_strDiskIoMessages[30], NULL, 0x30u);
-				} else {
-					FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x30u);
-				}
-			}
-
-			packet = NetSession_ReceiveGamePacket(&senderDpid, &outAux);
-			if (packet == NULL) {
-				continue;
-			}
-
-			switch (packet[0]) {
-				case 1:
-					FlightNet_HandleRemoteInputPacket(senderDpid, (const uint8_t*)packet, 0);
-					continue;
-				case 2: {
-					int savedTimestamp;
-
-					savedTimestamp = g_inputTimestamp;
-					FlightSync_ApplyWorldMessagePacket((uint8_t*)packet);
-					Time_GetFrameDelta();
-					g_inputTimestamp = savedTimestamp;
-					if (g_flightMissionEndPending) {
-						FlightAlert_RestoreBoxBackground();
-						return 0;
-					}
-					continue;
-				}
-				case 8:
-					g_flightMissionEndPending = 1;
-					g_flightNetHostAbortReceived = 1;
-					g_players[g_localPlayer].connectedFlag = 0;
-					FlightAlert_RestoreBoxBackground();
-					return 0;
-				case 21:
-					FlightNet_HandleAbortPacket(packet);
-					if ((unsigned int)packet[1] == (unsigned int)g_localPlayer) {
-						FlightAlert_RestoreBoxBackground();
-						return 0;
-					}
-					continue;
-				case 22:
-					FlightNet_HandleRemoteInputPacket(senderDpid, (const uint8_t*)packet, 1);
-					continue;
-				case 23:
-					dpid = packet[1];
-					DebugPrintfChannel(
-						0x20000, "HandleWorldPacket Received resync notification for playerid %d.\n", dpid);
-					continue;
-				case 29:
-					FlightNet_ResetPeerSilenceForPacket(senderDpid);
-					continue;
-				case 61:
-					FlightNet_SendPlayerAbortPacket(0, g_localPlayer, 1);
-					FlightNet_MarkLocalAbortAndPilotLeft();
-					FlightAlert_RestoreBoxBackground();
-					return 0;
-				case 62:
-				case 63:
-					if (packet[1] == (int)g_flightNetWorldChecksumEpoch) {
-						if (packet[0] == 63) {
-							FlightNet_PrepareResyncChunkAck(packet);
-							packetSize = 8;
-							break;
-						}
-
-						if (!g_playerAbortFlags[g_localPlayer]) {
-							Time_GetFrameDelta();
-							FlightSync_ReplayResyncMessages((unsigned int)packet[2], packet[1]);
-							g_flightNetScratchPacket[0] = 27;
-							NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 4);
-							g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
-							FlightAlert_RestoreBoxBackground();
-							return 1;
-						}
-
-						FlightNet_MarkLocalAbortAndPilotLeft();
-						FlightAlert_RestoreBoxBackground();
-						return 0;
-					}
-					continue;
-				default:
-					continue;
-			}
-
-			break;
-		}
-	}
-}
-
-static int FlightNet_HandleWorldStateResyncPacket(int senderDpid, const int* packet) {
-	(void)senderDpid;
-
-	if (packet[1] != (int)g_flightNetWorldChecksumEpoch) {
-		return 1;
-	}
-
-	if (packet[0] == 61) {
-		int serializedWorldStateSize;
-		int checksumBytes;
-
-		g_inputTimestamp += (int)Time_GetFrameDelta();
-		FlightAlert_SaveBoxBackground();
-		FlightAlert_DrawBox(1, g_strDiskIoMessages[22], NULL, 0x30u);
-		Flight_ApplyWorldStateObjectPresenceMap((const uint8_t*)packet + 8);
-
-		g_flightNetScratchPacket[0] = 60;
-		serializedWorldStateSize = Flight_GetSerializedWorldStateSize();
-		checksumBytes = 4 * Flight_BuildWorldStateResyncSegmentChecksums(
-								(int*)(g_flightNetScratchPacket + 1), Flight_GetDuplicateWorldStateBuffer(),
-								serializedWorldStateSize);
-		return FlightNet_RunClientWorldStateResyncWait(checksumBytes + 4);
-	}
-
-	if (packet[0] == 63) {
-		FlightNet_HandleResyncChunkPacket(packet);
-		return 1;
-	}
-
-	if (packet[0] == 62) {
-		if (!g_playerAbortFlags[g_localPlayer]) {
-			Time_GetFrameDelta();
-			FlightSync_ReplayResyncMessages((unsigned int)packet[2], packet[1]);
-			g_flightNetScratchPacket[0] = 27;
-			NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 4);
-			g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
-			FlightAlert_RestoreBoxBackground();
-		} else {
-			FlightNet_MarkLocalAbortAndPilotLeft();
-		}
-	}
-	return 1;
-}
-
-static int FlightNet_WriteWorldMessageFrame(uint8_t** cursor, InputFrame* frame, int packetTick) {
-	uint8_t* out;
-	int delta;
-	uint8_t code;
-
-	out = *cursor;
-	delta = packetTick - frame->timestamp;
-	if (delta < 0x10000) {
-		if (delta < 368) {
-			code = (uint8_t)(delta >= 125 ? 125 : delta);
-		} else {
-			code = 126;
-		}
-	} else {
-		code = 127;
-	}
-	if (frame->input.key != 0) {
-		code |= 0x80u;
-	}
-	*out++ = code;
-
-	switch (code & 0x7f) {
-		case 127:
-			memcpy(out, &frame->timestamp, sizeof(frame->timestamp));
-			out += 4;
-			break;
-		case 126: {
-			uint16_t wordDelta;
-
-			wordDelta = (uint16_t)(packetTick - (uint16_t)frame->timestamp);
-			memcpy(out, &wordDelta, sizeof(wordDelta));
-			out += 2;
-			break;
-		}
-		case 125:
-			*out++ = (uint8_t)(packetTick - (uint8_t)frame->timestamp - 125);
-			break;
-		default:
-			break;
-	}
-
-	if ((code & 0x80u) != 0) {
-		*out++ = (uint8_t)frame->input.key;
-	}
-
-	out[0] = (uint8_t)frame->input.axisX & 0xfeu;
-	out[1] = (uint8_t)frame->input.axisY & 0xfeu;
-	out[2] = (uint8_t)frame->input.axisR & 0xfeu;
-	out[0] |= (uint8_t)(frame->input.keyMods & 1u);
-	out[1] |= (uint8_t)((frame->input.keyMods >> 1) & 1u);
-	out[2] |= (uint8_t)((frame->input.key >> 8) & 1u);
-	out += 3;
-
-	frame->applied = 0;
-	delta = (int)(out - *cursor);
-	*cursor = out;
-	return delta;
-}
-
-static void FlightNet_MaybeSendWorldMessage(int currentTimestamp) {
-	int adjustedTimestamp;
-	int nextSendTimestamp;
-	int elapsedSinceSend;
-	int earliestAppliedFrame;
-	int playerIdx;
-
-	if (g_flightNetPendingAckCount || g_flightNetRecoveryUiActive) {
-		return;
-	}
-
-	adjustedTimestamp = g_inputTimestamp + g_flightNetClockAdjustAccumTicks;
-	nextSendTimestamp = g_flightNetNextClientInputSendTimestamp;
-	if (nextSendTimestamp == 0) {
-		nextSendTimestamp = adjustedTimestamp + (g_flightNetClockLeadAllowanceMs >> 3);
-		g_flightNetNextClientInputSendTimestamp = nextSendTimestamp;
-	}
-
-	elapsedSinceSend = adjustedTimestamp - nextSendTimestamp;
-	if (elapsedSinceSend < dtMs) {
-		return;
-	}
-
-	if (elapsedSinceSend > 5 * dtMs) {
-		g_flightNetNextClientInputSendTimestamp = nextSendTimestamp + dtMs;
-	} else {
-		earliestAppliedFrame = 0x7fffffff;
-		for (playerIdx = 0; playerIdx < XWA_INPUT_HISTORY_PLAYER_COUNT; ++playerIdx) {
-			if (g_players[playerIdx].connectedFlag) {
-				InputFrame* lastFrame;
-
-				lastFrame = FlightSync_FindLastNonzeroInputFrame(playerIdx);
-				if (lastFrame == NULL) {
-					earliestAppliedFrame = 0;
-					break;
-				}
-				if (lastFrame->timestamp < earliestAppliedFrame) {
-					earliestAppliedFrame = lastFrame->timestamp;
-				}
-			}
-		}
-		if (g_flightNetLastSentWorldMessageTimestamp + dtMs >= earliestAppliedFrame) {
-			return;
-		}
-		g_flightNetNextClientInputSendTimestamp += dtMs;
-	}
-
-	++g_flightNetSentWorldMessageCount;
-	if (g_flightPlayerCount > 1) {
-		uint8_t* cursor;
-		int packetLen;
-		int packetTick;
-		int* frameCountPtr;
-		InputFrame* frameCursor;
-
-		packetTick = g_flightNetLastSentWorldMessageTimestamp + dtMs;
-		g_flightNetScratchPacket[0] = 2;
-		g_flightNetScratchPacket[1] = (uint32_t)packetTick;
-		g_flightNetLastSentWorldMessageTimestamp = packetTick;
-		g_flightNetWorldChecksumResetAccumMs += packetTick - g_serverTickTime;
-		if (g_flightNetWorldChecksumResetAccumMs > 472) {
-			g_flightNetScratchPacket[1] = (uint32_t)packetTick | 0x80000000u;
-			g_flightNetWorldChecksumResetAccumMs = 0;
-			memset(g_flightNetWorldChecksumPeerStatus, 0, sizeof(g_flightNetWorldChecksumPeerStatus));
-		}
-
-		cursor = (uint8_t*)g_flightNetScratchPacket + 9;
-		packetLen = 9;
-		((uint8_t*)g_flightNetScratchPacket)[8] = 0;
-		frameCursor = &g_inputHistory[0][0];
-		for (playerIdx = 0; playerIdx < XWA_INPUT_HISTORY_PLAYER_COUNT; ++playerIdx) {
-			if (g_players[playerIdx].connectedFlag) {
-				int frameIdx;
-				int count;
-
-				++((uint8_t*)g_flightNetScratchPacket)[8];
-				frameCountPtr = (int*)cursor;
-				*cursor++ = 0;
-				++packetLen;
-				count = g_inputFrameCount[playerIdx];
-				for (frameIdx = 0; frameIdx < count; ++frameIdx) {
-					InputFrame* frame;
-
-					frame = &g_inputHistory[playerIdx][frameIdx];
-					if (frame->applied && frame->timestamp <= packetTick) {
-						if ((int)(cursor - (uint8_t*)g_flightNetScratchPacket) >
-							504 - g_activeFlightPlayerCount) {
-							break;
-						}
-						++*(uint8_t*)frameCountPtr;
-						packetLen += FlightNet_WriteWorldMessageFrame(&cursor, frame, packetTick);
-					}
-				}
-			}
-			frameCursor += XWA_INPUT_HISTORY_FRAME_COUNT;
-			(void)frameCursor;
-		}
-
-		NetSession_SendPacket(0, g_flightNetScratchPacket, packetLen);
-		if (g_inputLogEnabled == 1) {
-			FILE* logFile;
-
-			logFile = g_flightNetServerLogFile;
-			if (logFile == NULL) {
-				logFile = fopen("serverlog.txt", "w");
-				g_flightNetServerLogFile = logFile;
-			}
-			if (logFile != NULL) {
-				fprintf(logFile, "%8x\n", g_flightNetScratchPacket[1]);
-				fflush(logFile);
-			}
-		}
-	}
-
-	(void)currentTimestamp;
 }
 
 // FUNCTION: XWA 0x4EBA20
@@ -1229,90 +617,87 @@ int FlightNet_WaitForMissionStart(void) {
 
 // FUNCTION: XWA 0x4EBEE0
 void FlightNet_ProcessIncomingPackets(void) {
-	int startTimestamp;
+	FlightInputFrameRecord input;
+	int senderDpid;
+	int outAux;
 	int currentTimestamp;
-	int miscElapsed;
-	int inputElapsed;
+	int startTimestamp;
+	int receiveElapsed;
+	int remoteInputElapsed;
+	int serverSendElapsed;
 	int worldFrameElapsed;
 	int worldMessageCount;
+	int blinkToggle;
+	char line1[80];
 
 	if (!g_players[g_localPlayer].connectedFlag) {
 		return;
 	}
 
-	inputElapsed = 0;
-	miscElapsed = 0;
-	worldFrameElapsed = 0;
 	worldMessageCount = 0;
+	serverSendElapsed = 0;
+	remoteInputElapsed = 0;
+	receiveElapsed = 0;
+	worldFrameElapsed = 0;
+#ifdef XWA_MODERN
+	/* The original reads this without setting it first when the recovery box is
+	   already on screen. */
+	blinkToggle = 0;
+#endif
 
 	if (g_flightPlayerCount == 1) {
-		int senderDpid;
-		int outAux;
-
-		while (NetSession_ReceiveGamePacket(&senderDpid, &outAux) != NULL) {
-		}
+		do {
+		} while (NetSession_ReceiveGamePacket(&senderDpid, &outAux) != NULL);
 		return;
 	}
 
 	if (g_flightNetRecoveryUiActive) {
-		currentTimestamp = g_flightNetRecoveryUiBlinkTime + 1 + (int)Time_GetFrameDelta();
 		startTimestamp = g_flightNetRecoverySavedInputTimestamp - 826;
+		currentTimestamp = g_flightNetRecoveryUiBlinkTime + 1;
+		currentTimestamp += (int)Time_GetFrameDelta();
 	} else {
-		currentTimestamp = g_inputTimestamp + (int)Time_GetFrameDelta();
+		currentTimestamp = g_inputTimestamp;
+		currentTimestamp += (int)Time_GetFrameDelta();
 		startTimestamp = currentTimestamp;
 	}
 
-	while (1) {
+	for (;;) {
 		int* packet;
-		int senderDpid;
-		int outAux;
+		int frameDelta;
 
 		if (currentTimestamp - startTimestamp > 826) {
 			if (g_flightNetRecoveryUiActive) {
 				if (FlightInput_HasKeyReady() && FlightInput_GetNextKey() == 27) {
 					g_flightNetRecoveryUiActive = 0;
 					FlightAlert_RestoreBoxBackground();
-					g_serverTickTime = g_gameTime;
 					g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
+					g_serverTickTime = g_gameTime;
 					g_flightMissionEndPending = 1;
 					g_players[g_localPlayer].connectedFlag = 0;
-					FlightNet_SendPlayerAbortPacket(0, g_localPlayer, 1);
-					if (NetSession_GetLocalPlayerId() != 0) {
-						FlightNet_BroadcastLocalPlayerLeft();
-					} else {
+					FlightNet_BroadcastPlayerAbort(g_localPlayer);
+					if (NetSession_GetLocalPlayerId() == 0) {
 						FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+					} else {
+						FlightNet_BroadcastLocalPlayerLeft();
 					}
 					return;
 				}
 				if (currentTimestamp - g_flightNetRecoveryUiBlinkTime > 118) {
-					int oldToggle;
-
-					oldToggle = miscElapsed;
 					g_flightNetRecoveryUiBlinkTime = currentTimestamp;
-					miscElapsed = !miscElapsed;
-					if (oldToggle) {
-						FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x34u);
-					} else {
+					blinkToggle = !blinkToggle;
+					if (blinkToggle) {
 						FlightAlert_DrawBox(3, g_strDiskIoMessages[30], NULL, 0x34u);
+					} else {
+						FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x34u);
 					}
 				}
 			} else {
-				int hostDpid;
-				int playerSlot;
 				char* playerName;
-				char line1[80];
 
-				miscElapsed = 1;
+				blinkToggle = 1;
 				FlightAlert_SaveBoxBackground();
 				strcpy(line1, g_strDiskIoMessages[24]);
-				hostDpid = dpid != 0 ? dpid : NetSession_GetHostDplayId();
-				dpid = hostDpid;
-				playerSlot = NetSession_FindPlayerSlotByDpid(hostDpid);
-				if (g_playerAbortFlags[playerSlot] || !g_players[playerSlot].connectedFlag) {
-					dpid = NetSession_GetHostDplayId();
-					playerSlot = NetSession_FindPlayerSlotByDpid(NetSession_GetHostDplayId());
-				}
-				playerName = NetSession_GetPlayerName(playerSlot);
+				playerName = FlightNet_GetStatusPlayerName();
 				if (playerName != NULL) {
 					strcat(line1, playerName);
 				}
@@ -1322,34 +707,434 @@ void FlightNet_ProcessIncomingPackets(void) {
 				g_flightNetRecoverySavedInputTimestamp = currentTimestamp;
 				if (NetSession_GetLocalPlayerId() == 0) {
 					NetReliable_CompactLocalReceiveQueue();
-					g_flightNetScratchPacket[0] = 3;
-					g_flightNetScratchPacket[1] = (uint32_t)g_localPlayer;
-					NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8);
-					g_playerConnected[g_localPlayer] = 0;
+					FlightNet_BroadcastPlayerDisconnected(g_localPlayer);
 				}
 			}
 		}
 
 		currentTimestamp += (int)Time_GetFrameDelta();
 		packet = NetSession_ReceiveGamePacket(&senderDpid, &outAux);
-		{
-			int frameDelta;
-
-			frameDelta = (int)Time_GetFrameDelta();
-			currentTimestamp += frameDelta;
-			inputElapsed += frameDelta;
-		}
+		frameDelta = (int)Time_GetFrameDelta();
+		receiveElapsed += frameDelta;
+		currentTimestamp += frameDelta;
 
 		if (packet == NULL) {
+			int adjustedTimestamp;
+			int elapsedSinceSend;
+			int playerIdx;
+
+			if (NetSession_GetLocalPlayerId() == 0) {
+				break;
+			}
+
+			/* The host sends the next world message when it is due, then looks for
+			   packets again. */
+			currentTimestamp += (int)Time_GetFrameDelta();
+			if (g_flightNetPendingAckCount || g_flightNetRecoveryUiActive) {
+				goto no_world_message;
+			}
+			adjustedTimestamp = g_inputTimestamp + g_flightNetClockAdjustAccumTicks;
+			if (g_flightNetNextClientInputSendTimestamp == 0) {
+				g_flightNetNextClientInputSendTimestamp =
+					adjustedTimestamp + (g_flightNetClockLeadAllowanceMs >> 3);
+			}
+			elapsedSinceSend = adjustedTimestamp - g_flightNetNextClientInputSendTimestamp;
+			if (elapsedSinceSend < dtMs) {
+				goto no_world_message;
+			}
+			if (elapsedSinceSend > 5 * dtMs) {
+				g_flightNetNextClientInputSendTimestamp += dtMs;
+			} else {
+				int oldestInputTimestamp;
+
+				oldestInputTimestamp = 0x7fffffff;
+				for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+					if (g_players[playerIdx].connectedFlag) {
+						InputFrame* lastFrame;
+
+						lastFrame = FlightSync_FindLastNonzeroInputFrame(playerIdx);
+						if (lastFrame == NULL) {
+							oldestInputTimestamp = 0;
+							break;
+						}
+						if (lastFrame->timestamp < oldestInputTimestamp) {
+							oldestInputTimestamp = lastFrame->timestamp;
+						}
+					}
+				}
+				if (g_flightNetLastSentWorldMessageTimestamp + dtMs >= oldestInputTimestamp) {
+					goto no_world_message;
+				}
+				g_flightNetNextClientInputSendTimestamp += dtMs;
+			}
+
+			++g_flightNetSentWorldMessageCount;
+			if (g_flightPlayerCount > 1) {
+				int packetTick;
+				int packetLen;
+				uint8_t* dest;
+
+				packetTick = g_flightNetLastSentWorldMessageTimestamp + dtMs;
+				g_flightNetLastSentWorldMessageTimestamp = packetTick;
+				g_flightNetWorldChecksumResetAccumMs += packetTick - g_serverTickTime;
+				g_flightNetScratchPacket[0] = 2;
+				g_flightNetScratchPacket[1] = (uint32_t)packetTick;
+				if (g_flightNetWorldChecksumResetAccumMs > 472) {
+					g_flightNetWorldChecksumResetAccumMs = 0;
+					g_flightNetScratchPacket[1] = (uint32_t)packetTick | 0x80000000u;
+					memset(g_flightNetWorldChecksumPeerStatus, 0, sizeof(g_flightNetWorldChecksumPeerStatus));
+				}
+
+				((uint8_t*)g_flightNetScratchPacket)[8] = 0;
+				dest = (uint8_t*)g_flightNetScratchPacket + 9;
+				packetLen = 9;
+				for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+					uint8_t* frameCount;
+					InputFrame* frame;
+					int frameIdx;
+
+					if (!g_players[playerIdx].connectedFlag) {
+						continue;
+					}
+					++((uint8_t*)g_flightNetScratchPacket)[8];
+					frameCount = dest;
+					*dest++ = 0;
+					++packetLen;
+					frame = g_inputHistory[playerIdx];
+					for (frameIdx = 0; frameIdx < g_inputFrameCount[playerIdx]; ++frameIdx, ++frame) {
+						int code;
+
+						if (!frame->applied || frame->timestamp > packetTick) {
+							continue;
+						}
+						if (dest + 9 - (uint8_t*)g_flightNetScratchPacket > 504 - g_activeFlightPlayerCount) {
+							break;
+						}
+						++*frameCount;
+
+						code = packetTick - frame->timestamp;
+						if (code >= 0x10000) {
+							code = 127;
+						} else if (code >= 368) {
+							code = 126;
+						} else if (code >= 125) {
+							code = 125;
+						}
+						if (frame->input.key != 0) {
+							code |= 0x80;
+						}
+						*dest++ = (uint8_t)code;
+						++packetLen;
+						if ((code & 0x7f) == 127) {
+							memcpy(dest, &frame->timestamp, sizeof(frame->timestamp));
+							dest += 4;
+							packetLen += 4;
+						} else if ((code & 0x7f) == 126) {
+							uint16_t shortDelta;
+
+							shortDelta = (uint16_t)(packetTick - frame->timestamp);
+							memcpy(dest, &shortDelta, sizeof(shortDelta));
+							dest += 2;
+							packetLen += 2;
+						} else if ((code & 0x7f) == 125) {
+							*dest++ = (uint8_t)(packetTick - frame->timestamp - 125);
+							++packetLen;
+						}
+						if ((code & 0x80) != 0) {
+							*dest++ = (uint8_t)frame->input.key;
+							++packetLen;
+						}
+
+						dest[0] = (uint8_t)frame->input.axisX;
+						dest[1] = (uint8_t)frame->input.axisY;
+						dest[2] = (uint8_t)frame->input.axisR;
+						dest[0] &= 0xfe;
+						dest[1] &= 0xfe;
+						dest[2] &= 0xfe;
+						dest[0] |= frame->input.keyMods & 1;
+						dest[1] |= ((int8_t)frame->input.keyMods >> 1) & 1;
+						dest[2] |= frame->input.key > 0xff;
+						dest += 3;
+						packetLen += 3;
+						frame->applied = 0;
+					}
+				}
+
+				NetSession_SendPacket(0, g_flightNetScratchPacket, packetLen);
+				if (g_inputLogEnabled == 1) {
+					if (g_flightNetServerLogFile == NULL) {
+						g_flightNetServerLogFile = fopen("serverlog.txt", "w");
+					}
+					if (g_flightNetServerLogFile != NULL) {
+						const uint8_t* logCursor;
+
+						fprintf(g_flightNetServerLogFile, "%8x\n", g_flightNetScratchPacket[1]);
+						logCursor = (const uint8_t*)g_flightNetScratchPacket + 9;
+						for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+							int loggedCount;
+							int logIdx;
+
+							if (!g_players[playerIdx].connectedFlag) {
+								continue;
+							}
+							/* The original logs full input records here, but the packet
+							   holds packed ones. */
+							loggedCount = *logCursor++;
+							fprintf(g_flightNetServerLogFile, " %2x\n", loggedCount);
+							for (logIdx = 0; logIdx < loggedCount; ++logIdx) {
+								const FlightInputFrameRecord* record;
+
+								record = (const FlightInputFrameRecord*)(logCursor + 4);
+								fprintf(g_flightNetServerLogFile, "  %8x %4x %2x %2x %2x\n",
+										*(const int*)logCursor, record->key, (uint8_t)record->axisX,
+										(uint8_t)record->axisY, record->keyMods);
+								logCursor = (const uint8_t*)(record + 1);
+							}
+						}
+						fflush(g_flightNetServerLogFile);
+					}
+				}
+			}
+
+			frameDelta = (int)Time_GetFrameDelta();
+			serverSendElapsed += frameDelta;
+			currentTimestamp += frameDelta;
+			continue;
+
+		no_world_message:
+			frameDelta = (int)Time_GetFrameDelta();
+			serverSendElapsed += frameDelta;
+			currentTimestamp += frameDelta;
 			break;
 		}
 
 		switch (packet[0]) {
-			case 1:
-				FlightNet_HandleRemoteInputPacket(senderDpid, (const uint8_t*)packet, 0);
-				worldFrameElapsed += (int)Time_GetFrameDelta();
+			case 23:
+				dpid = packet[1];
+				DebugPrintfChannel(
+					0x20000, "ProcessIncomingNetworkPackets Received resync notification for playerid %d.\n",
+					dpid);
 				continue;
+			case 29:
+				if (senderDpid == NetSession_GetHostDplayId()) {
+					g_flightNetHostTimeoutElapsedMs = 0;
+				} else {
+					int playerIdx;
+
+					playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
+					if (g_players[playerIdx].connectedFlag && g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+						g_flightNetPeerSilenceTicks[playerIdx] = 0;
+					}
+				}
+				continue;
+			case 28:
+				g_flightNetClockLeadAllowanceMs = packet[1];
+				continue;
+			case 27:
+				if (g_flightNetPendingAckCount != 0) {
+					--g_flightNetPendingAckCount;
+					if (g_flightNetPendingAckCount == 0) {
+						g_flightNetNextClientInputSendTimestamp = 0;
+						if (g_flightNetRecoveryUiActive) {
+							g_flightNetRecoveryUiActive = 0;
+							FlightAlert_RestoreBoxBackground();
+							g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
+						}
+						return;
+					}
+				}
+				continue;
+			case 30: {
+				int sample;
+
+				g_flightNetScratchPacket[0] = 31;
+				g_flightNetScratchPacket[1] = (uint32_t)packet[1];
+				NetSession_SendPacket(senderDpid, g_flightNetScratchPacket, 8);
+				sample = packet[2];
+				if (!g_asyncFlag || g_activeFlightPlayerCount < g_flightNetSmallSessionPlayerThreshold) {
+					sample >>= 1;
+				}
+				if (sample > g_flightNetClockLeadAllowanceMs) {
+					int adjustment;
+
+					adjustment = (sample - g_flightNetClockLeadAllowanceMs) >> 1;
+					if (adjustment == 0) {
+						adjustment = 1;
+					}
+					g_flightNetClockLeadAllowanceMs += adjustment;
+				} else if (sample < g_flightNetClockLeadAllowanceMs) {
+					int adjustment;
+
+					adjustment = (g_flightNetClockLeadAllowanceMs - sample) >> 1;
+					if (adjustment == 0) {
+						adjustment = 1;
+					}
+					g_flightNetClockLeadAllowanceMs -= adjustment;
+				}
+				if (g_asyncFlag && g_flightNetClockLeadAllowanceMs < 130) {
+					g_flightNetClockLeadAllowanceMs = 130;
+				}
+				continue;
+			}
+			case 31:
+				if (NetSession_GetLocalPlayerId() == 0 && g_flightNetClockProbeTimestamp == packet[1]) {
+					int sample;
+
+					sample = g_inputTimestamp + g_flightNetClockAdjustAccumTicks + (20 - packet[1]);
+					if (sample < 472) {
+						if (sample > g_flightNetClockLeadAllowanceMs) {
+							int adjustment;
+
+							adjustment = (sample - g_flightNetClockLeadAllowanceMs) >> 1;
+							if (adjustment == 0) {
+								adjustment = 1;
+							}
+							g_flightNetClockLeadAllowanceMs += adjustment;
+						} else if (sample < g_flightNetClockLeadAllowanceMs) {
+							int adjustment;
+
+							adjustment = (g_flightNetClockLeadAllowanceMs - sample) >> 1;
+							if (adjustment == 0) {
+								adjustment = 1;
+							}
+							g_flightNetClockLeadAllowanceMs -= adjustment;
+						}
+					}
+				}
+				continue;
+			case 1: {
+				int playerIdx;
+
+				currentTimestamp += (int)Time_GetFrameDelta();
+				playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
+				if (g_players[playerIdx].connectedFlag) {
+					const uint8_t* cursor;
+					uint8_t code;
+					int timestamp;
+					InputFrame* inserted;
+
+					if (g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+						g_flightNetPeerSilenceTicks[playerIdx] = 0;
+					}
+					FlightSync_DiscardPredictedInputFrames(playerIdx);
+					cursor = (const uint8_t*)&packet[1];
+					memset(&input, 0, sizeof(input));
+					code = *cursor;
+					if ((code & 0x7f) == 0x7f) {
+						memcpy(&timestamp, cursor + 1, sizeof(timestamp));
+						if ((code & 0x80) != 0) {
+							input.key = cursor[5];
+							cursor += 6;
+						} else {
+							cursor += 5;
+						}
+					} else {
+						int lastCode;
+
+						lastCode = g_flightNetLastInputDeltaCodeByPlayer[playerIdx];
+						timestamp = code & 0x7f;
+						if ((lastCode & 0x7f) > timestamp) {
+							lastCode += 128;
+						}
+						timestamp |= lastCode & ~0x7f;
+						if ((code & 0x80) != 0) {
+							input.key = cursor[1];
+							cursor += 2;
+						} else {
+							cursor += 1;
+						}
+					}
+					g_flightNetLastInputDeltaCodeByPlayer[playerIdx] = timestamp;
+					input.axisX = (int8_t)(cursor[0] & 0xfe);
+					input.axisY = (int8_t)(cursor[1] & 0xfe);
+					input.axisR = (int8_t)(cursor[2] & 0xfe);
+					input.keyMods = (uint8_t)(cursor[1] & 1);
+					input.keyMods <<= 1;
+					input.keyMods |= (uint8_t)(cursor[0] & 1);
+					input.key += (uint16_t)((cursor[2] & 1) << 8);
+					inserted = FlightSync_InsertInputFrame(playerIdx, timestamp, &input);
+					if (inserted != NULL) {
+						inserted->applied = NetSession_GetLocalPlayerId() != 0;
+						inserted->valid = 1;
+					}
+				} else {
+					g_flightNetScratchPacket[0] = 21;
+					g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
+					NetSession_SendPacket(senderDpid, g_flightNetScratchPacket, 8);
+				}
+				frameDelta = (int)Time_GetFrameDelta();
+				remoteInputElapsed += frameDelta;
+				currentTimestamp += frameDelta;
+				continue;
+			}
+			case 22: {
+				int playerIdx;
+
+				playerIdx = NetSession_FindPlayerSlotByDpid(senderDpid);
+				if (g_players[playerIdx].connectedFlag) {
+					const uint8_t* cursor;
+					int frameCount;
+
+					if (g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+						g_flightNetPeerSilenceTicks[playerIdx] = 0;
+					}
+					FlightSync_DiscardPredictedInputFrames(playerIdx);
+					cursor = (const uint8_t*)&packet[1];
+					for (frameCount = *cursor++; frameCount > 0; --frameCount) {
+						uint8_t code;
+						int timestamp;
+						InputFrame* inserted;
+
+						memset(&input, 0, sizeof(input));
+						code = *cursor;
+						if ((code & 0x7f) == 0x7f) {
+							memcpy(&timestamp, cursor + 1, sizeof(timestamp));
+							if ((code & 0x80) != 0) {
+								input.key = cursor[5];
+								cursor += 6;
+							} else {
+								cursor += 5;
+							}
+						} else {
+							int lastCode;
+
+							lastCode = g_flightNetLastInputDeltaCodeByPlayer[playerIdx];
+							timestamp = code & 0x7f;
+							if ((lastCode & 0x7f) > timestamp) {
+								lastCode += 128;
+							}
+							timestamp |= lastCode & ~0x7f;
+							if ((code & 0x80) != 0) {
+								input.key = cursor[1];
+								cursor += 2;
+							} else {
+								cursor += 1;
+							}
+						}
+						g_flightNetLastInputDeltaCodeByPlayer[playerIdx] = timestamp;
+						input.axisX = (int8_t)(cursor[0] & 0xfe);
+						input.axisY = (int8_t)(cursor[1] & 0xfe);
+						input.axisR = (int8_t)(cursor[2] & 0xfe);
+						input.keyMods = (uint8_t)(cursor[1] & 1);
+						input.keyMods <<= 1;
+						input.keyMods |= (uint8_t)(cursor[0] & 1);
+						input.key += (uint16_t)((cursor[2] & 1) << 8);
+						cursor += 3;
+						inserted = FlightSync_InsertInputFrame(playerIdx, timestamp, &input);
+						if (inserted != NULL) {
+							inserted->applied = NetSession_GetLocalPlayerId() != 0;
+							inserted->valid = 1;
+						}
+					}
+				} else {
+					g_flightNetScratchPacket[0] = 21;
+					g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
+					NetSession_SendPacket(senderDpid, g_flightNetScratchPacket, 8);
+				}
+				continue;
+			}
 			case 2:
+				currentTimestamp += (int)Time_GetFrameDelta();
 				g_flightNetHostTimeoutElapsedMs = 0;
 				++g_flightNetReceivedWorldMessageCount;
 				FlightSync_ApplyWorldMessagePacket((uint8_t*)packet);
@@ -1361,96 +1146,406 @@ void FlightNet_ProcessIncomingPackets(void) {
 							g_flightNetPeerSilenceTicks[playerIdx] != -1) {
 							g_flightNetPeerSilenceTicks[playerIdx] += dtMs;
 							if (g_flightNetPeerSilenceTicks[playerIdx] > 7080) {
-								FlightNet_SendPlayerAbortPacket(0, playerIdx, 1);
+								FlightNet_BroadcastPlayerAbort(playerIdx);
 								g_flightNetPeerSilenceTicks[playerIdx] = 0;
 							}
 						}
 					}
 				}
-				if (g_flightMissionEndPending) {
-					if (!g_flightNetRecoveryUiActive) {
-						return;
+				if (g_flightMissionEndPending == 1) {
+					if (g_flightNetRecoveryUiActive) {
+						g_flightNetRecoveryUiActive = 0;
+						FlightAlert_RestoreBoxBackground();
+						g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
 					}
-					goto restore_recovery_ui;
+					return;
 				}
-				worldMessageCount++;
-				worldFrameElapsed += (int)Time_GetFrameDelta();
-				continue;
-			case 3:
-				if ((unsigned int)packet[1] < XWA_PLAYER_COUNT) {
-					g_playerConnected[packet[1]] = 0;
-				}
+				frameDelta = (int)Time_GetFrameDelta();
+				worldFrameElapsed += frameDelta;
+				currentTimestamp += frameDelta;
+				++worldMessageCount;
 				continue;
 			case 4:
 				if (g_players[NetSession_FindPlayerSlotByDpid(senderDpid)].connectedFlag) {
 					FlightSync_HandleWorldChecksumPacket(senderDpid, packet);
 				}
 				continue;
+			case 24:
+				FlightSync_HandleServerChecksumPacket((const uint32_t*)packet);
+				g_flightNetClockProbeTimestamp = g_inputTimestamp + g_flightNetClockAdjustAccumTicks;
+				g_flightNetScratchPacket[0] = 30;
+				g_flightNetScratchPacket[1] = (uint32_t)(g_inputTimestamp + g_flightNetClockAdjustAccumTicks);
+				g_flightNetScratchPacket[2] = (uint32_t)g_flightNetClockLeadAllowanceMs;
+				NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 12);
+				continue;
+			case 61:
+			case 62:
+			case 63: {
+				FlightInputFrameRecord resyncInput;
+				int resyncSenderDpid;
+				int resyncPacketSize;
+				int countdown;
+				int stateReceived;
+				int* reply;
+				char line[80];
+
+				if (packet[1] != (int)g_flightNetWorldChecksumEpoch) {
+					continue;
+				}
+				countdown = 0;
+				if (packet[0] != 61) {
+					goto resync_done;
+				}
+
+				g_inputTimestamp += (int)Time_GetFrameDelta();
+				FlightAlert_SaveBoxBackground();
+				FlightAlert_DrawBox(1, g_strDiskIoMessages[22], NULL, 0x30u);
+				Flight_ApplyWorldStateObjectPresenceMap((const uint8_t*)&packet[2]);
+				g_flightNetScratchPacket[0] = 60;
+				resyncPacketSize =
+					4 * Flight_BuildWorldStateResyncSegmentChecksums((int*)&g_flightNetScratchPacket[1],
+																	 Flight_GetDuplicateWorldStateBuffer(),
+																	 Flight_GetSerializedWorldStateSize());
+				NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket,
+									  resyncPacketSize + 4);
+
+				while (!FlightInput_HasKeyReady() || FlightInput_GetNextKey() != 27) {
+					stateReceived = 0;
+					do {
+						int savedInputTimestamp;
+						int remaining;
+
+						savedInputTimestamp = g_inputTimestamp;
+						g_inputTimestamp += (int)Time_GetFrameDelta();
+						g_flightNetHostTimeoutElapsedMs += g_inputTimestamp - savedInputTimestamp;
+						g_inputTimestamp = savedInputTimestamp;
+						if (g_flightNetHostTimeoutElapsedMs > 7080) {
+							FlightAlert_RestoreBoxBackground();
+							goto resync_done;
+						}
+
+						remaining = (7080 - g_flightNetHostTimeoutElapsedMs) / 118;
+						if (remaining != countdown) {
+							countdown = remaining;
+							if (remaining >= 50) {
+								if ((remaining & 1) != 0) {
+									FlightAlert_DrawBox(3, g_strDiskIoMessages[30], NULL, 0x30u);
+								} else {
+									FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x30u);
+								}
+							} else {
+								sprintf(line, g_strDiskIoMessages[31], remaining / 2, 5 * (remaining & 1));
+								FlightAlert_DrawBox(3, line, NULL, 0x30u);
+							}
+						}
+
+						reply = NetSession_ReceiveGamePacket(&resyncSenderDpid, &resyncPacketSize);
+						if (reply == NULL) {
+							continue;
+						}
+
+						switch (reply[0]) {
+							case 23:
+								dpid = reply[1];
+								DebugPrintfChannel(
+									0x20000,
+									"HandleWorldPacket Received resync notification for playerid %d.\n",
+									dpid);
+								break;
+							case 29:
+								if (resyncSenderDpid == NetSession_GetHostDplayId()) {
+									g_flightNetHostTimeoutElapsedMs = 0;
+								} else {
+									int playerIdx;
+
+									playerIdx = NetSession_FindPlayerSlotByDpid(resyncSenderDpid);
+									if (g_players[playerIdx].connectedFlag &&
+										g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+										g_flightNetPeerSilenceTicks[playerIdx] = 0;
+									}
+								}
+								break;
+							case 1: {
+								int playerIdx;
+
+								playerIdx = NetSession_FindPlayerSlotByDpid(resyncSenderDpid);
+								if (g_players[playerIdx].connectedFlag) {
+									const uint8_t* cursor;
+									uint8_t code;
+									int timestamp;
+									InputFrame* inserted;
+
+									if (g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+										g_flightNetPeerSilenceTicks[playerIdx] = 0;
+									}
+									FlightSync_DiscardPredictedInputFrames(playerIdx);
+									cursor = (const uint8_t*)&reply[1];
+									memset(&resyncInput, 0, sizeof(resyncInput));
+									code = *cursor;
+									if ((code & 0x7f) == 0x7f) {
+										memcpy(&timestamp, cursor + 1, sizeof(timestamp));
+										if ((code & 0x80) != 0) {
+											resyncInput.key = cursor[5];
+											cursor += 6;
+										} else {
+											cursor += 5;
+										}
+									} else {
+										int lastCode;
+
+										lastCode = g_flightNetLastInputDeltaCodeByPlayer[playerIdx];
+										timestamp = code & 0x7f;
+										if ((lastCode & 0x7f) > timestamp) {
+											lastCode += 128;
+										}
+										timestamp |= lastCode & ~0x7f;
+										if ((code & 0x80) != 0) {
+											resyncInput.key = cursor[1];
+											cursor += 2;
+										} else {
+											cursor += 1;
+										}
+									}
+									g_flightNetLastInputDeltaCodeByPlayer[playerIdx] = timestamp;
+									resyncInput.axisX = (int8_t)(cursor[0] & 0xfe);
+									resyncInput.axisY = (int8_t)(cursor[1] & 0xfe);
+									resyncInput.axisR = (int8_t)(cursor[2] & 0xfe);
+									resyncInput.keyMods = (uint8_t)(cursor[1] & 1);
+									resyncInput.keyMods <<= 1;
+									resyncInput.keyMods |= (uint8_t)(cursor[0] & 1);
+									resyncInput.key += (uint16_t)((cursor[2] & 1) << 8);
+									inserted =
+										FlightSync_InsertInputFrame(playerIdx, timestamp, &resyncInput);
+									if (inserted != NULL) {
+										inserted->applied = NetSession_GetLocalPlayerId() != 0;
+										inserted->valid = 1;
+									}
+								} else {
+									g_flightNetScratchPacket[0] = 21;
+									g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
+									NetSession_SendPacket(resyncSenderDpid, g_flightNetScratchPacket, 8);
+								}
+								break;
+							}
+							case 22: {
+								int playerIdx;
+
+								playerIdx = NetSession_FindPlayerSlotByDpid(resyncSenderDpid);
+								if (g_players[playerIdx].connectedFlag) {
+									const uint8_t* cursor;
+									int frameCount;
+
+									if (g_flightNetPeerSilenceTicks[playerIdx] > 0) {
+										g_flightNetPeerSilenceTicks[playerIdx] = 0;
+									}
+									FlightSync_DiscardPredictedInputFrames(playerIdx);
+									cursor = (const uint8_t*)&reply[1];
+									memset(&resyncInput, 0, sizeof(resyncInput));
+									for (frameCount = *cursor++; frameCount > 0; --frameCount) {
+										uint8_t code;
+										int timestamp;
+										InputFrame* inserted;
+
+#ifdef XWA_MODERN
+										/* The original clears the record only once and steps over two of
+										   the three axis bytes. It reads every frame of a batch after
+										   the first one wrong. */
+										memset(&resyncInput, 0, sizeof(resyncInput));
+#endif
+										code = *cursor;
+										if ((code & 0x7f) == 0x7f) {
+											memcpy(&timestamp, cursor + 1, sizeof(timestamp));
+											if ((code & 0x80) != 0) {
+												resyncInput.key = cursor[5];
+												cursor += 6;
+											} else {
+												cursor += 5;
+											}
+										} else {
+											int lastCode;
+
+											lastCode = g_flightNetLastInputDeltaCodeByPlayer[playerIdx];
+											timestamp = code & 0x7f;
+											if ((lastCode & 0x7f) > timestamp) {
+												lastCode += 128;
+											}
+											timestamp |= lastCode & ~0x7f;
+											if ((code & 0x80) != 0) {
+												resyncInput.key = cursor[1];
+												cursor += 2;
+											} else {
+												cursor += 1;
+											}
+										}
+										g_flightNetLastInputDeltaCodeByPlayer[playerIdx] = timestamp;
+										resyncInput.axisX = (int8_t)(cursor[0] & 0xfe);
+										resyncInput.axisY = (int8_t)(cursor[1] & 0xfe);
+										resyncInput.axisR = (int8_t)(cursor[2] & 0xfe);
+										resyncInput.keyMods = (uint8_t)(cursor[1] & 1);
+										resyncInput.keyMods <<= 1;
+										resyncInput.keyMods |= (uint8_t)(cursor[0] & 1);
+										resyncInput.key += (uint16_t)((cursor[2] & 1) << 8);
+#ifdef XWA_MODERN
+										cursor += 3;
+#else
+										cursor += 2;
+#endif
+										inserted =
+											FlightSync_InsertInputFrame(playerIdx, timestamp, &resyncInput);
+										if (inserted != NULL) {
+											inserted->applied = NetSession_GetLocalPlayerId() != 0;
+											inserted->valid = 1;
+										}
+									}
+								} else {
+									g_flightNetScratchPacket[0] = 21;
+									g_flightNetScratchPacket[1] = (uint32_t)playerIdx;
+									NetSession_SendPacket(resyncSenderDpid, g_flightNetScratchPacket, 8);
+								}
+								break;
+							}
+							case 2:
+								savedInputTimestamp = g_inputTimestamp;
+								FlightSync_ApplyWorldMessagePacket((uint8_t*)reply);
+								Time_GetFrameDelta();
+								g_inputTimestamp = savedInputTimestamp;
+								if (g_flightMissionEndPending) {
+									goto resync_done;
+								}
+								break;
+							case 8:
+								g_flightMissionEndPending = 1;
+								g_flightNetHostAbortReceived = 1;
+								g_players[g_localPlayer].connectedFlag = 0;
+								goto resync_done;
+							case 61:
+								FlightNet_BroadcastPlayerAbort(g_localPlayer);
+								g_playerAbortFlags[g_localPlayer] = 1;
+								g_flightMissionEndPending = 1;
+								g_players[g_localPlayer].connectedFlag = 0;
+								FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+								goto resync_done;
+							case 62:
+							case 63:
+								if (reply[1] == (int)g_flightNetWorldChecksumEpoch) {
+									stateReceived = 1;
+								}
+								break;
+							case 21: {
+								int playerIdx;
+
+								playerIdx = reply[1];
+								if (playerIdx >= 0 && playerIdx < XWA_PLAYER_COUNT) {
+									g_playerAbortFlags[playerIdx] = 1;
+								}
+								if (playerIdx == g_localPlayer) {
+									g_playerAbortFlags[g_localPlayer] = 1;
+									g_flightMissionEndPending = 1;
+									g_players[g_localPlayer].connectedFlag = 0;
+									FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+									goto resync_done;
+								}
+								break;
+							}
+							default:
+								break;
+						}
+					} while (!stateReceived);
+
+					if (reply[0] == 62) {
+						if (g_playerAbortFlags[g_localPlayer]) {
+							g_playerAbortFlags[g_localPlayer] = 1;
+							g_flightMissionEndPending = 1;
+							g_players[g_localPlayer].connectedFlag = 0;
+							FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+						} else {
+							Time_GetFrameDelta();
+							FlightSync_ReplayResyncMessages((unsigned int)reply[2], reply[1]);
+							g_flightNetScratchPacket[0] = 27;
+							NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 4);
+							g_inputTimestamp = reply[3];
+							g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
+							FlightAlert_RestoreBoxBackground();
+						}
+						goto resync_done;
+					}
+
+					{
+						int chunkIndex;
+
+						chunkIndex = reply[2];
+						while (reply[3] != -1) {
+							FlightSync_CopyWorldStateResyncChunk(&reply[5], reply[3], (uint32_t)reply[4]);
+							reply = (int*)((uint8_t*)reply + 8 + reply[4]);
+						}
+						g_flightNetScratchPacket[0] = 16;
+						g_flightNetScratchPacket[1] = (uint32_t)chunkIndex;
+					}
+					NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 8);
+				}
+
+				FlightNet_BroadcastPlayerAbort(g_localPlayer);
+				g_playerAbortFlags[g_localPlayer] = 1;
+				g_flightMissionEndPending = 1;
+				g_players[g_localPlayer].connectedFlag = 0;
+				FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+
+			resync_done:
+				if (g_flightNetHostTimeoutElapsedMs > 7080 || !g_players[g_localPlayer].connectedFlag) {
+					if (g_flightNetRecoveryUiActive) {
+						g_flightNetRecoveryUiActive = 0;
+						FlightAlert_RestoreBoxBackground();
+						g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
+					}
+					return;
+				}
+				continue;
+			}
 			case 8:
 				g_flightMissionEndPending = 1;
 				g_flightNetHostAbortReceived = 1;
 				g_players[g_localPlayer].connectedFlag = 0;
-				goto maybe_return_or_restore;
+				if (g_flightNetRecoveryUiActive) {
+					g_flightNetRecoveryUiActive = 0;
+					FlightAlert_RestoreBoxBackground();
+					g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
+				}
+				return;
 			case 16:
 				g_flightNetWorldStateAckReceivedFlag = 1;
 				if ((unsigned int)packet[1] < 16u) {
 					g_flightNetWorldStateChunkAcked[packet[1]] = 1;
 				}
 				continue;
-			case 21:
-				FlightNet_HandleAbortPacket(packet);
-				if ((unsigned int)packet[1] == (unsigned int)g_localPlayer) {
-					goto maybe_return_or_restore;
-				}
-				continue;
-			case 22:
-				FlightNet_HandleRemoteInputPacket(senderDpid, (const uint8_t*)packet, 1);
-				continue;
-			case 23:
-				dpid = packet[1];
-				DebugPrintfChannel(
-					0x20000, "ProcessIncomingNetworkPackets Received resync notification for playerid %d.\n",
-					dpid);
-				continue;
-			case 24:
-				FlightSync_HandleServerChecksumPacket((const uint32_t*)packet);
-				g_flightNetClockProbeTimestamp = g_inputTimestamp + g_flightNetClockAdjustAccumTicks;
-				g_flightNetScratchPacket[0] = 30;
-				g_flightNetScratchPacket[1] = (uint32_t)g_flightNetClockProbeTimestamp;
-				g_flightNetScratchPacket[2] = (uint32_t)g_flightNetClockLeadAllowanceMs;
-				NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 12);
-				continue;
-			case 27:
-				if (g_flightNetPendingAckCount != 0 && --g_flightNetPendingAckCount == 0) {
-					g_flightNetNextClientInputSendTimestamp = 0;
-					goto maybe_return_or_restore;
-				}
-				continue;
-			case 28:
-				g_flightNetClockLeadAllowanceMs = packet[1];
-				continue;
-			case 29:
-				FlightNet_ResetPeerSilenceForPacket(senderDpid);
-				continue;
-			case 30:
-				FlightNet_HandleClockProbePacket(senderDpid, packet);
-				continue;
-			case 31:
-				FlightNet_HandleClockProbeAckPacket(packet);
-				continue;
 			case 60:
 				g_flightNetRemoteResyncChecksumsReceivedFlag = 1;
-				memcpy(g_flightNetRemoteResyncChecksums, packet + 1,
+				memcpy(g_flightNetRemoteResyncChecksums, &packet[1],
 					   sizeof(g_flightNetRemoteResyncChecksums));
 				continue;
-			case 61:
-			case 62:
-			case 63:
-				if (!FlightNet_HandleWorldStateResyncPacket(senderDpid, packet)) {
-					goto maybe_return_or_restore;
+			case 21: {
+				int playerIdx;
+
+				playerIdx = packet[1];
+				if (playerIdx >= 0 && playerIdx < XWA_PLAYER_COUNT) {
+					g_playerAbortFlags[playerIdx] = 1;
 				}
-				if (g_flightMissionEndPending || !g_players[g_localPlayer].connectedFlag) {
-					goto maybe_return_or_restore;
+				if (playerIdx != g_localPlayer) {
+					continue;
+				}
+				g_playerAbortFlags[g_localPlayer] = 1;
+				g_flightMissionEndPending = 1;
+				g_players[g_localPlayer].connectedFlag = 0;
+				FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+				if (g_flightNetRecoveryUiActive) {
+					g_flightNetRecoveryUiActive = 0;
+					FlightAlert_RestoreBoxBackground();
+					g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
+				}
+				return;
+			}
+			case 3:
+				if (packet[1] >= 0 && packet[1] < XWA_PLAYER_COUNT) {
+					g_playerConnected[packet[1]] = 0;
 				}
 				continue;
 			default:
@@ -1458,34 +1553,19 @@ void FlightNet_ProcessIncomingPackets(void) {
 		}
 	}
 
-	if (NetSession_GetLocalPlayerId() != 0) {
-		FlightNet_MaybeSendWorldMessage(currentTimestamp);
-	}
-
 	if (g_flightNetRecoveryUiActive) {
-	restore_recovery_ui:
 		g_flightNetRecoveryUiActive = 0;
 		FlightAlert_RestoreBoxBackground();
 		g_inputTimestamp = g_flightNetRecoverySavedInputTimestamp;
-		return;
+		currentTimestamp = g_inputTimestamp;
 	}
-
-	g_inputTimestamp = currentTimestamp + (int)Time_GetFrameDelta();
-	{
-		char line1[80];
-
-		sprintf(line1, "RcvMsg:%-2d In2Svr:%-2d SvrSnd:%-2d SvrFrm:%-2d NumFrm:%-2d AllPIN:%-2d Misc:%-2d\n",
-				inputElapsed, worldFrameElapsed, 0, worldFrameElapsed, worldMessageCount,
-				g_inputTimestamp - startTimestamp,
-				g_inputTimestamp - inputElapsed - startTimestamp - worldFrameElapsed);
-	}
-	return;
-
-maybe_return_or_restore:
-	if (!g_flightNetRecoveryUiActive) {
-		return;
-	}
-	goto restore_recovery_ui;
+	currentTimestamp += (int)Time_GetFrameDelta();
+	g_inputTimestamp = currentTimestamp;
+	currentTimestamp -= startTimestamp;
+	sprintf(line1, "RcvMsg:%-2d In2Svr:%-2d SvrSnd:%-2d SvrFrm:%-2d NumFrm:%-2d AllPIN:%-2d Misc:%-2d\n",
+			receiveElapsed, remoteInputElapsed, serverSendElapsed, worldFrameElapsed, worldMessageCount,
+			currentTimestamp,
+			currentTimestamp - receiveElapsed - remoteInputElapsed - serverSendElapsed - worldFrameElapsed);
 }
 
 // FUNCTION: XWA 0x4EDC70

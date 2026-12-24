@@ -302,7 +302,8 @@ static inline const unsigned char* FrontImage_SkipAtlasRowRuns(const unsigned ch
 	return row;
 }
 
-static int FrontImage_FlicReadHeader(XwaFile* stream, FlicState* state) {
+// FUNCTION: XWA 0x574780
+int FrontImage_FlicReadHeader(XwaFile* stream, FlicState* state) {
 	unsigned char header[128];
 
 	File_ReadCount(stream, header, sizeof(header));
@@ -317,7 +318,7 @@ static int FrontImage_FlicReadHeader(XwaFile* stream, FlicState* state) {
 }
 
 // FUNCTION: XWA 0x5747A0
-int FlicChunk_Color(XwaFile* stream, unsigned char* paletteRgbx) {
+int FrontImage_FlicChunkColor(XwaFile* stream, unsigned char* paletteRgbx) {
 	int16_t packetCount;
 	unsigned char value;
 	int16_t currentIndex;
@@ -367,7 +368,7 @@ int FlicChunk_Color(XwaFile* stream, unsigned char* paletteRgbx) {
 }
 
 // FUNCTION: XWA 0x5743D0
-static int16_t FlicReadInitialPalette(FlicState* state, unsigned char* palette) {
+static int16_t FrontImage_FlicReadInitialPalette(FlicState* state, unsigned char* palette) {
 	typedef struct FlicFrameChunkHeader {
 		uint32_t size;
 		uint16_t type;
@@ -408,11 +409,11 @@ static int16_t FlicReadInitialPalette(FlicState* state, unsigned char* palette) 
 						chunkType = chunkHeader.type;
 						switch (chunkType) {
 							case 4:
-								consumed = FlicChunk_Color(state->file, paletteBytes);
+								consumed = FrontImage_FlicChunkColor(state->file, paletteBytes);
 								found = 1;
 								break;
 							case 11:
-								consumed = FlicChunk_Color(state->file, paletteBytes);
+								consumed = FrontImage_FlicChunkColor(state->file, paletteBytes);
 								found = 1;
 								break;
 							default:
@@ -449,7 +450,7 @@ static int16_t FlicReadInitialPalette(FlicState* state, unsigned char* palette) 
 }
 
 // FUNCTION: XWA 0x574360
-static int16_t FlicOpen(char* fileName, FlicState* state, void* palette) {
+static int16_t FrontImage_FlicOpen(char* fileName, FlicState* state, void* palette) {
 	XwaFile* stream;
 
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
@@ -458,7 +459,7 @@ static int16_t FlicOpen(char* fileName, FlicState* state, void* palette) {
 		state->currentFrame = 0;
 		FrontImage_FlicReadHeader(stream, state);
 		if (state->magic == 0xaf11 || state->magic == 0xaf12) {
-			FlicReadInitialPalette(state, palette);
+			FrontImage_FlicReadInitialPalette(state, palette);
 			File_Seek(stream, 128, SEEK_SET);
 			return 1;
 		}
@@ -467,7 +468,8 @@ static int16_t FlicOpen(char* fileName, FlicState* state, void* palette) {
 	return 0;
 }
 
-static void FlicClose(FlicState* state) {
+// FUNCTION: XWA 0x574760
+void FrontImage_FlicClose(FlicState* state) {
 	if (state->file != NULL) {
 		File_Close(state->file);
 		state->file = NULL;
@@ -475,7 +477,7 @@ static void FlicClose(FlicState* state) {
 }
 
 // FUNCTION: XWA 0x574870
-int FlicChunk_DeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
+int FrontImage_FlicChunkDeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
 	unsigned char* pixels = image->pixels;
 	int changedLines;
 	int line;
@@ -573,7 +575,8 @@ int FlicChunk_DeltaFlc(XwaFile* stream, const unsigned char* chunkHeader, ImageR
 }
 
 // FUNCTION: XWA 0x574A20
-static int FlicChunk_DeltaFli(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
+static int FrontImage_FlicChunkDeltaFli(XwaFile* stream, const unsigned char* chunkHeader,
+										ImageResource* image) {
 	unsigned char* pixels = image->pixels;
 	uint16_t firstLine;
 	int16_t lineCount;
@@ -636,8 +639,8 @@ static int FlicChunk_DeltaFli(XwaFile* stream, const unsigned char* chunkHeader,
 	return consumed;
 }
 
-static int FrontImage_FlicChunkBlack(XwaFile* stream, const unsigned char* chunkHeader,
-									 ImageResource* image) {
+// FUNCTION: XWA 0x574B80
+int FrontImage_FlicChunkBlack(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
 	uint32_t chunkSize = Aeron_ReadU32Le(chunkHeader);
 
 	File_Seek(stream, (int)chunkSize - 6, SEEK_CUR);
@@ -646,7 +649,7 @@ static int FrontImage_FlicChunkBlack(XwaFile* stream, const unsigned char* chunk
 }
 
 // FUNCTION: XWA 0x574BC0
-int FlicChunk_ByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
+int FrontImage_FlicChunkByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
 	unsigned char* pixels = image->pixels;
 	int buffer;
 	int consumed = 6;
@@ -691,7 +694,8 @@ int FlicChunk_ByteRun(XwaFile* stream, const unsigned char* chunkHeader, ImageRe
 	return consumed;
 }
 
-static int FrontImage_FlicChunkCopy(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
+// FUNCTION: XWA 0x574CE0
+int FrontImage_FlicChunkCopy(XwaFile* stream, const unsigned char* chunkHeader, ImageResource* image) {
 	size_t size = (size_t)(image->width * image->height);
 
 	(void)chunkHeader;
@@ -699,7 +703,8 @@ static int FrontImage_FlicChunkCopy(XwaFile* stream, const unsigned char* chunkH
 	return (int)size + 6;
 }
 
-static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned char* palette) {
+// FUNCTION: XWA 0x574520
+int FrontImage_FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned char* palette) {
 	int producedFrame = 0;
 	int paletteChanged = 0;
 	int currentFrame = (int16_t)state->currentFrame;
@@ -730,16 +735,16 @@ static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned 
 						switch ((int16_t)chunkType) {
 							case 4:
 							case 11:
-								consumed = FlicChunk_Color(state->file, palette);
+								consumed = FrontImage_FlicChunkColor(state->file, palette);
 								producedFrame = 1;
 								paletteChanged = -1;
 								break;
 							case 7:
-								consumed = FlicChunk_DeltaFlc(state->file, chunkHeader, image);
+								consumed = FrontImage_FlicChunkDeltaFlc(state->file, chunkHeader, image);
 								producedFrame = 1;
 								break;
 							case 12:
-								consumed = FlicChunk_DeltaFli(state->file, chunkHeader, image);
+								consumed = FrontImage_FlicChunkDeltaFli(state->file, chunkHeader, image);
 								producedFrame = 1;
 								break;
 							case 13:
@@ -747,7 +752,7 @@ static int FlicDecodeNextFrame(FlicState* state, ImageResource* image, unsigned 
 								producedFrame = 1;
 								break;
 							case 15:
-								consumed = FlicChunk_ByteRun(state->file, chunkHeader, image);
+								consumed = FrontImage_FlicChunkByteRun(state->file, chunkHeader, image);
 								producedFrame = 1;
 								break;
 							case 16:
@@ -4870,7 +4875,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 		return 0;
 	}
 
-	openResult = FlicOpen(fileName, &state, palette);
+	openResult = FrontImage_FlicOpen(fileName, &state, palette);
 	initialFrame = 0;
 	if (openResult == initialFrame) {
 		return 0;
@@ -4878,7 +4883,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 
 	desc = (ResourceDescriptor*)Mem_Alloc(sizeof(*desc));
 	if (desc == NULL) {
-		FlicClose(&state);
+		FrontImage_FlicClose(&state);
 		return 0;
 	}
 
@@ -4891,7 +4896,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 	desc->image = (ImageResource*)Mem_Alloc(sizeof(*desc->image) * (size_t)state.frameCount);
 	if (desc->image == NULL) {
 		Mem_Free(desc);
-		FlicClose(&state);
+		FrontImage_FlicClose(&state);
 		return 0;
 	}
 
@@ -4949,7 +4954,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 			image->height = height;
 			image->pixelCount = (int)frameBytes;
 			image->isCompressed = 0;
-			frameResult = FlicDecodeNextFrame(&state, image, (unsigned char*)palette);
+			frameResult = FrontImage_FlicDecodeNextFrame(&state, image, (unsigned char*)palette);
 			if (frameResult == 0) {
 				desc->currentFrame = 2;
 				break;
@@ -5001,7 +5006,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 	}
 
 	if (desc->currentFrame == 0) {
-		FlicClose(&state);
+		FrontImage_FlicClose(&state);
 		if (compress == 1) {
 			FrontImage_CompressRLE(&desc->image[frameIndex - 1]);
 		}
@@ -5056,7 +5061,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 
 	Mem_Free(desc->image);
 	Mem_Free(desc);
-	FlicClose(&state);
+	FrontImage_FlicClose(&state);
 	return state.file != NULL;
 }
 

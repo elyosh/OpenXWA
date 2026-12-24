@@ -200,7 +200,8 @@ static unsigned char FrontendDisplay_Init3DDeviceForSurface(IDirectDrawSurface* 
 	return 1;
 }
 
-static int Frontend3D_ShutdownDevice(void) {
+// FUNCTION: XWA 0x50C6F0
+int Frontend3D_ShutdownDevice(void) {
 	if (g_frontendD3DInitialized) {
 		g_useHardware3D = 1;
 		RenderBatch_FreeDataPoolsThunk();

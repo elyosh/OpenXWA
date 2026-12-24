@@ -24,6 +24,7 @@
 #include "xwa/util/random.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/audio/sound_banks.h"
 #include "xwa_runtime/models/craft_definitions.h"
@@ -211,6 +212,7 @@ const float g_fsfxHighQualityPitchFrequency = 22050.0f;
 // GLOBAL: XWA 0x5A94B4
 const float g_fsfxLowQualityPitchFrequency = 11025.0f;
 
+// FUNCTION: XWA 0x43A090
 void fsfx_UnloadAllEffects_Thunk(void) { Sound_UnloadAllEffects(); }
 
 // FUNCTION: XWA 0x43A0A0
@@ -3275,21 +3277,6 @@ unsigned int fsfx_ComputeDistanceVolume(int dx, int dy, int dz, unsigned int sfx
 	return result;
 }
 
-static __inline int fsfx_ComputeCameraDotQ15(int x, int y, int z, int rowX, int rowY, int rowZ) {
-#ifdef XWA_MODERN
-	x = (int32_t)((uint32_t)x * (uint32_t)rowX + (uint32_t)y * (uint32_t)rowY + (uint32_t)z * (uint32_t)rowZ);
-#else
-	x = x * rowX + y * rowY + z * rowZ;
-#endif
-	if (x >= 0x40000000) {
-		x = 0x3fffffff;
-	}
-	if (x <= -0x40000000) {
-		x = -0x3fff0000;
-	}
-	return x >> 15;
-}
-
 static __inline int16_t fsfx_ComputeListenerAngle(const int listener[2]) {
 	return trig2_arctan((int16_t)listener[1], (int16_t)listener[0]);
 }
@@ -3309,9 +3296,9 @@ int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
 	dx = (int16_t)dx;
 	dy = (int16_t)dy;
 	dz = (int16_t)dz;
-	listener[1] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
+	listener[1] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
 
-	listener[0] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
+	listener[0] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
 	panAngle = fsfx_ComputeListenerAngle(listener);
 
 	if (panAngle >= 0x4000 || panAngle <= -0x4000) {
@@ -3320,7 +3307,7 @@ int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
 		int16_t rearScale;
 		int16_t reduction;
 
-		listener[1] = fsfx_ComputeCameraDotQ15(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
+		listener[1] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
 		verticalAngle = -32768 - fsfx_ComputeListenerAngle(listener);
 		panAngle = -32768 - panAngle;
 		rearAngle = panAngle;

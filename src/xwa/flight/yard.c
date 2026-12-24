@@ -23,7 +23,6 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/math/fixed.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
@@ -32,6 +31,7 @@
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/weapon_stats.h"
@@ -2646,12 +2646,9 @@ YardCraftScoreTable* Yard_AllocCraftScoreTable(void) {
 	return table;
 }
 
-#ifndef XWA_MODERN
 // FUNCTION: XWA 0x51BCF0
-__inline
-#endif
-	YardCraftScoreTable* Yard_FindCraftScoreTableByObjectType(ObjectTypeId objectType,
-															  YardHighScoreTable* table) {
+extern __inline YardCraftScoreTable* Yard_FindCraftScoreTableByObjectType(ObjectTypeId objectType,
+																		  YardHighScoreTable* table) {
 	int i;
 
 	for (i = 0; i < table->count; ++i) {
@@ -3191,20 +3188,20 @@ void Yard_UpdateSmeltingRoomTurrets(int deltaTicks) {
 #ifdef XWA_MODERN
 						leadX = (int)((uint32_t)g_objectTable[playerObjIdx].world_x +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15Mul(targetMobj->moveX, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveX, motionScale));
 						leadY = (int)((uint32_t)g_objectTable[playerObjIdx].world_y +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15MulReuseFirstSlot(targetMobj->moveY, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveY, motionScale));
 						leadZ = (int)((uint32_t)g_objectTable[playerObjIdx].world_z +
 									  (uint32_t)timeToImpact *
-										  (uint32_t)Xwa_Q15MulReuseFirstSlot(targetMobj->moveZ, motionScale));
+										  (uint32_t)Math_MulQ15(targetMobj->moveZ, motionScale));
 #else
 						leadX = g_objectTable[playerObjIdx].world_x +
-								timeToImpact * Xwa_Q15Mul(targetMobj->moveX, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveX, motionScale);
 						leadY = g_objectTable[playerObjIdx].world_y +
-								timeToImpact * Xwa_Q15MulReuseFirstSlot(targetMobj->moveY, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveY, motionScale);
 						leadZ = g_objectTable[playerObjIdx].world_z +
-								timeToImpact * Xwa_Q15MulReuseFirstSlot(targetMobj->moveZ, motionScale);
+								timeToImpact * Math_MulQ15(targetMobj->moveZ, motionScale);
 #endif
 						trig2_ctop(leadX - worldX, leadY - worldY, leadZ - worldZ);
 						g_objectTable[projectileObjIdx].yaw = trig2_xyangle;
