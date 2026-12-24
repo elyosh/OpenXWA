@@ -18,7 +18,7 @@ typedef struct SessionPlayerInfo {
 
 typedef struct NetSessionState {
 	int32_t field_00;
-	void* dplayInterface;
+	struct XwaDirectPlay4* dplayInterface;
 	int32_t field_08;
 	const char* networkType;
 	XwaGuid appGuid;
@@ -65,14 +65,14 @@ extern int g_netSentHistoryWriteIndex;
 extern int g_netSentType2WriteIndex;
 extern int g_netLastDeliveredRecvSequence;
 extern uint32_t g_netSessionScratchPacket[128];
-extern int g_netSessionFlightHandshakeActive;
+extern uint8_t g_netSessionFlightHandshakeActive;
 
 int NetSession_SendPacket(int directPlayId, const uint32_t* payload, int payloadSize);
 int* NetSession_ReceiveGamePacket(int* outSenderDpid, int* outAux);
 int* NetSession_WaitForGamePacket(int* outDpid, int* outAux, int timeoutSeconds);
 int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize);
 int NetSession_BroadcastPacketToPlayers(const uint32_t* payload, int payloadSize);
-int NetSession_SendCompactGamePacket(int destDplayId, const uint32_t* packet, int packetSize);
+int NetSession_SendCompactGamePacket(int destDplayId, const uint32_t* packet, int packetSize, int flags);
 int NetSession_SendSequencedGamePacket(int destDplayId, uint8_t localSeq, uint8_t remoteSeq,
 									   const uint32_t* packet, unsigned int packetSize);
 void NetReliable_ResetRecvQueueState(void);

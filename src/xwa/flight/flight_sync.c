@@ -473,23 +473,8 @@ void FlightSync_ApplyRemotePlayerRenderSmoothing(void) {
 	}
 }
 
-static __inline uint16_t FlightSync_ReadPacketWord(const uint8_t* packet) {
-	uint16_t value;
-
-	memcpy(&value, packet, sizeof(value));
-	return value;
-}
-
-static __inline uint32_t FlightSync_PeekPacketDword(const uint8_t* packet) {
-	uint32_t value;
-
-	memcpy(&value, packet, sizeof(value));
-	return value;
-}
-
 // FUNCTION: XWA 0x4F8A40
 void FlightSync_ApplyWorldMessagePacket(uint8_t* packet) {
-	uint32_t rawPacketTick;
 	int packetTick;
 	int checksumRequested;
 	FlightInputFrameRecord input;
@@ -528,7 +513,7 @@ void FlightSync_ApplyWorldMessagePacket(uint8_t* packet) {
 		}
 
 		if (g_worldMessageBufferBytesFree < packetLen) {
-			int oldHandle;
+			MemoryHandle oldHandle;
 			int oldCapacity;
 			int growBytes;
 
@@ -561,10 +546,9 @@ void FlightSync_ApplyWorldMessagePacket(uint8_t* packet) {
 		++g_worldMessageBufferedCount;
 	}
 
-	rawPacketTick = FlightSync_PeekPacketDword(packet + 4);
+	memcpy(&packetTick, packet + 4, sizeof(packetTick));
 	packet += 8;
-	packetTick = (int)rawPacketTick;
-	checksumRequested = (int)(rawPacketTick & 0x80000000u);
+	checksumRequested = packetTick & 0x80000000;
 	packetTick &= 0x7fffffff;
 	if (packetTick <= g_serverTickTime) {
 		return;
@@ -626,14 +610,16 @@ void FlightSync_ApplyWorldMessagePacket(uint8_t* packet) {
 					code = *cursor++;
 					deltaCode = code & 0x7f;
 					if (deltaCode == 0x7f) {
-						timestamp = (int)FlightSync_PeekPacketDword(cursor);
+						memcpy(&timestamp, cursor, sizeof(timestamp));
 						cursor += 4;
 					} else if (deltaCode == 0x7e) {
-						timestamp = packetTick - (int)FlightSync_ReadPacketWord(cursor);
+						uint16_t tickDelta;
+
+						memcpy(&tickDelta, cursor, sizeof(tickDelta));
+						timestamp = packetTick - tickDelta;
 						cursor += 2;
 					} else if (deltaCode == 0x7d) {
-						timestamp = packetTick - 0x7d;
-						timestamp -= (int)*cursor;
+						timestamp = packetTick - 0x7d - *cursor;
 						++cursor;
 					} else {
 						timestamp = packetTick - (int)deltaCode;
@@ -836,9 +822,9 @@ void FlightSync_ReplayResyncMessages(unsigned int savedWorldStateSize, int serve
 		--g_worldMessageBufferedCount;
 		packet = g_worldMessageBuffer + packetOffset;
 		packetOffset += 9;
-		cursor = packet + 9;
+		cursor = packet + 8;
 
-		connectedSections = packet[8];
+		connectedSections = *cursor++;
 		while (connectedSections > 0) {
 			int frameCount;
 
@@ -864,7 +850,8 @@ void FlightSync_ReplayResyncMessages(unsigned int savedWorldStateSize, int serve
 			--connectedSections;
 		}
 
-		packetTick = FlightSync_PeekPacketDword(packet + 4) & 0x7fffffffu;
+		memcpy(&packetTick, packet + 4, sizeof(packetTick));
+		packetTick &= 0x7fffffffu;
 		memcpy(packet + 4, &packetTick, sizeof(packetTick));
 		FlightSync_ApplyWorldMessagePacket(packet);
 	}

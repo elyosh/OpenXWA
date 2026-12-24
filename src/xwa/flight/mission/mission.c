@@ -4332,6 +4332,19 @@ int Mission_GetElapsedClockSeconds(void) {
 									 g_missionElapsedClock.seconds);
 }
 
+// FUNCTION: XWA 0x511E10
+int PilotData_HasNetworkPlayerDpid(int dpid) {
+	int i;
+
+	for (i = 0; i < 8; ++i) {
+		if (g_pilotData.networkPlayers[i].directPlayId != 0 &&
+			g_pilotData.networkPlayers[i].directPlayId == dpid) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 // Resets per-mission scoring/kill accounting for a player slot bound to a
 // freshly spawned player craft. The original inlines this block twice (pilot
 // and gunner slots); factored out here for clarity.

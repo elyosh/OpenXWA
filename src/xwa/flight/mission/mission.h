@@ -263,6 +263,7 @@ extern const uint8_t g_familyConvert[4];
 int Mission_DecodeOrderTime(uint8_t encodedTime);
 int Mission_GameTimeToSeconds(uint8_t hours, uint8_t minutes, uint8_t seconds);
 int Mission_GetElapsedClockSeconds(void);
+int PilotData_HasNetworkPlayerDpid(int dpid);
 uint16_t Mission_Init(char* fileName);
 int Mission_LoadFile(char* fileName);
 void Mission_UpdateLogic(void);
