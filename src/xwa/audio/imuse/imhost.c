@@ -196,7 +196,8 @@ int ImHost_AtEof(XwaFile* stream) {
 	return 0;
 }
 
-// FUNCTION: XWA 0x49AA30 (unlockHandle host callback; the original used a nullsub).
+// The unlockHandle host callback. The original uses an empty function.
+// FUNCTION: XWA 0x49AA30
 void ImHost_UnlockHandle(void* handle) { (void)handle; }
 
 // FUNCTION: XWA 0x49A950
@@ -231,6 +232,7 @@ int ImHost_GetFileSize(const char* path) {
 
 // FUNCTION: XWA 0x49A9A0
 int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...) {
+#ifdef XWA_MODERN
 	va_list args;
 	va_list argsCopy;
 	char stackBuf[512];
@@ -267,6 +269,12 @@ int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...) {
 
 	Memory_FreeTagged("IMUSEFILEPRINTF", heapBuf);
 	return -1;
+#else
+	va_list args;
+
+	va_start(args, fmt);
+	return vfprintf((FILE*)stream, fmt, args);
+#endif
 }
 
 // FUNCTION: XWA 0x49A9C0

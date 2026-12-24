@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/briefing_room.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
@@ -70,7 +72,6 @@ int g_briefingRoomSquadLogoY;
 
 extern int g_currentCdDisk;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x578660
 int BriefingRoom_PrepareTourBriefing(void) {
 	int missionListIndex;

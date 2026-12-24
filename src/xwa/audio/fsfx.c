@@ -96,12 +96,12 @@ uint8_t g_fsfxVoiceQueueCategory[128];
 int g_fsfxVoiceQueueSfxSlot[128];
 // GLOBAL: XWA 0x9E8D40
 int g_fsfxVoiceQueueObjIdx[128];
-// GLOBAL: XWA 0x9CFD60
 #ifdef XWA_MODERN
 /* One entry for each slot of the object table, which can have more than the
  * original's 1664 slots. */
 int g_fsfxTacOfficerLastSpeakSecondsByObj[XWA_MAX_OBJECTS];
 #else
+// GLOBAL: XWA 0x9CFD60
 int g_fsfxTacOfficerLastSpeakSecondsByObj[1664];
 #endif
 // GLOBAL: XWA 0x9D1AA0

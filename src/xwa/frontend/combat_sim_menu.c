@@ -104,14 +104,16 @@ int CombatSimMenu_Update(int frameCounter) {
 					Keyboard_BufferContains(13) || Keyboard_BufferContains(8) ||
 					FrontendMouse_GetLeftClick() || FrontendMouse_GetRightClick()) {
 					Keyboard_FlushCharBuffer();
-					FrontendScreen_SetCallbacks(MultiplayerSetup_Update, MultiplayerSetup_Exit);
+					FrontendScreen_SetCallbacks(MultiplayerSetup_Update,
+												(FrontendScreenExitFn)MultiplayerSetup_Exit);
 				} else if (FrontImage_GetSpriteFrame("multi") == 34) {
 					FrontendSound_PlayUISound("podopen", 1, 0, 255, 10 * g_gameConfig.sfxDatapadVolume, 63);
 					FrontImage_RewindSpriteFrame("multi", 0);
 				} else if (FrontImage_GetSpriteFrame("multi") != 0) {
 					FrontImage_RewindSpriteFrame("multi", 0);
 				} else {
-					FrontendScreen_SetCallbacks(MultiplayerSetup_Update, MultiplayerSetup_Exit);
+					FrontendScreen_SetCallbacks(MultiplayerSetup_Update,
+												(FrontendScreenExitFn)MultiplayerSetup_Exit);
 				}
 #ifdef XWA_MODERN
 				/* Frontend/concourse/layout.yaml can move the pod doors and
@@ -144,7 +146,8 @@ int CombatSimMenu_Update(int frameCounter) {
 				return 0;
 
 			case COMBAT_SIM_MENU_PENDING_MULTIPLAYER:
-				FrontendScreen_SetCallbacks(MultiplayerSetup_Update, MultiplayerSetup_Exit);
+				FrontendScreen_SetCallbacks(MultiplayerSetup_Update,
+											(FrontendScreenExitFn)MultiplayerSetup_Exit);
 				return 0;
 
 			case COMBAT_SIM_MENU_PENDING_SINGLE_PLAYER:

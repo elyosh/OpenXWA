@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_display.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/snapshot/snapshot.h"
@@ -113,7 +115,7 @@ void* g_hWnd = 0;
 // GLOBAL: XWA 0x9F709E
 static int g_restoreOffscreenOverlayAfterActivate = 0;
 // GLOBAL: XWA 0x9F7EF6
-static int g_paletteNeedsSet = 0;
+static uint8_t g_paletteNeedsSet = 0;
 // GLOBAL: XWA 0x9F701E
 static unsigned int g_frontendDisplayWndProcMode;
 // GLOBAL: XWA 0x9F70A2
@@ -253,9 +255,9 @@ static int FrontendDisplay_ReportDirectDrawInitFailure(void* hwnd, int stage) {
 	return 0;
 }
 
-// FUNCTION: XWA 0x57E5A0
 /* Builds g_displayPalette (default 3-3-2 ramp; original also read a BMP resource
  * via Win32 - dropped for the port) and creates the DirectDraw palette. */
+// FUNCTION: XWA 0x57E5A0
 IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lpName) {
 	FrontendPaletteEntry table[256];
 	IDirectDrawPalette* palette = 0;
@@ -597,7 +599,6 @@ int FrontendDisplay_ClearBackBuffer(void) {
 	return result;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x53F980
 void FrontendDisplay_ClearOffscreenSurface(void) {
 	int result;
@@ -716,7 +717,6 @@ int FrontendDisplay_EnableOffscreenRestore(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x53F970
 int FrontendDisplay_DisableOffscreenRestore(void) {
 	g_offscreenRestoreEnabled = 0;
@@ -1376,7 +1376,6 @@ void FrontendDisplay_GetScreenClipRect(FrontendRect* outRect) {
 	FrontendDraw_RectAssign(outRect, g_clipMinX, g_clipMinY, g_clipMaxX, g_clipMaxY);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x53F760
 void FrontendDisplay_ResetScreenClipRect(void) {
 	g_clipMinX = 0;
@@ -1385,7 +1384,6 @@ void FrontendDisplay_ResetScreenClipRect(void) {
 	g_clipMaxY = FRONTEND_DISPLAY_HEIGHT - 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x53F790
 void FrontendDisplay_SetScreenClipRect640x480(const FrontendRect* src) {
 	FrontendRect rect;

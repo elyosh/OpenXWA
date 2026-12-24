@@ -36,9 +36,9 @@ NetQueuedPacket g_netSessionRecvHistory[128];
 // GLOBAL: XWA 0x728A90
 NetQueuedPacket g_netSessionExportRecvQueue[256];
 // GLOBAL: XWA 0x749A9C
-int recvHistoryCount;
+int g_netSentHistoryWriteIndex;
 // GLOBAL: XWA 0x749AA0
-int recvQueueHighWater;
+int g_netSentType2WriteIndex;
 // GLOBAL: XWA 0x749A94
 int g_netLastDeliveredRecvSequence;
 // GLOBAL: XWA 0x694078
@@ -46,7 +46,6 @@ uint32_t g_netSessionScratchPacket[128];
 // GLOBAL: XWA 0x8C1648
 int g_netSessionFlightHandshakeActive;
 
-// FLAGS: /O2
 static int NetSession_PacketHasSizeTrailer(uint32_t packetType) {
 	return packetType < 0x3cu || packetType >= 0x40u;
 }
@@ -97,7 +96,7 @@ static void NetSession_RecordSendHistory(int directPlayId, const uint32_t* paylo
 	NetQueuedPacket* packet;
 
 	if (payload[0] == 2) {
-		packet = &g_netSessionExportRecvQueue[recvQueueHighWater];
+		packet = &g_netSessionExportRecvQueue[g_netSentType2WriteIndex];
 		memcpy(packet->payload, payload, (size_t)payloadSize);
 		packet->directPlayId = directPlayId;
 		packet->payloadSize = payloadSize;
@@ -106,13 +105,13 @@ static void NetSession_RecordSendHistory(int directPlayId, const uint32_t* paylo
 		packet->packetClass = 0;
 		packet->sequenceByte = (uint8_t)((headerWord >> 8) & 0x7fu);
 
-		++recvQueueHighWater;
-		if (recvQueueHighWater >= 256) {
-			recvQueueHighWater = 0;
+		++g_netSentType2WriteIndex;
+		if (g_netSentType2WriteIndex >= 256) {
+			g_netSentType2WriteIndex = 0;
 		}
 	}
 
-	packet = &g_netSessionRecvHistory[recvHistoryCount];
+	packet = &g_netSessionRecvHistory[g_netSentHistoryWriteIndex];
 	memcpy(packet->payload, payload, (size_t)payloadSize);
 	packet->directPlayId = directPlayId;
 	packet->payloadSize = payloadSize;
@@ -127,9 +126,9 @@ static void NetSession_RecordSendHistory(int directPlayId, const uint32_t* paylo
 	}
 	packet->sequenceByte = (uint8_t)((headerWord >> 8) & 0x7fu);
 
-	++recvHistoryCount;
-	if (recvHistoryCount >= 128) {
-		recvHistoryCount = 0;
+	++g_netSentHistoryWriteIndex;
+	if (g_netSentHistoryWriteIndex >= 128) {
+		g_netSentHistoryWriteIndex = 0;
 	}
 }
 

@@ -137,8 +137,9 @@ int g_yardBuildParentObjIdx;
 uint8_t g_yardSpawnFlightGroupIdx;
 // GLOBAL: XWA 0x5AA108
 const float g_yardCentrifugeDamageScale = 0.5f;
+/* How far a turret shot (speed 400) travels in a second, in game units. */
 // GLOBAL: XWA 0x5AA0EC
-const float g_yardTurretLeadTimeScale = 4.0f;
+const float g_yardTurretLeadTimeScale = 7280.0005f;
 /* SmeltingRoom turret role for a stock turret component (3-8); XWA_MODEL_ROLE
  * is the stock component outside XWA_MODERN. */
 #define SMELTINGROOM_TURRET(stockMesh)                                                                       \
@@ -2645,8 +2646,8 @@ YardCraftScoreTable* Yard_AllocCraftScoreTable(void) {
 	return table;
 }
 
-// FUNCTION: XWA 0x51BCF0
 #ifndef XWA_MODERN
+// FUNCTION: XWA 0x51BCF0
 __inline
 #endif
 	YardCraftScoreTable* Yard_FindCraftScoreTableByObjectType(ObjectTypeId objectType,

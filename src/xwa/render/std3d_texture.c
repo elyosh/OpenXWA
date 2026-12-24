@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/render/std3d_device.h"
 
 #include "xwa/flight/flight.h"
@@ -40,7 +42,6 @@ typedef struct Std3DPaletteEntry {
 // GLOBAL: XWA 0x7B15C8
 Std3DPaletteEntry g_paletteBuildBuf[256];
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x5934E9
 Std3DVBuffer* std3D_AllocVBuffer(Std3DRasterInfo* pRasterInfo, int reserved1, int reserved2, int reserved3) {
 	Std3DVBuffer* vbuffer = (Std3DVBuffer*)Memory_AllocTagged("VBUFFER", sizeof(Std3DVBuffer));

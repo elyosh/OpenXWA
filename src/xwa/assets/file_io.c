@@ -100,10 +100,11 @@ static int File_SplitWildcard(const char* wildcard, char* directory, size_t dire
 
 void File_SetVfs(AeronVfs* vfs) { g_fileVfs = vfs; }
 
-// FUNCTION: XWA 0x52AD30
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x52AD30
 XwaFile* File_Open(AeronVfsRoot root, const char* fileName, const char* mode) {
 #else
+// FUNCTION: XWA 0x52AD30
 XwaFile* File_Open(const char* fileName, const char* mode) {
 	AeronVfsRoot root;
 #endif

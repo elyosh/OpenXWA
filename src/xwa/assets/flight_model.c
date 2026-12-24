@@ -32,7 +32,7 @@
 int Craft_FindCraftTypeForObjectType(unsigned short objectType) {
 	int i;
 
-	for (i = 0; i < XWA_CRAFT_TYPE_TO_OBJECT_TYPE_COUNT; ++i) {
+	for (i = 0; i < XWA_CRAFT_TYPE_REVERSE_SEARCH_COUNT; ++i) {
 		if (g_objectTypeTables.craftTypeToObjectType[i] == objectType) {
 			return i;
 		}

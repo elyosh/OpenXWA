@@ -61,7 +61,8 @@
 #include <string.h>
 
 #ifndef XWA_MODERN
-// GLOBAL: XWA 0x9CF624
+/* 0x9CF624 in the exe, the slot before g_strPressSpaceBar. We do not know yet
+   which table the original reads here. */
 extern char* g_goalAiLevelString_BiasedBase[];
 #endif
 
@@ -133,7 +134,7 @@ static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", out
 #endif
 
 // GLOBAL: XWA 0x5A99B4
-const float flt_5A99B4 = 0.000030518499f;
+const float g_hudCameraQ15ToFloatScale = 0.000030518499f;
 
 // GLOBAL: XWA 0x9B6340
 HudInFlightMessageRecord g_systemMessagePane;
@@ -198,10 +199,15 @@ const uint8_t g_messageTextPrefixColorCodes[24] = {
 const uint8_t g_messageSenderIffColorCodes[8] = {
 	0x52, 0x4a, 0x46, 0x4e, 0x4a, 0x56, 0x00, 0x00,
 };
-// GLOBAL: XWA 0x5B6898
+#ifdef XWA_MODERN
 const char g_messageLogLineFormat[] = "%s\t%d:%d:%d\n";
-// GLOBAL: XWA 0x5B68AC
 const char g_messageLogFileNameFormat[] = "msglog%d.txt";
+#else
+// GLOBAL: XWA 0x5B6898
+const char g_messageLogLineFormat[] = "%s\t%ld:%ld:%ld\n";
+// GLOBAL: XWA 0x5B68AC
+const char g_messageLogFileNameFormat[] = "msglog%ld.txt";
+#endif
 // GLOBAL: XWA 0x80DB80
 PlayerFlightTransientTimers g_playerFlightTransientTimers[8];
 // GLOBAL: XWA 0x910788
@@ -239,11 +245,11 @@ const float g_hudQuadBaseSize = 256.0f;
 // GLOBAL: XWA 0x5A99BC
 const float g_hudFpsAverageScale = 0.25f;
 // GLOBAL: XWA 0x5A9AC4
-const float flt_5A9AC4 = 225.0f;
+const float g_hudPingIndicatorY = 225.0f;
 // GLOBAL: XWA 0x5A9AC8
-const float flt_5A9AC8 = 5.0f;
+const float g_hudNetworkIndicatorX = 5.0f;
 // GLOBAL: XWA 0x5A9ACC
-const float flt_5A9ACC = 230.0f;
+const float g_hudLagIndicatorY = 230.0f;
 // GLOBAL: XWA 0x5B5334
 // Elements 0-11 default to enabled, matching the original's static data segment at
 // 0x5B5334 (12 x {enabled=1}). The initial HUD state (e.g. the CMD/3D-CRT inset gated
@@ -276,7 +282,7 @@ uint8_t g_hudUseAlphaSpriteAtlas10100;
 int g_hudAlphaSpriteGroupOffset = 100;
 // GLOBAL: XWA 0x5A9608
 uint16_t g_shieldSilhouetteSpriteIdByObjectType[72] = {
-#include "shield_silhouettes.inc"
+#include "xwa/flight/hud/shield_silhouettes.inc"
 };
 // GLOBAL: XWA 0x68C550
 int32_t g_reticleLaserHardpointCount;
@@ -11232,31 +11238,31 @@ int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerId
 
 			targetObj = &g_objectTable[resolvedTargetIdx];
 			g_camMatR1_X = -targetObj->mobj->cachedFwdX;
-			g_viewMtx10 = (float)g_camMatR1_X * flt_5A99B4;
+			g_viewMtx10 = (float)g_camMatR1_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR1_Y = -targetObj->mobj->cachedFwdY;
-			g_viewMtx11 = (float)g_camMatR1_Y * flt_5A99B4;
+			g_viewMtx11 = (float)g_camMatR1_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR1_Z = -targetObj->mobj->cachedFwdZ;
-			g_viewMtx12 = (float)g_camMatR1_Z * flt_5A99B4;
+			g_viewMtx12 = (float)g_camMatR1_Z * g_hudCameraQ15ToFloatScale;
 			g_fviewFwdX_Q15 = targetObj->mobj->cachedFwdX;
 			g_fviewFwdY_Q15 = targetObj->mobj->cachedFwdY;
 			g_fviewFwdZ_Q15 = targetObj->mobj->cachedFwdZ;
 
 			g_camMatR0_X = -targetObj->mobj->cachedSideX;
-			g_viewMtx00 = (float)g_camMatR0_X * flt_5A99B4;
+			g_viewMtx00 = (float)g_camMatR0_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR0_Y = -targetObj->mobj->cachedSideY;
-			g_viewMtx01 = (float)g_camMatR0_Y * flt_5A99B4;
+			g_viewMtx01 = (float)g_camMatR0_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR0_Z = -targetObj->mobj->cachedSideZ;
-			g_viewMtx02 = (float)g_camMatR0_Z * flt_5A99B4;
+			g_viewMtx02 = (float)g_camMatR0_Z * g_hudCameraQ15ToFloatScale;
 
 			g_fviewUpX_Q15 = targetObj->mobj->cachedUpX;
 			g_fviewUpY_Q15 = targetObj->mobj->cachedUpY;
 			g_fviewUpZ_Q15 = targetObj->mobj->cachedUpZ;
 			g_camMatR2_X = -targetObj->mobj->cachedUpX;
-			g_viewMtx20 = (float)g_camMatR2_X * flt_5A99B4;
+			g_viewMtx20 = (float)g_camMatR2_X * g_hudCameraQ15ToFloatScale;
 			g_camMatR2_Y = -targetObj->mobj->cachedUpY;
-			g_viewMtx21 = (float)g_camMatR2_Y * flt_5A99B4;
+			g_viewMtx21 = (float)g_camMatR2_Y * g_hudCameraQ15ToFloatScale;
 			g_camMatR2_Z = -targetObj->mobj->cachedUpZ;
-			g_viewMtx22 = (float)g_camMatR2_Z * flt_5A99B4;
+			g_viewMtx22 = (float)g_camMatR2_Z * g_hudCameraQ15ToFloatScale;
 
 			q15One = 0x7fff;
 			g_curMatR2_X = -g_fviewFwdX_Q15;
@@ -12589,7 +12595,146 @@ void Hud_UpdateHUDText(void) {
 	}
 
 	if (!g_provingGroundsModeActive) {
-		Hud_DrawTopWarheadCountTextPanel(craft);
+		{
+			uint16_t warheadLauncherCount;
+			ObjectTypeId objectType;
+
+			warheadLauncherCount = craft->warheadLauncherCount;
+			objectType = (ObjectTypeId)g_objectTable[g_players[g_localPlayer].objectIndex].objectType;
+			if (objectType != OBJ_None) {
+				ModelDefIndex modelIndex;
+
+				modelIndex = GetModelDefIndexFromType(objectType);
+				if (modelIndex != 0xffffu) {
+					ModelDef* modelDef;
+					uint16_t launcherSlotCount;
+
+					modelDef = &g_modelDefs[modelIndex];
+					launcherSlotCount = (uint16_t)(modelDef->warheadLauncherSlotCount[0] +
+												   modelDef->warheadLauncherSlotCount[1]);
+					if (warheadLauncherCount == 0 || launcherSlotCount == 0) {
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset((int16_t)g_hudWarheadCountTextX,
+													   (int16_t)g_hudWarheadCountTextY);
+						} else {
+							FlightSw_SetRenderTarget(
+								hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
+						}
+						FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+											   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
+						FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+						if (!g_useHardware3D) {
+							g_flightFillClipRectFn();
+						}
+						FlightText_SetColor(0x43u);
+						FlightText_SetFontTier(0);
+						FlightText_SetCursor(0, 0);
+						FlightText_DrawDecimalNumber(0, 2u, 1u);
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset(0, 0);
+						} else {
+							FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+							Blit16ToFlightSurface(
+								hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 25),
+								11u, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
+						}
+					} else if (warheadLauncherCount == 1u) {
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset((int16_t)g_hudWarheadCountTextX,
+													   (int16_t)g_hudWarheadCountTextY);
+						} else {
+							FlightSw_SetRenderTarget(
+								hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
+						}
+						FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+											   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
+						FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+						if (!g_useHardware3D) {
+							g_flightFillClipRectFn();
+						}
+						FlightText_SetColor(0x43u);
+						FlightText_SetFontTier(0);
+						g_flightTextShadowEnabled = 0;
+						FlightText_SetCursor(0, 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherFirstSlot[0]].count, 2u, 1u);
+						FlightText_SetCursor((int16_t)FlightText_MeasureStringWidth("00 "), 0);
+						FlightText_DrawString(":");
+						FlightText_SetCursor((int16_t)FlightText_MeasureStringWidth("00 : "), 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherLastSlot[0]].count, 2u, 1u);
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset(0, 0);
+						} else {
+							FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+							Blit16ToFlightSurface(
+								hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 25),
+								11u, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
+						}
+					} else if (warheadLauncherCount == 2u) {
+						uint16_t cursorX;
+
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset((int16_t)g_hudDualWarheadCountTextX,
+													   (int16_t)g_hudWarheadCountTextY);
+						} else {
+							FlightSw_SetRenderTarget(
+								hudTex6, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel));
+						}
+						FlightText_SetClipRect(0, 0, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+											   (uint16_t)g_hudWarheadCountTextSurfaceHeight);
+						FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+						if (!g_useHardware3D) {
+							g_flightFillClipRectFn();
+						}
+						FlightText_SetColor(0x43u);
+						FlightText_SetFontTier(0);
+						FlightText_SetCursor(0, 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherFirstSlot[0]].count, 2u, 1u);
+						cursorX = FlightText_MeasureStringWidth("00");
+						FlightText_SetCursor((int16_t)cursorX, 0);
+						FlightText_DrawString(":");
+						cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth(":"));
+						FlightText_SetCursor((int16_t)cursorX, 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherLastSlot[0]].count, 2u, 1u);
+						cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth("00") +
+											 FlightText_MeasureStringWidth("-"));
+						FlightText_SetCursor((int16_t)cursorX, 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherFirstSlot[1]].count, 2u, 1u);
+						cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth("00"));
+						FlightText_SetCursor((int16_t)cursorX, 0);
+						FlightText_DrawString(":");
+						cursorX = (uint16_t)(cursorX + FlightText_MeasureStringWidth(":"));
+						FlightText_SetCursor((int16_t)cursorX, 0);
+						FlightText_DrawDecimalNumber(
+							craft->warheadData[modelDef->warheadLauncherLastSlot[1]].count, 2u, 1u);
+						if (g_useHardware3D) {
+							FlightText_SetRenderOffset(0, 0);
+						} else {
+							FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+							Blit16ToFlightSurface(
+								hudTex6, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_hudCenterX - 32),
+								11u, (uint16_t)g_hudWarheadCountTextSurfaceWidth,
+								(uint16_t)g_hudWarheadCountTextSurfaceHeight,
+								(uint16_t)(g_flight16bppBytesPerPixel * g_hudWarheadCountTextSurfaceWidth));
+						}
+					}
+				}
+			}
+		}
 		{
 			uint16_t cmAmmoCount;
 
@@ -15782,10 +15927,10 @@ void Hud_DrawNetworkStatusIndicators(void) {
 	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
 	FlightText_SetClipRect(0, 0, (uint16_t)g_screenWidth, (uint16_t)g_screenHeight);
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC4;
+	cursorY *= g_hudPingIndicatorY;
 	cursorYInt = (int)cursorY;
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC8;
+	cursorY *= g_hudNetworkIndicatorX;
 	FlightText_SetCursor((int16_t)(int)cursorY, (int16_t)cursorYInt);
 
 	if (g_pingIndicator != 0) {
@@ -15809,10 +15954,10 @@ void Hud_DrawNetworkStatusIndicators(void) {
 
 	cursorLineHeight = (uint8_t)g_flightFontLineHeight;
 	cursorY = g_flightHudScaleFactor;
-	cursorY = cursorY * flt_5A9ACC + cursorLineHeight;
+	cursorY = cursorY * g_hudLagIndicatorY + cursorLineHeight;
 	cursorYInt = (int)cursorY;
 	cursorY = g_flightHudScaleFactor;
-	cursorY *= flt_5A9AC8;
+	cursorY *= g_hudNetworkIndicatorX;
 	FlightText_SetCursor((int16_t)(int)cursorY, (int16_t)cursorYInt);
 	if (g_lagIndicator != 0) {
 		switch (g_lagIndicator) {

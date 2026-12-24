@@ -11828,7 +11828,51 @@ static __inline int Flight_UpdateEntity_HandleLocalHotkeys(unsigned int playerId
 			g_unusedFlightAction140ToggleFlag = g_unusedFlightAction140ToggleFlag == 0;
 			break;
 		case 143:
+#ifdef XWA_MODERN
 			XwaFlightPauseTask_Request(playerIdx);
+#else
+			if (g_flightPlayerCount == 1) {
+				if (g_filmPlaybackMode || g_filmRecording) {
+					g_actionKey = KEY_NONE;
+					if (g_filmRecording) {
+						msg_emitInFlightMessage(MSG_FILM_NO_PAUSE, (int)playerIdx);
+						fsfx_PlaySound(63, 0xffffu, playerIdx);
+					}
+				} else {
+					int16_t nextKey;
+
+					g_inputTimestamp += Time_GetFrameDelta();
+					fsfx_PlaySound(68, 0xffffu, playerIdx);
+					msg_emitInFlightMessage(MSG_MISSION_PAUSED, (int)playerIdx);
+					if (g_useHardware3D) {
+						RenderScene_Initialize(1);
+						FlightText_FlushQueue();
+						RenderScene_DrawVisibleFaces();
+					} else {
+						FlightSw_SetRenderTarget(NULL, 0, 0, 0);
+						FlightSurface_Lock();
+						FlightText_SetClipRect(0, 0, g_screenWidth, g_screenHeight);
+						g_flightFillClipRectFn();
+						FlightSurface_Unlock();
+						Hud_BlitSoftwareHudTextPanes();
+					}
+					FlightDisplay_Flip();
+					Sound_StopAllInstances();
+					Music_PauseIfInitialized();
+					do {
+						nextKey = 0;
+						if (FlightInput_HasKeyReady()) {
+							nextKey = FlightInput_GetNextKey();
+						}
+					} while (!nextKey);
+					Music_ResumeIfInitialized();
+					Time_GetFrameDelta();
+					msg_emitInFlightMessage(MSG_MISSION_RESUMED, (int)playerIdx);
+					g_actionKey = KEY_NONE;
+					sub_4D4640();
+				}
+			}
+#endif
 			break;
 		case 146:
 			g_flightSystemMessagesEnabled = g_flightSystemMessagesEnabled == 0;

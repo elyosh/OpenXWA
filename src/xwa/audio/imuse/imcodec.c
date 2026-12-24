@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #ifdef XWA_MODERN
@@ -57,7 +59,6 @@ unsigned short g_vimaDecodeTable[89][64];
 // GLOBAL: XWA 0x788D08
 int g_vimaTableInit;
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x59323C
 unsigned int ImReadBE16(const unsigned char* p) {
 	unsigned int value;
@@ -84,7 +85,6 @@ int ImReadBE32(const unsigned char* p) {
 	return (int)value;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x59327E
 void ImWriteBE32(unsigned char* p, int value) {
 	*p++ = (unsigned char)((value >> 24) & 0xff);

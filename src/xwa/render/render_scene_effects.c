@@ -12,7 +12,7 @@ static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", out
 #endif
 
 // GLOBAL: XWA 0x5A94FC
-const float flt_5A94FC = 0.25f;
+const float g_fpsAverageScale = 0.25f;
 
 // FUNCTION: XWA 0x448340
 RenderBatch* RenderScene_FlushGeometry(void) {
@@ -118,7 +118,7 @@ void RenderScene_End3D(void) {
 			sprintf(debugLine, "framerate = %3.2f\n",
 					(g_fpsSampleHistory[1] + g_fpsSampleHistory[2] + g_fpsSampleHistory[3] +
 					 g_fpsSampleHistory[4]) *
-						flt_5A94FC);
+						g_fpsAverageScale);
 			debugPrint(debugLine);
 			g_flightRenderStatsDumpRequested = 0;
 		}

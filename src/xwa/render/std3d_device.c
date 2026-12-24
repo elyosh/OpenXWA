@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/render/std3d_device.h"
 
 #include "xwa/flight/flight.h"
@@ -11,7 +13,8 @@
 
 // GLOBAL: XWA 0x7B1D14
 IDirectDraw* g_std3DDirectDraw;
-// GLOBAL: XWA 0x7B1D34  (IDirectDraw2; the shim resolves it to the same device)
+// IDirectDraw2; the shim resolves it to the same device.
+// GLOBAL: XWA 0x7B1D34
 IDirectDraw* g_std3DDirectDraw2;
 // GLOBAL: XWA 0x7B15B8
 IDirect3D* g_lpD3D;
@@ -65,7 +68,8 @@ char g_std3DDeviceEmptyString1[4] = "";
 unsigned int g_std3DExecBufSize;
 // GLOBAL: XWA 0x7B1390
 D3DEXECUTEBUFFERDESC g_d3dExecBufDesc;
-// GLOBAL: XWA 0x7B1CCC  (execute-buffer write cursor)
+// Execute-buffer write cursor.
+// GLOBAL: XWA 0x7B1CCC
 uint8_t* g_d3dWritePtr;
 // GLOBAL: XWA 0x7B138C
 uint8_t* g_d3dExecBufBase;
@@ -73,7 +77,8 @@ uint8_t* g_d3dExecBufBase;
 D3DINSTRUCTION* g_d3dInstrStart;
 // GLOBAL: XWA 0x7B1D1C
 int g_std3DReleaseRefCount;
-// GLOBAL: XWA 0x7B1D10  (software vertex buffer; unused on the hardware path)
+// Software vertex buffer; unused on the hardware path.
+// GLOBAL: XWA 0x7B1D10
 Std3DVBuffer* g_pStd3DVBuffer;
 // GLOBAL: XWA 0xB0E6F8
 int g_bPal8Available;
@@ -135,17 +140,17 @@ Std3DZBufferRasterInfo g_std3DZBufferRasterInfo;
 Std3DZBufferSurfaceBlock* g_pStd3DZBufferSurfaceBlock;
 
 // GLOBAL: XWA 0x60A8EC
-const char g_std3DZBufferCreateSurfaceError[] = "Error %s when creating zBuffer DDraw surface.";
+const char g_std3DZBufferCreateSurfaceError[] = "Error %s when creating zBuffer DDraw surface.\n";
 // GLOBAL: XWA 0x60A91C
-const char g_std3DZBufferAttachError[] = "Error %s when attaching zbuffer to backbuffer.";
+const char g_std3DZBufferAttachError[] = "Error %s when attaching zbuffer to backbuffer.\n";
 // GLOBAL: XWA 0x60A978
-const char g_std3DZBufferGetDescError[] = "Error %s when getting zbuffer surface description.";
+const char g_std3DZBufferGetDescError[] = "Error %s when getting zbuffer surface description.\n";
 // GLOBAL: XWA 0x60A9D8
-const char g_std3DVideoMemoryText[] = "video";
+const char g_std3DVideoMemoryText[] = "VIDEO";
 // GLOBAL: XWA 0x60A9E0
-const char g_std3DSystemMemoryText[] = "system";
+const char g_std3DSystemMemoryText[] = "SYSTEM";
 // GLOBAL: XWA 0x60A9E8
-const char g_std3DZBufferMemoryMessage[] = "ZBuffer in %s memory.";
+const char g_std3DZBufferMemoryMessage[] = "ZBuffer in %s memory.\n";
 
 /* Enumerated formats selected for each target format (originally Std3DTexFmt*;
  * the port had diverged g_pFmtRGB565 to a 4-field ModelTextureHardwareFormat,
@@ -161,7 +166,6 @@ Std3DTexFmt* g_pFmtPal8;
 
 /* --- startup / caps helpers ---------------------------------------------- */
 
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x593F44
 static void std3D_BuildRenderTargetDesc(unsigned int w, unsigned int h, int pitch) {
 	memset(&g_std3DRenderTargetDesc, 0, sizeof(g_std3DRenderTargetDesc));

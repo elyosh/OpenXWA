@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/tech_library.h"
 
 #include "aeron/log.h"
@@ -190,7 +192,6 @@ static void TechLibrary_FormatCrewText(char* dest, size_t destSize, const char* 
 }
 #endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x4DCEB0
 int BuildCraftTechStats(CraftTechStats* stats) {
 	unsigned int objectType;

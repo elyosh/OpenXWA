@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_resources.h"
 
 #include "xwa/assets/file_io.h"
@@ -52,7 +54,6 @@ int g_diskId;
 // GLOBAL: XWA 0xABC94C
 const char* g_cmdLine = "";
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x529870
 int Frontend_MarkHostCdAvailable(void) {
 	unsigned char unused[104];

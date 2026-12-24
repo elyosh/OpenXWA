@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_draw.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/snapshot/snapshot.h"
@@ -134,7 +136,6 @@ void FrontendDraw_RectAssign(FrontendRect* rc, int left, int top, int right, int
 	rc->bottom = bottom;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558CB0
 void FrontendDraw_RectCopy(FrontendRect* dst, const FrontendRect* src) {
 	dst->left = src->left;
@@ -143,7 +144,6 @@ void FrontendDraw_RectCopy(FrontendRect* dst, const FrontendRect* src) {
 	dst->bottom = src->bottom;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558CD0
 void FrontendDraw_RectOffsetXY(FrontendRect* rect, int dx, int dy) {
 	rect->left += dx;
@@ -152,7 +152,6 @@ void FrontendDraw_RectOffsetXY(FrontendRect* rect, int dx, int dy) {
 	rect->bottom += dy;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558CF0
 void FrontendDraw_RectInsetXY(FrontendRect* rect, int dx, int dy) {
 	rect->left += dx;
@@ -161,7 +160,6 @@ void FrontendDraw_RectInsetXY(FrontendRect* rect, int dx, int dy) {
 	rect->bottom -= dy;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558D10
 int FrontendDraw_RectClipToBounds(FrontendRect* rect) {
 	int left;
@@ -218,7 +216,6 @@ int FrontendDraw_RectClipToBounds(FrontendRect* rect) {
 	return result;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5592E0
 int FrontendDraw_PointInRect(FrontendRect* rect, int x, int y) {
 	return x >= rect->left && x <= rect->right && y >= rect->top && y <= rect->bottom;

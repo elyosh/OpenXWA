@@ -49,7 +49,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#include "projectile_tables.inc"
+#include "xwa/flight/object/projectile_tables.inc"
 
 // GLOBAL: XWA 0x5FE738
 const uint16_t g_warheadLeadErrorModulusByAiLevel[6] = { 15, 10, 6, 5, 2, 0 };

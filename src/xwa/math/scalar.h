@@ -17,7 +17,6 @@ static inline int Xwa_IsProjectedCoordSigned16(int value) {
 	return highWord <= 0 && highWord >= -65536;
 }
 
-// FUNCTION: XWA 0x441EB0
 void Math_SetFpuSinglePrecisionMode(void);
 
 #endif

@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #define XWA_FRONTEND_FILE_LIST_IMPLEMENTATION
 #include "xwa/frontend/frontend_file_list.h"
 
@@ -48,10 +50,11 @@ static int FrontendFileList_AddGlobEntry(void* userdata, const XwaFileEntry* ent
 	return 1;
 }
 
-// FUNCTION: XWA 0x56D6C0
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x56D6C0
 FrontFilenameList* FrontendFileList_BuildSorted(AeronVfsRoot root, const char* wildcard) {
 #else
+// FUNCTION: XWA 0x56D6C0
 FrontFilenameList* FrontendFileList_BuildSorted(const char* wildcard) {
 #endif
 	FrontFilenameList* list;
@@ -85,7 +88,6 @@ FrontFilenameList* FrontendFileList_BuildSorted(const char* wildcard) {
 	return list;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x56D8B0
 void FrontendFileList_Free(FrontFilenameList* list) {
 	FrontFilenameListNode* node;

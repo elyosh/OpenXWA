@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/mission_debrief.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/awards.h"
@@ -170,9 +172,9 @@ int g_debriefMissionOverviewScrollOffset;
 // GLOBAL: XWA 0x784B10
 int g_debriefAssistTotalByMissionType[4];
 
-// GLOBAL: XWA 0xABC96C (defined in flight.c): which game CD is in the drive.
+// Which game CD is in the drive. Defined in flight.c.
 extern int g_currentCdDisk;
-// GLOBAL: XWA 0xABD7E0 (defined in frontend_flight.c): pre-launch pilot snapshot.
+// Pre-launch pilot snapshot. Defined in frontend_flight.c.
 extern PilotData g_pilotDataSnapshot;
 
 #ifdef XWA_MODERN
@@ -266,7 +268,6 @@ static int MissionDebrief_HandleDeathStarTourOutcomeResult(int deathStarResult) 
 }
 #endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x57ECE0
 // Per-frame update for the post-mission debrief screen. On the first frame it
 // prepares the leaderboards (MissionDebrief_Prepare), loads the mission list,

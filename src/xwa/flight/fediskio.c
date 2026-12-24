@@ -185,7 +185,7 @@ typedef union ModelDefLocalOutputBuffer {
 
 // GLOBAL: XWA 0x5B30E0
 const uint8_t g_optHardpointWeaponGroupKindByType[40] = {
-#include "hardpoint_weapon_kinds.inc"
+#include "xwa/flight/hardpoint_weapon_kinds.inc"
 };
 
 // GLOBAL: XWA 0x5B2F78
@@ -202,13 +202,13 @@ const int g_pilotRatingPromotionPointThresholds[25] = {
 const uint8_t g_kalidorCrescentAwardByPerformanceTable[21] = {
 	0xf8, 0x2a, 0, 0, 0, 0, 0, 5, 0, 0, 5, 0, 0, 4, 5, 0, 3, 4, 0, 2, 3,
 };
-// GLOBAL: XWA 0x5B306C
 // TODO: currently unused — FeDiskIo_CommitFlightResults' Kalidor-Crescent
 // score-loss path (XWA 0x42FA93) is not yet ported; table retained as data.
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-const-variable"
 #endif
+// GLOBAL: XWA 0x5B306C
 const int g_kalidorCrescentScoreLossThresholds[5] = {
 	50000, 40000, 30000, 20000, 10000,
 };

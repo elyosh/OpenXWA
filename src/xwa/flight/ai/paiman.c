@@ -55,7 +55,7 @@ static const uint16_t g_aiCourseOrderSpeedByManeuverPhase[11] = {
 	3600, 3600, 3600, 3600, 3600, 3600, 2400, 1800, 1200, 450, 300,
 };
 
-#include "paiman_formation_tables.inc"
+#include "xwa/flight/ai/paiman_formation_tables.inc"
 
 // GLOBAL: XWA 0x5B7070
 const uint16_t g_aiAvoidAttackerDelaySecondsByGroupAI[8] = { 8, 6, 5, 3, 2, 1, 0, 0 };

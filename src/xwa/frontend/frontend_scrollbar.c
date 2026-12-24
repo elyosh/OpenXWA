@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_scrollbar.h"
 
 #include "xwa/frontend/frontend_cursor.h"
@@ -29,7 +31,6 @@ int Frontend_ResetScrollableControls(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5554D0
 int Frontend_RegisterScrollableControl(int controlId) {
 	int count;
@@ -87,7 +88,6 @@ int FrontendScrollbar_SaveState(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5555A0
 int FrontendScrollbar_RestoreState(void) {
 	FrontendMouse_ClearInputGate();

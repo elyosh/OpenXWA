@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #include "aeron/log.h"
@@ -211,7 +213,6 @@ int ImDecodeMcmpBlock(char* dst, char* mcmp) {
 #pragma intrinsic(memcmp)
 #endif
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58527C
 int ImStartup(void) {
 	ImLog("iMUSE startup!\n");
@@ -414,7 +415,6 @@ int ImHostSeekResource(int resId, int offset, int origin) {
 	return 0;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x585550
 int ImHostReadResource(int resId, char* buf, unsigned int len) {
 	ImMcmpStream* stream;
@@ -900,7 +900,6 @@ int ImRestoreScript(int* buf) { return ImScriptCommand(3, buf); }
 // FUNCTION: XWA 0x5863E9
 int ImRefreshScript(void) { return ImScriptCommand(4); }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x586450
 int ImInitSubsystems(void) {
 	if (g_imInitialized) {

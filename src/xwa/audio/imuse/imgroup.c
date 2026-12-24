@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/audio/imuse/imuse.h"
 
 // GLOBAL: XWA 0x78A0F0
@@ -5,7 +7,6 @@ int g_imGroupVolume[16];
 // GLOBAL: XWA 0x78A130
 int g_imGainTable[16];
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58DB00
 int ImGroupsInit(void) {
 	int i;

@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/skirmish.h"
 
 #include "xwa/assets/ship_list.h"
@@ -59,7 +61,6 @@ int g_skirmishTeamHasReconRole[10];
 // GLOBAL: XWA 0x784AA0
 int g_skirmishTeamHasEscortRole[10];
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x57E370
 int Skirmish_SetupProvingGroundsSession(void) {
 	int slotIndex;

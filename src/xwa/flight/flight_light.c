@@ -48,10 +48,10 @@ ObjectRecord* g_swFaceLightCachedObject;
 // GLOBAL: XWA 0x63D0A0
 void* g_swFaceLightCachedFace;
 
-// GLOBAL: XWA 0x5FF5B4
 /* Non-static (deviation from the original's internal linkage): the
  * remaster snapshot side accessor mirrors the point-light source laws
  * and reads these tables as the single source of truth. */
+// GLOBAL: XWA 0x5FF5B4
 const int g_flightLightSparkIntensityBySubtype[16] = {
 	30, 16, 24, 48, 64, 96, 96, 96, 96, 64, 48, 32, 16, 15, 100, 250,
 };
@@ -67,9 +67,9 @@ const int g_explosionPointLightIntensityOffsetBySubtype[15] = {
 };
 
 // GLOBAL: XWA 0x5A9EC8
-const float flt_5A9EC8 = 9.0000001e31f;
+const float g_engineEmitterNearestDistSqInit = 9.0000001e31f;
 // GLOBAL: XWA 0x5A9F54
-const float flt_5A9F54 = 0.000030518499f;
+const float g_lightDirQ15ToFloatScale = 0.000030518499f;
 // GLOBAL: XWA 0x5A9494
 const float g_directionalLightVectorScale = 32768.0f;
 // GLOBAL: XWA 0x5A9498
@@ -167,7 +167,7 @@ unsigned int Craft_DamageNearestEngineEmitterForMesh(uint16_t objIdx, int16_t co
 
 	selectedEmitter = -1;
 	modelIndex = GetModelDefIndexFromType(g_objectTable[objIdx].objectType);
-	nearestDistSq = flt_5A9EC8;
+	nearestDistSq = g_engineEmitterNearestDistSqInit;
 	meshIdx = componentId;
 	meshIdx += 0xffff;
 	engineGlowCount = g_modelDefs[modelIndex].engineGlowCount;
@@ -1035,19 +1035,19 @@ void FlightLight_SetupObjectLighting(ObjectRecord* obj) {
 			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
 												  g_curMatR0_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
 												  g_curMatR0_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			dot_Q15 = g_curMatR2_X;
 			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
 												  g_curMatR2_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
 												  g_curMatR2_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			dot_Q15 = g_curMatR1_X;
 			dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
 												  g_curMatR1_Y * g_directionalLights[lightIdx].worldDirY_Q15 +
 												  g_curMatR1_Z * g_directionalLights[lightIdx].worldDirZ_Q15);
-			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			++lightIdx;
 		} while (lightIdx < g_dirLightCount);
@@ -1086,19 +1086,19 @@ void FlightLight_SetupTargetInsetObjectLighting(unsigned int objectIdx) {
 			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
 																  g_curMatR0_Y * light->worldDirY_Q15 +
 																  g_curMatR0_Z * light->worldDirZ_Q15);
-			light->localDirX = (float)(int)objectIdx * flt_5A9F54;
+			light->localDirX = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
 			objectIdx = (unsigned int)g_curMatR2_X;
 			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
 																  g_curMatR2_Y * light->worldDirY_Q15 +
 																  g_curMatR2_Z * light->worldDirZ_Q15);
-			light->localDirY = (float)(int)objectIdx * flt_5A9F54;
+			light->localDirY = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
 			objectIdx = (unsigned int)g_curMatR1_X;
 			objectIdx = (unsigned int)Xwa_SaturateWrappedQ30ToQ15((int)objectIdx * light->worldDirX_Q15 +
 																  g_curMatR1_Y * light->worldDirY_Q15 +
 																  g_curMatR1_Z * light->worldDirZ_Q15);
-			light->localDirZ = (float)(int)objectIdx * flt_5A9F54;
+			light->localDirZ = (float)(int)objectIdx * g_lightDirQ15ToFloatScale;
 
 			++lightIdx;
 			++light;

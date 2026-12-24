@@ -168,10 +168,11 @@ void Movie_FreeSubtitles(void) {
 }
 #endif
 
-// FUNCTION: XWA 0x55C120
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x55C120
 int Movie_LoadSubtitles(AeronVfsRoot root, const char* moviePath) {
 #else
+// FUNCTION: XWA 0x55C120
 int Movie_LoadSubtitles(const char* moviePath) {
 #endif
 	enum {

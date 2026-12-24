@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_dialog.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
@@ -62,7 +64,6 @@ static int g_frontDialogDeathStarTourActive;
 static int g_frontDialogDeathStarTourCursorWasVisible;
 static int g_frontDialogDeathStarTourOverlayTextWasEnabled;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5599D0
 int FrontendDialog_HasNetworkDismissPacket(void) {
 	if (Net_HasQueuedPacketTypeOrBacklog(69)) {

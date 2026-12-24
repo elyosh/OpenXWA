@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/briefing_script.h"
 
 #include "xwa/config/game_config.h"
@@ -101,7 +103,6 @@ FrontendBriefingFgMarkerState g_briefingMapFgMarkers;
 // GLOBAL: XWA 0x9F499E
 FrontendBriefingLabelState g_briefingMapLabels;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5673A0
 void BriefingScript_AdvanceFrame(int16_t initializeState) {
 	int16_t cursorWordIndex;

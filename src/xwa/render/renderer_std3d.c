@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/render/renderer_internal.h"
 #include "xwa/render/std3d_device.h"
 
@@ -12,7 +14,6 @@ int Renderer_FlushTextureCacheAndReturnTrue(void) {
 /* std3D_FreePalettes @0x593E0D and std3D_CreatePaletteForTexture @0x593E7B live in
  * std3d_texture.c with the palette list. */
 
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x593610
 void std3D_LockVBuffer(Std3DVBuffer* pVBuffer) {
 	if (pVBuffer->storageType == 1 && pVBuffer->lockCount == 0) {

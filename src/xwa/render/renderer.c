@@ -81,9 +81,9 @@ uint16_t g_flightVpCenterX;
 // GLOBAL: XWA 0x7B6FEE
 uint16_t g_flightVpCenterY;
 // GLOBAL: XWA 0x5AA080
-const float flt_5AA080 = 0.2f;
+const float g_modelPreviewProjScaleFactor = 0.2f;
 // GLOBAL: XWA 0x5AA088
-const float flt_5AA088 = 0.000030518509f;
+const float g_modelPreviewQ15ToFloatScale = 0.000030518509f;
 // GLOBAL: XWA 0x5A9AAC
 const float g_flightViewportProjectionFactor = 0.2f;
 // GLOBAL: XWA 0x5AA090
@@ -534,16 +534,6 @@ int g_sw3dLightSampleCacheSceneStampBase;
 uint16_t g_sw3dFpuControlWordScratch;
 // GLOBAL: XWA 0x6934F0
 SceneFace g_sw3dCockpitMaskSentinelFace;
-// GLOBAL: XWA 0x69353C
-float g_sw3dCockpitMaskSentinelMaxX;
-// GLOBAL: XWA 0x693540
-float g_sw3dCockpitMaskSentinelMaxY;
-// GLOBAL: XWA 0x69351C
-float g_sw3dCockpitMaskSentinelStartX;
-// GLOBAL: XWA 0x693520
-float g_sw3dCockpitMaskSentinelEndX;
-// GLOBAL: XWA 0x693524
-float g_sw3dCockpitMaskSentinelDepthZ;
 // GLOBAL: XWA 0x693598
 uint32_t g_renderSceneVirtualProtectOldProtect;
 // GLOBAL: XWA 0x693568

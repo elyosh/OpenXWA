@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/mission_setup.h"
 #include "aeron/byte_order.h"
 
@@ -1763,7 +1765,6 @@ int MissionSetup_GetTeamCraftPointTotal(int team) {
 	return pointTotal;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5520E0
 int MissionSetup_IsSlotWithinPointLimit(int slotIndex) {
 	int teamCraftPointTotal;
@@ -2127,7 +2128,6 @@ int MissionSetup_LoadShipBmpForCraftType(int craftType) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55DC70
 int MissionSetup_UnloadShipBmp(void) {
 	FrontImage_FreeResourceByName("shipbmp");
@@ -2883,9 +2883,10 @@ int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave) {
 }
 
 // FUNCTION: XWA 0x5527D0
-int MissionSetup_UpdateSaveSkirmishDialog(void) {
+int MissionSetup_UpdateSaveSkirmishDialog(int frameCounter) {
 	FrontendRect dialogRect;
 
+	(void)frameCounter;
 	FrontendDraw_RectAssign(&dialogRect, 72, 75, 440, 348);
 	FrontendText_Draw(10, FrontendString_Get(STR_DESCRIPTION), 204, 135, g_colorLightBlue);
 	FrontendDraw_RectAssign(&dialogRect, 84, 150, 428, 165);
@@ -3299,7 +3300,7 @@ int MissionSetup_DrawUnassignedPlayersPanel(int panelMode) {
 }
 
 // FUNCTION: XWA 0x552F40
-int MissionSetup_DrawSkirmishGoalTypePanel(void) {
+int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter) {
 	int combatGoalWidth;
 	int descriptionWidth;
 	int combinedHalfWidth;
@@ -3323,6 +3324,7 @@ int MissionSetup_DrawSkirmishGoalTypePanel(void) {
 	FrontendRect rect;
 	FrontendRect clipRect;
 
+	(void)frameCounter;
 	FrontendDraw_RectAssign(&rect, 65, 75, 575, 95);
 	combatGoalWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_GAME_GOAL_COMBAT), 10);
 	descriptionWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_GAME_GOAL_DESC), 10);
@@ -5554,7 +5556,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 }
 
 // FUNCTION: XWA 0x554AA0
-int MissionSetup_DrawMissionListPanel(void) {
+int MissionSetup_DrawMissionListPanel(int frameCounter) {
 	int mouseX;
 	int mouseY;
 	int row;
@@ -5565,6 +5567,7 @@ int MissionSetup_DrawMissionListPanel(void) {
 	FrontendRect iconRect;
 	char currentSectionName[128];
 
+	(void)frameCounter;
 	FrontendDraw_RectAssign(&rect, 72, 90, 480, 345);
 	memset(currentSectionName, 0, sizeof(currentSectionName));
 	if (g_missionSetupMissionListRowCount > 17) {
@@ -8266,25 +8269,13 @@ int MissionSetup_Update(int frameCounter) {
 			MissionSetup_DrawSelectedSlotEditPanel(frameCounter);
 			break;
 		case MISSION_SETUP_PANEL_SAVE_SKIRMISH:
-#ifdef XWA_MODERN
-			MissionSetup_UpdateSaveSkirmishDialog();
-#else
 			MissionSetup_UpdateSaveSkirmishDialog(frameCounter);
-#endif
 			break;
 		case MISSION_SETUP_PANEL_SKIRMISH_GOALS:
-#ifdef XWA_MODERN
-			MissionSetup_DrawSkirmishGoalTypePanel();
-#else
 			MissionSetup_DrawSkirmishGoalTypePanel(frameCounter);
-#endif
 			break;
 		case MISSION_SETUP_PANEL_MISSION_LIST:
-#ifdef XWA_MODERN
-			MissionSetup_DrawMissionListPanel();
-#else
 			MissionSetup_DrawMissionListPanel(frameCounter);
-#endif
 			break;
 		case MISSION_SETUP_PANEL_BATTLE_SELECT:
 #ifdef XWA_MODERN

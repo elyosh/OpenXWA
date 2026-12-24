@@ -1,9 +1,12 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/assets/sprite_resource.h"
 
 #include "aeron/byte_order.h"
 #include "aeron/log.h"
 
 #include "xwa/assets/file_io.h"
+#include "xwa_runtime/compat/vc5_crt.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/frontend_geometry.h"
 #include "xwa_runtime/snapshot/snapshot.h"
@@ -169,7 +172,6 @@ SpriteResourceLegacyCloseProc lclose;
 #endif
 #endif
 
-// FLAGS: /O2 /G6
 static const unsigned char* SpriteResource_GetSpriteBytes(const Sprite* sprite) {
 	return (const unsigned char*)sprite;
 }

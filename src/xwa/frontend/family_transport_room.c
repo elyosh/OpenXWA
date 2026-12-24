@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/family_transport_room.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/awards.h"
@@ -384,7 +386,6 @@ static void FamilyTransportRoom_DrawMedalCaseZoomLayer(void) {
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x564670
 int FrontendFamily_DrawRoomBackground(void) {
 	FrontendRect rect;

@@ -1,4 +1,7 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_image.h"
+#include "xwa_runtime/compat/vc5_crt.h"
 #ifdef XWA_MODERN
 #include "xwa/frontend/frontend_medals.h"
 #include "xwa_runtime/frontend/awards.h"
@@ -979,7 +982,6 @@ int FrontImage_FindResourceByName(const char* name) {
 	return FrontImage_BSearchResource(g_resourceTable, g_resourceCount - 1, name);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x537440
 int FrontImage_InsertResourceSorted(ResourceEntry* entry) {
 	int insertIndex = 0;
@@ -1063,7 +1065,6 @@ void FrontImage_FreeAllResources(void) {
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x532160
 int FrontImage_ResourceExists(const char* name) {
 	if (*name == '\0') {
@@ -1108,7 +1109,6 @@ int FrontImage_GetSpriteFrame(const char* name) {
 	return g_resourceTable[index].desc->currentFrame;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x532230
 int FrontImage_AdvanceSpriteFrame(const char* name, int loop) {
 	ResourceDescriptor* desc;
@@ -2392,7 +2392,6 @@ int FrontImage_InitAtlasSprites(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55E170
 int FrontImage_RegisterAtlasSprites(void) {
 	int i;
@@ -2869,7 +2868,6 @@ int FrontImage_FreeAtlasResources(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x535470
 int FrontImage_DrawSpriteOpaque(const char* name, int x, int y) {
 	int index;
@@ -3531,7 +3529,6 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 	return clipResult;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5338C0
 int FrontImage_DrawSpriteRectTinted(const char* name, FrontendRect* srcRect, int dstX, int dstY,
 									unsigned int tintColor) {
@@ -3901,7 +3898,6 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 	return orientationMode;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x532C90
 int FrontImage_DrawSpriteRectOriented(const char* name, FrontendRect* srcRect, int dstX, int dstY,
 									  int orientationMode) {

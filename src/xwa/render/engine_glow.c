@@ -68,7 +68,7 @@ const float g_engineGlowFlickerScale = 0.0040000002f;
 // GLOBAL: XWA 0x5A9420
 const float g_engineGlowOne = 1.0f;
 // GLOBAL: XWA 0x5A9428
-const double g_engineGlowThrottleScale = 0.00001525902189669642;
+const double g_engineGlowThrottleScale = 1.5259021896696422e-05;
 // GLOBAL: XWA 0x5A9430
 const float g_engineGlowMinimumScale = 0.34999999f;
 // GLOBAL: XWA 0x5A9438

@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_email.h"
 
 #include "xwa/assets/file_io.h"
@@ -48,7 +50,6 @@ static void FrontendEmail_StripTrailingLf(char* line) {
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5638D0
 static int FrontendEmail_CompareByFrom(const void* lhs, const void* rhs) {
 	const FrontendEmailEntry* left;
@@ -69,7 +70,6 @@ static int FrontendEmail_CompareByFrom(const void* lhs, const void* rhs) {
 	return result;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x563930
 static int FrontendEmail_CompareByStatus(const void* lhs, const void* rhs) {
 	const FrontendEmailEntry* left;
@@ -321,7 +321,6 @@ counted_entries:
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x560800
 int FrontendEmail_DrawInbox(void) {
 	int outX;

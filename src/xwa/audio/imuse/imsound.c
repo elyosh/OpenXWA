@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #ifdef XWA_MODERN
@@ -10,8 +12,12 @@
 #include <string.h>
 
 #ifndef XWA_MODERN
+#ifdef __clang__ /* decompmatch parses this file with clang */
+unsigned int __cdecl _rotr(unsigned int value, int shift);
+#else
 short __cdecl _rotr(short value, int shift);
 #pragma intrinsic(_rotr)
+#endif
 #endif
 
 typedef struct ImDSBufferDescCompat {
@@ -310,7 +316,6 @@ static unsigned int ImTimeKillEvent(unsigned int timerId) {
 static unsigned int ImTimeGetTime(void) { return (unsigned int)(Aeron_NowUs() / 1000u); }
 #endif
 
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x58504A
 int ImGetMusicStreamStatus(int* outBufSize, int* outRefillThreshold, int* outFill, int* outEof) {
 	int soundId;

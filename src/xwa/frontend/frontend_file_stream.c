@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_file_stream.h"
 
 #include "xwa/frontend/frontend_sound.h"
@@ -402,7 +404,6 @@ int FrontendFileStream_QueueFile(int slot, const char* path) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55F310
 int FrontendFileStream_RotateLoopQueue(int slot) {
 	FrontendFileStreamRequest* request;
@@ -571,7 +572,6 @@ int FrontendFileStream_PopHead(int slot) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55F6F0
 void* FrontendFileStream_ReserveWriteChunk(void) {
 	int slot;

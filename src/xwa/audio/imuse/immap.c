@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og- /Oi-
+
 #include "xwa/audio/imuse/imuse.h"
 #include "xwa_runtime/compat/middleware_crt.h"
 
@@ -67,7 +69,6 @@ ImNavCriticalSectionFn LeaveCriticalSection;
 #define ImNavLeaveCriticalSection ImPlatformCsLeave
 #endif
 
-// FLAGS: /O2 /Og- /Oi-
 // FUNCTION: XWA 0x5932E4
 int ImMatchJumpHook(int* trackHook, int hookId) {
 	if (hookId) {

@@ -231,11 +231,13 @@ void RenderScene_Initialize(int resetFlag) {
 	fpuControl = g_sw3dFpuControlWordScratch;
 	fpuControl &= 0xfffffcffu;
 	g_sw3dFpuControlWordScratch = (uint16_t)fpuControl;
-	g_sw3dCockpitMaskSentinelMaxX = 1.0e32f;
-	g_sw3dCockpitMaskSentinelMaxY = 1.0e32f;
-	g_sw3dCockpitMaskSentinelStartX = 0.0f;
-	g_sw3dCockpitMaskSentinelEndX = 0.0f;
-	g_sw3dCockpitMaskSentinelDepthZ = 1.0e32f;
+	/* The spans of the cockpit mask point to this face. Its 1/z is the same
+	   everywhere and larger than that of any real face. */
+	g_sw3dCockpitMaskSentinelFace.maxVertW = 1.0e32f;
+	g_sw3dCockpitMaskSentinelFace.minVertW = 1.0e32f;
+	g_sw3dCockpitMaskSentinelFace.gradients[6] = 0.0f;
+	g_sw3dCockpitMaskSentinelFace.gradients[7] = 0.0f;
+	g_sw3dCockpitMaskSentinelFace.gradients[8] = 1.0e32f;
 
 	currentMode = g_useHardware3D;
 

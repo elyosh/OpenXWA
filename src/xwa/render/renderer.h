@@ -63,7 +63,11 @@ typedef struct Std3DZBufferSurfaceBlock {
  * only stores a pointer to it, so a forward declaration suffices here. */
 typedef struct ParticleEffect ParticleEffect;
 typedef void (*FlightInitLineBufferFn)(void);
+#ifdef XWA_MODERN
 typedef int (*FlightDebugPrintFn)(const char* format, ...);
+#else
+typedef int (*FlightDebugPrintFn)();
+#endif
 typedef char (*FlightResetPaletteFn)(void);
 typedef void (*FlightSetPaletteRangeFn)(RgbTriplet* rgbTriples, int startIdx, uint16_t count);
 typedef char* (*FlightGetPaletteFn)(char* dst768);
@@ -878,11 +882,6 @@ extern int g_sw3dCurrentLightSampleCacheStamp;
 extern int g_sw3dLightSampleCacheSceneStampBase;
 extern uint16_t g_sw3dFpuControlWordScratch;
 extern SceneFace g_sw3dCockpitMaskSentinelFace;
-extern float g_sw3dCockpitMaskSentinelMaxX;
-extern float g_sw3dCockpitMaskSentinelMaxY;
-extern float g_sw3dCockpitMaskSentinelStartX;
-extern float g_sw3dCockpitMaskSentinelEndX;
-extern float g_sw3dCockpitMaskSentinelDepthZ;
 extern uint32_t g_renderSceneVirtualProtectOldProtect;
 extern SceneMesh* g_sw3dSpanSceneMesh;
 extern float g_sw3dSpanTextureWidthFloat;

@@ -6133,11 +6133,6 @@ int collide_ApplyDefaultProximityDamage(unsigned int sourceObjIdx, unsigned int 
 	return collide_ApplyProximityDamageFalloff(sourceObjIdx, maxDamage, radius, excludedObjIdx);
 }
 
-// FUNCTION: XWA 0x4E4480
-// Apply a projectile/object hit to a static or special object slot (XWA equivalent of
-// TIE's static_laserhitstatic): update mission flight-group outcome stats, handle mine
-// retaliation and DeathStar power nodes, select ion vs normal impact effects, apply
-// warhead proximity damage, and spawn the impact effect object with SFX/force feedback.
 #ifdef XWA_MODERN
 /* The record of the explosion of a hit on a static object, which the hit may have destroyed: the static's
    type and the projectile's are taken before the hit. */
@@ -6165,6 +6160,11 @@ static int collide_ModernStaticHitCause(unsigned int staticObjIdx, uint16_t stat
 }
 #endif
 
+// FUNCTION: XWA 0x4E4480
+// Apply a projectile/object hit to a static or special object slot (XWA equivalent of
+// TIE's static_laserhitstatic): update mission flight-group outcome stats, handle mine
+// retaliation and DeathStar power nodes, select ion vs normal impact effects, apply
+// warhead proximity damage, and spawn the impact effect object with SFX/force feedback.
 void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 						   unsigned int hitComponentId) {
 	uint16_t effectType;

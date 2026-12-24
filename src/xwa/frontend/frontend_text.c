@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_text.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/frontend_fonts.h"
@@ -236,7 +238,6 @@ static int FrontendText_IsEditableTextChar(unsigned char ch) {
 	return isalpha(ch) || isdigit(ch) || ispunct(ch);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5580A0
 int FrontendText_ResetGlyphScratchBuffer(int frames) {
 	memset(g_glyphScratchBuffer, 0, sizeof(g_glyphScratchBuffer));

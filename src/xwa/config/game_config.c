@@ -1,4 +1,7 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/config/game_config.h"
+#include "xwa_runtime/compat/vc5_crt.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
 #endif
@@ -115,7 +118,7 @@ uint32_t g_menuKeyRepeatTime;
 // GLOBAL: XWA 0x7829B8
 int g_pendingMenuScreen;
 
-// GLOBAL: XWA 0xABC96C (defined in flight.c): which game CD is in the drive.
+// Which game CD is in the drive. Defined in flight.c.
 extern int g_currentCdDisk;
 
 enum {
@@ -2549,7 +2552,6 @@ static void Config_FinishOptionsDatapadClose(void) {
 }
 #endif
 
-// FLAGS: /O2 /G6
 #ifdef XWA_MODERN
 /* Screen 24: the OpenXWA Options window, drawn by the host over the datapad.
    The datapad redraws the current screen every frame inside its clip
@@ -4571,7 +4573,6 @@ int Config_LoadJoystickActionDictionary(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x526910
 uint16_t Config_ReadJoystickActionPickerKey(void) {
 	int i;
@@ -5908,7 +5909,6 @@ static void Config_ApplyKeywordValue(int keyword, const char* value) {
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528220
 int Config_SetDetailDefaultsLow(char groupMask) {
 	if ((groupMask & 1) != 0) {
@@ -5975,7 +5975,6 @@ int Config_SetDetailDefaultsLow(char groupMask) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528330
 int Config_SetDetailDefaultsMedium(char groupMask) {
 	if ((groupMask & 1) != 0) {
@@ -6043,7 +6042,6 @@ int Config_SetDetailDefaultsMedium(char groupMask) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528470
 int Config_SetDetailDefaultsHigh(char groupMask) {
 	if ((groupMask & 1) != 0) {
@@ -6175,7 +6173,7 @@ int Config_SetSinglePlayerHardware3D(uint8_t value) {
 	return 1;
 }
 
-// FUNCTION: XWA 0x526220
+// FUNCTION: XWA 0x526CF0
 int Config_GetDisplayDriverIndex(int profileIdx) { return g_gameConfig.threedDevice[profileIdx]; }
 
 // FUNCTION: XWA 0x5255B0

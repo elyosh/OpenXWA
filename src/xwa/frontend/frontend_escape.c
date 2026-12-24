@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_escape.h"
 
 #include "xwa/config/game_config.h"
@@ -18,7 +20,6 @@
 
 static int g_frontendEscapeConfigModalActive;
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5298A0
 int Frontend_SavePersistentState(void) {
 	Pilot_Save(0);

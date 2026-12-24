@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #include "xwa_runtime/compat/middleware_crt.h"
@@ -656,7 +658,6 @@ ImSoundFile* ImFlushSounds(void) {
 	return result;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x5913AA
 void ImUnloadSound(int soundId) {
 	ImSoundFile* file;
@@ -678,7 +679,6 @@ void ImUnloadSound(int soundId) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x591412
 void ImUnloadAll(void) {
 	ImSoundFile* file;
@@ -695,7 +695,6 @@ void ImUnloadAll(void) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x59160C
 void ImCloseSound(int soundId) {
 	ImSoundFile* file;
@@ -717,7 +716,6 @@ void ImCloseSound(int soundId) {
 	ImFlushSounds();
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x591674
 void ImCloseAll(void) {
 	ImSoundFile* file;
@@ -830,7 +828,6 @@ int ImRestoreFilelist(int* buf) {
 	return savedOffset * 4;
 }
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58AAD7
 int ImScriptHandleInit(ImScriptHost* host, ImHostLoadResourceFn loadFn, ImHostFreeResourceFn freeFn,
 					   ImHostOpenResourceFn openStreamFn, ImHostCloseResourceFn closeStreamFn, int arg6,

@@ -16,8 +16,6 @@
 #include <stdint.h>
 #include <string.h>
 
-// FLAGS: /O2
-
 // FUNCTION: XWA 0x4F81B0
 void FlightSync_QueuePredictedRemoteInputFrames(int predictedFrameDelta) {
 	int playerIdx;

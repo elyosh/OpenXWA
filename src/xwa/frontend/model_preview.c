@@ -61,8 +61,8 @@ MobileObject g_modelPreviewMobileObject;
 CraftData g_modelPreviewCraftData;
 // GLOBAL: XWA 0x782794
 OptimizedPolyObject* g_modelPreviewOpt;
-extern const float flt_5AA080;
-extern const float flt_5AA088;
+extern const float g_modelPreviewProjScaleFactor;
+extern const float g_modelPreviewQ15ToFloatScale;
 extern const double g_degreesToQ16Scale;
 // GLOBAL: XWA 0x5AA030
 const double g_modelPreviewBaseExtent = 500.0;
@@ -609,7 +609,8 @@ int ModelPreview_RenderViewport(int x, int y, int width, int height, void* softw
 	g_flightVpWidth = width;
 	g_flightVpMaxX = width - 1;
 	g_flightVpCenterX = width / 2;
-	g_flightVpProjScaleX = (int)((g_flightVpCenterXf = (float)g_flightVpCenterX) * flt_5AA080);
+	g_flightVpProjScaleX =
+		(int)((g_flightVpCenterXf = (float)g_flightVpCenterX) * g_modelPreviewProjScaleFactor);
 	g_flightVpMaxY = height - 1;
 	g_flightVpHeight = height;
 	g_flightVpCenterY = height / 2;
@@ -897,15 +898,15 @@ int ModelPreview_RenderWireframeViewport(int x, int y, int width, int height, in
 	g_modelPreviewViewDelta.z =
 		(float)(g_modelPreviewObject.world_z - g_players[g_localPlayer].viewState.savedTargetZ);
 
-	mat.m[0] = (float)g_camMatR0_X * flt_5AA088;
-	mat.m[1] = (float)g_camMatR1_X * flt_5AA088;
-	mat.m[2] = (float)g_camMatR2_X * flt_5AA088;
-	mat.m[3] = (float)g_camMatR0_Y * flt_5AA088;
-	mat.m[4] = (float)g_camMatR1_Y * flt_5AA088;
-	mat.m[5] = (float)g_camMatR2_Y * flt_5AA088;
-	mat.m[6] = (float)g_camMatR0_Z * flt_5AA088;
-	mat.m[7] = (float)g_camMatR1_Z * flt_5AA088;
-	mat.m[8] = (float)g_camMatR2_Z * flt_5AA088;
+	mat.m[0] = (float)g_camMatR0_X * g_modelPreviewQ15ToFloatScale;
+	mat.m[1] = (float)g_camMatR1_X * g_modelPreviewQ15ToFloatScale;
+	mat.m[2] = (float)g_camMatR2_X * g_modelPreviewQ15ToFloatScale;
+	mat.m[3] = (float)g_camMatR0_Y * g_modelPreviewQ15ToFloatScale;
+	mat.m[4] = (float)g_camMatR1_Y * g_modelPreviewQ15ToFloatScale;
+	mat.m[5] = (float)g_camMatR2_Y * g_modelPreviewQ15ToFloatScale;
+	mat.m[6] = (float)g_camMatR0_Z * g_modelPreviewQ15ToFloatScale;
+	mat.m[7] = (float)g_camMatR1_Z * g_modelPreviewQ15ToFloatScale;
+	mat.m[8] = (float)g_camMatR2_Z * g_modelPreviewQ15ToFloatScale;
 	Math3D_RotateVec3(&g_modelPreviewViewDelta, &mat);
 
 	{
@@ -918,21 +919,21 @@ int ModelPreview_RenderWireframeViewport(int x, int y, int width, int height, in
 		float objMatR2Y;
 		float objMatR2Z;
 
-		objMatR0X = (float)g_objViewMat_R0_X * flt_5AA088;
-		objMatR0Y = (float)g_objViewMat_R0_Y * flt_5AA088;
+		objMatR0X = (float)g_objViewMat_R0_X * g_modelPreviewQ15ToFloatScale;
+		objMatR0Y = (float)g_objViewMat_R0_Y * g_modelPreviewQ15ToFloatScale;
 		mat.m[0] = objMatR0X;
 		mat.m[1] = objMatR0Y;
-		objMatR0Z = (float)g_objViewMat_R0_Z * flt_5AA088;
+		objMatR0Z = (float)g_objViewMat_R0_Z * g_modelPreviewQ15ToFloatScale;
 		mat.m[2] = objMatR0Z;
-		objMatR1X = (float)g_objViewMat_R1_X * flt_5AA088;
-		objMatR1Y = (float)g_objViewMat_R1_Y * flt_5AA088;
-		objMatR1Z = (float)g_objViewMat_R1_Z * flt_5AA088;
+		objMatR1X = (float)g_objViewMat_R1_X * g_modelPreviewQ15ToFloatScale;
+		objMatR1Y = (float)g_objViewMat_R1_Y * g_modelPreviewQ15ToFloatScale;
+		objMatR1Z = (float)g_objViewMat_R1_Z * g_modelPreviewQ15ToFloatScale;
 		mat.m[3] = objMatR1X;
 		mat.m[4] = objMatR1Y;
 		mat.m[5] = objMatR1Z;
-		mat.m[6] = (float)g_objViewMat_R2_X * flt_5AA088;
-		objMatR2Y = (float)g_objViewMat_R2_Y * flt_5AA088;
-		objMatR2Z = (float)g_objViewMat_R2_Z * flt_5AA088;
+		mat.m[6] = (float)g_objViewMat_R2_X * g_modelPreviewQ15ToFloatScale;
+		objMatR2Y = (float)g_objViewMat_R2_Y * g_modelPreviewQ15ToFloatScale;
+		objMatR2Z = (float)g_objViewMat_R2_Z * g_modelPreviewQ15ToFloatScale;
 
 		g_modelPreviewNegViewDelta.x = -g_modelPreviewViewDelta.x;
 		g_modelPreviewNegViewDelta.y = -g_modelPreviewViewDelta.y;

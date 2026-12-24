@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_cursor.h"
 
 #include "aeron/aeron.h"
@@ -71,7 +73,6 @@ void FrontendCursor_Hide(void) { g_cursorVisible = 0; }
 // FUNCTION: XWA 0x55BBA0
 int FrontendCursor_IsVisible(void) { return g_cursorVisible; }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55BBF0
 int FrontendCursor_SetLabel(const void* text) {
 #ifdef XWA_MODERN

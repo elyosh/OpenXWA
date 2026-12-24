@@ -11,7 +11,7 @@
 // GLOBAL: XWA 0x5A9A08
 const float g_meshClipNearThreshold = 1.1f;
 // GLOBAL: XWA 0x5A9A0C
-const float g_meshClipScreenMin = 0.0f;
+const float g_meshClipScreenMin = 2.0f;
 
 // GLOBAL: XWA 0x5A947C
 const float g_sw3dLightZero = 0.0f;

@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/mission_briefing.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/family_missions.h"
@@ -214,7 +216,6 @@ static __inline void BriefingMap_ClearPreviewScratchRect(void* buffer, const Fro
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x567BD0
 int16_t BriefingMap_MouseInputStub(FrontendRect* viewportRect, FrontendRect* clipRect, int leftDown,
 								   int rightDown, int mouseX, int mouseY) {
@@ -360,7 +361,9 @@ void BriefingMap_AnimateViewState(void) {
 }
 
 // FUNCTION: XWA 0x5665D0
-void BriefingMap_UpdatePlaybackAnimation(void) {
+void BriefingMap_UpdatePlaybackAnimation(int frameCounter) {
+	(void)frameCounter;
+
 	if (g_briefingPlaybackActive) {
 		if (!g_briefingMapRegionTransitionState) {
 			BriefingMap_AnimateViewState();
@@ -2017,7 +2020,6 @@ int MissionBriefing_DrawPlaybackControls(void) {
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x566540
 int16_t MissionBriefing_HandleMapMouseInput(FrontendRect* viewportRect, FrontendRect* clipRect,
 											int suppressInput, int leftDown, int rightDown, int mouseX,
@@ -2469,11 +2471,7 @@ int MissionBriefing_Update(int frameCounter) {
 		FrontendCursor_GetPos(&outX, &outY);
 		MissionBriefing_HandleMapMouseInput(&rect, &rc, 0, FrontendMouse_GetLeftDown(),
 											FrontendMouse_GetRightDown(), outX, outY);
-#ifdef XWA_MODERN
-		BriefingMap_UpdatePlaybackAnimation();
-#else
 		BriefingMap_UpdatePlaybackAnimation(frameCounter);
-#endif
 		MissionBriefing_DrawMapViewport(&rect, &rc, 1);
 		FrontendDisplay_SetScreenClipRect640x480(&src);
 		if (!g_briefingMapPrimaryHighlightActive && !g_pilotData.campaignMode) {

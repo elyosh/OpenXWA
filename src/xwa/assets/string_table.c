@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/assets/string_table.h"
 
 #include "xwa/assets/file_io.h"
@@ -60,7 +62,6 @@ char* g_strShipFamily[8];
 char* g_strShipGenus[17];
 // GLOBAL: XWA 0x9AFE80
 char* g_strMapStrings[17];
-// GLOBAL: XWA 0x9B6400
 #ifdef XWA_MODERN
 char* g_strInFlightMessages[XWA_IN_FLIGHT_MESSAGE_COUNT];
 
@@ -79,6 +80,7 @@ static const char* const s_modernInFlightMessages[XWA_IN_FLIGHT_MESSAGE_COUNT - 
 	"\003Cannons cannot fire with S-Foils closed or Landing Gears opened",
 };
 #else
+// GLOBAL: XWA 0x9B6400
 char* g_strInFlightMessages[538];
 #endif
 // GLOBAL: XWA 0x91B2A0
@@ -474,7 +476,6 @@ static int StringTable_AllocStringData(XwaFile* stream) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x4E4F00
 int StringTable_LoadGameStrings(void) {
 	XwaFile* stream;

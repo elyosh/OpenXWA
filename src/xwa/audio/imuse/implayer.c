@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /Og-
+
 #include "xwa/audio/imuse/imuse.h"
 
 #include "aeron/log.h"
@@ -16,7 +18,6 @@ int g_imRenderFramesPending;
 // GLOBAL: XWA 0x789228
 void* g_imRenderWritePtr[4];
 
-// FLAGS: /O2 /Og-
 // FUNCTION: XWA 0x58BF99
 int ImApplyVolumes(void) {
 	ImTrack* track;

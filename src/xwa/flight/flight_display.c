@@ -119,21 +119,21 @@ uint16_t g_savedRowPixelsRemaining;
 // GLOBAL: XWA 0x6002A8
 unsigned int g_swFramebufferClearChunkSize = 0xF000;
 
-/* Signed (dx,dy) offset tables selected as the active software-clear run
- * pattern. FlightSw_InitLineBuffer switches to the second table on a valid
- * resolution mode. */
+/* The points (x, y) of two marker outlines. The first has the same points as
+ * g_radarTargetMarkerShapeOffsets. FlightSw_InitLineBuffer selects the second
+ * one, but nothing reads the selected shape. */
 // GLOBAL: XWA 0x5BA840
-signed char g_flightSwFramebufferClearRun0[24] = {
+signed char g_unusedMarkerShape10[24] = {
 	-1, 1, -2, 1, -2, 0, -2, -1, -1, -1, 1, -1, 2, -1, 2, 0, 2, 1, 1, 1, 0, 0, 0, 0,
 };
 // GLOBAL: XWA 0x5BA858
-signed char g_flightSwFramebufferClearRun1[24] = {
+signed char g_unusedMarkerShape12[24] = {
 	-1, 2, -2, 2, -2, 1, -2, 0, -2, -1, -1, -1, 1, -1, 2, -1, 2, 0, 2, 1, 2, 2, 1, 2,
 };
 // GLOBAL: XWA 0x5BA870
-signed char* g_flightSwFramebufferClearRunPtr = g_flightSwFramebufferClearRun0;
+signed char* g_unusedMarkerShapePtr = g_unusedMarkerShape10;
 // GLOBAL: XWA 0x5BA874
-int g_flightSwFramebufferClearRunCount = 10;
+int g_unusedMarkerShapePointCount = 10;
 
 /* In-flight frontend-overlay temp surfaces. Created at the flight resolution
  * whenever the 2D frontend must draw over the flight display (loading/ready
@@ -145,7 +145,8 @@ IDirectDrawSurface* g_flightOverlayBackBufferSurface;
 IDirectDrawSurface* g_flightOverlayOffscreenSurface;
 // GLOBAL: XWA 0x773344
 IDirectDrawSurface* g_flightPrimarySurface;
-// GLOBAL: XWA 0x773348  (g_flightBackBuffer; the std3D render target)
+// The std3D render target.
+// GLOBAL: XWA 0x773348
 IDirectDrawSurface* g_flightBackBufferSurface;
 // GLOBAL: XWA 0x77334C
 IDirectDrawSurface* g_flightOffscreenSurface;
@@ -1481,8 +1482,8 @@ void FlightSw_InitLineBuffer(void) {
 		if (remainder) {
 			memset(g_flightSwFramebufferBase, 0, remainder);
 		}
-		g_flightSwFramebufferClearRunPtr = g_flightSwFramebufferClearRun1;
-		g_flightSwFramebufferClearRunCount = 12;
+		g_unusedMarkerShapePtr = g_unusedMarkerShape12;
+		g_unusedMarkerShapePointCount = 12;
 	}
 
 	g_flightLinePitchPtr = &g_surfacePitch;

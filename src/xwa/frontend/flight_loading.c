@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/flight_loading.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
@@ -254,7 +256,6 @@ int FlightLoading_ShowInitialProgressScreen(int attachFrontendSurfaces) {
 	return FlightLoading_DrawProgressScreen(-1 - attachFrontendSurfaces);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x5316B0
 int FlightLoading_GetReadyScreen(int frameCounter) {
 	int readyPlayerCount;

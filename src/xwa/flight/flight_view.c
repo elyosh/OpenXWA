@@ -36,22 +36,22 @@ static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", out
 #define FLIGHT_VIEW_OUTPUT_DEBUG_STRING OutputDebugStringA
 #endif
 
-// GLOBAL: XWA 0x7712A4
 /* An offset that FlightView_ComputeSeatEyeOffset adds to the seat's eye
    point. Slot 0 is added to X. The cockpit eye takes slot 2 for Y and slot 1
    for Z, and a turret seat takes slot 1 for Y and slot 2 for Z. Films save
    and load it, and a right click in the hangar resets it. Nothing else sets
    it, so it is always 0. */
+// GLOBAL: XWA 0x7712A4
 int g_seatEyeOffset[3];
 
 // GLOBAL: XWA 0x5A94B8
-const float flt_5A94B8 = 0.000030518499f;
+const float g_viewMatrixQ15ToFloatScale = 0.000030518499f;
 
 // GLOBAL: XWA 0x5A9F48
-const float flt_5A9F48 = 1.1f;
+const float g_cameraCollisionPushScale = 1.1f;
 
 // GLOBAL: XWA 0x5A9F4C
-const float flt_5A9F4C = 0.9f;
+const float g_cameraDeathStarCollisionPushScale = -1.3f;
 
 // GLOBAL: XWA 0x5A9AB4
 const float flt_5A9AB4 = 0.000030517578f;
@@ -489,7 +489,7 @@ void FlightView_RenderCockpitModel(void) {
 				dot_Q15 = (int32_t)0xc0010000u;
 			}
 			dot_Q15 >>= 15;
-			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			dot_Q15 = g_curMatR2_X;
 			dot_Q15 = dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
@@ -502,7 +502,7 @@ void FlightView_RenderCockpitModel(void) {
 				dot_Q15 = (int32_t)0xc0010000u;
 			}
 			dot_Q15 >>= 15;
-			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 			dot_Q15 = g_curMatR1_X;
 			dot_Q15 = dot_Q15 * g_directionalLights[lightIdx].worldDirX_Q15 +
@@ -515,7 +515,7 @@ void FlightView_RenderCockpitModel(void) {
 				dot_Q15 = (int32_t)0xc0010000u;
 			}
 			dot_Q15 >>= 15;
-			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+			g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 			++lightIdx;
 		} while (lightIdx < g_dirLightCount);
 	}
@@ -789,11 +789,11 @@ void FlightView_UpdatePlaybackCamera(int playerIdx) {
 
 								if (collide_CheckSweptModelCollision(playerObjIdx, collisionObjIdx) > 0) {
 									g_players[playerIdx].viewState.savedTargetX +=
-										(int64_t)((float)g_collisionHitOffsetX * flt_5A9F48);
+										(int64_t)((float)g_collisionHitOffsetX * g_cameraCollisionPushScale);
 									g_players[playerIdx].viewState.savedTargetY +=
-										(int64_t)((float)g_collisionHitOffsetY * flt_5A9F48);
+										(int64_t)((float)g_collisionHitOffsetY * g_cameraCollisionPushScale);
 									g_players[playerIdx].viewState.savedTargetZ +=
-										(int64_t)((float)g_collisionHitOffsetZ * flt_5A9F48);
+										(int64_t)((float)g_collisionHitOffsetZ * g_cameraCollisionPushScale);
 								} else if (g_flightPlayerCount == 1) {
 									RenderObjectListEntry* entry;
 									int originalCameraX;
@@ -832,15 +832,15 @@ void FlightView_UpdatePlaybackCamera(int playerIdx) {
 														g_players[playerIdx].viewState.savedTargetX =
 															originalCameraX -
 															(int64_t)((float)g_collisionHitOffsetX *
-																	  flt_5A9F4C);
+																	  g_cameraDeathStarCollisionPushScale);
 														g_players[playerIdx].viewState.savedTargetY =
 															originalCameraY -
 															(int64_t)((float)g_collisionHitOffsetY *
-																	  flt_5A9F4C);
+																	  g_cameraDeathStarCollisionPushScale);
 														g_players[playerIdx].viewState.savedTargetZ =
 															originalCameraZ -
 															(int64_t)((float)g_collisionHitOffsetZ *
-																	  flt_5A9F4C);
+																	  g_cameraDeathStarCollisionPushScale);
 													}
 												}
 											}
@@ -2078,19 +2078,22 @@ char FlightView_Render(void) {
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR0_Y * lightWorldY +
 																  g_curMatR0_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirX =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR2_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR2_Y * lightWorldY +
 																  g_curMatR2_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirY =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR1_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR1_Y * lightWorldY +
 																  g_curMatR1_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirZ =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
 					FlightView_BuildPointLightsIfLarge(entry, obj);
@@ -2145,19 +2148,22 @@ char FlightView_Render(void) {
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR0_Y * lightWorldY +
 																  g_curMatR0_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirX =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR2_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR2_Y * lightWorldY +
 																  g_curMatR2_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirY =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR1_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR1_Y * lightWorldY +
 																  g_curMatR1_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirZ =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
 					FlightView_BuildPointLightsIfLarge(entry, obj);
@@ -2205,19 +2211,22 @@ char FlightView_Render(void) {
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR0_Y * lightWorldY +
 																  g_curMatR0_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirX =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR2_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR2_Y * lightWorldY +
 																  g_curMatR2_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirY =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 							dot_Q15 = g_curMatR1_X;
 							dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(dot_Q15 * lightWorldX +
 																  g_curMatR1_Y * lightWorldY +
 																  g_curMatR1_Z * lightWorldZ);
-							g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+							g_directionalLights[lightIdx].localDirZ =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
 					FlightView_BuildPointLightsIfLarge(entry, obj);
@@ -2260,17 +2269,17 @@ char FlightView_Render(void) {
 						dot_Q15 = g_curMatR0_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR0_Y * lightWorldY + g_curMatR0_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 						dot_Q15 = g_curMatR2_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR2_Y * lightWorldY + g_curMatR2_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 						dot_Q15 = g_curMatR1_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR1_Y * lightWorldY + g_curMatR1_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 					}
 				}
 				if (entry->projectedRadius > g_flightVpProjScaleX) {
@@ -2285,17 +2294,17 @@ char FlightView_Render(void) {
 						dot_Q15 = g_curMatR0_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR0_Y * lightWorldY + g_curMatR0_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 						dot_Q15 = g_curMatR2_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR2_Y * lightWorldY + g_curMatR2_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
 						dot_Q15 = g_curMatR1_X;
 						dot_Q15 = Xwa_SaturateWrappedQ30ToQ15(
 							dot_Q15 * lightWorldX + g_curMatR1_Y * lightWorldY + g_curMatR1_Z * lightWorldZ);
-						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * flt_5A9F54;
+						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
 					}
 					FlightLight_BuildObjectPointLights(obj);
 				}
@@ -3219,20 +3228,20 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 
 	g_camMatR0_X = g_curMatR0_X;
 	g_camMatR0_Y = g_curMatR0_Y;
-	g_viewMtx00 = viewMtx00 * flt_5A94B8;
+	g_viewMtx00 = viewMtx00 * g_viewMatrixQ15ToFloatScale;
 	g_camMatR0_Z = g_curMatR0_Z;
 	g_camMatR1_X = g_curMatR1_X;
 	g_camMatR1_Y = g_curMatR1_Y;
-	g_viewMtx01 = viewMtx01 * flt_5A94B8;
-	g_viewMtx02 = viewMtx02 * flt_5A94B8;
+	g_viewMtx01 = viewMtx01 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx02 = viewMtx02 * g_viewMatrixQ15ToFloatScale;
 	g_camMatR1_Z = g_curMatR1_Z;
 	g_camMatR2_X = g_curMatR2_X;
-	g_viewMtx10 = viewMtx10 * flt_5A94B8;
-	g_viewMtx11 = viewMtx11 * flt_5A94B8;
-	g_viewMtx12 = viewMtx12 * flt_5A94B8;
-	g_viewMtx20 = (float)g_curMatR2_X * flt_5A94B8;
-	g_viewMtx21 = (float)g_curMatR2_Y * flt_5A94B8;
-	g_viewMtx22 = (float)g_curMatR2_Z * flt_5A94B8;
+	g_viewMtx10 = viewMtx10 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx11 = viewMtx11 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx12 = viewMtx12 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx20 = (float)g_curMatR2_X * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx21 = (float)g_curMatR2_Y * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx22 = (float)g_curMatR2_Z * g_viewMatrixQ15ToFloatScale;
 	g_camMatR2_Y = g_curMatR2_Y;
 	g_camMatR2_Z = g_curMatR2_Z;
 #ifdef XWA_MODERN
@@ -3303,20 +3312,20 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 	g_camMatR0_Y = g_curMatR0_Y;
 	g_camMatR0_Z = g_curMatR0_Z;
 	g_camMatR1_X = g_curMatR1_X;
-	g_viewMtx00 = viewMtx00 * flt_5A94B8;
-	g_viewMtx01 = viewMtx01 * flt_5A94B8;
-	g_viewMtx02 = viewMtx02 * flt_5A94B8;
-	g_viewMtx10 = viewMtx10 * flt_5A94B8;
+	g_viewMtx00 = viewMtx00 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx01 = viewMtx01 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx02 = viewMtx02 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx10 = viewMtx10 * g_viewMatrixQ15ToFloatScale;
 	g_camMatR1_Y = g_curMatR1_Y;
 	g_camMatR1_Z = g_curMatR1_Z;
 	g_camMatR2_X = g_curMatR2_X;
 	g_camMatR2_Y = g_curMatR2_Y;
-	g_viewMtx11 = viewMtx11 * flt_5A94B8;
+	g_viewMtx11 = viewMtx11 * g_viewMatrixQ15ToFloatScale;
 	g_camMatR2_Z = g_curMatR2_Z;
-	g_viewMtx12 = viewMtx12 * flt_5A94B8;
-	g_viewMtx20 = (float)g_curMatR2_X * flt_5A94B8;
-	g_viewMtx21 = (float)g_curMatR2_Y * flt_5A94B8;
-	g_viewMtx22 = (float)g_curMatR2_Z * flt_5A94B8;
+	g_viewMtx12 = viewMtx12 * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx20 = (float)g_curMatR2_X * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx21 = (float)g_curMatR2_Y * g_viewMatrixQ15ToFloatScale;
+	g_viewMtx22 = (float)g_curMatR2_Z * g_viewMatrixQ15ToFloatScale;
 #ifdef XWA_MODERN
 	FVIEW_StoreCamShadow(camShadow);
 #endif
@@ -3332,55 +3341,55 @@ int FVIEW_ComputeObjectViewMatrix(void) {
 	value = g_curMatR0_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(*(&value) * g_camMatR0_X + g_curMatR0_Y * g_camMatR0_Y +
 										g_curMatR0_Z * g_camMatR0_Z);
-	g_objViewMatF_R0_X = (float)value * flt_5A94B8;
+	g_objViewMatF_R0_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_X = value;
 
 	value = g_curMatR0_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR0_Y * g_camMatR1_Y +
 										g_curMatR0_Z * g_camMatR1_Z);
-	g_objViewMatF_R0_Y = (float)value * flt_5A94B8;
+	g_objViewMatF_R0_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_Y = value;
 
 	value = g_curMatR0_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR0_Y * g_camMatR2_Y +
 										g_curMatR0_Z * g_camMatR2_Z);
-	g_objViewMatF_R0_Z = (float)value * flt_5A94B8;
+	g_objViewMatF_R0_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R0_Z = value;
 
 	value = g_curMatR2_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR0_X + g_curMatR2_Y * g_camMatR0_Y +
 										g_curMatR2_Z * g_camMatR0_Z);
-	g_objViewMatF_R1_X = (float)value * flt_5A94B8;
+	g_objViewMatF_R1_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_X = value;
 
 	value = g_curMatR2_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR2_Y * g_camMatR1_Y +
 										g_curMatR2_Z * g_camMatR1_Z);
-	g_objViewMatF_R1_Y = (float)value * flt_5A94B8;
+	g_objViewMatF_R1_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_Y = value;
 
 	value = g_curMatR2_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR2_Y * g_camMatR2_Y +
 										g_curMatR2_Z * g_camMatR2_Z);
-	g_objViewMatF_R1_Z = (float)value * flt_5A94B8;
+	g_objViewMatF_R1_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R1_Z = value;
 
 	value = g_curMatR1_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR0_X + g_curMatR1_Y * g_camMatR0_Y +
 										g_curMatR1_Z * g_camMatR0_Z);
-	g_objViewMatF_R2_X = (float)value * flt_5A94B8;
+	g_objViewMatF_R2_X = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_X = value;
 
 	value = g_curMatR1_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR1_X + g_curMatR1_Y * g_camMatR1_Y +
 										g_curMatR1_Z * g_camMatR1_Z);
-	g_objViewMatF_R2_Y = (float)value * flt_5A94B8;
+	g_objViewMatF_R2_Y = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_Y = value;
 
 	value = g_curMatR1_X;
 	value = Xwa_SaturateWrappedQ30ToQ15(value * g_camMatR2_X + g_curMatR1_Y * g_camMatR2_Y +
 										g_curMatR1_Z * g_camMatR2_Z);
-	g_objViewMatF_R2_Z = (float)value * flt_5A94B8;
+	g_objViewMatF_R2_Z = (float)value * g_viewMatrixQ15ToFloatScale;
 	g_objViewMat_R2_Z = value;
 
 #ifdef XWA_MODERN

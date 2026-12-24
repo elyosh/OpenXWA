@@ -238,9 +238,11 @@ MemoryHandle g_craftDataPoolHandle;
 // GLOBAL: XWA 0x631848
 MemoryHandle g_warheadGuidancePoolHandle;
 
-// GLOBAL: XWA 0x5B1340 — arrival-enable bitmask per mission difficulty.
+// Arrival-enable bitmask per mission difficulty.
+// GLOBAL: XWA 0x5B1340
 static const uint8_t g_missionDifficultyArrivalMasks[4] = { 1, 2, 4, 0 };
-// GLOBAL: XWA 0x5B1338 — arrival-enable bitmask per flight-group arrivalDifficulty.
+// Arrival-enable bitmask per flight-group arrivalDifficulty.
+// GLOBAL: XWA 0x5B1338
 static const uint8_t g_fgArrivalDifficultyMasks[8] = { 7, 1, 2, 4, 6, 3, 0, 0 };
 
 // GLOBAL: XWA 0x5BA8F0

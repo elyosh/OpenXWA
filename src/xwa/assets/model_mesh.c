@@ -41,7 +41,7 @@ ObjectTypeMeshCache g_cockpitModelMeshCache;
 // GLOBAL: XWA 0x808160
 ObjectTypeMeshCache g_exteriorModelMeshCache;
 // GLOBAL: XWA 0x5A9A44
-const float flt_5A9A44 = 0.0f;
+const float g_modelMeshZeroFloat = 0.0f;
 
 // FUNCTION: XWA 0x485190
 __inline int ModelMesh_GetCount(int modelSlot) {
@@ -763,7 +763,7 @@ static __inline float ModelMesh_BoxAxisGap(float point, float minBound, float ma
 	if (point < minBound) {
 		return minBound - point;
 	}
-	return flt_5A9A44;
+	return g_modelMeshZeroFloat;
 }
 
 // FUNCTION: XWA 0x485B50
@@ -1822,14 +1822,14 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		} else if (point.x < descriptor->boxMin.x) {
 			distance = descriptor->boxMin.x - point.x;
 		} else {
-			distance = flt_5A9A44;
+			distance = g_modelMeshZeroFloat;
 		}
 		if (point.y > descriptor->boxMax.y) {
 			axisGap = point.y - descriptor->boxMax.y;
 		} else if (point.y < descriptor->boxMin.y) {
 			axisGap = descriptor->boxMin.y - point.y;
 		} else {
-			axisGap = flt_5A9A44;
+			axisGap = g_modelMeshZeroFloat;
 		}
 		if (axisGap > distance) {
 			distance = axisGap;
@@ -1839,7 +1839,7 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		} else if (point.z < descriptor->boxMin.z) {
 			axisGap = descriptor->boxMin.z - point.z;
 		} else {
-			axisGap = flt_5A9A44;
+			axisGap = g_modelMeshZeroFloat;
 		}
 		if (axisGap > distance) {
 			distance = axisGap;
@@ -1848,7 +1848,7 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		if (distance < bestDistance) {
 			bestDistance = distance;
 			bestRootIndex = rootIndex;
-			if (distance == flt_5A9A44) {
+			if (distance == g_modelMeshZeroFloat) {
 				break;
 			}
 		}
@@ -1931,7 +1931,7 @@ int ModelMesh_FindFloatHardpointComponent(int objectType, int localX, int localY
 		} else if (point.x < descriptor->boxMin.x) {
 			dx = descriptor->boxMin.x - point.x;
 		} else {
-			dx = flt_5A9A44;
+			dx = g_modelMeshZeroFloat;
 		}
 		distanceSq = dx * dx;
 		if (point.y > descriptor->boxMax.y) {
@@ -1939,7 +1939,7 @@ int ModelMesh_FindFloatHardpointComponent(int objectType, int localX, int localY
 		} else if (point.y < descriptor->boxMin.y) {
 			dy = descriptor->boxMin.y - point.y;
 		} else {
-			dy = flt_5A9A44;
+			dy = g_modelMeshZeroFloat;
 		}
 		distanceSq += dy * dy;
 		if (point.z > descriptor->boxMax.z) {
@@ -1947,13 +1947,13 @@ int ModelMesh_FindFloatHardpointComponent(int objectType, int localX, int localY
 		} else if (point.z < descriptor->boxMin.z) {
 			dz = descriptor->boxMin.z - point.z;
 		} else {
-			dz = flt_5A9A44;
+			dz = g_modelMeshZeroFloat;
 		}
 		distanceSq += dz * dz;
 		if (distanceSq < bestDistanceSq) {
 			bestDistanceSq = distanceSq;
 			bestRootIndex = rootIndex;
-			if (distanceSq == flt_5A9A44) {
+			if (distanceSq == g_modelMeshZeroFloat) {
 				break;
 			}
 		}
@@ -2033,7 +2033,7 @@ int ModelMesh_FindNearestLiveComponentByType(int objectType, MeshType meshTypeFi
 		} else if (point.x < descriptor->boxMin.x) {
 			dx = descriptor->boxMin.x - point.x;
 		} else {
-			dx = flt_5A9A44;
+			dx = g_modelMeshZeroFloat;
 		}
 		distanceSq = dx * dx;
 		if (point.y > descriptor->boxMax.y) {
@@ -2041,7 +2041,7 @@ int ModelMesh_FindNearestLiveComponentByType(int objectType, MeshType meshTypeFi
 		} else if (point.y < descriptor->boxMin.y) {
 			dy = descriptor->boxMin.y - point.y;
 		} else {
-			dy = flt_5A9A44;
+			dy = g_modelMeshZeroFloat;
 		}
 		distanceSq += dy * dy;
 		if (point.z > descriptor->boxMax.z) {
@@ -2049,13 +2049,13 @@ int ModelMesh_FindNearestLiveComponentByType(int objectType, MeshType meshTypeFi
 		} else if (point.z < descriptor->boxMin.z) {
 			dz = descriptor->boxMin.z - point.z;
 		} else {
-			dz = flt_5A9A44;
+			dz = g_modelMeshZeroFloat;
 		}
 		distanceSq += dz * dz;
 		if (distanceSq < bestDistanceSq) {
 			bestDistanceSq = distanceSq;
 			localX = rootIndex;
-			if (distanceSq == flt_5A9A44) {
+			if (distanceSq == g_modelMeshZeroFloat) {
 				break;
 			}
 		}

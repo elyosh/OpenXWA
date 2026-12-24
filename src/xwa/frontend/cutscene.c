@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/cutscene.h"
 
 #include "xwa/assets/file_io.h"
@@ -32,7 +34,6 @@ static int g_cutscenePlaybackIndex;
 static int g_cutsceneMoviePending;
 #endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55FAA0
 int Cutscene_LoadTable(char* fileName) {
 	XwaFile* stream;

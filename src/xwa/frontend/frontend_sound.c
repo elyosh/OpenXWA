@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_sound.h"
 #include "aeron/compat/dsound.h"
 #include "aeron/compat/win_types.h"
@@ -292,21 +294,23 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 	return 1;
 }
 
-// FUNCTION: XWA 0x538630
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x538630
 int FrontendSound_LoadSound(AeronVfsRoot root, char* fileName, char* soundName) {
 	return FrontendSound_LoadSoundFile(root, fileName, soundName, 0);
 }
 #else
+// FUNCTION: XWA 0x538630
 int FrontendSound_LoadSound(char* fileName, char* soundName) {
 	return FrontendSound_LoadSoundFile(fileName, soundName, 0);
 }
 #endif
 
-// FUNCTION: XWA 0x538650
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x538650
 int FrontendSound_LoadSoundFile(AeronVfsRoot root, char* fileName, char* soundName, int create3DFlags) {
 #else
+// FUNCTION: XWA 0x538650
 int FrontendSound_LoadSoundFile(char* fileName, char* soundName, int create3DFlags) {
 #endif
 	FrontendSoundBufferRecord record;
@@ -424,12 +428,13 @@ static int DirectSound_FindFormatAndDataChunks(void* riffData, DSWaveFormat** ou
 	return 0;
 }
 
-// FUNCTION: XWA 0x539190
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x539190
 static int DirectSound_LoadFileAndFindAudioData(int unused, AeronVfsRoot root, char* fileName,
 												DSWaveFormat** outFormat, void** outSamples,
 												unsigned int* outSampleBytes) {
 #else
+// FUNCTION: XWA 0x539190
 static int DirectSound_LoadFileAndFindAudioData(int unused, char* fileName, DSWaveFormat** outFormat,
 												void** outSamples, unsigned int* outSampleBytes) {
 #endif
@@ -501,11 +506,12 @@ static int DirectSound_CopyWaveDataToBuffer(IDirectSoundBuffer* buffer, const vo
 	return 1;
 }
 
-// FUNCTION: XWA 0x539000
 #ifdef XWA_MODERN
+// FUNCTION: XWA 0x539000
 IDirectSoundBuffer* DirectSound_LoadWaveBuffer(void* directSound, AeronVfsRoot root, char* fileName,
 											   int create3DFlags) {
 #else
+// FUNCTION: XWA 0x539000
 IDirectSoundBuffer* DirectSound_LoadWaveBuffer(void* directSound, char* fileName, int create3DFlags) {
 #endif
 	IDirectSound* device = (IDirectSound*)directSound;
@@ -1131,7 +1137,6 @@ int FrontendSound_BinarySearchBufferByName(FrontendSoundBufferRecord* records, i
 	return -1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x538F40
 int FrontendSound_FindBufferByName(char* name) {
 	return FrontendSound_BinarySearchBufferByName(g_frontendSoundBuffers, g_frontendSoundBufferCount - 1,
@@ -1162,7 +1167,6 @@ void FrontendSound_InsertSortedBuffer(FrontendSoundBufferRecord* record) {
 	}
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x538EB0
 void FrontendSound_RemoveBufferRecord(int bufferIndex) {
 	int i;

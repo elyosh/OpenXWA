@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/net_transport.h"
 #include "aeron/byte_order.h"
 
@@ -106,7 +108,6 @@ HRESULT AERON_DXAPI DirectPlayCreate(const XwaGuid* providerGuid, XwaDirectPlay4
 									 void* outer);
 #endif
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x52C130
 int Net_PumpIncomingPackets(void) {
 	/*
@@ -1092,8 +1093,14 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 
 // FUNCTION: XWA 0x52EFE0
 int Net_GetHostPlayerId(void) {
-	/* TODO: Reimplement Net_GetHostPlayerId @ 0x52EFE0. */
+#ifdef XWA_MODERN
+	/* TODO: The original returns g_netHostPlayerId. Check what the callers
+	   need without a network session before doing the same here: skirmish
+	   gives the first roster player ID 1 and doesn't set the host ID. */
 	return g_mpRoster[0].playerId;
+#else
+	return g_netHostPlayerId;
+#endif
 }
 
 // FUNCTION: XWA 0x52F170

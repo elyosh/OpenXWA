@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/concourse.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
@@ -59,7 +61,6 @@ enum {
 	CONCOURSE_PLANET_GROUP_ID_BASE = 15009,
 };
 
-// GLOBAL: XWA 0xABC96C
 extern int g_currentCdDisk;
 
 // GLOBAL: XWA 0x7838A4
@@ -96,7 +97,6 @@ int Concourse_FreeBackground(void) {
 	return 1;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55DCA0
 int Concourse_LoadPlanetSprite(int planetId) {
 #ifdef XWA_MODERN

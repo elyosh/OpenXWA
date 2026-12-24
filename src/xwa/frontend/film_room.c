@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/film_room.h"
 
 #include "xwa/assets/file_io.h"
@@ -274,7 +276,6 @@ int FilmRoom_DrawLoadDeleteButtons(void) {
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x573020
 int FilmRoom_Update(int frameCounter) {
 	FrontendRect rect;

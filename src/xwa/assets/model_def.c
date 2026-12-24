@@ -10,7 +10,7 @@
 #include "xwa_runtime/models/tech_ratings.h"
 #endif
 
-#include "model_def_static_data.inc"
+#include "xwa/assets/model_def_static_data.inc"
 
 // GLOBAL: XWA 0x9E9080
 MemoryHandle g_modelFloatHardpointDataHandles[XWA_LOADED_MODEL_COUNT];

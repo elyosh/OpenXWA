@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/config/pilot.h"
 
 #include "xwa/assets/file_io.h"
@@ -36,7 +38,6 @@ const char* const g_defaultPilotNames[40] = {
 	"Zaarin",      "Harkov",    "Tarrak",       "Xizor",      "Guri",
 };
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x528CF0
 int Pilot_CreateNew(const char* pilotName) {
 	int i;

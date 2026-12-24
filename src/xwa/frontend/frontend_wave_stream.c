@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_wave_stream.h"
 
 #include "aeron/log.h"
@@ -61,7 +63,6 @@ static __inline void FrontendWaveStream_FillSilence(void* dst, uint32_t byteCoun
 	memset(dst, 0x80, byteCount);
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558B60
 static unsigned int FrontendWaveStream_EnsureBuffer(void) {
 	unsigned int initialWriteOffset = 0xFFFFFFFFu;

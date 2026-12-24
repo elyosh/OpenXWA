@@ -349,29 +349,17 @@ int MissionSetup_BroadcastGameConfigPacket(void);
 int MissionSetup_BroadcastReadyPlayerRosterPacket(int toPlayerId);
 int MissionSetup_LoadSkirmishFile(const char* fileName, int updateCurrentName);
 int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave);
-#ifdef XWA_MODERN
-int MissionSetup_UpdateSaveSkirmishDialog(void);
-#else
-int MissionSetup_UpdateSaveSkirmishDialog();
-#endif
+int MissionSetup_UpdateSaveSkirmishDialog(int frameCounter);
 int MissionSetup_IsSkirmishSetupValid(void);
 int MissionSetup_DrawMissionDescriptionPanel(void);
 int MissionSetup_DrawPlayerConnectionStats(FrontendRect* rect, int playerId);
 int MissionSetup_DrawUnassignedPlayersPanel(int panelMode);
-#ifdef XWA_MODERN
-int MissionSetup_DrawSkirmishGoalTypePanel(void);
-#else
-int MissionSetup_DrawSkirmishGoalTypePanel();
-#endif
+int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter);
 int MissionSetup_DrawTeamAssignmentPanel(int panelMode);
 int MissionSetup_DrawFlightGroupAssignmentPanel(int panelMode);
 int MissionSetup_DrawSelectedSlotEditPanel(int panelMode);
 int MissionSetup_DrawMissionNavigationPanel(int panelMode);
-#ifdef XWA_MODERN
-int MissionSetup_DrawMissionListPanel(void);
-#else
-int MissionSetup_DrawMissionListPanel();
-#endif
+int MissionSetup_DrawMissionListPanel(int frameCounter);
 int MissionSetup_DrawGameSettingsPanel(void);
 int MissionSetup_DrawMissionTypeControls(void);
 void MissionSetup_BuildBriefingText(char* outText);

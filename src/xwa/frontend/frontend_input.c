@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_input.h"
 
 #include "aeron/compat/mmsystem.h"
@@ -136,7 +138,6 @@ int FrontendMouse_GetRightClick(void) {
 	return g_mouseClickLatch.rightClick;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558210
 int FrontendMouse_GetLeftClickFor(int gateId) {
 	if (g_mouseInputGate == gateId || !g_mouseInputGate) {
@@ -146,7 +147,6 @@ int FrontendMouse_GetLeftClickFor(int gateId) {
 	return 0;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x558230
 int FrontendMouse_GetRightClickFor(int gateId) {
 	if (g_mouseInputGate == gateId || !g_mouseInputGate) {
@@ -187,7 +187,6 @@ int FrontendMouse_GetRightDblClick(void) {
 	return g_mouseClickLatch.rightDblClick;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x55B570
 char Keyboard_PeekChar(void) {
 	if (g_charReadIdx == g_charWriteIdx) {

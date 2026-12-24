@@ -28,7 +28,7 @@
 int g_unusedFlightMapRenderFlag;
 
 const uint16_t g_flightMapIconByObjectType[OBJ_NoAsset_222 + 1] = {
-#include "flight_map_icons.inc"
+#include "xwa/flight/flight_map_icons.inc"
 };
 
 // FUNCTION: XWA 0x49F540

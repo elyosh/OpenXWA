@@ -95,7 +95,7 @@ extern DirectionalLight g_directionalLights[8];
  * come from a backdrop. Kept outside the recovered light layout. */
 extern int16_t g_directionalLightBackdropIndices[8];
 #endif
-extern const float flt_5A9F54;
+extern const float g_lightDirQ15ToFloatScale;
 extern int g_objectPointLightCount;
 extern PointLight g_objectPointLights[XWA_OBJECT_POINT_LIGHT_COUNT];
 extern int g_scenePointLightCount;

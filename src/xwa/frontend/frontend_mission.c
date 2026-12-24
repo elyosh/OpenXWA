@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #include "xwa/frontend/frontend_mission.h"
 
 #include "aeron/aeron.h"
@@ -60,7 +62,6 @@ static __inline unsigned int FrontendMission_ConvertLegacyDelayValue(unsigned in
 	return (value >> 1) + 106;
 }
 
-// FLAGS: /O2 /G6
 // FUNCTION: XWA 0x56BAB0
 int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission) {
 	unsigned int flightGroupIndex;
@@ -328,10 +329,12 @@ int FrontendMission_Localize(FrontendMission* mission, FrontendBriefingContent* 
 	int i;
 	unsigned int cursor;
 
+#ifdef XWA_MODERN
 	if (mission != NULL) {
 		XwaMissionFile_KeepFlightGroupNames(mission->flightGroups, sizeof mission->flightGroups[0],
 											mission->flightGroupCount);
 	}
+#endif
 	if (!Linez_IsLoaded()) {
 		return 0;
 	}
