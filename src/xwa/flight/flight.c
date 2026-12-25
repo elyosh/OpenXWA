@@ -12194,8 +12194,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				if (!g_padlockMouseLookIgnoreNextDelta && (g_dinputMouseState.lX || g_dinputMouseState.lY)) {
 #ifdef XWA_MODERN
 					int scale =
-						(Xwa_Abs32(g_dinputMouseState.lX) > 85 || Xwa_Abs32(g_dinputMouseState.lY) > 85) ? 40
-																										 : 15;
+						(abs(g_dinputMouseState.lX) > 85 || abs(g_dinputMouseState.lY) > 85) ? 40 : 15;
 					g_players[playerIdx].lookYawOffset = (int16_t)(g_players[playerIdx].lookYawOffset +
 																   scale * (int16_t)g_dinputMouseState.lX);
 					g_players[playerIdx].lookPitchOffset =
@@ -12602,10 +12601,10 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 			if (g_players[playerIdx].mapCameraState) {
 #ifdef XWA_MODERN
-				if (Xwa_Abs32((int16_t)g_scaledInputYaw) < 128) {
+				if (abs((int16_t)g_scaledInputYaw) < 128) {
 					g_scaledInputYaw = 0;
 				}
-				if (Xwa_Abs32((int16_t)g_scaledInputPitch) < 48) {
+				if (abs((int16_t)g_scaledInputPitch) < 48) {
 					g_scaledInputPitch = 0;
 				}
 #else

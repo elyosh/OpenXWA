@@ -4185,7 +4185,7 @@ int Yard_IsObjectTypeVisibleForCurrentCourseState(ObjectTypeId objectType) {
 
 static __inline int Yard_AbsObjectIndexDelta(unsigned int leftObjIdx, unsigned int rightObjIdx) {
 #ifdef XWA_MODERN
-	return Xwa_Abs32((int)(leftObjIdx - rightObjIdx));
+	return abs((int)(leftObjIdx - rightObjIdx));
 #else
 	return abs((int)(leftObjIdx - rightObjIdx));
 #endif
@@ -4823,8 +4823,8 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 					}
 				} else if (g_yardChallengeMode > 2 && g_yardChallengeMode <= 7 &&
-						   Xwa_Abs32(prevCourseState -
-									 g_yardContext.playerChallengeStates[playerIdx].courseState) > 1) {
+						   abs(prevCourseState - g_yardContext.playerChallengeStates[playerIdx].courseState) >
+							   1) {
 					penaltyLevel = 2;
 				}
 

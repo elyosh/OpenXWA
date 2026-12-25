@@ -3,13 +3,6 @@
 
 #include <stdint.h>
 
-static inline int Xwa_Abs32(int value) {
-	int32_t signMask;
-
-	signMask = (int32_t)value >> 31;
-	return (int)(((uint32_t)value ^ (uint32_t)signMask) - (uint32_t)signMask);
-}
-
 static inline int Xwa_IsProjectedCoordSigned16(int value) {
 	int32_t highWord;
 

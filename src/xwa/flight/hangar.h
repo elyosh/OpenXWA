@@ -134,8 +134,8 @@ void Hangar_PopulateProvingGroundMenu(int level);
 void Hangar_BuildCraftSelectMenu(void);
 void Hangar_BuildCounterSelectMenu(void);
 ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType);
-void Hangar_FormatCountermeasureName(int16_t cmTypeId, char* outBuf);
-void Hangar_FormatBeamSystemName(int16_t beamTypeId, char* outBuf);
+void Hangar_FormatCountermeasureName(uint16_t cmTypeId, char* outBuf);
+void Hangar_FormatBeamSystemName(uint16_t beamTypeId, char* outBuf);
 void Hangar_RenderReadyScreen(void);
 
 /* Hangar-TU globals with non-hangar names (grouped in the hangar data block). */

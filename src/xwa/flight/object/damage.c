@@ -25,6 +25,7 @@
 #endif
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -1308,8 +1309,8 @@ void Damage_QueueCraftBillboards(uint16_t objectIndex) {
 							matrixR1Z = -matrixR1Z;
 						}
 #else
-						matrixR0Z = Xwa_Abs32(matrixR0Z);
-						matrixR1Z = Xwa_Abs32(matrixR1Z);
+						matrixR0Z = abs(matrixR0Z);
+						matrixR1Z = abs(matrixR1Z);
 #endif
 						if (matrixR0Z < matrixR1Z) {
 							matrixX = g_objViewMat_R0_X;

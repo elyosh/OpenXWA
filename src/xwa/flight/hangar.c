@@ -115,14 +115,6 @@ typedef struct HangarDroidRouteNode {
 	int nextNode[6];
 } HangarDroidRouteNode;
 
-static __inline int Hangar_Abs32(int value) {
-#ifdef XWA_MODERN
-	return Xwa_Abs32(value);
-#else
-	return abs(value);
-#endif
-}
-
 // GLOBAL: XWA 0x5A957C
 float g_hangarAngleToRadians = 0.000095873722f;
 // GLOBAL: XWA 0x5A95AC
@@ -374,261 +366,6 @@ int Hangar_FilmReadSceneObjectState(void) {
 	Film_ReadBytes(&g_hangarLaunchMirrorAttachOffsets, sizeof(g_hangarLaunchMirrorAttachOffsets));
 	Film_ReadBytes(&g_hangarReturnToFlightAvailable, sizeof(g_hangarReturnToFlightAvailable));
 	return 1;
-}
-
-static const char* Hangar_GetReadyWarheadName(uint16_t warheadType) {
-	const char* label;
-
-	label = NULL;
-	if (warheadType >= OBJ_WarheadTorpedo && warheadType < OBJ_WarheadTorpedo + 16) {
-		label = g_strWarheadNames[warheadType - OBJ_WarheadTorpedo];
-	}
-	return label != NULL ? label : g_strHangarMiscStrings[HANGAR_MISC_WARHEAD_NONE];
-}
-
-static uint16_t Hangar_CountReadyWarheads(const CraftData* craft, ModelDefIndex modelIndex,
-										  unsigned int launcherIdx) {
-	uint8_t firstSlot;
-	uint8_t lastSlot;
-	uint16_t total;
-
-	if (modelIndex == 0xffffu) {
-		return 0;
-	}
-
-	firstSlot = g_modelDefs[modelIndex].warheadLauncherFirstSlot[launcherIdx];
-	lastSlot = g_modelDefs[modelIndex].warheadLauncherLastSlot[launcherIdx];
-	total = 0;
-	if (firstSlot <= lastSlot) {
-		uint8_t slotIdx;
-
-		for (slotIdx = firstSlot; slotIdx <= lastSlot; ++slotIdx) {
-			total = (uint16_t)(total + craft->warheadData[slotIdx].count);
-		}
-	}
-	return total;
-}
-
-static void Hangar_DrawReadyWarheadLine(const CraftData* craft, ModelDefIndex modelIndex,
-										unsigned int launcherIdx, int16_t y, char* buffer) {
-	uint16_t warheadType;
-	uint16_t count;
-
-	warheadType = craft->warheadSlotTypeIds[launcherIdx];
-	if (warheadType == 0) {
-		return;
-	}
-
-	count = Hangar_CountReadyWarheads(craft, modelIndex, launcherIdx);
-	strcpy(buffer, Hangar_GetReadyWarheadName(warheadType));
-	strcat(buffer, ": ");
-	FlightText_SetCursor(15, y);
-	FlightText_SetColor(0x36u);
-	FlightText_DrawString(buffer);
-	FlightText_SetColor(0x3au);
-	FlightText_DrawDecimalNumber(count, 3u, 1u);
-}
-
-static void Hangar_FormatReadySourceStatus(char* buffer) {
-	ObjectRecord* sourceObj;
-	CraftData* craft;
-	const char* fgName;
-
-	sourceObj = &g_objectTable[g_hangarSourceObjIdx];
-	craft = sourceObj->mobj->pCraft;
-	fgName = g_missionFlightGroups[sourceObj->flightGroupIdx].fg.name;
-	(void)GetModelDefIndexFromType(sourceObj->objectType);
-
-	buffer[0] = '\0';
-	if (craft->craftState == CRAFT_STATE_ENTERING_HYPERSPACE) {
-		sprintf(buffer, "%s %s", fgName, g_strHangarMiscStrings[HANGAR_MISC_ENTERING_HYPERSPACE]);
-	} else if (craft->craftState == CRAFT_STATE_LEAVING_HYPERSPACE) {
-		sprintf(buffer, "%s %s", fgName, g_strHangarMiscStrings[HANGAR_MISC_LEAVING_HYPERSPACE]);
-	} else if (craft->craftState == CRAFT_STATE_IN_HYPERSPACE) {
-		sprintf(buffer, "%s %s", fgName, g_strHangarMiscStrings[HANGAR_MISC_IN_HYPERSPACE]);
-	} else {
-		AiController* ai;
-
-		ai = pai_GetEffectiveAIController(craft);
-		if (strcmp(g_planTable[ai->pendingPlanId].name, "hyperspacepln") == 0) {
-			if (ai->maneuverPhase) {
-				sprintf(buffer, "%s %s %d %s", fgName,
-						g_strHangarMiscStrings[HANGAR_MISC_HYPERSPACE_IN_SECONDS1], ai->aiPlanState,
-						g_strHangarMiscStrings[HANGAR_MISC_SECONDS]);
-			} else {
-				sprintf(buffer, "%s %d", fgName, ai->aiPlanState);
-			}
-		}
-	}
-
-	if ((uint32_t)craft->hullDamage < MATH2_longfraction(craft->hullMax, 0x8000u)) {
-		if (craft->shieldFront == 0 && craft->shieldRear == 0) {
-			sprintf(buffer, "%s %s %s", fgName, g_strHangarMiscStrings[HANGAR_MISC_WARNING],
-					g_strHangarMiscStrings[HANGAR_MISC_HAS_HULL_DAMAGE]);
-			if (!g_hangarHullDamageWarningPlayed) {
-				fsfx_PlaySound(2639, 0xffffu, g_localPlayer);
-				g_hangarHullDamageWarningPlayed = 1;
-			}
-		}
-	} else {
-		strcpy(buffer, g_strHangarMiscStrings[HANGAR_MISC_EVACUATE]);
-		if (!g_hangarEvacuateWarningPlayed) {
-			fsfx_PlaySound(2640, 0xffffu, g_localPlayer);
-			g_hangarEvacuateWarningPlayed = 1;
-		}
-	}
-}
-
-static void Hangar_DrawReadyCraftPanel(void) {
-	char buffer[52];
-	char systemName[52];
-	int16_t lineStep;
-	ModelDefIndex modelIndex;
-	CraftData* craft;
-	HANGAR_HUD_PANE_PUSH(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
-
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset(dstX, dstY);
-	} else {
-		FlightSw_SetRenderTarget(g_hudCmdTexPixels, g_hudCmdPanelWidth, (unsigned int)g_hudCmdPanelHeight,
-								 g_hudCmdPanelWidth * g_flight16bppBytesPerPixel);
-	}
-
-	FlightText_SetClipRect(0, 0, (uint16_t)g_hudCmdPanelWidth, (uint16_t)g_hudCmdPanelHeight);
-	FlightText_SetFontTier(0);
-	FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
-	FlightText_SetShadowEnabled(0);
-	lineStep = (int16_t)((g_useHardware3D ? g_flightFontScale : g_flightFontLineHeight) + 1);
-	g_curCraft = g_objectTable[g_hangarPlayerObjIdx].mobj->pCraft;
-	craft = g_curCraft;
-
-	if (!g_useHardware3D) {
-		g_flightFillClipRectFn();
-	}
-
-	buffer[0] = '\0';
-	modelIndex = GetModelDefIndexFromType(g_objectTable[g_players[g_localPlayer].objectIndex].objectType);
-	if (modelIndex != 0xffffu) {
-		strcpy(buffer, g_strHangarMiscStrings[HANGAR_MISC_YOUR_CRAFT]);
-		strcat(buffer, g_modelDefs[modelIndex].longName);
-	}
-	FlightText_SetCursor(0, 16);
-	FlightText_SetColor(0x3au);
-	FlightText_DrawStringCentered(buffer);
-
-	Hangar_DrawReadyWarheadLine(craft, modelIndex, 0, (int16_t)(g_hudCmdPanelHeight - lineStep), buffer);
-	Hangar_DrawReadyWarheadLine(craft, modelIndex, 1, (int16_t)(g_hudCmdPanelHeight - 2 * lineStep), buffer);
-
-	Hangar_FormatBeamSystemName((int16_t)craft->beamTypeId, systemName);
-	if (craft->beamTypeId != 0) {
-		FlightText_SetColor(0x36u);
-		strcpy(buffer, g_strHangarMiscStrings[HANGAR_MISC_BEAM_SYSTEM]);
-		FlightText_SetCursor((int16_t)(g_hudCmdPanelWidth / 2 - 16),
-							 (int16_t)(g_hudCmdPanelHeight - 2 * lineStep));
-		FlightText_DrawString(buffer);
-		FlightText_SetColor(0x3au);
-		strcpy(buffer, systemName);
-		FlightText_DrawString(buffer);
-	}
-
-	Hangar_FormatCountermeasureName((int16_t)craft->cmTypeId, systemName);
-	if (craft->cmTypeId != 0) {
-		FlightText_SetColor(0x36u);
-		strcpy(buffer, g_strHangarMiscStrings[HANGAR_MISC_DEFENSE_SYSTEM]);
-		FlightText_SetCursor((int16_t)(g_hudCmdPanelWidth / 2 - 16),
-							 (int16_t)(g_hudCmdPanelHeight - lineStep));
-		FlightText_DrawString(buffer);
-		FlightText_SetColor(0x3au);
-		strcpy(buffer, systemName);
-		FlightText_DrawString(buffer);
-	}
-
-	if (g_hangarSourceObjIdx != 0xffff) {
-		Hangar_FormatReadySourceStatus(buffer);
-		FlightText_SetCursor(0, 0);
-		FlightText_SetColor(0x4au);
-		FlightText_DrawStringCentered(buffer);
-	}
-
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset(0, 0);
-	} else {
-		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-		Blit16ToFlightSurface(g_hudCmdTexPixels, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)dstX,
-							  (uint16_t)dstY, (uint16_t)g_hudCmdPanelWidth, (uint16_t)g_hudCmdPanelHeight,
-							  (uint16_t)(g_flight16bppBytesPerPixel * g_hudCmdPanelWidth));
-	}
-	HANGAR_HUD_PANE_POP();
-}
-
-static void Hangar_FinishReadyScreenFrame(void) {
-	if (g_useHardware3D) {
-		RenderScene_Initialize(1);
-		FlightText_FlushQueue();
-		RenderScene_DrawVisibleFaces();
-		RenderScene_End3D();
-	}
-
-	if (g_flightConfPowerVr && g_useHardware3D) {
-		Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
-		RenderScene_DrawVisibleFaces();
-		RenderScene_End3D();
-	}
-
-	FlightDisplay_Flip();
-	if (g_useHardware3D) {
-		RenderScene_ClearFrameBuffers();
-		Math_SetFpuSinglePrecisionMode();
-		return;
-	}
-
-	FlightDisplay_BlitRenderSurface();
-	Math_SetFpuSinglePrecisionMode();
-}
-
-static void Hangar_UpdateReadyAutoCamera(PlayerData* player) {
-	if (g_hangarCamFocusObj != 0xffff) {
-		ObjectRecord* playerObj;
-		ObjectRecord* focusObj;
-
-		playerObj = &g_objectTable[g_hangarPlayerObjIdx];
-		focusObj = &g_objectTable[g_hangarCamFocusObj];
-		trig2_ctop(playerObj->world_x - focusObj->world_x, playerObj->world_y - focusObj->world_y,
-				   playerObj->world_z - focusObj->world_z);
-		if (g_hangarCamFocusObj == g_hangarRoofCraneState.objectIdx) {
-#ifdef XWA_MODERN
-			/* The crane can move along any axis, so the camera follows it on
-			   all three axes, not only on X. */
-			if (XwaHangars_IsActive()) {
-				XwaHangarScene_FollowCrane(&player->viewState.savedTargetX, &player->viewState.savedTargetY,
-										   &player->viewState.savedTargetZ);
-			} else {
-				player->viewState.savedTargetX = focusObj->world_x;
-			}
-#else
-			player->viewState.savedTargetX = focusObj->world_x;
-#endif
-		} else {
-			double angleRadians;
-
-			angleRadians = (double)trig2_xyangle * 0.000095873722;
-			player->viewState.savedTargetX = focusObj->world_x - (int)(sin(angleRadians) * 150.0);
-			player->viewState.savedTargetY = focusObj->world_y - (int)(cos(angleRadians) * 150.0);
-			if (focusObj->objectType == OBJ_WorkDroid1) {
-				player->viewState.savedTargetZ = focusObj->world_z - 10;
-			}
-		}
-	}
-
-	trig2_ctop(g_objectTable[g_hangarPlayerObjIdx].world_x - player->viewState.savedTargetX,
-			   g_objectTable[g_hangarPlayerObjIdx].world_y - player->viewState.savedTargetY,
-			   g_objectTable[g_hangarPlayerObjIdx].world_z - player->viewState.savedTargetZ);
-	player->viewState.viewRoll = 0;
-	player->viewState.viewPitch = targetPitch;
-	player->viewState.viewYaw = trig2_xyangle;
-	FVIEW_BuildCameraOrient(player->viewState.viewRoll, (int16_t)player->viewState.viewPitch,
-							(int16_t)player->viewState.viewYaw, 0, (int16_t)player->viewState.hudAimX,
-							(int16_t)player->viewState.hudAimY, NULL, -1);
 }
 
 // FUNCTION: XWA 0x457C20
@@ -2287,23 +2024,74 @@ void Hangar_LaunchPlayerCraft(void) {
 
 // FUNCTION: XWA 0x4598E0
 void Hangar_RenderReadyScreen(void) {
-	PlayerData* player;
+	char text[52];
+	char systemName[52];
 	int shouldRender;
+	uint16_t lineHeight;
+	int16_t panelWidth;
+	int16_t panelHeight;
+	uint16_t modelIndex;
+	uint16_t typeId;
+	uint16_t warheadCount;
+	uint16_t slot;
+	uint16_t lastSlot;
+	CraftData* sourceCraft;
+	AiController* ai;
 
 	Math_SetFpuSinglePrecisionMode();
-	player = &g_players[g_localPlayer];
-	Mission_SetActiveRegionObjectRanges(player->regionIndex);
+	Mission_SetActiveRegionObjectRanges(g_players[g_localPlayer].regionIndex);
 
 	if (g_hangarAutoCam) {
-		Hangar_UpdateReadyAutoCamera(player);
+		if (g_hangarCamFocusObj != 0xffff) {
+			trig2_ctop(
+				g_objectTable[g_hangarPlayerObjIdx].world_x - g_objectTable[g_hangarCamFocusObj].world_x,
+				g_objectTable[g_hangarPlayerObjIdx].world_y - g_objectTable[g_hangarCamFocusObj].world_y,
+				g_objectTable[g_hangarPlayerObjIdx].world_z - g_objectTable[g_hangarCamFocusObj].world_z);
+			if (g_hangarCamFocusObj == g_hangarRoofCraneState.objectIdx) {
+#ifdef XWA_MODERN
+				/* The crane can move along any axis, so the camera follows it on
+				   all three axes, not only on X. */
+				if (XwaHangars_IsActive()) {
+					XwaHangarScene_FollowCrane(&g_players[g_localPlayer].viewState.savedTargetX,
+											   &g_players[g_localPlayer].viewState.savedTargetY,
+											   &g_players[g_localPlayer].viewState.savedTargetZ);
+				} else
+#endif
+					g_players[g_localPlayer].viewState.savedTargetX =
+						g_objectTable[g_hangarCamFocusObj].world_x;
+			} else {
+				g_players[g_localPlayer].viewState.savedTargetX =
+					g_objectTable[g_hangarCamFocusObj].world_x -
+					(int)(sin(trig2_xyangle * g_hangarAngleToRadians) * 150.0);
+				g_players[g_localPlayer].viewState.savedTargetY =
+					g_objectTable[g_hangarCamFocusObj].world_y -
+					(int)(cos(trig2_xyangle * g_hangarAngleToRadians) * 150.0);
+				if (g_objectTable[g_hangarCamFocusObj].objectType == OBJ_WorkDroid1) {
+					g_players[g_localPlayer].viewState.savedTargetZ =
+						g_objectTable[g_hangarCamFocusObj].world_z - 10;
+				}
+			}
+		}
+
+		trig2_ctop(
+			g_objectTable[g_hangarPlayerObjIdx].world_x - g_players[g_localPlayer].viewState.savedTargetX,
+			g_objectTable[g_hangarPlayerObjIdx].world_y - g_players[g_localPlayer].viewState.savedTargetY,
+			g_objectTable[g_hangarPlayerObjIdx].world_z - g_players[g_localPlayer].viewState.savedTargetZ);
+		g_players[g_localPlayer].viewState.viewRoll = 0;
+		g_players[g_localPlayer].viewState.viewPitch = targetPitch;
+		g_players[g_localPlayer].viewState.viewYaw = trig2_xyangle;
+		FVIEW_BuildCameraOrient(
+			g_players[g_localPlayer].viewState.viewRoll, g_players[g_localPlayer].viewState.viewPitch,
+			g_players[g_localPlayer].viewState.viewYaw, 0, g_players[g_localPlayer].viewState.hudAimX,
+			g_players[g_localPlayer].viewState.hudAimY, NULL, -1);
 	} else {
 		FlightView_UpdatePlayerCamera(g_localPlayer);
 	}
 
 	shouldRender = 0;
-	if (g_filmPlaybackMode && (uint8_t)g_pauseState > 2u) {
-		g_pauseState++;
-		if ((uint8_t)g_pauseState > 9u) {
+	if (g_filmPlaybackMode && g_pauseState > 2) {
+		++g_pauseState;
+		if (g_pauseState > 9) {
 			shouldRender = 1;
 			g_pauseState = 3;
 		}
@@ -2311,25 +2099,223 @@ void Hangar_RenderReadyScreen(void) {
 		shouldRender = 1;
 	}
 
-	if (!shouldRender) {
-		Math_SetFpuSinglePrecisionMode();
-		return;
-	}
+	if (shouldRender) {
+#ifdef XWA_MODERN
+		XwaSnapshotHud_BeginClassicFrame();
+#endif
+		Hangar_RenderScene();
+		if (!g_useHardware3D) {
+			FlightSurface_Lock();
+		}
+		Hud_DrawFilmRecordingIndicator();
+		if (!g_useHardware3D) {
+			FlightSurface_Unlock();
+		}
+
+		if (g_players[g_localPlayer].hudEnabled) {
+			if (!g_players[g_localPlayer].regionSessionId && !g_flightMissionEndPending &&
+				!g_players[g_localPlayer].viewState.externalCameraActive) {
+				if (!g_useHardware3D) {
+					FlightSurface_Lock();
+				}
+
+				if (g_provingGroundsModeActive) {
+					Hangar_DrawProvingGroundStatusPanel();
+				} else {
+					HANGAR_HUD_PANE_PUSH(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth,
+										 g_hudCmdPanelHeight);
+					if (!g_useHardware3D) {
+						FlightSw_SetRenderTarget(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight,
+												 g_hudCmdPanelWidth * g_flight16bppBytesPerPixel);
+					} else {
+						FlightText_SetRenderOffset(dstX, dstY);
+					}
+					FlightText_SetClipRect(0, 0, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
+					FlightText_SetFontTier(0);
+					FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
+					FlightText_SetShadowEnabled(0);
+					lineHeight = g_flightFontScale;
+					g_curCraft = g_objectTable[g_hangarPlayerObjIdx].mobj->pCraft;
+					if (!g_useHardware3D) {
+						lineHeight = g_flightFontLineHeight;
+					}
+					++lineHeight;
+					panelWidth = g_hudCmdPanelWidth;
+					panelHeight = g_hudCmdPanelHeight;
+					if (!g_useHardware3D) {
+						g_flightFillClipRectFn();
+					}
 
 #ifdef XWA_MODERN
-	XwaSnapshotHud_BeginClassicFrame();
+					/* The exe draws random bytes when the craft has no model. */
+					text[0] = '\0';
 #endif
-	Hangar_RenderScene();
-	if (!g_useHardware3D) {
-		FlightSurface_Lock();
-	}
-	Hud_DrawFilmRecordingIndicator();
-	if (!g_useHardware3D) {
-		FlightSurface_Unlock();
-	}
+					modelIndex = GetModelDefIndexFromType(
+						g_objectTable[g_players[g_localPlayer].objectIndex].objectType);
+					if (modelIndex != 0xffff) {
+						strcpy(text, g_strHangarMiscStrings[HANGAR_MISC_YOUR_CRAFT]);
+						strcat(text, g_modelDefs[modelIndex].longName);
+					}
+					FlightText_SetCursor(0, 16);
+					FlightText_SetColor(0x3a);
+					FlightText_DrawStringCentered(text);
 
-	if (!player->hudEnabled) {
-		if (g_filmPlaybackMode) {
+					typeId = g_curCraft->warheadSlotTypeIds[0];
+					if (typeId > 0) {
+						warheadCount = 0;
+						lastSlot = g_modelDefs[modelIndex].warheadLauncherLastSlot[0];
+						for (slot = g_modelDefs[modelIndex].warheadLauncherFirstSlot[0]; slot <= lastSlot;
+							 ++slot) {
+							warheadCount += g_curCraft->warheadData[slot].count;
+						}
+						strcpy(text, g_strWarheadNamesPlural[typeId - OBJ_WarheadTorpedo]);
+						strcat(text, ": ");
+						FlightText_SetCursor(15, panelHeight - lineHeight);
+						FlightText_SetColor(0x36);
+						FlightText_DrawString(text);
+						FlightText_SetColor(0x3a);
+						FlightText_DrawDecimalNumber(warheadCount, 3, 1);
+					}
+
+					typeId = g_curCraft->warheadSlotTypeIds[1];
+					if (typeId > 0) {
+						warheadCount = 0;
+						lastSlot = g_modelDefs[modelIndex].warheadLauncherLastSlot[1];
+						for (slot = g_modelDefs[modelIndex].warheadLauncherFirstSlot[1]; slot <= lastSlot;
+							 ++slot) {
+							warheadCount += g_curCraft->warheadData[slot].count;
+						}
+						strcpy(text, g_strWarheadNamesPlural[typeId - OBJ_WarheadTorpedo]);
+						strcat(text, ": ");
+						FlightText_SetCursor(15, panelHeight - 2 * lineHeight);
+						FlightText_SetColor(0x36);
+						FlightText_DrawString(text);
+						FlightText_SetColor(0x3a);
+						FlightText_DrawDecimalNumber(warheadCount, 3, 1);
+					}
+
+					typeId = g_curCraft->beamTypeId;
+					Hangar_FormatBeamSystemName(typeId, systemName);
+					if (typeId > 0) {
+						FlightText_SetColor(0x36);
+						strcpy(text, g_strHangarMiscStrings[HANGAR_MISC_BEAM_SYSTEM]);
+						FlightText_SetCursor(panelWidth / 2 - 16, panelHeight - 2 * lineHeight);
+						FlightText_DrawString(text);
+						FlightText_SetColor(0x3a);
+						strcpy(text, systemName);
+						FlightText_DrawString(text);
+					}
+
+					typeId = g_curCraft->cmTypeId;
+					Hangar_FormatCountermeasureName(typeId, systemName);
+					if (typeId > 0) {
+						FlightText_SetColor(0x36);
+						strcpy(text, g_strHangarMiscStrings[HANGAR_MISC_DEFENSE_SYSTEM]);
+						FlightText_SetCursor(panelWidth / 2 - 16, panelHeight - lineHeight);
+						FlightText_DrawString(text);
+						FlightText_SetColor(0x3a);
+						strcpy(text, systemName);
+						FlightText_DrawString(text);
+					}
+
+					if (g_hangarSourceObjIdx != 0xffff) {
+						sourceCraft = g_objectTable[g_hangarSourceObjIdx].mobj->pCraft;
+						GetModelDefIndexFromType(g_objectTable[g_hangarSourceObjIdx].objectType);
+						strcpy(text, "");
+						switch (sourceCraft->craftState) {
+							case CRAFT_STATE_ENTERING_HYPERSPACE:
+								sprintf(
+									text, "%s %s",
+									g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx].flightGroupIdx]
+										.fg.name,
+									g_strHangarMiscStrings[HANGAR_MISC_ENTERING_HYPERSPACE]);
+								break;
+							case CRAFT_STATE_LEAVING_HYPERSPACE:
+								sprintf(
+									text, "%s %s",
+									g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx].flightGroupIdx]
+										.fg.name,
+									g_strHangarMiscStrings[HANGAR_MISC_LEAVING_HYPERSPACE]);
+								break;
+							case CRAFT_STATE_IN_HYPERSPACE:
+								sprintf(
+									text, "%s %s",
+									g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx].flightGroupIdx]
+										.fg.name,
+									g_strHangarMiscStrings[HANGAR_MISC_IN_HYPERSPACE]);
+								break;
+							default:
+								ai = pai_GetEffectiveAIController(sourceCraft);
+								if (strcmp(g_planTable[ai->pendingPlanId].name, "hyperspacepln") == 0) {
+									if (!ai->maneuverPhase) {
+#ifdef XWA_MODERN
+										/* The exe also passes ai->aiPlanState before the text, so its
+										   "%s" reads a number as a string pointer. */
+										sprintf(text, "%s %s",
+												g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx]
+																		  .flightGroupIdx]
+													.fg.name,
+												g_strHangarMiscStrings[HANGAR_MISC_MOVING_TO_JUMPPOINT]);
+#else
+										sprintf(text, "%s %s",
+												g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx]
+																		  .flightGroupIdx]
+													.fg.name,
+												ai->aiPlanState,
+												g_strHangarMiscStrings[HANGAR_MISC_MOVING_TO_JUMPPOINT]);
+#endif
+									} else {
+										sprintf(text, "%s %s %d %s",
+												g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx]
+																		  .flightGroupIdx]
+													.fg.name,
+												g_strHangarMiscStrings[HANGAR_MISC_HYPERSPACE_IN_SECONDS1],
+												ai->aiPlanState, g_strHangarMiscStrings[HANGAR_MISC_SECONDS]);
+									}
+								}
+								break;
+						}
+
+						if ((uint32_t)sourceCraft->hullDamage >=
+							MATH2_longfraction(sourceCraft->hullMax, 0x8000)) {
+							strcpy(text, g_strHangarMiscStrings[HANGAR_MISC_EVACUATE]);
+							if (!g_hangarEvacuateWarningPlayed) {
+								fsfx_PlaySound(2640, 0xffff, g_localPlayer);
+								g_hangarEvacuateWarningPlayed = 1;
+							}
+						} else if (!sourceCraft->shieldFront && !sourceCraft->shieldRear) {
+							sprintf(text, "%s %s %s",
+									g_missionFlightGroups[g_objectTable[g_hangarSourceObjIdx].flightGroupIdx]
+										.fg.name,
+									g_strHangarMiscStrings[HANGAR_MISC_WARNING],
+									g_strHangarMiscStrings[HANGAR_MISC_HAS_HULL_DAMAGE]);
+							if (!g_hangarHullDamageWarningPlayed) {
+								fsfx_PlaySound(2639, 0xffff, g_localPlayer);
+								g_hangarHullDamageWarningPlayed = 1;
+							}
+						}
+						FlightText_SetCursor(0, 0);
+						FlightText_SetColor(0x4a);
+						FlightText_DrawStringCentered(text);
+					}
+
+					if (!g_useHardware3D) {
+						FlightSw_SetRenderTarget(NULL, 320, 200, 0);
+						Blit16ToFlightSurface(g_hudCmdTexPixels, g_flightColorEscapeBypassChar, 0, 0, dstX,
+											  dstY, g_hudCmdPanelWidth, g_hudCmdPanelHeight,
+											  (uint16_t)(g_hudCmdPanelWidth * g_flight16bppBytesPerPixel));
+					} else {
+						FlightText_SetRenderOffset(0, 0);
+					}
+					HANGAR_HUD_PANE_POP();
+				}
+
+				Hangar_DrawMenu();
+				if (!g_useHardware3D) {
+					FlightSurface_Unlock();
+				}
+			}
+		} else if (g_filmPlaybackMode) {
 			if (!g_useHardware3D) {
 				FlightSurface_Lock();
 			}
@@ -2343,29 +2329,29 @@ void Hangar_RenderReadyScreen(void) {
 #ifdef XWA_MODERN
 		XwaSnapshotHud_EndClassicFrame();
 #endif
-		Hangar_FinishReadyScreenFrame();
-		return;
-	}
 
-	if (!player->regionSessionId && !g_flightMissionEndPending && !player->viewState.externalCameraActive) {
-		if (!g_useHardware3D) {
-			FlightSurface_Lock();
+		if (g_useHardware3D) {
+			RenderScene_Initialize(1);
+			FlightText_FlushQueue();
+			RenderScene_DrawVisibleFaces();
+			if (g_useHardware3D) {
+				RenderScene_End3D();
+			}
 		}
-		if (g_provingGroundsModeActive) {
-			Hangar_DrawProvingGroundStatusPanel();
+		if (g_flightConfPowerVr && g_useHardware3D) {
+			Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
+			RenderScene_DrawVisibleFaces();
+			RenderScene_End3D();
+		}
+
+		FlightDisplay_Flip();
+		if (g_useHardware3D) {
+			RenderScene_ClearFrameBuffers();
 		} else {
-			Hangar_DrawReadyCraftPanel();
-		}
-		Hangar_DrawMenu();
-		if (!g_useHardware3D) {
-			FlightSurface_Unlock();
+			FlightDisplay_BlitRenderSurface();
 		}
 	}
-
-#ifdef XWA_MODERN
-	XwaSnapshotHud_EndClassicFrame();
-#endif
-	Hangar_FinishReadyScreenFrame();
+	Math_SetFpuSinglePrecisionMode();
 }
 
 // FUNCTION: XWA 0x4596C0
@@ -5683,8 +5669,8 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 			ObjectRecord* playerObj;
 
 			playerObj = &objectTable[playerObjIdx];
-			if (Hangar_Abs32(objectTable[objectIdx].world_x - playerObj->world_x) < 400 &&
-				Hangar_Abs32(objectTable[objectIdx].world_y - playerObj->world_y) < 400) {
+			if (abs(objectTable[objectIdx].world_x - playerObj->world_x) < 400 &&
+				abs(objectTable[objectIdx].world_y - playerObj->world_y) < 400) {
 				g_hangarSceneObjects[sceneIdx].moveState = 2;
 				if (sceneIdx == 0) {
 					ObjectRecord* launchRef;
@@ -5700,8 +5686,8 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 					launchRef = &objectTable[g_launchRefObjIdx];
 					g_hangarSceneObjects[sceneIdx].targetWorldX = launchRef->world_x - 1440;
 					g_hangarSceneObjects[sceneIdx].targetWorldY = launchRef->world_y + 960;
-					if (Hangar_Abs32(objectTable[objectIdx].world_x - playerObj->world_x) < 100 &&
-						Hangar_Abs32(objectTable[objectIdx].world_y - playerObj->world_y) < 100) {
+					if (abs(objectTable[objectIdx].world_x - playerObj->world_x) < 100 &&
+						abs(objectTable[objectIdx].world_y - playerObj->world_y) < 100) {
 						fsfx_PlaySound(124, objectIdx, (unsigned int)g_localPlayer);
 					}
 					fsfx_PlaySound(123, objectIdx, (unsigned int)g_localPlayer);
@@ -5713,10 +5699,8 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 		if (g_hangarSceneObjects[sceneIdx].moveState != 0) {
 			if ((unsigned int)g_hangarSceneObjects[sceneIdx].moveState > 0u &&
 				(unsigned int)g_hangarSceneObjects[sceneIdx].moveState <= 2u) {
-				if (Hangar_Abs32(objectTable[objectIdx].world_x -
-								 g_hangarSceneObjects[sceneIdx].targetWorldX) <= 50 &&
-					Hangar_Abs32(objectTable[objectIdx].world_y -
-								 g_hangarSceneObjects[sceneIdx].targetWorldY) <= 50) {
+				if (abs(objectTable[objectIdx].world_x - g_hangarSceneObjects[sceneIdx].targetWorldX) <= 50 &&
+					abs(objectTable[objectIdx].world_y - g_hangarSceneObjects[sceneIdx].targetWorldY) <= 50) {
 					g_hangarSceneObjects[sceneIdx].moveState = 0;
 					if (g_hangarDroidRouteNodes[g_hangarSceneObjects[sceneIdx].routeNodeIdx].anchorMode ==
 						1) {
@@ -5754,7 +5738,7 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 						yaw = g_objectTable[objectIdx].yaw;
 						if (yaw != trig2_xyangle) {
 							yawDelta = (uint16_t)yaw - (uint16_t)trig2_xyangle;
-							if (Hangar_Abs32(yawDelta) <= 100) {
+							if (abs(yawDelta) <= 100) {
 								g_objectTable[objectIdx].yaw = trig2_xyangle;
 							} else {
 								yawStep = yawDelta / 20;
@@ -5775,10 +5759,10 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 						}
 					}
 
-					if (Hangar_Abs32(g_objectTable[objectIdx].world_x -
-									 g_hangarSceneObjects[sceneIdx].targetWorldX) <= 400 &&
-						Hangar_Abs32(g_objectTable[objectIdx].world_y -
-									 g_hangarSceneObjects[sceneIdx].targetWorldY) <= 400) {
+					if (abs(g_objectTable[objectIdx].world_x - g_hangarSceneObjects[sceneIdx].targetWorldX) <=
+							400 &&
+						abs(g_objectTable[objectIdx].world_y - g_hangarSceneObjects[sceneIdx].targetWorldY) <=
+							400) {
 						if (g_hangarSceneObjects[sceneIdx].moveSpeed != 2.0f) {
 							g_hangarSceneObjects[sceneIdx].moveSpeed -= dtTicks * g_hangarSceneDecelPerTick;
 							if (g_hangarSceneObjects[sceneIdx].moveSpeed < g_hangarSceneMinMoveSpeed) {
@@ -5814,23 +5798,21 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 		} else {
 			{
 				int16_t yawDelta;
-				int yawStep;
-				int absYawDelta;
+				int16_t yawStep;
 
 				yawDelta = (int16_t)(g_objectTable[objectIdx].yaw - g_hangarSceneObjects[sceneIdx].targetYaw);
 				if (yawDelta != 0) {
 					if (yawDelta > 0) {
-						yawStep = -5 * dtTicks;
+						yawStep = (int16_t)(-5 * dtTicks);
 					} else {
-						yawStep = 5 * dtTicks;
+						yawStep = (int16_t)(5 * dtTicks);
 					}
 					yawStep *= 20;
-					absYawDelta = Xwa_Abs32(yawDelta);
-					if (Xwa_Abs32(yawStep) > absYawDelta) {
-						yawStep = -yawDelta;
+					if (abs(yawStep) > abs(yawDelta)) {
+						yawStep = (int16_t)-yawDelta;
 					}
-					if (absYawDelta > 0x8000) {
-						yawStep = -yawStep;
+					if (abs(yawDelta) > 0x8000) {
+						yawStep = (int16_t)-yawStep;
 					}
 					g_objectTable[objectIdx].yaw = (Q16Angle)(g_objectTable[objectIdx].yaw + yawStep);
 					FVIEW_calcrotatemove(g_objectTable[objectIdx].pitch, g_objectTable[objectIdx].yaw,
@@ -5881,8 +5863,8 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 			ObjectRecord* firstDroidObj;
 
 			firstDroidObj = &g_objectTable[g_hangarSceneObjects[0].objectIdx];
-			if (Hangar_Abs32(g_objectTable[objectIdx].world_x - firstDroidObj->world_x) < 400 &&
-				Hangar_Abs32(g_objectTable[objectIdx].world_y - firstDroidObj->world_y) < 400) {
+			if (abs(g_objectTable[objectIdx].world_x - firstDroidObj->world_x) < 400 &&
+				abs(g_objectTable[objectIdx].world_y - firstDroidObj->world_y) < 400) {
 				double dt;
 				double yawRadians;
 
@@ -5891,12 +5873,10 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 				yawRadians = (double)trig2_xyangle * g_hangarAngleToRadians;
 				dt = (double)dtTicks;
 				g_objectTable[objectIdx].world_x -=
-					(int)((double)(400 -
-								   Hangar_Abs32(g_objectTable[objectIdx].world_x - firstDroidObj->world_x)) *
+					(int)((double)(400 - abs(g_objectTable[objectIdx].world_x - firstDroidObj->world_x)) *
 						  sin(yawRadians) * dt * g_hangarDroidSeparationScale);
 				g_objectTable[objectIdx].world_y -=
-					(int)((double)(400 -
-								   Hangar_Abs32(g_objectTable[objectIdx].world_y - firstDroidObj->world_y)) *
+					(int)((double)(400 - abs(g_objectTable[objectIdx].world_y - firstDroidObj->world_y)) *
 						  cos(yawRadians) * dt * g_hangarDroidSeparationScale);
 			}
 		}
@@ -6036,8 +6016,8 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 			ObjectRecord* playerObj;
 
 			playerObj = &g_objectTable[g_hangarPlayerObjIdx];
-			if (Xwa_Abs32(g_objectTable[objectIdx].world_x - playerObj->world_x) < 400 &&
-				Xwa_Abs32(g_objectTable[objectIdx].world_y - playerObj->world_y) < 400) {
+			if (abs(g_objectTable[objectIdx].world_x - playerObj->world_x) < 400 &&
+				abs(g_objectTable[objectIdx].world_y - playerObj->world_y) < 400) {
 				g_hangarSceneObjects[sceneIdx].moveState = 2;
 				if (sceneIdx == 0) {
 					ObjectRecord* launchRef;
@@ -6047,8 +6027,8 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 					g_hangarSceneObjects[sceneIdx].targetWorldX = launchRef->world_x - 1330;
 					g_hangarSceneObjects[sceneIdx].targetWorldY = launchRef->world_y - 8746;
 					g_hangarSceneObjects[sceneIdx].targetWorldZ = launchRef->world_z - 4590;
-					if (Xwa_Abs32(g_objectTable[objectIdx].world_x - playerObj->world_x) < 100 &&
-						Xwa_Abs32(g_objectTable[objectIdx].world_y - playerObj->world_y) < 100) {
+					if (abs(g_objectTable[objectIdx].world_x - playerObj->world_x) < 100 &&
+						abs(g_objectTable[objectIdx].world_y - playerObj->world_y) < 100) {
 						fsfx_PlaySound(124, objectIdx, (unsigned int)g_localPlayer);
 					}
 					fsfx_PlaySound(123, objectIdx, (unsigned int)g_localPlayer);
@@ -6059,12 +6039,12 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 		if (g_hangarSceneObjects[sceneIdx].moveState != 0) {
 			if ((unsigned int)g_hangarSceneObjects[sceneIdx].moveState > 0u &&
 				(unsigned int)g_hangarSceneObjects[sceneIdx].moveState <= 2u) {
-				if (Xwa_Abs32(g_objectTable[objectIdx].world_x -
-							  g_hangarSceneObjects[sceneIdx].targetWorldX) <= 10 &&
-					Xwa_Abs32(g_objectTable[objectIdx].world_y -
-							  g_hangarSceneObjects[sceneIdx].targetWorldY) <= 10 &&
-					Xwa_Abs32(g_objectTable[objectIdx].world_z -
-							  g_hangarSceneObjects[sceneIdx].targetWorldZ) <= 10) {
+				if (abs(g_objectTable[objectIdx].world_x - g_hangarSceneObjects[sceneIdx].targetWorldX) <=
+						10 &&
+					abs(g_objectTable[objectIdx].world_y - g_hangarSceneObjects[sceneIdx].targetWorldY) <=
+						10 &&
+					abs(g_objectTable[objectIdx].world_z - g_hangarSceneObjects[sceneIdx].targetWorldZ) <=
+						10) {
 					g_hangarSceneObjects[sceneIdx].moveState = 0;
 					if (g_familyBaseDroidRouteNodes[g_hangarSceneObjects[sceneIdx].routeNodeIdx].anchorMode ==
 						1) {
@@ -6099,16 +6079,16 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 						int yawDelta;
 						int yawStep;
 
-						yawDelta = (int16_t)(g_objectTable[objectIdx].yaw - trig2_xyangle);
-						if (Xwa_Abs32(yawDelta) > 100) {
+						yawDelta = g_objectTable[objectIdx].yaw - trig2_xyangle;
+						if (abs(yawDelta) <= 100) {
+							g_objectTable[objectIdx].yaw = trig2_xyangle;
+						} else {
 							yawStep = yawDelta / 20;
 							if ((uint16_t)yawStep > 200u) {
 								yawStep = 200;
 							}
 							g_objectTable[objectIdx].yaw =
 								(Q16Angle)(g_objectTable[objectIdx].yaw - dtTicks * yawStep);
-						} else {
-							g_objectTable[objectIdx].yaw = trig2_xyangle;
 						}
 						FVIEW_calcrotatemove(g_objectTable[objectIdx].pitch, g_objectTable[objectIdx].yaw,
 											 &g_objectTable[objectIdx]);
@@ -6116,12 +6096,12 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 											   &g_objectTable[objectIdx]);
 					}
 
-					if (Xwa_Abs32(g_objectTable[objectIdx].world_x -
-								  g_hangarSceneObjects[sceneIdx].targetWorldX) <= 400 &&
-						Xwa_Abs32(g_objectTable[objectIdx].world_y -
-								  g_hangarSceneObjects[sceneIdx].targetWorldY) <= 400 &&
-						Xwa_Abs32(g_objectTable[objectIdx].world_z -
-								  g_hangarSceneObjects[sceneIdx].targetWorldZ) <= 400) {
+					if (abs(g_objectTable[objectIdx].world_x - g_hangarSceneObjects[sceneIdx].targetWorldX) <=
+							400 &&
+						abs(g_objectTable[objectIdx].world_y - g_hangarSceneObjects[sceneIdx].targetWorldY) <=
+							400 &&
+						abs(g_objectTable[objectIdx].world_z - g_hangarSceneObjects[sceneIdx].targetWorldZ) <=
+							400) {
 						if (g_hangarSceneObjects[sceneIdx].moveSpeed != 2.0f) {
 							g_hangarSceneObjects[sceneIdx].moveSpeed -= (float)dtTicks * 0.1f;
 							if (g_hangarSceneObjects[sceneIdx].moveSpeed < 2.0f) {
@@ -6153,20 +6133,22 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 				}
 			}
 		} else {
-			if (g_objectTable[objectIdx].yaw != g_hangarSceneObjects[sceneIdx].targetYaw) {
-				int yawDelta;
-				int yawStep;
-				int absYawDelta;
+			int16_t yawDelta;
+			int16_t yawStep;
 
-				yawDelta = (int16_t)(g_objectTable[objectIdx].yaw - g_hangarSceneObjects[sceneIdx].targetYaw);
-				yawStep = yawDelta <= 0 ? 5 * dtTicks : -5 * dtTicks;
-				yawStep *= 20;
-				absYawDelta = Hangar_Abs32(yawDelta);
-				if (Hangar_Abs32(yawStep) > absYawDelta) {
-					yawStep = -yawDelta;
+			yawDelta = (int16_t)(g_objectTable[objectIdx].yaw - g_hangarSceneObjects[sceneIdx].targetYaw);
+			if (yawDelta != 0) {
+				if (yawDelta > 0) {
+					yawStep = (int16_t)(-5 * dtTicks);
+				} else {
+					yawStep = (int16_t)(5 * dtTicks);
 				}
-				if (absYawDelta > 0x8000) {
-					yawStep = -yawStep;
+				yawStep *= 20;
+				if (abs(yawStep) > abs(yawDelta)) {
+					yawStep = (int16_t)-yawDelta;
+				}
+				if (abs(yawDelta) > 0x8000) {
+					yawStep = (int16_t)-yawStep;
 				}
 				g_objectTable[objectIdx].yaw = (Q16Angle)(g_objectTable[objectIdx].yaw + yawStep);
 				FVIEW_calcrotatemove(g_objectTable[objectIdx].pitch, g_objectTable[objectIdx].yaw,
@@ -7417,8 +7399,8 @@ char Hangar_BuildMenu(int resetCursor) {
 }
 
 // FUNCTION: XWA 0x4625C0
-void Hangar_FormatCountermeasureName(int16_t cmTypeId, char* outBuf) {
-	switch ((uint16_t)cmTypeId) {
+void Hangar_FormatCountermeasureName(uint16_t cmTypeId, char* outBuf) {
+	switch (cmTypeId) {
 		case 1:
 			strcpy(outBuf, g_strHangarMenuItems[31]);
 			break;
@@ -7616,9 +7598,8 @@ ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType) {
 }
 
 // FUNCTION: XWA 0x462530
-void Hangar_FormatBeamSystemName(int16_t beamTypeId, char* outBuf) {
-
-	switch ((uint16_t)beamTypeId) {
+void Hangar_FormatBeamSystemName(uint16_t beamTypeId, char* outBuf) {
+	switch (beamTypeId) {
 		case 1:
 			strcpy(outBuf, g_strHangarMiscStrings[HANGAR_MISC_BEAM_TRACTOR]);
 			break;
