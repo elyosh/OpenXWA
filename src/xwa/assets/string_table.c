@@ -5,6 +5,7 @@
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/linez.h"
 #include "xwa/assets/model_def.h"
+#include "xwa/frontend/frontend_state.h"
 
 #include "aeron/log.h"
 
@@ -24,14 +25,6 @@ MemoryHandle g_stringDataHandle = 0;
 int g_gameStringCount = 0;
 int g_stringDataBufferSize = 0;
 int g_stringDataBufferUsed = 0;
-// GLOBAL: XWA 0xABC726
-int* g_uiStringOffsets = NULL;
-// GLOBAL: XWA 0xABC72A
-char* g_uiStringData = NULL;
-// GLOBAL: XWA 0xABC72E
-int g_uiStringCount = 0;
-// GLOBAL: XWA 0xABC732
-int g_uiStringCapacity = 0;
 
 // GLOBAL: XWA 0x9E9680
 char* g_strDamageSystemNames[12];
@@ -603,28 +596,28 @@ int FrontendString_LoadTable(char* fileName) {
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "r");
 	if (stream != NULL) {
 		FrontendString_UnloadTable();
-		if (g_uiStringOffsets != NULL) {
-			Mem_Free(g_uiStringOffsets);
-			g_uiStringOffsets = NULL;
+		if (g_frontState.uiStringOffsets != NULL) {
+			Mem_Free(g_frontState.uiStringOffsets);
+			g_frontState.uiStringOffsets = NULL;
 		}
 
-		g_uiStringOffsets = (int*)Mem_Alloc(0x100u);
-		if (g_uiStringOffsets == NULL) {
+		g_frontState.uiStringOffsets = (int*)Mem_Alloc(0x100u);
+		if (g_frontState.uiStringOffsets == NULL) {
 #ifdef XWA_MODERN
 			Aeron_LogError("xwa.assets", "Failed to allocate frontend string offsets for '%s'", fileName);
 #endif
 			return File_Close(stream);
 		}
 
-		g_uiStringCapacity = 64;
+		g_frontState.uiStringCapacity = 64;
 		fileSize = File_GetSize(stream);
-		if (g_uiStringData != NULL) {
-			Mem_Free(g_uiStringData);
-			g_uiStringData = NULL;
+		if (g_frontState.uiStringData != NULL) {
+			Mem_Free(g_frontState.uiStringData);
+			g_frontState.uiStringData = NULL;
 		}
 
-		g_uiStringData = (char*)Mem_Alloc((size_t)(4 * fileSize));
-		if (g_uiStringData == NULL) {
+		g_frontState.uiStringData = (char*)Mem_Alloc((size_t)(4 * fileSize));
+		if (g_frontState.uiStringData == NULL) {
 #ifdef XWA_MODERN
 			Aeron_LogError("xwa.assets", "Failed to allocate frontend string table '%s' (%d bytes)", fileName,
 						   4 * fileSize);
@@ -633,8 +626,8 @@ int FrontendString_LoadTable(char* fileName) {
 			return File_Close(stream);
 		}
 
-		offsets = g_uiStringOffsets;
-		writePtr = g_uiStringData;
+		offsets = g_frontState.uiStringOffsets;
+		writePtr = g_frontState.uiStringData;
 #ifdef XWA_MODERN
 		while (File_ReadLine(stream, line, sizeof(line))) {
 #else
@@ -659,17 +652,17 @@ int FrontendString_LoadTable(char* fileName) {
 			}
 #endif
 
-			offsets[g_uiStringCount] = (int)(writePtr - g_uiStringData);
+			offsets[g_frontState.uiStringCount] = (int)(writePtr - g_frontState.uiStringData);
 			memcpy(writePtr, resolvedLine, (size_t)length + 1);
 			writePtr += length + 1;
 			stringDataSize += length + 1;
-			++g_uiStringCount;
+			++g_frontState.uiStringCount;
 
-			if (g_uiStringCount == g_uiStringCapacity) {
+			if (g_frontState.uiStringCount == g_frontState.uiStringCapacity) {
 				int* resizedOffsets;
 
-				resizedOffsets =
-					(int*)Mem_Realloc(g_uiStringOffsets, (size_t)(4 * g_uiStringCapacity + 0x100));
+				resizedOffsets = (int*)Mem_Realloc(g_frontState.uiStringOffsets,
+												   (size_t)(4 * g_frontState.uiStringCapacity + 0x100));
 				if (resizedOffsets == NULL) {
 #ifdef XWA_MODERN
 					Aeron_LogError("xwa.assets", "Failed to grow frontend string offsets for '%s'", fileName);
@@ -677,28 +670,28 @@ int FrontendString_LoadTable(char* fileName) {
 					break;
 				}
 
-				g_uiStringOffsets = resizedOffsets;
+				g_frontState.uiStringOffsets = resizedOffsets;
 				offsets = resizedOffsets;
-				g_uiStringCapacity += 64;
+				g_frontState.uiStringCapacity += 64;
 			}
 		}
 
 		{
 			void* resizedData;
 
-			resizedData = Mem_Realloc(g_uiStringData, stringDataSize);
+			resizedData = Mem_Realloc(g_frontState.uiStringData, stringDataSize);
 			if (resizedData != NULL) {
-				g_uiStringData = (char*)resizedData;
+				g_frontState.uiStringData = (char*)resizedData;
 			} else {
 #ifdef XWA_MODERN
 				Aeron_LogError("xwa.assets", "Failed to trim frontend string table '%s' to %zu bytes",
 							   fileName, stringDataSize);
 #endif
-				Mem_Free(g_uiStringData);
-				Mem_Free(g_uiStringOffsets);
-				g_uiStringCount = 0;
-				g_uiStringData = NULL;
-				g_uiStringOffsets = NULL;
+				Mem_Free(g_frontState.uiStringData);
+				Mem_Free(g_frontState.uiStringOffsets);
+				g_frontState.uiStringCount = 0;
+				g_frontState.uiStringData = NULL;
+				g_frontState.uiStringOffsets = NULL;
 			}
 		}
 
@@ -713,25 +706,25 @@ int FrontendString_LoadTable(char* fileName) {
 
 // FUNCTION: XWA 0x55CB00
 void FrontendString_UnloadTable(void) {
-	if (g_uiStringOffsets != NULL) {
-		Mem_Free(g_uiStringOffsets);
-		g_uiStringOffsets = NULL;
+	if (g_frontState.uiStringOffsets != NULL) {
+		Mem_Free(g_frontState.uiStringOffsets);
+		g_frontState.uiStringOffsets = NULL;
 	}
 
-	if (g_uiStringData != NULL) {
-		Mem_Free(g_uiStringData);
-		g_uiStringData = NULL;
+	if (g_frontState.uiStringData != NULL) {
+		Mem_Free(g_frontState.uiStringData);
+		g_frontState.uiStringData = NULL;
 	}
 
-	g_uiStringCount = 0;
-	g_uiStringCapacity = 0;
+	g_frontState.uiStringCount = 0;
+	g_frontState.uiStringCapacity = 0;
 }
 
 // FUNCTION: XWA 0x55CB50
 const char* FrontendString_Get(UIString index) {
-	if (index >= (unsigned int)g_uiStringCount) {
+	if (index >= (unsigned int)g_frontState.uiStringCount) {
 		return "No text.";
 	}
 
-	return g_uiStringData + g_uiStringOffsets[index];
+	return g_frontState.uiStringData + g_frontState.uiStringOffsets[index];
 }

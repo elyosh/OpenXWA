@@ -12,6 +12,12 @@ extern "C" {
 
 enum {
 	FRONT_IMAGE_MAX_RESOURCES = 1024,
+#ifndef XWA_MODERN
+	FRONT_IMAGE_RLE_ROW_BUFFER_SIZE = 1281,
+#else
+	/* Images from mods can be wider than the original 640 pixels. */
+	FRONT_IMAGE_RLE_ROW_BUFFER_SIZE = 0x10004,
+#endif
 };
 
 typedef struct ImageResource {
@@ -44,17 +50,7 @@ typedef struct ResourceEntry {
 
 typedef struct FrontImageBmpFileHeader FrontImageBmpFileHeader;
 
-extern ResourceEntry* g_resourceTable;
-extern int g_resourceCount;
-extern int g_displayBpp;
-extern unsigned char g_pixelFormat555;
 extern unsigned char* g_drawSurfacePtr;
-extern int g_drawSurfacePitch;
-extern unsigned char g_rleRowBuffer[0x10004];
-extern int g_clipMinX;
-extern int g_clipMaxX;
-extern int g_clipMinY;
-extern int g_clipMaxY;
 extern int g_bmpSaveEnabled;
 
 int FrontImage_RegisterResourceDefault(const char* fileName, const char* name);

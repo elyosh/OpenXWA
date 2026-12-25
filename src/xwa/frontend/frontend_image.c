@@ -18,6 +18,7 @@
 #include "xwa/audio/music.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
@@ -33,7 +34,6 @@ enum {
 	FRONT_IMAGE_RESOURCE_DESCRIPTOR_FILE_SIZE = 36,
 	FRONT_IMAGE_RESOURCE_FILE_SIZE = 2084,
 	FRONT_IMAGE_PATH_SIZE = 512,
-	FRONT_IMAGE_RLE_ROW_BUFFER_SIZE = 0x10004,
 };
 
 typedef struct FlicState {
@@ -95,16 +95,9 @@ typedef struct FrontImageFlicPaletteEntry {
 #endif
 #undef XWA_FRONT_IMAGE_PACKED_STRUCT
 
-static ResourceEntry g_resourceTableStorage[FRONT_IMAGE_MAX_RESOURCES];
-// GLOBAL: XWA 0x9F60E0
-unsigned char g_rleRowBuffer[FRONT_IMAGE_RLE_ROW_BUFFER_SIZE];
 // GLOBAL: XWA 0x782DE8
 static uint16_t g_paletteRemapCache[256];
 
-// GLOBAL: XWA 0x9F65E1
-ResourceEntry* g_resourceTable = g_resourceTableStorage;
-// GLOBAL: XWA 0x9F65E5
-int g_resourceCount = 0;
 // GLOBAL: XWA 0xABC954
 int g_bmpSaveEnabled = 0;
 // GLOBAL: XWA 0x7838A8
@@ -136,8 +129,8 @@ static int FrontImage_StrCaseEqual(const char* lhs, const char* rhs) {
 #ifdef XWA_MODERN
 static void FrontImage_NoteSnapshotResourceBinding(const char* fileName, const char* name) {
 	const int index = FrontImage_FindResourceByName(name);
-	if (index >= 0 && g_resourceTable[index].desc) {
-		XwaSnapshot_NoteResourceBinding(fileName, name, g_resourceTable[index].desc->frameCount);
+	if (index >= 0 && g_frontState.resourceTable[index].desc) {
+		XwaSnapshot_NoteResourceBinding(fileName, name, g_frontState.resourceTable[index].desc->frameCount);
 	}
 }
 #endif
@@ -874,7 +867,7 @@ static void FrontImage_BuildColorLut16(ImageResource* image) {
 		green = color[1];
 		blue = color[2];
 
-		if (g_pixelFormat555) {
+		if (g_frontState.pixelFormat555) {
 			image->colorLUT[i] = (blue >> 3) + 32 * ((green >> 3) + 32 * (red >> 3));
 		} else {
 			image->colorLUT[i] = (blue >> 3) + 32 * ((green >> 2) + 64 * (red >> 3));
@@ -984,7 +977,7 @@ int FrontImage_FindResourceByName(const char* name) {
 		return -1;
 	}
 
-	return FrontImage_BSearchResource(g_resourceTable, g_resourceCount - 1, name);
+	return FrontImage_BSearchResource(g_frontState.resourceTable, g_frontState.resourceCount - 1, name);
 }
 
 // FUNCTION: XWA 0x537440
@@ -992,32 +985,32 @@ int FrontImage_InsertResourceSorted(ResourceEntry* entry) {
 	int insertIndex = 0;
 	int i;
 
-	while (insertIndex < g_resourceCount &&
-		   strncmp(entry->name, g_resourceTable[insertIndex].name, sizeof(entry->name)) >= 0) {
+	while (insertIndex < g_frontState.resourceCount &&
+		   strncmp(entry->name, g_frontState.resourceTable[insertIndex].name, sizeof(entry->name)) >= 0) {
 		++insertIndex;
 	}
 
-	for (i = g_resourceCount; i > insertIndex; --i) {
-		g_resourceTable[i] = g_resourceTable[i - 1];
+	for (i = g_frontState.resourceCount; i > insertIndex; --i) {
+		g_frontState.resourceTable[i] = g_frontState.resourceTable[i - 1];
 	}
 
-	g_resourceTable[insertIndex] = *entry;
-	return ++g_resourceCount;
+	g_frontState.resourceTable[insertIndex] = *entry;
+	return ++g_frontState.resourceCount;
 }
 
 // FUNCTION: XWA 0x5374E0
 void FrontImage_RemoveResourceAt(int index) {
 	int i;
 
-	if (index < 0 || index >= g_resourceCount) {
+	if (index < 0 || index >= g_frontState.resourceCount) {
 		return;
 	}
 
-	for (i = index; i < g_resourceCount - 1; ++i) {
-		g_resourceTable[i] = g_resourceTable[i + 1];
+	for (i = index; i < g_frontState.resourceCount - 1; ++i) {
+		g_frontState.resourceTable[i] = g_frontState.resourceTable[i + 1];
 	}
 
-	--g_resourceCount;
+	--g_frontState.resourceCount;
 }
 
 // FUNCTION: XWA 0x532080
@@ -1032,10 +1025,10 @@ void FrontImage_FreeResourceByName(const char* name) {
 	}
 #ifdef XWA_MODERN
 	XwaSnapshot_NoteResourceFree(name);
-	XwaFrontendGeometry_ForgetDescriptor(g_resourceTable[index].desc);
+	XwaFrontendGeometry_ForgetDescriptor(g_frontState.resourceTable[index].desc);
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc != NULL) {
 		if (desc->atlasBaseIndex == 0) {
 			for (i = 0; i < desc->frameCount; ++i) {
@@ -1053,7 +1046,7 @@ void FrontImage_FreeResourceByName(const char* name) {
 		Mem_Free(desc);
 	}
 
-	g_resourceTable[index].desc = NULL;
+	g_frontState.resourceTable[index].desc = NULL;
 	FrontImage_RemoveResourceAt(index);
 }
 
@@ -1061,12 +1054,12 @@ void FrontImage_FreeResourceByName(const char* name) {
 void FrontImage_FreeAllResources(void) {
 	int i;
 
-	if (g_resourceTable == NULL) {
+	if (g_frontState.resourceTable == NULL) {
 		return;
 	}
 
 	for (i = FRONT_IMAGE_MAX_RESOURCES - 1; i >= 0; --i) {
-		FrontImage_FreeResourceByName(g_resourceTable[i].name);
+		FrontImage_FreeResourceByName(g_frontState.resourceTable[i].name);
 	}
 }
 
@@ -1094,7 +1087,7 @@ int FrontImage_GetResourceRect(const char* name, FrontendRect* out) {
 		return 0;
 	}
 
-	FrontendDraw_RectCopy(out, &g_resourceTable[index].desc->bounds);
+	FrontendDraw_RectCopy(out, &g_frontState.resourceTable[index].desc->bounds);
 	return 1;
 }
 
@@ -1111,7 +1104,7 @@ int FrontImage_GetSpriteFrame(const char* name) {
 		return 0;
 	}
 
-	return g_resourceTable[index].desc->currentFrame;
+	return g_frontState.resourceTable[index].desc->currentFrame;
 }
 
 // FUNCTION: XWA 0x532230
@@ -1128,7 +1121,7 @@ int FrontImage_AdvanceSpriteFrame(const char* name, int loop) {
 		return 0;
 	}
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	++desc->currentFrame;
 	if (desc->currentFrame >= desc->frameCount) {
 		if (loop) {
@@ -1155,7 +1148,7 @@ int FrontImage_RewindSpriteFrame(const char* name, int wrap) {
 		return 0;
 	}
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->currentFrame <= 0) {
 		if (wrap) {
 			desc->currentFrame = desc->frameCount - 1;
@@ -1184,7 +1177,7 @@ int FrontImage_SetSpriteFrame(const char* name, int frame) {
 		return 0;
 	}
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (frame < 0) {
 		frame = 0;
 	} else if (frame >= desc->frameCount) {
@@ -1212,7 +1205,7 @@ void FrontImage_BlitRLE8(ImageResource* image, int destX, int destY, int srcLeft
 
 	if (visibleWidth == image->width) {
 		row = image->pixels;
-		dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + destX;
+		dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + destX;
 		while (srcTop > 0) {
 			row += FrontImage_ReadRleRowLength(row);
 			--srcTop;
@@ -1256,7 +1249,7 @@ void FrontImage_BlitRLE8(ImageResource* image, int destX, int destY, int srcLeft
 				fastDestOffset += token;
 			}
 
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 			--visibleWidth;
 		} while (visibleWidth != 0);
 
@@ -1264,7 +1257,7 @@ void FrontImage_BlitRLE8(ImageResource* image, int destX, int destY, int srcLeft
 	}
 
 	row = image->pixels;
-	dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + destX;
+	dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + destX;
 	while (srcTop > 0) {
 		row += FrontImage_ReadRleRowLength(row);
 		--srcTop;
@@ -1383,7 +1376,7 @@ void FrontImage_BlitRLE8(ImageResource* image, int destX, int destY, int srcLeft
 		}
 
 		row += rowLength;
-		dest += g_drawSurfacePitch;
+		dest += g_frontState.drawSurfacePitch;
 		--visibleHeight;
 	}
 }
@@ -1411,7 +1404,7 @@ void FrontImage_BlitRLE16(ImageResource* image, int destX, int destY, int srcLef
 
 	if (visibleWidth == image->width) {
 		row = image->pixels;
-		dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + 2 * destX;
+		dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + 2 * destX;
 		while (srcTop > 0) {
 			row += FrontImage_ReadRleRowLength(row);
 			--srcTop;
@@ -1452,7 +1445,7 @@ void FrontImage_BlitRLE16(ImageResource* image, int destX, int destY, int srcLef
 				}
 			}
 
-			dest += 2 * (g_drawSurfacePitch >> 1);
+			dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 			--visibleWidth;
 		} while (visibleWidth != 0);
 
@@ -1460,7 +1453,7 @@ void FrontImage_BlitRLE16(ImageResource* image, int destX, int destY, int srcLef
 	}
 
 	row = image->pixels;
-	dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + 2 * destX;
+	dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + 2 * destX;
 	while (srcTop > 0) {
 		row += FrontImage_ReadRleRowLength(row);
 		--srcTop;
@@ -1599,7 +1592,7 @@ void FrontImage_BlitRLE16(ImageResource* image, int destX, int destY, int srcLef
 		}
 
 		row += rowLength;
-		dest += 2 * (g_drawSurfacePitch >> 1);
+		dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 		--rowsRemaining;
 	} while (rowsRemaining != 0);
 }
@@ -1624,7 +1617,7 @@ void FrontImage_BlitRLE8Opaque(ImageResource* image, int destX, int destY, int s
 
 	if (visibleWidth == image->width) {
 		row = image->pixels;
-		dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + destX;
+		dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + destX;
 		while (srcTop > 0) {
 			row += FrontImage_ReadRleRowLength(row);
 			--srcTop;
@@ -1665,7 +1658,7 @@ void FrontImage_BlitRLE8Opaque(ImageResource* image, int destX, int destY, int s
 				}
 			}
 
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 			--srcLeft;
 		} while (srcLeft != 0);
 
@@ -1673,7 +1666,7 @@ void FrontImage_BlitRLE8Opaque(ImageResource* image, int destX, int destY, int s
 	}
 
 	row = image->pixels;
-	dest = g_drawSurfacePtr + g_drawSurfacePitch * destY + destX;
+	dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY + destX;
 	while (srcTop > 0) {
 		row += FrontImage_ReadRleRowLength(row);
 		--srcTop;
@@ -1795,7 +1788,7 @@ void FrontImage_BlitRLE8Opaque(ImageResource* image, int destX, int destY, int s
 		}
 
 		row += rowLength;
-		dest += g_drawSurfacePitch;
+		dest += g_frontState.drawSurfacePitch;
 		--visibleHeight;
 	}
 
@@ -1823,7 +1816,7 @@ void FrontImage_BlitRLE16Opaque(ImageResource* image, int destX, int destY, int 
 
 	if (visibleWidth == image->width) {
 		row = image->pixels;
-		dest = (uint16_t*)(g_drawSurfacePtr + g_drawSurfacePitch * destY) + destX;
+		dest = (uint16_t*)(g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY) + destX;
 		while (srcTop > 0) {
 			row += *(const int*)row;
 			--srcTop;
@@ -1868,7 +1861,7 @@ void FrontImage_BlitRLE16Opaque(ImageResource* image, int destX, int destY, int 
 				}
 			}
 
-			dest += g_drawSurfacePitch >> 1;
+			dest += g_frontState.drawSurfacePitch >> 1;
 			--srcLeft;
 		} while (srcLeft != 0);
 
@@ -1876,7 +1869,7 @@ void FrontImage_BlitRLE16Opaque(ImageResource* image, int destX, int destY, int 
 	}
 
 	row = image->pixels;
-	dest = (uint16_t*)(g_drawSurfacePtr + g_drawSurfacePitch * destY) + destX;
+	dest = (uint16_t*)(g_drawSurfacePtr + g_frontState.drawSurfacePitch * destY) + destX;
 	while (srcTop > 0) {
 		row += *(const int*)row;
 		--srcTop;
@@ -2007,7 +2000,7 @@ void FrontImage_BlitRLE16Opaque(ImageResource* image, int destX, int destY, int 
 		}
 
 		row += rowLength;
-		dest += g_drawSurfacePitch >> 1;
+		dest += g_frontState.drawSurfacePitch >> 1;
 		--visibleHeight;
 	}
 
@@ -2055,7 +2048,7 @@ int FrontImage_BlitClipped(ImageResource* image, int x, int y) {
 		imageWidth = image->width;
 		visibleHeight = image->height + srcRect.bottom - dstRect.bottom - srcTop;
 		visibleWidth = imageWidth + srcRect.right - dstRect.right - srcLeft;
-		displayBpp = g_displayBpp;
+		displayBpp = g_frontState.displayBpp;
 
 		if (!image->isCompressed) {
 			if (displayBpp != 8) {
@@ -2065,8 +2058,8 @@ int FrontImage_BlitClipped(ImageResource* image, int x, int y) {
 					int rowCount;
 
 					src = image->pixels + imageWidth * srcTop + srcLeft;
-					dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop) + 2 * (dstRect.left + srcLeft);
+					dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop) +
+						   2 * (dstRect.left + srcLeft);
 
 					if (visibleHeight > 0) {
 						rowCount = visibleHeight;
@@ -2088,7 +2081,7 @@ int FrontImage_BlitClipped(ImageResource* image, int x, int y) {
 							}
 
 							src += image->width;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 							--rowCount;
 						} while (rowCount != 0);
 						return clipResult;
@@ -2102,7 +2095,8 @@ int FrontImage_BlitClipped(ImageResource* image, int x, int y) {
 				int rowCount;
 
 				src = image->pixels + imageWidth * srcTop + srcLeft;
-				dest = g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop) + dstRect.left + srcLeft;
+				dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop) + dstRect.left + srcLeft;
 
 				if (visibleHeight <= 0) {
 					return clipResult;
@@ -2128,7 +2122,7 @@ int FrontImage_BlitClipped(ImageResource* image, int x, int y) {
 					}
 
 					src += image->width;
-					dest += g_drawSurfacePitch;
+					dest += g_frontState.drawSurfacePitch;
 					--rowCount;
 				} while (rowCount != 0);
 				return clipResult;
@@ -2187,7 +2181,7 @@ int FrontImage_BlitOpaque(ImageResource* image, int x, int y) {
 	visibleHeight = image->height + srcRect.bottom - dstRect.bottom - srcTop;
 
 	if (!image->isCompressed) {
-		displayBpp = g_displayBpp;
+		displayBpp = g_frontState.displayBpp;
 		if (displayBpp != 8) {
 			if (displayBpp == 16) {
 				unsigned char* src;
@@ -2195,7 +2189,7 @@ int FrontImage_BlitOpaque(ImageResource* image, int x, int y) {
 				int rowCount;
 
 				src = image->pixels + image->width * srcTop + srcLeft;
-				dest = g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop) + 2 * (x + srcLeft);
+				dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop) + 2 * (x + srcLeft);
 
 				if (visibleHeight > 0) {
 					rowCount = visibleHeight;
@@ -2215,7 +2209,7 @@ int FrontImage_BlitOpaque(ImageResource* image, int x, int y) {
 						}
 
 						src += image->width;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						--rowCount;
 					} while (rowCount != 0);
 					return clipResult;
@@ -2229,7 +2223,7 @@ int FrontImage_BlitOpaque(ImageResource* image, int x, int y) {
 			int rowCount;
 
 			src = image->pixels + image->width * srcTop + srcLeft;
-			dest = g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop) + x + srcLeft;
+			dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop) + x + srcLeft;
 
 			if (visibleHeight <= 0) {
 				return clipResult;
@@ -2253,13 +2247,13 @@ int FrontImage_BlitOpaque(ImageResource* image, int x, int y) {
 				}
 
 				src += image->width;
-				dest += g_drawSurfacePitch;
+				dest += g_frontState.drawSurfacePitch;
 				--rowCount;
 			} while (rowCount != 0);
 			return clipResult;
 		}
 	} else {
-		displayBpp = g_displayBpp;
+		displayBpp = g_frontState.displayBpp;
 		if (displayBpp != 8) {
 			if (displayBpp == 16) {
 				FrontImage_BlitRLE16Opaque(image, x + srcLeft, y + srcTop, srcLeft, srcTop, visibleWidth,
@@ -2292,7 +2286,7 @@ int FrontImage_DrawSprite(const char* name, int x, int y) {
 		return 0;
 	}
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	currentFrame = desc->currentFrame;
 	if (desc->atlasBaseIndex != 0) {
 		FrontImage_DrawAtlasSprite(desc->atlasGroupId, (int16_t)(desc->atlasBaseIndex + currentFrame),
@@ -2351,7 +2345,7 @@ void FrontImage_BuildAtlasBlendLut(void) {
 	}
 
 	memset(allocation, 0, 0x100000u);
-	if (g_pixelFormat555) {
+	if (g_frontState.pixelFormat555) {
 		uint16_t* lut = g_atlasBlendLut;
 		int color;
 
@@ -2570,7 +2564,7 @@ int FrontImage_CreateAtlasResource(const char* name, int groupId, int baseIndex,
 		return 0;
 	}
 
-	if (g_resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
+	if (g_frontState.resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
 		return 0;
 	}
 
@@ -2645,8 +2639,8 @@ void FrontImage_BlitAtlasSprite(int16_t x, int16_t y) {
 	endY = y;
 	row = g_atlasSpriteRows;
 	endY += g_atlasSpriteHeight;
-	if (endY >= g_clipMaxY + 1) {
-		endY = g_clipMaxY + 1;
+	if (endY >= g_frontState.clipMaxY + 1) {
+		endY = g_frontState.clipMaxY + 1;
 	}
 
 	visibleRows = endY - y;
@@ -2656,17 +2650,17 @@ void FrontImage_BlitAtlasSprite(int16_t x, int16_t y) {
 
 	drawX = x;
 	drawY = y;
-	if (y < g_clipMinY) {
+	if (y < g_frontState.clipMinY) {
 		int skipRows;
 
-		visibleRows -= g_clipMinY - y;
+		visibleRows -= g_frontState.clipMinY - y;
 		if (visibleRows < 1) {
 			return;
 		}
 
-		drawY = g_clipMinY;
-		if (g_clipMinY != y) {
-			skipRows = g_clipMinY - y;
+		drawY = g_frontState.clipMinY;
+		if (g_frontState.clipMinY != y) {
+			skipRows = g_frontState.clipMinY - y;
 			do {
 				row = FrontImage_SkipAtlasRowRuns(row);
 				--skipRows;
@@ -2674,11 +2668,11 @@ void FrontImage_BlitAtlasSprite(int16_t x, int16_t y) {
 		}
 	}
 
-	atlasColorDepth = g_displayBpp;
+	atlasColorDepth = g_frontState.displayBpp;
 	if (atlasColorDepth != 16) {
 		atlasColorDepth = 16;
 	}
-	atlasColorOffset = g_displayBpp;
+	atlasColorOffset = g_frontState.displayBpp;
 	if (atlasColorOffset != 0) {
 		atlasColorOffset = 0;
 	}
@@ -2709,23 +2703,23 @@ void FrontImage_BlitAtlasSprite(int16_t x, int16_t y) {
 						nextRun = row + 2 * runLength;
 					}
 
-					if (runEndX >= g_clipMinX && currentX < g_clipMaxX + 1) {
-						if (currentX < g_clipMinX) {
-							runData = row + (g_clipMinX - currentX);
+					if (runEndX >= g_frontState.clipMinX && currentX < g_frontState.clipMaxX + 1) {
+						if (currentX < g_frontState.clipMinX) {
+							runData = row + (g_frontState.clipMinX - currentX);
 							if (mode == 0x80) {
-								runData += g_clipMinX - currentX;
+								runData += g_frontState.clipMinX - currentX;
 							}
-							runLength = runEndX - g_clipMinX;
-							currentX = g_clipMinX;
+							runLength = runEndX - g_frontState.clipMinX;
+							currentX = g_frontState.clipMinX;
 						}
 
-						if (runEndX >= g_clipMaxX + 1) {
-							runLength += g_clipMaxX - runEndX + 1;
+						if (runEndX >= g_frontState.clipMaxX + 1) {
+							runLength += g_frontState.clipMaxX - runEndX + 1;
 						}
 
 						{
 							unsigned char* dest =
-								g_drawSurfacePtr + 2 * currentX + g_drawSurfacePitch * drawY;
+								g_drawSurfacePtr + 2 * currentX + g_frontState.drawSurfacePitch * drawY;
 
 							g_atlasRunRemaining = runLength;
 							if (runLength != 0) {
@@ -2884,7 +2878,7 @@ int FrontImage_DrawSpriteOpaque(const char* name, int x, int y) {
 	}
 #ifdef XWA_MODERN
 	{
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		const ImageResource* snapImage = &snapDesc->image[snapDesc->currentFrame];
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_OPAQUE, name, snapDesc->currentFrame, 0, x, y,
 							   snapImage->width, snapImage->height, 0,
@@ -2892,7 +2886,7 @@ int FrontImage_DrawSpriteOpaque(const char* name, int x, int y) {
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	return FrontImage_BlitOpaque(&desc->image[desc->currentFrame], x, y);
 }
 
@@ -2918,7 +2912,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 
 	if (width == image->width) {
 		row = image->pixels;
-		dest = g_drawSurfacePtr + g_drawSurfacePitch * dstY + 2 * dstX;
+		dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * dstY + 2 * dstX;
 		while (srcY > 0) {
 			row += *(const int*)row;
 			--srcY;
@@ -2944,7 +2938,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 					count = token;
 					tokenPtr = row;
 					pixel = dest + 2 * destOffset;
-					if (g_pixelFormat555) {
+					if (g_frontState.pixelFormat555) {
 						for (i = 0; i < count; ++i) {
 							value = image->colorLUT[tokenPtr[i]];
 							destValue = FrontImage_ReadSurface16(pixel);
@@ -2971,7 +2965,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 					value = image->colorLUT[source];
 					count = token;
 					pixel = dest + 2 * destOffset;
-					if (g_pixelFormat555) {
+					if (g_frontState.pixelFormat555) {
 						blendValue = ((unsigned int)value >> 1) & 0x3def;
 						while (count > 0) {
 							destValue = FrontImage_ReadSurface16(pixel);
@@ -2992,7 +2986,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 				}
 			}
 
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 			--height;
 		}
 
@@ -3000,7 +2994,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 	}
 
 	row = image->pixels;
-	dest = g_drawSurfacePtr + g_drawSurfacePitch * dstY + 2 * dstX;
+	dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * dstY + 2 * dstX;
 	while (srcY > 0) {
 		row += *(const int*)row;
 		--srcY;
@@ -3081,7 +3075,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 					count = (unsigned char)(width - destOffset);
 					tokenPtr = rowStart + tokenOffset;
 					pixel = dest + 2 * destOffset;
-					if (g_pixelFormat555) {
+					if (g_frontState.pixelFormat555) {
 						for (i = 0; i < count; ++i) {
 							value = image->colorLUT[tokenPtr[i]];
 							destValue = FrontImage_ReadSurface16(pixel);
@@ -3103,7 +3097,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 
 				tokenPtr = rowStart + tokenOffset;
 				pixel = dest + 2 * destOffset;
-				if (g_pixelFormat555) {
+				if (g_frontState.pixelFormat555) {
 					for (i = 0; i < count; ++i) {
 						value = image->colorLUT[tokenPtr[i]];
 						destValue = FrontImage_ReadSurface16(pixel);
@@ -3135,7 +3129,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 					count = (unsigned char)(width - destOffset);
 					value = image->colorLUT[source];
 					pixel = dest + 2 * destOffset;
-					if (g_pixelFormat555) {
+					if (g_frontState.pixelFormat555) {
 						blendValue = ((unsigned int)value >> 1) & 0x3def;
 						while (count > 0) {
 							destValue = FrontImage_ReadSurface16(pixel);
@@ -3157,7 +3151,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 
 				value = image->colorLUT[source];
 				pixel = dest + 2 * destOffset;
-				if (g_pixelFormat555) {
+				if (g_frontState.pixelFormat555) {
 					blendValue = ((unsigned int)value >> 1) & 0x3def;
 					while (count > 0) {
 						destValue = FrontImage_ReadSurface16(pixel);
@@ -3179,7 +3173,7 @@ int FrontImage_BlitRLE16Translucent(ImageResource* image, int dstX, int dstY, in
 		}
 
 		row += rowLength;
-		dest += 2 * (g_drawSurfacePitch >> 1);
+		dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 		--height;
 	}
 
@@ -3222,13 +3216,14 @@ int FrontImage_BlitTranslucent(ImageResource* image, int x, int y) {
 	visibleWidth = image->width + srcRect.right - dstRect.right - srcLeft;
 
 	if (!image->isCompressed) {
-		if (g_displayBpp != 8) {
-			if (g_displayBpp == 16) {
+		if (g_frontState.displayBpp != 8) {
+			if (g_frontState.displayBpp == 16) {
 				const char* src = (const char*)image->pixels + image->width * srcTop + srcLeft;
 				unsigned short* dest =
-					(unsigned short*)(g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop)) + (x + srcLeft);
+					(unsigned short*)(g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop)) +
+					(x + srcLeft);
 
-				if (g_pixelFormat555) {
+				if (g_frontState.pixelFormat555) {
 					for (row = 0; row < visibleHeight; ++row) {
 						for (col = 0; col < visibleWidth; ++col) {
 							if (src[col] != 0) {
@@ -3240,7 +3235,7 @@ int FrontImage_BlitTranslucent(ImageResource* image, int x, int y) {
 							}
 						}
 						src += image->width;
-						dest += g_drawSurfacePitch >> 1;
+						dest += g_frontState.drawSurfacePitch >> 1;
 					}
 				} else {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3253,7 +3248,7 @@ int FrontImage_BlitTranslucent(ImageResource* image, int x, int y) {
 															  0x7bef));
 							}
 						}
-						dest += g_drawSurfacePitch >> 1;
+						dest += g_frontState.drawSurfacePitch >> 1;
 						src += image->width;
 					}
 				}
@@ -3264,7 +3259,8 @@ int FrontImage_BlitTranslucent(ImageResource* image, int x, int y) {
 
 		{
 			const char* src = (const char*)image->pixels + image->width * srcTop + srcLeft;
-			unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (y + srcTop) + x + srcLeft;
+			unsigned char* dest =
+				g_drawSurfacePtr + g_frontState.drawSurfacePitch * (y + srcTop) + x + srcLeft;
 
 			for (row = 0; row < visibleHeight; ++row) {
 				for (col = 0; col < visibleWidth; ++col) {
@@ -3273,15 +3269,15 @@ int FrontImage_BlitTranslucent(ImageResource* image, int x, int y) {
 					}
 				}
 				src += image->width;
-				dest += g_drawSurfacePitch;
+				dest += g_frontState.drawSurfacePitch;
 			}
 		}
 
 		return clipResult;
 	}
 
-	if (g_displayBpp != 8) {
-		if (g_displayBpp == 16) {
+	if (g_frontState.displayBpp != 8) {
+		if (g_frontState.displayBpp == 16) {
 			FrontImage_BlitRLE16Translucent(image, x + srcLeft, y + srcTop, srcLeft, srcTop, visibleWidth,
 											visibleHeight);
 		}
@@ -3303,14 +3299,14 @@ int FrontImage_DrawSpriteTranslucent(const char* name, int x, int y) {
 	}
 #ifdef XWA_MODERN
 	{
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_TRANSLUCENT, name, snapDesc->currentFrame, 0, x, y,
 							   snapDesc->image[snapDesc->currentFrame].width,
 							   snapDesc->image[snapDesc->currentFrame].height, 0, 0, 0);
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->atlasBaseIndex != 0) {
 		return 0;
 	}
@@ -3347,12 +3343,12 @@ int FrontImage_BlitRectTransparent(ImageResource* image, FrontendRect* srcRect, 
 	visibleWidth = dstRect.right + srcRect->right - clippedRect.right - srcLeft - srcRect->left + 1;
 	visibleHeight = dstRect.bottom + srcRect->bottom - clippedRect.bottom - srcTop - srcRect->top + 1;
 
-	if (g_displayBpp != 8) {
-		if (g_displayBpp == 16) {
+	if (g_frontState.displayBpp != 8) {
+		if (g_frontState.displayBpp == 16) {
 			const unsigned char* src =
 				image->pixels + image->width * (srcRect->top + srcTop) + srcRect->left + srcLeft;
 			unsigned char* dest =
-				g_drawSurfacePtr + g_drawSurfacePitch * (dstY + srcTop) + 2 * (dstX + srcLeft);
+				g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + srcTop) + 2 * (dstX + srcLeft);
 
 			for (row = 0; row < visibleHeight; ++row) {
 				int col;
@@ -3364,13 +3360,14 @@ int FrontImage_BlitRectTransparent(ImageResource* image, FrontendRect* srcRect, 
 				}
 
 				src += image->width;
-				dest += 2 * (g_drawSurfacePitch >> 1);
+				dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 			}
 		}
 	} else {
 		const unsigned char* src =
 			image->pixels + image->width * (srcRect->top + srcTop) + srcRect->left + srcLeft;
-		unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + srcTop) + dstX + srcLeft;
+		unsigned char* dest =
+			g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + srcTop) + dstX + srcLeft;
 
 		for (row = 0; row < visibleHeight; ++row) {
 			int col;
@@ -3382,7 +3379,7 @@ int FrontImage_BlitRectTransparent(ImageResource* image, FrontendRect* srcRect, 
 			}
 
 			src += image->width;
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 		}
 	}
 
@@ -3402,14 +3399,14 @@ int FrontImage_DrawSpriteRectTransparent(const char* name, FrontendRect* srcRect
 	{
 		int16_t snapSrc[4] = { (int16_t)srcRect->left, (int16_t)srcRect->top, (int16_t)srcRect->right,
 							   (int16_t)srcRect->bottom };
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_RECT, name, snapDesc->currentFrame, snapSrc, dstX, dstY,
 							   snapDesc->image[snapDesc->currentFrame].width,
 							   snapDesc->image[snapDesc->currentFrame].height, 0, 0, 0);
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->image->isCompressed != 0) {
 		return 0;
 	}
@@ -3463,12 +3460,12 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 	visibleHeight -= srcRect->top;
 	++visibleHeight;
 
-	if (g_displayBpp != 8) {
-		if (g_displayBpp == 16) {
+	if (g_frontState.displayBpp != 8) {
+		if (g_frontState.displayBpp == 16) {
 			const unsigned char* src =
 				image->pixels + image->width * (srcRect->top + srcTop) + srcRect->left + srcLeft;
 			unsigned char* dest =
-				g_drawSurfacePtr + g_drawSurfacePitch * (dstY + srcTop) + 2 * (dstX + srcLeft);
+				g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + srcTop) + 2 * (dstX + srcLeft);
 
 			for (row = 0; row < visibleHeight; ++row) {
 				int col;
@@ -3483,7 +3480,7 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 						int redPart;
 
 						sourceIntensity &= 0x1f;
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							red = (int)(color >> 10);
 							green = (int)((color >> 5) & 0x1f);
 						} else {
@@ -3498,7 +3495,7 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 						color &= 0x1f;
 						blue = (int)color * sourceIntensity / 31;
 
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							redPart = 32 * red;
 						} else {
 							redPart = red << 6;
@@ -3509,13 +3506,14 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 				}
 
 				src += image->width;
-				dest += 2 * (g_drawSurfacePitch >> 1);
+				dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 			}
 		}
 	} else {
 		const unsigned char* src =
 			image->pixels + image->width * (srcRect->top + srcTop) + srcRect->left + srcLeft;
-		unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + srcTop) + dstX + srcLeft;
+		unsigned char* dest =
+			g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + srcTop) + dstX + srcLeft;
 
 		for (row = 0; row < visibleHeight; ++row) {
 			int col;
@@ -3527,7 +3525,7 @@ int FrontImage_BlitRectTinted(ImageResource* image, FrontendRect* srcRect, int d
 			}
 
 			src += image->width;
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 		}
 	}
 
@@ -3548,14 +3546,14 @@ int FrontImage_DrawSpriteRectTinted(const char* name, FrontendRect* srcRect, int
 	{
 		int16_t snapSrc[4] = { (int16_t)srcRect->left, (int16_t)srcRect->top, (int16_t)srcRect->right,
 							   (int16_t)srcRect->bottom };
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_RECT_TINTED, name, snapDesc->currentFrame, snapSrc, dstX,
 							   dstY, snapDesc->image[snapDesc->currentFrame].width,
 							   snapDesc->image[snapDesc->currentFrame].height, tintColor, 0, 0);
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->image->isCompressed != 0) {
 		return 0;
 	}
@@ -3564,8 +3562,8 @@ int FrontImage_DrawSpriteRectTinted(const char* name, FrontendRect* srcRect, int
 		return 0;
 	}
 
-	return FrontImage_BlitRectTinted(&g_resourceTable[index].desc->image[desc->currentFrame], srcRect, dstX,
-									 dstY, tintColor);
+	return FrontImage_BlitRectTinted(&g_frontState.resourceTable[index].desc->image[desc->currentFrame],
+									 srcRect, dstX, dstY, tintColor);
 }
 
 // FUNCTION: XWA 0x532D00
@@ -3609,12 +3607,12 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 			visibleWidth = visibleHeight + dstRect.right - savedRect.right - clipX;
 			visibleHeight = sourceWidth + dstRect.bottom - savedRect.bottom - clipY;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->top + clipX) + srcRect->right - clipY;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 
 					if (visibleHeight > 0) {
 						for (row = 0; row < visibleHeight; ++row) {
@@ -3628,14 +3626,15 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 							}
 
 							--src;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						}
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->top + clipX) + srcRect->right - clipY;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 
 				if (visibleHeight > 0) {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3648,7 +3647,7 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 						}
 
 						--src;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -3669,12 +3668,12 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 			visibleWidth = dstRect.right + srcRect->right - savedRect.right - clipX - srcRect->left + 1;
 			visibleHeight = dstRect.bottom + srcRect->bottom - savedRect.bottom - clipY - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->bottom - clipY) + srcRect->left + clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 
 					if (visibleHeight > 0) {
 						for (row = 0; row < visibleHeight; ++row) {
@@ -3687,14 +3686,15 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 							}
 
 							src -= image->width;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						}
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->bottom - clipY) + srcRect->left + clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 
 				if (visibleHeight > 0) {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3707,7 +3707,7 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 						}
 
 						src -= image->width;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -3737,12 +3737,12 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 			visibleWidth = visibleHeight + dstRect.right - savedRect.right - clipX;
 			visibleHeight = sourceWidth + dstRect.bottom - savedRect.bottom - clipY;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->bottom - clipX) + srcRect->left + clipY;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 
 					if (visibleHeight > 0) {
 						for (row = 0; row < visibleHeight; ++row) {
@@ -3756,14 +3756,15 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 							}
 
 							++src;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						}
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->bottom - clipX) + srcRect->left + clipY;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 
 				if (visibleHeight > 0) {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3776,7 +3777,7 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 						}
 
 						++src;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -3797,12 +3798,12 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 			visibleWidth = dstRect.right + srcRect->right - savedRect.right - clipX - srcRect->left + 1;
 			visibleHeight = dstRect.bottom + srcRect->bottom - savedRect.bottom - clipY - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->top + clipY) + srcRect->right - clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 
 					if (visibleHeight > 0) {
 						for (row = 0; row < visibleHeight; ++row) {
@@ -3815,14 +3816,15 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 							}
 
 							src += image->width;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						}
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->top + clipY) + srcRect->right - clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 
 				if (visibleHeight > 0) {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3835,7 +3837,7 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 						}
 
 						src += image->width;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -3856,12 +3858,12 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 			visibleWidth = dstRect.right + srcRect->right - savedRect.right - clipX - srcRect->left + 1;
 			visibleHeight = dstRect.bottom + srcRect->bottom - savedRect.bottom - clipY - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->top + clipY) + srcRect->left + clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 
 					if (visibleHeight > 0) {
 						for (row = 0; row < visibleHeight; ++row) {
@@ -3873,14 +3875,15 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 								}
 							}
 							src += image->width;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						}
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->top + clipY) + srcRect->left + clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 
 				if (visibleHeight > 0) {
 					for (row = 0; row < visibleHeight; ++row) {
@@ -3893,7 +3896,7 @@ int FrontImage_BlitRectOriented(ImageResource* image, FrontendRect* srcRect, int
 						}
 
 						src += image->width;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -3917,14 +3920,14 @@ int FrontImage_DrawSpriteRectOriented(const char* name, FrontendRect* srcRect, i
 	{
 		int16_t snapSrc[4] = { (int16_t)srcRect->left, (int16_t)srcRect->top, (int16_t)srcRect->right,
 							   (int16_t)srcRect->bottom };
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_RECT_ORIENTED, name, snapDesc->currentFrame, snapSrc, dstX,
 							   dstY, snapDesc->image[snapDesc->currentFrame].width,
 							   snapDesc->image[snapDesc->currentFrame].height, 0, 0, orientationMode);
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->image->isCompressed != 0) {
 		return 0;
 	}
@@ -3933,8 +3936,8 @@ int FrontImage_DrawSpriteRectOriented(const char* name, FrontendRect* srcRect, i
 		return 0;
 	}
 
-	return FrontImage_BlitRectOriented(&g_resourceTable[index].desc->image[desc->currentFrame], srcRect, dstX,
-									   dstY, orientationMode);
+	return FrontImage_BlitRectOriented(&g_frontState.resourceTable[index].desc->image[desc->currentFrame],
+									   srcRect, dstX, dstY, orientationMode);
 }
 
 // FUNCTION: XWA 0x533C70
@@ -3975,12 +3978,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 			visibleWidth = dstRect.right + srcHeight - clipX - srcRectCopy.right;
 			visibleHeight = srcWidth + dstRect.bottom - clipY - srcRectCopy.bottom;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + srcRect->right + image->width * (srcRect->top + clipX) - clipY;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 					int row;
 
 					if (visibleHeight <= 0) {
@@ -4003,7 +4006,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								int blue;
 								int redPart;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									tintRed = (int)(tintColor >> 10);
 									tintGreen = (int)((tintColor >> 5) & 0x1f);
 								} else {
@@ -4016,7 +4019,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								green = sourceIntensity * tintGreen / 31;
 								blue = sourceIntensity * tintBlue / 31;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									redPart = 32 * red;
 								} else {
 									redPart = red << 6;
@@ -4028,13 +4031,14 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						--src;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + srcRect->right + image->width * (srcRect->top + clipX) - clipY;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 				int row;
 
 				if (visibleHeight <= 0) {
@@ -4052,7 +4056,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 					}
 
 					--src;
-					dest += g_drawSurfacePitch;
+					dest += g_frontState.drawSurfacePitch;
 				}
 			}
 
@@ -4073,12 +4077,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 			visibleWidth = dstRect.right + srcRect->right - clipX - srcRectCopy.right - srcRect->left + 1;
 			visibleHeight = srcRect->bottom + dstRect.bottom - clipY - srcRectCopy.bottom - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->bottom - clipY) + srcRect->left + clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 					int row;
 
 					if (visibleHeight <= 0) {
@@ -4101,7 +4105,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								int blue;
 								int redPart;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									tintRed = (int)(tintColor >> 10);
 									tintGreen = (int)((tintColor >> 5) & 0x1f);
 								} else {
@@ -4114,7 +4118,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								green = sourceIntensity * tintGreen / 31;
 								blue = sourceIntensity * tintBlue / 31;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									redPart = 32 * red;
 								} else {
 									redPart = red << 6;
@@ -4126,13 +4130,14 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						src -= image->width;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->bottom - clipY) + srcRect->left + clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 				int row;
 
 				if (visibleHeight <= 0) {
@@ -4149,7 +4154,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 					}
 
 					src -= image->width;
-					dest += g_drawSurfacePitch;
+					dest += g_frontState.drawSurfacePitch;
 				}
 			}
 
@@ -4178,12 +4183,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 			visibleWidth = dstRect.right + srcHeight - clipX - srcRectCopy.right;
 			visibleHeight = srcWidth + dstRect.bottom - clipY - srcRectCopy.bottom;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (srcRect->bottom - clipX) + srcRect->left + clipY;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 					int row;
 
 					if (visibleHeight <= 0) {
@@ -4206,7 +4211,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								int blue;
 								int redPart;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									tintRed = (int)(tintColor >> 10);
 									tintGreen = (int)((tintColor >> 5) & 0x1f);
 								} else {
@@ -4219,7 +4224,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								green = sourceIntensity * tintGreen / 31;
 								blue = sourceIntensity * tintBlue / 31;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									redPart = 32 * red;
 								} else {
 									redPart = red << 6;
@@ -4231,13 +4236,14 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						++src;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (srcRect->bottom - clipX) + srcRect->left + clipY;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 				int row;
 
 				if (visibleHeight <= 0) {
@@ -4255,7 +4261,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 					}
 
 					++src;
-					dest += g_drawSurfacePitch;
+					dest += g_frontState.drawSurfacePitch;
 				}
 			}
 
@@ -4279,12 +4285,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 			visibleWidth = dstRect.right - srcRect->left - clipX - srcRectCopy.right + srcRect->right + 1;
 			visibleHeight = dstRect.bottom + srcRect->bottom - clipY - srcRectCopy.bottom - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (clipY + srcRect->top) + srcRect->right - clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 					int row;
 
 					if (visibleHeight <= 0) {
@@ -4308,7 +4314,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								int blue;
 								int redPart;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									tintRed = (int)(tintColor >> 10);
 									tintGreen = (int)((tintColor >> 5) & 0x1f);
 								} else {
@@ -4321,7 +4327,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								green = sourceIntensity * tintGreen / 31;
 								blue = sourceIntensity * tintBlue / 31;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									redPart = 32 * red;
 								} else {
 									redPart = red << 6;
@@ -4334,13 +4340,14 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						src += image->width;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (clipY + srcRect->top) + srcRect->right - clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 				int row;
 
 				if (visibleHeight <= 0) {
@@ -4359,7 +4366,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 					}
 
 					src += image->width;
-					dest += g_drawSurfacePitch;
+					dest += g_frontState.drawSurfacePitch;
 				}
 			}
 
@@ -4380,12 +4387,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 			visibleWidth = dstRect.right + srcRect->right - clipX - srcRectCopy.right - srcRect->left + 1;
 			visibleHeight = dstRect.bottom + srcRect->bottom - clipY - srcRectCopy.bottom - srcRect->top + 1;
 
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* src =
 						image->pixels + image->width * (clipY + srcRect->top) + srcRect->left + clipX;
-					unsigned char* dest =
-						g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + 2 * (dstX + clipX);
+					unsigned char* dest = g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) +
+										  2 * (dstX + clipX);
 					int row;
 
 					if (visibleHeight <= 0) {
@@ -4408,7 +4415,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								int blue;
 								int redPart;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									tintRed = (int)(tintColor >> 10);
 									tintGreen = (int)((tintColor >> 5) & 0x1f);
 								} else {
@@ -4421,7 +4428,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 								green = sourceIntensity * tintGreen / 31;
 								blue = sourceIntensity * tintBlue / 31;
 
-								if (g_pixelFormat555) {
+								if (g_frontState.pixelFormat555) {
 									redPart = 32 * red;
 								} else {
 									redPart = red << 6;
@@ -4433,13 +4440,14 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						src += image->width;
-						dest += 2 * (g_drawSurfacePitch >> 1);
+						dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 					}
 				}
 			} else {
 				const unsigned char* src =
 					image->pixels + image->width * (clipY + srcRect->top) + srcRect->left + clipX;
-				unsigned char* dest = g_drawSurfacePtr + g_drawSurfacePitch * (dstY + clipY) + dstX + clipX;
+				unsigned char* dest =
+					g_drawSurfacePtr + g_frontState.drawSurfacePitch * (dstY + clipY) + dstX + clipX;
 				int row;
 
 				if (visibleHeight > 0) {
@@ -4453,7 +4461,7 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 						}
 
 						src += image->width;
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 					}
 				}
 			}
@@ -4477,14 +4485,14 @@ int FrontImage_DrawSpriteRectTintedOriented(const char* name, FrontendRect* srcR
 	{
 		int16_t snapSrc[4] = { (int16_t)srcRect->left, (int16_t)srcRect->top, (int16_t)srcRect->right,
 							   (int16_t)srcRect->bottom };
-		const ResourceDescriptor* snapDesc = g_resourceTable[index].desc;
+		const ResourceDescriptor* snapDesc = g_frontState.resourceTable[index].desc;
 		XwaSnapshot_EmitSprite(XWA_DRAW2D_SPRITE_RECT_TINTED_ORIENTED, name, snapDesc->currentFrame, snapSrc,
 							   dstX, dstY, snapDesc->image[snapDesc->currentFrame].width,
 							   snapDesc->image[snapDesc->currentFrame].height, tintColor, 0, orientationMode);
 	}
 #endif
 
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->image->isCompressed != 0) {
 		return 0;
 	}
@@ -4588,7 +4596,7 @@ int FrontImage_LoadCbmResource(const char* srcFile, const char* name) {
 			return 0;
 		}
 
-		if (g_displayBpp == 16) {
+		if (g_frontState.displayBpp == 16) {
 			FrontImage_BuildColorLut16(&desc->image[i]);
 		}
 	}
@@ -4620,7 +4628,7 @@ int FrontImage_RegisterResource(const char* fileName, const char* name, int flag
 		return 0;
 	}
 
-	if (g_resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
+	if (g_frontState.resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
 		return 0;
 	}
 
@@ -4711,7 +4719,7 @@ int FrontImage_RegisterResourceDefault(const char* fileName, const char* name) {
 		return 0;
 	}
 
-	if (g_resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
+	if (g_frontState.resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
 #ifdef XWA_MODERN
 		Aeron_LogWarn("xwa.assets", "No free frontend resource slots for default resource '%s' as '%s'",
 					  fileName, name);
@@ -4871,7 +4879,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 		return 0;
 	}
 
-	if (g_resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
+	if (g_frontState.resourceCount >= FRONT_IMAGE_MAX_RESOURCES) {
 		return 0;
 	}
 
@@ -4900,14 +4908,14 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 		return 0;
 	}
 
-	if (g_displayBpp == 16) {
+	if (g_frontState.displayBpp == 16) {
 		int i;
 
 		for (i = 0; i < 256; ++i) {
 			int redPart;
 			int greenPart;
 
-			if (g_pixelFormat555) {
+			if (g_frontState.pixelFormat555) {
 				redPart = palette[i].red >> 3;
 				redPart <<= 5;
 				greenPart = palette[i].green;
@@ -4961,8 +4969,8 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 			}
 
 			FrontImage_ComputeImageBounds(image, &image->boundsLeft);
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					if (frameResult < 0) {
 						int i;
 
@@ -4970,7 +4978,7 @@ int FrontImage_RegisterFlicResource(char* fileName, char* name, int remapPalette
 							int redPart;
 							int greenPart;
 
-							if (g_pixelFormat555) {
+							if (g_frontState.pixelFormat555) {
 								redPart = palette[i].red >> 3;
 								redPart <<= 5;
 								greenPart = palette[i].green;
@@ -5352,17 +5360,17 @@ int FrontImage_CompressRLE(ImageResource* image) {
 		value = *src;
 		encodedBytes = 0;
 		consumed = 0;
-		tokenWrite = g_rleRowBuffer + 4;
+		tokenWrite = g_frontState.rleRowBuffer + 4;
 		lastToken = tokenWrite;
 		*tokenWrite = 0;
 
 		if (width <= 0) {
-			g_rleRowBuffer[4] = 0x80;
+			g_frontState.rleRowBuffer[4] = 0x80;
 			rowSize = 5;
 #ifndef XWA_MODERN
-			*(uint32_t*)g_rleRowBuffer = rowSize;
+			*(uint32_t*)g_frontState.rleRowBuffer = rowSize;
 #else
-			Aeron_WriteU32Le(g_rleRowBuffer, rowSize);
+			Aeron_WriteU32Le(g_frontState.rleRowBuffer, rowSize);
 #endif
 		} else {
 			for (;;) {
@@ -5445,11 +5453,11 @@ int FrontImage_CompressRLE(ImageResource* image) {
 			*tokenWrite = 0x80;
 #ifndef XWA_MODERN
 			encodedBytes += 5;
-			*(uint32_t*)g_rleRowBuffer = (uint32_t)encodedBytes;
+			*(uint32_t*)g_frontState.rleRowBuffer = (uint32_t)encodedBytes;
 			rowSize = (uint32_t)encodedBytes;
 #else
 			rowSize = (uint32_t)(encodedBytes + 5);
-			Aeron_WriteU32Le(g_rleRowBuffer, rowSize);
+			Aeron_WriteU32Le(g_frontState.rleRowBuffer, rowSize);
 #endif
 		}
 		if (size + (int)rowSize > originalSize) {
@@ -5457,7 +5465,7 @@ int FrontImage_CompressRLE(ImageResource* image) {
 			size = image->height * image->width + 1;
 			break;
 		} else {
-			memcpy(packedWrite, g_rleRowBuffer, rowSize);
+			memcpy(packedWrite, g_frontState.rleRowBuffer, rowSize);
 			size += (int)rowSize;
 			packedWrite += rowSize;
 			rowPixels += image->width;
@@ -5517,17 +5525,18 @@ int FrontImage_DrawGlyph(intptr_t* glyph, int x, int y, unsigned int color, int 
 		int visibleRows = (int)glyph[1] + src.bottom - dst.bottom - clipTopSkip;
 
 		if (glyph[2] == 0) {
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					const unsigned char* srcPixels;
 					unsigned char* dest;
 
-					if (allowColorRemap && color != 0 && g_glyphScratchTtl != 0) {
+					if (allowColorRemap && color != 0 && g_frontState.glyphScratchTtl != 0) {
 						color = FrontImage_GetFadedGlyphColor16(color);
 					}
 
 					srcPixels = FrontImage_GlyphData(glyph) + clipLeftSkip + (int)glyph[0] * clipTopSkip;
-					dest = g_drawSurfacePtr + 2 * (x + clipLeftSkip) + g_drawSurfacePitch * (y + clipTopSkip);
+					dest = g_drawSurfacePtr + 2 * (x + clipLeftSkip) +
+						   g_frontState.drawSurfacePitch * (y + clipTopSkip);
 					if (visibleRows > 0) {
 						do {
 							int column = 0;
@@ -5543,7 +5552,7 @@ int FrontImage_DrawGlyph(intptr_t* glyph, int x, int y, unsigned int color, int 
 
 							srcPixels += (int)glyph[0];
 							--visibleRows;
-							dest += 2 * (g_drawSurfacePitch >> 1);
+							dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 						} while (visibleRows != 0);
 					}
 				}
@@ -5555,7 +5564,7 @@ int FrontImage_DrawGlyph(intptr_t* glyph, int x, int y, unsigned int color, int 
 				const unsigned char* srcPixels =
 					FrontImage_GlyphData(glyph) + clipLeftSkip + (int)glyph[0] * clipTopSkip;
 				unsigned char* dest =
-					g_drawSurfacePtr + x + clipLeftSkip + g_drawSurfacePitch * (y + clipTopSkip);
+					g_drawSurfacePtr + x + clipLeftSkip + g_frontState.drawSurfacePitch * (y + clipTopSkip);
 
 				if (visibleRows > 0) {
 					y = visibleRows;
@@ -5574,7 +5583,7 @@ int FrontImage_DrawGlyph(intptr_t* glyph, int x, int y, unsigned int color, int 
 						}
 
 						srcPixels += (int)glyph[0];
-						dest += g_drawSurfacePitch;
+						dest += g_frontState.drawSurfacePitch;
 						--y;
 					} while (y != 0);
 				}
@@ -5583,9 +5592,9 @@ int FrontImage_DrawGlyph(intptr_t* glyph, int x, int y, unsigned int color, int 
 			return clipResult;
 		}
 
-		if (g_displayBpp != 8) {
-			if (g_displayBpp == 16) {
-				if (allowColorRemap && color != 0 && g_glyphScratchTtl != 0) {
+		if (g_frontState.displayBpp != 8) {
+			if (g_frontState.displayBpp == 16) {
+				if (allowColorRemap && color != 0 && g_frontState.glyphScratchTtl != 0) {
 					color = FrontImage_GetFadedGlyphColor16(color);
 				}
 
@@ -5612,7 +5621,7 @@ void FrontImage_BlitGlyphRLE_8bpp(intptr_t* glyph, int destX, int destY, int cli
 	int y;
 
 	if (visibleWidth == (int)glyph[0]) {
-		dest = g_drawSurfacePtr + destX + g_drawSurfacePitch * destY;
+		dest = g_drawSurfacePtr + destX + g_frontState.drawSurfacePitch * destY;
 		row = FrontImage_GlyphData(glyph);
 
 		for (y = 0; y < clipTopSkip; ++y) {
@@ -5653,7 +5662,7 @@ void FrontImage_BlitGlyphRLE_8bpp(intptr_t* glyph, int destX, int destY, int cli
 				continue;
 			}
 
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 			if (--y != 0) {
 				destOffset = 0;
 				row += 4;
@@ -5668,7 +5677,7 @@ void FrontImage_BlitGlyphRLE_8bpp(intptr_t* glyph, int destX, int destY, int cli
 
 	{
 		row = FrontImage_GlyphData(glyph);
-		dest = g_drawSurfacePtr + destX + g_drawSurfacePitch * destY;
+		dest = g_drawSurfacePtr + destX + g_frontState.drawSurfacePitch * destY;
 
 		for (y = 0; y < clipTopSkip; ++y) {
 			row += FrontImage_ReadGlyphRowLength(row);
@@ -5778,7 +5787,7 @@ void FrontImage_BlitGlyphRLE_8bpp(intptr_t* glyph, int destX, int destY, int cli
 			}
 
 			row += rowLength;
-			dest += g_drawSurfacePitch;
+			dest += g_frontState.drawSurfacePitch;
 		}
 	}
 }
@@ -5790,7 +5799,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 	unsigned char* dest;
 	int y;
 
-	if ((int)color != g_glyphGradientFgCached) {
+	if ((int)color != g_frontState.glyphGradientFgCached) {
 		unsigned int fgRed;
 		unsigned int fgGreen;
 		unsigned int fgBlue;
@@ -5804,9 +5813,9 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 		int weight;
 		int* gradient;
 
-		g_glyphGradientFgCached = (int)color;
+		g_frontState.glyphGradientFgCached = (int)color;
 
-		if (g_pixelFormat555) {
+		if (g_frontState.pixelFormat555) {
 			fgRed = (color >> 10) & 0x1f;
 			fgGreen = (color >> 5) & 0x1f;
 		} else {
@@ -5814,10 +5823,10 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 			fgGreen = (color >> 5) & 0x3f;
 		}
 
-		bgColor = (unsigned int)g_glyphGradientBg;
+		bgColor = (unsigned int)g_frontState.glyphGradientBg;
 		fgBlue = color & 0x1f;
 
-		if (g_pixelFormat555) {
+		if (g_frontState.pixelFormat555) {
 			bgRed = (bgColor >> 10) & 0x1f;
 			bgGreen = (bgColor >> 5) & 0x1f;
 		} else {
@@ -5830,14 +5839,14 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 		greenAccum = fgGreen;
 		blueAccum = fgBlue;
 		weight = 1;
-		gradient = g_glyphGradientLut;
+		gradient = g_frontState.glyphGradientLut;
 
-		while ((intptr_t)gradient < (intptr_t)(g_glyphGradientLut + 32)) {
+		while ((intptr_t)gradient < (intptr_t)(g_frontState.glyphGradientLut + 32)) {
 			unsigned int inverse = (unsigned int)(32 - weight);
 			unsigned int red;
 			unsigned int green;
 
-			if (g_pixelFormat555) {
+			if (g_frontState.pixelFormat555) {
 				green = ((greenAccum + bgGreen * inverse) >> 5) & 0x1f;
 				red = 32 * (((redAccum + bgRed * inverse) >> 5) & 0x1f);
 			} else {
@@ -5856,7 +5865,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 
 	if (visibleWidth == (int)glyph[0]) {
 		row = (const unsigned char*)(uintptr_t)glyph[8];
-		dest = g_drawSurfacePtr + 2 * destX + g_drawSurfacePitch * destY;
+		dest = g_drawSurfacePtr + 2 * destX + g_frontState.drawSurfacePitch * destY;
 
 		for (y = clipTopSkip; y > 0; --y) {
 			row += FrontImage_ReadGlyphRowLength(row);
@@ -5879,7 +5888,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 					count = token & 0x7f;
 					for (i = 0; i < count; ++i) {
 						FrontImage_WriteSurface16Lut(dest + 2 * (destOffset + i),
-													 &g_glyphGradientLut[row[i] & 0x1f]);
+													 &g_frontState.glyphGradientLut[row[i] & 0x1f]);
 					}
 					destOffset += count;
 					row += count;
@@ -5887,7 +5896,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 					destOffset += token & 0x3f;
 				} else {
 					int fillCount = token;
-					int value = g_glyphGradientLut[row[0] & 0x1f];
+					int value = g_frontState.glyphGradientLut[row[0] & 0x1f];
 					unsigned char* fillDest = dest + 2 * destOffset;
 
 					while (fillCount > 0) {
@@ -5900,14 +5909,14 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 				}
 			}
 
-			dest += 2 * (g_drawSurfacePitch >> 1);
+			dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 		}
 
 		return;
 	}
 
 	row = (const unsigned char*)(uintptr_t)glyph[8];
-	dest = g_drawSurfacePtr + 2 * destX + g_drawSurfacePitch * destY;
+	dest = g_drawSurfacePtr + 2 * destX + g_frontState.drawSurfacePitch * destY;
 
 	for (y = clipTopSkip; y > 0; --y) {
 		row += FrontImage_ReadGlyphRowLength(row);
@@ -5986,15 +5995,17 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 				if (destOffset + count >= visibleWidth) {
 					count = visibleWidth - destOffset;
 					for (i = 0; i < count; ++i) {
-						FrontImage_WriteSurface16Lut(dest + 2 * (destOffset + i),
-													 &g_glyphGradientLut[rowStart[tokenOffset + i] & 0x1f]);
+						FrontImage_WriteSurface16Lut(
+							dest + 2 * (destOffset + i),
+							&g_frontState.glyphGradientLut[rowStart[tokenOffset + i] & 0x1f]);
 					}
 					break;
 				}
 
 				for (i = 0; i < count; ++i) {
-					FrontImage_WriteSurface16Lut(dest + 2 * (destOffset + i),
-												 &g_glyphGradientLut[rowStart[tokenOffset + i] & 0x1f]);
+					FrontImage_WriteSurface16Lut(
+						dest + 2 * (destOffset + i),
+						&g_frontState.glyphGradientLut[rowStart[tokenOffset + i] & 0x1f]);
 				}
 				destOffset += count;
 				tokenOffset += count;
@@ -6004,7 +6015,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 					break;
 				}
 			} else {
-				int value = g_glyphGradientLut[rowStart[tokenOffset++] & 0x1f];
+				int value = g_frontState.glyphGradientLut[rowStart[tokenOffset++] & 0x1f];
 
 				count = token;
 				if (destOffset + count >= visibleWidth) {
@@ -6034,7 +6045,7 @@ void FrontImage_BlitGlyphRLE_16bpp(intptr_t* glyph, int destX, int destY, int cl
 		}
 
 		row += rowLength;
-		dest += 2 * (g_drawSurfacePitch >> 1);
+		dest += 2 * (g_frontState.drawSurfacePitch >> 1);
 	}
 
 	return;
@@ -6163,12 +6174,12 @@ unsigned int FrontImage_GetFadedGlyphColor16(uint16_t color16) {
 	unsigned int result;
 
 	color = color16;
-	if (g_glyphScratchBuffer[color] != 0) {
-		return g_glyphScratchBuffer[color];
+	if (g_frontState.glyphScratchBuffer[color] != 0) {
+		return g_frontState.glyphScratchBuffer[color];
 	}
 
 	blue = color;
-	if (g_pixelFormat555) {
+	if (g_frontState.pixelFormat555) {
 		green = color;
 		green >>= 5;
 		blue &= 0x1f;
@@ -6182,15 +6193,15 @@ unsigned int FrontImage_GetFadedGlyphColor16(uint16_t color16) {
 		color >>= 11;
 	}
 
-	reload = (unsigned int)g_glyphScratchReload;
-	ttl = (unsigned int)g_glyphScratchTtl;
+	reload = (unsigned int)g_frontState.glyphScratchReload;
+	ttl = (unsigned int)g_frontState.glyphScratchTtl;
 	fade = reload - ttl;
 	result = fade * blue / reload;
 	color &= 0x1f;
 	scaledGreen = fade * green / reload;
 	scaledRed = fade * color / reload;
 
-	if (g_pixelFormat555) {
+	if (g_frontState.pixelFormat555) {
 		scaledRed &= 0x1f;
 		scaledGreen &= 0x1f;
 		scaledRed <<= 5;
@@ -6209,7 +6220,7 @@ unsigned int FrontImage_GetFadedGlyphColor16(uint16_t color16) {
 		result = 1;
 	}
 
-	g_glyphScratchBuffer[color16] = (uint16_t)result;
+	g_frontState.glyphScratchBuffer[color16] = (uint16_t)result;
 	return result;
 }
 
@@ -6262,14 +6273,14 @@ void FrontImage_RemapPalette(unsigned char* pixels, unsigned char* srcPalette, i
 
 // FUNCTION: XWA 0x537F40
 int FrontImage_RebuildPaletteCache(void) {
-	if (g_resourceTable != NULL) {
+	if (g_frontState.resourceTable != NULL) {
 		int resourceIndex = 0;
 
-		if (g_resourceCount > 0) {
-			int displayBpp = g_displayBpp;
+		if (g_frontState.resourceCount > 0) {
+			int displayBpp = g_frontState.displayBpp;
 
 			do {
-				ResourceDescriptor* desc = g_resourceTable[resourceIndex].desc;
+				ResourceDescriptor* desc = g_frontState.resourceTable[resourceIndex].desc;
 
 				if (desc->atlasBaseIndex == 0) {
 					int frameIndex = 0;
@@ -6285,7 +6296,7 @@ int FrontImage_RebuildPaletteCache(void) {
 									int greenPart;
 									int color;
 
-									if (g_pixelFormat555) {
+									if (g_frontState.pixelFormat555) {
 										redPart = 32 * (*(palette - 2) >> 3);
 										greenPart = *(palette - 1) >> 3;
 									} else {
@@ -6299,7 +6310,7 @@ int FrontImage_RebuildPaletteCache(void) {
 									++colorIndex;
 								} while (colorIndex < 256);
 
-								displayBpp = g_displayBpp;
+								displayBpp = g_frontState.displayBpp;
 							}
 
 							++frameIndex;
@@ -6308,16 +6319,16 @@ int FrontImage_RebuildPaletteCache(void) {
 				}
 
 				++resourceIndex;
-			} while (resourceIndex < g_resourceCount);
+			} while (resourceIndex < g_frontState.resourceCount);
 		}
 
-		g_textColorCodes[0] = 0xffff;
-		g_textColorCodes[1] = FrontendDisplay_PackRGB(0x60, 0x80, 0xff);
-		g_textColorCodes[2] = FrontendDisplay_PackRGB(0xff, 0, 0);
-		g_textColorCodes[3] = FrontendDisplay_PackRGB(0xff, 0xff, 0);
-		g_textColorCodes[4] = FrontendDisplay_PackRGB(0x32, 0x32, 0xff);
-		g_textColorCodes[5] = FrontendDisplay_PackRGB(0x80, 0x80, 0xff);
-		g_glyphGradientFgCached = 0x7fffffff;
+		g_frontState.textColorCodes[0] = 0xffff;
+		g_frontState.textColorCodes[1] = FrontendDisplay_PackRGB(0x60, 0x80, 0xff);
+		g_frontState.textColorCodes[2] = FrontendDisplay_PackRGB(0xff, 0, 0);
+		g_frontState.textColorCodes[3] = FrontendDisplay_PackRGB(0xff, 0xff, 0);
+		g_frontState.textColorCodes[4] = FrontendDisplay_PackRGB(0x32, 0x32, 0xff);
+		g_frontState.textColorCodes[5] = FrontendDisplay_PackRGB(0x80, 0x80, 0xff);
+		g_frontState.glyphGradientFgCached = 0x7fffffff;
 	}
 
 	return 1;
@@ -6538,11 +6549,11 @@ int FrontImage_LoadBmpFile(char* fileName, ImageResource* image, int makePalette
 			result = FrontImage_DecodeBmp8bpp(stream, pixels, fileHeader, infoHeader);
 		}
 
-		if (g_displayBpp == 8) {
+		if (g_frontState.displayBpp == 8) {
 			if (result == 1 && makePalette == 1) {
 				FrontImage_RemapPalette((unsigned char*)pixels, palette, width, height);
 			}
-		} else if (g_displayBpp == 16) {
+		} else if (g_frontState.displayBpp == 16) {
 			memcpy(image->palette, palette, sizeof(image->palette));
 			FrontImage_BuildColorLut16(image);
 		}

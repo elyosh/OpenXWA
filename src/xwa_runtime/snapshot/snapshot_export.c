@@ -16,7 +16,8 @@
 #include "xwa/assets/opt_model.h"          /* g_loadedModels */
 #include "xwa/assets/sprite_texture.h"     /* TexLevel */
 #include "xwa/flight/flight_light.h"       /* point-light intensity tables */
-#include "xwa/frontend/frontend_display.h" /* g_pixelFormat555 */
+#include "xwa/frontend/frontend_display.h" /* g_frontState.pixelFormat555 */
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/render/renderer.h"           /* g_flightTextPalette */
 #include "xwa/render/renderer_internal.h"  /* g_flightCharToColorLut */
 #include "xwa_runtime/models/mission_art.h"
@@ -28,7 +29,7 @@
 /* Expand a raw 16bpp value to 8-bit RGB per the live 555/565 flag. */
 static void color16_to_rgb(uint32_t c, uint8_t out[3]) {
 	uint32_t r, g, b;
-	if (g_pixelFormat555) {
+	if (g_frontState.pixelFormat555) {
 		r = (c >> 10) & 0x1F;
 		g = (c >> 5) & 0x1F;
 		b = c & 0x1F;
@@ -52,8 +53,10 @@ void XwaSnapshotExport_ColorToRgba(uint32_t color, uint8_t out_rgba[4]) {
 
 uint32_t XwaSnapshotExport_FlightPaletteColor(uint16_t color_index) {
 	const uint16_t color = g_flightTextPalette[color_index & 0xffu];
-	const uint32_t r = g_pixelFormat555 ? ((color >> 10) & 0x1fu) << 3 : ((color >> 11) & 0x1fu) << 3;
-	const uint32_t g = g_pixelFormat555 ? ((color >> 5) & 0x1fu) << 3 : ((color >> 5) & 0x3fu) << 2;
+	const uint32_t r =
+		g_frontState.pixelFormat555 ? ((color >> 10) & 0x1fu) << 3 : ((color >> 11) & 0x1fu) << 3;
+	const uint32_t g =
+		g_frontState.pixelFormat555 ? ((color >> 5) & 0x1fu) << 3 : ((color >> 5) & 0x3fu) << 2;
 	const uint32_t b = (color & 0x1fu) << 3;
 	return 0xff000000u | (r << 16) | (g << 8) | b;
 }

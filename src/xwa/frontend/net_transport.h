@@ -26,34 +26,10 @@ typedef struct NetPlayerConnectionStats {
 	uint32_t latencySampleCount;
 } NetPlayerConnectionStats;
 
-typedef struct NetDirectPlayRuntimeState {
-	NetPlayerInfo localPlayer;
-	uint32_t broadcastSeqCounter;
-	NetPendingPayload broadcastPendingPayload;
-	uint32_t groupSeqCounter;
-	NetPendingPayload groupPendingPayload;
-	uint8_t gap440[8];
-	int32_t reliableRetryLongTimeoutMode;
-	NetQueuedPacket recvQueue[1024];
-	int32_t recvQueueWriteIndex;
-	int32_t recvQueueReadIndex;
-	int32_t recvQueueCount;
-} NetDirectPlayRuntimeState;
-
 typedef char xwa_net_player_info_size[(sizeof(NetPlayerInfo) == 0x28) ? 1 : -1];
 typedef char xwa_net_player_connection_stats_size[(sizeof(NetPlayerConnectionStats) == 0x18) ? 1 : -1];
-typedef char xwa_net_direct_play_runtime_recv_queue_offset
-	[(offsetof(NetDirectPlayRuntimeState, recvQueue) == 0x44C) ? 1 : -1];
 
-extern NetPlayerInfo g_netPlayers[32];
 extern NetPlayerConnectionStats g_netPlayerConnectionStats[40];
-extern void* g_netDirectPlayInterface;
-extern NetDirectPlayRuntimeState g_netDirectPlayRuntimeState;
-extern int g_netIsHost;
-extern int g_netPlayerCount;
-extern NetReliablePeerSlot g_netRuntimeReliablePeerSlots[40];
-extern unsigned short g_networkPort;
-extern uint32_t g_netSequenceCount;
 
 int Net_PumpIncomingPackets(void);
 int Net_SetNetworkPort(const unsigned short* port);

@@ -17,7 +17,7 @@
  * literal run (len = t & 0x7F, one payload byte per texel); t & 0x40
  * transparent run (len = t & 0x3F); else value run (len = t, one
  * payload byte). Payload bytes are ANTIALIASING levels: the engine
- * mixes fg*(v+1)/32 + bg*(31-v)/32 through g_glyphGradientLut in
+ * mixes fg*(v+1)/32 + bg*(31-v)/32 through g_frontState.glyphGradientLut in
  * ENCODED space, so the baked alpha is srgb_to_linear((v+1)/32) —
  * the shared decoder converts those levels to linear alpha, and the PMA blend displays
  * the same edge values classic produced.

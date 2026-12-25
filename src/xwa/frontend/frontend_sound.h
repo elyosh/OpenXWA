@@ -27,14 +27,7 @@ typedef struct FrontendSoundVoice {
 
 enum { FRONTEND_SOUND_VOICE_COUNT = 12 };
 
-extern void* g_frontendDirectSound;
-extern IDirectSoundBuffer* g_frontendPrimarySoundBuffer;
 extern void* g_waveFileTempBuffer;
-extern FrontendSoundBufferRecord* g_frontendSoundBuffers;
-extern int g_frontendSoundBufferCount;
-extern int g_frontendActiveVoiceCount;
-extern int g_frontendSoundPlaySerial;
-extern FrontendSoundVoice* g_frontendSoundVoices;
 
 int FrontendSound_InitDirectSound(void* hwnd);
 int FrontendSound_ShutdownDirectSound(void);

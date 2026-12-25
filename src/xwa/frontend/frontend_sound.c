@@ -9,6 +9,7 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_file_stream.h"
 #include "xwa/frontend/frontend_image.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
@@ -28,22 +29,8 @@ extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
 
 enum { DSERR_BUFFERLOST = (int)0x88780096u };
 
-// GLOBAL: XWA 0x9F7F0F
-void* g_frontendDirectSound;
-// GLOBAL: XWA 0x9F7F13
-IDirectSoundBuffer* g_frontendPrimarySoundBuffer;
 // GLOBAL: XWA 0x782FE8
 void* g_waveFileTempBuffer;
-// GLOBAL: XWA 0x9F7F17
-FrontendSoundBufferRecord* g_frontendSoundBuffers;
-// GLOBAL: XWA 0x9F7F1F
-int g_frontendSoundBufferCount;
-// GLOBAL: XWA 0x9F7F23
-int g_frontendActiveVoiceCount;
-// GLOBAL: XWA 0x9F7F27
-int g_frontendSoundPlaySerial;
-// GLOBAL: XWA 0x9F7F1B
-FrontendSoundVoice* g_frontendSoundVoices;
 
 // FUNCTION: XWA 0x55D9B0
 int FrontendSound_LoadList(char* fileName) {
@@ -152,7 +139,7 @@ int FrontendSound_UnloadList(char* fileName) {
 }
 
 // FUNCTION: XWA 0x538620
-void* FrontendSound_GetDirectSound(void) { return g_frontendDirectSound; }
+void* FrontendSound_GetDirectSound(void) { return g_frontState.frontendDirectSound; }
 
 // FUNCTION: XWA 0x539550
 void DirectSound_StopBuffer(void* buffer) {
@@ -215,24 +202,24 @@ uint32_t DirectSound_GetPlayCursor(IDirectSoundBuffer* buffer) {
 int FrontendSound_ReleaseForFlight(void) {
 	int i;
 
-	if (g_frontendDirectSound != NULL) {
+	if (g_frontState.frontendDirectSound != NULL) {
 		FrontendSound_UnloadAllBuffers();
-		g_frontendPrimarySoundBuffer->lpVtbl->Release(g_frontendPrimarySoundBuffer);
-		if (g_frontendSoundBuffers) {
+		g_frontState.frontendPrimarySoundBuffer->lpVtbl->Release(g_frontState.frontendPrimarySoundBuffer);
+		if (g_frontState.frontendSoundBuffers) {
 			for (i = 0; i < 128; ++i) {
-				g_frontendSoundBuffers[i].buffer = NULL;
-				g_frontendSoundBuffers[i].name[0] = '\0';
+				g_frontState.frontendSoundBuffers[i].buffer = NULL;
+				g_frontState.frontendSoundBuffers[i].name[0] = '\0';
 			}
 		}
-		if (g_frontendSoundVoices) {
+		if (g_frontState.frontendSoundVoices) {
 			for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-				g_frontendSoundVoices[i].bufferIndex = -1;
-				g_frontendSoundVoices[i].playSerial = 0;
-				g_frontendSoundVoices[i].buffer = NULL;
+				g_frontState.frontendSoundVoices[i].bufferIndex = -1;
+				g_frontState.frontendSoundVoices[i].playSerial = 0;
+				g_frontState.frontendSoundVoices[i].buffer = NULL;
 			}
 		}
-		g_frontendPrimarySoundBuffer = NULL;
-		g_frontendSoundPlaySerial = 0;
+		g_frontState.frontendPrimarySoundBuffer = NULL;
+		g_frontState.frontendSoundPlaySerial = 0;
 	}
 	return 1;
 }
@@ -244,28 +231,29 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 	DSWaveFormat primaryFormat;
 	int i;
 
-	if (g_frontendDirectSound != NULL) {
-		if (g_frontendSoundVoices == NULL)
+	if (g_frontState.frontendDirectSound != NULL) {
+		if (g_frontState.frontendSoundVoices == NULL)
 			return 0;
-		if (g_frontendSoundBuffers == NULL)
+		if (g_frontState.frontendSoundBuffers == NULL)
 			return 0;
 
 		for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-			g_frontendSoundVoices[i].bufferIndex = -1;
-			g_frontendSoundVoices[i].playSerial = 0;
-			g_frontendSoundVoices[i].buffer = NULL;
+			g_frontState.frontendSoundVoices[i].bufferIndex = -1;
+			g_frontState.frontendSoundVoices[i].playSerial = 0;
+			g_frontState.frontendSoundVoices[i].buffer = NULL;
 		}
-		g_frontendActiveVoiceCount = 0;
-		g_frontendSoundBufferCount = 0;
-		g_frontendSoundPlaySerial = 0;
+		g_frontState.frontendActiveVoiceCount = 0;
+		g_frontState.frontendSoundBufferCount = 0;
+		g_frontState.frontendSoundPlaySerial = 0;
 		for (i = 0; i < 128; ++i) {
-			g_frontendSoundBuffers[i].buffer = NULL;
-			g_frontendSoundBuffers[i].name[0] = '\0';
+			g_frontState.frontendSoundBuffers[i].buffer = NULL;
+			g_frontState.frontendSoundBuffers[i].name[0] = '\0';
 		}
 
 		memset(&deviceCaps, 0, sizeof(deviceCaps));
 		deviceCaps.dwSize = sizeof(deviceCaps);
-		((IDirectSound*)g_frontendDirectSound)->lpVtbl->GetCaps(g_frontendDirectSound, &deviceCaps);
+		((IDirectSound*)g_frontState.frontendDirectSound)
+			->lpVtbl->GetCaps(g_frontState.frontendDirectSound, &deviceCaps);
 
 		memset(&primaryDesc, 0, sizeof(primaryDesc));
 		primaryDesc.dwFlags = deviceCaps.dwMaxHw3DAllBuffers != 0 ? DSBCAPS_PRIMARYBUFFER | DSBCAPS_CTRL3D
@@ -273,11 +261,11 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 		primaryDesc.dwSize = 20;
 		primaryDesc.dwBufferBytes = 0;
 		primaryDesc.lpwfxFormat = NULL;
-		if (((IDirectSound*)g_frontendDirectSound)
-					->lpVtbl->CreateSoundBuffer(g_frontendDirectSound, &primaryDesc,
-												&g_frontendPrimarySoundBuffer, NULL) != 0 ||
-			((IDirectSound*)g_frontendDirectSound)
-					->lpVtbl->SetCooperativeLevel(g_frontendDirectSound, hwnd, 2) != 0) {
+		if (((IDirectSound*)g_frontState.frontendDirectSound)
+					->lpVtbl->CreateSoundBuffer(g_frontState.frontendDirectSound, &primaryDesc,
+												&g_frontState.frontendPrimarySoundBuffer, NULL) != 0 ||
+			((IDirectSound*)g_frontState.frontendDirectSound)
+					->lpVtbl->SetCooperativeLevel(g_frontState.frontendDirectSound, hwnd, 2) != 0) {
 			FrontendSound_ShutdownDirectSound();
 			return 0;
 		}
@@ -289,7 +277,8 @@ int FrontendSound_RecreateAfterFlight(void* hwnd) {
 		primaryFormat.wBitsPerSample = 16;
 		primaryFormat.nBlockAlign = 4;
 		primaryFormat.nAvgBytesPerSec = 88200;
-		g_frontendPrimarySoundBuffer->lpVtbl->SetFormat(g_frontendPrimarySoundBuffer, &primaryFormat);
+		g_frontState.frontendPrimarySoundBuffer->lpVtbl->SetFormat(g_frontState.frontendPrimarySoundBuffer,
+																   &primaryFormat);
 	}
 	return 1;
 }
@@ -317,8 +306,8 @@ int FrontendSound_LoadSoundFile(char* fileName, char* soundName, int create3DFla
 	IDirectSoundBuffer* buffer;
 	int wasBackBufferLocked;
 
-	if (fileName[0] == '\0' || soundName[0] == '\0' || g_frontendSoundBufferCount >= 128 ||
-		g_frontendDirectSound == 0) {
+	if (fileName[0] == '\0' || soundName[0] == '\0' || g_frontState.frontendSoundBufferCount >= 128 ||
+		g_frontState.frontendDirectSound == 0) {
 		return 0;
 	}
 
@@ -326,12 +315,12 @@ int FrontendSound_LoadSoundFile(char* fileName, char* soundName, int create3DFla
 		return 1;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 #ifdef XWA_MODERN
-	buffer = DirectSound_LoadWaveBuffer(g_frontendDirectSound, root, fileName, create3DFlags);
+	buffer = DirectSound_LoadWaveBuffer(g_frontState.frontendDirectSound, root, fileName, create3DFlags);
 #else
-	buffer = DirectSound_LoadWaveBuffer(g_frontendDirectSound, fileName, create3DFlags);
+	buffer = DirectSound_LoadWaveBuffer(g_frontState.frontendDirectSound, fileName, create3DFlags);
 #endif
 	record.buffer = buffer;
 	if (buffer == 0) {
@@ -562,10 +551,11 @@ done:
 IDirectSoundBuffer* DirectSound_LoadWaveBufferIntoPtr(IDirectSoundBuffer** outBuffer, char* fileName,
 													  int create3DFlags) {
 #ifdef XWA_MODERN
-	IDirectSoundBuffer* buffer =
-		DirectSound_LoadWaveBuffer(g_frontendDirectSound, AERON_VFS_ROOT_ASSET, fileName, create3DFlags);
+	IDirectSoundBuffer* buffer = DirectSound_LoadWaveBuffer(g_frontState.frontendDirectSound,
+															AERON_VFS_ROOT_ASSET, fileName, create3DFlags);
 #else
-	IDirectSoundBuffer* buffer = DirectSound_LoadWaveBuffer(g_frontendDirectSound, fileName, create3DFlags);
+	IDirectSoundBuffer* buffer =
+		DirectSound_LoadWaveBuffer(g_frontState.frontendDirectSound, fileName, create3DFlags);
 #endif
 	*outBuffer = buffer;
 	return buffer;
@@ -700,33 +690,34 @@ int FrontendSound_InitDirectSound(void* hwnd) {
 	int i;
 	int use3D;
 
-	if (g_frontendDirectSound == NULL) {
-		if (g_frontendSoundVoices == NULL)
+	if (g_frontState.frontendDirectSound == NULL) {
+		if (g_frontState.frontendSoundVoices == NULL)
 			return 0;
-		if (g_frontendSoundBuffers == NULL)
+		if (g_frontState.frontendSoundBuffers == NULL)
 			return 0;
 
 		for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-			g_frontendSoundVoices[i].bufferIndex = -1;
-			g_frontendSoundVoices[i].playSerial = 0;
-			g_frontendSoundVoices[i].buffer = NULL;
+			g_frontState.frontendSoundVoices[i].bufferIndex = -1;
+			g_frontState.frontendSoundVoices[i].playSerial = 0;
+			g_frontState.frontendSoundVoices[i].buffer = NULL;
 		}
-		g_frontendActiveVoiceCount = 0;
-		g_frontendSoundBufferCount = 0;
-		g_frontendSoundPlaySerial = 0;
+		g_frontState.frontendActiveVoiceCount = 0;
+		g_frontState.frontendSoundBufferCount = 0;
+		g_frontState.frontendSoundPlaySerial = 0;
 		for (i = 0; i < 128; ++i) {
-			g_frontendSoundBuffers[i].buffer = NULL;
-			g_frontendSoundBuffers[i].name[0] = '\0';
+			g_frontState.frontendSoundBuffers[i].buffer = NULL;
+			g_frontState.frontendSoundBuffers[i].name[0] = '\0';
 		}
 
 #ifdef XWA_MODERN
 		/* The modern backend creates the software DirectSound device. */
-		if (DirectSoundCreate(NULL, &g_frontendDirectSound, NULL) != 0)
+		if (DirectSoundCreate(NULL, &g_frontState.frontendDirectSound, NULL) != 0)
 			return 0;
 #else
-		if (A3D_CreateDirectSound(NULL, &g_frontendDirectSound, NULL) < 0) {
+		if (A3D_CreateDirectSound(NULL, &g_frontState.frontendDirectSound, NULL) < 0) {
 			g_OutputDebugStringA("A3dCreate failed.\n");
-			if (g_frontendDirectSound == NULL && DirectSoundCreate(NULL, &g_frontendDirectSound, NULL) != 0)
+			if (g_frontState.frontendDirectSound == NULL &&
+				DirectSoundCreate(NULL, &g_frontState.frontendDirectSound, NULL) != 0)
 				return 0;
 		} else {
 			g_OutputDebugStringA("A3D Object created successfully.\n");
@@ -734,7 +725,8 @@ int FrontendSound_InitDirectSound(void* hwnd) {
 #endif
 		memset(&deviceCaps, 0, sizeof(deviceCaps));
 		deviceCaps.dwSize = sizeof(deviceCaps);
-		((IDirectSound*)g_frontendDirectSound)->lpVtbl->GetCaps(g_frontendDirectSound, &deviceCaps);
+		((IDirectSound*)g_frontState.frontendDirectSound)
+			->lpVtbl->GetCaps(g_frontState.frontendDirectSound, &deviceCaps);
 
 		use3D = deviceCaps.dwMaxHw3DAllBuffers != 0;
 		memset(&primaryDesc, 0, sizeof(primaryDesc));
@@ -742,14 +734,14 @@ int FrontendSound_InitDirectSound(void* hwnd) {
 		primaryDesc.dwSize = 20;
 		primaryDesc.dwBufferBytes = 0;
 		primaryDesc.lpwfxFormat = NULL;
-		if (((IDirectSound*)g_frontendDirectSound)
-				->lpVtbl->CreateSoundBuffer(g_frontendDirectSound, &primaryDesc,
-											&g_frontendPrimarySoundBuffer, NULL) < 0) {
+		if (((IDirectSound*)g_frontState.frontendDirectSound)
+				->lpVtbl->CreateSoundBuffer(g_frontState.frontendDirectSound, &primaryDesc,
+											&g_frontState.frontendPrimarySoundBuffer, NULL) < 0) {
 			FrontendSound_ShutdownDirectSound();
 			return 0;
 		}
-		if (((IDirectSound*)g_frontendDirectSound)
-				->lpVtbl->SetCooperativeLevel(g_frontendDirectSound, hwnd, 2) < 0) {
+		if (((IDirectSound*)g_frontState.frontendDirectSound)
+				->lpVtbl->SetCooperativeLevel(g_frontState.frontendDirectSound, hwnd, 2) < 0) {
 			FrontendSound_ShutdownDirectSound();
 			return 0;
 		}
@@ -761,7 +753,8 @@ int FrontendSound_InitDirectSound(void* hwnd) {
 		primaryFormat.wBitsPerSample = 16;
 		primaryFormat.nBlockAlign = 4;
 		primaryFormat.nAvgBytesPerSec = 88200;
-		g_frontendPrimarySoundBuffer->lpVtbl->SetFormat(g_frontendPrimarySoundBuffer, &primaryFormat);
+		g_frontState.frontendPrimarySoundBuffer->lpVtbl->SetFormat(g_frontState.frontendPrimarySoundBuffer,
+																   &primaryFormat);
 	}
 	return 1;
 }
@@ -773,7 +766,7 @@ int FrontendSound_ShutdownDirectSound(void) {
 	uint32_t startTick;
 #endif
 
-	if (g_frontendDirectSound == NULL) {
+	if (g_frontState.frontendDirectSound == NULL) {
 		return 1;
 	}
 
@@ -788,30 +781,30 @@ int FrontendSound_ShutdownDirectSound(void) {
 	FrontendWaveStream_Shutdown();
 
 #ifdef XWA_MODERN
-	if (g_frontendPrimarySoundBuffer) {
-		g_frontendPrimarySoundBuffer->lpVtbl->Release(g_frontendPrimarySoundBuffer);
+	if (g_frontState.frontendPrimarySoundBuffer) {
+		g_frontState.frontendPrimarySoundBuffer->lpVtbl->Release(g_frontState.frontendPrimarySoundBuffer);
 	}
 #else
-	g_frontendPrimarySoundBuffer->lpVtbl->Release(g_frontendPrimarySoundBuffer);
+	g_frontState.frontendPrimarySoundBuffer->lpVtbl->Release(g_frontState.frontendPrimarySoundBuffer);
 #endif
-	((IDirectSound*)g_frontendDirectSound)->lpVtbl->Release(g_frontendDirectSound);
-	g_frontendDirectSound = NULL;
+	((IDirectSound*)g_frontState.frontendDirectSound)->lpVtbl->Release(g_frontState.frontendDirectSound);
+	g_frontState.frontendDirectSound = NULL;
 
-	if (g_frontendSoundBuffers) {
+	if (g_frontState.frontendSoundBuffers) {
 		for (i = 0; i < 128; ++i) {
-			g_frontendSoundBuffers[i].buffer = NULL;
-			g_frontendSoundBuffers[i].name[0] = '\0';
+			g_frontState.frontendSoundBuffers[i].buffer = NULL;
+			g_frontState.frontendSoundBuffers[i].name[0] = '\0';
 		}
 	}
-	if (g_frontendSoundVoices) {
+	if (g_frontState.frontendSoundVoices) {
 		for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-			g_frontendSoundVoices[i].bufferIndex = -1;
-			g_frontendSoundVoices[i].playSerial = 0;
-			g_frontendSoundVoices[i].buffer = NULL;
+			g_frontState.frontendSoundVoices[i].bufferIndex = -1;
+			g_frontState.frontendSoundVoices[i].playSerial = 0;
+			g_frontState.frontendSoundVoices[i].buffer = NULL;
 		}
 	}
-	g_frontendPrimarySoundBuffer = NULL;
-	g_frontendSoundPlaySerial = 0;
+	g_frontState.frontendPrimarySoundBuffer = NULL;
+	g_frontState.frontendSoundPlaySerial = 0;
 	return 1;
 }
 
@@ -822,7 +815,7 @@ void FrontendSound_UnloadAllBuffers(void) {
 	/* Backward, because unloading removes the record from the sorted table and
 	   moves the records after it. */
 	for (i = 127; i >= 0; --i) {
-		FrontendSound_UnloadBufferByName(g_frontendSoundBuffers[i].name);
+		FrontendSound_UnloadBufferByName(g_frontState.frontendSoundBuffers[i].name);
 	}
 }
 
@@ -840,12 +833,13 @@ int FrontendSound_UnloadBufferByName(char* soundName) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
-	while (FrontendSound_StopOldestVoiceByName(g_frontendSoundBuffers[bufferIndex].name) == 1) {
+	while (FrontendSound_StopOldestVoiceByName(g_frontState.frontendSoundBuffers[bufferIndex].name) == 1) {
 	}
 
-	g_frontendSoundBuffers[bufferIndex].buffer->lpVtbl->Release(g_frontendSoundBuffers[bufferIndex].buffer);
+	g_frontState.frontendSoundBuffers[bufferIndex].buffer->lpVtbl->Release(
+		g_frontState.frontendSoundBuffers[bufferIndex].buffer);
 	FrontendSound_RemoveBufferRecord(bufferIndex);
 
 	if (wasBackBufferLocked) {
@@ -883,7 +877,7 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 		return 0;
 	}
 #endif
-	if (g_frontendDirectSound == 0) {
+	if (g_frontState.frontendDirectSound == 0) {
 		return 0;
 	}
 	if (soundName[0] == '\0') {
@@ -895,30 +889,30 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 
-	if (g_frontendActiveVoiceCount == FRONTEND_SOUND_VOICE_COUNT) {
-		voices = g_frontendSoundVoices;
+	if (g_frontState.frontendActiveVoiceCount == FRONTEND_SOUND_VOICE_COUNT) {
+		voices = g_frontState.frontendSoundVoices;
 		for (voiceIndex = 0; voiceIndex < FRONTEND_SOUND_VOICE_COUNT; ++voiceIndex) {
 			if (voices[voiceIndex].bufferIndex == -1) {
 				continue;
 			}
 			if (voices[voiceIndex].buffer->lpVtbl->GetStatus(voices[voiceIndex].buffer, &bufferStatus) == 0 &&
 				(bufferStatus & 5) != 0) {
-				voices = g_frontendSoundVoices;
+				voices = g_frontState.frontendSoundVoices;
 				continue;
 			}
-			g_frontendSoundVoices[voiceIndex].buffer->lpVtbl->Release(
-				g_frontendSoundVoices[voiceIndex].buffer);
-			g_frontendSoundVoices[voiceIndex].bufferIndex = -1;
-			g_frontendSoundVoices[voiceIndex].buffer = NULL;
+			g_frontState.frontendSoundVoices[voiceIndex].buffer->lpVtbl->Release(
+				g_frontState.frontendSoundVoices[voiceIndex].buffer);
+			g_frontState.frontendSoundVoices[voiceIndex].bufferIndex = -1;
+			g_frontState.frontendSoundVoices[voiceIndex].buffer = NULL;
 			{
 				int activeVoiceCount;
 
-				activeVoiceCount = g_frontendActiveVoiceCount;
+				activeVoiceCount = g_frontState.frontendActiveVoiceCount;
 				--activeVoiceCount;
-				g_frontendActiveVoiceCount = activeVoiceCount;
+				g_frontState.frontendActiveVoiceCount = activeVoiceCount;
 			}
 			break;
 		}
@@ -930,7 +924,7 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 				int activePriority;
 
 				activeBufferIndex = voices->bufferIndex;
-				activePriority = g_frontendSoundBuffers[activeBufferIndex].priority;
+				activePriority = g_frontState.frontendSoundBuffers[activeBufferIndex].priority;
 				if (activePriority < lowestPriority) {
 					voiceIndex = i;
 					lowestPriority = activePriority;
@@ -938,20 +932,21 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 			}
 
 			if (voiceIndex != FRONTEND_SOUND_VOICE_COUNT) {
-				g_frontendSoundVoices[voiceIndex].buffer->lpVtbl->Stop(
-					g_frontendSoundVoices[voiceIndex].buffer);
-				g_frontendSoundVoices[voiceIndex].buffer->lpVtbl->Release(
-					g_frontendSoundVoices[voiceIndex].buffer);
-				g_frontendSoundVoices[voiceIndex].bufferIndex = -1;
-				g_frontendSoundVoices[voiceIndex].buffer = NULL;
-				--g_frontendActiveVoiceCount;
+				g_frontState.frontendSoundVoices[voiceIndex].buffer->lpVtbl->Stop(
+					g_frontState.frontendSoundVoices[voiceIndex].buffer);
+				g_frontState.frontendSoundVoices[voiceIndex].buffer->lpVtbl->Release(
+					g_frontState.frontendSoundVoices[voiceIndex].buffer);
+				g_frontState.frontendSoundVoices[voiceIndex].bufferIndex = -1;
+				g_frontState.frontendSoundVoices[voiceIndex].buffer = NULL;
+				--g_frontState.frontendActiveVoiceCount;
 			} else {
 				if (allowRestartExisting) {
 					for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-						if (g_frontendSoundVoices[i].bufferIndex == bufferIndex) {
-							g_frontendSoundVoices[i].buffer->lpVtbl->SetCurrentPosition(
-								g_frontendSoundVoices[i].buffer, 0);
-							g_frontendSoundVoices[i].playSerial = g_frontendSoundPlaySerial++;
+						if (g_frontState.frontendSoundVoices[i].bufferIndex == bufferIndex) {
+							g_frontState.frontendSoundVoices[i].buffer->lpVtbl->SetCurrentPosition(
+								g_frontState.frontendSoundVoices[i].buffer, 0);
+							g_frontState.frontendSoundVoices[i].playSerial =
+								g_frontState.frontendSoundPlaySerial++;
 							if (wasBackBufferLocked) {
 								g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 							}
@@ -967,7 +962,7 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 		}
 	} else {
 		for (voiceIndex = 0; voiceIndex < FRONTEND_SOUND_VOICE_COUNT; ++voiceIndex) {
-			if (g_frontendSoundVoices[voiceIndex].bufferIndex == -1) {
+			if (g_frontState.frontendSoundVoices[voiceIndex].bufferIndex == -1) {
 				break;
 			}
 		}
@@ -976,9 +971,10 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 	{
 		IDirectSoundBuffer* playBuffer;
 
-		((IDirectSound*)g_frontendDirectSound)
-			->lpVtbl->DuplicateSoundBuffer((IDirectSound*)g_frontendDirectSound,
-										   g_frontendSoundBuffers[bufferIndex].buffer, &playBuffer);
+		((IDirectSound*)g_frontState.frontendDirectSound)
+			->lpVtbl->DuplicateSoundBuffer((IDirectSound*)g_frontState.frontendDirectSound,
+										   g_frontState.frontendSoundBuffers[bufferIndex].buffer,
+										   &playBuffer);
 		if (playBuffer == NULL) {
 			if (wasBackBufferLocked) {
 				g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -1008,25 +1004,27 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 		loopFlag = loop == 1;
 		playResult = playBuffer->lpVtbl->Play(playBuffer, 0, 0, (uint32_t)loopFlag);
 		if (playResult == DSERR_BUFFERLOST) {
-			playResult = DirectSound_ReloadWaveBuffer(g_frontendSoundBuffers[bufferIndex].buffer,
-													  g_frontendSoundBuffers[bufferIndex].fileName);
+			playResult =
+				DirectSound_ReloadWaveBuffer(g_frontState.frontendSoundBuffers[bufferIndex].buffer,
+											 g_frontState.frontendSoundBuffers[bufferIndex].fileName);
 			if (playResult == 1) {
 				playBuffer->lpVtbl->SetCurrentPosition(playBuffer, 0);
 				playResult = playBuffer->lpVtbl->Play(playBuffer, 0, 0, (uint32_t)loopFlag);
 				if (playResult == 0) {
-					g_frontendSoundVoices[voiceIndex].bufferIndex = bufferIndex;
-					g_frontendSoundVoices[voiceIndex].buffer = playBuffer;
-					g_frontendSoundVoices[voiceIndex].playSerial = g_frontendSoundPlaySerial++;
-					++g_frontendActiveVoiceCount;
+					g_frontState.frontendSoundVoices[voiceIndex].bufferIndex = bufferIndex;
+					g_frontState.frontendSoundVoices[voiceIndex].buffer = playBuffer;
+					g_frontState.frontendSoundVoices[voiceIndex].playSerial =
+						g_frontState.frontendSoundPlaySerial++;
+					++g_frontState.frontendActiveVoiceCount;
 				} else {
 					playResult = 0;
 				}
 			}
 		} else if (playResult == 0) {
-			g_frontendSoundVoices[voiceIndex].bufferIndex = bufferIndex;
-			g_frontendSoundVoices[voiceIndex].buffer = playBuffer;
-			g_frontendSoundVoices[voiceIndex].playSerial = g_frontendSoundPlaySerial++;
-			++g_frontendActiveVoiceCount;
+			g_frontState.frontendSoundVoices[voiceIndex].bufferIndex = bufferIndex;
+			g_frontState.frontendSoundVoices[voiceIndex].buffer = playBuffer;
+			g_frontState.frontendSoundVoices[voiceIndex].playSerial = g_frontState.frontendSoundPlaySerial++;
+			++g_frontState.frontendActiveVoiceCount;
 			playResult = 1;
 		}
 
@@ -1056,7 +1054,7 @@ int FrontendSound_StopOldestVoiceByName(char* name) {
 	int wasBackBufferLocked;
 	int stopResult;
 
-	if (g_frontendDirectSound == 0) {
+	if (g_frontState.frontendDirectSound == 0) {
 		return 0;
 	}
 	if (name[0] == '\0') {
@@ -1069,11 +1067,11 @@ int FrontendSound_StopOldestVoiceByName(char* name) {
 	}
 
 	oldestVoiceIndex = -1;
-	oldestSerial = g_frontendSoundPlaySerial + 1;
+	oldestSerial = g_frontState.frontendSoundPlaySerial + 1;
 	for (voiceIndex = 0; voiceIndex < FRONTEND_SOUND_VOICE_COUNT; ++voiceIndex) {
-		if (g_frontendSoundVoices[voiceIndex].bufferIndex == bufferIndex &&
-			g_frontendSoundVoices[voiceIndex].playSerial < oldestSerial) {
-			oldestSerial = g_frontendSoundVoices[voiceIndex].playSerial;
+		if (g_frontState.frontendSoundVoices[voiceIndex].bufferIndex == bufferIndex &&
+			g_frontState.frontendSoundVoices[voiceIndex].playSerial < oldestSerial) {
+			oldestSerial = g_frontState.frontendSoundVoices[voiceIndex].playSerial;
 			oldestVoiceIndex = voiceIndex;
 		}
 	}
@@ -1082,19 +1080,19 @@ int FrontendSound_StopOldestVoiceByName(char* name) {
 		return 0;
 	}
 
-	buffer = g_frontendSoundVoices[oldestVoiceIndex].buffer;
+	buffer = g_frontState.frontendSoundVoices[oldestVoiceIndex].buffer;
 	if (buffer == 0) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	stopResult = buffer->lpVtbl->Stop(buffer);
 	buffer->lpVtbl->Release(buffer);
 
-	g_frontendSoundVoices[oldestVoiceIndex].buffer = 0;
-	g_frontendSoundVoices[oldestVoiceIndex].bufferIndex = -1;
-	--g_frontendActiveVoiceCount;
+	g_frontState.frontendSoundVoices[oldestVoiceIndex].buffer = 0;
+	g_frontState.frontendSoundVoices[oldestVoiceIndex].bufferIndex = -1;
+	--g_frontState.frontendActiveVoiceCount;
 
 	if (wasBackBufferLocked) {
 		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -1139,8 +1137,8 @@ int FrontendSound_BinarySearchBufferByName(FrontendSoundBufferRecord* records, i
 
 // FUNCTION: XWA 0x538F40
 int FrontendSound_FindBufferByName(char* name) {
-	return FrontendSound_BinarySearchBufferByName(g_frontendSoundBuffers, g_frontendSoundBufferCount - 1,
-												  name);
+	return FrontendSound_BinarySearchBufferByName(g_frontState.frontendSoundBuffers,
+												  g_frontState.frontendSoundBufferCount - 1, name);
 }
 
 // FUNCTION: XWA 0x538DE0
@@ -1149,20 +1147,21 @@ void FrontendSound_InsertSortedBuffer(FrontendSoundBufferRecord* record) {
 	int voiceIndex;
 
 	insertIndex = 0;
-	while (insertIndex < g_frontendSoundBufferCount &&
-		   strncmp(record->name, g_frontendSoundBuffers[insertIndex].name, sizeof(record->name)) >= 0) {
+	while (insertIndex < g_frontState.frontendSoundBufferCount &&
+		   strncmp(record->name, g_frontState.frontendSoundBuffers[insertIndex].name, sizeof(record->name)) >=
+			   0) {
 		++insertIndex;
 	}
 
-	for (voiceIndex = g_frontendSoundBufferCount; voiceIndex > insertIndex; --voiceIndex) {
-		g_frontendSoundBuffers[voiceIndex] = g_frontendSoundBuffers[voiceIndex - 1];
+	for (voiceIndex = g_frontState.frontendSoundBufferCount; voiceIndex > insertIndex; --voiceIndex) {
+		g_frontState.frontendSoundBuffers[voiceIndex] = g_frontState.frontendSoundBuffers[voiceIndex - 1];
 	}
-	g_frontendSoundBuffers[insertIndex] = *record;
+	g_frontState.frontendSoundBuffers[insertIndex] = *record;
 
-	++g_frontendSoundBufferCount;
+	++g_frontState.frontendSoundBufferCount;
 	for (voiceIndex = 0; voiceIndex < FRONTEND_SOUND_VOICE_COUNT; ++voiceIndex) {
-		if (g_frontendSoundVoices[voiceIndex].bufferIndex >= insertIndex) {
-			++g_frontendSoundVoices[voiceIndex].bufferIndex;
+		if (g_frontState.frontendSoundVoices[voiceIndex].bufferIndex >= insertIndex) {
+			++g_frontState.frontendSoundVoices[voiceIndex].bufferIndex;
 		}
 	}
 }
@@ -1171,18 +1170,18 @@ void FrontendSound_InsertSortedBuffer(FrontendSoundBufferRecord* record) {
 void FrontendSound_RemoveBufferRecord(int bufferIndex) {
 	int i;
 
-	if (bufferIndex < 0 || bufferIndex >= g_frontendSoundBufferCount) {
+	if (bufferIndex < 0 || bufferIndex >= g_frontState.frontendSoundBufferCount) {
 		return;
 	}
 
-	for (i = bufferIndex; i < g_frontendSoundBufferCount - 1; ++i) {
-		g_frontendSoundBuffers[i] = g_frontendSoundBuffers[i + 1];
+	for (i = bufferIndex; i < g_frontState.frontendSoundBufferCount - 1; ++i) {
+		g_frontState.frontendSoundBuffers[i] = g_frontState.frontendSoundBuffers[i + 1];
 	}
 
-	--g_frontendSoundBufferCount;
+	--g_frontState.frontendSoundBufferCount;
 	for (i = 0; i < FRONTEND_SOUND_VOICE_COUNT; ++i) {
-		if (g_frontendSoundVoices[i].bufferIndex > bufferIndex) {
-			--g_frontendSoundVoices[i].bufferIndex;
+		if (g_frontState.frontendSoundVoices[i].bufferIndex > bufferIndex) {
+			--g_frontState.frontendSoundVoices[i].bufferIndex;
 		}
 	}
 }

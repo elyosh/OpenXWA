@@ -9,6 +9,7 @@
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_file_stream.h"
 #include "xwa/frontend/frontend_input.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/movie/movie.h"
@@ -360,14 +361,14 @@ static void XwaMovieTask_SubmitSubtitles(void) {
 	}
 	memset(g_xwaMovieTask.subtitle_overlay, 0, XWA_MOVIE_OVERLAY_PITCH * XWA_MOVIE_OVERLAY_HEIGHT);
 	saved_draw_surface = g_drawSurfacePtr;
-	saved_pitch = g_drawSurfacePitch;
+	saved_pitch = g_frontState.drawSurfacePitch;
 	FrontendDisplay_GetScreenClipRect(&saved_clip);
 	FrontendDisplay_ResetScreenClipRect();
 	g_drawSurfacePtr = (unsigned char*)g_xwaMovieTask.subtitle_overlay;
-	g_drawSurfacePitch = XWA_MOVIE_OVERLAY_PITCH;
+	g_frontState.drawSurfacePitch = XWA_MOVIE_OVERLAY_PITCH;
 	(void)Movie_DrawSubtitlesForCurrentFrame();
 	g_drawSurfacePtr = saved_draw_surface;
-	g_drawSurfacePitch = saved_pitch;
+	g_frontState.drawSurfacePitch = saved_pitch;
 	FrontendDisplay_SetScreenClipRect640x480(&saved_clip);
 
 	safe = XwaPresentation_ClassicSafeFrame();

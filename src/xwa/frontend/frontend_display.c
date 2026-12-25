@@ -14,6 +14,7 @@
 #include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_image.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
@@ -46,93 +47,12 @@ enum {
 	FRONTEND_DISPLAY_SURFACE_FLAG = AERON_SURFACE_CPU_LOCKABLE | AERON_SURFACE_OFFSCREEN,
 };
 
-// GLOBAL: XWA 0x9F700A
-int g_displayBpp = 0;
-// GLOBAL: XWA 0x9F700E
-unsigned char g_pixelFormat555;
 // GLOBAL: XWA 0x5FFDB0
 int g_pixelFormatCode = 565;
 // GLOBAL: XWA 0x5FFD9C
 int g_flightRenderToFrontend;
-// GLOBAL: XWA 0xA21441
-int g_frameCounter = 0;
-// GLOBAL: XWA 0xA2143D
-int g_frameIntervalMs = 1000 / 24;
-// GLOBAL: XWA 0x9F6FF4
-uint8_t g_backBufferLocked = 0;
-// GLOBAL: XWA 0x9F6FF6
-int g_surfaceClearColor = 0;
-// GLOBAL: XWA 0x9F6F87
-uint8_t g_escapeCloseEnabled = 0;
-// GLOBAL: XWA 0x9F6FF5
-uint8_t g_presentFrameReady = 0;
-// GLOBAL: XWA 0x9F7046
-int g_frontendDisplayReactivated;
-// GLOBAL: XWA 0x9F6FFE
-int g_backBufferPitch = 0;
-// GLOBAL: XWA 0x9F7002
-int g_offscreenSurfacePitch = 0;
-// GLOBAL: XWA 0x9F7006
-int g_frontSurfacePitch = 0;
-// GLOBAL: XWA 0x9F7012
-int g_presentBlitX;
-// GLOBAL: XWA 0x9F7016
-int g_presentBlitY;
-// GLOBAL: XWA 0x9F700F
-unsigned char g_offscreenRestoreEnabled = 0;
-// GLOBAL: XWA 0x9F7AF6
-FrontendPaletteEntry g_displayPalette[256];
-// GLOBAL: XWA 0x9F7026
-IDirectDraw* g_directDrawPrimary = 0;
-// GLOBAL: XWA 0x9F7022
-IDirectDraw* g_directDrawSecondary = 0;
-// GLOBAL: XWA 0x9F702A
-IDirectDraw* g_directDraw = 0;
-// GLOBAL: XWA 0x9F7032
-IDirectDrawSurface* g_primarySurface = 0;
-// GLOBAL: XWA 0x9F702E
-IDirectDrawSurface* g_offscreenSurface = 0;
-// GLOBAL: XWA 0x9F7036
-IDirectDrawSurface* g_backBufferSurface = 0;
-// GLOBAL: XWA 0x9F703A
-IDirectDrawSurface* g_frontSurface = 0;
-// GLOBAL: XWA 0x9F703E
-IDirectDrawSurface* g_unusedFrontendSurfaceAlias = 0;
-// GLOBAL: XWA 0x9F7AF2
-IDirectDrawPalette* g_ddPalette = 0;
-// GLOBAL: XWA 0x9F6F88
-DDSURFACEDESC g_backBufferDesc;
-// GLOBAL: XWA 0x9F709A
-unsigned char* g_offscreenBackupBuffer = 0;
-// GLOBAL: XWA 0x9F65E9
-void* g_frontendDisplayLifecycleScratch;
 // GLOBAL: XWA 0x783008
 static int g_frontendDisplaySavedPixelFormat555;
-// GLOBAL: XWA 0x9F7011
-static unsigned char g_dirtyRectBlitEnabled;
-// GLOBAL: XWA 0x9F701A
-void* g_hWnd = 0;
-// GLOBAL: XWA 0x9F709E
-static int g_restoreOffscreenOverlayAfterActivate = 0;
-// GLOBAL: XWA 0x9F7EF6
-static uint8_t g_paletteNeedsSet = 0;
-// GLOBAL: XWA 0x9F701E
-static unsigned int g_frontendDisplayWndProcMode;
-// GLOBAL: XWA 0x9F70A2
-DisplayDriverEntry g_displayDriverTable[1] = {
-	{
-		"Aeron D3D Renderer",
-		0,
-		{ 1, 1, 1, 1, 1, 1 },
-		{ 1, 1, 1, 1, 1, 1 },
-	},
-};
-// GLOBAL: XWA 0x9F7922
-unsigned int g_displayDriverCount = 1;
-// GLOBAL: XWA 0x9F79A6
-unsigned int g_selectedDisplayDriver = 0;
-// GLOBAL: XWA 0x9F7010
-unsigned char g_secondaryDirectDrawActive;
 // GLOBAL: XWA 0x603960
 const unsigned int g_colorDistLUT[256] = {
 	0,     1,     4,     9,     16,    25,    36,    49,    64,    81,    100,   121,   144,   169,   196,
@@ -215,12 +135,12 @@ int Frontend3D_ShutdownDevice(void) {
 }
 
 AeronPixelFormat FrontendDisplay_GetPixelFormat(void) {
-	if (g_displayBpp == 8) {
+	if (g_frontState.displayBpp == 8) {
 		return AERON_PIXEL_FORMAT_INDEX8;
 	}
 
-	if (g_displayBpp == 16) {
-		return g_pixelFormat555 ? AERON_PIXEL_FORMAT_RGB555 : AERON_PIXEL_FORMAT_RGB565;
+	if (g_frontState.displayBpp == 16) {
+		return g_frontState.pixelFormat555 ? AERON_PIXEL_FORMAT_RGB555 : AERON_PIXEL_FORMAT_RGB565;
 	}
 
 	return AERON_PIXEL_FORMAT_UNKNOWN;
@@ -238,12 +158,12 @@ static HRESULT FrontendDisplay_SetSurfaceColorKey(IDirectDrawSurface* surface, u
 HRESULT FrontendDisplay_RestoreLostSurfaces(void) {
 	HRESULT result;
 
-	result = g_primarySurface->lpVtbl->Restore(g_primarySurface);
+	result = g_frontState.primarySurface->lpVtbl->Restore(g_frontState.primarySurface);
 	if (!result) {
 		if (g_optNoFullscreen || g_noPageFlip) {
-			return g_backBufferSurface->lpVtbl->Restore(g_backBufferSurface);
+			return g_frontState.backBufferSurface->lpVtbl->Restore(g_frontState.backBufferSurface);
 		}
-		return g_offscreenSurface->lpVtbl->Restore(g_offscreenSurface);
+		return g_frontState.offscreenSurface->lpVtbl->Restore(g_frontState.offscreenSurface);
 	}
 	return result;
 }
@@ -256,7 +176,7 @@ static int FrontendDisplay_ReportDirectDrawInitFailure(void* hwnd, int stage) {
 	return 0;
 }
 
-/* Builds g_displayPalette (default 3-3-2 ramp; original also read a BMP resource
+/* Builds g_frontState.displayPalette (default 3-3-2 ramp; original also read a BMP resource
  * via Win32 - dropped for the port) and creates the DirectDraw palette. */
 // FUNCTION: XWA 0x57E5A0
 IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lpName) {
@@ -274,13 +194,13 @@ IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lp
 
 	pDD->lpVtbl->CreatePalette(pDD, DDPCAPS_8BIT | DDPCAPS_ALLOW256, table, &palette, NULL);
 	if (palette) {
-		memcpy(g_displayPalette, table, sizeof(g_displayPalette));
-		g_displayPalette[0].peRed = 0;
-		g_displayPalette[0].peGreen = 0;
-		g_displayPalette[0].peBlue = 0;
-		g_displayPalette[255].peRed = 0xff;
-		g_displayPalette[255].peGreen = 0xff;
-		g_displayPalette[255].peBlue = 0xff;
+		memcpy(g_frontState.displayPalette, table, sizeof(g_frontState.displayPalette));
+		g_frontState.displayPalette[0].peRed = 0;
+		g_frontState.displayPalette[0].peGreen = 0;
+		g_frontState.displayPalette[0].peBlue = 0;
+		g_frontState.displayPalette[255].peRed = 0xff;
+		g_frontState.displayPalette[255].peGreen = 0xff;
+		g_frontState.displayPalette[255].peBlue = 0xff;
 	}
 	return palette;
 }
@@ -289,14 +209,15 @@ IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lp
 int FrontendDisplay_InitSurfaces(void) {
 	DDSCAPS caps;
 	DDSURFACEDESC desc;
-	void* hwnd = g_hWnd;
+	void* hwnd = g_frontState.hWnd;
 	IDirectDrawPalette* palette;
 
-	if (g_directDraw->lpVtbl->SetCooperativeLevel(g_directDraw, hwnd,
-												  DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN | DDSCL_ALLOWMODEX)) {
+	if (g_frontState.directDraw->lpVtbl->SetCooperativeLevel(
+			g_frontState.directDraw, hwnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN | DDSCL_ALLOWMODEX)) {
 		return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 1);
 	}
-	if (g_directDraw->lpVtbl->SetDisplayMode(g_directDraw, 640, 480, (uint32_t)g_displayBpp)) {
+	if (g_frontState.directDraw->lpVtbl->SetDisplayMode(g_frontState.directDraw, 640, 480,
+														(uint32_t)g_frontState.displayBpp)) {
 		return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 2);
 	}
 
@@ -314,11 +235,12 @@ int FrontendDisplay_InitSurfaces(void) {
 		desc.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
 		desc.dwBackBufferCount = 1;
 	}
-	if (g_directDraw->lpVtbl->CreateSurface(g_directDraw, &desc, &g_primarySurface, NULL)) {
+	if (g_frontState.directDraw->lpVtbl->CreateSurface(g_frontState.directDraw, &desc,
+													   &g_frontState.primarySurface, NULL)) {
 		return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 3);
 	}
-	g_primarySurface->lpVtbl->GetSurfaceDesc(g_primarySurface, &desc);
-	g_pixelFormat555 = (desc.ddpfPixelFormat.dwGBitMask & 0x400) == 0;
+	g_frontState.primarySurface->lpVtbl->GetSurfaceDesc(g_frontState.primarySurface, &desc);
+	g_frontState.pixelFormat555 = (desc.ddpfPixelFormat.dwGBitMask & 0x400) == 0;
 
 	if (g_optNoFullscreen) {
 		memset(&desc, 0, sizeof(desc));
@@ -327,15 +249,17 @@ int FrontendDisplay_InitSurfaces(void) {
 		desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
 		desc.dwWidth = 640;
 		desc.dwHeight = 480;
-		if (!g_directDraw->lpVtbl->CreateSurface(g_directDraw, &desc, &g_frontSurface, NULL)) {
-			g_frontSurface->lpVtbl->GetSurfaceDesc(g_frontSurface, &desc);
-			g_frontSurfacePitch = desc.lPitch;
+		if (!g_frontState.directDraw->lpVtbl->CreateSurface(g_frontState.directDraw, &desc,
+															&g_frontState.frontSurface, NULL)) {
+			g_frontState.frontSurface->lpVtbl->GetSurfaceDesc(g_frontState.frontSurface, &desc);
+			g_frontState.frontSurfacePitch = desc.lPitch;
 		}
 	} else {
 		caps.dwCaps = DDSCAPS_BACKBUFFER;
-		if (!g_primarySurface->lpVtbl->GetAttachedSurface(g_primarySurface, &caps, &g_frontSurface)) {
-			g_frontSurface->lpVtbl->GetSurfaceDesc(g_frontSurface, &desc);
-			g_frontSurfacePitch = desc.lPitch;
+		if (!g_frontState.primarySurface->lpVtbl->GetAttachedSurface(g_frontState.primarySurface, &caps,
+																	 &g_frontState.frontSurface)) {
+			g_frontState.frontSurface->lpVtbl->GetSurfaceDesc(g_frontState.frontSurface, &desc);
+			g_frontState.frontSurfacePitch = desc.lPitch;
 		}
 	}
 
@@ -345,17 +269,18 @@ int FrontendDisplay_InitSurfaces(void) {
 	desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
 	desc.dwWidth = 640;
 	desc.dwHeight = 480;
-	if (g_directDraw->lpVtbl->CreateSurface(g_directDraw, &desc, &g_backBufferSurface, NULL)) {
+	if (g_frontState.directDraw->lpVtbl->CreateSurface(g_frontState.directDraw, &desc,
+													   &g_frontState.backBufferSurface, NULL)) {
 		return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 4);
 	}
-	FrontendDisplay_SetSurfaceColorKey(g_backBufferSurface, 0x2000);
-	FrontendDisplay_Init3DDeviceForSurface(g_frontSurface);
-	g_unusedFrontendSurfaceAlias = g_frontSurface;
-	if (Config_GetSinglePlayerHardware3D() && !g_frontSurface) {
+	FrontendDisplay_SetSurfaceColorKey(g_frontState.backBufferSurface, 0x2000);
+	FrontendDisplay_Init3DDeviceForSurface(g_frontState.frontSurface);
+	g_frontState.unusedFrontendSurfaceAlias = g_frontState.frontSurface;
+	if (Config_GetSinglePlayerHardware3D() && !g_frontState.frontSurface) {
 		Config_SetSinglePlayerHardware3D(0);
 	}
-	g_backBufferSurface->lpVtbl->GetSurfaceDesc(g_backBufferSurface, &desc);
-	g_backBufferPitch = desc.lPitch;
+	g_frontState.backBufferSurface->lpVtbl->GetSurfaceDesc(g_frontState.backBufferSurface, &desc);
+	g_frontState.backBufferPitch = desc.lPitch;
 
 	memset(&desc, 0, sizeof(desc));
 	desc.dwSize = 108;
@@ -365,35 +290,36 @@ int FrontendDisplay_InitSurfaces(void) {
 	}
 	desc.dwWidth = 640;
 	desc.dwHeight = 480;
-	if (g_directDraw->lpVtbl->CreateSurface(g_directDraw, &desc, &g_offscreenSurface, NULL)) {
+	if (g_frontState.directDraw->lpVtbl->CreateSurface(g_frontState.directDraw, &desc,
+													   &g_frontState.offscreenSurface, NULL)) {
 		return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 5);
 	}
-	g_offscreenSurface->lpVtbl->GetSurfaceDesc(g_offscreenSurface, &desc);
-	g_offscreenSurfacePitch = desc.lPitch;
+	g_frontState.offscreenSurface->lpVtbl->GetSurfaceDesc(g_frontState.offscreenSurface, &desc);
+	g_frontState.offscreenSurfacePitch = desc.lPitch;
 
-	palette = FrontendDisplay_LoadPalette(g_directDraw, NULL);
-	g_ddPalette = palette;
+	palette = FrontendDisplay_LoadPalette(g_frontState.directDraw, NULL);
+	g_frontState.ddPalette = palette;
 	if (g_optNoFullscreen || g_noPageFlip) {
-		if (palette && g_displayBpp == 8) {
-			g_primarySurface->lpVtbl->SetPalette(g_primarySurface, palette);
+		if (palette && g_frontState.displayBpp == 8) {
+			g_frontState.primarySurface->lpVtbl->SetPalette(g_frontState.primarySurface, palette);
 			FrontendDisplay_SetPalette();
 		}
-		if (g_optNoFullscreen &&
-			g_directDraw->lpVtbl->SetCooperativeLevel(g_directDraw, hwnd, DDSCL_NORMAL)) {
+		if (g_optNoFullscreen && g_frontState.directDraw->lpVtbl->SetCooperativeLevel(g_frontState.directDraw,
+																					  hwnd, DDSCL_NORMAL)) {
 			return FrontendDisplay_ReportDirectDrawInitFailure(hwnd, 1);
 		}
 	} else {
-		if (palette && g_displayBpp == 8) {
-			g_primarySurface->lpVtbl->SetPalette(g_primarySurface, palette);
+		if (palette && g_frontState.displayBpp == 8) {
+			g_frontState.primarySurface->lpVtbl->SetPalette(g_frontState.primarySurface, palette);
 		}
 	}
 
-	g_textColorCodes[0] = 0xffff;
-	g_textColorCodes[1] = FrontendDisplay_PackRGB(0x60, 0x80, 0xff);
-	g_textColorCodes[2] = FrontendDisplay_PackRGB(0xff, 0, 0);
-	g_textColorCodes[3] = FrontendDisplay_PackRGB(0xff, 0xff, 0);
-	g_textColorCodes[4] = FrontendDisplay_PackRGB(0x32, 0x32, 0xff);
-	g_textColorCodes[5] = FrontendDisplay_PackRGB(0x80, 0x80, 0xff);
+	g_frontState.textColorCodes[0] = 0xffff;
+	g_frontState.textColorCodes[1] = FrontendDisplay_PackRGB(0x60, 0x80, 0xff);
+	g_frontState.textColorCodes[2] = FrontendDisplay_PackRGB(0xff, 0, 0);
+	g_frontState.textColorCodes[3] = FrontendDisplay_PackRGB(0xff, 0xff, 0);
+	g_frontState.textColorCodes[4] = FrontendDisplay_PackRGB(0x32, 0x32, 0xff);
+	g_frontState.textColorCodes[5] = FrontendDisplay_PackRGB(0x80, 0x80, 0xff);
 	g_SetCursorPos(0, 0);
 	FrontendDisplay_ClearBackBuffer();
 	FrontendDisplay_ClearOffscreenSurface();
@@ -402,72 +328,73 @@ int FrontendDisplay_InitSurfaces(void) {
 }
 
 void FrontendDisplay_FreeSurfaces(void) {
-	if (g_backBufferLocked) {
+	if (g_frontState.backBufferLocked) {
 		FrontendDisplay_UnlockBackBuffer();
 	}
 	Frontend3D_ShutdownDevice();
-	if (g_offscreenSurface) {
-		g_offscreenSurface->lpVtbl->Release(g_offscreenSurface);
+	if (g_frontState.offscreenSurface) {
+		g_frontState.offscreenSurface->lpVtbl->Release(g_frontState.offscreenSurface);
 	}
-	if (g_backBufferSurface) {
-		g_backBufferSurface->lpVtbl->Release(g_backBufferSurface);
+	if (g_frontState.backBufferSurface) {
+		g_frontState.backBufferSurface->lpVtbl->Release(g_frontState.backBufferSurface);
 	}
-	if (g_frontSurface) {
-		g_frontSurface->lpVtbl->Release(g_frontSurface);
+	if (g_frontState.frontSurface) {
+		g_frontState.frontSurface->lpVtbl->Release(g_frontState.frontSurface);
 	}
-	if (g_primarySurface) {
-		g_primarySurface->lpVtbl->Release(g_primarySurface);
+	if (g_frontState.primarySurface) {
+		g_frontState.primarySurface->lpVtbl->Release(g_frontState.primarySurface);
 	}
-	if (g_ddPalette) {
-		g_ddPalette->lpVtbl->Release(g_ddPalette);
+	if (g_frontState.ddPalette) {
+		g_frontState.ddPalette->lpVtbl->Release(g_frontState.ddPalette);
 	}
-	Mem_Free(g_offscreenBackupBuffer);
-	g_offscreenSurface = 0;
-	g_backBufferSurface = 0;
-	g_frontSurface = 0;
-	g_primarySurface = 0;
-	g_ddPalette = 0;
-	g_offscreenBackupBuffer = 0;
+	Mem_Free(g_frontState.offscreenBackupBuffer);
+	g_frontState.offscreenSurface = 0;
+	g_frontState.backBufferSurface = 0;
+	g_frontState.frontSurface = 0;
+	g_frontState.primarySurface = 0;
+	g_frontState.ddPalette = 0;
+	g_frontState.offscreenBackupBuffer = 0;
 	g_drawSurfacePtr = 0;
-	g_drawSurfacePitch = 0;
+	g_frontState.drawSurfacePitch = 0;
 	g_savedDrawSurfacePitch = 0;
-	g_backBufferPitch = 0;
-	g_offscreenSurfacePitch = 0;
-	g_frontSurfacePitch = 0;
-	g_backBufferLocked = 0;
+	g_frontState.backBufferPitch = 0;
+	g_frontState.offscreenSurfacePitch = 0;
+	g_frontState.frontSurfacePitch = 0;
+	g_frontState.backBufferLocked = 0;
 }
 
 // FUNCTION: XWA 0x53F800
-void FrontendDisplay_DisableEscapeClose(void) { g_escapeCloseEnabled = 0; }
+void FrontendDisplay_DisableEscapeClose(void) { g_frontState.escapeCloseEnabled = 0; }
 
 // FUNCTION: XWA 0x53F5B0
-void FrontendDisplay_ClearPresentFrameReady(void) { g_presentFrameReady = 0; }
+void FrontendDisplay_ClearPresentFrameReady(void) { g_frontState.presentFrameReady = 0; }
 
 // FUNCTION: XWA 0x53F5C0
 int FrontendDisplay_SetSurfaceClearColor(int color) {
-	g_surfaceClearColor = color;
+	g_frontState.surfaceClearColor = color;
 	return color;
 }
 
 // FUNCTION: XWA 0x540050
-IDirectDraw* FrontendDisplay_GetDirectDraw(void) { return g_directDraw; }
+IDirectDraw* FrontendDisplay_GetDirectDraw(void) { return g_frontState.directDraw; }
 
 // FUNCTION: XWA 0x53FB60
 unsigned char* FrontendDisplay_LockSurfaceForFlight(void) {
 	HRESULT hr;
 	DDSURFACEDESC desc;
 
-	if (g_frontSurface) {
+	if (g_frontState.frontSurface) {
 		if (Config_GetSinglePlayerHardware3D()) {
 			memset(&desc, 0, sizeof(desc));
 			desc.dwSize = 108;
 			do {
 				while (1) {
-					hr = g_frontSurface->lpVtbl->Lock(g_frontSurface, NULL, &desc, 0, NULL);
+					hr = g_frontState.frontSurface->lpVtbl->Lock(g_frontState.frontSurface, NULL, &desc, 0,
+																 NULL);
 					if (hr != DX_DDERR_SURFACELOST) {
 						break;
 					}
-					g_frontSurface->lpVtbl->Restore(g_frontSurface);
+					g_frontState.frontSurface->lpVtbl->Restore(g_frontState.frontSurface);
 				}
 			} while (hr == DX_DDERR_WASSTILLDRAWING || hr == (HRESULT)0x887601AE ||
 					 hr == (HRESULT)0x887601B8);
@@ -479,8 +406,8 @@ unsigned char* FrontendDisplay_LockSurfaceForFlight(void) {
 
 // FUNCTION: XWA 0x53FBE0
 int FrontendDisplay_UnlockSurfaceForFlight(void) {
-	if (g_frontSurface && Config_GetSinglePlayerHardware3D() == 1) {
-		g_frontSurface->lpVtbl->Unlock(g_frontSurface, NULL);
+	if (g_frontState.frontSurface && Config_GetSinglePlayerHardware3D() == 1) {
+		g_frontState.frontSurface->lpVtbl->Unlock(g_frontState.frontSurface, NULL);
 	}
 	return 1;
 }
@@ -495,40 +422,41 @@ unsigned char* FrontendDisplay_LockBackBuffer(void) {
 	XwaSnapshot_SetEmitTarget(XWA_EMIT_TARGET_MAIN);
 #endif
 
-	if (!g_directDraw) {
+	if (!g_frontState.directDraw) {
 		return 0;
 	}
-	if (!g_backBufferSurface) {
+	if (!g_frontState.backBufferSurface) {
 		return 0;
 	}
-	g_drawSurfacePitch = g_backBufferPitch;
-	if (!g_backBufferLocked) {
-		g_backBufferDesc.dwSize = 108;
+	g_frontState.drawSurfacePitch = g_frontState.backBufferPitch;
+	if (!g_frontState.backBufferLocked) {
+		g_frontState.backBufferDesc.dwSize = 108;
 		while (1) {
-			hr = g_backBufferSurface->lpVtbl->Lock(g_backBufferSurface, NULL, &g_backBufferDesc, 0, NULL);
+			hr = g_frontState.backBufferSurface->lpVtbl->Lock(g_frontState.backBufferSurface, NULL,
+															  &g_frontState.backBufferDesc, 0, NULL);
 			if (hr == DX_DDERR_SURFACELOST) {
-				g_backBufferSurface->lpVtbl->Restore(g_backBufferSurface);
+				g_frontState.backBufferSurface->lpVtbl->Restore(g_frontState.backBufferSurface);
 				continue;
 			}
 			if (hr != DX_DDERR_WASSTILLDRAWING && hr != (HRESULT)0x887601AE && hr != (HRESULT)0x887601B8) {
 				break;
 			}
 		}
-		g_backBufferLocked = 1;
+		g_frontState.backBufferLocked = 1;
 	}
-	return (unsigned char*)g_backBufferDesc.lpSurface;
+	return (unsigned char*)g_frontState.backBufferDesc.lpSurface;
 }
 
 // FUNCTION: XWA 0x53F010
 int FrontendDisplay_UnlockBackBuffer(void) {
 	int result;
 
-	result = (int)(intptr_t)g_directDraw;
-	if (g_directDraw) {
-		result = (int)(intptr_t)g_backBufferSurface;
-		if (g_backBufferSurface) {
-			result = g_backBufferSurface->lpVtbl->Unlock(g_backBufferSurface, NULL);
-			g_backBufferLocked = 0;
+	result = (int)(intptr_t)g_frontState.directDraw;
+	if (g_frontState.directDraw) {
+		result = (int)(intptr_t)g_frontState.backBufferSurface;
+		if (g_frontState.backBufferSurface) {
+			result = g_frontState.backBufferSurface->lpVtbl->Unlock(g_frontState.backBufferSurface, NULL);
+			g_frontState.backBufferLocked = 0;
 		}
 	}
 	return result;
@@ -545,22 +473,22 @@ int FrontendDisplay_ClearBackBuffer(void) {
 	/* Remaster: back-buffer colorfill (the shim's COLORFILL clears only
 	 * classic CPU pixels). */
 	XwaSnapshot_EmitSurfaceEventAux(XWA_SURFACE_EVENT_BACKBUFFER_CLEAR, 0, 0, 639, 479,
-									(int)(uint16_t)g_surfaceClearColor, 0);
+									(int)(uint16_t)g_frontState.surfaceClearColor, 0);
 #endif
 
-	result = (int)(intptr_t)g_directDraw;
-	if (g_directDraw) {
-		result = (int)(intptr_t)g_backBufferSurface;
-		if (g_backBufferSurface) {
-			wasLocked = g_backBufferLocked;
+	result = (int)(intptr_t)g_frontState.directDraw;
+	if (g_frontState.directDraw) {
+		result = (int)(intptr_t)g_frontState.backBufferSurface;
+		if (g_frontState.backBufferSurface) {
+			wasLocked = g_frontState.backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 			memset(&fx, 0, sizeof(fx));
 			fx.dwSize = 100;
-			fx.dwFillColor = (uint32_t)g_surfaceClearColor;
+			fx.dwFillColor = (uint32_t)g_frontState.surfaceClearColor;
 			while (1) {
-				result = g_backBufferSurface->lpVtbl->Blt(g_backBufferSurface, &rc, NULL, NULL,
-														  DDBLT_COLORFILL, &fx);
+				result = g_frontState.backBufferSurface->lpVtbl->Blt(g_frontState.backBufferSurface, &rc,
+																	 NULL, NULL, DDBLT_COLORFILL, &fx);
 				if (!result) {
 					break;
 				}
@@ -609,20 +537,20 @@ void FrontendDisplay_ClearOffscreenSurface(void) {
 
 #ifdef XWA_MODERN
 	XwaSnapshot_EmitSurfaceEventAux(XWA_SURFACE_EVENT_OFFSCREEN_CLEAR, 0, 0, 639, 479,
-									(int)(uint16_t)g_surfaceClearColor, 0);
+									(int)(uint16_t)g_frontState.surfaceClearColor, 0);
 #endif
 
-	if (g_directDraw) {
-		if (g_offscreenSurface) {
-			wasLocked = g_backBufferLocked;
+	if (g_frontState.directDraw) {
+		if (g_frontState.offscreenSurface) {
+			wasLocked = g_frontState.backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 			memset(&fx, 0, sizeof(fx));
 			fx.dwSize = 100;
-			fx.dwFillColor = (uint32_t)g_surfaceClearColor;
+			fx.dwFillColor = (uint32_t)g_frontState.surfaceClearColor;
 			while (1) {
-				result = g_offscreenSurface->lpVtbl->Blt(g_offscreenSurface, &rc, NULL, NULL, DDBLT_COLORFILL,
-														 &fx);
+				result = g_frontState.offscreenSurface->lpVtbl->Blt(g_frontState.offscreenSurface, &rc, NULL,
+																	NULL, DDBLT_COLORFILL, &fx);
 				if (!result) {
 					break;
 				}
@@ -656,26 +584,26 @@ int FrontendDisplay_LockOffscreenSurface(void) {
 	XwaSnapshot_SetEmitTarget(XWA_EMIT_TARGET_OFFSCREEN);
 #endif
 
-	if (!g_directDraw) {
+	if (!g_frontState.directDraw) {
 		return 0;
 	}
-	if (!g_offscreenSurface) {
+	if (!g_frontState.offscreenSurface) {
 		return 0;
 	}
 	memset(&desc, 0, sizeof(desc));
 	desc.dwSize = 108;
 	while (1) {
-		hr = g_offscreenSurface->lpVtbl->Lock(g_offscreenSurface, NULL, &desc, 0, NULL);
+		hr = g_frontState.offscreenSurface->lpVtbl->Lock(g_frontState.offscreenSurface, NULL, &desc, 0, NULL);
 		if (!hr) {
 			break;
 		}
 		if (hr == DX_DDERR_SURFACELOST) {
-			g_offscreenSurface->lpVtbl->Restore(g_offscreenSurface);
+			g_frontState.offscreenSurface->lpVtbl->Restore(g_frontState.offscreenSurface);
 		} else if (hr != DX_DDERR_WASSTILLDRAWING) {
 			return 0;
 		}
 	}
-	g_drawSurfacePitch = g_offscreenSurfacePitch;
+	g_frontState.drawSurfacePitch = g_frontState.offscreenSurfacePitch;
 	g_drawSurfacePtr = (unsigned char*)desc.lpSurface;
 	return 1;
 }
@@ -691,20 +619,20 @@ int FrontendDisplay_UnlockOffscreenSurface(int saveToBackup) {
 	XwaSnapshot_SetEmitTarget(XWA_EMIT_TARGET_MAIN);
 #endif
 
-	if (!g_directDraw) {
+	if (!g_frontState.directDraw) {
 		return 0;
 	}
-	if (!g_offscreenSurface) {
+	if (!g_frontState.offscreenSurface) {
 		return 0;
 	}
-	if (g_drawSurfacePtr && g_offscreenBackupBuffer && saveToBackup) {
-		memcpy(g_offscreenBackupBuffer, g_drawSurfacePtr,
-			   (size_t)FRONTEND_DISPLAY_HEIGHT * (size_t)g_offscreenSurfacePitch);
+	if (g_drawSurfacePtr && g_frontState.offscreenBackupBuffer && saveToBackup) {
+		memcpy(g_frontState.offscreenBackupBuffer, g_drawSurfacePtr,
+			   (size_t)FRONTEND_DISPLAY_HEIGHT * (size_t)g_frontState.offscreenSurfacePitch);
 	}
-	g_offscreenSurface->lpVtbl->Unlock(g_offscreenSurface, NULL);
-	g_drawSurfacePitch = g_backBufferPitch;
-	if (g_backBufferLocked) {
-		drawSurfacePtr = (unsigned char*)g_backBufferDesc.lpSurface;
+	g_frontState.offscreenSurface->lpVtbl->Unlock(g_frontState.offscreenSurface, NULL);
+	g_frontState.drawSurfacePitch = g_frontState.backBufferPitch;
+	if (g_frontState.backBufferLocked) {
+		drawSurfacePtr = (unsigned char*)g_frontState.backBufferDesc.lpSurface;
 	} else {
 		drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 	}
@@ -714,13 +642,13 @@ int FrontendDisplay_UnlockOffscreenSurface(int saveToBackup) {
 
 // FUNCTION: XWA 0x53F960
 int FrontendDisplay_EnableOffscreenRestore(void) {
-	g_offscreenRestoreEnabled = 1;
+	g_frontState.offscreenRestoreEnabled = 1;
 	return 1;
 }
 
 // FUNCTION: XWA 0x53F970
 int FrontendDisplay_DisableOffscreenRestore(void) {
-	g_offscreenRestoreEnabled = 0;
+	g_frontState.offscreenRestoreEnabled = 0;
 	return 0;
 }
 
@@ -737,14 +665,14 @@ int FrontendDisplay_SaveBackBuffer(void) {
 	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_BACKBUFFER_SAVE, 0, 0, 639, 479);
 #endif
 
-	wasLocked = g_backBufferLocked;
+	wasLocked = g_frontState.backBufferLocked;
 	src = FrontendDisplay_LockBackBuffer();
 	FrontendDisplay_LockOffscreenSurface();
 	dst = g_drawSurfacePtr;
 	for (row = 480; row; --row) {
-		memcpy(dst, src, 640 * (size_t)(g_displayBpp >> 3));
-		dst += g_offscreenSurfacePitch;
-		src += g_backBufferPitch;
+		memcpy(dst, src, 640 * (size_t)(g_frontState.displayBpp >> 3));
+		dst += g_frontState.offscreenSurfacePitch;
+		src += g_frontState.backBufferPitch;
 	}
 	FrontendDisplay_UnlockOffscreenSurface(0);
 	if (!wasLocked) {
@@ -764,14 +692,14 @@ int FrontendDisplay_RestoreBackBuffer(void) {
 	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_OFFSCREEN_RESTORE, 0, 0, 639, 479);
 #endif
 
-	wasLocked = g_backBufferLocked;
+	wasLocked = g_frontState.backBufferLocked;
 	dst = FrontendDisplay_LockBackBuffer();
 	FrontendDisplay_LockOffscreenSurface();
 	src = g_drawSurfacePtr;
 	for (row = 480; row; --row) {
-		memcpy(dst, src, 640 * (size_t)(g_displayBpp >> 3));
-		src += g_offscreenSurfacePitch;
-		dst += g_backBufferPitch;
+		memcpy(dst, src, 640 * (size_t)(g_frontState.displayBpp >> 3));
+		src += g_frontState.offscreenSurfacePitch;
+		dst += g_frontState.backBufferPitch;
 	}
 	FrontendDisplay_UnlockOffscreenSurface(0);
 	if (!wasLocked) {
@@ -786,20 +714,21 @@ int FrontendDisplay_CopyFrontToBackBuffer(void) {
 	HRESULT hr;
 	int wasLocked;
 
-	if (!g_directDraw) {
+	if (!g_frontState.directDraw) {
 		return 0;
 	}
-	if (!g_backBufferSurface) {
+	if (!g_frontState.backBufferSurface) {
 		return 0;
 	}
-	if (!g_frontSurface) {
+	if (!g_frontState.frontSurface) {
 		return 0;
 	}
-	wasLocked = g_backBufferLocked;
+	wasLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 	while (1) {
-		hr = g_backBufferSurface->lpVtbl->BltFast(g_backBufferSurface, 0, 0, g_frontSurface, &rc, 0);
+		hr = g_frontState.backBufferSurface->lpVtbl->BltFast(g_frontState.backBufferSurface, 0, 0,
+															 g_frontState.frontSurface, &rc, 0);
 		if (!hr) {
 			break;
 		}
@@ -822,15 +751,16 @@ int FrontendDisplay_BlitOffscreenToFront(void) {
 	FrontendRect rc;
 	HRESULT hr;
 
-	if (!g_directDraw) {
+	if (!g_frontState.directDraw) {
 		return 0;
 	}
-	if (!g_frontSurface) {
+	if (!g_frontState.frontSurface) {
 		return 0;
 	}
 	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 	while (1) {
-		hr = g_frontSurface->lpVtbl->BltFast(g_frontSurface, 0, 0, g_offscreenSurface, &rc, 0);
+		hr = g_frontState.frontSurface->lpVtbl->BltFast(g_frontState.frontSurface, 0, 0,
+														g_frontState.offscreenSurface, &rc, 0);
 		if (!hr) {
 			break;
 		}
@@ -850,15 +780,15 @@ int FrontendDisplay_SwitchDriver(int driverId) {
 	int wasLocked;
 	int wasPixelFormat555;
 
-	wasLocked = g_backBufferLocked;
+	wasLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	if (Config_GetDisplayDriverIndex(driverId) == 0) {
-		if (g_directDraw == g_directDrawSecondary) {
-			wasPixelFormat555 = g_pixelFormat555;
+		if (g_frontState.directDraw == g_frontState.directDrawSecondary) {
+			wasPixelFormat555 = g_frontState.pixelFormat555;
 			FrontendDisplay_ReleaseSurfaces();
 			FrontendDisplay_SelectPrimaryDirectDrawDevice();
 			FrontendDisplay_InitSurfaces();
-			if (g_pixelFormat555 != wasPixelFormat555) {
+			if (g_frontState.pixelFormat555 != wasPixelFormat555) {
 				FrontImage_FreeAtlasResources();
 				FrontImage_InitAtlasSprites();
 				FrontendCursor_FreeResources();
@@ -866,25 +796,25 @@ int FrontendDisplay_SwitchDriver(int driverId) {
 				FrontImage_RebuildPaletteCache();
 			}
 		}
-	} else if (g_selectedDisplayDriver != (unsigned int)Config_GetDisplayDriverIndex(driverId)) {
-		wasPixelFormat555 = g_pixelFormat555;
+	} else if (g_frontState.selectedDisplayDriver != (unsigned int)Config_GetDisplayDriverIndex(driverId)) {
+		wasPixelFormat555 = g_frontState.pixelFormat555;
 		FrontendDisplay_ReleaseSurfaces();
 		FrontendDisplay_SelectDriver(Config_GetDisplayDriverIndex(driverId));
 		FrontendDisplay_SelectActiveDirectDrawDevice();
 		FrontendDisplay_InitSurfaces();
-		if (g_pixelFormat555 != wasPixelFormat555) {
+		if (g_frontState.pixelFormat555 != wasPixelFormat555) {
 			FrontImage_FreeAtlasResources();
 			FrontImage_InitAtlasSprites();
 			FrontendCursor_FreeResources();
 			FrontendCursor_LoadResources();
 			FrontImage_RebuildPaletteCache();
 		}
-	} else if (g_directDraw != g_directDrawSecondary) {
-		wasPixelFormat555 = g_pixelFormat555;
+	} else if (g_frontState.directDraw != g_frontState.directDrawSecondary) {
+		wasPixelFormat555 = g_frontState.pixelFormat555;
 		FrontendDisplay_ReleaseSurfaces();
 		FrontendDisplay_SelectActiveDirectDrawDevice();
 		FrontendDisplay_InitSurfaces();
-		if (g_pixelFormat555 != wasPixelFormat555) {
+		if (g_frontState.pixelFormat555 != wasPixelFormat555) {
 			FrontImage_FreeAtlasResources();
 			FrontImage_InitAtlasSprites();
 			FrontendCursor_FreeResources();
@@ -905,25 +835,25 @@ int FrontendDisplay_SelectDriver(int driverIndex) {
 	HRESULT result;
 	HRESULT success;
 
-	if ((unsigned int)driverIndex < g_displayDriverCount &&
-		(unsigned int)driverIndex != g_selectedDisplayDriver) {
-		if (g_directDrawSecondary) {
-			g_directDrawSecondary->lpVtbl->Release(g_directDrawSecondary);
-			g_directDrawSecondary = 0;
-			g_secondaryDirectDrawActive = 0;
+	if ((unsigned int)driverIndex < g_frontState.displayDriverCount &&
+		(unsigned int)driverIndex != g_frontState.selectedDisplayDriver) {
+		if (g_frontState.directDrawSecondary) {
+			g_frontState.directDrawSecondary->lpVtbl->Release(g_frontState.directDrawSecondary);
+			g_frontState.directDrawSecondary = 0;
+			g_frontState.secondaryDirectDrawActive = 0;
 		}
-		driver = &g_displayDriverTable[driverIndex];
-		g_selectedDisplayDriver = (unsigned int)driverIndex;
+		driver = &g_frontState.displayDriverTable[driverIndex];
+		g_frontState.selectedDisplayDriver = (unsigned int)driverIndex;
 		guid = driver->guid;
 		if (guid) {
 			success = 0;
-			result = DirectDrawCreate(guid, &g_directDrawSecondary, 0);
+			result = DirectDrawCreate(guid, &g_frontState.directDrawSecondary, 0);
 			if (result != success) {
-				g_directDrawSecondary = 0;
-				g_secondaryDirectDrawActive = 0;
+				g_frontState.directDrawSecondary = 0;
+				g_frontState.secondaryDirectDrawActive = 0;
 				return 1;
 			}
-			g_secondaryDirectDrawActive = 1;
+			g_frontState.secondaryDirectDrawActive = 1;
 		}
 	}
 	return 1;
@@ -931,42 +861,44 @@ int FrontendDisplay_SelectDriver(int driverIndex) {
 
 // FUNCTION: XWA 0x540890
 int FrontendDisplay_SelectActiveDirectDrawDevice(void) {
-	if (g_directDrawSecondary) {
-		g_directDraw = g_directDrawSecondary;
+	if (g_frontState.directDrawSecondary) {
+		g_frontState.directDraw = g_frontState.directDrawSecondary;
 		return 1;
 	}
-	g_directDraw = g_directDrawPrimary;
+	g_frontState.directDraw = g_frontState.directDrawPrimary;
 	return 0;
 }
 
 // FUNCTION: XWA 0x5408C0
 int FrontendDisplay_SelectPrimaryDirectDrawDevice(void) {
-	g_directDraw = g_directDrawPrimary;
+	g_frontState.directDraw = g_frontState.directDrawPrimary;
 	return 1;
 }
 
 // FUNCTION: XWA 0x540110
 int FrontendDisplay_SetWndProcMode(unsigned int mode) {
-	g_frontendDisplayWndProcMode = mode & 0xffu;
-	return (int)g_frontendDisplayWndProcMode;
+	g_frontState.frontendDisplayWndProcMode = mode & 0xffu;
+	return (int)g_frontState.frontendDisplayWndProcMode;
 }
 
 // FUNCTION: XWA 0x5408D0
-int FrontendDisplay_IsSecondaryDirectDrawActive(void) { return g_directDraw == g_directDrawSecondary; }
+int FrontendDisplay_IsSecondaryDirectDrawActive(void) {
+	return g_frontState.directDraw == g_frontState.directDrawSecondary;
+}
 
 // FUNCTION: XWA 0x540A00
 int FrontendDisplay_RestorePrimaryDriver(void) {
 	int wasLocked;
 	int wasPixelFormat555;
 
-	wasLocked = g_backBufferLocked;
+	wasLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
-	if (g_directDraw != g_directDrawPrimary) {
-		wasPixelFormat555 = g_pixelFormat555;
+	if (g_frontState.directDraw != g_frontState.directDrawPrimary) {
+		wasPixelFormat555 = g_frontState.pixelFormat555;
 		FrontendDisplay_ReleaseSurfaces();
 		FrontendDisplay_SelectPrimaryDirectDrawDevice();
 		FrontendDisplay_InitSurfaces();
-		if (g_pixelFormat555 != wasPixelFormat555) {
+		if (g_frontState.pixelFormat555 != wasPixelFormat555) {
 			FrontImage_FreeAtlasResources();
 			FrontImage_InitAtlasSprites();
 			FrontendCursor_FreeResources();
@@ -985,8 +917,8 @@ int FrontendDisplay_ReinitSurfaces(void) {
 	IDirectDraw* directDraw;
 	void* hwnd;
 
-	directDraw = g_directDrawSecondary;
-	hwnd = g_hWnd;
+	directDraw = g_frontState.directDrawSecondary;
+	hwnd = g_frontState.hWnd;
 	if (directDraw) {
 		directDraw->lpVtbl->SetCooperativeLevel(directDraw, hwnd, DDSCL_NORMAL);
 	}
@@ -995,11 +927,12 @@ int FrontendDisplay_ReinitSurfaces(void) {
 	FrontendDisplay_ClearOffscreenSurface();
 	FrontendDisplay_ClearBackBuffer();
 	FrontendDisplay_PresentFrame();
-	if (!g_offscreenBackupBuffer) {
-		g_offscreenBackupBuffer =
-			(unsigned char*)Mem_Alloc(g_offscreenSurfacePitch * FRONTEND_DISPLAY_HEIGHT);
-		if (g_offscreenBackupBuffer) {
-			memset(g_offscreenBackupBuffer, 0, g_offscreenSurfacePitch * FRONTEND_DISPLAY_HEIGHT);
+	if (!g_frontState.offscreenBackupBuffer) {
+		g_frontState.offscreenBackupBuffer =
+			(unsigned char*)Mem_Alloc(g_frontState.offscreenSurfacePitch * FRONTEND_DISPLAY_HEIGHT);
+		if (g_frontState.offscreenBackupBuffer) {
+			memset(g_frontState.offscreenBackupBuffer, 0,
+				   g_frontState.offscreenSurfacePitch * FRONTEND_DISPLAY_HEIGHT);
 		}
 	}
 	return 1;
@@ -1011,29 +944,29 @@ int FrontendDisplay_ReleaseSurfaces(void) {
 	void* hwnd;
 
 	Frontend3D_ShutdownDevice();
-	if (g_ddPalette) {
-		g_ddPalette->lpVtbl->Release(g_ddPalette);
-		g_ddPalette = 0;
+	if (g_frontState.ddPalette) {
+		g_frontState.ddPalette->lpVtbl->Release(g_frontState.ddPalette);
+		g_frontState.ddPalette = 0;
 	}
-	if (g_offscreenSurface) {
-		g_offscreenSurface->lpVtbl->Release(g_offscreenSurface);
-		g_offscreenSurface = 0;
+	if (g_frontState.offscreenSurface) {
+		g_frontState.offscreenSurface->lpVtbl->Release(g_frontState.offscreenSurface);
+		g_frontState.offscreenSurface = 0;
 	}
-	if (g_backBufferSurface) {
-		g_backBufferSurface->lpVtbl->Release(g_backBufferSurface);
-		g_backBufferSurface = 0;
+	if (g_frontState.backBufferSurface) {
+		g_frontState.backBufferSurface->lpVtbl->Release(g_frontState.backBufferSurface);
+		g_frontState.backBufferSurface = 0;
 	}
-	if (g_optNoFullscreen && g_frontSurface) {
-		g_frontSurface->lpVtbl->Release(g_frontSurface);
-		g_frontSurface = 0;
+	if (g_optNoFullscreen && g_frontState.frontSurface) {
+		g_frontState.frontSurface->lpVtbl->Release(g_frontState.frontSurface);
+		g_frontState.frontSurface = 0;
 	}
-	if (g_primarySurface) {
-		g_primarySurface->lpVtbl->Release(g_primarySurface);
-		g_primarySurface = 0;
-		g_frontSurface = 0;
+	if (g_frontState.primarySurface) {
+		g_frontState.primarySurface->lpVtbl->Release(g_frontState.primarySurface);
+		g_frontState.primarySurface = 0;
+		g_frontState.frontSurface = 0;
 	}
-	hwnd = g_hWnd;
-	directDraw = g_directDraw;
+	hwnd = g_frontState.hWnd;
+	directDraw = g_frontState.directDraw;
 	directDraw->lpVtbl->SetCooperativeLevel(directDraw, hwnd, DDSCL_NORMAL);
 	return 1;
 }
@@ -1054,43 +987,44 @@ int FrontendDisplay_AttachExternalSurfaces(IDirectDrawSurface* primarySurface,
 										   int surfaceHeight) {
 	DDSURFACEDESC desc;
 
-	g_primarySurface = primarySurface;
-	g_backBufferSurface = backBufferSurface;
-	g_offscreenSurface = offscreenSurface;
+	g_frontState.primarySurface = primarySurface;
+	g_frontState.backBufferSurface = backBufferSurface;
+	g_frontState.offscreenSurface = offscreenSurface;
 	memset(&desc, 0, sizeof(desc));
-	g_frontSurface = frontSurface;
+	g_frontState.frontSurface = frontSurface;
 	desc.dwSize = 108;
-	g_frontSurface->lpVtbl->GetSurfaceDesc(g_frontSurface, &desc);
-	g_frontSurfacePitch = desc.lPitch;
-	g_backBufferSurface->lpVtbl->GetSurfaceDesc(g_backBufferSurface, &desc);
-	g_backBufferPitch = desc.lPitch;
-	g_offscreenSurface->lpVtbl->GetSurfaceDesc(g_offscreenSurface, &desc);
-	g_offscreenSurfacePitch = desc.lPitch;
-	g_primarySurface->lpVtbl->GetSurfaceDesc(g_primarySurface, &desc);
-	g_frontendDisplaySavedPixelFormat555 = (unsigned char)g_pixelFormat555;
-	if (((~desc.ddpfPixelFormat.dwGBitMask >> 10) & 1) != (uint32_t)g_pixelFormat555) {
-		g_pixelFormat555 = (~desc.ddpfPixelFormat.dwGBitMask & 0x400) != 0;
+	g_frontState.frontSurface->lpVtbl->GetSurfaceDesc(g_frontState.frontSurface, &desc);
+	g_frontState.frontSurfacePitch = desc.lPitch;
+	g_frontState.backBufferSurface->lpVtbl->GetSurfaceDesc(g_frontState.backBufferSurface, &desc);
+	g_frontState.backBufferPitch = desc.lPitch;
+	g_frontState.offscreenSurface->lpVtbl->GetSurfaceDesc(g_frontState.offscreenSurface, &desc);
+	g_frontState.offscreenSurfacePitch = desc.lPitch;
+	g_frontState.primarySurface->lpVtbl->GetSurfaceDesc(g_frontState.primarySurface, &desc);
+	g_frontendDisplaySavedPixelFormat555 = (unsigned char)g_frontState.pixelFormat555;
+	if (((~desc.ddpfPixelFormat.dwGBitMask >> 10) & 1) != (uint32_t)g_frontState.pixelFormat555) {
+		g_frontState.pixelFormat555 = (~desc.ddpfPixelFormat.dwGBitMask & 0x400) != 0;
 		FrontImage_BuildAtlasBlendLut();
 		FrontImage_RebuildPaletteCache();
 	}
-	g_drawSurfacePitch = g_backBufferPitch;
-	g_presentBlitX = 0;
-	g_presentBlitY = 0;
-	if (g_offscreenBackupBuffer) {
-		Mem_Free(g_offscreenBackupBuffer);
-		g_offscreenBackupBuffer = 0;
+	g_frontState.drawSurfacePitch = g_frontState.backBufferPitch;
+	g_frontState.presentBlitX = 0;
+	g_frontState.presentBlitY = 0;
+	if (g_frontState.offscreenBackupBuffer) {
+		Mem_Free(g_frontState.offscreenBackupBuffer);
+		g_frontState.offscreenBackupBuffer = 0;
 	}
-	g_offscreenBackupBuffer = (unsigned char*)Mem_Alloc(480 * (size_t)g_offscreenSurfacePitch);
-	if (g_offscreenBackupBuffer) {
-		memset(g_offscreenBackupBuffer, 0, 480 * (size_t)g_offscreenSurfacePitch);
+	g_frontState.offscreenBackupBuffer =
+		(unsigned char*)Mem_Alloc(480 * (size_t)g_frontState.offscreenSurfacePitch);
+	if (g_frontState.offscreenBackupBuffer) {
+		memset(g_frontState.offscreenBackupBuffer, 0, 480 * (size_t)g_frontState.offscreenSurfacePitch);
 	}
-	if (g_frontendDisplayLifecycleScratch) {
-		Mem_Free(g_frontendDisplayLifecycleScratch);
-		g_frontendDisplayLifecycleScratch = 0;
+	if (g_frontState.frontendDisplayLifecycleScratch) {
+		Mem_Free(g_frontState.frontendDisplayLifecycleScratch);
+		g_frontState.frontendDisplayLifecycleScratch = 0;
 	}
-	g_frontendDisplayLifecycleScratch = Mem_Alloc(307200 * (size_t)(g_displayBpp >> 2));
-	g_presentBlitX = (surfaceWidth - 640) >> 1;
-	g_presentBlitY = (surfaceHeight - 480) >> 1;
+	g_frontState.frontendDisplayLifecycleScratch = Mem_Alloc(307200 * (size_t)(g_frontState.displayBpp >> 2));
+	g_frontState.presentBlitX = (surfaceWidth - 640) >> 1;
+	g_frontState.presentBlitY = (surfaceHeight - 480) >> 1;
 	FrontendDisplay_SetWndProcMode(0);
 	return 1;
 }
@@ -1098,38 +1032,39 @@ int FrontendDisplay_AttachExternalSurfaces(IDirectDrawSurface* primarySurface,
 // FUNCTION: XWA 0x540CB0
 int FrontendDisplay_DetachExternalSurfaces(void) {
 	FrontendDisplay_SetWndProcMode(1);
-	g_primarySurface = 0;
-	g_backBufferSurface = 0;
-	g_frontSurface = 0;
+	g_frontState.primarySurface = 0;
+	g_frontState.backBufferSurface = 0;
+	g_frontState.frontSurface = 0;
 #ifdef XWA_MODERN
 	/* The external owner releases this surface immediately after detaching. */
-	g_offscreenSurface = 0;
+	g_frontState.offscreenSurface = 0;
 #endif
-	g_presentBlitX = 0;
-	g_presentBlitY = 0;
+	g_frontState.presentBlitX = 0;
+	g_frontState.presentBlitY = 0;
 
-	if (g_frontendDisplaySavedPixelFormat555 != (int)g_pixelFormat555) {
+	if (g_frontendDisplaySavedPixelFormat555 != (int)g_frontState.pixelFormat555) {
 		FrontImage_BuildAtlasBlendLut();
 		FrontImage_RebuildPaletteCache();
 	}
-	if (g_offscreenBackupBuffer) {
-		Mem_Free(g_offscreenBackupBuffer);
-		g_offscreenBackupBuffer = 0;
+	if (g_frontState.offscreenBackupBuffer) {
+		Mem_Free(g_frontState.offscreenBackupBuffer);
+		g_frontState.offscreenBackupBuffer = 0;
 	}
-	if (g_frontendDisplayLifecycleScratch) {
-		Mem_Free(g_frontendDisplayLifecycleScratch);
-		g_frontendDisplayLifecycleScratch = 0;
+	if (g_frontState.frontendDisplayLifecycleScratch) {
+		Mem_Free(g_frontState.frontendDisplayLifecycleScratch);
+		g_frontState.frontendDisplayLifecycleScratch = 0;
 	}
 	return 1;
 }
 
 // FUNCTION: XWA 0x55D190
 int FrontendDisplay_SetPalette(void) {
-	/* Fullscreen path: push g_displayPalette to the DirectDraw palette. The
+	/* Fullscreen path: push g_frontState.displayPalette to the DirectDraw palette. The
 	 * original windowed VGA-DAC path (out 0x3C8/0x3C9) is dropped. */
 	if (!g_optNoFullscreen) {
-		if (g_ddPalette) {
-			return g_ddPalette->lpVtbl->SetEntries(g_ddPalette, 0, 0, 256, g_displayPalette);
+		if (g_frontState.ddPalette) {
+			return g_frontState.ddPalette->lpVtbl->SetEntries(g_frontState.ddPalette, 0, 0, 256,
+															  g_frontState.displayPalette);
 		}
 	}
 	return 0;
@@ -1142,33 +1077,34 @@ int FrontendDisplay_PresentFrame(void) {
 	int vblank = 0;
 	FrontendRect dst;
 
-	result = (int)(intptr_t)g_directDraw;
-	if (!g_directDraw) {
+	result = (int)(intptr_t)g_frontState.directDraw;
+	if (!g_frontState.directDraw) {
 		return result;
 	}
-	if (g_backBufferLocked) {
+	if (g_frontState.backBufferLocked) {
 		FrontendDisplay_UnlockBackBuffer();
 	}
 	FrontendDraw_RectAssign(&dst, 0, 0, 640, 480);
 
 	if (g_optNoFullscreen) {
 		/* Windowed: dirty BltFast(front<-back), then BltFast(primary<-front). */
-		if (!g_dirtyRectOverflow && g_dirtyRectBlitEnabled && (count = g_dirtyRectCount) != 0) {
-			FrontendDraw_RectCopy(&dst, &g_dirtyRects[g_dirtyRectCount - 1]);
+		if (!g_frontState.dirtyRectOverflow && g_frontState.dirtyRectBlitEnabled &&
+			(count = g_frontState.dirtyRectCount) != 0) {
+			FrontendDraw_RectCopy(&dst, &g_frontState.dirtyRects[g_frontState.dirtyRectCount - 1]);
 		} else {
 			count = 1;
 		}
 		while (count > 0) {
 			while (1) {
-				if (g_dirtyRectBlitEnabled == 1) {
-					result = g_frontSurface->lpVtbl->BltFast(g_frontSurface, g_presentBlitX + dst.left,
-															 g_presentBlitY + dst.top, g_backBufferSurface,
-															 &dst, 1);
+				if (g_frontState.dirtyRectBlitEnabled == 1) {
+					result = g_frontState.frontSurface->lpVtbl->BltFast(
+						g_frontState.frontSurface, g_frontState.presentBlitX + dst.left,
+						g_frontState.presentBlitY + dst.top, g_frontState.backBufferSurface, &dst, 1);
 					dst.top = 0;
 				} else {
-					result = g_frontSurface->lpVtbl->BltFast(g_frontSurface, g_presentBlitX + dst.left,
-															 g_presentBlitY + dst.top, g_backBufferSurface,
-															 &dst, 0);
+					result = g_frontState.frontSurface->lpVtbl->BltFast(
+						g_frontState.frontSurface, g_frontState.presentBlitX + dst.left,
+						g_frontState.presentBlitY + dst.top, g_frontState.backBufferSurface, &dst, 0);
 				}
 				if (!result) {
 					goto win_advance;
@@ -1185,12 +1121,13 @@ int FrontendDisplay_PresentFrame(void) {
 				if (--count == 0) {
 					break;
 				}
-				FrontendDraw_RectCopy(&dst, &g_dirtyRects[count - 1]);
+				FrontendDraw_RectCopy(&dst, &g_frontState.dirtyRects[count - 1]);
 			}
 		}
 		FrontendDraw_RectAssign(&dst, 0, 0, 640, 480);
 		while (1) {
-			result = g_primarySurface->lpVtbl->BltFast(g_primarySurface, 0, 0, g_frontSurface, NULL, 0);
+			result = g_frontState.primarySurface->lpVtbl->BltFast(g_frontState.primarySurface, 0, 0,
+																  g_frontState.frontSurface, NULL, 0);
 			if (!result) {
 				goto restore;
 			}
@@ -1206,22 +1143,23 @@ int FrontendDisplay_PresentFrame(void) {
 
 	if (g_noPageFlip) {
 		/* Fullscreen, no page flip: dirty BltFast(front<-back), then Flip(primary<-front). */
-		if (!g_dirtyRectOverflow && g_dirtyRectBlitEnabled && (count = g_dirtyRectCount) != 0) {
-			FrontendDraw_RectCopy(&dst, &g_dirtyRects[g_dirtyRectCount - 1]);
+		if (!g_frontState.dirtyRectOverflow && g_frontState.dirtyRectBlitEnabled &&
+			(count = g_frontState.dirtyRectCount) != 0) {
+			FrontendDraw_RectCopy(&dst, &g_frontState.dirtyRects[g_frontState.dirtyRectCount - 1]);
 		} else {
 			count = 1;
 		}
 		while (count > 0) {
 			while (1) {
-				if (g_dirtyRectBlitEnabled == 1) {
-					result = g_frontSurface->lpVtbl->BltFast(g_frontSurface, g_presentBlitX + dst.left,
-															 g_presentBlitY + dst.top, g_backBufferSurface,
-															 &dst, 1);
+				if (g_frontState.dirtyRectBlitEnabled == 1) {
+					result = g_frontState.frontSurface->lpVtbl->BltFast(
+						g_frontState.frontSurface, g_frontState.presentBlitX + dst.left,
+						g_frontState.presentBlitY + dst.top, g_frontState.backBufferSurface, &dst, 1);
 					dst.top = 0;
 				} else {
-					result = g_frontSurface->lpVtbl->BltFast(g_frontSurface, g_presentBlitX + dst.left,
-															 g_presentBlitY + dst.top, g_backBufferSurface,
-															 &dst, 0);
+					result = g_frontState.frontSurface->lpVtbl->BltFast(
+						g_frontState.frontSurface, g_frontState.presentBlitX + dst.left,
+						g_frontState.presentBlitY + dst.top, g_frontState.backBufferSurface, &dst, 0);
 				}
 				if (!result) {
 					goto flip_advance;
@@ -1238,11 +1176,12 @@ int FrontendDisplay_PresentFrame(void) {
 				if (--count == 0) {
 					break;
 				}
-				FrontendDraw_RectCopy(&dst, &g_dirtyRects[count - 1]);
+				FrontendDraw_RectCopy(&dst, &g_frontState.dirtyRects[count - 1]);
 			}
 		}
 		while (1) {
-			result = g_primarySurface->lpVtbl->Flip(g_primarySurface, g_frontSurface, 1);
+			result = g_frontState.primarySurface->lpVtbl->Flip(g_frontState.primarySurface,
+															   g_frontState.frontSurface, 1);
 			if (!result) {
 				break;
 			}
@@ -1256,14 +1195,16 @@ int FrontendDisplay_PresentFrame(void) {
 		}
 	} else {
 		/* Fullscreen page flip: wait for vertical blank, then Flip(primary<-back). */
-		while (!g_directDraw->lpVtbl->GetVerticalBlankStatus(g_directDraw, &vblank) && !vblank) {
+		while (!g_frontState.directDraw->lpVtbl->GetVerticalBlankStatus(g_frontState.directDraw, &vblank) &&
+			   !vblank) {
 		}
-		if (g_paletteNeedsSet == 1 && g_displayBpp == 8) {
+		if (g_frontState.paletteNeedsSet == 1 && g_frontState.displayBpp == 8) {
 			FrontendDisplay_SetPalette();
-			g_paletteNeedsSet = 0;
+			g_frontState.paletteNeedsSet = 0;
 		}
 		while (1) {
-			result = g_primarySurface->lpVtbl->Flip(g_primarySurface, g_backBufferSurface, 1);
+			result = g_frontState.primarySurface->lpVtbl->Flip(g_frontState.primarySurface,
+															   g_frontState.backBufferSurface, 1);
 			if (!result) {
 				break;
 			}
@@ -1279,43 +1220,44 @@ int FrontendDisplay_PresentFrame(void) {
 
 restore:
 	FrontendDraw_RectAssign(&dst, 0, 0, 640, 480);
-	if (g_offscreenRestoreEnabled) {
+	if (g_frontState.offscreenRestoreEnabled) {
 		/* XWA_MODERN note: this per-present restore is the FRAME
 		 * BOUNDARY wipe — the presented frame keeps its transients;
 		 * the reconstruction models it structurally (output rebuilds
 		 * from the persistent RT at the start of every tick), so no
 		 * surface event is emitted here. Mid-tick restores
 		 * (FrontendDisplay_RestoreBackBuffer) do emit one. */
-		if (g_restoreOffscreenOverlayAfterActivate) {
-			g_restoreOffscreenOverlayAfterActivate = 0;
-			if (g_offscreenBackupBuffer && g_offscreenSurface) {
+		if (g_frontState.restoreOffscreenOverlayAfterActivate) {
+			g_frontState.restoreOffscreenOverlayAfterActivate = 0;
+			if (g_frontState.offscreenBackupBuffer && g_frontState.offscreenSurface) {
 				DDSURFACEDESC desc;
 
 				memset(&desc, 0, sizeof(desc));
 				desc.dwSize = 108;
 				while (1) {
-					result = g_offscreenSurface->lpVtbl->Lock(g_offscreenSurface, NULL, &desc, 0, NULL);
+					result = g_frontState.offscreenSurface->lpVtbl->Lock(g_frontState.offscreenSurface, NULL,
+																		 &desc, 0, NULL);
 					if (!result) {
 						break;
 					}
 					if (result == DX_DDERR_SURFACELOST) {
-						g_offscreenSurface->lpVtbl->Restore(g_offscreenSurface);
+						g_frontState.offscreenSurface->lpVtbl->Restore(g_frontState.offscreenSurface);
 					} else if (result != DX_DDERR_WASSTILLDRAWING) {
 						break;
 					}
 				}
 				if (desc.lpSurface) {
-					memcpy(desc.lpSurface, g_offscreenBackupBuffer,
-						   (size_t)480 * (size_t)g_offscreenSurfacePitch);
-					g_offscreenSurface->lpVtbl->Unlock(g_offscreenSurface, NULL);
+					memcpy(desc.lpSurface, g_frontState.offscreenBackupBuffer,
+						   (size_t)480 * (size_t)g_frontState.offscreenSurfacePitch);
+					g_frontState.offscreenSurface->lpVtbl->Unlock(g_frontState.offscreenSurface, NULL);
 				}
 			}
 		}
 		if (g_optNoFullscreen || g_noPageFlip) {
-			if (g_dirtyRectBlitEnabled && g_frontSurface) {
+			if (g_frontState.dirtyRectBlitEnabled && g_frontState.frontSurface) {
 				while (1) {
-					result =
-						g_frontSurface->lpVtbl->BltFast(g_frontSurface, 0, 0, g_offscreenSurface, &dst, 0);
+					result = g_frontState.frontSurface->lpVtbl->BltFast(
+						g_frontState.frontSurface, 0, 0, g_frontState.offscreenSurface, &dst, 0);
 					if (!result) {
 						break;
 					}
@@ -1324,7 +1266,7 @@ restore:
 							goto done;
 						}
 					} else if (result != DX_DDERR_WASSTILLDRAWING) {
-						g_dirtyRectBlitEnabled = 0;
+						g_frontState.dirtyRectBlitEnabled = 0;
 						return result;
 					}
 				}
@@ -1333,8 +1275,8 @@ restore:
 			}
 		} else {
 			while (1) {
-				result = g_backBufferSurface->lpVtbl->BltFast(g_backBufferSurface, 0, 0, g_offscreenSurface,
-															  &dst, 0);
+				result = g_frontState.backBufferSurface->lpVtbl->BltFast(
+					g_frontState.backBufferSurface, 0, 0, g_frontState.offscreenSurface, &dst, 0);
 				if (!result) {
 					break;
 				}
@@ -1343,24 +1285,24 @@ restore:
 						goto done;
 					}
 				} else if (result != DX_DDERR_WASSTILLDRAWING) {
-					g_dirtyRectBlitEnabled = 0;
+					g_frontState.dirtyRectBlitEnabled = 0;
 					return result;
 				}
 			}
 		}
 	}
-	if (g_presentFrameReady) {
+	if (g_frontState.presentFrameReady) {
 		result = FrontendDisplay_ClearBackBuffer();
 	}
 done:
-	g_dirtyRectBlitEnabled = 0;
+	g_frontState.dirtyRectBlitEnabled = 0;
 	return result;
 }
 
 // FUNCTION: XWA 0x540160
 void FrontendDisplay_FlipDirectDrawToGDISurface(void) {
-	if (g_directDraw) {
-		g_directDraw->lpVtbl->FlipToGDISurface(g_directDraw);
+	if (g_frontState.directDraw) {
+		g_frontState.directDraw->lpVtbl->FlipToGDISurface(g_frontState.directDraw);
 	}
 }
 
@@ -1374,15 +1316,16 @@ int FrontendDisplay_ShowGameMessageBox(const char* message) {
 
 // FUNCTION: XWA 0x53F730
 void FrontendDisplay_GetScreenClipRect(FrontendRect* outRect) {
-	FrontendDraw_RectAssign(outRect, g_clipMinX, g_clipMinY, g_clipMaxX, g_clipMaxY);
+	FrontendDraw_RectAssign(outRect, g_frontState.clipMinX, g_frontState.clipMinY, g_frontState.clipMaxX,
+							g_frontState.clipMaxY);
 }
 
 // FUNCTION: XWA 0x53F760
 void FrontendDisplay_ResetScreenClipRect(void) {
-	g_clipMinX = 0;
-	g_clipMinY = 0;
-	g_clipMaxX = FRONTEND_DISPLAY_WIDTH - 1;
-	g_clipMaxY = FRONTEND_DISPLAY_HEIGHT - 1;
+	g_frontState.clipMinX = 0;
+	g_frontState.clipMinY = 0;
+	g_frontState.clipMaxX = FRONTEND_DISPLAY_WIDTH - 1;
+	g_frontState.clipMaxY = FRONTEND_DISPLAY_HEIGHT - 1;
 }
 
 // FUNCTION: XWA 0x53F790
@@ -1407,43 +1350,43 @@ void FrontendDisplay_SetScreenClipRect640x480(const FrontendRect* src) {
 	}
 
 	if (rect.right >= rect.left && rect.bottom >= rect.top) {
-		g_clipMinX = rect.left;
-		g_clipMinY = rect.top;
-		g_clipMaxX = rect.right;
-		g_clipMaxY = rect.bottom;
+		g_frontState.clipMinX = rect.left;
+		g_frontState.clipMinY = rect.top;
+		g_frontState.clipMaxX = rect.right;
+		g_frontState.clipMaxY = rect.bottom;
 	}
 }
 
 /* Reimplements FrontendDisplay_GetReactivatedFlag @ 0x540D30. The flag is set
    when the frontend regains focus and cleared after one screen update slice. */
 // FUNCTION: XWA 0x540D30
-int FrontendDisplay_GetReactivatedFlag(void) { return g_frontendDisplayReactivated; }
+int FrontendDisplay_GetReactivatedFlag(void) { return g_frontState.frontendDisplayReactivated; }
 
 // FUNCTION: XWA 0x540360
 int FrontendDisplay_SetDirtyRectBlitEnabled(unsigned char enabled) {
-	g_dirtyRectBlitEnabled = enabled;
+	g_frontState.dirtyRectBlitEnabled = enabled;
 	return 1;
 }
 
 // FUNCTION: XWA 0x53F820
 int FrontendDisplay_SetFrameRate(int fps) {
-	g_frameIntervalMs = 1000 / fps;
-	return g_frameIntervalMs;
+	g_frontState.frameIntervalMs = 1000 / fps;
+	return g_frontState.frameIntervalMs;
 }
 
 /* Portable replacement for the WM_ACTIVATEAPP focus-gained write in
    FrontendDisplay_MainWndProc @ 0x53E340. */
-void FrontendDisplay_SetReactivatedFlag(int value) { g_frontendDisplayReactivated = value; }
+void FrontendDisplay_SetReactivatedFlag(int value) { g_frontState.frontendDisplayReactivated = value; }
 
 /* Matches the clears in FrontendDisplay_RunMainLoop @ 0x53E760 and
    FrontendDisplay_RunFrame @ 0x53FD00 after the active screen update runs. */
-void FrontendDisplay_ClearReactivatedFlag(void) { g_frontendDisplayReactivated = 0; }
+void FrontendDisplay_ClearReactivatedFlag(void) { g_frontState.frontendDisplayReactivated = 0; }
 
 // FUNCTION: XWA 0x53F810
-int FrontendDisplay_GetFrameCounter(void) { return g_frameCounter; }
+int FrontendDisplay_GetFrameCounter(void) { return g_frontState.frameCounter; }
 
 // FUNCTION: XWA 0x53FA50
-int FrontendDisplay_GetPixelFormat555(void) { return g_pixelFormat555; }
+int FrontendDisplay_GetPixelFormat555(void) { return g_frontState.pixelFormat555; }
 
 // FUNCTION: XWA 0x50DC50
 int Display_IsPixelFormat555(void) {
@@ -1463,14 +1406,14 @@ int Display_IsPixelFormat555(void) {
 }
 
 // FUNCTION: XWA 0x53FA60
-int FrontendDisplay_GetDrawSurfacePitch(void) { return g_drawSurfacePitch; }
+int FrontendDisplay_GetDrawSurfacePitch(void) { return g_frontState.drawSurfacePitch; }
 
 // FUNCTION: XWA 0x53FCE0
 int FrontendDisplay_GetFrontendOrFlightDrawPitch(void) {
-	if (g_frontSurface && Config_GetSinglePlayerHardware3D() == 1) {
-		return g_frontSurfacePitch;
+	if (g_frontState.frontSurface && Config_GetSinglePlayerHardware3D() == 1) {
+		return g_frontState.frontSurfacePitch;
 	}
-	return g_drawSurfacePitch;
+	return g_frontState.drawSurfacePitch;
 }
 
 // FUNCTION: XWA 0x55D270
@@ -1480,11 +1423,11 @@ int FrontendDisplay_PackRGB(unsigned char r, unsigned char g, unsigned char b) {
 	int bestIndex;
 	FrontendPaletteEntry* entry;
 
-	if (g_displayBpp != 8) {
-		if (g_displayBpp == 16) {
+	if (g_frontState.displayBpp != 8) {
+		if (g_frontState.displayBpp == 16) {
 			int color;
 
-			if (g_pixelFormat555) {
+			if (g_frontState.pixelFormat555) {
 				color = 32 * (r >> 3) + (g >> 3);
 				return (b >> 3) + 32 * color;
 			}
@@ -1493,12 +1436,12 @@ int FrontendDisplay_PackRGB(unsigned char r, unsigned char g, unsigned char b) {
 			return (b >> 3) + 32 * color;
 		}
 
-		return g_displayBpp;
+		return g_frontState.displayBpp;
 	}
 
 	bestDistance = 0x7fffffffu;
 	bestIndex = 1;
-	entry = &g_displayPalette[1];
+	entry = &g_frontState.displayPalette[1];
 	for (index = 1; index < 256; ++entry, ++index) {
 		int redDelta;
 		int greenDelta;
@@ -1536,25 +1479,25 @@ int FrontendDisplay_PackRGB(unsigned char r, unsigned char g, unsigned char b) {
 
 // FUNCTION: XWA 0x55CCD0
 DisplayDriverEntry* FrontendDisplay_GetDriverTable(unsigned int* outDriverCount) {
-	*outDriverCount = g_displayDriverCount;
-	return g_displayDriverTable;
+	*outDriverCount = g_frontState.displayDriverCount;
+	return g_frontState.displayDriverTable;
 }
 
 // FUNCTION: XWA 0x55D070
 int FrontendDisplay_DriverSupportsResolutionBpp(unsigned int driverIndex, int resolutionMode, int bpp) {
 	if (bpp == 8) {
-		if (driverIndex >= g_displayDriverCount) {
+		if (driverIndex >= g_frontState.displayDriverCount) {
 			return 0;
 		}
 
-		return g_displayDriverTable[driverIndex].supports8bpp[resolutionMode];
+		return g_frontState.displayDriverTable[driverIndex].supports8bpp[resolutionMode];
 	}
 	if (bpp == 16) {
-		if (driverIndex >= g_displayDriverCount) {
+		if (driverIndex >= g_frontState.displayDriverCount) {
 			return 0;
 		}
 
-		return g_displayDriverTable[driverIndex].supports16bpp[resolutionMode];
+		return g_frontState.displayDriverTable[driverIndex].supports16bpp[resolutionMode];
 	}
 
 	return 0;

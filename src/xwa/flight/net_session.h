@@ -34,19 +34,12 @@ typedef struct NetSessionState {
 	char localPlayerName[16];
 	int32_t localDplayId;
 	int32_t unusedLocalDplayIdMirror;
-	SessionPlayerInfo players[8];
-	uint8_t gap1D0[32];
-	int32_t playersEndDirectPlayIdSentinel;
-	int32_t playersActiveFlagEndSentinel;
-	uint8_t gap1F8[280];
+	SessionPlayerInfo players[16]; /* only the first 8 are used */
 	int32_t broadcastSeqCounter;
 	NetPendingPayload broadcastPendingPayload;
 	int32_t groupSeqCounter;
 	NetPendingPayload groupPendingPayload;
-	NetReliablePeerSlot reliablePeerSlots[40];
-	uint8_t gap5FE8[12];
-	int32_t reliablePeerPrevRecvSeqChannelAEndSentinel;
-	uint8_t gap5FF8[552];
+	NetReliablePeerSlot reliablePeerSlots[41]; /* only the first 40 are used */
 	uint32_t netSlotCount;
 	int32_t field_6224;
 	NetQueuedPacket receiveScratchPacket;

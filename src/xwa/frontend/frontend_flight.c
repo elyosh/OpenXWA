@@ -23,6 +23,7 @@
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_briefing.h"
@@ -98,8 +99,8 @@ static void FrontendFlight_SetPostFlightCallbacks(FrontendScreenUpdateFn updateF
 	/* FrontendFlight_CompleteLaunchSession runs from XwaPort, outside
 	   FrontendScreen_RunFrame. The original SetCallbacks dirty bit is only
 	   meaningful while replacing the current callback from inside that frame. */
-	g_screenCallbacksDirty = 0;
-	g_frameCounter = 0;
+	g_frontState.screenCallbacksDirty = 0;
+	g_frontState.frameCounter = 0;
 }
 
 // FUNCTION: XWA 0x5710F0
@@ -143,13 +144,13 @@ int FrontendFlight_BeginPendingLaunch(void) {
 
 	FrontImage_FreeAtlasResources();
 	FrontendCursor_FreeResources();
-	if (g_frontendDisplayLifecycleScratch) {
-		Mem_Free(g_frontendDisplayLifecycleScratch);
-		g_frontendDisplayLifecycleScratch = 0;
+	if (g_frontState.frontendDisplayLifecycleScratch) {
+		Mem_Free(g_frontState.frontendDisplayLifecycleScratch);
+		g_frontState.frontendDisplayLifecycleScratch = 0;
 	}
-	if (g_offscreenBackupBuffer) {
-		Mem_Free(g_offscreenBackupBuffer);
-		g_offscreenBackupBuffer = 0;
+	if (g_frontState.offscreenBackupBuffer) {
+		Mem_Free(g_frontState.offscreenBackupBuffer);
+		g_frontState.offscreenBackupBuffer = 0;
 	}
 
 	FrontendFileStream_FreeSlot(FRONTEND_FLIGHT_STREAM_SLOT);
@@ -216,11 +217,12 @@ void FrontendFlight_CompleteLaunchSession(int flightResult) {
 		memcpy(&g_pilotData, &g_pilotDataSnapshot, sizeof(g_pilotData));
 	}
 
-	if (g_frontendDisplayLifecycleScratch) {
-		Mem_Free(g_frontendDisplayLifecycleScratch);
-		g_frontendDisplayLifecycleScratch = 0;
+	if (g_frontState.frontendDisplayLifecycleScratch) {
+		Mem_Free(g_frontState.frontendDisplayLifecycleScratch);
+		g_frontState.frontendDisplayLifecycleScratch = 0;
 	}
-	g_frontendDisplayLifecycleScratch = Mem_Alloc((size_t)307200 * (size_t)(g_displayBpp >> 2));
+	g_frontState.frontendDisplayLifecycleScratch =
+		Mem_Alloc((size_t)307200 * (size_t)(g_frontState.displayBpp >> 2));
 	FrontendDisplay_SelectPrimaryDirectDrawDevice();
 	FrontendDisplay_ReinitSurfaces();
 	FrontendDisplay_SetWndProcMode(0);

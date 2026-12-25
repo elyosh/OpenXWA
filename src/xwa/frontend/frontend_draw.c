@@ -8,27 +8,12 @@
 #include <string.h>
 
 #include "xwa/frontend/frontend_display.h"
+#include "xwa/frontend/frontend_state.h"
 
 // GLOBAL: XWA 0x9F60D4
 unsigned char* g_drawSurfacePtr = 0;
-// GLOBAL: XWA 0x9F6FFA
-int g_drawSurfacePitch = 0;
 // GLOBAL: XWA 0x7830A8
 int g_savedDrawSurfacePitch = 0;
-// GLOBAL: XWA 0x9F708A
-int g_clipMinX = 0;
-// GLOBAL: XWA 0x9F708E
-int g_clipMaxX = 639;
-// GLOBAL: XWA 0x9F7092
-int g_clipMinY = 0;
-// GLOBAL: XWA 0x9F7096
-int g_clipMaxY = 479;
-// GLOBAL: XWA 0x9F79AA
-FrontendRect g_dirtyRects[FRONTEND_DRAW_MAX_DIRTY_RECTS];
-// GLOBAL: XWA 0x9F7AEA
-int g_dirtyRectCount = 0;
-// GLOBAL: XWA 0x9F7AEE
-int g_dirtyRectOverflow = 0;
 
 static __inline int FrontendDraw_Shl12(int value) { return value * 4096; }
 
@@ -99,7 +84,7 @@ static __inline void FrontendDraw_FillAARun(unsigned char* dst, int pixelShift, 
 											unsigned int color) {
 	switch (pixelShift) {
 		case 1:
-			if (g_pixelFormat555) {
+			if (g_frontState.pixelFormat555) {
 				FrontendDraw_WriteU16(dst - 2, ((color >> 1) & 0x3defu) +
 												   ((FrontendDraw_ReadU16(dst - 2) >> 1) & 0x3defu));
 			} else {
@@ -107,7 +92,7 @@ static __inline void FrontendDraw_FillAARun(unsigned char* dst, int pixelShift, 
 												   ((FrontendDraw_ReadU16(dst - 2) >> 1) & 0x7befu));
 			}
 			FrontendDraw_FillRun(dst, pixelShift, count, (int)color);
-			if (g_pixelFormat555) {
+			if (g_frontState.pixelFormat555) {
 				FrontendDraw_WriteU16(dst + 2 * count,
 									  ((color >> 1) & 0x3defu) +
 										  ((FrontendDraw_ReadU16(dst + 2 * count) >> 1) & 0x3defu));
@@ -172,21 +157,21 @@ int FrontendDraw_RectClipToBounds(FrontendRect* rect) {
 	int clipMaxY;
 
 	left = rect->left;
-	clipMinX = g_clipMinX;
+	clipMinX = g_frontState.clipMinX;
 	result = 0;
-	if (rect->left < g_clipMinX) {
+	if (rect->left < g_frontState.clipMinX) {
 		right = rect->right;
-		left = g_clipMinX;
-		rect->left = g_clipMinX;
+		left = g_frontState.clipMinX;
+		rect->left = g_frontState.clipMinX;
 		if (right < clipMinX) {
 			rect->right = clipMinX - 1;
 		}
 		result = 1;
 	}
 
-	clipMaxX = g_clipMaxX;
-	if (rect->right > g_clipMaxX) {
-		rect->right = g_clipMaxX;
+	clipMaxX = g_frontState.clipMaxX;
+	if (rect->right > g_frontState.clipMaxX) {
+		rect->right = g_frontState.clipMaxX;
 		if (left > clipMaxX) {
 			rect->left = clipMaxX + 1;
 		}
@@ -194,19 +179,19 @@ int FrontendDraw_RectClipToBounds(FrontendRect* rect) {
 	}
 
 	top = rect->top;
-	clipMinY = g_clipMinY;
-	if (top < g_clipMinY) {
-		top = g_clipMinY;
-		rect->top = g_clipMinY;
+	clipMinY = g_frontState.clipMinY;
+	if (top < g_frontState.clipMinY) {
+		top = g_frontState.clipMinY;
+		rect->top = g_frontState.clipMinY;
 		if (rect->bottom < clipMinY) {
 			rect->bottom = top - 1;
 		}
 		result |= 2u;
 	}
 
-	clipMaxY = g_clipMaxY;
-	if (rect->bottom > g_clipMaxY) {
-		rect->bottom = g_clipMaxY;
+	clipMaxY = g_frontState.clipMaxY;
+	if (rect->bottom > g_frontState.clipMaxY) {
+		rect->bottom = g_frontState.clipMaxY;
 		if (top > clipMaxY) {
 			rect->top = clipMaxY + 1;
 		}
@@ -223,7 +208,7 @@ int FrontendDraw_PointInRect(FrontendRect* rect, int x, int y) {
 
 // FUNCTION: XWA 0x5593B0
 int FrontendDraw_ForceFullScreenPresent(void) {
-	g_dirtyRectOverflow = 1;
+	g_frontState.dirtyRectOverflow = 1;
 	return 1;
 }
 
@@ -231,8 +216,8 @@ int FrontendDraw_ForceFullScreenPresent(void) {
 int FrontendDraw_AddDirtyRect(FrontendRect* rect) {
 	FrontendRect dst;
 
-	if ((unsigned int)g_dirtyRectCount >= FRONTEND_DRAW_MAX_DIRTY_RECTS) {
-		g_dirtyRectOverflow = 1;
+	if ((unsigned int)g_frontState.dirtyRectCount >= FRONTEND_DRAW_MAX_DIRTY_RECTS) {
+		g_frontState.dirtyRectOverflow = 1;
 		return 0;
 	}
 
@@ -246,8 +231,8 @@ int FrontendDraw_AddDirtyRect(FrontendRect* rect) {
 	dst.top &= 0xfffffffe;
 	++dst.bottom;
 	dst.bottom &= 0xfffffffe;
-	FrontendDraw_RectCopy(&g_dirtyRects[g_dirtyRectCount], &dst);
-	++g_dirtyRectCount;
+	FrontendDraw_RectCopy(&g_frontState.dirtyRects[g_frontState.dirtyRectCount], &dst);
+	++g_frontState.dirtyRectCount;
 	return 1;
 }
 
@@ -260,8 +245,8 @@ int FrontendDraw_BeginExternalSurface(unsigned char* pixels, int pitch) {
 #endif
 	FrontendDisplay_UnlockBackBuffer();
 	g_drawSurfacePtr = pixels;
-	g_savedDrawSurfacePitch = g_drawSurfacePitch;
-	g_drawSurfacePitch = pitch;
+	g_savedDrawSurfacePitch = g_frontState.drawSurfacePitch;
+	g_frontState.drawSurfacePitch = pitch;
 	return 1;
 }
 
@@ -271,7 +256,7 @@ int FrontendDraw_EndExternalSurface(void) {
 	XwaSnapshot_SetEmitTarget(XWA_EMIT_TARGET_MAIN);
 #endif
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-	g_drawSurfacePitch = g_savedDrawSurfacePitch;
+	g_frontState.drawSurfacePitch = g_savedDrawSurfacePitch;
 	return 1;
 }
 
@@ -287,27 +272,27 @@ void FrontendDraw_HorizontalLineClipped(int x0, int x1, int y, int color) {
 	int count;
 	int wordCount;
 
-	pixelShift = g_displayBpp >> 4;
-	if (y < g_clipMinY || y > g_clipMaxY) {
+	pixelShift = g_frontState.displayBpp >> 4;
+	if (y < g_frontState.clipMinY || y > g_frontState.clipMaxY) {
 		return;
 	}
 
 	if (x0 <= x1) {
-		if (x1 > g_clipMaxX) {
-			x1 = g_clipMaxX;
+		if (x1 > g_frontState.clipMaxX) {
+			x1 = g_frontState.clipMaxX;
 			if (x1 < x0) {
 				return;
 			}
 		}
 
-		if (x0 < g_clipMinX) {
-			x0 = g_clipMinX;
+		if (x0 < g_frontState.clipMinX) {
+			x0 = g_frontState.clipMinX;
 			if (x1 < x0) {
 				return;
 			}
 		}
 
-		row = &g_drawSurfacePtr[g_drawSurfacePitch * y];
+		row = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * y];
 		dst = &row[x0 << pixelShift];
 		switch (pixelShift) {
 			case 0:
@@ -333,22 +318,22 @@ void FrontendDraw_HorizontalLineClipped(int x0, int x1, int y, int color) {
 		return;
 	}
 
-	if (x1 < g_clipMinX) {
-		x1 = g_clipMinX;
+	if (x1 < g_frontState.clipMinX) {
+		x1 = g_frontState.clipMinX;
 		if (x1 >= x0) {
 			return;
 		}
 	}
 
-	if (x0 > g_clipMaxX) {
-		x0 = g_clipMaxX;
+	if (x0 > g_frontState.clipMaxX) {
+		x0 = g_frontState.clipMaxX;
 	}
 
 	if (x1 >= x0) {
 		return;
 	}
 
-	row = &g_drawSurfacePtr[g_drawSurfacePitch * y];
+	row = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * y];
 	dst = &row[x1 << pixelShift];
 	switch (pixelShift) {
 		case 0:
@@ -391,29 +376,29 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 	int startY;
 	int endY;
 
-	if (x < g_clipMinX || x > g_clipMaxX) {
+	if (x < g_frontState.clipMinX || x > g_frontState.clipMaxX) {
 		return;
 	}
 
 	startY = y0;
 	endY = y1;
-	pixelShift = g_displayBpp >> 4;
+	pixelShift = g_frontState.displayBpp >> 4;
 	if (startY <= endY) {
-		if (endY > g_clipMaxY) {
-			endY = g_clipMaxY;
+		if (endY > g_frontState.clipMaxY) {
+			endY = g_frontState.clipMaxY;
 			if (startY > endY) {
 				return;
 			}
 		}
 
-		if (startY < g_clipMinY) {
-			startY = g_clipMinY;
+		if (startY < g_frontState.clipMinY) {
+			startY = g_frontState.clipMinY;
 			if (startY > endY) {
 				return;
 			}
 		}
 
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * startY + (x << pixelShift)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * startY + (x << pixelShift)];
 		switch (pixelShift) {
 			case 0:
 				if (startY > endY) {
@@ -423,7 +408,7 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 				count = endY - startY + 1;
 				do {
 					*dst = (unsigned char)color;
-					dst += g_drawSurfacePitch;
+					dst += g_frontState.drawSurfacePitch;
 					--count;
 				} while (count);
 				return;
@@ -436,7 +421,7 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 				count = endY - startY + 1;
 				do {
 					*(unsigned short*)dst = (unsigned short)color;
-					dst += 2 * (g_drawSurfacePitch >> 1);
+					dst += 2 * (g_frontState.drawSurfacePitch >> 1);
 					--count;
 				} while (count);
 				return;
@@ -444,21 +429,21 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 		return;
 	}
 
-	if (endY < g_clipMinY) {
-		endY = g_clipMinY;
+	if (endY < g_frontState.clipMinY) {
+		endY = g_frontState.clipMinY;
 		if (startY <= endY) {
 			return;
 		}
 	}
 
-	if (startY > g_clipMaxY) {
-		startY = g_clipMaxY;
+	if (startY > g_frontState.clipMaxY) {
+		startY = g_frontState.clipMaxY;
 		if (startY <= endY) {
 			return;
 		}
 	}
 
-	dst = &g_drawSurfacePtr[g_drawSurfacePitch * endY + (x << pixelShift)];
+	dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * endY + (x << pixelShift)];
 	switch (pixelShift) {
 		case 0:
 			if (endY > startY) {
@@ -468,7 +453,7 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 			count = startY - endY + 1;
 			do {
 				*dst = (unsigned char)color;
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				--count;
 			} while (count);
 			return;
@@ -481,7 +466,7 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 			count = startY - endY + 1;
 			do {
 				*(unsigned short*)dst = (unsigned short)color;
-				dst += 2 * (g_drawSurfacePitch >> 1);
+				dst += 2 * (g_frontState.drawSurfacePitch >> 1);
 				--count;
 			} while (count);
 			return;
@@ -519,32 +504,32 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		return;
 	}
 
-	y0 = g_displayBpp >> 4;
+	y0 = g_frontState.displayBpp >> 4;
 	if (yStart < y1 && x0 < x1) {
 		int fracStep;
 		int rows;
 
 		x0 = FrontendDraw_Shl12(x1 - x0 + 1) / (y1 - yStart + 1);
-		if (x < g_clipMinX) {
-			yStart += FrontendDraw_Shl12(g_clipMinX - x) / x0;
-			x = g_clipMinX;
+		if (x < g_frontState.clipMinX) {
+			yStart += FrontendDraw_Shl12(g_frontState.clipMinX - x) / x0;
+			x = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yStart < g_clipMinY) {
-			x += FrontendDraw_Sar12(x0 * (g_clipMinY - yStart));
-			yStart = g_clipMinY;
+		if (yStart < g_frontState.clipMinY) {
+			x += FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yStart));
+			yStart = g_frontState.clipMinY;
 			clipped = 1;
 		}
-		if (x1 <= g_clipMaxX) {
+		if (x1 <= g_frontState.clipMaxX) {
 			endX = x1;
 		} else {
-			yEnd += FrontendDraw_Shl12(g_clipMaxX - x1) / x0;
-			endX = g_clipMaxX;
+			yEnd += FrontendDraw_Shl12(g_frontState.clipMaxX - x1) / x0;
+			endX = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yEnd > g_clipMaxY) {
+		if (yEnd > g_frontState.clipMaxY) {
 			oldY = yEnd;
-			yEnd = g_clipMaxY;
+			yEnd = g_frontState.clipMaxY;
 			endX -= FrontendDraw_Sar12(x0 * (oldY - yEnd));
 			clipped = 1;
 		}
@@ -556,7 +541,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yStart + (x << y0)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yStart + (x << y0)];
 		rows = yEnd - yStart + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -567,7 +552,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 				}
 				FrontendDraw_FillLineRun(dst, y0, run, color);
-				dst += g_drawSurfacePitch + (run << y0);
+				dst += g_frontState.drawSurfacePitch + (run << y0);
 				--rows;
 			}
 		} else {
@@ -579,7 +564,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 					dst += y0 + 1;
 				}
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -591,27 +576,27 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		int rows;
 
 		x0 = FrontendDraw_Shl12(x0 - x1 + 1) / (y1 - yStart + 1);
-		if (x > g_clipMaxX) {
-			yStart += FrontendDraw_Shl12(x - g_clipMaxX) / x0;
-			x = g_clipMaxX;
+		if (x > g_frontState.clipMaxX) {
+			yStart += FrontendDraw_Shl12(x - g_frontState.clipMaxX) / x0;
+			x = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yStart < g_clipMinY) {
-			x -= FrontendDraw_Sar12(x0 * (g_clipMinY - yStart));
-			yStart = g_clipMinY;
+		if (yStart < g_frontState.clipMinY) {
+			x -= FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yStart));
+			yStart = g_frontState.clipMinY;
 			clipped = 1;
 		}
-		if (x1 < g_clipMinX) {
-			yEnd += FrontendDraw_Shl12(x1 - g_clipMinX) / x0;
-			endX = g_clipMinX;
-			x1 = g_clipMinX;
+		if (x1 < g_frontState.clipMinX) {
+			yEnd += FrontendDraw_Shl12(x1 - g_frontState.clipMinX) / x0;
+			endX = g_frontState.clipMinX;
+			x1 = g_frontState.clipMinX;
 			clipped = 1;
 		} else {
 			endX = x1;
 		}
-		if (yEnd > g_clipMaxY) {
+		if (yEnd > g_frontState.clipMaxY) {
 			oldY = yEnd;
-			yEnd = g_clipMaxY;
+			yEnd = g_frontState.clipMaxY;
 			endX += FrontendDraw_Sar12(x0 * (oldY - yEnd));
 			x1 = endX;
 			clipped = 1;
@@ -624,7 +609,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yEnd + (x1 << y0)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yEnd + (x1 << y0)];
 		rows = yEnd - yStart + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -635,7 +620,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 				}
 				FrontendDraw_FillLineRun(dst, y0, run, color);
-				dst += (run << y0) - g_drawSurfacePitch;
+				dst += (run << y0) - g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		} else {
@@ -647,7 +632,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 					dst += y0 + 1;
 				}
-				dst -= g_drawSurfacePitch;
+				dst -= g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -659,26 +644,26 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		int rows;
 
 		x0 = FrontendDraw_Shl12(x1 - x0 + 1) / (yStart - y1 + 1);
-		if (x < g_clipMinX) {
-			yStart += FrontendDraw_Shl12(x - g_clipMinX) / x0;
-			x = g_clipMinX;
+		if (x < g_frontState.clipMinX) {
+			yStart += FrontendDraw_Shl12(x - g_frontState.clipMinX) / x0;
+			x = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yStart > g_clipMaxY) {
-			x += FrontendDraw_Sar12(x0 * (yStart - g_clipMaxY));
-			yStart = g_clipMaxY;
+		if (yStart > g_frontState.clipMaxY) {
+			x += FrontendDraw_Sar12(x0 * (yStart - g_frontState.clipMaxY));
+			yStart = g_frontState.clipMaxY;
 			clipped = 1;
 		}
-		if (x1 <= g_clipMaxX) {
+		if (x1 <= g_frontState.clipMaxX) {
 			endX = x1;
 		} else {
-			yEnd += FrontendDraw_Shl12(x1 - g_clipMaxX) / x0;
-			endX = g_clipMaxX;
+			yEnd += FrontendDraw_Shl12(x1 - g_frontState.clipMaxX) / x0;
+			endX = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yEnd < g_clipMinY) {
-			endX -= FrontendDraw_Sar12(x0 * (g_clipMinY - yEnd));
-			yEnd = g_clipMinY;
+		if (yEnd < g_frontState.clipMinY) {
+			endX -= FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yEnd));
+			yEnd = g_frontState.clipMinY;
 			clipped = 1;
 		}
 		if (clipped) {
@@ -689,7 +674,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yStart + (x << y0)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yStart + (x << y0)];
 		rows = yStart - yEnd + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -700,7 +685,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 				}
 				FrontendDraw_FillLineRun(dst, y0, run, color);
-				dst += (run << y0) - g_drawSurfacePitch;
+				dst += (run << y0) - g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		} else {
@@ -712,7 +697,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 					dst += y0 + 1;
 				}
-				dst -= g_drawSurfacePitch;
+				dst -= g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -724,27 +709,27 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		int rows;
 
 		x0 = FrontendDraw_Shl12(x0 - x1 + 1) / (yStart - y1 + 1);
-		if (x > g_clipMaxX) {
-			yStart += FrontendDraw_Shl12(g_clipMaxX - x) / x0;
-			x = g_clipMaxX;
+		if (x > g_frontState.clipMaxX) {
+			yStart += FrontendDraw_Shl12(g_frontState.clipMaxX - x) / x0;
+			x = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yStart > g_clipMaxY) {
-			x -= FrontendDraw_Sar12(x0 * (yStart - g_clipMaxY));
-			yStart = g_clipMaxY;
+		if (yStart > g_frontState.clipMaxY) {
+			x -= FrontendDraw_Sar12(x0 * (yStart - g_frontState.clipMaxY));
+			yStart = g_frontState.clipMaxY;
 			clipped = 1;
 		}
-		if (x1 < g_clipMinX) {
-			yEnd += FrontendDraw_Shl12(g_clipMinX - x1) / x0;
-			endX = g_clipMinX;
-			x1 = g_clipMinX;
+		if (x1 < g_frontState.clipMinX) {
+			yEnd += FrontendDraw_Shl12(g_frontState.clipMinX - x1) / x0;
+			endX = g_frontState.clipMinX;
+			x1 = g_frontState.clipMinX;
 			clipped = 1;
 		} else {
 			endX = x1;
 		}
-		if (yEnd < g_clipMinY) {
-			endX += FrontendDraw_Sar12(x0 * (g_clipMinY - yEnd));
-			yEnd = g_clipMinY;
+		if (yEnd < g_frontState.clipMinY) {
+			endX += FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yEnd));
+			yEnd = g_frontState.clipMinY;
 			x1 = endX;
 			clipped = 1;
 		}
@@ -756,7 +741,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yEnd + (x1 << y0)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yEnd + (x1 << y0)];
 		rows = yStart - yEnd + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -767,7 +752,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 				}
 				FrontendDraw_FillLineRun(dst, y0, run, color);
-				dst += g_drawSurfacePitch + (run << y0);
+				dst += g_frontState.drawSurfacePitch + (run << y0);
 				--rows;
 			}
 		} else {
@@ -779,7 +764,7 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 					error -= 4096;
 					dst += y0 + 1;
 				}
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -821,30 +806,30 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 	}
 
 	x = x0;
-	pixelShift = g_displayBpp >> 4;
+	pixelShift = g_frontState.displayBpp >> 4;
 	if (y1 > yStart && x0 < x1) {
 		step = FrontendDraw_Shl12(x1 - x0 + 1) / (y1 - yStart + 1);
 		x0 = step;
-		if (x < g_clipMinX) {
-			yStart += FrontendDraw_Shl12(g_clipMinX - x) / x0;
-			x = g_clipMinX;
+		if (x < g_frontState.clipMinX) {
+			yStart += FrontendDraw_Shl12(g_frontState.clipMinX - x) / x0;
+			x = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yStart < g_clipMinY) {
-			x += FrontendDraw_Sar12(x0 * (g_clipMinY - yStart));
-			yStart = g_clipMinY;
+		if (yStart < g_frontState.clipMinY) {
+			x += FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yStart));
+			yStart = g_frontState.clipMinY;
 			clipped = 1;
 		}
-		if (x1 > g_clipMaxX) {
-			yEnd += FrontendDraw_Shl12(g_clipMaxX - x1) / x0;
-			x1 = g_clipMaxX;
+		if (x1 > g_frontState.clipMaxX) {
+			yEnd += FrontendDraw_Shl12(g_frontState.clipMaxX - x1) / x0;
+			x1 = g_frontState.clipMaxX;
 			clipped = 1;
 		}
 		endX = x1;
-		if (yEnd > g_clipMaxY) {
+		if (yEnd > g_frontState.clipMaxY) {
 			oldY = yEnd;
-			yEnd = g_clipMaxY;
-			endX = x1 - FrontendDraw_Sar12(x0 * (oldY - g_clipMaxY));
+			yEnd = g_frontState.clipMaxY;
+			endX = x1 - FrontendDraw_Sar12(x0 * (oldY - g_frontState.clipMaxY));
 			clipped = 1;
 		}
 		if (clipped) {
@@ -855,7 +840,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yStart + (x << pixelShift)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yStart + (x << pixelShift)];
 		rows = yEnd - yStart + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -866,7 +851,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				FrontendDraw_FillAARun(dst, pixelShift, run, color);
-				dst += g_drawSurfacePitch + (run << pixelShift);
+				dst += g_frontState.drawSurfacePitch + (run << pixelShift);
 				--rows;
 			}
 		} else {
@@ -875,7 +860,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 				switch (pixelShift) {
 					case 1:
 						*(unsigned short*)dst = (unsigned short)color;
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							*(unsigned short*)(dst + 2) =
 								(unsigned short)(((color >> 1) & 0x3defu) +
 												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
@@ -895,7 +880,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 					dst += pixelShift + 1;
 				}
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -905,26 +890,26 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 	if (y1 > yStart && x1 < x0) {
 		step = FrontendDraw_Shl12(x0 - x1 + 1) / (y1 - yStart + 1);
 		x0 = step;
-		if (x > g_clipMaxX) {
-			yStart += FrontendDraw_Shl12(x - g_clipMaxX) / x0;
-			x = g_clipMaxX;
+		if (x > g_frontState.clipMaxX) {
+			yStart += FrontendDraw_Shl12(x - g_frontState.clipMaxX) / x0;
+			x = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yStart < g_clipMinY) {
-			x -= FrontendDraw_Sar12(x0 * (g_clipMinY - yStart));
-			yStart = g_clipMinY;
+		if (yStart < g_frontState.clipMinY) {
+			x -= FrontendDraw_Sar12(x0 * (g_frontState.clipMinY - yStart));
+			yStart = g_frontState.clipMinY;
 			clipped = 1;
 		}
 		endX = x1;
-		if (x1 < g_clipMinX) {
-			yEnd += FrontendDraw_Shl12(x1 - g_clipMinX) / x0;
-			x1 = g_clipMinX;
-			endX = g_clipMinX;
+		if (x1 < g_frontState.clipMinX) {
+			yEnd += FrontendDraw_Shl12(x1 - g_frontState.clipMinX) / x0;
+			x1 = g_frontState.clipMinX;
+			endX = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yEnd > g_clipMaxY) {
-			endX += FrontendDraw_Sar12(x0 * (yEnd - g_clipMaxY));
-			yEnd = g_clipMaxY;
+		if (yEnd > g_frontState.clipMaxY) {
+			endX += FrontendDraw_Sar12(x0 * (yEnd - g_frontState.clipMaxY));
+			yEnd = g_frontState.clipMaxY;
 			x1 = endX;
 			clipped = 1;
 		}
@@ -936,7 +921,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yEnd + (x1 << pixelShift)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yEnd + (x1 << pixelShift)];
 		rows = yEnd - yStart + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -947,7 +932,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				FrontendDraw_FillAARun(dst, pixelShift, run, color);
-				dst += (run << pixelShift) - g_drawSurfacePitch;
+				dst += (run << pixelShift) - g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		} else {
@@ -956,7 +941,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 				switch (pixelShift) {
 					case 1:
 						*(unsigned short*)dst = (unsigned short)color;
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							*(unsigned short*)(dst + 2) =
 								(unsigned short)(((color >> 1) & 0x3defu) +
 												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
@@ -976,7 +961,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 					dst += pixelShift + 1;
 				}
-				dst -= g_drawSurfacePitch;
+				dst -= g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -985,25 +970,25 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 
 	if (yEnd < yStart && x0 < x1) {
 		step = FrontendDraw_Shl12(x1 - x0 + 1) / (yStart - y1 + 1);
-		if (x < g_clipMinX) {
-			yStart += FrontendDraw_Shl12(x - g_clipMinX) / step;
-			x = g_clipMinX;
+		if (x < g_frontState.clipMinX) {
+			yStart += FrontendDraw_Shl12(x - g_frontState.clipMinX) / step;
+			x = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yStart > g_clipMaxY) {
-			x += FrontendDraw_Sar12(step * (yStart - g_clipMaxY));
-			yStart = g_clipMaxY;
+		if (yStart > g_frontState.clipMaxY) {
+			x += FrontendDraw_Sar12(step * (yStart - g_frontState.clipMaxY));
+			yStart = g_frontState.clipMaxY;
 			clipped = 1;
 		}
-		if (x1 > g_clipMaxX) {
-			yEnd += FrontendDraw_Shl12(x1 - g_clipMaxX) / step;
-			x1 = g_clipMaxX;
+		if (x1 > g_frontState.clipMaxX) {
+			yEnd += FrontendDraw_Shl12(x1 - g_frontState.clipMaxX) / step;
+			x1 = g_frontState.clipMaxX;
 			clipped = 1;
 		}
 		endX = x1;
-		if (yEnd < g_clipMinY) {
-			oldY = g_clipMinY - yEnd;
-			yEnd = g_clipMinY;
+		if (yEnd < g_frontState.clipMinY) {
+			oldY = g_frontState.clipMinY - yEnd;
+			yEnd = g_frontState.clipMinY;
 			endX = x1 - FrontendDraw_Sar12(step * oldY);
 			clipped = 1;
 		}
@@ -1015,7 +1000,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		}
 		fracStep = step & 0xfff;
 		x0 = FrontendDraw_Sar12(step);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yStart + (x << pixelShift)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yStart + (x << pixelShift)];
 		rows = yStart - yEnd + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -1026,7 +1011,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				FrontendDraw_FillAARun(dst, pixelShift, run, color);
-				dst += (run << pixelShift) - g_drawSurfacePitch;
+				dst += (run << pixelShift) - g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		} else {
@@ -1035,7 +1020,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 				switch (pixelShift) {
 					case 1:
 						*(unsigned short*)dst = (unsigned short)color;
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							*(unsigned short*)(dst + 2) =
 								(unsigned short)(((color >> 1) & 0x3defu) +
 												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
@@ -1055,33 +1040,33 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 					dst += pixelShift + 1;
 				}
-				dst -= g_drawSurfacePitch;
+				dst -= g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
 	} else {
 		step = FrontendDraw_Shl12(x0 - x1 + 1) / (yStart - y1 + 1);
 		x0 = step;
-		if (x > g_clipMaxX) {
-			yStart += FrontendDraw_Shl12(g_clipMaxX - x) / x0;
-			x = g_clipMaxX;
+		if (x > g_frontState.clipMaxX) {
+			yStart += FrontendDraw_Shl12(g_frontState.clipMaxX - x) / x0;
+			x = g_frontState.clipMaxX;
 			clipped = 1;
 		}
-		if (yStart > g_clipMaxY) {
-			x -= FrontendDraw_Sar12(x0 * (yStart - g_clipMaxY));
-			yStart = g_clipMaxY;
+		if (yStart > g_frontState.clipMaxY) {
+			x -= FrontendDraw_Sar12(x0 * (yStart - g_frontState.clipMaxY));
+			yStart = g_frontState.clipMaxY;
 			clipped = 1;
 		}
 		endX = x1;
-		if (x1 < g_clipMinX) {
-			yEnd += FrontendDraw_Shl12(g_clipMinX - x1) / x0;
-			endX = g_clipMinX;
-			x1 = g_clipMinX;
+		if (x1 < g_frontState.clipMinX) {
+			yEnd += FrontendDraw_Shl12(g_frontState.clipMinX - x1) / x0;
+			endX = g_frontState.clipMinX;
+			x1 = g_frontState.clipMinX;
 			clipped = 1;
 		}
-		if (yEnd < g_clipMinY) {
-			oldY = g_clipMinY - yEnd;
-			yEnd = g_clipMinY;
+		if (yEnd < g_frontState.clipMinY) {
+			oldY = g_frontState.clipMinY - yEnd;
+			yEnd = g_frontState.clipMinY;
 			endX += FrontendDraw_Sar12(x0 * oldY);
 			x1 = endX;
 			clipped = 1;
@@ -1094,7 +1079,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		}
 		fracStep = x0 & 0xfff;
 		x0 = FrontendDraw_Sar12(x0);
-		dst = &g_drawSurfacePtr[g_drawSurfacePitch * yEnd + (x1 << pixelShift)];
+		dst = &g_drawSurfacePtr[g_frontState.drawSurfacePitch * yEnd + (x1 << pixelShift)];
 		rows = yStart - yEnd + 1;
 		if (x0 != 0) {
 			while (rows > 0) {
@@ -1105,7 +1090,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				FrontendDraw_FillAARun(dst, pixelShift, run, color);
-				dst += g_drawSurfacePitch + (run << pixelShift);
+				dst += g_frontState.drawSurfacePitch + (run << pixelShift);
 				--rows;
 			}
 		} else {
@@ -1114,7 +1099,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 				switch (pixelShift) {
 					case 1:
 						*(unsigned short*)dst = (unsigned short)color;
-						if (g_pixelFormat555) {
+						if (g_frontState.pixelFormat555) {
 							*(unsigned short*)(dst + 2) =
 								(unsigned short)(((color >> 1) & 0x3defu) +
 												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
@@ -1134,7 +1119,7 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 					dst += pixelShift + 1;
 				}
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				--rows;
 			}
 		}
@@ -1166,11 +1151,11 @@ void FrontendDraw_FillRectTranslucent(FrontendRect* rect, int dx, int dy, unsign
 			FrontendDraw_RectClipToBounds(&dst);
 			bottomEnd = dst.bottom + 1;
 			width = dst.right - dst.left + 1;
-			pitch = g_drawSurfacePitch;
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			pitch = g_frontState.drawSurfacePitch;
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					ptr = &g_drawSurfacePtr[2 * dst.left + dst.top * pitch];
-					if (g_pixelFormat555) {
+					if (g_frontState.pixelFormat555) {
 						halfColor = (color >> 1) & 0x3defu;
 						if (dst.top < bottomEnd) {
 							rows = bottomEnd - dst.top;
@@ -1270,9 +1255,9 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 				drawBottomEdge = 0;
 			}
 			width = dst.right - dst.left + 1;
-			pitch = g_drawSurfacePitch;
-			if (g_displayBpp == 8) {
-				ptr = &g_drawSurfacePtr[dst.left + dst.top * g_drawSurfacePitch];
+			pitch = g_frontState.drawSurfacePitch;
+			if (g_frontState.displayBpp == 8) {
+				ptr = &g_drawSurfacePtr[dst.left + dst.top * g_frontState.drawSurfacePitch];
 				if (drawTopEdge) {
 					FrontendDraw_FillRun(ptr, 0, width, color);
 					top = dst.top;
@@ -1296,8 +1281,8 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 				if (drawBottomEdge) {
 					FrontendDraw_FillRun(ptr, 0, width, color);
 				}
-			} else if (g_displayBpp == 16) {
-				ptr = &g_drawSurfacePtr[2 * dst.left + dst.top * g_drawSurfacePitch];
+			} else if (g_frontState.displayBpp == 16) {
+				ptr = &g_drawSurfacePtr[2 * dst.left + dst.top * g_frontState.drawSurfacePitch];
 				if (drawTopEdge) {
 					FrontendDraw_FillRun(ptr, 1, width, color);
 					top = dst.top;
@@ -1354,12 +1339,12 @@ void FrontendDraw_Rect(FrontendRect* rect, int dx, int dy, int color, int filled
 			FrontendDraw_RectClipToBounds(&dst);
 			bottomEnd = dst.bottom + 1;
 			width = dst.right - dst.left + 1;
-			pitch = g_drawSurfacePitch;
-			if (g_displayBpp != 8) {
-				if (g_displayBpp == 16) {
+			pitch = g_frontState.drawSurfacePitch;
+			if (g_frontState.displayBpp != 8) {
+				if (g_frontState.displayBpp == 16) {
 					unsigned char* ptr;
 
-					ptr = &g_drawSurfacePtr[2 * dst.left + dst.top * g_drawSurfacePitch];
+					ptr = &g_drawSurfacePtr[2 * dst.left + dst.top * g_frontState.drawSurfacePitch];
 					if (dst.top < bottomEnd) {
 						int rows;
 

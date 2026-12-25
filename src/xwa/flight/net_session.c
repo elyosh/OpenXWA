@@ -3,6 +3,7 @@
 #include "xwa/config/game_config.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/mission/mission.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/net/directplay_private.h"
 #include "xwa/util/string.h"
@@ -1967,13 +1968,13 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 	(void)inProgressLaunch;
 
 	/* TODO: Reimplement NetSession_InitGameSession @ 0x49AFC0. */
-	g_netPlayerCount = numHumanPlayers > 0 ? numHumanPlayers : 1;
-	if (g_netPlayerCount > 32) {
-		g_netPlayerCount = 32;
+	g_frontState.netPlayerCount = numHumanPlayers > 0 ? numHumanPlayers : 1;
+	if (g_frontState.netPlayerCount > 32) {
+		g_frontState.netPlayerCount = 32;
 	}
 
 	memset(&g_netSessionState, 0, sizeof(g_netSessionState));
-	memset(g_netPlayers, 0, sizeof(g_netPlayers));
+	memset(g_frontState.netPlayers, 0, sizeof(g_frontState.netPlayers));
 
 	g_netSessionState.networkType = networkType;
 	g_netSessionState.playerCount = numHumanPlayers > 0 ? numHumanPlayers : 1;
@@ -2000,19 +2001,19 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 
 		for (i = 0; i < 15 && pilotName[i] != '\0'; ++i) {
 			g_netSessionState.localPlayerName[i] = pilotName[i];
-			g_netPlayers[0].playerName[i] = pilotName[i];
+			g_frontState.netPlayers[0].playerName[i] = pilotName[i];
 			g_netSessionState.players[0].playerName[i] = pilotName[i];
 		}
 		g_netSessionState.localPlayerName[i] = '\0';
-		g_netPlayers[0].playerName[i] = '\0';
+		g_frontState.netPlayers[0].playerName[i] = '\0';
 		g_netSessionState.players[0].playerName[i] = '\0';
 	}
 	for (slot = 0; slot < g_netSessionState.playerCount; ++slot) {
 		int directPlayId;
 
 		directPlayId = slot == 0 ? g_netSessionState.localDplayId : slot + 1;
-		g_netPlayers[slot].playerId = directPlayId;
-		g_netPlayers[slot].readyFlag = 1;
+		g_frontState.netPlayers[slot].playerId = directPlayId;
+		g_frontState.netPlayers[slot].readyFlag = 1;
 		g_netSessionState.players[slot].dplayId = directPlayId;
 		g_netSessionState.players[slot].activeFlag = 1;
 		if (slot != 0) {
@@ -2026,6 +2027,6 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 // FUNCTION: XWA 0x49B9D0
 void NetSession_Shutdown(void) {
 	/* TODO: Reimplement NetSession_Shutdown @ 0x49B9D0. */
-	g_netPlayerCount = 0;
+	g_frontState.netPlayerCount = 0;
 	g_netSessionState.playerCount = 0;
 }

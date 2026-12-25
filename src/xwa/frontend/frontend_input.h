@@ -17,49 +17,6 @@ typedef struct {
 	unsigned char rightDblClick;
 } MouseClickLatch;
 
-typedef struct {
-	unsigned char held[64];
-	unsigned char released[64];
-} JoystickButtonState;
-
-typedef struct {
-	unsigned int xMin[2];
-	unsigned int xMax[2];
-	unsigned int yMin[2];
-	unsigned int yMax[2];
-	unsigned int xCenter[2];
-	unsigned int yCenter[2];
-	int xNegativeScale[2];
-	int xPositiveScale[2];
-	int yNegativeScale[2];
-	int yPositiveScale[2];
-} JoystickCalibrationState;
-
-#pragma pack(push, 1)
-typedef struct {
-	unsigned int deviceIds[2];
-	unsigned char initFlags[2];
-	unsigned char present[2];
-	unsigned char hasPov[2];
-	unsigned char buttonCount[2];
-	JoystickButtonState buttons;
-	unsigned char povDirection[2];
-	unsigned char preferredId;
-	int axisX[2];
-	int axisY[2];
-	JoystickCalibrationState calibration;
-} JoystickFrontendState;
-#pragma pack(pop)
-
-extern int g_mouseInputGate;
-extern MouseClickLatch g_mouseClickLatch;
-extern unsigned char g_mouseLeftDown;
-extern unsigned char g_mouseRightDown;
-extern int g_charReadIdx;
-extern int g_charWriteIdx;
-extern unsigned char g_charRingBuffer[1024];
-extern JoystickFrontendState g_joystickState;
-extern unsigned char KeyState[256];
 extern int g_joystickDetectionCached;
 extern int g_joystickDetectionProbeInProgress;
 extern int g_joystickActive;

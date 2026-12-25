@@ -7,6 +7,7 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
@@ -18,7 +19,6 @@
 
 /* Main window handle used for SetCooperativeLevel; owned by the display layer. The
  * DirectInput shim ignores it, but the recovered init passes it as the original did. */
-extern void* g_hWnd;
 #ifndef XWA_MODERN
 extern void* g_hInstance;
 #endif
@@ -173,7 +173,7 @@ int ForceFeedback_Init(void) {
 		debugFuncPtr(2, "No FF devices available.\n");
 		return 0;
 	}
-	if (g_forceFeedbackDevice->lpVtbl->SetCooperativeLevel(g_forceFeedbackDevice, g_hWnd,
+	if (g_forceFeedbackDevice->lpVtbl->SetCooperativeLevel(g_forceFeedbackDevice, g_frontState.hWnd,
 														   DISCL_EXCLUSIVE | DISCL_FOREGROUND) < 0) {
 		g_forceFeedbackDevice->lpVtbl->Release(g_forceFeedbackDevice);
 		g_forceFeedbackDevice = NULL;

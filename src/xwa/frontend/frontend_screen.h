@@ -33,14 +33,9 @@ typedef struct FrontendScreenState {
 	int savedFrameCounter;
 } FrontendScreenState;
 
-extern FrontendScreenState g_screenStates[FRONTEND_SCREEN_MAX_STACK];
-extern int g_screenStackTop;
-extern int g_screenCallbacksDirty;
 extern int g_modalScreenActive;
 extern int g_modalScreenDepth;
 extern FrontendScreenModalStatus g_modalScreenStatus;
-extern FrontendScreenUpdateFn g_pendingScreenUpdateFn;
-extern FrontendRect g_pendingScreenRect;
 
 void FrontendScreen_SetCallbacks(FrontendScreenUpdateFn updateFn, FrontendScreenExitFn exitFn);
 int FrontendScreen_QueuePush(FrontendScreenUpdateFn updateFn, FrontendRect* screenRect);

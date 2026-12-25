@@ -216,7 +216,7 @@ typedef struct XwaGlyph2D {
 	uint32_t z_order;
 	uint8_t target; /* XwaEmitTarget */
 	uint8_t ch;
-	int16_t font_size;   /* point-size key of g_fontBySize */
+	int16_t font_size;   /* point-size key of g_frontState.fontBySize */
 	int16_t x, y;        /* frontend coords (640x480 frame) */
 	int16_t x_frac;      /* sub-unit part of x in 1/256 units; set when text is measured for a wide screen */
 	uint16_t advance256; /* the advance the layout used, in 1/256 units */
@@ -1294,7 +1294,7 @@ typedef struct XwaSnapshot {
 	uint32_t dir_light_count;
 	XwaSurfaceEvent surface_events[XWA_SNAP_MAX_SURFACE_EVENTS];
 	uint32_t surface_event_count;
-	/* g_offscreenRestoreEnabled at commit: MAIN-target records are
+	/* g_frontState.offscreenRestoreEnabled at commit: MAIN-target records are
 	 * per-frame transients when set; persistent when clear. */
 	uint8_t offscreen_restore_enabled;
 	/* Authoritative named-resource and DAT-group ownership. Assets referenced

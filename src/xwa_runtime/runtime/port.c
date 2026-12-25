@@ -20,6 +20,7 @@
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/input/forcefeedback.h"
@@ -332,7 +333,7 @@ void XwaPort_SetModName(const char* name) {
 const char* XwaPort_ModName(void) { return g_xwaPortModName; }
 
 int XwaPort_InNetworkSession(void) {
-	return g_netDirectPlayInterface != NULL ||
+	return g_frontState.netDirectPlay != NULL ||
 		   g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT ||
 		   g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST;
 }

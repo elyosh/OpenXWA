@@ -147,6 +147,7 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/frontend/frontend_screen.c
     src/xwa/frontend/frontend_scrollbar.c
     src/xwa/frontend/frontend_sound.c
+    src/xwa/frontend/frontend_state.c
     src/xwa/frontend/frontend_text.c
     src/xwa/frontend/frontend_wave_stream.c
     src/xwa/frontend/film_room.c

@@ -14,6 +14,7 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_scratch.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/util/memory.h"
 
 #include "aeron/byte_order.h"
@@ -170,26 +171,6 @@ enum {
 	BITMAP_FONT_SIZE_COUNT = 256,
 };
 
-// GLOBAL: XWA 0x9F7EF7
-int g_textColorCodes[6];
-// GLOBAL: XWA 0x9F7FFB
-BitmapFont g_fontSlots[BITMAP_FONT_SLOT_COUNT];
-// GLOBAL: XWA 0x9FBC69
-BitmapFont* g_fontBySize[BITMAP_FONT_SIZE_COUNT];
-// GLOBAL: XWA 0xA213B1
-int g_glyphGradientBg;
-// GLOBAL: XWA 0xA213B5
-static int g_savedGlyphGradientBg;
-// GLOBAL: XWA 0xA213B9
-int g_glyphGradientFgCached;
-// GLOBAL: XWA 0xA213BD
-int g_glyphGradientLut[32];
-// GLOBAL: XWA 0x9FC069
-int g_glyphScratchTtl;
-// GLOBAL: XWA 0x9FC06D
-int g_glyphScratchReload;
-// GLOBAL: XWA 0x9FC071
-uint16_t g_glyphScratchBuffer[65536];
 // GLOBAL: XWA 0x7831B8
 int g_textFieldCursorCharIndex;
 // GLOBAL: XWA 0x7833D0
@@ -240,45 +221,45 @@ static int FrontendText_IsEditableTextChar(unsigned char ch) {
 
 // FUNCTION: XWA 0x5580A0
 int FrontendText_ResetGlyphScratchBuffer(int frames) {
-	memset(g_glyphScratchBuffer, 0, sizeof(g_glyphScratchBuffer));
-	g_glyphScratchTtl = frames;
-	g_glyphScratchReload = frames;
+	memset(g_frontState.glyphScratchBuffer, 0, sizeof(g_frontState.glyphScratchBuffer));
+	g_frontState.glyphScratchTtl = frames;
+	g_frontState.glyphScratchReload = frames;
 
 	return 1;
 }
 
 // FUNCTION: XWA 0x5580D0
 int FrontendText_ResetGlyphScratch(void) {
-	g_glyphScratchTtl = 0;
-	g_glyphScratchReload = 0;
+	g_frontState.glyphScratchTtl = 0;
+	g_frontState.glyphScratchReload = 0;
 
 	return 1;
 }
 
 // FUNCTION: XWA 0x5580F0
-int FrontendText_GetGlyphGradientBg(void) { return g_glyphGradientBg; }
+int FrontendText_GetGlyphGradientBg(void) { return g_frontState.glyphGradientBg; }
 
 // FUNCTION: XWA 0x558100
 int FrontendText_SetGlyphGradientBg(int color) {
-	g_glyphGradientBg = color;
-	g_glyphGradientFgCached = 0x7fffffff;
+	g_frontState.glyphGradientBg = color;
+	g_frontState.glyphGradientFgCached = 0x7fffffff;
 
 	return 1;
 }
 
 // FUNCTION: XWA 0x558120
 int FrontendText_PushGlyphGradientBg(int newBgColor) {
-	g_savedGlyphGradientBg = g_glyphGradientBg;
-	g_glyphGradientBg = newBgColor;
-	g_glyphGradientFgCached = 0x7fffffff;
+	g_frontState.savedGlyphGradientBg = g_frontState.glyphGradientBg;
+	g_frontState.glyphGradientBg = newBgColor;
+	g_frontState.glyphGradientFgCached = 0x7fffffff;
 
 	return 1;
 }
 
 // FUNCTION: XWA 0x558150
 int FrontendText_PopGlyphGradientBg(void) {
-	g_glyphGradientBg = g_savedGlyphGradientBg;
-	g_glyphGradientFgCached = 0x7fffffff;
+	g_frontState.glyphGradientBg = g_frontState.savedGlyphGradientBg;
+	g_frontState.glyphGradientFgCached = 0x7fffffff;
 
 	return 1;
 }
@@ -293,7 +274,7 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 	size_t glyphBlobSize;
 	void* glyphBits;
 
-	font = &g_fontSlots[slotIndex];
+	font = &g_frontState.fontSlots[slotIndex];
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
 	if (stream == NULL) {
 #ifdef XWA_MODERN
@@ -323,7 +304,7 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 	}
 
 	File_ReadCount(stream, glyphBits, glyphBlobSize);
-	g_fontBySize[font->pointSize] = font;
+	g_frontState.fontBySize[font->pointSize] = font;
 	File_Close(stream);
 	return 1;
 }
@@ -353,17 +334,17 @@ int FrontendText_FreeAllFonts(void) {
 	int i;
 
 	for (i = 0; i < BITMAP_FONT_SLOT_COUNT; ++i) {
-		if (g_fontSlots[i].inUse == 1) {
-			if (g_fontSlots[i].pGlyphBits != NULL) {
-				Mem_Free(g_fontSlots[i].pGlyphBits);
-				g_fontSlots[i].pGlyphBits = NULL;
+		if (g_frontState.fontSlots[i].inUse == 1) {
+			if (g_frontState.fontSlots[i].pGlyphBits != NULL) {
+				Mem_Free(g_frontState.fontSlots[i].pGlyphBits);
+				g_frontState.fontSlots[i].pGlyphBits = NULL;
 			}
 
-			g_fontSlots[i].inUse = 0;
+			g_frontState.fontSlots[i].inUse = 0;
 		}
 	}
 
-	memset(g_fontBySize, 0, sizeof(g_fontBySize));
+	memset(g_frontState.fontBySize, 0, sizeof(g_frontState.fontBySize));
 	return 0;
 }
 
@@ -408,13 +389,13 @@ int FrontendText_LoadFont(int pointSize) {
 #ifndef XWA_MODERN
 	glyphBlobCapacity = 0;
 #endif
-	if (g_fontBySize[pointSize] != NULL) {
+	if (g_frontState.fontBySize[pointSize] != NULL) {
 		return 1;
 	}
 
 	for (slotIndex = 0; slotIndex < BITMAP_FONT_SLOT_COUNT; ++slotIndex) {
-		if (!g_fontSlots[slotIndex].inUse) {
-			font = &g_fontSlots[slotIndex];
+		if (!g_frontState.fontSlots[slotIndex].inUse) {
+			font = &g_frontState.fontSlots[slotIndex];
 			break;
 		}
 	}
@@ -440,7 +421,7 @@ int FrontendText_LoadFont(int pointSize) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	hdc = GetDC(NULL);
 	oldFont = SelectObject(hdc, fontHandle);
@@ -486,8 +467,8 @@ int FrontendText_LoadFont(int pointSize) {
 	surfaceRect.bottom = 480;
 
 	do {
-		hr = g_backBufferSurface->lpVtbl->BltFast(g_backBufferSurface, 0, 0, g_offscreenSurface, &surfaceRect,
-												  0);
+		hr = g_frontState.backBufferSurface->lpVtbl->BltFast(g_frontState.backBufferSurface, 0, 0,
+															 g_frontState.offscreenSurface, &surfaceRect, 0);
 		if (hr != 0) {
 			if (hr == DX_DDERR_SURFACELOST) {
 				if (FrontendDisplay_RestoreLostSurfaces()) {
@@ -514,7 +495,8 @@ int FrontendText_LoadFont(int pointSize) {
 	for (glyphIndex = 1, glyphOffsetIndex = 8; glyphIndex < BITMAP_FONT_SIZE_COUNT;
 		 glyphOffsetIndex += 4, ++glyphIndex) {
 		do {
-			hr = ((FrontendTextSurfaceGetDcFunc)g_offscreenSurface->lpVtbl->GetDC)(g_offscreenSurface, &hdc);
+			hr = ((FrontendTextSurfaceGetDcFunc)g_frontState.offscreenSurface->lpVtbl->GetDC)(
+				g_frontState.offscreenSurface, &hdc);
 			if (hr != 0) {
 				if (hr == DX_DDERR_SURFACELOST) {
 					hr = FrontendDisplay_RestoreLostSurfaces();
@@ -537,7 +519,8 @@ int FrontendText_LoadFont(int pointSize) {
 		glyphChars[1] = '\0';
 		ExtTextOutA(hdc, 0, 0, 2, &textRect, glyphChars, 1, NULL);
 		SelectObject(hdc, selectedFont);
-		((FrontendTextSurfaceReleaseDcFunc)g_offscreenSurface->lpVtbl->ReleaseDC)(g_offscreenSurface, hdc);
+		((FrontendTextSurfaceReleaseDcFunc)g_frontState.offscreenSurface->lpVtbl->ReleaseDC)(
+			g_frontState.offscreenSurface, hdc);
 
 		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 #ifdef XWA_MODERN
@@ -549,8 +532,8 @@ int FrontendText_LoadFont(int pointSize) {
 			rowPixels = g_drawSurfacePtr;
 			rowIndex = 0;
 			do {
-				if (g_displayBpp != 8) {
-					if (g_displayBpp == 16) {
+				if (g_frontState.displayBpp != 8) {
+					if (g_frontState.displayBpp == 16) {
 						for (x = 0; x < font->glyphWidth[glyphIndex]; ++x) {
 							if (*(uint16_t*)&rowPixels[x * 2] != 0) {
 								fileName[x] = (char)0xff;
@@ -558,12 +541,13 @@ int FrontendText_LoadFont(int pointSize) {
 								fileName[x] = 0;
 							}
 						}
-						rowSize = (unsigned int)FrontImage_EncodeGlyphRow(
-							(int*)g_rleRowBuffer, (unsigned char*)fileName, font->glyphWidth[glyphIndex]);
+						rowSize = (unsigned int)FrontImage_EncodeGlyphRow((int*)g_frontState.rleRowBuffer,
+																		  (unsigned char*)fileName,
+																		  font->glyphWidth[glyphIndex]);
 					}
 				} else {
-					rowSize = (unsigned int)FrontImage_EncodeGlyphRow((int*)g_rleRowBuffer, rowPixels,
-																	  font->glyphWidth[glyphIndex]);
+					rowSize = (unsigned int)FrontImage_EncodeGlyphRow(
+						(int*)g_frontState.rleRowBuffer, rowPixels, font->glyphWidth[glyphIndex]);
 				}
 
 				newGlyphEnd = totalGlyphBytes + (int)rowSize;
@@ -585,11 +569,11 @@ int FrontendText_LoadFont(int pointSize) {
 					break;
 				}
 
-				memcpy(glyphWrite, g_rleRowBuffer, rowSize);
+				memcpy(glyphWrite, g_frontState.rleRowBuffer, rowSize);
 				totalGlyphBytes = newGlyphEnd;
 				glyphWrite += rowSize;
-				rowPixels = g_drawSurfacePtr + g_drawSurfacePitch;
-				g_drawSurfacePtr += g_drawSurfacePitch;
+				rowPixels = g_drawSurfacePtr + g_frontState.drawSurfacePitch;
+				g_drawSurfacePtr += g_frontState.drawSurfacePitch;
 				++rowIndex;
 			} while ((unsigned int)rowIndex < font->glyphHeight[glyphIndex]);
 		}
@@ -602,8 +586,8 @@ int FrontendText_LoadFont(int pointSize) {
 
 finish_generation:
 	do {
-		hr = g_offscreenSurface->lpVtbl->BltFast(g_offscreenSurface, 0, 0, g_backBufferSurface, &surfaceRect,
-												 0);
+		hr = g_frontState.offscreenSurface->lpVtbl->BltFast(g_frontState.offscreenSurface, 0, 0,
+															g_frontState.backBufferSurface, &surfaceRect, 0);
 		if (hr != 0) {
 			if (hr == DX_DDERR_SURFACELOST) {
 				hr = FrontendDisplay_RestoreLostSurfaces();
@@ -635,7 +619,7 @@ finish_generation:
 		font->inUse = 1;
 		font->charSpacing = 0;
 		font->field_60A = 1;
-		g_fontBySize[pointSize] = font;
+		g_frontState.fontBySize[pointSize] = font;
 		sprintf(fileName, "times%u.abp", (unsigned int)pointSize);
 		FrontendText_SaveFontAtlasFile(fileName, font, (size_t)totalGlyphBytes);
 		return 1;
@@ -654,7 +638,7 @@ int FrontendText_GetFontHeight(int fontSize) {
 	BitmapFont* font;
 
 	if (fontSize >= 0 && fontSize <= 255) {
-		font = g_fontBySize[fontSize];
+		font = g_frontState.fontBySize[fontSize];
 		if (font != NULL) {
 #ifdef XWA_MODERN
 			return XwaFrontendFonts_Height(fontSize, font->glyphHeight[0]);
@@ -683,7 +667,7 @@ int FrontendText_MeasureWidth(const char* str, int fontSize) {
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -745,7 +729,7 @@ int FrontendText_Draw(int fontSize, const char* str, int x, int y, int color) {
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -762,7 +746,7 @@ int FrontendText_Draw(int fontSize, const char* str, int x, int y, int color) {
 			if (ch == 1) {
 				currentColor = (unsigned int)color;
 			} else if (ch >= 2 && ch <= 7) {
-				currentColor = (unsigned int)g_textColorCodes[ch - 1];
+				currentColor = (unsigned int)g_frontState.textColorCodes[ch - 1];
 			} else {
 				const uint8_t* glyphWidth = font->glyphWidth;
 
@@ -819,7 +803,7 @@ int FrontendText_DrawReveal(unsigned int fontSize, const char* str, int x, int y
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -837,7 +821,7 @@ int FrontendText_DrawReveal(unsigned int fontSize, const char* str, int x, int y
 			if (ch == 1) {
 				currentColor = (unsigned int)color;
 			} else if (ch >= 2 && ch <= 7) {
-				currentColor = (unsigned int)g_textColorCodes[ch - 1];
+				currentColor = (unsigned int)g_frontState.textColorCodes[ch - 1];
 			} else {
 				glyph[0] = font->glyphWidth[(unsigned char)str[index]];
 				glyph[1] = font->glyphHeight[(unsigned char)str[index]];
@@ -847,14 +831,15 @@ int FrontendText_DrawReveal(unsigned int fontSize, const char* str, int x, int y
 									  font->glyphBitOffset[(unsigned char)str[index]]);
 
 				if (index == revealCount) {
-					result |= FrontImage_DrawGlyph(glyph, x, y, (unsigned int)g_textColorCodes[4], 1);
+					result |=
+						FrontImage_DrawGlyph(glyph, x, y, (unsigned int)g_frontState.textColorCodes[4], 1);
 				} else {
 					result |= FrontImage_DrawGlyph(glyph, x, y, currentColor, 1);
 				}
 #ifdef XWA_MODERN
 				XwaSnapshot_EmitGlyphFrac(
 					(int)fontSize, (unsigned char)str[index], x, xFrac, y,
-					index == revealCount ? (unsigned int)g_textColorCodes[4] : currentColor,
+					index == revealCount ? (unsigned int)g_frontState.textColorCodes[4] : currentColor,
 					font->charSpacing + font->glyphWidth[(unsigned char)str[index]], textScale256);
 #endif
 #ifdef XWA_MODERN
@@ -897,7 +882,7 @@ int FrontendText_DrawRightAligned(int fontSize, const char* str, int xRight, int
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -917,7 +902,7 @@ int FrontendText_DrawRightAligned(int fontSize, const char* str, int xRight, int
 		if (ch == 1) {
 			currentColor = (unsigned int)color;
 		} else if ((unsigned char)ch >= 2 && (unsigned char)ch <= 7) {
-			currentColor = (unsigned int)g_textColorCodes[(unsigned char)ch - 1];
+			currentColor = (unsigned int)g_frontState.textColorCodes[(unsigned char)ch - 1];
 		} else {
 			glyph[0] = font->glyphWidth[(unsigned char)*text];
 			glyph[1] = font->glyphHeight[(unsigned char)*text];
@@ -972,7 +957,7 @@ int FrontendText_DrawCentered(int fontSize, const char* str, FrontendRect* rect,
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -1022,7 +1007,7 @@ int FrontendText_DrawCentered(int fontSize, const char* str, FrontendRect* rect,
 			} else {
 				int colorIndex = (unsigned char)ch;
 
-				currentColor = (unsigned int)g_textColorCodes[colorIndex - 1];
+				currentColor = (unsigned int)g_frontState.textColorCodes[colorIndex - 1];
 			}
 
 			++text;
@@ -1063,7 +1048,7 @@ int FrontendText_DrawCenteredReveal(int fontSize, const char* str, FrontendRect*
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -1092,7 +1077,7 @@ int FrontendText_DrawCenteredReveal(int fontSize, const char* str, FrontendRect*
 			if (ch == 1) {
 				currentColor = (unsigned int)color;
 			} else if ((unsigned char)ch >= 2 && (unsigned char)ch <= 7) {
-				currentColor = (unsigned int)g_textColorCodes[(unsigned char)ch - 1];
+				currentColor = (unsigned int)g_frontState.textColorCodes[(unsigned char)ch - 1];
 			} else {
 				glyph[0] = font->glyphWidth[(unsigned char)str[index]];
 				glyph[1] = font->glyphHeight[(unsigned char)str[index]];
@@ -1103,11 +1088,12 @@ int FrontendText_DrawCenteredReveal(int fontSize, const char* str, FrontendRect*
 
 				if (index >= firstRevealIndex && index <= lastRevealIndex) {
 					if (index == firstRevealIndex || index == lastRevealIndex) {
-						result |= FrontImage_DrawGlyph(glyph, x, y, (unsigned int)g_textColorCodes[4], 1);
+						result |= FrontImage_DrawGlyph(glyph, x, y,
+													   (unsigned int)g_frontState.textColorCodes[4], 1);
 #ifdef XWA_MODERN
 						XwaSnapshot_EmitGlyphFrac(
 							(int)fontSize, (unsigned char)str[index], x, xFrac, y,
-							(unsigned int)g_textColorCodes[4],
+							(unsigned int)g_frontState.textColorCodes[4],
 							font->charSpacing + font->glyphWidth[(unsigned char)str[index]], textScale256);
 #endif
 					} else {
@@ -1162,7 +1148,7 @@ int FrontendText_DrawAlignedInRect(int fontSize, const char* str, FrontendRect* 
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -1197,7 +1183,7 @@ int FrontendText_DrawAlignedInRect(int fontSize, const char* str, FrontendRect* 
 				if (ch == 1) {
 					currentColor = (unsigned int)color;
 				} else if (ch >= 2 && ch <= 7) {
-					currentColor = (unsigned int)g_textColorCodes[ch - 1];
+					currentColor = (unsigned int)g_frontState.textColorCodes[ch - 1];
 				} else {
 					const uint8_t* glyphWidth = font->glyphWidth;
 
@@ -1271,7 +1257,7 @@ int FrontendText_DrawWrapped(int fontSize, const char* str, FrontendRect* rect, 
 		return 0;
 	}
 
-	font = g_fontBySize[fontSize];
+	font = g_frontState.fontBySize[fontSize];
 	if (font == NULL) {
 		return 0;
 	}
@@ -1309,7 +1295,7 @@ int FrontendText_DrawWrapped(int fontSize, const char* str, FrontendRect* rect, 
 		if (currentChar == 1) {
 			nextColor = (unsigned int)color;
 		} else if (currentChar >= 2 && currentChar <= 7) {
-			nextColor = g_textColorCodes[currentChar - 1];
+			nextColor = g_frontState.textColorCodes[currentChar - 1];
 		} else if (currentChar != ' ' && currentChar != '\n' && str[index + 1] != '\0' &&
 				   currentChar != '$') {
 			word[wordLength++] = (char)currentChar;

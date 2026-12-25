@@ -9,6 +9,7 @@
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include <string.h>
 #ifdef XWA_MODERN
@@ -21,36 +22,6 @@ enum {
 	FRONTEND_CURSOR_GROUP_ID = 15220,
 };
 
-// GLOBAL: XWA 0x9F65ED
-int g_mouseX;
-// GLOBAL: XWA 0x9F65F1
-int g_mouseY;
-// GLOBAL: XWA 0x9F65F5
-int g_cursorPrevDrawX;
-// GLOBAL: XWA 0x9F65F9
-int g_cursorPrevDrawY;
-// GLOBAL: XWA 0x9F65FD
-unsigned char g_cursorVisible;
-// GLOBAL: XWA 0x9F65FE
-FrontendCursorBitmap g_cursorDefaultMask;
-// GLOBAL: XWA 0x9F6662
-unsigned char g_cursorDefaultSaveBuf[200];
-// GLOBAL: XWA 0x9F672A
-unsigned char* g_cursorMaskPixels;
-// GLOBAL: XWA 0x9F672E
-unsigned char* g_cursorSaveBuf;
-// GLOBAL: XWA 0x9F6732
-int g_cursorWidth;
-// GLOBAL: XWA 0x9F6736
-int g_cursorHeight;
-// GLOBAL: XWA 0x9F673A
-int g_cursorPrevDrawWidth;
-// GLOBAL: XWA 0x9F673E
-int g_cursorPrevDrawHeight;
-// GLOBAL: XWA 0x9F6742
-char g_cursorSpriteName[64];
-// GLOBAL: XWA 0x9F6782
-char g_cursorLabelText[256];
 
 // GLOBAL: XWA 0x603820
 const FrontendCursorBitmap g_defaultCursorBitmap = { {
@@ -65,13 +36,13 @@ const FrontendCursorBitmap g_defaultCursorBitmap = { {
 static int FrontendCursor_HidePlatformCursor(void) { return Aeron_SetHostCursorVisible(0); }
 
 // FUNCTION: XWA 0x55BB80
-void FrontendCursor_Show(void) { g_cursorVisible = 1; }
+void FrontendCursor_Show(void) { g_frontState.cursorVisible = 1; }
 
 // FUNCTION: XWA 0x55BB90
-void FrontendCursor_Hide(void) { g_cursorVisible = 0; }
+void FrontendCursor_Hide(void) { g_frontState.cursorVisible = 0; }
 
 // FUNCTION: XWA 0x55BBA0
-int FrontendCursor_IsVisible(void) { return g_cursorVisible; }
+int FrontendCursor_IsVisible(void) { return g_frontState.cursorVisible; }
 
 // FUNCTION: XWA 0x55BBF0
 int FrontendCursor_SetLabel(const void* text) {
@@ -80,20 +51,20 @@ int FrontendCursor_SetLabel(const void* text) {
 
 	/* The original always copies 255 bytes, which reads past the end of a short
 	   string. Copy only the string. */
-	length = strnlen((const char*)text, sizeof(g_cursorLabelText) - 1);
-	memcpy(g_cursorLabelText, text, length);
-	g_cursorLabelText[length] = 0;
+	length = strnlen((const char*)text, sizeof(g_frontState.cursorLabelText) - 1);
+	memcpy(g_frontState.cursorLabelText, text, length);
+	g_frontState.cursorLabelText[length] = 0;
 #else
-	memcpy(g_cursorLabelText, text, 255);
-	g_cursorLabelText[255] = 0;
+	memcpy(g_frontState.cursorLabelText, text, 255);
+	g_frontState.cursorLabelText[255] = 0;
 #endif
 	return 1;
 }
 
 // FUNCTION: XWA 0x55BA50
 int* FrontendCursor_GetPos(int* outX, int* outY) {
-	*outX = g_mouseX + FRONTEND_CURSOR_HOTSPOT_OFFSET;
-	*outY = g_mouseY + FRONTEND_CURSOR_HOTSPOT_OFFSET;
+	*outX = g_frontState.mouseX + FRONTEND_CURSOR_HOTSPOT_OFFSET;
+	*outY = g_frontState.mouseY + FRONTEND_CURSOR_HOTSPOT_OFFSET;
 	return outY;
 }
 
@@ -113,8 +84,8 @@ int FrontendCursor_SetPos(int x, int y) {
 		y = 0;
 	}
 
-	g_mouseX = x;
-	g_mouseY = y;
+	g_frontState.mouseX = x;
+	g_frontState.mouseY = y;
 	return g_SetCursorPos(x, y);
 }
 
@@ -129,12 +100,13 @@ int FrontendCursor_ShowOsCursor(void) {
 
 // FUNCTION: XWA 0x55B5E0
 void FrontendCursor_Init(void) {
-	g_cursorWidth = 10;
-	g_cursorHeight = 10;
-	g_cursorMaskPixels = g_cursorDefaultMask.pixels;
-	g_cursorSaveBuf = g_cursorDefaultSaveBuf;
-	memcpy(g_cursorMaskPixels, &g_defaultCursorBitmap, g_cursorWidth * g_cursorHeight);
-	memset(g_cursorSpriteName, 0, sizeof(g_cursorSpriteName));
+	g_frontState.cursorWidth = 10;
+	g_frontState.cursorHeight = 10;
+	g_frontState.cursorMaskPixels = g_frontState.cursorDefaultMask.pixels;
+	g_frontState.cursorSaveBuf = g_frontState.cursorDefaultSaveBuf;
+	memcpy(g_frontState.cursorMaskPixels, &g_defaultCursorBitmap,
+		   g_frontState.cursorWidth * g_frontState.cursorHeight);
+	memset(g_frontState.cursorSpriteName, 0, sizeof(g_frontState.cursorSpriteName));
 }
 
 // FUNCTION: XWA 0x55DE20
@@ -184,18 +156,18 @@ int FrontendCursor_SetImageFromResourceName(char* resourceName, void* saveBuf) {
 		return 0;
 	}
 
-	image = g_resourceTable[resourceIndex].desc->image;
+	image = g_frontState.resourceTable[resourceIndex].desc->image;
 	FrontImage_GetResourceRect(resourceName, &out);
 	if (image == 0) {
-		g_cursorMaskPixels = 0;
+		g_frontState.cursorMaskPixels = 0;
 	} else {
-		g_cursorMaskPixels = image->pixels;
+		g_frontState.cursorMaskPixels = image->pixels;
 	}
 
-	g_cursorSaveBuf = (unsigned char*)saveBuf;
-	g_cursorWidth = out.right - out.left + 1;
-	g_cursorHeight = out.bottom - out.top + 1;
-	strcpy(g_cursorSpriteName, resourceName);
+	g_frontState.cursorSaveBuf = (unsigned char*)saveBuf;
+	g_frontState.cursorWidth = out.right - out.left + 1;
+	g_frontState.cursorHeight = out.bottom - out.top + 1;
+	strcpy(g_frontState.cursorSpriteName, resourceName);
 	return 1;
 }
 
@@ -233,24 +205,25 @@ void FrontendCursor_Draw(void) {
 	FrontendRect cursorRect;
 	FrontendRect rect;
 
-	if (g_mouseX < 0 || g_mouseX >= 640 || g_mouseY < 0 || g_mouseY >= 480) {
+	if (g_frontState.mouseX < 0 || g_frontState.mouseX >= 640 || g_frontState.mouseY < 0 ||
+		g_frontState.mouseY >= 480) {
 		return;
 	}
 
 #ifdef XWA_MODERN
 	XwaSnapshot_BeginCursor();
 #endif
-	cursorW = g_cursorWidth;
-	cursorH = g_cursorHeight;
-	rowStride = g_cursorWidth;
+	cursorW = g_frontState.cursorWidth;
+	cursorH = g_frontState.cursorHeight;
+	rowStride = g_frontState.cursorWidth;
 	cursorRect.left = 0;
 	cursorRect.top = 0;
-	cursorRect.right = g_cursorWidth - 1;
-	cursorRect.bottom = g_cursorHeight - 1;
-	FrontendDraw_RectOffsetXY(&cursorRect, g_mouseX, g_mouseY);
+	cursorRect.right = g_frontState.cursorWidth - 1;
+	cursorRect.bottom = g_frontState.cursorHeight - 1;
+	FrontendDraw_RectOffsetXY(&cursorRect, g_frontState.mouseX, g_frontState.mouseY);
 	FrontendDraw_RectCopy(&rect, &cursorRect);
 	FrontendDraw_RectClipToBounds(&cursorRect);
-	if ((unsigned int)g_dirtyRectCount > 0) {
+	if ((unsigned int)g_frontState.dirtyRectCount > 0) {
 		FrontendDraw_AddDirtyRect(&cursorRect);
 	}
 
@@ -260,14 +233,15 @@ void FrontendCursor_Draw(void) {
 	clippedH += cursorH;
 	clippedHSave = clippedH;
 	backBuf = FrontendDisplay_LockBackBuffer();
-	saveDst = g_cursorSaveBuf;
+	saveDst = g_frontState.cursorSaveBuf;
 	g_drawSurfacePtr = backBuf;
-	maskSrc = g_cursorMaskPixels;
+	maskSrc = g_frontState.cursorMaskPixels;
 
-	if (g_cursorSpriteName[0] != 0) {
-		if (g_displayBpp != 8) {
-			if (g_displayBpp == 16) {
-				unsigned char* src = backBuf + 2 * g_mouseX + g_drawSurfacePitch * g_mouseY;
+	if (g_frontState.cursorSpriteName[0] != 0) {
+		if (g_frontState.displayBpp != 8) {
+			if (g_frontState.displayBpp == 16) {
+				unsigned char* src =
+					backBuf + 2 * g_frontState.mouseX + g_frontState.drawSurfacePitch * g_frontState.mouseY;
 
 				if (clippedHSave > 0) {
 					int rows = clippedHSave;
@@ -284,14 +258,15 @@ void FrontendCursor_Draw(void) {
 						}
 
 						saveDst += 2 * cursorW;
-						src += 2 * (g_drawSurfacePitch >> 1);
+						src += 2 * (g_frontState.drawSurfacePitch >> 1);
 						--rows;
 					} while (rows);
 					clippedH = clippedHSave;
 				}
 			}
 		} else {
-			unsigned char* src = backBuf + g_mouseX + g_drawSurfacePitch * g_mouseY;
+			unsigned char* src =
+				backBuf + g_frontState.mouseX + g_frontState.drawSurfacePitch * g_frontState.mouseY;
 
 			if (clippedH > 0) {
 				int rows = clippedH;
@@ -300,17 +275,18 @@ void FrontendCursor_Draw(void) {
 					memcpy(saveDst, src, (size_t)clippedW);
 
 					saveDst += rowStride;
-					src += g_drawSurfacePitch;
+					src += g_frontState.drawSurfacePitch;
 					--rows;
 				} while (rows);
 				clippedH = clippedHSave;
 			}
 		}
 
-		FrontImage_DrawSprite(g_cursorSpriteName, g_mouseX, g_mouseY);
-	} else if (g_displayBpp != 8) {
-		if (g_displayBpp == 16) {
-			unsigned char* dst = backBuf + 2 * g_mouseX + g_drawSurfacePitch * g_mouseY;
+		FrontImage_DrawSprite(g_frontState.cursorSpriteName, g_frontState.mouseX, g_frontState.mouseY);
+	} else if (g_frontState.displayBpp != 8) {
+		if (g_frontState.displayBpp == 16) {
+			unsigned char* dst =
+				backBuf + 2 * g_frontState.mouseX + g_frontState.drawSurfacePitch * g_frontState.mouseY;
 
 			if (clippedH > 0) {
 				int rows = clippedH;
@@ -342,14 +318,15 @@ void FrontendCursor_Draw(void) {
 					}
 
 					maskSrc += cursorW;
-					dst += 2 * (g_drawSurfacePitch >> 1);
+					dst += 2 * (g_frontState.drawSurfacePitch >> 1);
 					saveDst += 2 * cursorW;
 					--rows;
 				} while (rows);
 			}
 		}
 	} else {
-		unsigned char* dst = backBuf + g_mouseX + g_drawSurfacePitch * g_mouseY;
+		unsigned char* dst =
+			backBuf + g_frontState.mouseX + g_frontState.drawSurfacePitch * g_frontState.mouseY;
 
 		if (clippedH > 0) {
 			int rows = clippedH;
@@ -367,7 +344,7 @@ void FrontendCursor_Draw(void) {
 				}
 
 				saveDst += rowStride;
-				dst += g_drawSurfacePitch;
+				dst += g_frontState.drawSurfacePitch;
 				maskSrc += rowStride;
 				--rows;
 			} while (rows);
@@ -375,16 +352,16 @@ void FrontendCursor_Draw(void) {
 		}
 	}
 
-	if (g_cursorLabelText[0]) {
+	if (g_frontState.cursorLabelText[0]) {
 		int labelWidth;
 		int labelX;
 		int labelY;
 		int borderColor;
 		int savedGradientBg;
 
-		labelWidth = FrontendText_MeasureWidth(g_cursorLabelText, 12);
-		labelX = g_mouseX + g_cursorWidth;
-		labelY = g_mouseY + g_cursorHeight;
+		labelWidth = FrontendText_MeasureWidth(g_frontState.cursorLabelText, 12);
+		labelX = g_frontState.mouseX + g_frontState.cursorWidth;
+		labelY = g_frontState.mouseY + g_frontState.cursorHeight;
 		if (labelX + labelWidth + 5 >= 640) {
 			labelX = 634 - labelWidth;
 		}
@@ -400,14 +377,14 @@ void FrontendCursor_Draw(void) {
 		borderColor = FrontendDisplay_PackRGB(0x60, 0x60, 0x60);
 		FrontendDraw_Rect(&rect, 0, 0, 16, 1);
 		FrontendDraw_RectOutline(&rect, 0, 0, borderColor);
-		if ((unsigned int)g_dirtyRectCount > 0) {
+		if ((unsigned int)g_frontState.dirtyRectCount > 0) {
 			FrontendDraw_AddDirtyRect(&rect);
 		}
 
-		savedGradientBg = g_glyphGradientBg;
+		savedGradientBg = g_frontState.glyphGradientBg;
 		FrontendText_SetGlyphGradientBg(0);
 		++rect.top;
-		FrontendText_DrawCentered(12, g_cursorLabelText, &rect, g_textColorCodes[3]);
+		FrontendText_DrawCentered(12, g_frontState.cursorLabelText, &rect, g_frontState.textColorCodes[3]);
 		FrontendText_SetGlyphGradientBg(savedGradientBg);
 	}
 
@@ -415,8 +392,8 @@ void FrontendCursor_Draw(void) {
 	XwaSnapshot_EndCursor();
 #endif
 	FrontendDisplay_UnlockBackBuffer();
-	g_cursorPrevDrawWidth = clippedW;
-	g_cursorPrevDrawX = g_mouseX;
-	g_cursorPrevDrawY = g_mouseY;
-	g_cursorPrevDrawHeight = clippedH;
+	g_frontState.cursorPrevDrawWidth = clippedW;
+	g_frontState.cursorPrevDrawX = g_frontState.mouseX;
+	g_frontState.cursorPrevDrawY = g_frontState.mouseY;
+	g_frontState.cursorPrevDrawHeight = clippedH;
 }

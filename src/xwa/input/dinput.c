@@ -1,6 +1,7 @@
 #include "xwa/input/dinput.h"
 
 #include "xwa/assets/string_table.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/util/debug.h"
 
@@ -8,7 +9,6 @@
 
 /* Main window handle used for SetCooperativeLevel; owned by the display layer. The
  * DirectInput shim ignores it, but the recovered init passes it as the original did. */
-extern void* g_hWnd;
 
 // GLOBAL: XWA 0x91AD38
 void* hwnd;
@@ -24,7 +24,7 @@ void* g_hInstance;
 static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
 #define DINPUT_OUTPUT_DEBUG_STRING OutputDebugStringA
 #define DINPUT_HINSTANCE NULL
-#define DINPUT_HWND g_hWnd
+#define DINPUT_HWND g_frontState.hWnd
 #endif
 
 /* Buffered-key translation tables: DIK scancode -> game key code. Codes 0xFD/0xFE/0xFF

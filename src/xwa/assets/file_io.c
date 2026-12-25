@@ -5,6 +5,7 @@
 #include "xwa/assets/string_table.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/render/renderer_internal.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/game_files.h"
@@ -17,14 +18,8 @@
 
 // GLOBAL: XWA 0x7829C8
 int g_openFileCount = 0;
-// GLOBAL: XWA 0xABC738
-char g_installPath[256] = { 0 };
-// GLOBAL: XWA 0xABC838
-char g_startupParentPath[256] = { 0 };
 // GLOBAL: XWA 0x80DA60
 char FileName[256] = { 0 };
-// GLOBAL: XWA 0xABC737
-char g_cdDriveLetter = 0;
 // GLOBAL: XWA 0x910780
 XwaFile* g_stream = NULL;
 // GLOBAL: XWA 0x7B7000
@@ -219,7 +214,7 @@ int File_HasFatalError(void) { return g_fileFatalErrorPending; }
 int File_GetFatalExitCode(void) { return g_fileFatalExitCode; }
 
 // FUNCTION: XWA 0x52B100
-char File_GetCdDriveLetter(void) { return g_cdDriveLetter; }
+char File_GetCdDriveLetter(void) { return g_frontState.cdDriveLetter; }
 
 // FUNCTION: XWA 0x50E5A0
 void File_PrintFatalMessageAndExit(char* message, int exitCode) {

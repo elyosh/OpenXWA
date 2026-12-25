@@ -138,10 +138,6 @@ extern MemoryHandle g_stringDataHandle;
 extern int g_gameStringCount;
 extern int g_stringDataBufferSize;
 extern int g_stringDataBufferUsed;
-extern int* g_uiStringOffsets;
-extern char* g_uiStringData;
-extern int g_uiStringCount;
-extern int g_uiStringCapacity;
 
 extern char* g_strDamageSystemNames[12];
 extern char* g_strFileErrorMessages[5];

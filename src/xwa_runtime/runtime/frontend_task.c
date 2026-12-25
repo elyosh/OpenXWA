@@ -12,6 +12,7 @@
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/util/memory.h"
@@ -30,24 +31,49 @@ static uint64_t g_xwaFrontendNextFrameElapsedUs;
 static int g_xwaFrontendShouldQuit;
 
 /* Installs the callback state that original FrontendDisplay_Init @ 0x53ED60 wrote into
-   g_screenStates[0] before entering FrontendDisplay_RunMainLoop. */
+   g_frontState.screenStates[0] before entering FrontendDisplay_RunMainLoop. */
 static void XwaFrontendTask_SetInitialCallbacks(FrontendScreenUpdateFn updateFn,
 												FrontendScreenExitFn exitFn) {
-	memset(g_screenStates, 0, sizeof(g_screenStates));
-	g_screenStackTop = 0;
-	g_screenCallbacksDirty = 0;
-	g_pendingScreenUpdateFn = 0;
+	memset(g_frontState.screenStates, 0, sizeof(g_frontState.screenStates));
+	g_frontState.screenStackTop = 0;
+	g_frontState.screenCallbacksDirty = 0;
+	g_frontState.pendingScreenUpdateFn = 0;
 	g_modalScreenActive = 0;
 	g_modalScreenDepth = 0;
 	g_modalScreenStatus = FRONTEND_SCREEN_MODAL_INACTIVE;
-	g_screenStates[0].updateFn = updateFn;
-	g_screenStates[0].exitFn = exitFn;
-	g_frameCounter = 0;
+	g_frontState.screenStates[0].updateFn = updateFn;
+	g_frontState.screenStates[0].exitFn = exitFn;
+	g_frontState.frameCounter = 0;
 }
 
 /* TODO: Port the rest of FrontendDisplay_Shutdown @ 0x53E160 (fonts, screen-stack images,
    resource tables, string table, surface/device release). */
 void XwaFrontendTask_Shutdown(void) { FrontendSound_ShutdownDirectSound(); }
+
+/* Start values for state that the original sets in FrontendDisplay_Init @ 0x53ED60 and when it
+   lists the DirectDraw drivers. */
+static int XwaFrontendTask_InitState(void) {
+	DisplayDriverEntry* driver;
+
+	if (g_frontState.resourceTable == NULL) {
+		g_frontState.resourceTable =
+			(ResourceEntry*)Mem_Alloc(FRONT_IMAGE_MAX_RESOURCES * sizeof(ResourceEntry));
+		if (g_frontState.resourceTable == NULL) {
+			return 0;
+		}
+		memset(g_frontState.resourceTable, 0, FRONT_IMAGE_MAX_RESOURCES * sizeof(ResourceEntry));
+	}
+	g_frontState.clipMaxX = 639;
+	g_frontState.clipMaxY = 479;
+
+	/* Aeron has one display driver, which supports every resolution. */
+	driver = &g_frontState.displayDriverTable[0];
+	strcpy(driver->name, "Aeron D3D Renderer");
+	memset(driver->supports16bpp, 1, sizeof(driver->supports16bpp));
+	memset(driver->supports8bpp, 1, sizeof(driver->supports8bpp));
+	g_frontState.displayDriverCount = 1;
+	return 1;
+}
 
 /* Tick-model replacement for the non-returning original FrontendDisplay_Init @ 0x53ED60
    entry into FrontendDisplay_RunMainLoop @ 0x53E760. */
@@ -56,19 +82,23 @@ int XwaFrontendTask_Init(void) {
 	FrontendScreenExitFn exitFn;
 	int (*modeInitFn)(void);
 
+	if (!XwaFrontendTask_InitState()) {
+		return 0;
+	}
+
 	/* Allocate the frontend sound-buffer/voice tables (original FrontendDisplay_Init @ 0x53ED60) and
 	   bring up the DirectSound->Aeron device (original FrontendSound_InitDirectSound @ 0x538100, invoked
 	   from FrontendDisplay_InitMainWindow during boot). Allocation sizes use sizeof so the wider 64-bit
 	   pointer in each record is accounted for instead of the original 32-bit byte counts. */
-	if (g_frontendSoundBuffers == NULL) {
-		g_frontendSoundBuffers =
+	if (g_frontState.frontendSoundBuffers == NULL) {
+		g_frontState.frontendSoundBuffers =
 			(FrontendSoundBufferRecord*)Mem_Alloc(128 * sizeof(FrontendSoundBufferRecord));
 	}
-	if (g_frontendSoundVoices == NULL) {
-		g_frontendSoundVoices =
+	if (g_frontState.frontendSoundVoices == NULL) {
+		g_frontState.frontendSoundVoices =
 			(FrontendSoundVoice*)Mem_Alloc(FRONTEND_SOUND_VOICE_COUNT * sizeof(FrontendSoundVoice));
 	}
-	if (g_frontendSoundBuffers != NULL && g_frontendSoundVoices != NULL) {
+	if (g_frontState.frontendSoundBuffers != NULL && g_frontState.frontendSoundVoices != NULL) {
 		FrontendSound_InitDirectSound(0);
 	}
 
@@ -91,17 +121,17 @@ int XwaFrontendTask_Init(void) {
 		modeInitFn = FrontendBootstrap_InitMode;
 	}
 
-	g_displayBpp = XWA_FRONTEND_BPP;
+	g_frontState.displayBpp = XWA_FRONTEND_BPP;
 	FrontendDisplay_SetFrameRate(XWA_FRONTEND_FPS);
 	/* Bring up the DirectDraw device before the surfaces. The original does this in
-	   FrontendDisplay_InitMainWindow @0x53EB30 (DirectDrawCreate -> g_directDrawPrimary,
-	   then g_directDraw = g_directDrawPrimary); its Win32 window creation is owned by
+	   FrontendDisplay_InitMainWindow @0x53EB30 (DirectDrawCreate -> g_frontState.directDrawPrimary,
+	   then g_frontState.directDraw = g_frontState.directDrawPrimary); its Win32 window creation is owned by
 	   Aeron in the port, so only the device bring-up is reproduced here. */
-	if (DirectDrawCreate_Compat(NULL, &g_directDrawPrimary, NULL)) {
+	if (DirectDrawCreate_Compat(NULL, &g_frontState.directDrawPrimary, NULL)) {
 		XwaFrontendTask_Shutdown();
 		return 0;
 	}
-	g_directDraw = g_directDrawPrimary;
+	g_frontState.directDraw = g_frontState.directDrawPrimary;
 	/* Enumerate WinMM joysticks (original FrontendDisplay_InitMainWindow also calls this). */
 	Joystick_InitDevices();
 	if (!FrontendDisplay_InitSurfaces()) {
@@ -161,7 +191,8 @@ void XwaFrontendTask_Tick(void) {
 		return;
 	}
 
-	g_xwaFrontendNextFrameElapsedUs = nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frameIntervalMs);
+	g_xwaFrontendNextFrameElapsedUs =
+		nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
 	XwaFrontendTask_ServiceFrameSystems();
 	/* Original RunMainLoop also handled CDAudio resume/track-end work here. CD audio is intentionally
 	   not ported because it is not used by the original game frontend flow. */
@@ -190,7 +221,7 @@ void XwaFrontendTask_Tick(void) {
 
 int XwaFrontendTask_ShouldQuit(void) { return g_xwaFrontendShouldQuit; }
 
-/* Returns the delay until the original GetTickCount/g_frameIntervalMs throttle
+/* Returns the delay until the original GetTickCount/g_frontState.frameIntervalMs throttle
    in FrontendDisplay_RunMainLoop @ 0x53E760 is ready for another iteration. */
 uint64_t XwaFrontendTask_NextWakeDelayUs(void) {
 	const uint64_t nowUs = XwaTime_GetElapsedUs();

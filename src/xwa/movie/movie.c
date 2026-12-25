@@ -7,6 +7,7 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/movie_task.h"
@@ -120,8 +121,8 @@ int Movie_Play(const char* name, int noFade) {
 		g_movieRgb555Lookup = NULL;
 	}
 
-	g_movieSavedDrawSurfacePitch = g_drawSurfacePitch;
-	g_drawSurfacePitch = FrontendDisplay_GetMovieDrawSurfacePitch();
+	g_movieSavedDrawSurfacePitch = g_frontState.drawSurfacePitch;
+	g_frontState.drawSurfacePitch = FrontendDisplay_GetMovieDrawSurfacePitch();
 
 	SmushSetVolume(127 * g_gameConfig.sfxDatapadVolume / 10);
 	result = SmushStartup(0, FrontendSound_GetDirectSound());
@@ -132,7 +133,7 @@ int Movie_Play(const char* name, int noFade) {
 		SmushShutdown();
 	}
 
-	g_drawSurfacePitch = g_movieSavedDrawSurfacePitch;
+	g_frontState.drawSurfacePitch = g_movieSavedDrawSurfacePitch;
 	if (g_movieRgb555Lookup != NULL) {
 		Mem_Free(g_movieRgb555Lookup);
 		g_movieRgb555Lookup = NULL;

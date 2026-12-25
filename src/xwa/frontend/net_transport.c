@@ -8,6 +8,7 @@
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/net/directplay_private.h"
 #include "xwa/util/time.h"
 
@@ -18,33 +19,11 @@
 void Net_ShutdownDirectPlaySessionEx(int suppressRestart, int allowJoinAbortExit);
 #endif
 
-// GLOBAL: XWA 0xA21449
-void* g_netDirectPlayInterface;
 #ifndef XWA_MODERN
-// GLOBAL: XWA 0xA21445
-XwaDirectPlay4* g_netTempDirectPlayInterface;
-// GLOBAL: XWA 0xA2144D
-XwaDirectPlay4* g_netUnusedComInterface;
-// GLOBAL: XWA 0xA21459
-XwaGuid g_netAppGuid;
-// GLOBAL: XWA 0xA21479
-int g_netHostPlayerId;
-// GLOBAL: XWA 0xA2147D
-int g_netGroupDplayId;
-// GLOBAL: XWA 0xA2148D
-char g_netSessionName[32];
 // GLOBAL: XWA 0x7829D8
 int g_netActiveTransportType;
 // GLOBAL: XWA 0x7829DC
 int g_netSessionStartContinue;
-// GLOBAL: XWA 0xAA5E05
-NetQueuedPacket g_netRuntimeRecvHistory[128];
-// GLOBAL: XWA 0xAB6605
-int g_netRuntimeRecvHistoryCount;
-// GLOBAL: XWA 0xABC315
-NetQueuedPacket* g_netExportRecvQueuePtr;
-// GLOBAL: XWA 0xABC319
-int g_netExportRecvQueueHighWater;
 // GLOBAL: XWA 0x5AB8D0
 const XwaGuid g_netXwaDirectPlayAppGuid = {
 	0x09438c20u,
@@ -53,24 +32,8 @@ const XwaGuid g_netXwaDirectPlayAppGuid = {
 	{ 0x86u, 0x81u, 0x11u, 0xaau, 0x15u, 0x3du, 0x4eu, 0x58u },
 };
 #endif
-// GLOBAL: XWA 0xA214AD
-NetPlayerInfo g_netPlayers[32];
-// GLOBAL: XWA 0xA219AD
-NetDirectPlayRuntimeState g_netDirectPlayRuntimeState;
 // GLOBAL: XWA 0x782A08
 NetPlayerConnectionStats g_netPlayerConnectionStats[40];
-// GLOBAL: XWA 0xA21481
-int g_netIsHost;
-// GLOBAL: XWA 0xA21485
-int g_netPlayerCount;
-// GLOBAL: XWA 0xAB6819
-NetReliablePeerSlot g_netRuntimeReliablePeerSlots[40];
-// GLOBAL: XWA 0xABC71F
-unsigned short g_networkPort;
-// GLOBAL: XWA 0xABC721
-static uint8_t g_netSerialPortSettings[5];
-// GLOBAL: XWA 0xABC311
-uint32_t g_netSequenceCount;
 
 #ifndef XWA_MODERN
 #pragma pack(push, 1)
@@ -124,13 +87,13 @@ int Net_PumpIncomingPackets(void) {
 
 // FUNCTION: XWA 0x531670
 int Net_SetNetworkPort(const unsigned short* port) {
-	g_networkPort = *port;
+	g_frontState.networkPort = *port;
 	return 1;
 }
 
 // FUNCTION: XWA 0x531690
 int Net_SetSerialPortSettings(const uint8_t* serialSettings) {
-	memcpy(g_netSerialPortSettings, serialSettings, sizeof(g_netSerialPortSettings));
+	memcpy(g_frontState.netSerialPortSettings, serialSettings, sizeof(g_frontState.netSerialPortSettings));
 	return 1;
 }
 
@@ -159,16 +122,18 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			snprintf(displaySessionName, sizeof(displaySessionName), "%s's Game.", localPlayerName);
 		}
 
-		g_netIsHost = hostFlag;
+		g_frontState.netIsHost = hostFlag;
 		if (!NetSession_InitGameSession(displaySessionName, localPlayerName, 1, sessionName,
 										connectionAddress, waitForPlayerCount > 0 ? waitForPlayerCount : 1,
 										0)) {
 			return 0;
 		}
-		strncpy(g_netPlayers[0].playerName, localPlayerInfo, sizeof(g_netPlayers[0].playerName));
-		g_netPlayers[0].playerName[sizeof(g_netPlayers[0].playerName) - 1] = '\0';
-		strncpy(g_netPlayers[0].sessionName, localPlayerName, sizeof(g_netPlayers[0].sessionName));
-		g_netPlayers[0].sessionName[sizeof(g_netPlayers[0].sessionName) - 1] = '\0';
+		strncpy(g_frontState.netPlayers[0].playerName, localPlayerInfo,
+				sizeof(g_frontState.netPlayers[0].playerName));
+		g_frontState.netPlayers[0].playerName[sizeof(g_frontState.netPlayers[0].playerName) - 1] = '\0';
+		strncpy(g_frontState.netPlayers[0].sessionName, localPlayerName,
+				sizeof(g_frontState.netPlayers[0].sessionName));
+		g_frontState.netPlayers[0].sessionName[sizeof(g_frontState.netPlayers[0].sessionName) - 1] = '\0';
 		return 1;
 	}
 }
@@ -199,30 +164,30 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			unsigned int slot;
 			const XwaGuid* providerGuid;
 			int localPlayerId;
-			wasBackBufferLocked = g_backBufferLocked;
+			wasBackBufferLocked = g_frontState.backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			Net_DisableAutoDialRegistrySetting();
-			g_netAppGuid = g_netXwaDirectPlayAppGuid;
-			g_netRuntimeRecvHistoryCount = 0;
-			g_netDirectPlayRuntimeState.broadcastSeqCounter = 0;
-			g_netDirectPlayRuntimeState.broadcastPendingPayload.pendingFlush = 1;
-			g_netDirectPlayRuntimeState.broadcastPendingPayload.payload[0] = 57;
-			g_netDirectPlayRuntimeState.broadcastPendingPayload.payloadLength = 1;
-			g_netDirectPlayRuntimeState.groupSeqCounter = 0;
-			g_netDirectPlayRuntimeState.groupPendingPayload.pendingFlush = 1;
-			g_netDirectPlayRuntimeState.groupPendingPayload.payload[0] = 57;
-			g_netDirectPlayRuntimeState.groupPendingPayload.payloadLength = 1;
-			g_netSequenceCount = 0;
-			g_netDirectPlayRuntimeState.reliableRetryLongTimeoutMode = 0;
-			g_netGroupDplayId = 0;
-			g_netHostPlayerId = 0;
-			g_netExportRecvQueuePtr = NULL;
-			g_netExportRecvQueueHighWater = 0;
+			g_frontState.netAppGuid = g_netXwaDirectPlayAppGuid;
+			g_frontState.netRuntimeRecvHistoryCount = 0;
+			g_frontState.netRuntimeBroadcastSeqCounter = 0;
+			g_frontState.netRuntimeBroadcastPendingPayload.pendingFlush = 1;
+			g_frontState.netRuntimeBroadcastPendingPayload.payload[0] = 57;
+			g_frontState.netRuntimeBroadcastPendingPayload.payloadLength = 1;
+			g_frontState.netRuntimeGroupSeqCounter = 0;
+			g_frontState.netRuntimeGroupPendingPayload.pendingFlush = 1;
+			g_frontState.netRuntimeGroupPendingPayload.payload[0] = 57;
+			g_frontState.netRuntimeGroupPendingPayload.payloadLength = 1;
+			g_frontState.netSequenceCount = 0;
+			g_frontState.netReliableRetryLongTimeoutMode = 0;
+			g_frontState.netGroupDplayId = 0;
+			g_frontState.netHostPlayerId = 0;
+			g_frontState.netExportRecvQueuePtr = NULL;
+			g_frontState.netExportRecvQueueHighWater = 0;
 
 			for (slot = 0; slot < 40; ++slot) {
 				NetReliablePeerSlot* peer;
 
-				peer = &g_netRuntimeReliablePeerSlots[slot];
+				peer = &g_frontState.netRuntimeReliablePeerSlots[slot];
 				peer->prevRecvSeqDefault = 127;
 				peer->prevRecvSeqChannelA = 127;
 				peer->prevRecvSeqChannelB = 127;
@@ -239,18 +204,18 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 				peer->packetDropCount = 0;
 				peer->packetRetryCount = 0;
 			}
-			memset(g_netRuntimeRecvHistory, 0, sizeof(g_netRuntimeRecvHistory));
+			memset(g_frontState.netRuntimeRecvHistory, 0, sizeof(g_frontState.netRuntimeRecvHistory));
 			memset(g_netPlayerConnectionStats, 0, sizeof(g_netPlayerConnectionStats));
-			g_directDraw->lpVtbl->FlipToGDISurface(g_directDraw);
+			g_frontState.directDraw->lpVtbl->FlipToGDISurface(g_frontState.directDraw);
 
-			if (g_netDirectPlayInterface != NULL) {
+			if (g_frontState.netDirectPlay != NULL) {
 				goto initialSessionFailure;
 			}
 			providerGuid = Net_GetDirectPlayServiceProviderGuid(networkType);
 			if (providerGuid == NULL) {
 				goto initialSessionFailure;
 			}
-			localPlayerId = DirectPlayCreate(providerGuid, &g_netTempDirectPlayInterface, NULL);
+			localPlayerId = DirectPlayCreate(providerGuid, &g_frontState.netTempDirectPlay, NULL);
 			if (localPlayerId != 0) {
 				if (!ErrorText_LoadLine(6, errorText)) {
 					FrontendDisplay_ShowGameMessageBox(
@@ -267,13 +232,13 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 				return 0;
 			}
 
-			g_netTempDirectPlayInterface->lpVtbl->Release(g_netTempDirectPlayInterface);
-			g_netTempDirectPlayInterface = NULL;
-			g_netIsHost = hostFlag;
-			strncpy(g_netPlayers[0].playerName, localPlayerInfo, 16);
-			g_netPlayers[0].playerName[15] = '\0';
-			strncpy(g_netPlayers[0].sessionName, localPlayerName, 16);
-			g_netPlayers[0].sessionName[15] = '\0';
+			g_frontState.netTempDirectPlay->lpVtbl->Release(g_frontState.netTempDirectPlay);
+			g_frontState.netTempDirectPlay = NULL;
+			g_frontState.netIsHost = hostFlag;
+			strncpy(g_frontState.netPlayers[0].playerName, localPlayerInfo, 16);
+			g_frontState.netPlayers[0].playerName[15] = '\0';
+			strncpy(g_frontState.netPlayers[0].sessionName, localPlayerName, 16);
+			g_frontState.netPlayers[0].sessionName[15] = '\0';
 
 			{
 				const char* selectedSessionName;
@@ -294,8 +259,8 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 					strcpy(displaySessionName, selectedSessionName);
 				}
 			}
-			strncpy(g_netSessionName, displaySessionName, 32);
-			g_netSessionName[31] = '\0';
+			strncpy(g_frontState.netSessionName, displaySessionName, 32);
+			g_frontState.netSessionName[31] = '\0';
 
 			localPlayerId = Net_OpenDirectPlaySession(appGuid, hostFlag, displaySessionName, networkType,
 													  connectionAddress, joinSessionInstanceGuid);
@@ -304,19 +269,19 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			}
 			memset(&caps, 0, sizeof(caps));
 			caps.size = sizeof(caps);
-			((XwaDirectPlay4*)g_netDirectPlayInterface)
-				->lpVtbl->GetCaps((XwaDirectPlay4*)g_netDirectPlayInterface, &caps, 0);
+			((XwaDirectPlay4*)g_frontState.netDirectPlay)
+				->lpVtbl->GetCaps((XwaDirectPlay4*)g_frontState.netDirectPlay, &caps, 0);
 
 			localPlayerId = Net_CreateDirectPlayPlayer(localPlayerInfo, localPlayerName);
 			if (localPlayerId == 0) {
-				((XwaDirectPlay4*)g_netDirectPlayInterface)
-					->lpVtbl->Close((XwaDirectPlay4*)g_netDirectPlayInterface);
-				((XwaDirectPlay4*)g_netDirectPlayInterface)
-					->lpVtbl->Release((XwaDirectPlay4*)g_netDirectPlayInterface);
-				g_netDirectPlayInterface = NULL;
-				if (g_netUnusedComInterface != NULL) {
-					g_netUnusedComInterface->lpVtbl->Release(g_netUnusedComInterface);
-					g_netUnusedComInterface = NULL;
+				((XwaDirectPlay4*)g_frontState.netDirectPlay)
+					->lpVtbl->Close((XwaDirectPlay4*)g_frontState.netDirectPlay);
+				((XwaDirectPlay4*)g_frontState.netDirectPlay)
+					->lpVtbl->Release((XwaDirectPlay4*)g_frontState.netDirectPlay);
+				g_frontState.netDirectPlay = NULL;
+				if (g_frontState.netUnusedComInterface != NULL) {
+					g_frontState.netUnusedComInterface->lpVtbl->Release(g_frontState.netUnusedComInterface);
+					g_frontState.netUnusedComInterface = NULL;
 				}
 				goto initialSessionFailure;
 			}
@@ -337,24 +302,24 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			continue;
 
 		localPlayerCreated:
-			g_netPlayers[0].playerId = localPlayerId;
-			g_netDirectPlayRuntimeState.localPlayer = g_netPlayers[0];
+			g_frontState.netPlayers[0].playerId = localPlayerId;
+			g_frontState.netRuntimeLocalPlayer = g_frontState.netPlayers[0];
 			if (hostFlag != 0) {
-				localPlayerId = ((XwaDirectPlay4*)g_netDirectPlayInterface)
-									->lpVtbl->CreateGroup((XwaDirectPlay4*)g_netDirectPlayInterface,
-														  &g_netGroupDplayId, NULL, NULL, 0, 0);
+				localPlayerId = ((XwaDirectPlay4*)g_frontState.netDirectPlay)
+									->lpVtbl->CreateGroup((XwaDirectPlay4*)g_frontState.netDirectPlay,
+														  &g_frontState.netGroupDplayId, NULL, NULL, 0, 0);
 				if (localPlayerId != 0) {
 					goto destroyLocalPlayer;
 				}
-				g_netRuntimeReliablePeerSlots[0].directPlayId = g_netGroupDplayId;
-				g_netSequenceCount = 1;
+				g_frontState.netRuntimeReliablePeerSlots[0].directPlayId = g_frontState.netGroupDplayId;
+				g_frontState.netSequenceCount = 1;
 			}
 
-			g_netPlayerCount = 1;
+			g_frontState.netPlayerCount = 1;
 			Net_RefreshPlayerRoster();
-			g_netDirectPlayRuntimeState.recvQueueWriteIndex = 0;
-			g_netDirectPlayRuntimeState.recvQueueReadIndex = 0;
-			g_netDirectPlayRuntimeState.recvQueueCount = 0;
+			g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+			g_frontState.netRuntimeRecvQueueReadIndex = 0;
+			g_frontState.netRuntimeRecvQueueCount = 0;
 			if (waitForPlayerCount > 0) {
 				while (Net_GetPlayerCount() < waitForPlayerCount) {
 					Net_PumpIncomingPackets();
@@ -362,7 +327,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 				goto sessionStarted;
 			}
 			if (hostFlag != 0) {
-				g_netHostPlayerId = g_netDirectPlayRuntimeState.localPlayer.playerId;
+				g_frontState.netHostPlayerId = g_frontState.netRuntimeLocalPlayer.playerId;
 				goto sessionStarted;
 			}
 			{
@@ -378,57 +343,59 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 				if (packetData != NULL) {
 					unsigned int peerCount;
 
-					g_netHostPlayerId = hostPlayerId;
+					g_frontState.netHostPlayerId = hostPlayerId;
 					memset(&savedHostPeer, 0, sizeof(savedHostPeer));
-					for (slot = 0; slot < g_netSequenceCount; ++slot) {
-						if (g_netRuntimeReliablePeerSlots[slot].directPlayId == hostPlayerId) {
-							savedHostPeer = g_netRuntimeReliablePeerSlots[slot];
+					for (slot = 0; slot < g_frontState.netSequenceCount; ++slot) {
+						if (g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId == hostPlayerId) {
+							savedHostPeer = g_frontState.netRuntimeReliablePeerSlots[slot];
 							break;
 						}
 					}
 
 					rosterPacket = (const NetRosterSyncPacket*)packetData;
 					peerCount = rosterPacket->peerCount;
-					g_netSequenceCount = peerCount;
+					g_frontState.netSequenceCount = peerCount;
 					hostTimestamp = rosterPacket->hostTimestamp;
 					for (slot = 0; slot < peerCount; ++slot) {
-						g_netRuntimeReliablePeerSlots[slot].directPlayId =
+						g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId =
 							rosterPacket->peers[slot].directPlayId;
-						g_netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelA =
+						g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelA =
 							rosterPacket->peers[slot].prevRecvSeqChannelA;
-						g_netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelB =
+						g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelB =
 							rosterPacket->peers[slot].prevRecvSeqChannelB;
-						g_netRuntimeReliablePeerSlots[slot].recvSeqChannelA =
+						g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA =
 							rosterPacket->peers[slot].recvSeqChannelA;
-						g_netRuntimeReliablePeerSlots[slot].recvSeqChannelB =
+						g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelB =
 							rosterPacket->peers[slot].recvSeqChannelB;
-						g_netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault = 127;
-						g_netRuntimeReliablePeerSlots[slot].recvSeqDefault = 127;
-						g_netRuntimeReliablePeerSlots[slot].sendSeq = 0;
-						g_netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
-						g_netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
-						g_netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
-						g_netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();
-						peerCount = g_netSequenceCount;
+						g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault = 127;
+						g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault = 127;
+						g_frontState.netRuntimeReliablePeerSlots[slot].sendSeq = 0;
+						g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
+						g_frontState.netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
+						g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
+						g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();
+						peerCount = g_frontState.netSequenceCount;
 					}
 
 					if (savedHostPeer.directPlayId != 0) {
 						for (slot = 0; slot < peerCount; ++slot) {
-							if (g_netHostPlayerId == g_netRuntimeReliablePeerSlots[slot].directPlayId) {
-								g_netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault =
+							if (g_frontState.netHostPlayerId ==
+								g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId) {
+								g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault =
 									savedHostPeer.prevRecvSeqDefault;
-								g_netRuntimeReliablePeerSlots[slot].recvSeqDefault =
+								g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault =
 									savedHostPeer.recvSeqDefault;
-								g_netRuntimeReliablePeerSlots[slot].sendSeq = savedHostPeer.sendSeq;
-								memcpy(&g_netRuntimeReliablePeerSlots[slot].lastPiggybackType,
+								g_frontState.netRuntimeReliablePeerSlots[slot].sendSeq =
+									savedHostPeer.sendSeq;
+								memcpy(&g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType,
 									   &savedHostPeer.lastPiggybackType, savedHostPeer.piggybackLength);
-								g_netRuntimeReliablePeerSlots[slot].piggybackLength =
+								g_frontState.netRuntimeReliablePeerSlots[slot].piggybackLength =
 									savedHostPeer.piggybackLength;
-								g_netRuntimeReliablePeerSlots[slot].lastActivityMs =
+								g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs =
 									savedHostPeer.lastActivityMs;
-								g_netRuntimeReliablePeerSlots[slot].lastKeepaliveMs =
+								g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs =
 									savedHostPeer.lastKeepaliveMs;
-								peerCount = g_netSequenceCount;
+								peerCount = g_frontState.netSequenceCount;
 							}
 						}
 					}
@@ -436,22 +403,22 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 					ackPacket[0] = 54;
 					ackPacket[1] = hostTimestamp;
 					memset(&ackPacket[2], 0, 3 * sizeof(ackPacket[0]));
-					Net_SendDirectPlayPacket(g_netHostPlayerId, ackPacket, 20, 0);
+					Net_SendDirectPlayPacket(g_frontState.netHostPlayerId, ackPacket, 20, 0);
 					goto sessionStarted;
 				}
 
 			destroyLocalPlayer:
-				((XwaDirectPlay4*)g_netDirectPlayInterface)
-					->lpVtbl->DestroyPlayer((XwaDirectPlay4*)g_netDirectPlayInterface,
-											g_netDirectPlayRuntimeState.localPlayer.playerId);
-				((XwaDirectPlay4*)g_netDirectPlayInterface)
-					->lpVtbl->Close((XwaDirectPlay4*)g_netDirectPlayInterface);
-				((XwaDirectPlay4*)g_netDirectPlayInterface)
-					->lpVtbl->Release((XwaDirectPlay4*)g_netDirectPlayInterface);
-				g_netDirectPlayInterface = NULL;
-				if (g_netUnusedComInterface != NULL) {
-					g_netUnusedComInterface->lpVtbl->Release(g_netUnusedComInterface);
-					g_netUnusedComInterface = NULL;
+				((XwaDirectPlay4*)g_frontState.netDirectPlay)
+					->lpVtbl->DestroyPlayer((XwaDirectPlay4*)g_frontState.netDirectPlay,
+											g_frontState.netRuntimeLocalPlayer.playerId);
+				((XwaDirectPlay4*)g_frontState.netDirectPlay)
+					->lpVtbl->Close((XwaDirectPlay4*)g_frontState.netDirectPlay);
+				((XwaDirectPlay4*)g_frontState.netDirectPlay)
+					->lpVtbl->Release((XwaDirectPlay4*)g_frontState.netDirectPlay);
+				g_frontState.netDirectPlay = NULL;
+				if (g_frontState.netUnusedComInterface != NULL) {
+					g_frontState.netUnusedComInterface->lpVtbl->Release(g_frontState.netUnusedComInterface);
+					g_frontState.netUnusedComInterface = NULL;
 				}
 				if (wasBackBufferLocked) {
 					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -480,15 +447,15 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 #endif
 
 // FUNCTION: XWA 0x52EFF0
-int Net_GetLocalPlayerId(void) { return g_netPlayers[0].playerId; }
+int Net_GetLocalPlayerId(void) { return g_frontState.netPlayers[0].playerId; }
 
 // FUNCTION: XWA 0x52DD60
 // Session player count, clamped to a minimum of 1.
 int Net_GetPlayerCount(void) {
-	if (g_netPlayerCount == 0) {
+	if (g_frontState.netPlayerCount == 0) {
 		return 1;
 	}
-	return g_netPlayerCount;
+	return g_frontState.netPlayerCount;
 }
 
 // FUNCTION: XWA 0x52F1B0
@@ -498,7 +465,7 @@ int Net_CountReadyPlayers(void) {
 
 	count = 0;
 	for (i = 0; i < 32; ++i) {
-		if (g_netPlayers[i].readyFlag == 1) {
+		if (g_frontState.netPlayers[i].readyFlag == 1) {
 			++count;
 		}
 	}
@@ -508,8 +475,8 @@ int Net_CountReadyPlayers(void) {
 
 // FUNCTION: XWA 0x52DD40
 NetPlayerInfo* Net_GetPlayerRoster(int* outCount) {
-	*outCount = g_netPlayerCount;
-	return g_netPlayers;
+	*outCount = g_frontState.netPlayerCount;
+	return g_frontState.netPlayers;
 }
 
 // FUNCTION: XWA 0x52FAC0
@@ -536,15 +503,15 @@ int Net_GetPacketDropRateBasisPoints(int playerId) {
 	int droppedPacketCount;
 	int dropRate;
 
-	if (g_netIsHost) {
+	if (g_frontState.netIsHost) {
 		unsigned int slot;
 		int playerIndex;
 
 		slot = Net_AddSequence(playerId);
-		if (slot < g_netSequenceCount && slot < 40) {
-			packetCount = g_netRuntimeReliablePeerSlots[slot].packetCount;
-			droppedPacketCount = g_netRuntimeReliablePeerSlots[slot].packetDropCount +
-								 2 * g_netRuntimeReliablePeerSlots[slot].packetRetryCount;
+		if (slot < g_frontState.netSequenceCount && slot < 40) {
+			packetCount = g_frontState.netRuntimeReliablePeerSlots[slot].packetCount;
+			droppedPacketCount = g_frontState.netRuntimeReliablePeerSlots[slot].packetDropCount +
+								 2 * g_frontState.netRuntimeReliablePeerSlots[slot].packetRetryCount;
 		} else {
 			packetCount = 0;
 			droppedPacketCount = 0;
@@ -601,8 +568,8 @@ int Net_GetPlayerPacketCount(int playerId) {
 	int playerIndex;
 
 	slot = Net_AddSequence(playerId);
-	if (slot < g_netSequenceCount && slot < 40) {
-		packetCount = g_netRuntimeReliablePeerSlots[slot].packetCount;
+	if (slot < g_frontState.netSequenceCount && slot < 40) {
+		packetCount = g_frontState.netRuntimeReliablePeerSlots[slot].packetCount;
 	} else {
 		packetCount = 0;
 	}
@@ -623,8 +590,8 @@ int Net_GetPlayerPacketDropCount(int playerId) {
 	int playerIndex;
 
 	slot = Net_AddSequence(playerId);
-	if (slot < g_netSequenceCount && slot < 40) {
-		dropCount = g_netRuntimeReliablePeerSlots[slot].packetDropCount;
+	if (slot < g_frontState.netSequenceCount && slot < 40) {
+		dropCount = g_frontState.netRuntimeReliablePeerSlots[slot].packetDropCount;
 	} else {
 		dropCount = 0;
 	}
@@ -646,8 +613,8 @@ int Net_GetPlayerPacketRetryCount(int playerId) {
 	int playerIndex;
 
 	slot = Net_AddSequence(playerId);
-	if (slot < g_netSequenceCount && slot < 40) {
-		retryCount = g_netRuntimeReliablePeerSlots[slot].packetRetryCount;
+	if (slot < g_frontState.netSequenceCount && slot < 40) {
+		retryCount = g_frontState.netRuntimeReliablePeerSlots[slot].packetRetryCount;
 	} else {
 		retryCount = 0;
 	}
@@ -665,31 +632,31 @@ int Net_GetPlayerPacketRetryCount(int playerId) {
 NetPlayerInfo* Net_FindPlayer(int playerId) {
 	int playerIndex;
 
-	for (playerIndex = 0; playerIndex < g_netPlayerCount; ++playerIndex) {
-		if (g_netPlayers[playerIndex].playerId == playerId) {
+	for (playerIndex = 0; playerIndex < g_frontState.netPlayerCount; ++playerIndex) {
+		if (g_frontState.netPlayers[playerIndex].playerId == playerId) {
 			break;
 		}
 	}
 
-	if (playerIndex == g_netPlayerCount) {
+	if (playerIndex == g_frontState.netPlayerCount) {
 		return NULL;
 	}
 
-	return &g_netPlayers[playerIndex];
+	return &g_frontState.netPlayers[playerIndex];
 }
 
 // FUNCTION: XWA 0x52F000
 int Net_MarkPlayerReadyNoLock(int playerId) {
 	int playerIndex;
 
-	for (playerIndex = 0; playerIndex < g_netPlayerCount; ++playerIndex) {
-		if (g_netPlayers[playerIndex].playerId == playerId) {
+	for (playerIndex = 0; playerIndex < g_frontState.netPlayerCount; ++playerIndex) {
+		if (g_frontState.netPlayers[playerIndex].playerId == playerId) {
 			break;
 		}
 	}
 
-	if (playerIndex != g_netPlayerCount) {
-		g_netPlayers[playerIndex].readyFlag = 1;
+	if (playerIndex != g_frontState.netPlayerCount) {
+		g_frontState.netPlayers[playerIndex].readyFlag = 1;
 	}
 
 	return playerIndex;
@@ -700,27 +667,27 @@ int Net_SetPlayerReady(int playerId) {
 	int wasBackBufferLocked;
 	int playerIndex;
 
-	if (g_netDirectPlayInterface == NULL) {
+	if (g_frontState.netDirectPlay == NULL) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 
-	for (playerIndex = 0; playerIndex < g_netPlayerCount; ++playerIndex) {
-		if (g_netPlayers[playerIndex].playerId == playerId) {
+	for (playerIndex = 0; playerIndex < g_frontState.netPlayerCount; ++playerIndex) {
+		if (g_frontState.netPlayers[playerIndex].playerId == playerId) {
 			break;
 		}
 	}
 
-	if (playerIndex == g_netPlayerCount) {
+	if (playerIndex == g_frontState.netPlayerCount) {
 		if (wasBackBufferLocked) {
 			g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 		}
 		return 0;
 	}
 
-	g_netPlayers[playerIndex].readyFlag = 1;
+	g_frontState.netPlayers[playerIndex].readyFlag = 1;
 	if (wasBackBufferLocked) {
 		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 	}
@@ -770,22 +737,23 @@ static void Net_QueueKeepaliveRecord(int directPlayId, uint32_t opcode, uint8_t 
 int Net_UpdateKeepaliveSequences(void) {
 	uint32_t tickNow;
 
-	if (g_netIsHost) {
+	if (g_frontState.netIsHost) {
 		unsigned int playerIdx;
 
 		for (playerIdx = 0; playerIdx < 32u; ++playerIdx) {
 			int playerId;
 
-			playerId = g_netPlayers[playerIdx].playerId;
+			playerId = g_frontState.netPlayers[playerIdx].playerId;
 			if (playerId != 0 && playerId != g_netSessionState.localDplayId &&
-				playerId != g_netSessionState.groupDplayId && g_netPlayers[playerIdx].readyFlag != 0) {
+				playerId != g_netSessionState.groupDplayId &&
+				g_frontState.netPlayers[playerIdx].readyFlag != 0) {
 				unsigned int slot;
 
 				slot = Net_AddSequence(playerId);
-				if (slot < g_netSequenceCount) {
+				if (slot < g_frontState.netSequenceCount) {
 					NetReliablePeerSlot* peer;
 
-					peer = &g_netRuntimeReliablePeerSlots[slot];
+					peer = &g_frontState.netRuntimeReliablePeerSlots[slot];
 					tickNow = GetTickCount();
 					if (tickNow - peer->lastKeepaliveMs > 0xafc8u) {
 						uint32_t packet;
@@ -806,15 +774,15 @@ int Net_UpdateKeepaliveSequences(void) {
 		unsigned int slot;
 
 		slot = Net_AddSequence(g_netSessionState.hostDplayId);
-		if (slot >= g_netSequenceCount) {
+		if (slot >= g_frontState.netSequenceCount) {
 			return 0;
 		}
 
 		tickNow = GetTickCount();
-		if (tickNow - g_netRuntimeReliablePeerSlots[slot].lastKeepaliveMs > 0xafc8u) {
+		if (tickNow - g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs > 0xafc8u) {
 			NetReliablePeerSlot* peer;
 
-			peer = &g_netRuntimeReliablePeerSlots[slot];
+			peer = &g_frontState.netRuntimeReliablePeerSlots[slot];
 			peer->lastKeepaliveMs = GetTickCount();
 			Net_QueueKeepaliveRecord(g_netSessionState.hostDplayId, 70, 0,
 									 Net_IncrementSeq7(&peer->recvSeqChannelA));
@@ -850,7 +818,7 @@ void Net_ShutdownDirectPlaySessionForQuit(void) {
 }
 
 // FUNCTION: XWA 0x52DD80
-int Net_IsHost(void) { return g_netIsHost; }
+int Net_IsHost(void) { return g_frontState.netIsHost; }
 
 // FUNCTION: XWA 0x52DD90
 int Net_HasQueuedPacketTypeOrBacklog(int packetType) {
@@ -858,29 +826,29 @@ int Net_HasQueuedPacketTypeOrBacklog(int packetType) {
 	int queueIndex;
 	int remaining;
 
-	if (g_netDirectPlayInterface != 0) {
-		wasBackBufferLocked = g_backBufferLocked;
+	if (g_frontState.netDirectPlay != 0) {
+		wasBackBufferLocked = g_frontState.backBufferLocked;
 		FrontendDisplay_UnlockBackBuffer();
 		Net_PumpIncomingPackets();
-		if (g_netDirectPlayRuntimeState.recvQueueCount > 512) {
+		if (g_frontState.netRuntimeRecvQueueCount > 512) {
 			if (wasBackBufferLocked) {
 				g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 			}
 			return 1;
 		}
 
-		queueIndex = g_netDirectPlayRuntimeState.recvQueueReadIndex;
-		remaining = g_netDirectPlayRuntimeState.recvQueueCount;
+		queueIndex = g_frontState.netRuntimeRecvQueueReadIndex;
+		remaining = g_frontState.netRuntimeRecvQueueCount;
 		while (remaining > 0) {
 			int directPlayId;
 
-			directPlayId = g_netDirectPlayRuntimeState.recvQueue[queueIndex].directPlayId;
+			directPlayId = g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId;
 #ifdef XWA_MODERN
 			if (directPlayId != 0 &&
-				Aeron_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) == packetType) {
+				Aeron_ReadI32Le(g_frontState.netRuntimeRecvQueue[queueIndex].payload) == packetType) {
 #else
 			if (directPlayId != 0 &&
-				*(const int32_t*)g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload == packetType) {
+				*(const int32_t*)g_frontState.netRuntimeRecvQueue[queueIndex].payload == packetType) {
 #endif
 				if (wasBackBufferLocked) {
 					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -906,29 +874,29 @@ int Net_HasQueuedJoinRequestOrBacklog(void) {
 	int queueIndex;
 	int remaining;
 
-	if (g_netDirectPlayInterface != 0) {
-		wasBackBufferLocked = g_backBufferLocked;
+	if (g_frontState.netDirectPlay != 0) {
+		wasBackBufferLocked = g_frontState.backBufferLocked;
 		FrontendDisplay_UnlockBackBuffer();
 		Net_PumpIncomingPackets();
-		if (g_netDirectPlayRuntimeState.recvQueueCount > 512) {
+		if (g_frontState.netRuntimeRecvQueueCount > 512) {
 			if (wasBackBufferLocked) {
 				g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 			}
 			return 1;
 		}
 
-		queueIndex = g_netDirectPlayRuntimeState.recvQueueReadIndex;
-		remaining = g_netDirectPlayRuntimeState.recvQueueCount;
+		queueIndex = g_frontState.netRuntimeRecvQueueReadIndex;
+		remaining = g_frontState.netRuntimeRecvQueueCount;
 		while (remaining > 0) {
 			int directPlayId;
 
-			directPlayId = g_netDirectPlayRuntimeState.recvQueue[queueIndex].directPlayId;
+			directPlayId = g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId;
 #ifdef XWA_MODERN
 			if (directPlayId == 0 &&
-				Aeron_ReadI32Le(g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload) == 3) {
+				Aeron_ReadI32Le(g_frontState.netRuntimeRecvQueue[queueIndex].payload) == 3) {
 #else
 			if (directPlayId == 0 &&
-				*(const int32_t*)g_netDirectPlayRuntimeState.recvQueue[queueIndex].payload == 3) {
+				*(const int32_t*)g_frontState.netRuntimeRecvQueue[queueIndex].payload == 3) {
 #endif
 				if (wasBackBufferLocked) {
 					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -1020,7 +988,7 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 	int sendResult;
 
 	sendResult = 0;
-	if (g_netDirectPlayInterface == NULL) {
+	if (g_frontState.netDirectPlay == NULL) {
 		return 1;
 	}
 
@@ -1061,30 +1029,30 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 		++compactSize;
 	}
 
-	if (destPlayerId != g_netDirectPlayRuntimeState.localPlayer.playerId) {
-		sendResult = ((XwaDirectPlay4*)g_netDirectPlayInterface)
-						 ->lpVtbl->Send((XwaDirectPlay4*)g_netDirectPlayInterface,
-										g_netDirectPlayRuntimeState.localPlayer.playerId, destPlayerId, 0,
+	if (destPlayerId != g_frontState.netRuntimeLocalPlayer.playerId) {
+		sendResult = ((XwaDirectPlay4*)g_frontState.netDirectPlay)
+						 ->lpVtbl->Send((XwaDirectPlay4*)g_frontState.netDirectPlay,
+										g_frontState.netRuntimeLocalPlayer.playerId, destPlayerId, 0,
 										compactPacket, (uint32_t)compactSize);
-	} else if (g_netDirectPlayRuntimeState.recvQueueCount < 1024) {
-		memcpy(g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].payload,
-			   packet, packetSize);
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].directPlayId =
-			g_netDirectPlayRuntimeState.localPlayer.playerId;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].payloadSize =
+	} else if (g_frontState.netRuntimeRecvQueueCount < 1024) {
+		memcpy(g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload, packet,
+			   packetSize);
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].directPlayId =
+			g_frontState.netRuntimeLocalPlayer.playerId;
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payloadSize =
 			(int32_t)packetSize;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].packetClass =
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass =
 			(uint8_t)sequenceMode;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].sequenceByte =
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].sequenceByte =
 			(uint8_t)sequenceId;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].queuedFlag = 1;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].aux = 0;
-		g_netDirectPlayRuntimeState.recvQueue[g_netDirectPlayRuntimeState.recvQueueWriteIndex].meta0 = 0;
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag = 1;
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].aux = 0;
+		g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].meta0 = 0;
 
-		++g_netDirectPlayRuntimeState.recvQueueCount;
-		++g_netDirectPlayRuntimeState.recvQueueWriteIndex;
-		if (g_netDirectPlayRuntimeState.recvQueueWriteIndex >= 1024) {
-			g_netDirectPlayRuntimeState.recvQueueWriteIndex = 0;
+		++g_frontState.netRuntimeRecvQueueCount;
+		++g_frontState.netRuntimeRecvQueueWriteIndex;
+		if (g_frontState.netRuntimeRecvQueueWriteIndex >= 1024) {
+			g_frontState.netRuntimeRecvQueueWriteIndex = 0;
 		}
 	}
 
@@ -1094,12 +1062,12 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 // FUNCTION: XWA 0x52EFE0
 int Net_GetHostPlayerId(void) {
 #ifdef XWA_MODERN
-	/* TODO: The original returns g_netHostPlayerId. Check what the callers
+	/* TODO: The original returns g_frontState.netHostPlayerId. Check what the callers
 	   need without a network session before doing the same here: skirmish
 	   gives the first roster player ID 1 and doesn't set the host ID. */
 	return g_mpRoster[0].playerId;
 #else
-	return g_netHostPlayerId;
+	return g_frontState.netHostPlayerId;
 #endif
 }
 
@@ -1122,29 +1090,29 @@ unsigned int Net_AddSequence(int directPlayId) {
 	unsigned int slot;
 	char debugMessage[256];
 
-	for (slot = 0; slot < g_netSequenceCount; ++slot) {
-		if (g_netRuntimeReliablePeerSlots[slot].directPlayId == directPlayId) {
+	for (slot = 0; slot < g_frontState.netSequenceCount; ++slot) {
+		if (g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId == directPlayId) {
 			return slot;
 		}
 	}
 
-	if (slot == g_netSequenceCount && slot < 40u) {
-		g_netRuntimeReliablePeerSlots[slot].directPlayId = directPlayId;
-		g_netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault = 127;
-		g_netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelA = 127;
-		g_netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelB = 127;
-		g_netRuntimeReliablePeerSlots[slot].recvSeqDefault = 127;
-		g_netRuntimeReliablePeerSlots[slot].recvSeqChannelA = 127;
-		g_netRuntimeReliablePeerSlots[slot].recvSeqChannelB = 127;
-		g_netRuntimeReliablePeerSlots[slot].sendSeq = 0;
-		g_netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
-		g_netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
-		g_netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
-		g_netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();
-		g_netRuntimeReliablePeerSlots[slot].packetCount = 0;
-		g_netRuntimeReliablePeerSlots[slot].packetDropCount = 0;
-		g_netRuntimeReliablePeerSlots[slot].packetRetryCount = 0;
-		++g_netSequenceCount;
+	if (slot == g_frontState.netSequenceCount && slot < 40u) {
+		g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId = directPlayId;
+		g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelA = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqChannelB = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelB = 127;
+		g_frontState.netRuntimeReliablePeerSlots[slot].sendSeq = 0;
+		g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
+		g_frontState.netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
+		g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
+		g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();
+		g_frontState.netRuntimeReliablePeerSlots[slot].packetCount = 0;
+		g_frontState.netRuntimeReliablePeerSlots[slot].packetDropCount = 0;
+		g_frontState.netRuntimeReliablePeerSlots[slot].packetRetryCount = 0;
+		++g_frontState.netSequenceCount;
 		sprintf(debugMessage, "SAdding new net sequence %u\n", (unsigned int)directPlayId);
 	}
 
@@ -1159,13 +1127,13 @@ int Net_CheckAndRecordIncomingSequence(int playerId, int sequenceId, int useChan
 	int recvSeq;
 	int delta;
 
-	oldSequenceCount = g_netSequenceCount;
+	oldSequenceCount = g_frontState.netSequenceCount;
 	slot = Net_AddSequence(playerId);
-	if (oldSequenceCount != g_netSequenceCount || slot >= 40u) {
+	if (oldSequenceCount != g_frontState.netSequenceCount || slot >= 40u) {
 		return 0;
 	}
 
-	peer = &g_netRuntimeReliablePeerSlots[slot];
+	peer = &g_frontState.netRuntimeReliablePeerSlots[slot];
 	if (useChannel0) {
 		recvSeq = peer->recvSeqChannelA;
 	} else if (useChannel2) {
@@ -1196,9 +1164,9 @@ int Net_SetPlayerNameWithLockGuard(int playerId, const char* longName, const cha
 	int wasBackBufferLocked;
 	HRESULT result;
 
-	wasBackBufferLocked = g_backBufferLocked;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
-	dplay = (XwaDirectPlay4*)g_netDirectPlayInterface;
+	dplay = (XwaDirectPlay4*)g_frontState.netDirectPlay;
 	if (dplay == NULL) {
 		return 0;
 	}

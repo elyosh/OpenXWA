@@ -12,6 +12,7 @@
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/input/dinput.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
@@ -292,7 +293,7 @@ static void FlightDisplay_DetachFrontendModalSurfaces(void) {
 #ifdef XWA_MODERN
 static void FlightDisplay_ArmFrontendModalClock(void) {
 	g_flightFrontendModalNextFrameElapsedUs =
-		XwaTime_GetElapsedUs() + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frameIntervalMs);
+		XwaTime_GetElapsedUs() + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
 }
 #endif
 
@@ -314,7 +315,7 @@ static FrontendScreenModalStatus FlightDisplay_PumpFrontendModalFrame(void) {
 			return modalStatus;
 		}
 		g_flightFrontendModalNextFrameElapsedUs =
-			nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frameIntervalMs);
+			nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
 #endif
 		modalStatus = FrontendScreen_TickModal();
 	}

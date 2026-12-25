@@ -29,10 +29,7 @@ typedef int (*FileGlobCallback)(void* userdata, const XwaFileEntry* entry);
 #endif
 
 extern int g_openFileCount;
-extern char g_installPath[256];
-extern char g_startupParentPath[256];
 extern char FileName[256];
-extern char g_cdDriveLetter;
 extern XwaFile* g_stream;
 extern int16_t g_fileReadAbortFlag;
 extern int g_fileFatalErrorPending;

@@ -14,6 +14,7 @@
 #include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_debrief.h"
 #include "xwa/frontend/mission_setup.h"
@@ -254,9 +255,9 @@ static int screens_listed_layout(XwaScreenId screen) {
  * below them. */
 static int screens_stack_layout(int index, XwaScreenId* shown) {
 	for (; index >= 0; index--) {
-		const XwaScreenId screen =
-			screens_find(index == g_screenRunIndex && g_screenRunUpdate ? g_screenRunUpdate
-																		: g_screenStates[index].updateFn);
+		const XwaScreenId screen = screens_find(index == g_screenRunIndex && g_screenRunUpdate
+													? g_screenRunUpdate
+													: g_frontState.screenStates[index].updateFn);
 		int layout;
 
 		if (screen == SCREEN_NONE) {
@@ -308,8 +309,8 @@ static int screens_background_layout(void) {
 }
 
 void XwaFrontendScreens_NoteRun(void) {
-	g_screenRunIndex = g_screenStackTop;
-	g_screenRunUpdate = g_screenStates[g_screenStackTop].updateFn;
+	g_screenRunIndex = g_frontState.screenStackTop;
+	g_screenRunUpdate = g_frontState.screenStates[g_frontState.screenStackTop].updateFn;
 	g_screenFrames++;
 }
 
@@ -339,7 +340,8 @@ XwaFrontendLayout XwaFrontendScreens_Layout(void) {
 			layout = g_screenDefault;
 		}
 	} else {
-		layout = screens_stack_layout(g_screenRunIndex < 0 ? g_screenStackTop : g_screenRunIndex, &shown);
+		layout = screens_stack_layout(g_screenRunIndex < 0 ? g_frontState.screenStackTop : g_screenRunIndex,
+									  &shown);
 	}
 	/* The layout of the background image replaces the screen's layout. */
 	if (background >= 0) {

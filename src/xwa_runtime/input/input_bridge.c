@@ -8,6 +8,7 @@
 #include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_input.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/render/renderer.h"
 #include "xwa_runtime/input/capture.h"
 #include "xwa_runtime/input/controller_mapping.h"
@@ -29,10 +30,6 @@ enum {
 	XWA_KEY_ESCAPE = 0x1b,
 };
 
-// GLOBAL: XWA 0x9F6882
-unsigned char g_mouseLeftDown = 0;
-// GLOBAL: XWA 0x9F6883
-unsigned char g_mouseRightDown = 0;
 
 static XwaKeyboardRoute g_keyboardRoute;
 static bool g_keyboardSuppressed;
@@ -101,12 +98,13 @@ void XwaInputBridge_UpdateFrontendMouse(const AeronInputSnapshot* input) {
 	/* While the options window has the input, the frontend cursor stays where
 	   it is, so nothing behind the window reacts to the mouse. */
 	if (XwaInput_IsCaptured()) {
-		g_mouseLeftDown = 0;
-		g_mouseRightDown = 0;
+		g_frontState.mouseLeftDown = 0;
+		g_frontState.mouseRightDown = 0;
 		return;
 	}
 
-	insideClassic = XwaPresentation_ToClassic(input->mouse.x, input->mouse.y, &g_mouseX, &g_mouseY);
+	insideClassic =
+		XwaPresentation_ToClassic(input->mouse.x, input->mouse.y, &g_frontState.mouseX, &g_frontState.mouseY);
 
 	buttons = input->has_focus && input->mouse.inside_content && insideClassic
 				  ? XwaInput_FilterMouseButtons(input->mouse.buttons)
@@ -118,25 +116,25 @@ void XwaInputBridge_UpdateFrontendMouse(const AeronInputSnapshot* input) {
 						? XwaInput_FilterMouseButtons(input->mouse.double_clicked_buttons)
 						: 0;
 
-	g_mouseLeftDown = (buttons & AERON_MOUSE_BUTTON_LEFT) != 0;
-	g_mouseRightDown = (buttons & AERON_MOUSE_BUTTON_RIGHT) != 0;
+	g_frontState.mouseLeftDown = (buttons & AERON_MOUSE_BUTTON_LEFT) != 0;
+	g_frontState.mouseRightDown = (buttons & AERON_MOUSE_BUTTON_RIGHT) != 0;
 
 	if (released & AERON_MOUSE_BUTTON_LEFT) {
-		g_mouseClickLatch.leftClick = 1;
+		g_frontState.mouseClickLatch.leftClick = 1;
 	}
 
 	if (released & AERON_MOUSE_BUTTON_RIGHT) {
-		g_mouseClickLatch.rightClick = 1;
+		g_frontState.mouseClickLatch.rightClick = 1;
 	}
 
 	if (doubleClicked & AERON_MOUSE_BUTTON_LEFT) {
-		g_mouseClickLatch.leftDblClick = 1;
+		g_frontState.mouseClickLatch.leftDblClick = 1;
 	}
 }
 
 static void XwaInputBridge_SetFrontendKey(unsigned int key, int down) {
-	if (key < sizeof(KeyState)) {
-		KeyState[key] = down ? XWA_KEY_DOWN : 0;
+	if (key < sizeof(g_frontState.keyState)) {
+		g_frontState.keyState[key] = down ? XWA_KEY_DOWN : 0;
 	}
 }
 
@@ -148,20 +146,20 @@ static void XwaInputBridge_SetFrontendKeyPair(unsigned int keyA, unsigned int ke
 static void XwaInputBridge_AppendFrontendChar(unsigned char ch) {
 	int nextIndex;
 
-	nextIndex = g_charWriteIdx + 1;
+	nextIndex = g_frontState.charWriteIdx + 1;
 	if (nextIndex == 1024) {
 		nextIndex = 0;
 	}
 
-	if (nextIndex == g_charReadIdx) {
-		++g_charReadIdx;
-		if (g_charReadIdx == 1024) {
-			g_charReadIdx = 0;
+	if (nextIndex == g_frontState.charReadIdx) {
+		++g_frontState.charReadIdx;
+		if (g_frontState.charReadIdx == 1024) {
+			g_frontState.charReadIdx = 0;
 		}
 	}
 
-	g_charRingBuffer[g_charWriteIdx] = ch;
-	g_charWriteIdx = nextIndex;
+	g_frontState.charRingBuffer[g_frontState.charWriteIdx] = ch;
+	g_frontState.charWriteIdx = nextIndex;
 }
 
 static unsigned int XwaInputBridge_MapAeronKeyToVirtualKey(int key) {
@@ -254,7 +252,7 @@ static unsigned int XwaInputBridge_MapAeronKeyToVirtualKey(int key) {
 static void XwaInputBridge_UpdateFrontendKeyState(const AeronInputSnapshot* input) {
 	int key;
 
-	memset(KeyState, 0, sizeof(KeyState));
+	memset(g_frontState.keyState, 0, sizeof(g_frontState.keyState));
 	if (!input->has_focus || XwaInput_IsCaptured()) {
 		return;
 	}

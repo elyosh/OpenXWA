@@ -7,6 +7,7 @@
 #include "aeron/log.h"
 #include "xwa/assets/model_texture.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_screens.h"
@@ -821,7 +822,7 @@ int XwaFrontendGeometry_ResourceHasGeometry(const char* name) {
 	if (index == -1) {
 		return 0;
 	}
-	desc = g_resourceTable[index].desc;
+	desc = g_frontState.resourceTable[index].desc;
 	if (desc->atlasBaseIndex != 0) {
 		return XwaFrontendGeometry_FindGroup(desc->atlasGroupId) != NULL;
 	}

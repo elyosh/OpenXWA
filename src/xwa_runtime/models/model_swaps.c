@@ -3,6 +3,7 @@
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "xwa/frontend/frontend_screen.h"
+#include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/tech_library.h"
 #include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/model_source.h"
@@ -25,8 +26,9 @@ static int s_loadCount;
 
 /* The tech room shows every model as it is. */
 static int ModelSwaps_Active(void) {
-	return s_swapCount != 0 && !(g_screenStackTop >= 0 && g_screenStackTop < FRONTEND_SCREEN_MAX_STACK &&
-								 g_screenStates[g_screenStackTop].updateFn == TechLibrary_Update);
+	return s_swapCount != 0 &&
+		   !(g_frontState.screenStackTop >= 0 && g_frontState.screenStackTop < FRONTEND_SCREEN_MAX_STACK &&
+			 g_frontState.screenStates[g_frontState.screenStackTop].updateFn == TechLibrary_Update);
 }
 
 static const ModelSwap* ModelSwaps_Find(const char* source) {
