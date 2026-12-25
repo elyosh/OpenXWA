@@ -51,14 +51,7 @@ typedef struct MissionListEntry {
 	int lockedFlag;
 } MissionListEntry;
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_PACKED_STRUCT
-#else
-#define XWA_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_PACKED_STRUCT CombatSimSlot {
+typedef struct CombatSimSlot {
 	int16_t fgIndex;
 	uint16_t craftType;
 	int32_t ownerPlayerId;
@@ -73,7 +66,7 @@ typedef struct XWA_PACKED_STRUCT CombatSimSlot {
 	uint8_t primaryFg;
 } CombatSimSlot;
 
-typedef struct XWA_PACKED_STRUCT CombatSimLoadoutOptions {
+typedef struct CombatSimLoadoutOptions {
 	int32_t warheadOptions[10];
 	int32_t warheadOptionCount;
 	int32_t selectedWarheadOption;
@@ -97,7 +90,9 @@ typedef struct XWA_PACKED_STRUCT CombatSimLoadoutOptions {
 typedef char xwa_combat_sim_slot_size[(sizeof(CombatSimSlot) == 0x14) ? 1 : -1];
 typedef char xwa_combat_sim_loadout_options_size[(sizeof(CombatSimLoadoutOptions) == 0x114) ? 1 : -1];
 
-typedef struct XWA_PACKED_STRUCT PilotMission {
+/* The pilot file, which films also contain. */
+#pragma pack(push, 1)
+typedef struct PilotMission {
 	int m00;
 	int numberTimesFlown;
 	int firstPlaceCount;
@@ -112,7 +107,7 @@ typedef struct XWA_PACKED_STRUCT PilotMission {
 	unsigned int bestBonus;
 } PilotMission;
 
-typedef struct XWA_PACKED_STRUCT PilotStats {
+typedef struct PilotStats {
 	int totalScorePerMT[3];
 	int totalMissionsPlayedPerMT[3];
 	int totalKillsPerMT[3];
@@ -139,7 +134,7 @@ typedef struct XWA_PACKED_STRUCT PilotStats {
 	int killedByAIRatingPerMT[3][6];
 } PilotStats;
 
-typedef struct XWA_PACKED_STRUCT PilotNetworkPlayer {
+typedef struct PilotNetworkPlayer {
 	char formalName[14];
 	char friendlyName[14];
 	int flightGroupId;
@@ -167,7 +162,7 @@ typedef char
 	pilot_network_player_direct_play_id_offset[(offsetof(PilotNetworkPlayer, directPlayId) == 0x24) ? 1 : -1];
 typedef char pilot_network_player_m60_offset[(offsetof(PilotNetworkPlayer, m60) == 0x60) ? 1 : -1];
 
-typedef struct XWA_PACKED_STRUCT PilotTeam {
+typedef struct PilotTeam {
 	int missionScore;
 	int isMissionCompleted;
 	int m08;
@@ -177,7 +172,7 @@ typedef struct XWA_PACKED_STRUCT PilotTeam {
 	int killsAssist;
 } PilotTeam;
 
-typedef struct XWA_PACKED_STRUCT PilotFaction {
+typedef struct PilotFaction {
 	int totalMissionsPlayedCount;
 	int team;
 	int missionDirectoryId;
@@ -197,7 +192,7 @@ typedef struct XWA_PACKED_STRUCT PilotFaction {
 	PilotStats stats;
 } PilotFaction;
 
-typedef struct XWA_PACKED_STRUCT PilotData {
+typedef struct PilotData {
 	char name[14];
 	int totalScore;
 	char gap_seek8[8];
@@ -254,12 +249,13 @@ typedef struct XWA_PACKED_STRUCT PilotData {
 	int meleeMissionIndex;
 	uint8_t hangarType;
 } PilotData;
-
-#if defined(_MSC_VER)
 #pragma pack(pop)
-#endif
 
-#undef XWA_PACKED_STRUCT
+typedef char pilot_mission_size[(sizeof(PilotMission) == 0x30) ? 1 : -1];
+typedef char pilot_stats_size[(sizeof(PilotStats) == 0x4E6C) ? 1 : -1];
+typedef char pilot_team_size[(sizeof(PilotTeam) == 0x1C) ? 1 : -1];
+typedef char pilot_faction_size[(sizeof(PilotFaction) == 0x4F44) ? 1 : -1];
+typedef char pilot_data_size[(sizeof(PilotData) == 0x2520C) ? 1 : -1];
 
 extern MissionListEntry* g_missionList;
 extern int g_missionCount;

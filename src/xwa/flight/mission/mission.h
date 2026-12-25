@@ -12,19 +12,12 @@
 extern "C" {
 #endif
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
 typedef struct XwaMissionFlightGroup {
 	XwaFlightGroup fg;
 	int playerOwnerIdx;
 } XwaMissionFlightGroup;
 #pragma pack(pop)
-#else
-typedef struct __attribute__((packed)) XwaMissionFlightGroup {
-	XwaFlightGroup fg;
-	int playerOwnerIdx;
-} XwaMissionFlightGroup;
-#endif
 
 typedef char xwa_mission_flight_group_size[(sizeof(XwaMissionFlightGroup) == 0xE42) ? 1 : -1];
 
@@ -38,7 +31,6 @@ typedef struct MissionClock {
 
 typedef char mission_clock_size[(sizeof(MissionClock) == 8) ? 1 : -1];
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
 typedef struct MissionRegionHyperPointTables {
 	Vec3i arrivalPoint[5][5];
@@ -47,14 +39,6 @@ typedef struct MissionRegionHyperPointTables {
 	uint8_t departureRoutePointValid[5][5];
 } MissionRegionHyperPointTables;
 #pragma pack(pop)
-#else
-typedef struct __attribute__((packed)) MissionRegionHyperPointTables {
-	Vec3i arrivalPoint[5][5];
-	uint8_t arrivalPointValid[5][5];
-	Vec3i departureRoutePoint[5][5];
-	uint8_t departureRoutePointValid[5][5];
-} MissionRegionHyperPointTables;
-#endif
 
 typedef char mission_region_hyper_point_tables_size[(sizeof(MissionRegionHyperPointTables) == 650) ? 1 : -1];
 

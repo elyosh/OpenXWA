@@ -74,6 +74,7 @@ typedef struct MobileObjectProximityList {
 	int overflowScore;
 } MobileObjectProximityList;
 
+/* The world state contains these structs with the layout of the exe. */
 #pragma pack(push, 1)
 typedef struct AiOrderScratch {
 	uint8_t completionState[5][4];
@@ -324,6 +325,16 @@ typedef struct CraftData {
 #define XWA_CRAFT_ANIM_FRAME(craft) ((craft)->componentState[49])
 #endif
 
+typedef char ai_order_scratch_size[(sizeof(AiOrderScratch) == 40) ? 1 : -1];
+typedef char ai_controller_size[(sizeof(AiController) == 102) ? 1 : -1];
+typedef char ai_flight_state_size[(sizeof(AiFlightState) == 66) ? 1 : -1];
+typedef char warhead_inventory_entry_size[(sizeof(WarheadInventoryEntry) == 14) ? 1 : -1];
+typedef char turret_aim_state_size[(sizeof(TurretAimState) == 26) ? 1 : -1];
+typedef char warhead_guidance_state_size[(sizeof(WarheadGuidanceState) == 10) ? 1 : -1];
+typedef char mobile_object_char_data_size[(sizeof(MobileObjectCharData) == 114) ? 1 : -1];
+#ifdef _M_IX86
+typedef char craft_data_size[(sizeof(CraftData) == 1017) ? 1 : -1];
+#endif
 typedef char craft_data_ai_heading_state_offset
 	[(offsetof(CraftData, aiFlight) + offsetof(AiFlightState, headingState) == 0xCE) ? 1 : -1];
 typedef char craft_data_ai_enter_flag_offset
@@ -344,7 +355,7 @@ typedef char craft_data_warhead_launcher_cooldown_offset
 	[(offsetof(CraftData, warheadLauncherCooldownTicks) == 0x1D8) ? 1 : -1];
 typedef char craft_data_warhead_lock_ticks_offset[(offsetof(CraftData, warheadLockTicks) == 0x1DC) ? 1 : -1];
 typedef char craft_data_component_state_offset[(offsetof(CraftData, componentState) == 0x22E) ? 1 : -1];
-#ifndef XWA_MODERN
+#ifdef _M_IX86
 typedef char craft_data_mesh_rotation_offset[(offsetof(CraftData, meshRotation) == 0x260) ? 1 : -1];
 typedef char craft_data_component_hp_offset[(offsetof(CraftData, componentHp) == 0x292) ? 1 : -1];
 #endif

@@ -2698,6 +2698,11 @@ typedef struct FlightWorldStatePresenceMobileObject {
 } FlightWorldStatePresenceMobileObject;
 #pragma pack(pop)
 
+typedef char
+	flight_world_state_presence_object_record_size[(sizeof(FlightWorldStatePresenceObjectRecord) == 39) ? 1
+																										: -1];
+typedef char flight_world_state_presence_mobile_object_size
+	[(sizeof(FlightWorldStatePresenceMobileObject) == 229) ? 1 : -1];
 typedef char xwa_flight_presence_object_mobj_offset
 	[(offsetof(FlightWorldStatePresenceObjectRecord, mobj) == 0x23) ? 1 : -1];
 typedef char xwa_flight_presence_mobile_warhead_offset

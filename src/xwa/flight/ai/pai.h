@@ -30,7 +30,6 @@ typedef struct PaiOrderCoord {
 	uint8_t regionIdx;
 } PaiOrderCoord;
 
-#pragma pack(push, 1)
 typedef struct PaiContext {
 	uint32_t aiObjIdx;
 	ObjectRecord* aiSelfObjRecord;
@@ -55,11 +54,10 @@ typedef struct PaiContext {
 	int aiTargetSearchOriginZ;
 	uint8_t aiSelfModelFiresFromFloatHardpoints;
 } PaiContext;
-#pragma pack(pop)
 
 typedef char plan_record_size[(sizeof(PlanRecord) == 0x55) ? 1 : -1];
 typedef char plan_record_data_offset[(offsetof(PlanRecord, dataOffset) == 0x51) ? 1 : -1];
-#if UINTPTR_MAX == 0xffffffffu
+#ifdef _M_IX86
 typedef char pai_context_size[(sizeof(PaiContext) == 0x48) ? 1 : -1];
 typedef char pai_context_plan_cursor_offset[(offsetof(PaiContext, planCursor) == 0x30) ? 1 : -1];
 typedef char

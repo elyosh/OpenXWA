@@ -10,14 +10,12 @@
 extern "C" {
 #endif
 
-#pragma pack(push, 1)
 typedef struct FrontendSoundBufferRecord {
 	char name[64];
 	char fileName[256];
 	IDirectSoundBuffer* buffer;
 	uint8_t priority;
 } FrontendSoundBufferRecord;
-#pragma pack(pop)
 
 typedef struct FrontendSoundVoice {
 	int bufferIndex;

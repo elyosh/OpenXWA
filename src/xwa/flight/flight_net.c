@@ -78,6 +78,7 @@ typedef struct FlightNetTauntPacket {
 
 typedef char flight_net_options_wire_size[(sizeof(FlightNetOptionsWire) == 52) ? 1 : -1];
 typedef char flight_net_options_packet_size[(sizeof(FlightNetOptionsPacket) == 56) ? 1 : -1];
+typedef char flight_net_roster_options_packet_size[(sizeof(FlightNetRosterOptionsPacket) == 424) ? 1 : -1];
 typedef char flight_net_taunt_packet_size[(sizeof(FlightNetTauntPacket) == 288) ? 1 : -1];
 
 // FUNCTION: XWA 0x4EB010

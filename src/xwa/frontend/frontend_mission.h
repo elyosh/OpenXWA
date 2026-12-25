@@ -24,16 +24,11 @@ typedef enum XwaMissionType {
 	XWA_MISSION_TYPE_FAMILY_CAMPAIGN = 7,
 } XwaMissionType;
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
-#define XWA_MISSION_PACKED_STRUCT
-#else
-#define XWA_MISSION_PACKED_STRUCT __attribute__((packed))
-#endif
 
 typedef uint8_t TeamAllegianceByte;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaTrigger {
+typedef struct XwaTrigger {
 	uint8_t condition;
 	uint8_t variableType;
 	uint8_t variable;
@@ -41,14 +36,14 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaTrigger {
 	int16_t parameter;
 } XwaTrigger;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaTriggerPair {
+typedef struct XwaTriggerPair {
 	XwaTrigger triggers[2];
 	uint8_t unused[2];
 	uint8_t t1OrT2;
 	uint8_t ioReserved;
 } XwaTriggerPair;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaWaypoint {
+typedef struct XwaWaypoint {
 	int16_t x;
 	int16_t y;
 	int16_t z;
@@ -63,7 +58,7 @@ typedef enum XwaFlightGroupMissionPoint {
 	XWA_FG_POINT_COUNT = 4,
 } XwaFlightGroupMissionPoint;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaFlightGroupGoalPayload {
+typedef struct XwaFlightGroupGoalPayload {
 	uint8_t argument;
 	uint8_t condition;
 	uint8_t amount;
@@ -73,7 +68,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaFlightGroupGoalPayload {
 	uint8_t activeSequence;
 } XwaFlightGroupGoalPayload;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaGoalFG {
+typedef struct XwaGoalFG {
 	XwaFlightGroupGoalPayload payload;
 	uint8_t reserved[64];
 } XwaGoalFG;
@@ -84,7 +79,7 @@ typedef enum XwaOrderSecondaryTarget {
 	XWA_ORDER_SECONDARY_TARGET_COUNT = 2,
 } XwaOrderSecondaryTarget;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaOrder {
+typedef struct XwaOrder {
 	uint8_t order;
 	uint8_t throttle;
 	uint8_t variable1;
@@ -107,7 +102,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaOrder {
 	uint8_t reserved[64];
 } XwaOrder;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaFlightGroup {
+typedef struct XwaFlightGroup {
 	char name[20];
 	uint8_t enableDesignation;
 	uint8_t enableDesignation2;
@@ -198,7 +193,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaFlightGroup {
 	uint8_t reservedE16[40];
 } XwaFlightGroup;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaMessage {
+typedef struct XwaMessage {
 	char message[80];
 	uint8_t sentToTeam[10];
 	XwaTriggerPair triggers[2];
@@ -214,7 +209,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaMessage {
 	uint8_t ioReserved;
 } XwaMessage;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalGoal {
+typedef struct XwaGlobalGoal {
 	XwaTriggerPair triggerPairs[2];
 	char name[16];
 	uint8_t version;
@@ -226,13 +221,13 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalGoal {
 	uint8_t reserved[65];
 } XwaGlobalGoal;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaRegion {
+typedef struct XwaRegion {
 	char name[64];
 	int32_t id;
 	uint8_t reserved[64];
 } XwaRegion;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalCargo {
+typedef struct XwaGlobalCargo {
 	char name[64];
 	int32_t id;
 	int32_t count;
@@ -243,7 +238,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalCargo {
 	uint8_t reserved[64];
 } XwaGlobalCargo;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalUnit {
+typedef struct XwaGlobalUnit {
 	char name[64];
 	uint8_t leader;
 	uint8_t specialCargoCraft;
@@ -251,7 +246,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaGlobalUnit {
 	uint8_t randomSpecialCraft;
 } XwaGlobalUnit;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaMissionHeaderBody {
+typedef struct XwaMissionHeaderBody {
 	uint8_t legacyTimeLimitMin;
 	uint8_t legacyTimeLimitSec;
 	uint8_t legacyWinType;
@@ -277,13 +272,13 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaMissionHeaderBody {
 	uint8_t reserved[58];
 } XwaMissionHeaderBody;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaMissionHeader {
+typedef struct XwaMissionHeader {
 	uint16_t numFlightGroups;
 	uint16_t numMessages;
 	XwaMissionHeaderBody body;
 } XwaMissionHeader;
 
-typedef struct XWA_MISSION_PACKED_STRUCT XwaTeam {
+typedef struct XwaTeam {
 	char name[16];
 	uint8_t gap_10[8];
 	TeamAllegianceByte allies[10];
@@ -293,8 +288,9 @@ typedef struct XWA_MISSION_PACKED_STRUCT XwaTeam {
 	char voiceIDs[3][20];
 	uint8_t pad_1E4;
 } XwaTeam;
+#pragma pack(pop)
 
-typedef struct XWA_MISSION_PACKED_STRUCT FrontendMissionTextTail {
+typedef struct FrontendMissionTextTail {
 	char fgGoalStrings[192][8][3][64];
 	char globalGoalStrings[10][28][3][64];
 	char orderStrings[192][16][64];
@@ -303,7 +299,7 @@ typedef struct XWA_MISSION_PACKED_STRUCT FrontendMissionTextTail {
 	char missionDescriptionText[4096];
 } FrontendMissionTextTail;
 
-struct XWA_MISSION_PACKED_STRUCT FrontendMission {
+struct FrontendMission {
 	XwaFlightGroup flightGroups[192];
 	XwaMessage messages[64];
 	XwaGlobalGoal globalGoals[10][7];
@@ -365,12 +361,6 @@ XWA_MISSION_STATIC_ASSERT(xwa_frontend_mission_text_tail_offset,
 						  offsetof(FrontendMission, textTail) == 0xB2EC0);
 
 #undef XWA_MISSION_STATIC_ASSERT
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-
-#undef XWA_MISSION_PACKED_STRUCT
 
 /* Converts a delay of the version 17 mission format to the version 18 format.
    The original has no separate function for this: the code is repeated at each use, in two source files. */

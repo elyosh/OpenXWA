@@ -99,14 +99,8 @@ void ImWriteBE32(unsigned char* p, int value) {
 	*p++ = (unsigned char)(value & 0xff);
 }
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
-#define IM_SOUND_PACKED
-#else
-#define IM_SOUND_PACKED __attribute__((packed))
-#endif
-
-typedef struct IM_SOUND_PACKED ImIndySoundHeader {
+typedef struct ImIndySoundHeader {
 	char tag[6];
 	int sampleRate;
 	int bitsPerSample;
@@ -115,7 +109,7 @@ typedef struct IM_SOUND_PACKED ImIndySoundHeader {
 	int syncSize;
 } ImIndySoundHeader;
 
-typedef struct IM_SOUND_PACKED ImWaveFormatChunk {
+typedef struct ImWaveFormatChunk {
 	int size;
 	short formatTag;
 	short channels;
@@ -125,26 +119,26 @@ typedef struct IM_SOUND_PACKED ImWaveFormatChunk {
 	short bitsPerSample;
 } ImWaveFormatChunk;
 
-typedef struct IM_SOUND_PACKED ImLittleEndianChunk {
+typedef struct ImLittleEndianChunk {
 	char tag[4];
 	int size;
 } ImLittleEndianChunk;
 
-typedef struct IM_SOUND_PACKED ImMcmpHeader {
+typedef struct ImMcmpHeader {
 	char tag[4];
 	unsigned short blockCount;
 } ImMcmpHeader;
 
-typedef struct IM_SOUND_PACKED ImBigEndianValue {
+typedef struct ImBigEndianValue {
 	unsigned int value;
 } ImBigEndianValue;
 
-typedef struct IM_SOUND_PACKED ImBigEndianChunk {
+typedef struct ImBigEndianChunk {
 	char tag[4];
 	unsigned int size;
 } ImBigEndianChunk;
 
-typedef struct IM_SOUND_PACKED ImImusHeader {
+typedef struct ImImusHeader {
 	char tag[4];
 	unsigned int fileSize;
 	char mapTag[4];
@@ -152,13 +146,13 @@ typedef struct IM_SOUND_PACKED ImImusHeader {
 	char formatTag[4];
 } ImImusHeader;
 
-typedef struct IM_SOUND_PACKED ImImusFormat {
+typedef struct ImImusFormat {
 	unsigned int bitsPerSample;
 	unsigned int sampleRate;
 	unsigned int channels;
 } ImImusFormat;
 
-typedef struct IM_SOUND_PACKED ImAiffCommonChunk {
+typedef struct ImAiffCommonChunk {
 	unsigned int size;
 	unsigned char channelsHigh;
 	unsigned char channels;
@@ -168,11 +162,17 @@ typedef struct IM_SOUND_PACKED ImAiffCommonChunk {
 	unsigned char sampleRateExponentHigh;
 	unsigned char sampleRateExponent;
 } ImAiffCommonChunk;
-
-#if defined(_MSC_VER)
 #pragma pack(pop)
-#endif
-#undef IM_SOUND_PACKED
+
+typedef char im_indy_sound_header_size[(sizeof(ImIndySoundHeader) == 26) ? 1 : -1];
+typedef char im_wave_format_chunk_size[(sizeof(ImWaveFormatChunk) == 20) ? 1 : -1];
+typedef char im_little_endian_chunk_size[(sizeof(ImLittleEndianChunk) == 8) ? 1 : -1];
+typedef char im_mcmp_header_size[(sizeof(ImMcmpHeader) == 6) ? 1 : -1];
+typedef char im_big_endian_value_size[(sizeof(ImBigEndianValue) == 4) ? 1 : -1];
+typedef char im_big_endian_chunk_size[(sizeof(ImBigEndianChunk) == 8) ? 1 : -1];
+typedef char im_imus_header_size[(sizeof(ImImusHeader) == 20) ? 1 : -1];
+typedef char im_imus_format_size[(sizeof(ImImusFormat) == 12) ? 1 : -1];
+typedef char im_aiff_common_chunk_size[(sizeof(ImAiffCommonChunk) == 14) ? 1 : -1];
 
 // FUNCTION: XWA 0x587700
 char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPerSample, int* pChannels,

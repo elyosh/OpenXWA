@@ -36,7 +36,6 @@ const XwaGuid g_netXwaDirectPlayAppGuid = {
 NetPlayerConnectionStats g_netPlayerConnectionStats[40];
 
 #ifndef XWA_MODERN
-#pragma pack(push, 1)
 typedef struct NetDirectPlayCaps {
 	uint32_t size;
 	uint32_t fields[9];
@@ -57,7 +56,6 @@ typedef struct NetRosterSyncPacket {
 	uint32_t hostTimestamp;
 	NetRosterPeerRecord peers[40];
 } NetRosterSyncPacket;
-#pragma pack(pop)
 
 void Net_DisableAutoDialRegistrySetting(void);
 void Net_RestoreAutoDialRegistrySetting(void);

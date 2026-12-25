@@ -49,34 +49,17 @@ typedef struct FlicFrameHeader {
 	uint8_t reserved[8];
 } FlicFrameHeader;
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
-#define XWA_FRONT_IMAGE_PACKED_STRUCT
-#else
-#define XWA_FRONT_IMAGE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_FRONT_IMAGE_PACKED_STRUCT FrontImageSpritePayload {
-	uint32_t payloadSize;
-	uint32_t colorTable24Offset;
-	uint32_t rowDataOffset;
-	uint32_t palette16Offset;
-	uint32_t field22;
-	uint32_t field26;
-	uint32_t anchorX;
-	uint32_t anchorY;
-	uint32_t field32;
-	uint32_t field36;
-	uint32_t colorCount;
-} FrontImageSpritePayload;
-
-struct XWA_FRONT_IMAGE_PACKED_STRUCT FrontImageBmpFileHeader {
+struct FrontImageBmpFileHeader {
 	uint16_t type;
 	uint32_t fileSize;
 	uint16_t reserved1;
 	uint16_t reserved2;
 	uint32_t pixelOffset;
 };
+#pragma pack(pop)
+
+typedef char front_image_bmp_file_header_size[(sizeof(FrontImageBmpFileHeader) == 14) ? 1 : -1];
 
 struct FrontImageBmpInfoHeader {
 	uint32_t size;
@@ -105,11 +88,6 @@ typedef struct FrontImageFlicPaletteEntry {
 	unsigned char blue;
 	unsigned char reserved;
 } FrontImageFlicPaletteEntry;
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-#undef XWA_FRONT_IMAGE_PACKED_STRUCT
 
 // GLOBAL: XWA 0x782DE8
 static uint16_t g_paletteRemapCache[256];
@@ -1962,7 +1940,7 @@ int FrontImage_DrawSprite(const char* name, int x, int y) {
 // FUNCTION: XWA 0x55DB00
 int FrontImage_DrawAtlasSprite(int16_t groupId, int16_t index, int16_t x, int16_t y) {
 	Sprite* sprite = SpriteResource_ResolveSprite(groupId, (uint16_t)index);
-	const FrontImageSpritePayload* payload;
+	const SpritePayload* payload;
 
 	if (sprite == NULL) {
 		return 0;
@@ -1971,7 +1949,7 @@ int FrontImage_DrawAtlasSprite(int16_t groupId, int16_t index, int16_t x, int16_
 	g_atlasSpriteWidth = sprite->width;
 	g_atlasSpriteHeight = sprite->height;
 	g_atlasSpriteRows = SpriteResource_GetRowData(sprite);
-	payload = (const FrontImageSpritePayload*)sprite->pixels;
+	payload = (const SpritePayload*)sprite->pixels;
 	g_atlasColorTable = (const unsigned char*)payload;
 	g_atlasColorTable = (const unsigned char*)payload + payload->palette16Offset;
 #ifdef XWA_MODERN

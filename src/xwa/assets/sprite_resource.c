@@ -63,24 +63,6 @@ typedef struct SpriteResourceSpriteHeader {
 } SpriteResourceSpriteHeader;
 #endif
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_SPRITE_RESOURCE_PACKED_STRUCT
-#else
-#define XWA_SPRITE_RESOURCE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_SPRITE_RESOURCE_PACKED_STRUCT SpriteResourceIndexEntry {
-	uint16_t spriteId;
-	uint32_t dataOffset;
-	uint16_t unused;
-} SpriteResourceIndexEntry;
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-#undef XWA_SPRITE_RESOURCE_PACKED_STRUCT
-
 // GLOBAL: XWA 0x968BC0
 char g_resdataPath[256];
 // GLOBAL: XWA 0x968CC0

@@ -27,6 +27,9 @@ typedef struct NetSessionSequencedWirePacket {
 } NetSessionSequencedWirePacket;
 #pragma pack(pop)
 
+typedef char net_session_wire_packet_size[(sizeof(NetSessionWirePacket) == 1024) ? 1 : -1];
+typedef char net_session_sequenced_wire_packet_size[(sizeof(NetSessionSequencedWirePacket) == 1024) ? 1 : -1];
+
 // GLOBAL: XWA 0x9AFEE0
 NetSessionState g_netSessionState;
 // GLOBAL: XWA 0x749AA4

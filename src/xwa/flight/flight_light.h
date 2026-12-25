@@ -38,7 +38,6 @@ typedef struct DirectionalLight {
 	DirectionalLightFadeFields fade;
 } DirectionalLight;
 
-#pragma pack(push, 1)
 typedef struct CockpitLight {
 	uint16_t enabled;
 	int startTime;
@@ -52,7 +51,6 @@ typedef struct CockpitLight {
 	float intensity;
 	float cullRadius;
 } CockpitLight;
-#pragma pack(pop)
 
 /* The cockpit lights, by slot in g_cockpitLights. Slots 0 to 2 are the HUD
  * warning lights, and slots 3 to 5 the hyperspace lights. */
@@ -84,7 +82,9 @@ enum {
 	XWA_SCENE_POINT_LIGHT_COUNT = 128,
 };
 
+#ifdef _M_IX86
 typedef char xwa_cockpit_light_size[(sizeof(CockpitLight) == 0x2a) ? 1 : -1];
+#endif
 typedef char xwa_point_light_size[(sizeof(PointLight) == 0x30) ? 1 : -1];
 
 extern int g_dirLightCount;

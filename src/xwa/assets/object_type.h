@@ -664,7 +664,6 @@ typedef int32_t ModelHardpointCoord;
 typedef int16_t ModelHardpointCoord;
 #endif
 
-#pragma pack(push, 1)
 typedef struct ObjectTypeBackdropDescriptor {
 	uint16_t objectType;
 	uint8_t flags;
@@ -677,7 +676,6 @@ typedef struct ObjectTypeTables {
 	// No direct xrefs found; retained to preserve the original data layout.
 	uint16_t unknownObjectTypeWords[XWA_OBJECT_TYPE_TABLE_TAIL_WORD_COUNT];
 } ObjectTypeTables;
-#pragma pack(pop)
 
 extern ObjectTypeTables g_objectTypeTables;
 

@@ -16,14 +16,9 @@ enum {
 	SPRITE_RESOURCE_GROUP_STILL_LOCKED = -16,
 };
 
-#if defined(_MSC_VER)
+/* The sprites of the resource files. */
 #pragma pack(push, 1)
-#define XWA_SPRITE_PACKED_STRUCT
-#else
-#define XWA_SPRITE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_SPRITE_PACKED_STRUCT Sprite {
+typedef struct Sprite {
 	uint16_t type;
 	uint16_t width;
 	uint16_t height;
@@ -35,7 +30,7 @@ typedef struct XWA_SPRITE_PACKED_STRUCT Sprite {
 	uint8_t pixels[1]; /* pixelDataSize bytes */
 } Sprite;
 
-typedef struct XWA_SPRITE_PACKED_STRUCT SpritePayload {
+typedef struct SpritePayload {
 	uint32_t payloadSize;
 	uint32_t colorTable24Offset;
 	uint32_t rowDataOffset;
@@ -49,10 +44,16 @@ typedef struct XWA_SPRITE_PACKED_STRUCT SpritePayload {
 	uint32_t colorCount;
 } SpritePayload;
 
-#if defined(_MSC_VER)
+typedef struct SpriteResourceIndexEntry {
+	uint16_t spriteId;
+	uint32_t dataOffset;
+	uint16_t unused;
+} SpriteResourceIndexEntry;
 #pragma pack(pop)
-#endif
-#undef XWA_SPRITE_PACKED_STRUCT
+
+typedef char sprite_size[(sizeof(Sprite) == 19) ? 1 : -1];
+typedef char sprite_payload_size[(sizeof(SpritePayload) == 44) ? 1 : -1];
+typedef char sprite_resource_index_entry_size[(sizeof(SpriteResourceIndexEntry) == 8) ? 1 : -1];
 
 typedef struct SpriteCatalogEntry {
 	uint16_t groupId;

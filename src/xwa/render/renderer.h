@@ -168,15 +168,15 @@ typedef struct MeshExtraTextureLayer {
 	uint16_t* faceEnabled;
 } MeshExtraTextureLayer;
 
-#pragma pack(push, 1)
 typedef struct GlowMarkVertexProjection {
 	float planeDistance;
 	float planeSide;
 	uint8_t clipMask;
 } GlowMarkVertexProjection;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char glow_mark_vertex_projection_size[(sizeof(GlowMarkVertexProjection) == 0x09) ? 1 : -1];
+#endif
 
 typedef struct ObjectMeshTextureLayerBlock {
 	uint16_t facePatchCount;
@@ -226,7 +226,6 @@ typedef struct GlowMarkSegmentGeometry {
 	uint8_t reserved18[24];
 } GlowMarkSegmentGeometry;
 
-#pragma pack(push, 1)
 typedef struct GlowMarkRequest {
 	int objectIndex;
 	int worldSegmentMode;
@@ -240,12 +239,13 @@ typedef struct GlowMarkRequest {
 	float scaleV;
 	struct GlowMarkRequest* next;
 } GlowMarkRequest;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char
 	glow_mark_request_size_check[(sizeof(GlowMarkRequest) == 0x47 + sizeof(GlowMarkRequest*)) ? 1 : -1];
 typedef char glow_mark_request_geom_offset_check[(offsetof(GlowMarkRequest, plane) == 0x0A) ? 1 : -1];
 typedef char glow_mark_request_next_offset_check[(offsetof(GlowMarkRequest, next) == 0x47) ? 1 : -1];
+#endif
 
 typedef struct ObjectRenderState {
 	int drawnThisFrame;
@@ -326,7 +326,6 @@ typedef struct FlightTexQuad {
 	uint16_t screenSize;
 } FlightTexQuad;
 
-#pragma pack(push, 1)
 typedef struct SceneBillboardQueueEntry {
 	uint16_t objectOrTypeIndex;
 	uint16_t objectType;
@@ -337,9 +336,10 @@ typedef struct SceneBillboardQueueEntry {
 	int32_t depthZ;
 	int16_t rotationAngle;
 } SceneBillboardQueueEntry;
-#pragma pack(pop)
 
+#ifdef _M_IX86
 typedef char scene_billboard_queue_entry_size_check[(sizeof(SceneBillboardQueueEntry) == 0x12) ? 1 : -1];
+#endif
 
 typedef struct LensFlareSource {
 	int argbColor;

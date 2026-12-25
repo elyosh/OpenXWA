@@ -235,7 +235,6 @@ const float g_deathStarSegmentDepthProjScale[28] = {
 	138.0f,  138.0f, 138.0f, 138.0f,  138.0f, 138.0f, 138.0f, 138.0f,
 };
 
-#pragma pack(push, 1)
 typedef struct DeathStarScriptedObjectDef {
 	uint16_t scriptId;
 	uint16_t objectType;
@@ -251,7 +250,6 @@ typedef struct DeathStarScriptedObjectDef {
 	uint16_t segmentPointKind;
 	uint8_t reserved1A[6];
 } DeathStarScriptedObjectDef;
-#pragma pack(pop)
 
 typedef char death_star_scripted_object_def_size[(sizeof(DeathStarScriptedObjectDef) == 0x20) ? 1 : -1];
 

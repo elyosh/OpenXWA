@@ -10,14 +10,8 @@
 #define SPRITE_TEXTURE_HEADER_SIZE 18
 #define SPRITE_TEXTURE_FORMAT_MASK 0xefff
 
-#if defined(_MSC_VER)
 #pragma pack(push, 1)
-#define SPRITE_TEXTURE_PACKED_STRUCT
-#else
-#define SPRITE_TEXTURE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct SPRITE_TEXTURE_PACKED_STRUCT SpriteTextureSpriteHeader {
+typedef struct SpriteTextureSpriteHeader {
 	uint16_t type;
 	uint16_t width;
 	uint16_t height;
@@ -27,37 +21,15 @@ typedef struct SPRITE_TEXTURE_PACKED_STRUCT SpriteTextureSpriteHeader {
 	uint16_t spriteId;
 	uint32_t pixelDataSize;
 } SpriteTextureSpriteHeader;
+#pragma pack(pop)
 
-typedef struct SPRITE_TEXTURE_PACKED_STRUCT SpriteTexturePayloadHeader {
-	uint32_t payloadSize;
-	uint32_t colorTable24Offset;
-	uint32_t rowDataOffset;
-	uint32_t palette16Offset;
-	uint32_t field22;
-	uint32_t field26;
-	uint32_t anchorX;
-	uint32_t anchorY;
-	uint32_t field32;
-	uint32_t field36;
-	uint32_t colorCount;
-} SpriteTexturePayloadHeader;
-
-typedef struct SPRITE_TEXTURE_PACKED_STRUCT SpriteTextureIndexEntry {
-	uint16_t spriteId;
-	uint32_t dataOffset;
-	uint16_t field6;
-} SpriteTextureIndexEntry;
+typedef char sprite_texture_sprite_header_size[(sizeof(SpriteTextureSpriteHeader) == 18) ? 1 : -1];
 
 typedef struct SpriteTextureColor24 {
 	uint8_t red;
 	uint8_t green;
 	uint8_t blue;
 } SpriteTextureColor24;
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-#undef SPRITE_TEXTURE_PACKED_STRUCT
 
 enum {
 	SPRITE_TEXTURE_TYPE_OFFSET = 0,
@@ -117,8 +89,8 @@ void SpriteTexture_ConvertByIndex(int16_t groupId, uint16_t spriteIndex, int for
 		Sprite* sprite = NULL;
 
 		if (spriteIndex < (uint16_t)g_spriteGroups[resolvedGroupIndex].spriteCount) {
-			SpriteTextureIndexEntry* indexEntry =
-				&((SpriteTextureIndexEntry*)g_spriteGroups[resolvedGroupIndex].indexBase)[spriteIndex];
+			SpriteResourceIndexEntry* indexEntry =
+				&((SpriteResourceIndexEntry*)g_spriteGroups[resolvedGroupIndex].indexBase)[spriteIndex];
 
 			sprite = (Sprite*)(g_spriteGroups[resolvedGroupIndex].dataBase + indexEntry->dataOffset);
 		}
@@ -143,7 +115,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 	} else {
 		if (sprite != NULL) {
 			uint8_t* sourcePayload = sprite->pixels;
-			SpriteTexturePayloadHeader* sourceHeader = (SpriteTexturePayloadHeader*)sourcePayload;
+			SpritePayload* sourceHeader = (SpritePayload*)sourcePayload;
 			uint32_t colorCount = sourceHeader->colorCount;
 			uint8_t* sourceRows = sourcePayload + sourceHeader->rowDataOffset;
 			const uint8_t* colorTable24 = sourcePayload + sourceHeader->colorTable24Offset;
@@ -162,7 +134,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 				convertedType7 = (Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_CONVERT_ICON_TAG, totalSize);
 				if (convertedType7 != NULL) {
 					uint8_t* convertedPayload;
-					SpriteTexturePayloadHeader* convertedPayloadHeader;
+					SpritePayload* convertedPayloadHeader;
 					uint8_t* convertedRows;
 					uint16_t row;
 
@@ -171,7 +143,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 					convertedType7->type = 24;
 
 					convertedPayload = convertedType7->pixels;
-					convertedPayloadHeader = (SpriteTexturePayloadHeader*)convertedPayload;
+					convertedPayloadHeader = (SpritePayload*)convertedPayload;
 					memcpy(convertedPayloadHeader, sourcePayload, sizeof(*convertedPayloadHeader));
 					convertedPayloadHeader->payloadSize = totalSize;
 					convertedPayloadHeader->palette16Offset = 0;
@@ -242,9 +214,9 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 		}
 
 		imagePayload = sprite->pixels;
-		rows = imagePayload + ((SpriteTexturePayloadHeader*)imagePayload)->rowDataOffset;
-		colorTable24 = imagePayload + ((SpriteTexturePayloadHeader*)imagePayload)->colorTable24Offset;
-		colorCount = ((SpriteTexturePayloadHeader*)imagePayload)->colorCount;
+		rows = imagePayload + ((SpritePayload*)imagePayload)->rowDataOffset;
+		colorTable24 = imagePayload + ((SpritePayload*)imagePayload)->colorTable24Offset;
+		colorCount = ((SpritePayload*)imagePayload)->colorCount;
 
 		if (colorCount <= 256) {
 			switch (format & SPRITE_TEXTURE_FORMAT_MASK) {

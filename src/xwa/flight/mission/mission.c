@@ -295,14 +295,9 @@ enum {
 int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFail, int locationMode);
 #endif
 
-#if defined(_MSC_VER)
+/* The records of the mission files of the earlier games. */
 #pragma pack(push, 1)
-#define XWA_LEGACY_PACKED
-#else
-#define XWA_LEGACY_PACKED __attribute__((packed))
-#endif
-
-typedef struct XWA_LEGACY_PACKED LegacyMissionHeader {
+typedef struct LegacyMissionHeader {
 	uint16_t numFlightGroups;
 	uint16_t numMessages;
 	uint8_t timeLimitMin;
@@ -319,21 +314,21 @@ typedef struct XWA_LEGACY_PACKED LegacyMissionHeader {
 	uint8_t reserved[61];
 } LegacyMissionHeader;
 
-typedef struct XWA_LEGACY_PACKED LegacyTrigger {
+typedef struct LegacyTrigger {
 	uint8_t condition;
 	uint8_t variableType;
 	uint8_t variable;
 	uint8_t amount;
 } LegacyTrigger;
 
-typedef struct XWA_LEGACY_PACKED LegacyTriggerPair {
+typedef struct LegacyTriggerPair {
 	LegacyTrigger trigger1;
 	LegacyTrigger trigger2;
 	uint8_t unused[2];
 	uint8_t t1OrT2;
 } LegacyTriggerPair;
 
-typedef struct XWA_LEGACY_PACKED LegacyOrder {
+typedef struct LegacyOrder {
 	uint8_t order;
 	uint8_t throttle;
 	uint8_t variable1;
@@ -357,7 +352,7 @@ typedef struct XWA_LEGACY_PACKED LegacyOrder {
 	uint8_t reserved[47];
 } LegacyOrder;
 
-typedef struct XWA_LEGACY_PACKED LegacyFlightGroupGoal {
+typedef struct LegacyFlightGroupGoal {
 	uint8_t argument;
 	uint8_t condition;
 	uint8_t amount;
@@ -367,7 +362,7 @@ typedef struct XWA_LEGACY_PACKED LegacyFlightGroupGoal {
 	uint8_t reserved[63];
 } LegacyFlightGroupGoal;
 
-typedef struct XWA_LEGACY_PACKED LegacyFlightGroup {
+typedef struct LegacyFlightGroup {
 	char name[20];
 	char craftRole[16];
 	uint8_t unusedCraftRole[4];
@@ -451,7 +446,7 @@ typedef struct XWA_LEGACY_PACKED LegacyFlightGroup {
 	uint8_t reservedTail;
 } LegacyFlightGroup;
 
-typedef struct XWA_LEGACY_PACKED LegacyMessage {
+typedef struct LegacyMessage {
 	char message[64];
 	uint8_t sentToTeam[10];
 	LegacyTriggerPair triggers[2];
@@ -462,7 +457,7 @@ typedef struct XWA_LEGACY_PACKED LegacyMessage {
 	uint8_t triggers12OrTriggers34;
 } LegacyMessage;
 
-typedef struct XWA_LEGACY_PACKED LegacyGlobalGoal {
+typedef struct LegacyGlobalGoal {
 	LegacyTriggerPair triggers12;
 	LegacyTriggerPair triggers34;
 	char name[16];
@@ -471,11 +466,16 @@ typedef struct XWA_LEGACY_PACKED LegacyGlobalGoal {
 	uint8_t rawDelay;
 	int8_t rawPoints;
 } LegacyGlobalGoal;
-
-#if defined(_MSC_VER)
 #pragma pack(pop)
-#endif
-#undef XWA_LEGACY_PACKED
+
+typedef char legacy_mission_header_size[(sizeof(LegacyMissionHeader) == 162) ? 1 : -1];
+typedef char legacy_trigger_size[(sizeof(LegacyTrigger) == 4) ? 1 : -1];
+typedef char legacy_trigger_pair_size[(sizeof(LegacyTriggerPair) == 11) ? 1 : -1];
+typedef char legacy_order_size[(sizeof(LegacyOrder) == 82) ? 1 : -1];
+typedef char legacy_flight_group_goal_size[(sizeof(LegacyFlightGroupGoal) == 78) ? 1 : -1];
+typedef char legacy_flight_group_size[(sizeof(LegacyFlightGroup) == 1378) ? 1 : -1];
+typedef char legacy_message_size[(sizeof(LegacyMessage) == 114) ? 1 : -1];
+typedef char legacy_global_goal_size[(sizeof(LegacyGlobalGoal) == 42) ? 1 : -1];
 
 // FUNCTION: XWA 0x420300
 int Mission_LoadFile(char* fileName) {

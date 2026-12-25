@@ -45,14 +45,7 @@ typedef void (*ParticleRecordCallback)(ParticleRecord* particle);
 
 typedef int ParticleAuxPoolKind;
 
-#pragma pack(push, 1)
-#define XWA_PARTICLE_PACKED_STRUCT
-#if defined(__GNUC__) || defined(__clang__)
-#undef XWA_PARTICLE_PACKED_STRUCT
-#define XWA_PARTICLE_PACKED_STRUCT __attribute__((packed))
-#endif
-
-struct XWA_PARTICLE_PACKED_STRUCT ParticleRecord {
+struct ParticleRecord {
 	Vec3f world;
 	uint32_t argbColor;
 	float size;
@@ -62,12 +55,12 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleRecord {
 	ParticleRecord* next;
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleAuxBlockRef {
+struct ParticleAuxBlockRef {
 	ParticleRecord* records;
 	ParticleAuxBlockRef* next;
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleEffectTemplate {
+struct ParticleEffectTemplate {
 	float field00;
 	float velocityAttractionScale;
 	float velocityDamping;
@@ -105,7 +98,7 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleEffectTemplate {
 	uint8_t gap80[16];
 };
 
-struct XWA_PARTICLE_PACKED_STRUCT ParticleEffect {
+struct ParticleEffect {
 	ParticleRecord* freeParticles;
 	ParticleRecord* particleBuffer;
 	ParticleRecord* particles;
@@ -160,9 +153,6 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleEffect {
 	float fieldD8;
 	float fieldDC;
 };
-
-#pragma pack(pop)
-#undef XWA_PARTICLE_PACKED_STRUCT
 
 /* Particle globals (owned by effects.c). */
 extern ParticleEffectTemplate g_particleEffectTemplates[13];

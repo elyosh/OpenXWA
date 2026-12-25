@@ -31,7 +31,6 @@ extern void* g_hInstance;
  * over a fixed [10] array (runtime state only, so layout is free). field_0D == 1 marks an
  * effect that is not auto-timed (played until explicitly stopped); when 0 the effect
  * expires after remainingTicks reaches zero. */
-#pragma pack(push, 1)
 typedef struct ForceFeedbackEffectSlot {
 	uint8_t isPlaying;
 	IDirectInputEffect* effect;
@@ -39,7 +38,6 @@ typedef struct ForceFeedbackEffectSlot {
 	int32_t remainingTicks;
 	uint8_t field_0D;
 } ForceFeedbackEffectSlot;
-#pragma pack(pop)
 
 // GLOBAL: XWA 0x63CF78
 IDirectInputA* g_directInputInterface;

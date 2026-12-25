@@ -7,25 +7,12 @@
 extern "C" {
 #endif
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
-#define XWA_FRONTEND_NET_PACKED_STRUCT
-#else
-#define XWA_FRONTEND_NET_PACKED_STRUCT __attribute__((packed))
-#endif
-
-typedef struct XWA_FRONTEND_NET_PACKED_STRUCT MpRosterEntry {
+typedef struct MpRosterEntry {
 	char name[14];
 	int32_t playerId;
 	int32_t rating;
 	uint8_t gap_16[20];
 } MpRosterEntry;
-
-#if defined(_MSC_VER)
-#pragma pack(pop)
-#endif
-
-#undef XWA_FRONTEND_NET_PACKED_STRUCT
 
 typedef enum NetworkTransportType {
 	NET_TRANSPORT_IPX = 0,

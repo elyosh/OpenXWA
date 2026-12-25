@@ -207,7 +207,6 @@ typedef enum GameActionKey {
 #endif
 } GameActionKey;
 
-#pragma pack(push, 1)
 typedef struct RemotePlayerRenderSample {
 	int valid;
 	uint16_t objectSignature;
@@ -226,7 +225,6 @@ typedef struct RemotePlayerRenderSample {
 	uint16_t speedMagnitude;
 	int simStateTimestamp;
 } RemotePlayerRenderSample;
-#pragma pack(pop)
 
 typedef struct FlightNetWorldStateChunkPacket {
 	uint32_t packetType;
@@ -276,14 +274,16 @@ enum {
 
 typedef char xwa_flight_input_frame_record_size[(sizeof(FlightInputFrameRecord) == 0x08) ? 1 : -1];
 typedef char xwa_input_frame_size[(sizeof(InputFrame) == 0x14) ? 1 : -1];
-typedef char xwa_remote_player_render_sample_size[(sizeof(RemotePlayerRenderSample) == 0x30) ? 1 : -1];
 #ifdef XWA_MODERN
 /* The network input packet carries only the low 9 bits of a key. */
 typedef char xwa_throttle_flick_key_fits_network[(KEY_THROTTLE_PRESET_SILENT_DOWN < 0x200) ? 1 : -1];
 #endif
+#ifdef _M_IX86
+typedef char xwa_remote_player_render_sample_size[(sizeof(RemotePlayerRenderSample) == 0x30) ? 1 : -1];
 typedef char
 	xwa_remote_player_render_sample_world_x_offset[(offsetof(RemotePlayerRenderSample, worldX) == 0x6) ? 1
 																									   : -1];
+#endif
 
 extern int g_asyncFlag;
 extern int g_fpsSampleRingIndex;

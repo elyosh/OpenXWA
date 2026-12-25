@@ -12,8 +12,6 @@
 extern "C" {
 #endif
 
-#if defined(_MSC_VER)
-#pragma pack(push, 1)
 typedef struct HudInFlightMessageRecord {
 	uint16_t stateOrMessageId;
 	uint16_t voiceSfxId;
@@ -27,22 +25,6 @@ typedef struct HudInFlightMessageRecord {
 	uint8_t showCount;
 	char text[70];
 } HudInFlightMessageRecord;
-#pragma pack(pop)
-#else
-typedef struct __attribute__((packed)) HudInFlightMessageRecord {
-	uint16_t stateOrMessageId;
-	uint16_t voiceSfxId;
-	uint16_t clockWord;
-	uint8_t clockTick;
-	uint8_t clockMinute;
-	uint8_t clockHour;
-	uint8_t paneType;
-	uint16_t senderIff;
-	uint8_t ageTicks;
-	uint8_t showCount;
-	char text[70];
-} HudInFlightMessageRecord;
-#endif
 
 typedef struct PlayerFlightTransientTimers {
 	uint16_t readyMessagePaneTimer;

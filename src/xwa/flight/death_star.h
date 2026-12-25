@@ -32,6 +32,7 @@ typedef struct DeathStarSegmentRule {
 	DeathStarSegmentUpdateFn updateFn;
 } DeathStarSegmentRule;
 
+/* Films contain these structs, or their first fields, with the layout of the exe. */
 #pragma pack(push, 1)
 typedef struct DeathStarChildObjectRef {
 	uint16_t objectType;
@@ -55,15 +56,6 @@ typedef struct DeathStarSegmentDef {
 	DeathStarChildObjectRef childObjects[10];
 } DeathStarSegmentDef;
 
-typedef struct DeathStarSegmentSet {
-	DeathStarSegmentDef* segments;
-	uint16_t count;
-	Q16Angle baseYaw;
-	Q16Angle basePitch;
-	uint16_t fixedSegmentObjectType; /* ObjectTypeId */
-	DeathStarSegmentRule* rules;
-} DeathStarSegmentSet;
-
 typedef struct DeathStarSegmentLocalPoint {
 	int side;
 	int up;
@@ -77,6 +69,21 @@ typedef struct DeathStarObjectPointTable {
 	DeathStarSegmentLocalPoint spawnPoints[10];
 } DeathStarObjectPointTable;
 
+typedef struct DeathStarLaserEffectSlot {
+	int objectIdx;
+	uint16_t objectSignature;
+} DeathStarLaserEffectSlot;
+#pragma pack(pop)
+
+typedef struct DeathStarSegmentSet {
+	DeathStarSegmentDef* segments;
+	uint16_t count;
+	Q16Angle baseYaw;
+	Q16Angle basePitch;
+	uint16_t fixedSegmentObjectType; /* ObjectTypeId */
+	DeathStarSegmentRule* rules;
+} DeathStarSegmentSet;
+
 typedef struct DeathStarFollowChainSlot {
 	int objectIdx;
 	uint16_t objectSignature;
@@ -85,11 +92,6 @@ typedef struct DeathStarFollowChainSlot {
 	int desiredSpacing;
 	int refreshTimer;
 } DeathStarFollowChainSlot;
-
-typedef struct DeathStarLaserEffectSlot {
-	int objectIdx;
-	uint16_t objectSignature;
-} DeathStarLaserEffectSlot;
 
 typedef struct DeathStarPathSample {
 	int worldX;
@@ -107,7 +109,16 @@ typedef struct DeathStarPathHistory {
 	int sampleLastTime;
 	DeathStarPathSample samples[30];
 } DeathStarPathHistory;
-#pragma pack(pop)
+
+typedef char death_star_child_object_ref_size[(sizeof(DeathStarChildObjectRef) == 8) ? 1 : -1];
+typedef char death_star_segment_def_size
+	[(sizeof(DeathStarSegmentDef) == 0x6C + sizeof(DeathStarSegmentUpdateFn)) ? 1 : -1];
+typedef char death_star_segment_local_point_size[(sizeof(DeathStarSegmentLocalPoint) == 12) ? 1 : -1];
+typedef char death_star_object_point_table_size[(sizeof(DeathStarObjectPointTable) == 0xB8) ? 1 : -1];
+typedef char death_star_laser_effect_slot_size[(sizeof(DeathStarLaserEffectSlot) == 6) ? 1 : -1];
+typedef char death_star_follow_chain_slot_size[(sizeof(DeathStarFollowChainSlot) == 0x14) ? 1 : -1];
+typedef char death_star_path_sample_size[(sizeof(DeathStarPathSample) == 0x18) ? 1 : -1];
+typedef char death_star_path_history_size[(sizeof(DeathStarPathHistory) == 0x2D8) ? 1 : -1];
 
 extern DeathStarSegmentSet g_deathStarSegmentSets[9];
 extern DeathStarObjectPointTable g_deathStarObjectPointTables[53];
