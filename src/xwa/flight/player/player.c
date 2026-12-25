@@ -60,6 +60,8 @@ uint8_t g_padlockMouseLookInvertPitch;
 // GLOBAL: XWA 0x7712A0
 uint8_t g_padlockMouseLookIgnoreNextDelta;
 
+extern __inline char Object_HasActiveDecoyBeam(uint16_t objIdx);
+
 // FUNCTION: XWA 0x506130
 void Player_EmitRemotePlayerDepartedMessages(unsigned int playerIdx) {
 	int connectedCount;
@@ -2191,81 +2193,72 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 	uint32_t bestRange;
 	uint16_t objectType;
 	MobileObject* mobj;
-	uint32_t scanIdx;
 	int bestObjIdx;
-	uint32_t objIdx;
+	uint16_t objIdx;
 
-	scanIdx = g_activeRegionObjectSlotStart;
-	objIdx = (uint16_t)g_activeRegionObjectSlotStart;
 	bestRange = UINT32_MAX;
 	bestObjIdx = 0xffff;
 
-	if (objIdx < g_activeRegionCraftObjectSlotEnd) {
-		do {
-			ObjectRecord* obj;
+	for (objIdx = (uint16_t)g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++objIdx) {
+		ObjectRecord* obj;
 
-			objectType = g_objectTable[objIdx].objectType;
-			obj = &g_objectTable[objIdx];
-			if (objectType != OBJ_None) {
-				if (objIdx != g_players[playerIdx].objectIndex && objIdx != excludeObjIdx) {
-					mobj = obj->mobj;
-					if (mobj->team != g_players[playerIdx].playerIff) {
-						int playerTeam;
-						int candidateTeam;
+		objectType = g_objectTable[objIdx].objectType;
+		obj = &g_objectTable[objIdx];
+		if (objectType != OBJ_None) {
+			if (objIdx != g_players[playerIdx].objectIndex && objIdx != excludeObjIdx) {
+				mobj = obj->mobj;
+				if (mobj->team != g_players[playerIdx].playerIff) {
+					int playerTeam;
+					int candidateTeam;
 
-						playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-						if (mobj != NULL) {
-							candidateTeam = mobj->team;
-						} else {
-							candidateTeam = g_missionFlightGroups[obj->flightGroupIdx].fg.team;
-						}
+					playerTeam = (uint16_t)g_players[playerIdx].playerIff;
+					if (mobj != NULL) {
+						candidateTeam = mobj->team;
+					} else {
+						candidateTeam = g_missionFlightGroups[obj->flightGroupIdx].fg.team;
+					}
 
-						if (candidateTeam != playerTeam &&
-							g_missionTeams[playerTeam].allies[candidateTeam] == 0) {
-							ModelGenusId genusId;
+					if (candidateTeam != playerTeam &&
+						g_missionTeams[playerTeam].allies[candidateTeam] == 0) {
+						ModelGenusId genusId;
 
-							genusId = obj->genusId;
-							if (genusId != GENUS_Explosion && genusId != GENUS_Starship &&
-								genusId != GENUS_Rubble && genusId != GENUS_Freighter &&
-								genusId != GENUS_Container && genusId != GENUS_Platform &&
-								(genusId != GENUS_PilotDroid || objectType == OBJ_ZeroGStormtrooper) &&
-								genusId != GENUS_SatelliteBuoy && genusId != GENUS_Utility &&
-								(g_objectTypes[(uint16_t)objectType].flags & 4u) == 0) {
-								CraftData* craft;
+						genusId = obj->genusId;
+						if (genusId != GENUS_Explosion && genusId != GENUS_Starship &&
+							genusId != GENUS_Rubble && genusId != GENUS_Freighter &&
+							genusId != GENUS_Container && genusId != GENUS_Platform &&
+							(genusId != GENUS_PilotDroid || objectType == OBJ_ZeroGStormtrooper) &&
+							genusId != GENUS_SatelliteBuoy && genusId != GENUS_Utility &&
+							(g_objectTypes[(uint16_t)objectType].flags & 4u) == 0) {
+							CraftData* craft;
 
+							if (!Object_HasActiveDecoyBeam(objIdx)) {
 								craft = mobj->pCraft;
-								if ((uint16_t)scanIdx == 0xffffu ||
-									objIdx >= g_activeRegionCraftObjectSlotEnd || obj->playerOwnerIdx == -1 ||
-									craft == NULL || (craft->workingSubsystems & 0x100u) == 0 ||
-									craft->beamActive == 0 || craft->beamTypeId != 3 ||
-									craft->beamTimer == 0) {
-									craft = mobj->pCraft;
-									if (craft->workingSubsystems != 0) {
-										uint8_t craftState;
+								if (craft->workingSubsystems != 0) {
+									uint8_t craftState;
 
-										craftState = craft->craftState;
-										if (craftState == CRAFT_STATE_NORMAL ||
-											craftState == CRAFT_STATE_LEAVING_HYPERSPACE) {
-											unsigned int objectIndex;
+									craftState = craft->craftState;
+									if (craftState == CRAFT_STATE_NORMAL ||
+										craftState == CRAFT_STATE_LEAVING_HYPERSPACE) {
+										unsigned int objectIndex;
 
-											objectIndex = (unsigned int)g_players[playerIdx].objectIndex;
-											if (objectIndex == 0xffffu) {
-												int dx;
-												int dy;
-												int dz;
+										objectIndex = (unsigned int)g_players[playerIdx].objectIndex;
+										if (objectIndex == 0xffffu) {
+											int dx;
+											int dy;
+											int dz;
 
-												Mission_ResolveObjectOrMissionPointWorldLoc(objIdx, 0, 0, 0);
-												dz = worldlocz - g_players[playerIdx].viewState.savedTargetZ;
-												dy = worldlocy - g_players[playerIdx].viewState.savedTargetY;
-												dx = worldlocx - g_players[playerIdx].viewState.savedTargetX;
-												trig2_ctop(dx, dy, dz);
-											} else {
-												pai_ObjectRefDirectionToObjectRef(objectIndex, objIdx);
-											}
-											if ((uint32_t)trig2_polardistance < bestRange) {
-												bestObjIdx = objIdx;
-												bestRange = (uint32_t)trig2_polardistance;
-											}
+											Mission_ResolveObjectOrMissionPointWorldLoc(objIdx, 0, 0, 0);
+											dz = worldlocz - g_players[playerIdx].viewState.savedTargetZ;
+											dy = worldlocy - g_players[playerIdx].viewState.savedTargetY;
+											dx = worldlocx - g_players[playerIdx].viewState.savedTargetX;
+											trig2_ctop(dx, dy, dz);
+										} else {
+											pai_ObjectRefDirectionToObjectRef(objectIndex, objIdx);
+										}
+										if ((uint32_t)trig2_polardistance < bestRange) {
+											bestObjIdx = objIdx;
+											bestRange = (uint32_t)trig2_polardistance;
 										}
 									}
 								}
@@ -2274,15 +2267,10 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 					}
 				}
 			}
-
-			++scanIdx;
-			objIdx = (uint16_t)scanIdx;
-		} while (objIdx < g_activeRegionCraftObjectSlotEnd);
+		}
 	}
 
-	scanIdx = g_objScanStart;
-	objIdx = (uint16_t)scanIdx;
-	while (objIdx < g_regionStaticObjectSlotEnd) {
+	for (objIdx = (uint16_t)g_objScanStart; objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
 		ObjectRecord* obj;
 
 		obj = &g_objectTable[objIdx];
@@ -2319,9 +2307,6 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 				}
 			}
 		}
-
-		++scanIdx;
-		objIdx = (uint16_t)scanIdx;
 	}
 
 	return bestObjIdx;
@@ -2331,8 +2316,7 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx) {
 	uint32_t bestRange;
 	uint16_t bestObjIdx;
-	uint32_t scanIdx;
-	uint32_t scanIdx32;
+	uint16_t scanIdx;
 
 	if (targetObjIdx == 0xffffu) {
 		return (int16_t)0xffffu;
@@ -2340,16 +2324,13 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 
 	bestObjIdx = 0xffffu;
 	bestRange = UINT32_MAX;
-	scanIdx32 = g_activeRegionObjectSlotStart;
-	for (scanIdx = (uint16_t)scanIdx32; (uint32_t)scanIdx < g_activeRegionCraftObjectSlotEnd;
-		 scanIdx = (uint16_t)++scanIdx32) {
+	for (scanIdx = (uint16_t)g_activeRegionObjectSlotStart; scanIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++scanIdx) {
 		CraftData* candidateCraft;
 		int qualifies;
-		char isBeamVictim;
 
-		if (g_objectTable[scanIdx].objectType == OBJ_None || (uint16_t)scanIdx32 == targetObjIdx ||
-			(uint16_t)scanIdx32 == (uint16_t)playerObjIdx ||
-			g_objectTable[scanIdx].genusId == GENUS_Explosion) {
+		if (g_objectTable[scanIdx].objectType == OBJ_None || scanIdx == targetObjIdx ||
+			scanIdx == (uint16_t)playerObjIdx || g_objectTable[scanIdx].genusId == GENUS_Explosion) {
 			continue;
 		}
 
@@ -2359,15 +2340,7 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 			continue;
 		}
 
-		if ((uint16_t)scanIdx32 != 0xffffu && (uint32_t)scanIdx < g_activeRegionCraftObjectSlotEnd &&
-			g_objectTable[scanIdx].playerOwnerIdx != -1 && candidateCraft != NULL &&
-			(candidateCraft->workingSubsystems & 0x100u) != 0 && candidateCraft->beamActive != 0 &&
-			candidateCraft->beamTypeId == 3 && candidateCraft->beamTimer != 0) {
-			isBeamVictim = 1;
-		} else {
-			isBeamVictim = 0;
-		}
-		if (isBeamVictim) {
+		if (Object_HasActiveDecoyBeam(scanIdx)) {
 			continue;
 		}
 
@@ -2390,7 +2363,7 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 				CraftData* targetCraft;
 
 				targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
-				if (targetCraft->lastAttackerObjIdx == (uint16_t)scanIdx32) {
+				if (targetCraft->lastAttackerObjIdx == scanIdx) {
 					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 						int nowSeconds;
 
@@ -2408,7 +2381,7 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 
 			playerOwnerIdx = g_objectTable[scanIdx].playerOwnerIdx;
 			if ((uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx == targetObjIdx) {
-				pai_ObjectRefUpdateApproxRangeScore((uint16_t)scanIdx32, targetObjIdx);
+				pai_ObjectRefUpdateApproxRangeScore(scanIdx, targetObjIdx);
 				if ((uint32_t)g_targetRangeScore < 0x10000u &&
 					Targeting_ScoreCandidate(targetObjIdx, 0, playerOwnerIdx, 0xffffu)) {
 					qualifies = 1;
@@ -2423,7 +2396,7 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 		if (qualifies) {
 			pai_ObjectRefDirectionToObjectRef(targetObjIdx, scanIdx);
 			if ((uint32_t)trig2_polardistance < bestRange) {
-				bestObjIdx = (uint16_t)scanIdx32;
+				bestObjIdx = scanIdx;
 				bestRange = (uint32_t)trig2_polardistance;
 			}
 		}
@@ -2498,21 +2471,7 @@ uint16_t Player_PickTargetInSight(int playerIdx) {
 		}
 	}
 	if (g_players[playerIdx].mapCameraState == 0) {
-		char targetBlocked;
-
-		if (priorityObjIdx != 0xffffu && (uint32_t)priorityObjIdx < g_activeRegionCraftObjectSlotEnd &&
-			g_objectTable[priorityObjIdx].playerOwnerIdx != -1 &&
-			g_objectTable[priorityObjIdx].mobj->pCraft != NULL &&
-			(g_objectTable[priorityObjIdx].mobj->pCraft->workingSubsystems & 0x100u) != 0 &&
-			g_objectTable[priorityObjIdx].mobj->pCraft->beamActive != 0 &&
-			g_objectTable[priorityObjIdx].mobj->pCraft->beamTypeId == 3 &&
-			g_objectTable[priorityObjIdx].mobj->pCraft->beamTimer != 0) {
-			targetBlocked = 1;
-		} else {
-			targetBlocked = 0;
-		}
-
-		if (targetBlocked == 1) {
+		if (Object_HasActiveDecoyBeam(priorityObjIdx) == 1) {
 			priorityObjIdx = 0xffffu;
 			msg_emitInFlightMessage(MSG_TARGET_BLOCKED, playerIdx);
 		}
@@ -3300,113 +3259,68 @@ void Player_ValidateAllCurrentTargets(void) {
 
 // FUNCTION: XWA 0x502A60
 uint16_t Player_CycleTargetAnyIFF(uint16_t startObjIdx, int direction, int playerIdx) {
-	uint32_t firstObjIdx;
-	uint32_t endObjIdx;
-	uint32_t remaining;
-	uint16_t objectCount;
-	int playerObjectIdx;
-	int playerIdxLocal;
-	ObjectRecord* obj;
+	uint16_t remaining;
 
-	firstObjIdx = g_activeRegionObjectSlotStart;
-	endObjIdx = g_regionStaticObjectSlotEnd;
-	remaining = endObjIdx;
-	remaining -= firstObjIdx;
-	objectCount = (uint16_t)remaining;
-	remaining += 0xffffu;
-	if (objectCount == 0) {
-		return 0xffffu;
-	}
-
-	playerIdxLocal = playerIdx;
-	playerObjectIdx = g_players[playerIdxLocal].objectIndex;
-	for (;;) {
-		uint32_t resultObjIdx;
+	remaining = (uint16_t)(g_regionStaticObjectSlotEnd - g_activeRegionObjectSlotStart);
+	while (remaining-- != 0) {
+		ObjectRecord* obj;
 
 		startObjIdx += direction;
-		if ((uint16_t)startObjIdx >= 0x8000u || (uint16_t)startObjIdx < firstObjIdx) {
-			startObjIdx = (int)(endObjIdx - 1);
-		} else if ((uint16_t)startObjIdx >= endObjIdx) {
-			startObjIdx = (int)firstObjIdx;
+		if (startObjIdx >= 0x8000u || startObjIdx < g_activeRegionObjectSlotStart) {
+			startObjIdx = (uint16_t)(g_regionStaticObjectSlotEnd - 1);
+		} else if (startObjIdx >= g_regionStaticObjectSlotEnd) {
+			startObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+		}
+		if (startObjIdx == g_players[playerIdx].objectIndex) {
+			continue;
 		}
 
-		resultObjIdx = (uint16_t)startObjIdx;
-		if (resultObjIdx != (uint32_t)playerObjectIdx) {
-			uint16_t objectType;
+		obj = &g_objectTable[startObjIdx];
+		if (g_provingGroundsModeActive) {
+			int checkpointObjIdx;
 
-			obj = &g_objectTable[resultObjIdx];
-			objectType = obj->objectType;
-			if (g_provingGroundsModeActive) {
-				int checkpointObjIdx;
-
-				checkpointObjIdx =
-					g_yardContext
-						.courseSide1Checkpoints[g_yardContext.playerChallengeStates[playerIdxLocal]
-													.nextCheckpointIdx]
-						.objectIdx;
-				if (g_yardContext.playerChallengeStates[playerIdxLocal].nextCourseSide != 1) {
-					checkpointObjIdx =
-						g_yardContext
-							.courseSide2Checkpoints[g_yardContext.playerChallengeStates[playerIdxLocal]
-														.nextCheckpointIdx]
-							.objectIdx;
-				}
-				if (checkpointObjIdx != (int)resultObjIdx && objectType >= OBJ_ChuteMouth &&
-					objectType <= OBJ_MoltenBlock) {
-					goto continue_search;
-				}
+			if (g_yardContext.playerChallengeStates[playerIdx].nextCourseSide == 1) {
+				checkpointObjIdx = g_yardContext
+									   .courseSide1Checkpoints[g_yardContext.playerChallengeStates[playerIdx]
+																   .nextCheckpointIdx]
+									   .objectIdx;
+			} else {
+				checkpointObjIdx = g_yardContext
+									   .courseSide2Checkpoints[g_yardContext.playerChallengeStates[playerIdx]
+																   .nextCheckpointIdx]
+									   .objectIdx;
 			}
-
-			if (objectType != OBJ_None &&
-				(g_objectTypes[(uint16_t)g_objectTable[resultObjIdx].objectType].flags &
-				 OBJECT_TYPE_FLAG_FILM_OVERLAY_SELECTABLE) != 0) {
-				MobileObject* mobj;
-
-				mobj = obj->mobj;
-				if (mobj == NULL) {
-					return (uint16_t)startObjIdx;
-				}
-
-				if (obj->genusId != GENUS_Explosion) {
-					char beamActive;
-
-					if ((uint16_t)startObjIdx != 0xffffu && resultObjIdx < g_activeRegionCraftObjectSlotEnd &&
-						obj->playerOwnerIdx != -1 && mobj->pCraft != NULL &&
-						(mobj->pCraft->workingSubsystems & 0x100u) != 0 && mobj->pCraft->beamActive != 0 &&
-						mobj->pCraft->beamTypeId == 3 && mobj->pCraft->beamTimer != 0) {
-						beamActive = 1;
-					} else {
-						beamActive = 0;
-					}
-					if (beamActive) {
-						goto continue_search;
-					}
-
-					if (g_missionFlightGroups[obj->flightGroupIdx].fg.status1 != 27) {
-						if (mobj->state != 0) {
-							return (uint16_t)startObjIdx;
-						}
-
-						g_curCraft = mobj->pCraft;
-						if (g_curCraft->craftState != CRAFT_STATE_DYING &&
-							g_curCraft->craftState != CRAFT_STATE_DESTROYED &&
-							g_curCraft->craftState != CRAFT_STATE_IN_HYPERSPACE) {
-							return (uint16_t)startObjIdx;
-						}
-					}
-				}
+			if (checkpointObjIdx != startObjIdx && obj->objectType >= OBJ_ChuteMouth &&
+				obj->objectType <= OBJ_MoltenBlock) {
+				continue;
 			}
 		}
-
-	continue_search:
-		objectCount = (uint16_t)remaining;
-		remaining += 0xffffu;
-		if (objectCount == 0) {
-			return 0xffffu;
+		if (obj->objectType == OBJ_None ||
+			(g_objectTypes[obj->objectType].flags & OBJECT_TYPE_FLAG_FILM_OVERLAY_SELECTABLE) == 0) {
+			continue;
 		}
-		endObjIdx = g_regionStaticObjectSlotEnd;
-		firstObjIdx = g_activeRegionObjectSlotStart;
+		if (obj->mobj == NULL) {
+			return startObjIdx;
+		}
+		if (obj->genusId == GENUS_Explosion) {
+			continue;
+		}
+		if (Object_HasActiveDecoyBeam(startObjIdx) ||
+			g_missionFlightGroups[obj->flightGroupIdx].fg.status1 == 27) {
+			continue;
+		}
+
+		if (obj->mobj->state != 0) {
+			return startObjIdx;
+		}
+		g_curCraft = obj->mobj->pCraft;
+		if (g_curCraft->craftState != CRAFT_STATE_DYING && g_curCraft->craftState != CRAFT_STATE_DESTROYED &&
+			g_curCraft->craftState != CRAFT_STATE_IN_HYPERSPACE) {
+			return startObjIdx;
+		}
 	}
+
+	return 0xffffu;
 }
 
 // FUNCTION: XWA 0x502C50
@@ -3508,12 +3422,7 @@ uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, 
 						}
 
 						if (obj->genusId != GENUS_Explosion &&
-							((uint16_t)startObjIdx == 0xffffu ||
-							 (uint16_t)startObjIdx >= g_activeRegionCraftObjectSlotEnd ||
-							 obj->playerOwnerIdx == -1 || mobj->pCraft == NULL ||
-							 (mobj->pCraft->workingSubsystems & 0x100u) == 0 ||
-							 mobj->pCraft->beamActive == 0 || mobj->pCraft->beamTypeId != 3 ||
-							 mobj->pCraft->beamTimer == 0) &&
+							!Object_HasActiveDecoyBeam((uint16_t)startObjIdx) &&
 							g_missionFlightGroups[obj->flightGroupIdx].fg.status1 != 27) {
 							if (mobj->state != 0) {
 								return (uint16_t)startObjIdx;
@@ -4075,15 +3984,8 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 			continue;
 		}
 
-		if ((uint16_t)objIdx != 0xffffu && (uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd &&
-			g_objectTable[(uint16_t)objIdx].playerOwnerIdx != -1) {
-			CraftData* craft;
-
-			craft = g_objectTable[(uint16_t)objIdx].mobj->pCraft;
-			if (craft != NULL && (craft->workingSubsystems & 0x100u) != 0 && craft->beamActive != 0 &&
-				craft->beamTypeId == 3 && craft->beamTimer != 0) {
-				continue;
-			}
+		if (Object_HasActiveDecoyBeam((uint16_t)objIdx)) {
+			continue;
 		}
 
 		if (objectType == OBJ_RebelPilot || objectType == OBJ_ImperialPilot ||

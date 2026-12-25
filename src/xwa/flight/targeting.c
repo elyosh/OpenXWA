@@ -519,14 +519,7 @@ void Targeting_DrawSceneObjectBoxes(void) {
 			}
 		}
 
-		if ((uint16_t)objectIdx == 0xffffu ||
-			(uint16_t)objectIdx >= (uint32_t)g_activeRegionCraftObjectSlotEnd ||
-			g_objectTable[(uint16_t)objectIdx].playerOwnerIdx == -1 ||
-			g_objectTable[(uint16_t)objectIdx].mobj->pCraft == NULL ||
-			(g_objectTable[(uint16_t)objectIdx].mobj->pCraft->workingSubsystems & 0x100u) == 0 ||
-			!g_objectTable[(uint16_t)objectIdx].mobj->pCraft->beamActive ||
-			g_objectTable[(uint16_t)objectIdx].mobj->pCraft->beamTypeId != 3 ||
-			!g_objectTable[(uint16_t)objectIdx].mobj->pCraft->beamTimer) {
+		if (!Object_HasActiveDecoyBeam((uint16_t)objectIdx)) {
 			if ((uint16_t)g_players[g_localPlayer].currentTargetObjectIdx != objectIdx) {
 				Targeting_DrawObjectBox((uint16_t)objectIdx, 0xffffu, colorIndex);
 			}

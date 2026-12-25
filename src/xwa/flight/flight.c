@@ -1225,13 +1225,9 @@ int FlightInput_HasKeyReady(void) {
 }
 
 // FUNCTION: XWA 0x50A2B0
-ObjectIndex FilmOverlay_FindNextSelectableObject(ObjectIndex currentObjIdx, int16_t step, int unusedPlayerIdx,
-												 int excludedObjIdx) {
-	ObjectRecord* objects;
-	uint32_t endObjSlot;
-	uint32_t startObjSlot;
-	uint32_t remainingChecks;
-	uint16_t candidate;
+uint16_t FilmOverlay_FindNextSelectableObject(uint16_t currentObjIdx, int16_t step, int unusedPlayerIdx,
+											  int excludedObjIdx) {
+	uint16_t remaining;
 
 	(void)unusedPlayerIdx;
 
@@ -1239,78 +1235,47 @@ ObjectIndex FilmOverlay_FindNextSelectableObject(ObjectIndex currentObjIdx, int1
 		return currentObjIdx;
 	}
 
-	endObjSlot = g_regionStaticObjectSlotEnd;
-	startObjSlot = g_activeRegionObjectSlotStart;
-	remainingChecks = endObjSlot;
-	remainingChecks -= startObjSlot;
-	candidate = (uint16_t)remainingChecks;
-	remainingChecks += 0xffffu;
-	if (candidate != 0) {
-		objects = g_objectTable;
-		candidate = (uint16_t)currentObjIdx;
-		do {
-			ObjectRecord* obj;
-			MobileObject* mobj;
-			uint16_t objectType;
+	remaining = (uint16_t)(g_regionStaticObjectSlotEnd - g_activeRegionObjectSlotStart);
+	while (remaining-- != 0) {
+		ObjectRecord* obj;
 
-			candidate = (uint16_t)(candidate + (uint16_t)step);
-			if (candidate >= 0x8000u || candidate < startObjSlot) {
-				candidate = (uint16_t)(endObjSlot - 1u);
-			} else if (candidate >= endObjSlot) {
-				candidate = (uint16_t)startObjSlot;
-			}
+		currentObjIdx += step;
+		if (currentObjIdx >= 0x8000u || currentObjIdx < g_activeRegionObjectSlotStart) {
+			currentObjIdx = (uint16_t)(g_regionStaticObjectSlotEnd - 1);
+		} else if (currentObjIdx >= g_regionStaticObjectSlotEnd) {
+			currentObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+		}
+		if (currentObjIdx == excludedObjIdx) {
+			continue;
+		}
 
-			if (excludedObjIdx != candidate) {
-				obj = &objects[candidate];
-				objectType = objects[candidate].objectType;
-				if (objectType != OBJ_None &&
-					(g_objectTypes[objectType].flags & OBJECT_TYPE_FLAG_FILM_OVERLAY_SELECTABLE) != 0) {
-					mobj = obj->mobj;
-					if (mobj == NULL) {
-						return (ObjectIndex)candidate;
-					}
+		obj = &g_objectTable[currentObjIdx];
+		if (obj->objectType == OBJ_None ||
+			(g_objectTypes[obj->objectType].flags & OBJECT_TYPE_FLAG_FILM_OVERLAY_SELECTABLE) == 0) {
+			continue;
+		}
+		if (obj->mobj == NULL) {
+			return currentObjIdx;
+		}
+		if (obj->genusId == GENUS_Explosion) {
+			continue;
+		}
+		if (Object_HasActiveDecoyBeam(currentObjIdx) ||
+			g_missionFlightGroups[obj->flightGroupIdx].fg.status1 == 27) {
+			continue;
+		}
 
-					if (obj->genusId != GENUS_Explosion) {
-						CraftData* beamCraft;
-						uint8_t hasActiveBeam;
-
-						hasActiveBeam =
-							(uint8_t)(candidate != 0xffffu && candidate < g_activeRegionCraftObjectSlotEnd &&
-									  obj->playerOwnerIdx != -1 && (beamCraft = mobj->pCraft) != NULL &&
-									  (beamCraft->workingSubsystems & 0x100u) != 0 &&
-									  beamCraft->beamActive != 0 && beamCraft->beamTypeId == 3 &&
-									  beamCraft->beamTimer != 0);
-						if (!hasActiveBeam && g_missionFlightGroups[obj->flightGroupIdx].fg.status1 != 27) {
-							if (mobj->state != 0) {
-								return (ObjectIndex)candidate;
-							}
-
-							g_curCraft = mobj->pCraft;
-							if (g_curCraft->craftState != CRAFT_STATE_DYING &&
-								g_curCraft->craftState != CRAFT_STATE_DESTROYED &&
-								g_curCraft->craftState != CRAFT_STATE_IN_HYPERSPACE) {
-								return (ObjectIndex)candidate;
-							}
-						}
-					}
-				}
-
-				endObjSlot = g_regionStaticObjectSlotEnd;
-			}
-
-			{
-				uint16_t prevRemainingChecks;
-
-				prevRemainingChecks = (uint16_t)remainingChecks;
-				remainingChecks += 0xffffu;
-				if (prevRemainingChecks == 0) {
-					break;
-				}
-			}
-		} while (1);
+		if (obj->mobj->state != 0) {
+			return currentObjIdx;
+		}
+		g_curCraft = obj->mobj->pCraft;
+		if (g_curCraft->craftState != CRAFT_STATE_DYING && g_curCraft->craftState != CRAFT_STATE_DESTROYED &&
+			g_curCraft->craftState != CRAFT_STATE_IN_HYPERSPACE) {
+			return currentObjIdx;
+		}
 	}
 
-	return (ObjectIndex)candidate;
+	return currentObjIdx;
 }
 
 // FUNCTION: XWA 0x4031C0
@@ -6775,15 +6740,6 @@ void Flight_UpdateTimers(void) {
 	}
 }
 
-/* A craft that uses its decoy beam (type 3) can't be targeted. */
-#define PLAYER_CRAFT_IS_DECOYED(objIdx)                                                                      \
-	((objIdx) != 0xffffu && (objIdx) < g_activeRegionCraftObjectSlotEnd &&                                   \
-	 g_objectTable[objIdx].playerOwnerIdx != -1 && g_objectTable[objIdx].mobj->pCraft != NULL &&             \
-	 (g_objectTable[objIdx].mobj->pCraft->workingSubsystems & 0x100) != 0 &&                                 \
-	 g_objectTable[objIdx].mobj->pCraft->beamActive != 0 &&                                                  \
-	 g_objectTable[objIdx].mobj->pCraft->beamTypeId == 3 &&                                                  \
-	 g_objectTable[objIdx].mobj->pCraft->beamTimer != 0)
-
 // FUNCTION: XWA 0x4FBA80
 void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 	int objIdx;
@@ -8849,7 +8805,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					continue;
 				}
 				/* A craft that uses its decoy beam can't be targeted. */
-				if (PLAYER_CRAFT_IS_DECOYED(candidate)) {
+				if (Object_HasActiveDecoyBeam(candidate)) {
 					continue;
 				}
 				if (g_objectTable[candidate].regionIdx != g_players[playerIdx].regionIndex) {
@@ -8916,7 +8872,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					if (team == playerTeam || g_missionTeams[playerTeam].allies[team]) {
 						continue;
 					}
-					if (PLAYER_CRAFT_IS_DECOYED(candidate)) {
+					if (Object_HasActiveDecoyBeam(candidate)) {
 						continue;
 					}
 					if (g_objectTable[candidate].mobj->state == 0) {
@@ -8958,7 +8914,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					(g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_NORMAL ||
 					 g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_2 ||
 					 g_objectTable[candidate].mobj->pCraft->craftState == CRAFT_STATE_LEAVING_HYPERSPACE) &&
-					!PLAYER_CRAFT_IS_DECOYED(candidate) &&
+					!Object_HasActiveDecoyBeam(candidate) &&
 					g_objectTable[candidate].mobj->framesAlive < bestFramesAlive) {
 					bestFramesAlive = g_objectTable[candidate].mobj->framesAlive;
 					target = candidate;
@@ -8994,7 +8950,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					candidateCraft = g_objectTable[candidate].mobj->pCraft;
 					if (candidateCraft->workingSubsystems == 0 ||
 						candidateCraft->craftState != CRAFT_STATE_NORMAL ||
-						PLAYER_CRAFT_IS_DECOYED(candidate)) {
+						Object_HasActiveDecoyBeam(candidate)) {
 						continue;
 					}
 					if (g_objectTable[candidate].playerOwnerIdx == -1) {
@@ -9196,7 +9152,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 			uint16_t target = (uint16_t)g_players[playerIdx].targetPresetSlot[g_currentActionKey - KEY_F5];
 
 			if (target != 0xffffu && g_objectTable[target].objectType != OBJ_None &&
-				!PLAYER_CRAFT_IS_DECOYED(target)) {
+				!Object_HasActiveDecoyBeam(target)) {
 				Player_SetTarget(target, playerIdx);
 			}
 			break;

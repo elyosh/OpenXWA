@@ -493,8 +493,8 @@ int FlightInput_HasKeyReady(void);
 int FlightInput_GetNextKey(void);
 uint16_t FlightInput_Read(int playerIdxOrSentinel);
 void FlightInput_ResetRuntimeState(void);
-ObjectIndex FilmOverlay_FindNextSelectableObject(ObjectIndex currentObjIdx, int16_t step, int unusedPlayerIdx,
-												 int excludedObjIdx);
+uint16_t FilmOverlay_FindNextSelectableObject(uint16_t currentObjIdx, int16_t step, int unusedPlayerIdx,
+											  int excludedObjIdx);
 void FlightObject_InitMeshAnimationDefaults(int objIdx);
 void FlightObject_AnimateCrewMeshRotations(int objectIndex, int resetToNeutral);
 void FlightObject_UpdateDebrisAndTransientAnimations(void);
