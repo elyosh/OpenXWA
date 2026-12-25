@@ -213,9 +213,11 @@ int g_deathStarLoopSfxVolume[2];
 // GLOBAL: XWA 0x631878
 uint8_t g_deathStarLoopSfxActive[2];
 
-#define DEATH_STAR_SEGMENT_POINT_KIND_SPAWN 23
-#define DEATH_STAR_SEGMENT_POINT_KIND_ATTACH 24
-#define DEATH_STAR_SEGMENT_FLAG_REDIRECT_CHILDREN 0x200u
+enum {
+	DEATH_STAR_SEGMENT_POINT_KIND_SPAWN = 23,
+	DEATH_STAR_SEGMENT_POINT_KIND_ATTACH = 24,
+	DEATH_STAR_SEGMENT_FLAG_REDIRECT_CHILDREN = 0x200
+};
 
 // GLOBAL: XWA 0x5B1668
 int g_deathStarLoopSfxSlotByChannel[2] = { 165, 164 };
@@ -1284,115 +1286,131 @@ void DeathStar_UpdateFollowOverrideCraft(int objectIdx) {
 void DeathStar_WriteFilmStateBlock(void) {
 	int i;
 
-#define DEATH_STAR_WRITE_FIELD(field) Film_WriteBytesBuffered(&(field), sizeof(field))
-#define DEATH_STAR_WRITE_ARRAY(array) Film_WriteBytesBuffered((array), sizeof(array))
-
-	DEATH_STAR_WRITE_FIELD(g_deathStarTunnelFilmStateReserved0);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTunnelTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarCurrentSegmentIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarSegmentSetIdx);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarActiveSegmentObjIdx);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarActiveSegmentIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarActiveSegmentCount);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarObjectPointTables);
-	DEATH_STAR_WRITE_FIELD(g_deathStarPlayerObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorAssaultCraftObjIdx);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxSlotByChannel);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxActive);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxVolume);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarActiveSegmentPlaceholderFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarDefaultScriptedObjectFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarGeneratedObjectFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTripodGunFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTankLightsFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarBentTubeGrayFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarBentTubeRedFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTankPipeRedFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFocusLensFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTankPipeBlueFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarBentTubeBlueFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorAssaultFgIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarRandomChildObjectLimit);
-	DEATH_STAR_WRITE_FIELD(g_deathStarSegmentChildInitialHitCount);
-	DEATH_STAR_WRITE_FIELD(g_deathStarPathHistory);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowLeaderExtentX4);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarFollowChainSlots);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowRefreshPending);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowChainLastValidateTime);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowLeaderObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowLeaderObjectType);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLastGeneratedRandomSegmentType);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFollowBaseDesiredSpacing);
-	DEATH_STAR_WRITE_FIELD(g_deathStarEntranceTransitionState);
-	DEATH_STAR_WRITE_FIELD(g_deathStarEntranceProximityArmed);
-	DEATH_STAR_WRITE_FIELD(g_deathStarEntranceTransitionTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberLightTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarContainerCollisionLightTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberLastContainerSpawnTime);
-	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberPitchOffset);
-	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberContainersCleared);
-	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberContainerSpawnInterval);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberSegmentIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTripodGunObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTripodGunsActivated);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCylinderObjIdx);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarReactorShockwaveObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCylinderAnimTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorReservedFilmState);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftSpeed);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomSegmentIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorDestructionTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftDirX);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftDirY);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftDirZ);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorExplosionOriginX);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorExplosionOriginY);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorExplosionOriginZ);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorShockwaveSpeed);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorShockwaveDistance);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorExplosionSpawnCount);
-	DEATH_STAR_WRITE_FIELD(g_deathStarTunnelBillboardScale);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserCooldownTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserFireTimer);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarLaserEffectSlots);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserEffectSlotCount);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberX);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberY);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberZ);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberDirX);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberDirY);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberDirZ);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserPowerSourceObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarPowerSourceLinkedFocusLensObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserGlowExtent);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberSegmentSetIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberSegmentIdx);
+	Film_WriteBytesBuffered(&g_deathStarTunnelFilmStateReserved0,
+							sizeof(g_deathStarTunnelFilmStateReserved0));
+	Film_WriteBytesBuffered(&g_deathStarTunnelTimer, sizeof(g_deathStarTunnelTimer));
+	Film_WriteBytesBuffered(&g_deathStarCurrentSegmentIdx, sizeof(g_deathStarCurrentSegmentIdx));
+	Film_WriteBytesBuffered(&g_deathStarSegmentSetIdx, sizeof(g_deathStarSegmentSetIdx));
+	Film_WriteBytesBuffered(g_deathStarActiveSegmentObjIdx, sizeof(g_deathStarActiveSegmentObjIdx));
+	Film_WriteBytesBuffered(g_deathStarActiveSegmentIdx, sizeof(g_deathStarActiveSegmentIdx));
+	Film_WriteBytesBuffered(&g_deathStarActiveSegmentCount, sizeof(g_deathStarActiveSegmentCount));
+	Film_WriteBytesBuffered(g_deathStarObjectPointTables, sizeof(g_deathStarObjectPointTables));
+	Film_WriteBytesBuffered(&g_deathStarPlayerObjIdx, sizeof(g_deathStarPlayerObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorAssaultCraftObjIdx,
+							sizeof(g_deathStarReactorAssaultCraftObjIdx));
+	Film_WriteBytesBuffered(g_deathStarLoopSfxSlotByChannel, sizeof(g_deathStarLoopSfxSlotByChannel));
+	Film_WriteBytesBuffered(g_deathStarLoopSfxActive, sizeof(g_deathStarLoopSfxActive));
+	Film_WriteBytesBuffered(g_deathStarLoopSfxVolume, sizeof(g_deathStarLoopSfxVolume));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreRoomFgIdx, sizeof(g_deathStarReactorCoreRoomFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarActiveSegmentPlaceholderFgIdx,
+							sizeof(g_deathStarActiveSegmentPlaceholderFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarDefaultScriptedObjectFgIdx,
+							sizeof(g_deathStarDefaultScriptedObjectFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarGeneratedObjectFgIdx, sizeof(g_deathStarGeneratedObjectFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreFgIdx, sizeof(g_deathStarReactorCoreFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarTripodGunFgIdx, sizeof(g_deathStarTripodGunFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarFocusChamberFgIdx, sizeof(g_deathStarFocusChamberFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarTankLightsFgIdx, sizeof(g_deathStarTankLightsFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarBentTubeGrayFgIdx, sizeof(g_deathStarBentTubeGrayFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarBentTubeRedFgIdx, sizeof(g_deathStarBentTubeRedFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarTankPipeRedFgIdx, sizeof(g_deathStarTankPipeRedFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarFocusLensFgIdx, sizeof(g_deathStarFocusLensFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarTankPipeBlueFgIdx, sizeof(g_deathStarTankPipeBlueFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarBentTubeBlueFgIdx, sizeof(g_deathStarBentTubeBlueFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorAssaultFgIdx, sizeof(g_deathStarReactorAssaultFgIdx));
+	Film_WriteBytesBuffered(&g_deathStarRandomChildObjectLimit, sizeof(g_deathStarRandomChildObjectLimit));
+	Film_WriteBytesBuffered(&g_deathStarSegmentChildInitialHitCount,
+							sizeof(g_deathStarSegmentChildInitialHitCount));
+	Film_WriteBytesBuffered(&g_deathStarPathHistory, sizeof(g_deathStarPathHistory));
+	Film_WriteBytesBuffered(&g_deathStarFollowLeaderExtentX4, sizeof(g_deathStarFollowLeaderExtentX4));
+	Film_WriteBytesBuffered(g_deathStarFollowChainSlots, sizeof(g_deathStarFollowChainSlots));
+	Film_WriteBytesBuffered(&g_deathStarFollowRefreshPending, sizeof(g_deathStarFollowRefreshPending));
+	Film_WriteBytesBuffered(&g_deathStarFollowChainLastValidateTime,
+							sizeof(g_deathStarFollowChainLastValidateTime));
+	Film_WriteBytesBuffered(&g_deathStarFollowLeaderObjIdx, sizeof(g_deathStarFollowLeaderObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarFollowLeaderObjectType, sizeof(g_deathStarFollowLeaderObjectType));
+	Film_WriteBytesBuffered(&g_deathStarLastGeneratedRandomSegmentType,
+							sizeof(g_deathStarLastGeneratedRandomSegmentType));
+	Film_WriteBytesBuffered(&g_deathStarFollowBaseDesiredSpacing,
+							sizeof(g_deathStarFollowBaseDesiredSpacing));
+	Film_WriteBytesBuffered(&g_deathStarEntranceTransitionState, sizeof(g_deathStarEntranceTransitionState));
+	Film_WriteBytesBuffered(&g_deathStarEntranceProximityArmed, sizeof(g_deathStarEntranceProximityArmed));
+	Film_WriteBytesBuffered(&g_deathStarEntranceTransitionTimer, sizeof(g_deathStarEntranceTransitionTimer));
+	Film_WriteBytesBuffered(&g_deathStarAccelChamberLightTimer, sizeof(g_deathStarAccelChamberLightTimer));
+	Film_WriteBytesBuffered(&g_deathStarContainerCollisionLightTimer,
+							sizeof(g_deathStarContainerCollisionLightTimer));
+	Film_WriteBytesBuffered(&g_deathStarAccelChamberLastContainerSpawnTime,
+							sizeof(g_deathStarAccelChamberLastContainerSpawnTime));
+	Film_WriteBytesBuffered(&g_deathStarAccelChamberPitchOffset, sizeof(g_deathStarAccelChamberPitchOffset));
+	Film_WriteBytesBuffered(&g_deathStarAccelChamberContainersCleared,
+							sizeof(g_deathStarAccelChamberContainersCleared));
+	Film_WriteBytesBuffered(&g_deathStarAccelChamberContainerSpawnInterval,
+							sizeof(g_deathStarAccelChamberContainerSpawnInterval));
+	Film_WriteBytesBuffered(&g_deathStarFocusChamberObjIdx, sizeof(g_deathStarFocusChamberObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarFocusChamberSegmentIdx, sizeof(g_deathStarFocusChamberSegmentIdx));
+	Film_WriteBytesBuffered(&g_deathStarTripodGunObjIdx, sizeof(g_deathStarTripodGunObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarTripodGunsActivated, sizeof(g_deathStarTripodGunsActivated));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreRoomObjIdx, sizeof(g_deathStarReactorCoreRoomObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreObjIdx, sizeof(g_deathStarReactorCoreObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorCylinderObjIdx, sizeof(g_deathStarReactorCylinderObjIdx));
+	Film_WriteBytesBuffered(g_deathStarReactorShockwaveObjIdx, sizeof(g_deathStarReactorShockwaveObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorCylinderAnimTimer,
+							sizeof(g_deathStarReactorCylinderAnimTimer));
+	Film_WriteBytesBuffered(&g_deathStarReactorReservedFilmState,
+							sizeof(g_deathStarReactorReservedFilmState));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreDriftSpeed, sizeof(g_deathStarReactorCoreDriftSpeed));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreRoomSegmentIdx,
+							sizeof(g_deathStarReactorCoreRoomSegmentIdx));
+	Film_WriteBytesBuffered(&g_deathStarReactorDestructionTimer, sizeof(g_deathStarReactorDestructionTimer));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreDriftDirX, sizeof(g_deathStarReactorCoreDriftDirX));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreDriftDirY, sizeof(g_deathStarReactorCoreDriftDirY));
+	Film_WriteBytesBuffered(&g_deathStarReactorCoreDriftDirZ, sizeof(g_deathStarReactorCoreDriftDirZ));
+	Film_WriteBytesBuffered(&g_deathStarReactorExplosionOriginX, sizeof(g_deathStarReactorExplosionOriginX));
+	Film_WriteBytesBuffered(&g_deathStarReactorExplosionOriginY, sizeof(g_deathStarReactorExplosionOriginY));
+	Film_WriteBytesBuffered(&g_deathStarReactorExplosionOriginZ, sizeof(g_deathStarReactorExplosionOriginZ));
+	Film_WriteBytesBuffered(&g_deathStarReactorShockwaveSpeed, sizeof(g_deathStarReactorShockwaveSpeed));
+	Film_WriteBytesBuffered(&g_deathStarReactorShockwaveDistance,
+							sizeof(g_deathStarReactorShockwaveDistance));
+	Film_WriteBytesBuffered(&g_deathStarReactorExplosionSpawnCount,
+							sizeof(g_deathStarReactorExplosionSpawnCount));
+	Film_WriteBytesBuffered(&g_deathStarTunnelBillboardScale, sizeof(g_deathStarTunnelBillboardScale));
+	Film_WriteBytesBuffered(&g_deathStarLaserCooldownTimer, sizeof(g_deathStarLaserCooldownTimer));
+	Film_WriteBytesBuffered(&g_deathStarLaserFireTimer, sizeof(g_deathStarLaserFireTimer));
+	Film_WriteBytesBuffered(g_deathStarLaserEffectSlots, sizeof(g_deathStarLaserEffectSlots));
+	Film_WriteBytesBuffered(&g_deathStarLaserEffectSlotCount, sizeof(g_deathStarLaserEffectSlotCount));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberX, sizeof(g_deathStarLaserChamberX));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberY, sizeof(g_deathStarLaserChamberY));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberZ, sizeof(g_deathStarLaserChamberZ));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberDirX, sizeof(g_deathStarLaserChamberDirX));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberDirY, sizeof(g_deathStarLaserChamberDirY));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberDirZ, sizeof(g_deathStarLaserChamberDirZ));
+	Film_WriteBytesBuffered(&g_deathStarLaserPowerSourceObjIdx, sizeof(g_deathStarLaserPowerSourceObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarPowerSourceLinkedFocusLensObjIdx,
+							sizeof(g_deathStarPowerSourceLinkedFocusLensObjIdx));
+	Film_WriteBytesBuffered(&g_deathStarLaserGlowExtent, sizeof(g_deathStarLaserGlowExtent));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberSegmentSetIdx,
+							sizeof(g_deathStarLaserChamberSegmentSetIdx));
+	Film_WriteBytesBuffered(&g_deathStarLaserChamberSegmentIdx, sizeof(g_deathStarLaserChamberSegmentIdx));
 #ifdef XWA_MODERN
 	XwaDeathStar_WriteFilmTables();
-	DEATH_STAR_WRITE_ARRAY(g_deathStarScriptedObjectDefs);
+	Film_WriteBytesBuffered(g_deathStarScriptedObjectDefs, sizeof(g_deathStarScriptedObjectDefs));
 #else
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSets);
+	Film_WriteBytesBuffered(g_deathStarSegmentSets, sizeof(g_deathStarSegmentSets));
 	for (i = 0; i < 8; ++i) {
 		if (g_deathStarSegmentSets[i].count != 0) {
 			Film_WriteBytesBuffered(g_deathStarSegmentSets[i].segments,
 									sizeof(DeathStarSegmentDef) * g_deathStarSegmentSets[i].count);
 		}
 	}
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet0Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet1Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet2Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet3Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet4Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet5Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet6Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet7Rules);
-	DEATH_STAR_WRITE_ARRAY(g_deathStarScriptedObjectDefs);
+	Film_WriteBytesBuffered(g_deathStarSegmentSet0Rules, sizeof(g_deathStarSegmentSet0Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet1Rules, sizeof(g_deathStarSegmentSet1Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet2Rules, sizeof(g_deathStarSegmentSet2Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet3Rules, sizeof(g_deathStarSegmentSet3Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet4Rules, sizeof(g_deathStarSegmentSet4Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet5Rules, sizeof(g_deathStarSegmentSet5Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet6Rules, sizeof(g_deathStarSegmentSet6Rules));
+	Film_WriteBytesBuffered(g_deathStarSegmentSet7Rules, sizeof(g_deathStarSegmentSet7Rules));
+	Film_WriteBytesBuffered(g_deathStarScriptedObjectDefs, sizeof(g_deathStarScriptedObjectDefs));
 #endif
 
 	Film_WriteBytesBuffered(
@@ -1430,8 +1448,6 @@ void DeathStar_WriteFilmStateBlock(void) {
 		&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.missionPoints[XWA_FG_POINT_HYPER],
 		sizeof(XwaWaypoint));
 
-#undef DEATH_STAR_WRITE_ARRAY
-#undef DEATH_STAR_WRITE_FIELD
 }
 
 // FUNCTION: XWA 0x425490
@@ -1446,98 +1462,101 @@ void DeathStar_ReadFilmStateBlock(void) {
 	DeathStarSegmentUpdateFn savedUpdateFns[8][50];
 #endif
 
-#define DEATH_STAR_READ_FIELD(field) Film_ReadBytes(&(field), sizeof(field))
-#define DEATH_STAR_READ_ARRAY(array) Film_ReadBytes((array), sizeof(array))
-
-	DEATH_STAR_READ_FIELD(g_deathStarTunnelFilmStateReserved0);
-	DEATH_STAR_READ_FIELD(g_deathStarTunnelTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarCurrentSegmentIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarSegmentSetIdx);
-	DEATH_STAR_READ_ARRAY(g_deathStarActiveSegmentObjIdx);
-	DEATH_STAR_READ_ARRAY(g_deathStarActiveSegmentIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarActiveSegmentCount);
-	DEATH_STAR_READ_ARRAY(g_deathStarObjectPointTables);
-	DEATH_STAR_READ_FIELD(g_deathStarPlayerObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorAssaultCraftObjIdx);
-	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxSlotByChannel);
-	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxActive);
-	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxVolume);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarActiveSegmentPlaceholderFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarDefaultScriptedObjectFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarGeneratedObjectFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTripodGunFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTankLightsFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarBentTubeGrayFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarBentTubeRedFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTankPipeRedFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarFocusLensFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTankPipeBlueFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarBentTubeBlueFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorAssaultFgIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarRandomChildObjectLimit);
-	DEATH_STAR_READ_FIELD(g_deathStarSegmentChildInitialHitCount);
-	DEATH_STAR_READ_FIELD(g_deathStarPathHistory);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowLeaderExtentX4);
-	DEATH_STAR_READ_ARRAY(g_deathStarFollowChainSlots);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowRefreshPending);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowChainLastValidateTime);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowLeaderObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowLeaderObjectType);
-	DEATH_STAR_READ_FIELD(g_deathStarLastGeneratedRandomSegmentType);
-	DEATH_STAR_READ_FIELD(g_deathStarFollowBaseDesiredSpacing);
-	DEATH_STAR_READ_FIELD(g_deathStarEntranceTransitionState);
-	DEATH_STAR_READ_FIELD(g_deathStarEntranceProximityArmed);
-	DEATH_STAR_READ_FIELD(g_deathStarEntranceTransitionTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberLightTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarContainerCollisionLightTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberLastContainerSpawnTime);
-	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberPitchOffset);
-	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberContainersCleared);
-	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberContainerSpawnInterval);
-	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberSegmentIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTripodGunObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarTripodGunsActivated);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCylinderObjIdx);
-	DEATH_STAR_READ_ARRAY(g_deathStarReactorShockwaveObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCylinderAnimTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorReservedFilmState);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftSpeed);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomSegmentIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorDestructionTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftDirX);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftDirY);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftDirZ);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorExplosionOriginX);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorExplosionOriginY);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorExplosionOriginZ);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorShockwaveSpeed);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorShockwaveDistance);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorExplosionSpawnCount);
-	DEATH_STAR_READ_FIELD(g_deathStarTunnelBillboardScale);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserCooldownTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserFireTimer);
-	DEATH_STAR_READ_ARRAY(g_deathStarLaserEffectSlots);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserEffectSlotCount);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberX);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberY);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberZ);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberDirX);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberDirY);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberDirZ);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserPowerSourceObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarPowerSourceLinkedFocusLensObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserGlowExtent);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberSegmentSetIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberSegmentIdx);
+	Film_ReadBytes(&g_deathStarTunnelFilmStateReserved0, sizeof(g_deathStarTunnelFilmStateReserved0));
+	Film_ReadBytes(&g_deathStarTunnelTimer, sizeof(g_deathStarTunnelTimer));
+	Film_ReadBytes(&g_deathStarCurrentSegmentIdx, sizeof(g_deathStarCurrentSegmentIdx));
+	Film_ReadBytes(&g_deathStarSegmentSetIdx, sizeof(g_deathStarSegmentSetIdx));
+	Film_ReadBytes(g_deathStarActiveSegmentObjIdx, sizeof(g_deathStarActiveSegmentObjIdx));
+	Film_ReadBytes(g_deathStarActiveSegmentIdx, sizeof(g_deathStarActiveSegmentIdx));
+	Film_ReadBytes(&g_deathStarActiveSegmentCount, sizeof(g_deathStarActiveSegmentCount));
+	Film_ReadBytes(g_deathStarObjectPointTables, sizeof(g_deathStarObjectPointTables));
+	Film_ReadBytes(&g_deathStarPlayerObjIdx, sizeof(g_deathStarPlayerObjIdx));
+	Film_ReadBytes(&g_deathStarReactorAssaultCraftObjIdx, sizeof(g_deathStarReactorAssaultCraftObjIdx));
+	Film_ReadBytes(g_deathStarLoopSfxSlotByChannel, sizeof(g_deathStarLoopSfxSlotByChannel));
+	Film_ReadBytes(g_deathStarLoopSfxActive, sizeof(g_deathStarLoopSfxActive));
+	Film_ReadBytes(g_deathStarLoopSfxVolume, sizeof(g_deathStarLoopSfxVolume));
+	Film_ReadBytes(&g_deathStarReactorCoreRoomFgIdx, sizeof(g_deathStarReactorCoreRoomFgIdx));
+	Film_ReadBytes(&g_deathStarActiveSegmentPlaceholderFgIdx,
+				   sizeof(g_deathStarActiveSegmentPlaceholderFgIdx));
+	Film_ReadBytes(&g_deathStarDefaultScriptedObjectFgIdx, sizeof(g_deathStarDefaultScriptedObjectFgIdx));
+	Film_ReadBytes(&g_deathStarGeneratedObjectFgIdx, sizeof(g_deathStarGeneratedObjectFgIdx));
+	Film_ReadBytes(&g_deathStarReactorCoreFgIdx, sizeof(g_deathStarReactorCoreFgIdx));
+	Film_ReadBytes(&g_deathStarTripodGunFgIdx, sizeof(g_deathStarTripodGunFgIdx));
+	Film_ReadBytes(&g_deathStarFocusChamberFgIdx, sizeof(g_deathStarFocusChamberFgIdx));
+	Film_ReadBytes(&g_deathStarTankLightsFgIdx, sizeof(g_deathStarTankLightsFgIdx));
+	Film_ReadBytes(&g_deathStarBentTubeGrayFgIdx, sizeof(g_deathStarBentTubeGrayFgIdx));
+	Film_ReadBytes(&g_deathStarBentTubeRedFgIdx, sizeof(g_deathStarBentTubeRedFgIdx));
+	Film_ReadBytes(&g_deathStarTankPipeRedFgIdx, sizeof(g_deathStarTankPipeRedFgIdx));
+	Film_ReadBytes(&g_deathStarFocusLensFgIdx, sizeof(g_deathStarFocusLensFgIdx));
+	Film_ReadBytes(&g_deathStarTankPipeBlueFgIdx, sizeof(g_deathStarTankPipeBlueFgIdx));
+	Film_ReadBytes(&g_deathStarBentTubeBlueFgIdx, sizeof(g_deathStarBentTubeBlueFgIdx));
+	Film_ReadBytes(&g_deathStarReactorAssaultFgIdx, sizeof(g_deathStarReactorAssaultFgIdx));
+	Film_ReadBytes(&g_deathStarRandomChildObjectLimit, sizeof(g_deathStarRandomChildObjectLimit));
+	Film_ReadBytes(&g_deathStarSegmentChildInitialHitCount, sizeof(g_deathStarSegmentChildInitialHitCount));
+	Film_ReadBytes(&g_deathStarPathHistory, sizeof(g_deathStarPathHistory));
+	Film_ReadBytes(&g_deathStarFollowLeaderExtentX4, sizeof(g_deathStarFollowLeaderExtentX4));
+	Film_ReadBytes(g_deathStarFollowChainSlots, sizeof(g_deathStarFollowChainSlots));
+	Film_ReadBytes(&g_deathStarFollowRefreshPending, sizeof(g_deathStarFollowRefreshPending));
+	Film_ReadBytes(&g_deathStarFollowChainLastValidateTime, sizeof(g_deathStarFollowChainLastValidateTime));
+	Film_ReadBytes(&g_deathStarFollowLeaderObjIdx, sizeof(g_deathStarFollowLeaderObjIdx));
+	Film_ReadBytes(&g_deathStarFollowLeaderObjectType, sizeof(g_deathStarFollowLeaderObjectType));
+	Film_ReadBytes(&g_deathStarLastGeneratedRandomSegmentType,
+				   sizeof(g_deathStarLastGeneratedRandomSegmentType));
+	Film_ReadBytes(&g_deathStarFollowBaseDesiredSpacing, sizeof(g_deathStarFollowBaseDesiredSpacing));
+	Film_ReadBytes(&g_deathStarEntranceTransitionState, sizeof(g_deathStarEntranceTransitionState));
+	Film_ReadBytes(&g_deathStarEntranceProximityArmed, sizeof(g_deathStarEntranceProximityArmed));
+	Film_ReadBytes(&g_deathStarEntranceTransitionTimer, sizeof(g_deathStarEntranceTransitionTimer));
+	Film_ReadBytes(&g_deathStarAccelChamberLightTimer, sizeof(g_deathStarAccelChamberLightTimer));
+	Film_ReadBytes(&g_deathStarContainerCollisionLightTimer, sizeof(g_deathStarContainerCollisionLightTimer));
+	Film_ReadBytes(&g_deathStarAccelChamberLastContainerSpawnTime,
+				   sizeof(g_deathStarAccelChamberLastContainerSpawnTime));
+	Film_ReadBytes(&g_deathStarAccelChamberPitchOffset, sizeof(g_deathStarAccelChamberPitchOffset));
+	Film_ReadBytes(&g_deathStarAccelChamberContainersCleared,
+				   sizeof(g_deathStarAccelChamberContainersCleared));
+	Film_ReadBytes(&g_deathStarAccelChamberContainerSpawnInterval,
+				   sizeof(g_deathStarAccelChamberContainerSpawnInterval));
+	Film_ReadBytes(&g_deathStarFocusChamberObjIdx, sizeof(g_deathStarFocusChamberObjIdx));
+	Film_ReadBytes(&g_deathStarFocusChamberSegmentIdx, sizeof(g_deathStarFocusChamberSegmentIdx));
+	Film_ReadBytes(&g_deathStarTripodGunObjIdx, sizeof(g_deathStarTripodGunObjIdx));
+	Film_ReadBytes(&g_deathStarTripodGunsActivated, sizeof(g_deathStarTripodGunsActivated));
+	Film_ReadBytes(&g_deathStarReactorCoreRoomObjIdx, sizeof(g_deathStarReactorCoreRoomObjIdx));
+	Film_ReadBytes(&g_deathStarReactorCoreObjIdx, sizeof(g_deathStarReactorCoreObjIdx));
+	Film_ReadBytes(&g_deathStarReactorCylinderObjIdx, sizeof(g_deathStarReactorCylinderObjIdx));
+	Film_ReadBytes(g_deathStarReactorShockwaveObjIdx, sizeof(g_deathStarReactorShockwaveObjIdx));
+	Film_ReadBytes(&g_deathStarReactorCylinderAnimTimer, sizeof(g_deathStarReactorCylinderAnimTimer));
+	Film_ReadBytes(&g_deathStarReactorReservedFilmState, sizeof(g_deathStarReactorReservedFilmState));
+	Film_ReadBytes(&g_deathStarReactorCoreDriftSpeed, sizeof(g_deathStarReactorCoreDriftSpeed));
+	Film_ReadBytes(&g_deathStarReactorCoreRoomSegmentIdx, sizeof(g_deathStarReactorCoreRoomSegmentIdx));
+	Film_ReadBytes(&g_deathStarReactorDestructionTimer, sizeof(g_deathStarReactorDestructionTimer));
+	Film_ReadBytes(&g_deathStarReactorCoreDriftDirX, sizeof(g_deathStarReactorCoreDriftDirX));
+	Film_ReadBytes(&g_deathStarReactorCoreDriftDirY, sizeof(g_deathStarReactorCoreDriftDirY));
+	Film_ReadBytes(&g_deathStarReactorCoreDriftDirZ, sizeof(g_deathStarReactorCoreDriftDirZ));
+	Film_ReadBytes(&g_deathStarReactorExplosionOriginX, sizeof(g_deathStarReactorExplosionOriginX));
+	Film_ReadBytes(&g_deathStarReactorExplosionOriginY, sizeof(g_deathStarReactorExplosionOriginY));
+	Film_ReadBytes(&g_deathStarReactorExplosionOriginZ, sizeof(g_deathStarReactorExplosionOriginZ));
+	Film_ReadBytes(&g_deathStarReactorShockwaveSpeed, sizeof(g_deathStarReactorShockwaveSpeed));
+	Film_ReadBytes(&g_deathStarReactorShockwaveDistance, sizeof(g_deathStarReactorShockwaveDistance));
+	Film_ReadBytes(&g_deathStarReactorExplosionSpawnCount, sizeof(g_deathStarReactorExplosionSpawnCount));
+	Film_ReadBytes(&g_deathStarTunnelBillboardScale, sizeof(g_deathStarTunnelBillboardScale));
+	Film_ReadBytes(&g_deathStarLaserCooldownTimer, sizeof(g_deathStarLaserCooldownTimer));
+	Film_ReadBytes(&g_deathStarLaserFireTimer, sizeof(g_deathStarLaserFireTimer));
+	Film_ReadBytes(g_deathStarLaserEffectSlots, sizeof(g_deathStarLaserEffectSlots));
+	Film_ReadBytes(&g_deathStarLaserEffectSlotCount, sizeof(g_deathStarLaserEffectSlotCount));
+	Film_ReadBytes(&g_deathStarLaserChamberX, sizeof(g_deathStarLaserChamberX));
+	Film_ReadBytes(&g_deathStarLaserChamberY, sizeof(g_deathStarLaserChamberY));
+	Film_ReadBytes(&g_deathStarLaserChamberZ, sizeof(g_deathStarLaserChamberZ));
+	Film_ReadBytes(&g_deathStarLaserChamberDirX, sizeof(g_deathStarLaserChamberDirX));
+	Film_ReadBytes(&g_deathStarLaserChamberDirY, sizeof(g_deathStarLaserChamberDirY));
+	Film_ReadBytes(&g_deathStarLaserChamberDirZ, sizeof(g_deathStarLaserChamberDirZ));
+	Film_ReadBytes(&g_deathStarLaserPowerSourceObjIdx, sizeof(g_deathStarLaserPowerSourceObjIdx));
+	Film_ReadBytes(&g_deathStarPowerSourceLinkedFocusLensObjIdx,
+				   sizeof(g_deathStarPowerSourceLinkedFocusLensObjIdx));
+	Film_ReadBytes(&g_deathStarLaserGlowExtent, sizeof(g_deathStarLaserGlowExtent));
+	Film_ReadBytes(&g_deathStarLaserChamberSegmentSetIdx, sizeof(g_deathStarLaserChamberSegmentSetIdx));
+	Film_ReadBytes(&g_deathStarLaserChamberSegmentIdx, sizeof(g_deathStarLaserChamberSegmentIdx));
 #ifdef XWA_MODERN
 	XwaDeathStar_ReadFilmTables();
-	DEATH_STAR_READ_ARRAY(g_deathStarScriptedObjectDefs);
+	Film_ReadBytes(g_deathStarScriptedObjectDefs, sizeof(g_deathStarScriptedObjectDefs));
 #else
 	/* The film holds the addresses of the recording session. The tables keep
 	   their own ones. */
@@ -1545,7 +1564,7 @@ void DeathStar_ReadFilmStateBlock(void) {
 		savedSegments[i] = g_deathStarSegmentSets[i].segments;
 		savedRules[i] = g_deathStarSegmentSets[i].rules;
 	}
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSets);
+	Film_ReadBytes(g_deathStarSegmentSets, sizeof(g_deathStarSegmentSets));
 	for (i = 0; i < 8; ++i) {
 		g_deathStarSegmentSets[i].segments = savedSegments[i];
 		g_deathStarSegmentSets[i].rules = savedRules[i];
@@ -1563,15 +1582,15 @@ void DeathStar_ReadFilmStateBlock(void) {
 			savedUpdateFns[i][ruleIdx] = rule->updateFn;
 		}
 	}
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet0Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet1Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet2Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet3Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet4Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet5Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet6Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet7Rules);
-	DEATH_STAR_READ_ARRAY(g_deathStarScriptedObjectDefs);
+	Film_ReadBytes(g_deathStarSegmentSet0Rules, sizeof(g_deathStarSegmentSet0Rules));
+	Film_ReadBytes(g_deathStarSegmentSet1Rules, sizeof(g_deathStarSegmentSet1Rules));
+	Film_ReadBytes(g_deathStarSegmentSet2Rules, sizeof(g_deathStarSegmentSet2Rules));
+	Film_ReadBytes(g_deathStarSegmentSet3Rules, sizeof(g_deathStarSegmentSet3Rules));
+	Film_ReadBytes(g_deathStarSegmentSet4Rules, sizeof(g_deathStarSegmentSet4Rules));
+	Film_ReadBytes(g_deathStarSegmentSet5Rules, sizeof(g_deathStarSegmentSet5Rules));
+	Film_ReadBytes(g_deathStarSegmentSet6Rules, sizeof(g_deathStarSegmentSet6Rules));
+	Film_ReadBytes(g_deathStarSegmentSet7Rules, sizeof(g_deathStarSegmentSet7Rules));
+	Film_ReadBytes(g_deathStarScriptedObjectDefs, sizeof(g_deathStarScriptedObjectDefs));
 	for (i = 0; i < 8; ++i) {
 		rule = g_deathStarSegmentSets[i].rules;
 		for (ruleIdx = 0; ruleIdx < 50; ++ruleIdx, ++rule) {
@@ -1627,8 +1646,6 @@ void DeathStar_ReadFilmStateBlock(void) {
 			sizeof(XwaWaypoint));
 	}
 
-#undef DEATH_STAR_READ_ARRAY
-#undef DEATH_STAR_READ_FIELD
 }
 
 // FUNCTION: XWA 0x425DA0

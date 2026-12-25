@@ -1,6 +1,5 @@
 // FLAGS: XWA /O2 /G6
 
-#define XWA_FRONTEND_FILE_LIST_IMPLEMENTATION
 #include "xwa/frontend/frontend_file_list.h"
 
 #include "xwa/util/memory.h"
@@ -8,6 +7,9 @@
 #include "xwa_runtime/compat/win32_api.h"
 
 #include <direct.h>
+
+/* frontend_file_list.h defines a macro that drops the root folder of the port. */
+#undef FrontendFileList_BuildSorted
 #endif
 
 #include <string.h>

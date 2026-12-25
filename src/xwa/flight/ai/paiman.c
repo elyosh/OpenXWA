@@ -135,8 +135,6 @@ static char paiman_workonmaneuver(void);
 static char paiman_deathstarfollowmaneuver(void);
 static char paiman_followtargetmaneuver(void);
 
-#define PAI_INIT(fn) ((PaiManeuverInitFunc)(fn))
-
 // GLOBAL: XWA 0x5B6F08
 PaiManeuverFunc g_aiCourseOrderManeuverTable[41] = {
 	paiorder_nullhandler,           /*  0: 0x4B8A30 */
@@ -184,47 +182,47 @@ PaiManeuverFunc g_aiCourseOrderManeuverTable[41] = {
 
 // GLOBAL: XWA 0x5B6FB0
 PaiManeuverInitFunc g_maneuverInitTable[41] = {
-	PAI_INIT(paiorder_nullhandler),               /*  0: 0x4B8A30 */
-	PAI_INIT(paiman_initturninsidemaneuver),      /*  1: 0x4AB860 */
-	PAI_INIT(paiman_initsplitsmaneuver),          /*  2: 0x4AB9A0 */
-	PAI_INIT(paiman_initimmelmannmaneuver),       /*  3: 0x4ABA20 */
-	PAI_INIT(paiman_initscissorsmaneuver),        /*  4: 0x4ABBE0 */
-	PAI_INIT(paiman_initrendezvousmaneuver),      /*  5: 0x4ABDB0 */
-	PAI_INIT(paiman_initcruisemaneuver),          /*  6: 0x4ABE90 */
-	PAI_INIT(paiman_initheadtowardfullmaneuver),  /*  7: 0x4AC780 */
-	PAI_INIT(paiman_initrunawaymaneuver),         /*  8: 0x4AC7F0 */
-	PAI_INIT(paiman_initheadonattackmaneuver),    /*  9: 0x4AC900 */
-	Xwa_NoOp,                                     /* 10: 0x49AA30 */
-	PAI_INIT(paiman_initsetupattackmaneuver),     /* 11: 0x4ACDE0 */
-	PAI_INIT(paiman_initattackmaneuver),          /* 12: 0x4ACE60 */
-	PAI_INIT(paiman_initzoommaneuver),            /* 13: 0x4ADE90 */
-	PAI_INIT(paiman_initdivemaneuver),            /* 14: 0x4ADFA0 */
-	PAI_INIT(paiman_initsplitsdivemaneuver),      /* 15: 0x4AE040 */
-	PAI_INIT(paiman_initspeedawaymaneuver),       /* 16: 0x4AE0E0 */
-	Xwa_NoOp,                                     /* 17: 0x49AA30 */
-	PAI_INIT(paiman_initboardmaneuver),           /* 18: 0x4B0760 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 19: 0x4B2590 */
-	PAI_INIT(paiman_initheadtowardmaneuver),      /* 20: 0x4B2610 */
-	PAI_INIT(paiman_initintohyperspacemaneuver),  /* 21: 0x4AE3F0 */
-	PAI_INIT(paiman_initoutofhyperspacemaneuver), /* 22: 0x4AFD50 */
-	PAI_INIT(paiman_initattackmaneuver),          /* 23: 0x4ACE60 */
-	PAI_INIT(paiman_initturnawaymaneuver),        /* 24: 0x4B2670 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 25: 0x4B2590 */
-	PAI_INIT(paiman_initoutofhangarmaneuver),     /* 26: 0x4B2800 */
-	PAI_INIT(paiman_initsplitsdivemaneuver),      /* 27: 0x4AE040 */
-	PAI_INIT(paiman_initavoidstarshipmaneuver),   /* 28: 0x4B28E0 */
-	PAI_INIT(paiman_initwaitmaneuver),            /* 29: 0x4B29A0 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 30: 0x4B2590 */
-	PAI_INIT(paiman_initkamikazemaneuver),        /* 31: 0x4B30F0 */
-	PAI_INIT(paiman_initavoidattackermaneuver),   /* 32: 0x4B2D30 */
-	PAI_INIT(paiman_initkamikazemaneuver),        /* 33: 0x4B30F0 */
-	PAI_INIT(paiman_initorbitmaneuver),           /* 34: 0x4B3130 */
-	PAI_INIT(paiman_initreleasemaneuver),         /* 35: 0x4B37B0 */
-	PAI_INIT(paiman_initbackupmaneuver),          /* 36: 0x4B3F10 */
-	PAI_INIT(paiman_initparkmaneuver),            /* 37: 0x4B4180 */
-	PAI_INIT(paiman_initworkonmaneuver),          /* 38: 0x4B4EB0 */
-	PAI_INIT(paiman_initawaitboardmaneuver),      /* 39: 0x4B2590 */
-	PAI_INIT(paiman_initfollowtargetmaneuver),    /* 40: 0x4B8650 */
+	(PaiManeuverInitFunc)paiorder_nullhandler, /*  0: 0x4B8A30 */
+	paiman_initturninsidemaneuver,             /*  1: 0x4AB860 */
+	paiman_initsplitsmaneuver,                 /*  2: 0x4AB9A0 */
+	paiman_initimmelmannmaneuver,              /*  3: 0x4ABA20 */
+	paiman_initscissorsmaneuver,               /*  4: 0x4ABBE0 */
+	paiman_initrendezvousmaneuver,             /*  5: 0x4ABDB0 */
+	paiman_initcruisemaneuver,                 /*  6: 0x4ABE90 */
+	paiman_initheadtowardfullmaneuver,         /*  7: 0x4AC780 */
+	paiman_initrunawaymaneuver,                /*  8: 0x4AC7F0 */
+	paiman_initheadonattackmaneuver,           /*  9: 0x4AC900 */
+	Xwa_NoOp,                                  /* 10: 0x49AA30 */
+	paiman_initsetupattackmaneuver,            /* 11: 0x4ACDE0 */
+	paiman_initattackmaneuver,                 /* 12: 0x4ACE60 */
+	paiman_initzoommaneuver,                   /* 13: 0x4ADE90 */
+	paiman_initdivemaneuver,                   /* 14: 0x4ADFA0 */
+	paiman_initsplitsdivemaneuver,             /* 15: 0x4AE040 */
+	paiman_initspeedawaymaneuver,              /* 16: 0x4AE0E0 */
+	Xwa_NoOp,                                  /* 17: 0x49AA30 */
+	paiman_initboardmaneuver,                  /* 18: 0x4B0760 */
+	paiman_initawaitboardmaneuver,             /* 19: 0x4B2590 */
+	paiman_initheadtowardmaneuver,             /* 20: 0x4B2610 */
+	paiman_initintohyperspacemaneuver,         /* 21: 0x4AE3F0 */
+	paiman_initoutofhyperspacemaneuver,        /* 22: 0x4AFD50 */
+	paiman_initattackmaneuver,                 /* 23: 0x4ACE60 */
+	paiman_initturnawaymaneuver,               /* 24: 0x4B2670 */
+	paiman_initawaitboardmaneuver,             /* 25: 0x4B2590 */
+	paiman_initoutofhangarmaneuver,            /* 26: 0x4B2800 */
+	paiman_initsplitsdivemaneuver,             /* 27: 0x4AE040 */
+	paiman_initavoidstarshipmaneuver,          /* 28: 0x4B28E0 */
+	paiman_initwaitmaneuver,                   /* 29: 0x4B29A0 */
+	paiman_initawaitboardmaneuver,             /* 30: 0x4B2590 */
+	paiman_initkamikazemaneuver,               /* 31: 0x4B30F0 */
+	paiman_initavoidattackermaneuver,          /* 32: 0x4B2D30 */
+	paiman_initkamikazemaneuver,               /* 33: 0x4B30F0 */
+	paiman_initorbitmaneuver,                  /* 34: 0x4B3130 */
+	paiman_initreleasemaneuver,                /* 35: 0x4B37B0 */
+	paiman_initbackupmaneuver,                 /* 36: 0x4B3F10 */
+	paiman_initparkmaneuver,                   /* 37: 0x4B4180 */
+	paiman_initworkonmaneuver,                 /* 38: 0x4B4EB0 */
+	paiman_initawaitboardmaneuver,             /* 39: 0x4B2590 */
+	paiman_initfollowtargetmaneuver,           /* 40: 0x4B8650 */
 };
 
 // FUNCTION: XWA 0x4AB770
@@ -275,7 +273,7 @@ static char paiman_headtowardmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AB9A0
-int paiman_initsplitsmaneuver(void) {
+void paiman_initsplitsmaneuver(void) {
 	g_curCraft->aiFlight.rollStep = -1;
 	g_paiContext.aiController->targetRoll = 0x8000;
 	g_curCraft->aiFlight.turnState = 0;
@@ -283,12 +281,10 @@ int paiman_initsplitsmaneuver(void) {
 	g_paiContext.aiController->targetZAngle = 0x4000;
 	g_curCraft->aiFlight.headingState = 2;
 	g_curCraft->aiFlight.headingStep = -1;
-	return 0xffff;
 }
 
 // FUNCTION: XWA 0x4ABA20
-AiController* paiman_initimmelmannmaneuver(void) {
-	AiController* result;
+void paiman_initimmelmannmaneuver(void) {
 	Q16Angle pitch;
 
 	g_curCraft->throttleSpeed = -1;
@@ -310,9 +306,7 @@ AiController* paiman_initimmelmannmaneuver(void) {
 		g_curCraft->aiFlight.headingState = 3;
 	}
 
-	result = g_paiContext.aiController;
-	result->maneuverTimer = 0;
-	return result;
+	g_paiContext.aiController->maneuverTimer = 0;
 }
 
 // FUNCTION: XWA 0x4ABB00
@@ -442,12 +436,11 @@ static char paiman_speedawaymaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B2590
-int paiman_initawaitboardmaneuver(void) {
+void paiman_initawaitboardmaneuver(void) {
 	g_curCraft->aiFlight.enterFlag = 0;
 	g_curCraft->aiFlight.headingState = 0;
 	g_curCraft->aiFlight.turnState = 0;
 	g_curCraft->throttleSpeed = 0;
-	return 0;
 }
 
 // FUNCTION: XWA 0x4B28E0
@@ -1838,14 +1831,10 @@ void paiman_calcformation(void) {
 }
 
 // FUNCTION: XWA 0x4AB860
-int paiman_initturninsidemaneuver(void) {
-	int maneuverTimer;
-
+void paiman_initturninsidemaneuver(void) {
 	g_paiContext.aiController->maneuverPhase = (char)(GameRand() & 1);
 	paiman_UpdateTurnInsideHeading(g_paiContext.aiObjIdx);
-	maneuverTimer = 236 * ((GameRand() & 7) + 10);
-	g_paiContext.aiController->maneuverTimer = maneuverTimer;
-	return maneuverTimer;
+	g_paiContext.aiController->maneuverTimer = 236 * ((GameRand() & 7) + 10);
 }
 
 // FUNCTION: XWA 0x4AB8B0
@@ -1959,10 +1948,9 @@ static char paiman_scissorsmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B5AD0
-CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
+void paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 	unsigned int effectiveSkillValue;
 	unsigned int objIdx;
-	CraftData* result;
 
 	objIdx = (uint16_t)g_paiContext.aiObjIdx;
 	trig2_ctop(g_paiContext.aiController->aimPointX - g_objectTable[objIdx].world_x,
@@ -1972,8 +1960,7 @@ CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 	effectiveSkillValue = (uint16_t)pai_GetEffectiveSkillValue(g_curCraft);
 	paiman_setturn((uint16_t)((effectiveSkillValue >> 1) + 0x4000));
 
-	result = (CraftData*)(uintptr_t)driveHeading;
-	if (result != NULL) {
+	if (driveHeading != 0) {
 		g_paiContext.aiController->targetZAngle = targetPitch;
 		g_curCraft->aiFlight.headingStep = -1;
 		g_curCraft->aiFlight.headingForce = 0;
@@ -1983,15 +1970,12 @@ CraftData* paiman_setflighttotarget(Q16Angle pitchBias, int driveHeading) {
 			g_curCraft->aiFlight.headingState = 2;
 		}
 		g_curCraft->aiFlight.climbState = 0;
-		result = g_curCraft;
 		g_curCraft->aiFlight.diveState = 0;
 	}
-
-	return result;
 }
 
 // FUNCTION: XWA 0x4B2610
-CraftData* paiman_initheadtowardmaneuver(void) { return paiman_setflighttotarget(0, 1); }
+void paiman_initheadtowardmaneuver(void) { paiman_setflighttotarget(0, 1); }
 
 // FUNCTION: XWA 0x4ABA00
 static char paiman_splitsmaneuver(void) {
@@ -2030,7 +2014,7 @@ void paiman_initkamikazemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AFD50
-int paiman_initoutofhyperspacemaneuver(void) {
+void paiman_initoutofhyperspacemaneuver(void) {
 	g_curCraft->craftState = CRAFT_STATE_LEAVING_HYPERSPACE;
 	g_objectTable[g_paiContext.aiObjIdx].mobj->speed = 3600;
 	g_paiContext.aiController->maneuverPhase = 0;
@@ -2050,16 +2034,11 @@ int paiman_initoutofhyperspacemaneuver(void) {
 #ifdef XWA_MODERN
 	/* A model or the flight settings can set the arrival speed. */
 	XwaCraftHyperspace_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
-	{
-		/* An articulated craft may come out of hyperspace with its S-foils
-		   closed. */
-		const int result = Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
-
-		XwaArticulation_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
-		return result;
-	}
-#else
-	return Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
+#endif
+	Music_TriggerOutOfHyperspaceSequenceForObject(g_paiContext.aiObjIdx);
+#ifdef XWA_MODERN
+	/* An articulated craft may come out of hyperspace with its S-foils closed. */
+	XwaArticulation_AiOutOfHyperspaceInit(g_paiContext.aiObjIdx);
 #endif
 }
 
@@ -2136,7 +2115,7 @@ void paiman_initintohyperspacemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4ABDB0
-uint16_t paiman_initrendezvousmaneuver(void) {
+void paiman_initrendezvousmaneuver(void) {
 	uint16_t throttle;
 
 	paiman_setflighttotarget(0, 1);
@@ -2148,7 +2127,6 @@ uint16_t paiman_initrendezvousmaneuver(void) {
 		throttle = 0xffff;
 	}
 	g_curCraft->throttleSpeed = throttle;
-	return throttle;
 }
 
 // FUNCTION: XWA 0x4ABE20
@@ -2368,9 +2346,7 @@ static char paiman_cruisemaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4AC900
-CraftData* paiman_initheadonattackmaneuver(void) {
-	CraftData* result;
-
+void paiman_initheadonattackmaneuver(void) {
 	g_paiContext.aiController->targetObjIdx = g_curCraft->lastAttackerObjIdx;
 	if (g_curCraft->lastAttackerObjIdx != 0xffffu) {
 		g_paiContext.aiController->targetSignature =
@@ -2380,10 +2356,9 @@ CraftData* paiman_initheadonattackmaneuver(void) {
 	}
 
 	g_paiContext.aiController->hasLiveTarget = 1;
-	result = paiman_setflighttotarget(0, 1);
+	paiman_setflighttotarget(0, 1);
 	g_curCraft->throttleSpeed = (uint16_t)-1;
 	g_paiContext.aiController->maneuverTimer = 1888;
-	return result;
 }
 
 // FUNCTION: XWA 0x4AC990
@@ -2783,7 +2758,7 @@ static char paiman_escortmaneuver(void) {
 }
 
 // FUNCTION: XWA 0x4B3130
-AiController* paiman_initorbitmaneuver(void) {
+void paiman_initorbitmaneuver(void) {
 	unsigned int waypointEnabled;
 	unsigned int throttleSpeed;
 
@@ -2809,13 +2784,7 @@ AiController* paiman_initorbitmaneuver(void) {
 												g_paiContext.curOrderCoord.orderSlot);
 	trig2_ctop2dim(g_paiContext.aiController->aimPointX - worldlocx,
 				   g_paiContext.aiController->aimPointY - worldlocy);
-	{
-		AiController* result;
-
-		result = g_paiContext.aiController;
-		result->orbitRadius = trig2_polardistance;
-		return result;
-	}
+	g_paiContext.aiController->orbitRadius = trig2_polardistance;
 }
 
 // FUNCTION: XWA 0x4B29A0

@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 
+#include "aeron/compat/dsound.h"
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -260,16 +262,6 @@ typedef struct ImScriptEntry {
 	int fadeMs;
 } ImScriptEntry;
 
-typedef struct ImWaveFormatEx {
-	uint16_t wFormatTag;
-	uint16_t nChannels;
-	uint32_t nSamplesPerSec;
-	uint32_t nAvgBytesPerSec;
-	uint16_t nBlockAlign;
-	uint16_t wBitsPerSample;
-	uint16_t cbSize;
-} ImWaveFormatEx;
-
 typedef struct ImCriticalSection {
 #ifdef XWA_MODERN
 	void* mutex; /* AeronMutex* */
@@ -367,7 +359,7 @@ extern ImSoundFile* g_imStreamSoundList;
 extern int g_imFilelistReady;
 extern unsigned char g_imPanVolTable[17 * 17];
 extern int g_imMixBuffer[4096];
-extern ImWaveFormatEx g_imOutputWaveFormat;
+extern DSWaveFormat g_imOutputWaveFormat;
 extern int g_imRenderRate;
 extern unsigned int g_imRenderFrameLen;
 extern int g_imRenderFramesPending;
@@ -383,8 +375,8 @@ extern int g_imDSPlayCursor;
 extern uint32_t g_imDSLockBytes1;
 extern unsigned int uPeriod;
 extern unsigned int uTimerID;
-extern void* g_imDirectSound;
-extern void* g_imDSoundBuffer;
+extern IDirectSound* g_imDirectSound;
+extern IDirectSoundBuffer* g_imDSoundBuffer;
 extern int g_imDSPaused;
 extern void* hObject;
 extern int g_imWaveCsInitialized;
@@ -525,12 +517,8 @@ ImStreamSlot* ImStreamOpen(unsigned int bufId, int soundId, unsigned int maxRead
 int ImWaveOutStart(void);
 void ImWaveOutStop(void);
 void ImCreateSoundBuffer(int blockCount);
-#ifndef XWA_MODERN
-void __stdcall ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
-							   uintptr_t dw2);
-#else
-void ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1, uintptr_t dw2);
-#endif
+void AERON_DXAPI ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_t user, uintptr_t dw1,
+								 uintptr_t dw2);
 void ImHeartbeat(void);
 int ImStreamGetOffset(ImStreamSlot* stream);
 int ImStreamGetFileSize(ImStreamSlot* stream);

@@ -682,14 +682,8 @@ int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx) {
 	return (int16_t)(objIdx | 0xffffu);
 }
 
-// The order address is derived from g_paiContext, which the calls below may
-// mutate, so the original re-reads it for each target rather than caching a
-// pointer. Target pairs are combined bitwise (the matcher returns 0/1), and the
-// match flags and result are 16-bit, matching the original codegen.
-#define PAI_CUR_ORDER                                                                                        \
-	(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]                                        \
-		 .fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx])
-
+/* Mission_ObjectMatchesTriggerVariable can change g_paiContext, so the current order is read again
+   for each target. */
 // FUNCTION: XWA 0x4A4E80
 int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 	int16_t matchesTarget1;
@@ -698,22 +692,48 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 	int16_t matchesTarget4;
 
 	matchesTarget1 = Mission_ObjectMatchesTriggerVariable(
-		objIdx, (MissionTriggerVariableType)PAI_CUR_ORDER.target1Type, PAI_CUR_ORDER.target1);
+		objIdx,
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target1Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target1);
 	matchesTarget2 = Mission_ObjectMatchesTriggerVariable(
-		objIdx, (MissionTriggerVariableType)PAI_CUR_ORDER.target2Type, PAI_CUR_ORDER.target2);
-	if (PAI_CUR_ORDER.target1OrTarget2 == 1) {
+		objIdx,
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target2Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target2);
+	if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target1OrTarget2 == 1) {
 		matchesTarget1 |= matchesTarget2;
 	} else {
 		matchesTarget1 &= matchesTarget2;
 	}
 
 	matchesTarget3 = Mission_ObjectMatchesTriggerVariable(
-		objIdx, (MissionTriggerVariableType)PAI_CUR_ORDER.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-		PAI_CUR_ORDER.secondaryTargets[XWA_ORDER_TARGET_3]);
+		objIdx,
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.secondaryTargetTypes[XWA_ORDER_TARGET_3],
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.secondaryTargets[XWA_ORDER_TARGET_3]);
 	matchesTarget4 = Mission_ObjectMatchesTriggerVariable(
-		objIdx, (MissionTriggerVariableType)PAI_CUR_ORDER.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-		PAI_CUR_ORDER.secondaryTargets[XWA_ORDER_TARGET_4]);
-	if (PAI_CUR_ORDER.target3OrTarget4 == 1) {
+		objIdx,
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.secondaryTargetTypes[XWA_ORDER_TARGET_4],
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.secondaryTargets[XWA_ORDER_TARGET_4]);
+	if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+			.fg.orders[g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx]
+			.target3OrTarget4 == 1) {
 		matchesTarget3 |= matchesTarget4;
 	} else {
 		matchesTarget3 &= matchesTarget4;
@@ -724,7 +744,6 @@ int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx) {
 	}
 	return 0;
 }
-#undef PAI_CUR_ORDER
 
 // FUNCTION: XWA 0x4A5110
 int pai_OrderSlotMatchingObjectHasOrderClass(int sourceObjIdx, int orderClass, uint16_t targetObjIdx) {

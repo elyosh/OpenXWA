@@ -28,12 +28,15 @@ int g_imStatStreamSize;
 // GLOBAL: XWA 0x7AABFC
 int g_imNavCsInitialized;
 
-#define IM_TAG_FRMT 0x46524d54
-#define IM_TAG_JUMP 0x4a554d50
-#define IM_TAG_REGN 0x5245474e
-#define IM_TAG_STOP 0x53544f50
-#define IM_TAG_SYNC 0x53594e43
-#define IM_TAG_TEXT 0x54455854
+/* Chunk names of a sound map, read as big endian values. */
+enum {
+	IM_TAG_FRMT = 0x46524d54,
+	IM_TAG_JUMP = 0x4a554d50,
+	IM_TAG_REGN = 0x5245474e,
+	IM_TAG_STOP = 0x53544f50,
+	IM_TAG_SYNC = 0x53594e43,
+	IM_TAG_TEXT = 0x54455854
+};
 
 // FUNCTION: XWA 0x5932E4
 int ImMatchJumpHook(int* trackHook, int hookId) {

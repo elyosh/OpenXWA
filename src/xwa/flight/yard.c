@@ -44,11 +44,6 @@
 #endif
 #include <string.h>
 
-#define YARD_CRAFT_SCORE_TABLE_TAG "YARDCRAFTSCORE"
-#define YARD_CRAFT_SCORE_TABLE_FREE_TAG "CRAFTSCORETABLE"
-#define YARD_CRAFT_SCORE_TABLES_TAG "CRAFTSCORETABLES"
-#define YARD_HIGH_SCORE_TABLE_TAG "HISCORETABLE"
-
 enum {
 	YARD_SCORE_CATEGORY_COUNT = 8,
 	YARD_SCORE_ENTRIES_PER_CATEGORY = 10,
@@ -135,11 +130,6 @@ const float g_yardCentrifugeDamageScale = 0.5f;
 /* How far a turret shot (speed 400) travels in a second, in game units. */
 // GLOBAL: XWA 0x5AA0EC
 const float g_yardTurretLeadTimeScale = 7280.0005f;
-/* SmeltingRoom turret role for a stock turret component (3-8); XWA_MODEL_ROLE
- * is the stock component outside XWA_MODERN. */
-#define SMELTINGROOM_TURRET(stockMesh)                                                                       \
-	XWA_MODEL_ROLE(OBJ_SmeltingRoom, (XwaModelRole)(XWA_ROLE_SMELTINGROOM_TURRET_1 + (stockMesh) - 3),       \
-				   (stockMesh))
 
 // GLOBAL: XWA 0x6005C0
 // Open limit per compactor component. The original table is five bytes followed
@@ -2622,8 +2612,7 @@ YardCraftScoreTable* Yard_AllocCraftScoreTable(void) {
 	YardCraftScoreTable* table;
 	int categoryIdx;
 
-	table = (YardCraftScoreTable*)Memory_AllocTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG,
-													 sizeof(YardCraftScoreTable));
+	table = (YardCraftScoreTable*)Memory_AllocTagged("CRAFTSCORETABLE", sizeof(YardCraftScoreTable));
 	if (table) {
 		table->objectType = 0;
 		memset(table->pilotNames, 0, sizeof(table->pilotNames));
@@ -2703,9 +2692,9 @@ int Yard_InsertCraftHighScore(YardHighScoreTable* table, int categoryIdx, int ob
 			return 0;
 		}
 
-		resizedTables = (YardCraftScoreTable**)Memory_ReallocTagged(
-			YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables,
-			(size_t)(table->count + 1) * sizeof(table->craftTables[0]));
+		resizedTables = (YardCraftScoreTable**)Memory_ReallocTagged("CRAFTSCORETABLES", table->craftTables,
+																	(size_t)(table->count + 1) *
+																		sizeof(table->craftTables[0]));
 		if (resizedTables != NULL) {
 			table->craftTables = resizedTables;
 			table->craftTables[table->count] = newCraftTable;
@@ -2718,7 +2707,7 @@ int Yard_InsertCraftHighScore(YardHighScoreTable* table, int categoryIdx, int ob
 			return 1;
 		}
 
-		Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, newCraftTable);
+		Memory_FreeTagged("CRAFTSCORETABLE", newCraftTable);
 		return 0;
 	}
 }
@@ -2739,7 +2728,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 #endif
 	int value;
 
-	table = (YardHighScoreTable*)Memory_AllocTagged(YARD_HIGH_SCORE_TABLE_TAG, sizeof(YardHighScoreTable));
+	table = (YardHighScoreTable*)Memory_AllocTagged("HISCORETABLE", sizeof(YardHighScoreTable));
 	if (table != NULL) {
 		table->count = 0;
 		table->craftTables = NULL;
@@ -2761,7 +2750,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 			fread(&value, sizeof(value), 1, stream);
 #endif
 			if (value != YARD_HIGH_SCORE_MAGIC) {
-				Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+				Memory_FreeTagged("HISCORETABLE", table);
 #ifdef XWA_MODERN
 				File_Close(stream);
 #else
@@ -2779,12 +2768,12 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 #endif
 
 			if (table->craftTables != NULL) {
-				Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+				Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 			}
 
 			if (table->count != 0) {
 				table->craftTables = (YardCraftScoreTable**)Memory_AllocTagged(
-					YARD_CRAFT_SCORE_TABLES_TAG, (size_t)table->count * sizeof(table->craftTables[0]));
+					"CRAFTSCORETABLES", (size_t)table->count * sizeof(table->craftTables[0]));
 				if (table->craftTables != NULL) {
 					value = 0;
 					while (value < table->count) {
@@ -2842,7 +2831,7 @@ YardHighScoreTable* Yard_LoadHighScoreTable(void) {
 			return table;
 		}
 
-		Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+		Memory_FreeTagged("HISCORETABLE", table);
 	}
 
 	return NULL;
@@ -2854,8 +2843,7 @@ YardHighScoreTable* Yard_LoadOrCreateHighScoreTable(void) {
 
 	table = Yard_LoadHighScoreTable();
 	if (table == NULL) {
-		table =
-			(YardHighScoreTable*)Memory_AllocTagged(YARD_HIGH_SCORE_TABLE_TAG, sizeof(YardHighScoreTable));
+		table = (YardHighScoreTable*)Memory_AllocTagged("HISCORETABLE", sizeof(YardHighScoreTable));
 		if (table != NULL) {
 			table->count = 0;
 			table->craftTables = NULL;
@@ -2975,33 +2963,33 @@ int Yard_FreeHighScoreTable(YardHighScoreTable* table) {
 	if (Yard_SaveHighScoreTable(table)) {
 		for (i = 0; i < table->count; ++i) {
 			if (table->craftTables[i] != NULL) {
-				Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, table->craftTables[i]);
+				Memory_FreeTagged("CRAFTSCORETABLE", table->craftTables[i]);
 			}
 		}
 
 		if (table->craftTables != NULL) {
-			Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+			Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 			table->craftTables = NULL;
 		}
 
 		table->count = 0;
-		Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+		Memory_FreeTagged("HISCORETABLE", table);
 		return 1;
 	}
 
 	for (i = 0; i < table->count; ++i) {
 		if (table->craftTables[i] != NULL) {
-			Memory_FreeTagged(YARD_CRAFT_SCORE_TABLE_FREE_TAG, table->craftTables[i]);
+			Memory_FreeTagged("CRAFTSCORETABLE", table->craftTables[i]);
 		}
 	}
 
 	if (table->craftTables != NULL) {
-		Memory_FreeTagged(YARD_CRAFT_SCORE_TABLES_TAG, table->craftTables);
+		Memory_FreeTagged("CRAFTSCORETABLES", table->craftTables);
 		table->craftTables = NULL;
 	}
 
 	table->count = 0;
-	Memory_FreeTagged(YARD_HIGH_SCORE_TABLE_TAG, table);
+	Memory_FreeTagged("HISCORETABLE", table);
 	return 0;
 }
 

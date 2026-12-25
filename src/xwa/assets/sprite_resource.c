@@ -14,9 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SPRITE_RESOURCE_LIST_READ_LIMIT 10000
-#define SPRITE_RESOURCE_INVALID_GROUP 0xffffu
-#define SPRITE_RESOURCE_INDEX_ENTRY_SIZE 8
+enum { SPRITE_RESOURCE_LIST_READ_LIMIT = 10000, SPRITE_RESOURCE_INVALID_GROUP = 0xffff };
 
 #ifndef XWA_MODERN
 typedef struct SpriteResourceDatHeader {
@@ -262,7 +260,7 @@ int16_t SpriteResource_LoadGroup(int16_t groupId) {
 		for (i = 0; i < SPRITE_RESOURCE_MAX_CATALOG; ++i) {
 			if (g_spriteCatalog[i].groupId == (uint16_t)groupId) {
 				dataSize += g_spriteCatalog[i].dataBytes;
-				indexSize += SPRITE_RESOURCE_INDEX_ENTRY_SIZE * g_spriteCatalog[i].spriteCount;
+				indexSize += sizeof(SpriteResourceIndexEntry) * g_spriteCatalog[i].spriteCount;
 			}
 		}
 

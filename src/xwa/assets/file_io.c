@@ -1,6 +1,5 @@
 // FLAGS: XWA /O2 /G6
 
-#define XWA_FILE_IO_IMPLEMENTATION
 #include "xwa/assets/file_io.h"
 
 #include "xwa/audio/cd_audio.h"
@@ -12,6 +11,9 @@
 #include <direct.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* file_io.h defines a macro that drops the root folder of the port. */
+#undef File_Open
 #endif
 
 // GLOBAL: XWA 0x7829C8

@@ -116,6 +116,11 @@ int XwaModelRole_Validate(const char* key, const struct AeronFlightModel* model,
 #define XWA_MODEL_WIDE_HARDPOINTS(objectType) 0
 #endif
 
+/* The component of a SmeltingRoom turret, from its stock component (3 to 8). */
+#define SMELTINGROOM_TURRET(stockMesh)                                                                       \
+	XWA_MODEL_ROLE(OBJ_SmeltingRoom, (XwaModelRole)(XWA_ROLE_SMELTINGROOM_TURRET_1 + (stockMesh) - 3),       \
+				   (stockMesh))
+
 /* The components of the animated hangar props. */
 #define HANGARCRANE_ARM                                                                                      \
 	XWA_MODEL_ROLE(g_objectTable[g_hangarCraneObjIdx].objectType, XWA_ROLE_HANGARCRANE_ARM, 0)

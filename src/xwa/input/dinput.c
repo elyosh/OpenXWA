@@ -8,21 +8,10 @@
 
 #include <string.h>
 
-/* Main window handle used for SetCooperativeLevel; owned by the display layer. The
- * DirectInput shim ignores it, but the recovered init passes it as the original did. */
-
 // GLOBAL: XWA 0x91AD38
 void* hwnd;
-
-#ifndef XWA_MODERN
 // GLOBAL: XWA 0x91AD44
 void* g_hInstance;
-#define DINPUT_HINSTANCE g_hInstance
-#define DINPUT_HWND hwnd
-#else
-#define DINPUT_HINSTANCE NULL
-#define DINPUT_HWND g_frontState.hWnd
-#endif
 
 /* Buffered-key translation tables: DIK scancode -> game key code. Codes 0xFD/0xFE/0xFF
  * are Shift/Ctrl/Alt markers handled specially by DInput_GetKey/HasKeyReady. */
@@ -203,8 +192,8 @@ char DInput_Init(void) {
 		DebugPrintf("InitInput() called but some objects already initialized");
 	}
 
-	if (DirectInputCreateA(DINPUT_HINSTANCE, 0x0500u, &g_directInput, NULL) &&
-		DirectInputCreateA(DINPUT_HINSTANCE, 0x0300u, &g_directInput, NULL)) {
+	if (DirectInputCreateA(g_hInstance, 0x0500u, &g_directInput, NULL) &&
+		DirectInputCreateA(g_hInstance, 0x0300u, &g_directInput, NULL)) {
 		OutputDebugStringA(g_strDiStrings[0]);
 		if (g_dinputMouseDevice) {
 			if (g_dinputMouseAcquired) {
@@ -289,7 +278,7 @@ char DInput_Init(void) {
 		}
 		return 0;
 	}
-	if (g_dinputKeyboardDevice->lpVtbl->SetCooperativeLevel(g_dinputKeyboardDevice, DINPUT_HWND,
+	if (g_dinputKeyboardDevice->lpVtbl->SetCooperativeLevel(g_dinputKeyboardDevice, hwnd,
 															DISCL_FOREGROUND | DISCL_NONEXCLUSIVE)) {
 		OutputDebugStringA(g_strDiStrings[3]);
 		if (g_dinputMouseDevice) {
@@ -441,7 +430,7 @@ char DInput_Init(void) {
 		}
 		return 0;
 	}
-	hr = g_dinputMouseDevice->lpVtbl->SetCooperativeLevel(g_dinputMouseDevice, DINPUT_HWND,
+	hr = g_dinputMouseDevice->lpVtbl->SetCooperativeLevel(g_dinputMouseDevice, hwnd,
 														  DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
 	if (hr < 0) {
 		OutputDebugStringA(g_strDiStrings[8]);

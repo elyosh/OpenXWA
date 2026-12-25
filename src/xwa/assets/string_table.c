@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define STRING_DATA_TAG "STRINGDATA"
 
 // GLOBAL: XWA 0x5B4AB0
 const unsigned char g_goalConditionTextVariantCount[47] = {
@@ -140,8 +139,8 @@ void StringTable_LoadGameStrings(void) {
 	fseek((FILE*)stream, 0, SEEK_END);
 	length = ftell((FILE*)stream);
 	if (length > 32000) {
-		Memory_FreeHandle(STRING_DATA_TAG, g_stringDataHandle);
-		g_stringDataHandle = Memory_AllocHandle(STRING_DATA_TAG, length + 10000);
+		Memory_FreeHandle("STRINGDATA", g_stringDataHandle);
+		g_stringDataHandle = Memory_AllocHandle("STRINGDATA", length + 10000);
 		if (g_stringDataHandle == 0) {
 			FeDiskIo_FatalError(0);
 		}

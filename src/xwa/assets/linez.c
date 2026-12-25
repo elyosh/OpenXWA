@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define LINEZ_ENCRYPTED_MAGIC 0x454e4352u
+enum { LINEZ_ENCRYPTED_MAGIC = 0x454e4352 };
 
 // GLOBAL: XWA 0x7829C0
 char* g_linezTextBuffer = NULL;

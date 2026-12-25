@@ -7,9 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SPRITE_TEXTURE_HEADER_SIZE 18
-#define SPRITE_TEXTURE_FORMAT_MASK 0xefff
-
 #pragma pack(push, 1)
 typedef struct SpriteTextureSpriteHeader {
 	uint16_t type;
@@ -31,6 +28,8 @@ typedef struct SpriteTextureColor24 {
 	uint8_t blue;
 } SpriteTextureColor24;
 
+enum { SPRITE_TEXTURE_HEADER_SIZE = 18, SPRITE_TEXTURE_FORMAT_MASK = 0xefff };
+
 enum {
 	SPRITE_TEXTURE_TYPE_OFFSET = 0,
 	SPRITE_TEXTURE_WIDTH_OFFSET = 2,
@@ -47,11 +46,6 @@ enum {
 	SPRITE_TEXTURE_PAYLOAD_COLOR_COUNT_OFFSET = 40,
 	SPRITE_TEXTURE_TYPE24_HEADER_SIZE = 44,
 };
-
-#define SPRITE_TEXTURE_CONVERT_ICON_TAG "CONVERTICONBUF"
-#define SPRITE_TEXTURE_MIP_SCRATCH_TAG "GETMIPBITTEMP"
-#define SPRITE_TEXTURE_RESOURCE_TAG "RESOURCEITEM"
-#define SPRITE_TEXTURE_SAMPLE_DOWN_TAG "SAMPLEDOWN"
 
 // GLOBAL: XWA 0x5BA4B0
 uint8_t g_colorKeyAlphaThreshold = 0x4b;
@@ -131,7 +125,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 				totalSize =
 					SPRITE_TEXTURE_HEADER_SIZE + SPRITE_TEXTURE_TYPE24_HEADER_SIZE + colorBytes + rowBytes;
 
-				convertedType7 = (Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_CONVERT_ICON_TAG, totalSize);
+				convertedType7 = (Sprite*)Memory_AllocTagged("CONVERTICONBUF", totalSize);
 				if (convertedType7 != NULL) {
 					uint8_t* convertedPayload;
 					SpritePayload* convertedPayloadHeader;
@@ -250,7 +244,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 			}
 
 			if (convertedType7 != NULL) {
-				Memory_FreeTagged(SPRITE_TEXTURE_CONVERT_ICON_TAG, convertedType7);
+				Memory_FreeTagged("CONVERTICONBUF", convertedType7);
 			}
 		}
 	}
@@ -280,8 +274,8 @@ void SpriteTexture_EncodeARGB8888(Sprite* sprite, const uint8_t* colorTable24, c
 			pixelCount = sprite->width;
 			pixelCount *= sprite->height;
 			pixelCount >>= 2 * texLevels->shift;
-			texture = (Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_RESOURCE_TAG,
-												  SPRITE_TEXTURE_HEADER_SIZE + 4u * pixelCount);
+			texture =
+				(Sprite*)Memory_AllocTagged("RESOURCEITEM", SPRITE_TEXTURE_HEADER_SIZE + 4u * pixelCount);
 
 			if (texture != NULL) {
 				Sprite* source = sprite;
@@ -397,8 +391,8 @@ void SpriteTexture_EncodeRGB555(Sprite* sprite, const uint8_t* colorTable24, uns
 			}
 
 			pixelCount = ((uint32_t)sprite->width * sprite->height) >> (2 * texLevels->shift);
-			texture = (Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_RESOURCE_TAG,
-												  SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
+			texture =
+				(Sprite*)Memory_AllocTagged("RESOURCEITEM", SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
 
 			if (texture != NULL) {
 				uint16_t* out;
@@ -432,8 +426,8 @@ void SpriteTexture_EncodeRGB555(Sprite* sprite, const uint8_t* colorTable24, uns
 						} while (count != 0);
 					}
 				} else {
-					uint32_t* rgba = (uint32_t*)Memory_AllocTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG,
-																   sizeof(uint32_t) * pixelCount);
+					uint32_t* rgba =
+						(uint32_t*)Memory_AllocTagged("SAMPLEDOWN", sizeof(uint32_t) * pixelCount);
 
 					if (rgba != NULL) {
 						uint32_t* samples = rgba;
@@ -464,9 +458,9 @@ void SpriteTexture_EncodeRGB555(Sprite* sprite, const uint8_t* colorTable24, uns
 							*out++ = value;
 							--count;
 						}
-						Memory_FreeTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG, rgba);
+						Memory_FreeTagged("SAMPLEDOWN", rgba);
 					} else {
-						Memory_FreeTagged(SPRITE_TEXTURE_RESOURCE_TAG, texture);
+						Memory_FreeTagged("RESOURCEITEM", texture);
 						texture = NULL;
 					}
 				}
@@ -574,8 +568,7 @@ void SpriteTexture_EncodeRGB565(Sprite* sprite, const uint8_t* colorTable24, uns
 			break;
 		}
 		pixelCount = ((uint32_t)sprite->width * sprite->height) >> (2 * texLevels->shift);
-		texture = (Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_RESOURCE_TAG,
-											  SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
+		texture = (Sprite*)Memory_AllocTagged("RESOURCEITEM", SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
 
 		if (texture != NULL) {
 			const uint8_t* src;
@@ -611,8 +604,8 @@ void SpriteTexture_EncodeRGB565(Sprite* sprite, const uint8_t* colorTable24, uns
 					} while (count != 0);
 				}
 			} else {
-				uint32_t* samples = (uint32_t*)Memory_AllocTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG,
-																  sizeof(uint32_t) * pixelCount);
+				uint32_t* samples =
+					(uint32_t*)Memory_AllocTagged("SAMPLEDOWN", sizeof(uint32_t) * pixelCount);
 
 				rgba = samples;
 				if (samples != NULL) {
@@ -649,9 +642,9 @@ void SpriteTexture_EncodeRGB565(Sprite* sprite, const uint8_t* colorTable24, uns
 							--count;
 						} while (count != 0);
 					}
-					Memory_FreeTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG, rgba);
+					Memory_FreeTagged("SAMPLEDOWN", rgba);
 				} else {
-					Memory_FreeTagged(SPRITE_TEXTURE_RESOURCE_TAG, texture);
+					Memory_FreeTagged("RESOURCEITEM", texture);
 					texture = NULL;
 				}
 			}
@@ -777,8 +770,8 @@ void SpriteTexture_EncodePaletted(Sprite* sprite, const uint8_t* colorTable24, u
 			}
 
 			pixelCount = ((uint32_t)source->width * source->height) >> (2 * texLevels->shift);
-			texture = (Sprite*)Memory_AllocTagged(
-				SPRITE_TEXTURE_RESOURCE_TAG, SPRITE_TEXTURE_HEADER_SIZE + sizeof(palette) + 2u * pixelCount);
+			texture = (Sprite*)Memory_AllocTagged("RESOURCEITEM", SPRITE_TEXTURE_HEADER_SIZE +
+																	  sizeof(palette) + 2u * pixelCount);
 
 			if (texture != NULL) {
 				*(SpriteTextureSpriteHeader*)texture = *(SpriteTextureSpriteHeader*)source;
@@ -906,9 +899,8 @@ void SpriteTexture_EncodeARGB4444(Sprite* sprite, const uint8_t* colorTable24, u
 
 									pixelCount = (width * height) >> (2 * texLevels->shift);
 								}
-								texture =
-									(Sprite*)Memory_AllocTagged(SPRITE_TEXTURE_RESOURCE_TAG,
-																SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
+								texture = (Sprite*)Memory_AllocTagged(
+									"RESOURCEITEM", SPRITE_TEXTURE_HEADER_SIZE + 2u * pixelCount);
 
 								if (texture != NULL) {
 									const uint8_t* src;
@@ -939,7 +931,7 @@ void SpriteTexture_EncodeARGB4444(Sprite* sprite, const uint8_t* colorTable24, u
 											} while (count != 0);
 										}
 									} else {
-										rgba = (uint32_t*)Memory_AllocTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG,
+										rgba = (uint32_t*)Memory_AllocTagged("SAMPLEDOWN",
 																			 sizeof(uint32_t) * pixelCount);
 										rgbaBlock = rgba;
 
@@ -972,9 +964,9 @@ void SpriteTexture_EncodeARGB4444(Sprite* sprite, const uint8_t* colorTable24, u
 													--count;
 												} while (count != 0);
 											}
-											Memory_FreeTagged(SPRITE_TEXTURE_SAMPLE_DOWN_TAG, rgbaBlock);
+											Memory_FreeTagged("SAMPLEDOWN", rgbaBlock);
 										} else {
-											Memory_FreeTagged(SPRITE_TEXTURE_RESOURCE_TAG, texture);
+											Memory_FreeTagged("RESOURCEITEM", texture);
 											texture = NULL;
 										}
 									}
@@ -1113,7 +1105,7 @@ void SpriteTexture_DownsampleMip24(const uint8_t* rows, uint16_t width, uint16_t
 	destWidth = (uint16_t)(width >> shift);
 	destHeight = (uint16_t)(height >> shift);
 	scratchSize = (uint32_t)(uint16_t)(destWidth << 2) << 2;
-	scratch = (uint32_t*)Memory_AllocTagged(SPRITE_TEXTURE_MIP_SCRATCH_TAG, scratchSize);
+	scratch = (uint32_t*)Memory_AllocTagged("GETMIPBITTEMP", scratchSize);
 
 	if (scratch == NULL) {
 		memset(outRGBA, 0, sizeof(uint32_t) * destWidth * destHeight);
@@ -1183,5 +1175,5 @@ void SpriteTexture_DownsampleMip24(const uint8_t* rows, uint16_t width, uint16_t
 		blueCursor -= destWidth;
 	}
 
-	Memory_FreeTagged(SPRITE_TEXTURE_MIP_SCRATCH_TAG, scratch);
+	Memory_FreeTagged("GETMIPBITTEMP", scratch);
 }

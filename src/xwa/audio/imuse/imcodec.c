@@ -759,35 +759,6 @@ static const unsigned char g_imMapTemplate1[10] = { 0x40, 0x0d, 0xac, 0x44, 0, 0
 // GLOBAL: XWA 0x5ABC00
 static const unsigned char g_imMapTemplate2[10] = { 0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0 };
 
-/* The exe has a copy of this code, with its own local variable, for every value that
-   ImBuildMap writes, so these were macros. */
-#define IM_PUT_LE32(p, value)                                                                                \
-	{                                                                                                        \
-		unsigned int put = (value);                                                                          \
-		*(unsigned int*)(p) = put;                                                                           \
-		(p) += 4;                                                                                            \
-	}
-#define IM_PUT_LE16(p, value)                                                                                \
-	{                                                                                                        \
-		unsigned short put = (unsigned short)(value);                                                        \
-		*(unsigned short*)(p) = put;                                                                         \
-		(p) += 2;                                                                                            \
-	}
-#define IM_PUT_BE32(p, value)                                                                                \
-	{                                                                                                        \
-		unsigned int put = (value);                                                                          \
-		put = (put >> 24) | ((put >> 8) & 0xFF00) | ((put & 0xFF00) << 8) | (put << 24);                     \
-		*(unsigned int*)(p) = put;                                                                           \
-		(p) += 4;                                                                                            \
-	}
-#define IM_PUT_BE16(p, value)                                                                                \
-	{                                                                                                        \
-		unsigned short put = (unsigned short)(value);                                                        \
-		put = (unsigned short)(((put & 0xFF) << 8) | (put >> 8));                                            \
-		*(unsigned short*)(p) = put;                                                                         \
-		(p) += 2;                                                                                            \
-	}
-
 // FUNCTION: XWA 0x587D9D
 int ImBuildMap(void* dst, int formatType, unsigned int sampleRate, unsigned int bitsPerSample,
 			   unsigned int channels, unsigned int dataSize, void* syncChunk) {
@@ -803,68 +774,203 @@ int ImBuildMap(void* dst, int formatType, unsigned int sampleRate, unsigned int 
 			}
 			memcpy(out, "RIFF", 4);
 			out += 4;
-			IM_PUT_LE32(out, dataSize + syncSize + 36);
+			{
+				unsigned int value = dataSize + syncSize + 36;
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "WAVEfmt ", 8);
 			out += 8;
-			IM_PUT_LE32(out, 16);
-			IM_PUT_LE16(out, 1);
-			IM_PUT_LE16(out, channels);
-			IM_PUT_LE32(out, sampleRate);
-			IM_PUT_LE32(out, sampleRate * (bitsPerSample >> 3) * channels);
-			IM_PUT_LE16(out, (bitsPerSample >> 3) * channels);
-			IM_PUT_LE16(out, bitsPerSample);
+			{
+				unsigned int value = 16;
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned short value = 1;
+				*(unsigned short*)out = value;
+				out += 2;
+			}
+			{
+				unsigned short value = (unsigned short)channels;
+				*(unsigned short*)out = value;
+				out += 2;
+			}
+			{
+				unsigned int value = sampleRate;
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = sampleRate * (bitsPerSample >> 3) * channels;
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned short value = (unsigned short)((bitsPerSample >> 3) * channels);
+				*(unsigned short*)out = value;
+				out += 2;
+			}
+			{
+				unsigned short value = (unsigned short)bitsPerSample;
+				*(unsigned short*)out = value;
+				out += 2;
+			}
 			if (syncSize) {
 				syncSize -= 8;
 				memcpy(out, "sync", 4);
 				out += 4;
-				IM_PUT_LE32(out, syncSize);
+				{
+					unsigned int value = syncSize;
+					*(unsigned int*)out = value;
+					out += 4;
+				}
 				memcpy(out, syncChunk, syncSize);
 				out += syncSize;
 			}
 			memcpy(out, "data", 4);
 			out += 4;
-			IM_PUT_LE32(out, dataSize);
+			{
+				unsigned int value = dataSize;
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			break;
 
 		case 1:
 			memcpy(out, "iMUS", 4);
 			out += 4;
-			IM_PUT_BE32(out, dataSize + 80);
+			{
+				unsigned int value = dataSize + 80;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "MAP ", 4);
 			out += 4;
-			IM_PUT_BE32(out, 56);
+			{
+				unsigned int value = 56;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "FRMT", 4);
 			out += 4;
-			IM_PUT_BE32(out, 20);
-			IM_PUT_BE32(out, 80);
-			IM_PUT_BE32(out, 0);
-			IM_PUT_BE32(out, bitsPerSample);
-			IM_PUT_BE32(out, sampleRate);
-			IM_PUT_BE32(out, channels);
+			{
+				unsigned int value = 20;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = 80;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = 0;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = bitsPerSample;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = sampleRate;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = channels;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "REGN", 4);
 			out += 4;
-			IM_PUT_BE32(out, 8);
-			IM_PUT_BE32(out, 80);
-			IM_PUT_BE32(out, dataSize);
+			{
+				unsigned int value = 8;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = 80;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = dataSize;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "STOP", 4);
 			out += 4;
-			IM_PUT_BE32(out, 4);
-			IM_PUT_BE32(out, dataSize + 80);
+			{
+				unsigned int value = 4;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = dataSize + 80;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "DATA", 4);
 			out += 4;
-			IM_PUT_BE32(out, dataSize);
+			{
+				unsigned int value = dataSize;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			break;
 
 		case 5:
 			memcpy(out, "FORM", 4);
 			out += 4;
-			IM_PUT_BE32(out, dataSize + 54);
+			{
+				unsigned int value = dataSize + 54;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			memcpy(out, "AIFFCOMM", 8);
 			out += 8;
-			IM_PUT_BE32(out, 18);
-			IM_PUT_BE16(out, channels);
-			IM_PUT_BE32(out, dataSize / ((bitsPerSample >> 3) * channels));
-			IM_PUT_BE16(out, bitsPerSample);
+			{
+				unsigned int value = 18;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned short value = (unsigned short)channels;
+				value = (unsigned short)(((value & 0xff) << 8) | (value >> 8));
+				*(unsigned short*)out = value;
+				out += 2;
+			}
+			{
+				unsigned int value = dataSize / ((bitsPerSample >> 3) * channels);
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned short value = (unsigned short)bitsPerSample;
+				value = (unsigned short)(((value & 0xff) << 8) | (value >> 8));
+				*(unsigned short*)out = value;
+				out += 2;
+			}
 			switch (sampleRate) {
 				case 11025:
 					memcpy(out, g_imMapTemplate0, 10);
@@ -879,9 +985,24 @@ int ImBuildMap(void* dst, int formatType, unsigned int sampleRate, unsigned int 
 			out += 10;
 			memcpy(out, "SSND", 4);
 			out += 4;
-			IM_PUT_BE32(out, dataSize + 8);
-			IM_PUT_BE32(out, 0);
-			IM_PUT_BE32(out, 0);
+			{
+				unsigned int value = dataSize + 8;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = 0;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
+			{
+				unsigned int value = 0;
+				value = (value >> 24) | ((value >> 8) & 0xff00) | ((value & 0xff00) << 8) | (value << 24);
+				*(unsigned int*)out = value;
+				out += 4;
+			}
 			break;
 	}
 

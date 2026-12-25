@@ -57,13 +57,6 @@ uint8_t g_netSessionFlightHandshakeActive;
 // GLOBAL: XWA 0x749AB0
 int g_unusedNetReceiveLoopDrainBudget;
 
-/* The original writes this test as (slot < count) < 40, which is always true. */
-#ifdef XWA_MODERN
-#define NET_SESSION_PEER_SLOT_IN_USE(slot) ((slot) < g_netSessionState.netSlotCount && (slot) < 40)
-#else
-#define NET_SESSION_PEER_SLOT_IN_USE(slot) (((slot) < g_netSessionState.netSlotCount) < 40)
-#endif
-
 // FUNCTION: XWA 0x49C100
 int NetSession_SendPacket(int directPlayId, const uint32_t* payload, int payloadSize) {
 	uint32_t packetType;
@@ -274,9 +267,14 @@ int NetSession_SendPacket(int directPlayId, const uint32_t* payload, int payload
 			g_netSessionRecvQueue[g_netRecvQueueWriteIndex].meta0 = 0;
 			g_netSessionRecvQueue[g_netRecvQueueWriteIndex].queuedFlag = 0;
 			peerSlot = NetReliable_FindOrCreatePeerSlot(g_netSessionState.localDplayId);
+			/* Three of the tests of peerSlot below are always true in the original. */
 			if (packetType == 1 && g_gameConfig.asyncFlag == 1) {
 				g_netSessionRecvQueue[g_netRecvQueueWriteIndex].packetClass = 2;
-				if (NET_SESSION_PEER_SLOT_IN_USE(peerSlot)) {
+#ifdef XWA_MODERN
+				if (peerSlot < g_netSessionState.netSlotCount && peerSlot < 40) {
+#else
+				if ((peerSlot < g_netSessionState.netSlotCount) < 40) {
+#endif
 					g_netSessionState.reliablePeerSlots[peerSlot].recvSeqChannelB =
 						(packetHeader & 0x7f00) >> 8;
 				}
@@ -288,13 +286,21 @@ int NetSession_SendPacket(int directPlayId, const uint32_t* payload, int payload
 				}
 			} else if (directPlayId == g_netSessionState.groupDplayId) {
 				g_netSessionRecvQueue[g_netRecvQueueWriteIndex].packetClass = 2;
-				if (NET_SESSION_PEER_SLOT_IN_USE(peerSlot)) {
+#ifdef XWA_MODERN
+				if (peerSlot < g_netSessionState.netSlotCount && peerSlot < 40) {
+#else
+				if ((peerSlot < g_netSessionState.netSlotCount) < 40) {
+#endif
 					g_netSessionState.reliablePeerSlots[peerSlot].recvSeqChannelB =
 						(packetHeader & 0x7f00) >> 8;
 				}
 			} else {
 				g_netSessionRecvQueue[g_netRecvQueueWriteIndex].packetClass = 1;
-				if (NET_SESSION_PEER_SLOT_IN_USE(peerSlot)) {
+#ifdef XWA_MODERN
+				if (peerSlot < g_netSessionState.netSlotCount && peerSlot < 40) {
+#else
+				if ((peerSlot < g_netSessionState.netSlotCount) < 40) {
+#endif
 					g_netSessionState.reliablePeerSlots[peerSlot].recvSeqDefault =
 						(packetHeader & 0x7f00) >> 8;
 				}

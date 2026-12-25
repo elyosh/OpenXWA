@@ -41,9 +41,7 @@ extern int16_t g_fileReadAbortFlag;
 /* The port has its own versions of these functions in
    xwa_runtime/compat/file_vfs.h. They need the root folder of the file. */
 XwaFile* File_Open(const char* fileName, const char* mode);
-#ifndef XWA_FILE_IO_IMPLEMENTATION
 #define File_Open(root, fileName, mode) File_Open(fileName, mode)
-#endif
 #define File_ReadLine(stream, buffer, bufferSize) fgets(buffer, bufferSize, stream)
 #define File_ReadPartial(stream, buffer, count) fread(buffer, 1, count, stream)
 #define File_WritePartial(stream, buffer, count) fwrite(buffer, 1, count, stream)
