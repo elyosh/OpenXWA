@@ -904,8 +904,6 @@ extern uint8_t g_bBackdropMeshMode;
 extern int g_curLayerId;
 extern int g_faceIdCounter;
 extern void* g_curTextureDesc;
-/* XWA_MODERN: runtime palette pointer tracked alongside g_curTextureDesc. */
-extern void* g_curTexturePalette;
 extern intptr_t g_curMeshFlags;
 extern intptr_t g_curVertNormals;
 extern uint16_t g_curTextureId;
@@ -1265,7 +1263,7 @@ void sw3d_DrawVisibleFacesToSurface(void* surfacePixels, int surfacePitchBytes, 
 void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ);
 char std3D_ClearZBuffer(void);
 void* std3D_GetZBufferSurface(void);
-int std3D_BuildViewportQuad(const Std3DViewportRect* rect);
+void std3D_BuildViewportQuad(const Std3DViewportRect* rect);
 void RenderScene_InitHardwareFrame(void);
 void RenderScene_Initialize(int resetFlag);
 char RenderScene_ClearFrameBuffers(void);

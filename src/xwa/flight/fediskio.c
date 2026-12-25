@@ -166,10 +166,6 @@ ModelFloatHardpoint* FeDiskIo_GetMeshFloatHardpoint(int objectType, uint8_t hard
 	return &hardpoints[hardpointIndex];
 }
 
-static const uint8_t g_modelDefSpecialHardpointAction[21] = {
-	0, 12, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12, 12, 12, 12, 12, 11,
-};
-
 // GLOBAL: XWA 0x5B30E0
 const uint8_t g_optHardpointWeaponGroupKindByType[40] = {
 #include "xwa/flight/hardpoint_weapon_kinds.inc"
@@ -372,117 +368,115 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 
 				handled = 0;
 				ModelMesh_GetHardpoint(modelSlot, meshIndex, hardpointIndex, &outType, &outX, &outY, &outZ);
-				if ((unsigned int)(outType - OPT_HARDPOINT_Gunner) <=
-					(unsigned int)(OPT_HARDPOINT_JammingPoint - OPT_HARDPOINT_Gunner)) {
-					switch (g_modelDefSpecialHardpointAction[outType - OPT_HARDPOINT_Gunner]) {
-						case 7:
-							g_modelDefs[modelEntryIdx].meshAttachData[1] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 9:
-							g_modelDefs[modelEntryIdx].meshAttachData[3] = outZ;
+				switch (outType) {
+					case OPT_HARDPOINT_DockFromSmall:
+						g_modelDefs[modelEntryIdx].meshAttachData[1] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockToSmall:
+						g_modelDefs[modelEntryIdx].meshAttachData[3] = outZ;
 #ifdef XWA_MODERN
-							if (XwaDocking_DockToSmallSetsBig()) {
-								g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
-							}
-#endif
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 6:
-							g_modelDefs[modelEntryIdx].meshAttachData[2] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 8:
+						if (XwaDocking_DockToSmallSetsBig()) {
 							g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
-							handled = 1;
-							break;
-						case 4:
-							g_modelDefs[modelEntryIdx].meshAttachData[5] = outX;
-							g_modelDefs[modelEntryIdx].meshAttachData[6] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[7] = outY;
-							handled = 1;
-							break;
-						case 5:
-							g_modelDefs[modelEntryIdx].meshAttachData[8] = outX;
-							g_modelDefs[modelEntryIdx].meshAttachData[9] = outZ;
-							g_modelDefs[modelEntryIdx].meshAttachData[10] = outY;
-							handled = 1;
-							break;
-						case 10:
-							g_modelDefs[modelEntryIdx].cockpitEyeZ = (int16_t)outZ;
-							g_modelDefs[modelEntryIdx].cockpitEyeY = (int16_t)outY;
-#ifdef XWA_MODERN
-							/* The original ignores the X of the Cockpit
-							   hardpoint. A GLB replacement uses it. */
-							XwaCockpitEye_ApplyHardpointX(modelEntryIdx, (unsigned short)modelSlot, outX);
+						}
 #endif
-							handled = 1;
-							break;
-						case 1:
-							if (g_modelDefs[modelEntryIdx].dockPointCount < 9u) {
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.x = outX;
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.y = outY;
-								g_modelDefs[modelEntryIdx]
-									.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
-									.z = outZ;
-								++g_modelDefs[modelEntryIdx].dockPointCount;
-							}
-							handled = 1;
-							break;
-						case 2:
-							g_modelDefs[modelEntryIdx].childMountPoints[0] = outX;
-							g_modelDefs[modelEntryIdx].childMountPoints[2] = outY;
-							g_modelDefs[modelEntryIdx].childMountPoints[1] = outZ;
-							handled = 1;
-							break;
-						case 3:
-							g_modelDefs[modelEntryIdx].childMountPoints[3] = outX;
-							g_modelDefs[modelEntryIdx].childMountPoints[5] = outY;
-							g_modelDefs[modelEntryIdx].childMountPoints[4] = outZ;
-							/* fall through */
-						case 0:
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockFromBig:
+						g_modelDefs[modelEntryIdx].meshAttachData[2] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockToBig:
+						g_modelDefs[modelEntryIdx].meshAttachData[4] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[0] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_InsideHangar:
+						g_modelDefs[modelEntryIdx].meshAttachData[5] = outX;
+						g_modelDefs[modelEntryIdx].meshAttachData[6] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[7] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_OutsideHangar:
+						g_modelDefs[modelEntryIdx].meshAttachData[8] = outX;
+						g_modelDefs[modelEntryIdx].meshAttachData[9] = outZ;
+						g_modelDefs[modelEntryIdx].meshAttachData[10] = outY;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_Cockpit:
+						g_modelDefs[modelEntryIdx].cockpitEyeZ = (int16_t)outZ;
+						g_modelDefs[modelEntryIdx].cockpitEyeY = (int16_t)outY;
+#ifdef XWA_MODERN
+						/* The original ignores the X of the Cockpit
+						   hardpoint. A GLB replacement uses it. */
+						XwaCockpitEye_ApplyHardpointX(modelEntryIdx, (unsigned short)modelSlot, outX);
+#endif
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_DockingPoint:
+						if (g_modelDefs[modelEntryIdx].dockPointCount < 9u) {
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.x = outX;
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.y = outY;
 							g_modelDefs[modelEntryIdx]
-								.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+								.dockPoints[g_modelDefs[modelEntryIdx].dockPointCount]
 								.z = outZ;
-							++g_modelDefs[modelEntryIdx].auxHardpointCount;
-							handled = 1;
-							break;
-						case 11:
-							if (g_modelDefs[modelEntryIdx].jammingPointCount < 8u) {
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.x = outX;
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.y = outY;
-								g_modelDefs[modelEntryIdx]
-									.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
-									.z = outZ;
-								++g_modelDefs[modelEntryIdx].jammingPointCount;
-							} else {
-								sprintf(debugText, "ERROR:  Species %i has over %i jamming points.\r\n",
-										modelSlot, 8);
-								OutputDebugStringA(debugText);
-							}
-							handled = 1;
-							break;
-						case 12:
-							break;
-					}
+							++g_modelDefs[modelEntryIdx].dockPointCount;
+						}
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_Towing:
+					case OPT_HARDPOINT_AccStart:
+						g_modelDefs[modelEntryIdx].childMountPoints[0] = outX;
+						g_modelDefs[modelEntryIdx].childMountPoints[2] = outY;
+						g_modelDefs[modelEntryIdx].childMountPoints[1] = outZ;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_AccEnd:
+						g_modelDefs[modelEntryIdx].childMountPoints[3] = outX;
+						g_modelDefs[modelEntryIdx].childMountPoints[5] = outY;
+						g_modelDefs[modelEntryIdx].childMountPoints[4] = outZ;
+						/* fall through */
+					case OPT_HARDPOINT_Gunner:
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.x = outX;
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.y = outY;
+						g_modelDefs[modelEntryIdx]
+							.auxHardpoints[g_modelDefs[modelEntryIdx].auxHardpointCount]
+							.z = outZ;
+						++g_modelDefs[modelEntryIdx].auxHardpointCount;
+						handled = 1;
+						break;
+					case OPT_HARDPOINT_JammingPoint:
+						if (g_modelDefs[modelEntryIdx].jammingPointCount < 8u) {
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.x = outX;
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.y = outY;
+							g_modelDefs[modelEntryIdx]
+								.jammingPoints[g_modelDefs[modelEntryIdx].jammingPointCount]
+								.z = outZ;
+							++g_modelDefs[modelEntryIdx].jammingPointCount;
+						} else {
+							sprintf(debugText, "ERROR:  Species %i has over %i jamming points.\r\n",
+									modelSlot, 8);
+							OutputDebugStringA(debugText);
+						}
+						handled = 1;
+						break;
+					default:
+						break;
 				}
 
 				if (!handled) {

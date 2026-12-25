@@ -272,6 +272,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/collision_bvh.c
     src/xwa_runtime/collision/sweep_cull.c
     src/xwa_runtime/collision/turret_lof.c
+    src/xwa_runtime/ai/ai_trace.c
     src/xwa_runtime/ai/turret_search.c
     src/xwa_runtime/models/geometry_textures.c
     src/xwa_runtime/models/craft_hud.c
@@ -341,6 +342,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/opt_synth.c
     src/xwa_runtime/models/mission_art.c
     src/xwa_runtime/render/hud_target_marker.c
+    src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
     src/xwa_runtime/runtime/flight_pause_task.c
     src/xwa_runtime/runtime/flight_modal.c

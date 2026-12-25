@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+void* g_curTexturePalette;
+
 typedef struct OptPatchVisitedList {
 	uint32_t* items;
 	int count;

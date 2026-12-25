@@ -27,6 +27,7 @@
 // GLOBAL: XWA 0x749AB8
 int g_unusedFlightMapRenderFlag;
 
+// GLOBAL: XWA 0x5A9AD8
 const uint16_t g_flightMapIconByObjectType[OBJ_NoAsset_222 + 1] = {
 #include "xwa/flight/flight_map_icons.inc"
 };
@@ -1397,10 +1398,6 @@ void FlightMap_DrawObjectBoxCorners(int x, int y, int width, int height, uint8_t
 	FlightSurface_Unlock();
 }
 
-static const uint8_t s_pickPrimaryGenusDispatch[GENUS_WeaponEmplacement + 1] = {
-	0, 0, 0, 0, 0, 0, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2,
-};
-
 // FUNCTION: XWA 0x4A0FB0
 int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 	uint8_t mapCameraState;
@@ -1443,43 +1440,45 @@ int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 			obj = &g_objectTable[objectIdx];
 			objectType = obj->objectType;
 			if (objectType != OBJ_None) {
-				unsigned int genusId;
+				switch (obj->genusId) {
+					case GENUS_Fighter:
+					case GENUS_Transport:
+					case GENUS_Utility:
+					case GENUS_Freighter:
+					case GENUS_Starship:
+					case GENUS_Platform:
+					case GENUS_SatelliteBuoy:
+					case GENUS_Container:
+					case GENUS_PilotDroid:
+					case GENUS_WeaponEmplacement:
+						if (RenderList_ProjectObjectBoundsForCulling(
+								objectIdx, g_objectTypes[objectType].maxBoundsExtent, playerIdx)) {
+							int projectedX;
+							int projectedY;
+							int score;
 
-				genusId = obj->genusId;
-				if (genusId <= GENUS_WeaponEmplacement) {
-					switch (s_pickPrimaryGenusDispatch[genusId]) {
-						case 0:
-						case 1:
-						case 2:
-							if (RenderList_ProjectObjectBoundsForCulling(
-									objectIdx, g_objectTypes[objectType].maxBoundsExtent, playerIdx)) {
-								int projectedX;
-								int projectedY;
-								int score;
+							projectedX = (viewX << perspShift) / viewZ;
+							projectedY = (viewY << perspShift) / viewZ;
+							score = projectedX * projectedX + projectedY * projectedY;
 
-								projectedX = (viewX << perspShift) / viewZ;
-								projectedY = (viewY << perspShift) / viewZ;
-								score = projectedX * projectedX + projectedY * projectedY;
+							if (objectIdx == (uint32_t)g_players[playerIdx].viewState.aimTargetIdx ||
+								objectIdx == (uint32_t)g_players[playerIdx].viewState.cameraFocusObjIdx) {
+								int biasX;
+								int biasY;
 
-								if (objectIdx == (uint32_t)g_players[playerIdx].viewState.aimTargetIdx ||
-									objectIdx == (uint32_t)g_players[playerIdx].viewState.cameraFocusObjIdx) {
-									int biasX;
-									int biasY;
-
-									biasX = g_screenWidth >> 4;
-									biasY = g_screenHeight >> 4;
-									score += biasX * biasX + biasY * biasY;
-								}
-
-								if (score < bestScore) {
-									bestScore = score;
-									bestObjectIdx = objectIdx;
-								}
+								biasX = g_screenWidth >> 4;
+								biasY = g_screenHeight >> 4;
+								score += biasX * biasX + biasY * biasY;
 							}
-							break;
-						default:
-							break;
-					}
+
+							if (score < bestScore) {
+								bestScore = score;
+								bestObjectIdx = objectIdx;
+							}
+						}
+						break;
+					default:
+						break;
 				}
 			}
 			++objectIdx;

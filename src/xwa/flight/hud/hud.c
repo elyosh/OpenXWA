@@ -232,6 +232,7 @@ HudElementEnabled g_hudElementEnabled[12] = {
 	{ 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } },
 	{ 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } }, { 1, { 0, 0, 0 } },
 };
+// GLOBAL: XWA 0x68C0E8
 HudDrawTarget g_defaultHudDrawTarget;
 // GLOBAL: XWA 0x5B5314
 HudDrawTarget* g_drawTarget = &g_defaultHudDrawTarget;
@@ -1079,7 +1080,9 @@ static const unsigned int g_mfdCommandSubMenuRowByItem[6] = { 0, 10, 20, 30, 40,
 
 // HUD message id / voice-variant tables for the attack command, indexed by the
 // command-menu item. XWA 0x5A97F0 and 0x5A9800.
+// GLOBAL: XWA 0x5A97F0
 static const uint16_t g_mfdAttackRadioMsgId[8] = { 162, 164, 165, 166, 167, 160, 161, 157 };
+// GLOBAL: XWA 0x5A9800
 static const uint16_t g_mfdAttackRadioMsgArg[8] = { 6, 6, 6, 6, 11, 4, 5, 3 };
 
 // GLOBAL: XWA 0x5B4B10

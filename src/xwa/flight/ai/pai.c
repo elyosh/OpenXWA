@@ -1,33 +1,11 @@
 #include "xwa/flight/ai/ai_internal.h"
 
-#include "aeron/log.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/ai/ai_trace.h"
+#endif
 
 // GLOBAL: XWA 0x7CA1A0
 PaiContext g_paiContext;
-
-// ---- AI trace (debug instrumentation) -------------------------------------
-// Logs every plan change that comes from the orders of one flight group. The
-// flight group is chosen by name.
-//
-// OFF by default. To use: set g_paiTrace = 1 (e.g. from a debugger or a
-// temporary edit) and point g_paiTraceFgName at the craft under investigation,
-// then filter the log on category "xwa.ai.trace". Retained diagnostic; has no
-// counterpart in the original binary.
-int g_paiTrace = 0;
-
-#if defined(XWA_MODERN) && !defined(NDEBUG)
-// Flight group to trace, by name (only consulted when g_paiTrace != 0).
-static const char* g_paiTraceFgName = "Selu";
-
-static int pai_TraceThisCraft(void) {
-	if (!g_paiTrace) {
-		return 0;
-	}
-	return strcmp(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.name,
-				  g_paiTraceFgName) == 0;
-}
-
-#endif
 
 // GLOBAL: XWA 0x7B4BF8
 int g_targetRangeScore;
@@ -157,15 +135,8 @@ void pai_ProcessPlan(void) {
 		if (g_orderTable[orderId]()) {
 			nextPlanPtr = g_paiContext.planCursor;
 			if (strcmp(g_planTable[*nextPlanPtr].name, "nullpln") != 0) {
-#if defined(XWA_MODERN) && !defined(NDEBUG)
-				if (pai_TraceThisCraft()) {
-					Aeron_LogTrace("xwa.ai.trace", "TRANSITION fg=%u(%s) obj=%u order=%u '%s' -> '%s'",
-								   (unsigned)g_paiContext.curOrderCoord.flightGroupIdx,
-								   g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.name,
-								   (unsigned)g_paiContext.aiObjIdx, (unsigned)orderId,
-								   g_planTable[aiController->pendingPlanId].name,
-								   g_planTable[*nextPlanPtr].name);
-				}
+#ifdef XWA_MODERN
+				XwaAiTrace_PlanChange(orderId, aiController->pendingPlanId, *nextPlanPtr);
 #endif
 				if (strcmp(g_planTable[*nextPlanPtr].name, "variablepln") == 0) {
 					aiController->pendingPlanId = g_paiContext.nullPlanId;

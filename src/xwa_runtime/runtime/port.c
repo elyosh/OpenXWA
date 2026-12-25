@@ -79,6 +79,7 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/render/render_device.h"
 #include "xwa_runtime/runtime/fatal_error.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/flight_modal.h"
@@ -206,6 +207,7 @@ int XwaPort_Init(void) {
 	XwaWinmmJoystick_RegisterSource();
 	XwaRumble_RegisterProvider();
 	XwaTime_Reset();
+	XwaRenderDevice_Init();
 	/* Original _WinMain@16. The "deusdbg" debug output isn't in the port. */
 	DebugPrintfChannel = (int (*)(int, const char*, ...))Xwa_NoOp;
 	g_fileVfs = Aeron_GetVfs();

@@ -606,8 +606,6 @@ int g_curLayerId;
 int g_faceIdCounter;
 // GLOBAL: XWA 0x68CA60
 void* g_curTextureDesc;
-/* XWA_MODERN companion to g_curTextureDesc; no original counterpart. */
-void* g_curTexturePalette;
 // GLOBAL: XWA 0x68CA30
 intptr_t g_curMeshFlags;
 // GLOBAL: XWA 0x68CA70
@@ -737,6 +735,7 @@ int g_d3dMaxVerts;
 Std3DViewportRect g_std3DQuadRect;
 // GLOBAL: XWA 0xB0D040
 D3DTLVERTEX g_std3DQuadVerts[4];
+// GLOBAL: XWA 0xB0D000
 Std3DRenderTri g_std3DQuadTris[2];
 // GLOBAL: XWA 0x7B1CD8
 Std3DRenderStateFlags g_d3dStateFlags;
@@ -816,9 +815,8 @@ OptTexCoord g_mfdFrameQuadTexCoords[4] = {
 OptTexCoord g_backdropStripTexCoords[4];
 // GLOBAL: XWA 0x9CF73C
 OptTexCoord* g_currentQuadTexCoords = g_defaultQuadTexCoords;
-static RenderObjectListEntry g_renderObjectListEntryStorage[RENDER_OBJECT_LIST_CAPACITY];
 // GLOBAL: XWA 0x8C1638
-RenderObjectListEntry* g_renderObjectListEntries = g_renderObjectListEntryStorage;
+RenderObjectListEntry* g_renderObjectListEntries;
 // GLOBAL: XWA 0x7D4B74
 RenderObjectListEntry* g_renderListHead;
 // GLOBAL: XWA 0x8C1A80
@@ -1094,14 +1092,8 @@ RenderBatch* g_meshMultiTexBatch;
 // GLOBAL: XWA 0x7B4C00
 XwaMissionHeader g_missionHeader;
 
-static Std3DDevice g_defaultStd3DDevice = {
-	{
-		1, 1, 1, 1, 1, 0, 1, 0, 1, 1, { 0 }, 0, 0, 0, 0, 0, 4096, 4096, 0x10000, 256, 6, { 0 },
-	},
-};
-
 // GLOBAL: XWA 0x7B1CE0
-Std3DDevice* g_pStd3DCurDevice = &g_defaultStd3DDevice;
+Std3DDevice* g_pStd3DCurDevice;
 
 // GLOBAL: XWA 0x9B6CCE
 uint16_t g_sceneEdgeListHandle;

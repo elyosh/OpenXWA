@@ -635,11 +635,7 @@ char std3D_ExecuteBuffer(void) {
 }
 
 // FUNCTION: XWA 0x598396
-int std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
-	if (rect == NULL) {
-		return 0;
-	}
-
+void std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
 	memcpy(&g_std3DQuadRect, rect, sizeof(g_std3DQuadRect));
 	memset(g_std3DQuadVerts, 0, sizeof(g_std3DQuadVerts));
 	g_std3DQuadVerts[0].sx = (float)g_std3DQuadRect.x;
@@ -651,16 +647,16 @@ int std3D_BuildViewportQuad(const Std3DViewportRect* rect) {
 	g_std3DQuadVerts[3].sx = (float)g_std3DQuadRect.x;
 	g_std3DQuadVerts[3].sy = (float)(g_std3DQuadRect.y + g_std3DQuadRect.height);
 
-	memset(g_std3DQuadTris, 0, sizeof(g_std3DQuadTris));
 	g_std3DQuadTris[0].v0 = 0;
 	g_std3DQuadTris[0].v1 = 1;
 	g_std3DQuadTris[0].v2 = 2;
+	g_std3DQuadTris[0].texture = NULL;
 	g_std3DQuadTris[0].flags = 0x8200;
 	g_std3DQuadTris[1].v0 = 0;
 	g_std3DQuadTris[1].v1 = 2;
 	g_std3DQuadTris[1].v2 = 3;
+	g_std3DQuadTris[1].texture = NULL;
 	g_std3DQuadTris[1].flags = 0x8200;
-	return g_std3DQuadRect.y + g_std3DQuadRect.height;
 }
 
 // FUNCTION: XWA 0x599D95

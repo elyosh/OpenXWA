@@ -9,16 +9,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+// GLOBAL: XWA 0x5AB9C8
 static const signed char g_vimaStepAdjust4[8] = { -1, 4, -1, 4, 0, 0, 0, 0 };
+// GLOBAL: XWA 0x5AB9D0
 static const signed char g_vimaStepAdjust5[8] = { -1, -1, 2, 6, -1, -1, 2, 6 };
+// GLOBAL: XWA 0x5AB9D8
 static const signed char g_vimaStepAdjust6[16] = { -1, -1, -1, -1, 1, 2, 4, 6, -1, -1, -1, -1, 1, 2, 4, 6 };
+// GLOBAL: XWA 0x5AB9E8
 static const signed char g_vimaStepAdjust7[32] = { -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1, 2, 2, 4, 5, 6,
 												   -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1, 2, 2, 4, 5, 6 };
+// GLOBAL: XWA 0x5ABA08
 static const signed char g_vimaStepAdjust8[64] = {
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  2,
 	2,  2,  2,  4,  4,  4,  5,  5,  6,  6,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 	-1, -1, -1, -1, 1,  1,  1,  1,  1,  2,  2,  2,  2,  4,  4,  4,  5,  5,  6,  6,
 };
+// GLOBAL: XWA 0x5ABA48
 static const signed char g_vimaStepAdjust9[128] = {
 	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
 	-1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  2,  2,  4,  4,

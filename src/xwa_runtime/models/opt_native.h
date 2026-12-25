@@ -56,6 +56,10 @@ void XwaOptNative_Destroy(NativeOptimizedPolyObject* native);
  * override texture from another model. */
 void* XwaOptNative_GetTexturePalette(const OptNode* textureNode);
 
+/* The palette of the texture in g_curTextureDesc. The original reads the
+ * 32-bit address in the texture data instead. */
+extern void* g_curTexturePalette;
+
 #ifdef __cplusplus
 }
 #endif

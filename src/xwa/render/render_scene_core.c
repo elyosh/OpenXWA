@@ -9,6 +9,7 @@
 #include "xwa/frontend/frontend_display.h" /* g_flightRenderToFrontend */
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/gunner_seats.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/models/weapon_models.h"
 #endif
