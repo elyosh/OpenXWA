@@ -128,8 +128,8 @@ int collide_CheckLocalSweepAgainstObjectModel(unsigned int sourceObjIdx, unsigne
 											  int skipRootNodeIndex, char useExactFaceHit);
 int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetObjIdx);
 void collide_ApplyHostileProximityWeaponDisruption(int ownerObjIdx, int hostileObjIdx);
-char collide_damagecraft(unsigned int targetObjIdx, unsigned int componentId, unsigned int damageSourceObjIdx,
-						 unsigned int shieldSide, unsigned int damageDirection);
+char collide_damagecraft(unsigned int targetObjIdx, uint16_t componentId, unsigned int damageSourceObjIdx,
+						 uint16_t shieldSide, uint16_t damageDirection);
 void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObjIdx,
 						   unsigned int hitComponentId);
 int collide_ApplyProximityDamageFalloff(unsigned int sourceObjIdx, unsigned int maxDamage,

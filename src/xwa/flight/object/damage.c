@@ -487,14 +487,13 @@ void Damage_DisplayMfdPage(int mfdSide, void* mfdTexPixels) {
 }
 
 // FUNCTION: XWA 0x4E0100
-unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned int damageAmount,
+unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsigned int damageAmount,
 								   uint16_t sourceObjIdx) {
 	uint16_t componentIdx;
 	unsigned int relatedObjIdx;
 	int playerIdx;
 
-	componentId += 0xffff;
-	componentIdx = (uint16_t)componentId;
+	componentIdx = componentId - 1;
 	if (g_curCraft->componentHp[componentIdx] == 0) {
 		return damageAmount;
 	}

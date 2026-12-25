@@ -19,7 +19,7 @@ extern const uint16_t g_subsystemFailureHudMaskByRandomSlot[16];
 
 int16_t Damage_FindAdjacentDamagedSystem(int16_t currentSystemIdx, uint16_t directionStep);
 void Damage_DisplayMfdPage(int mfdSide, void* mfdTexPixels);
-unsigned int Craft_DamageComponent(uint16_t objIdx, int componentId, unsigned int damageAmount,
+unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsigned int damageAmount,
 								   uint16_t sourceObjIdx);
 void Damage_QueueCraftBillboards(uint16_t objectIndex);
 void Craft_DetachDamageableComponent(uint16_t sourceObjIdx, int detachAll, uint16_t componentIdx);
