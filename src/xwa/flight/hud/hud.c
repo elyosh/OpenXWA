@@ -7308,9 +7308,7 @@ static __inline void Hud_UpdateRadarRightLabels(void) {
 }
 
 // FUNCTION: XWA 0x46D610
-int Hud_UpdateHUD(void) {
-	int result;
-
+void Hud_UpdateHUD(void) {
 	Hud_UpdateTargetInfoCache();
 	if (!g_useHardware3D) {
 		FlightSurface_Lock();
@@ -7323,69 +7321,60 @@ int Hud_UpdateHUD(void) {
 		FlightText_SetClearLineBackground(0);
 		FlightText_SetShadowEnabled(0);
 
-		if (!g_inHangarReady && (g_players[g_localPlayer].regionSessionId || g_flightMissionEndPending)) {
-			goto draw_overlays;
-		}
-
-		if (!g_players[g_localPlayer].mapCameraState && (!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
-			if ((XwaExteriorHud_HidesHud(g_localPlayer) ||
-				 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
-				g_hudElementEnabled[3].enabled) {
-				Hud_UpdateHUDText();
-			}
-
-			if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
-				if (!g_players[g_localPlayer].mfd.enabled[0]) {
-					if (g_hudElementEnabled[3].enabled) {
-						Hud_UpdateHUDText();
-					}
-					if (g_hudElementEnabled[1].enabled) {
-						Hud_UpdateRadarLeftLabels();
-						Hud_UpdateShieldPercentLabels();
-					}
-					if (g_hudElementEnabled[2].enabled) {
-						Hud_UpdateRadarRightLabels();
-					}
-					Hud_UpdateWarheadCnt();
-					if (g_useHardware3D && !g_flightConfPowerVr) {
-						Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
-					}
-					if (!g_hudElementEnabled[0].enabled) {
-						goto update_mfd;
-					}
-					goto update_cmd;
+		if (g_inHangarReady || (!g_players[g_localPlayer].regionSessionId && !g_flightMissionEndPending)) {
+			if (!g_players[g_localPlayer].mapCameraState &&
+				(!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
+				if ((XwaExteriorHud_HidesHud(g_localPlayer) ||
+					 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
+					g_hudElementEnabled[3].enabled) {
+					Hud_UpdateHUDText();
 				}
 
-				Hud_UpdateWarheadCnt();
-				Hud_UpdateHUDText();
-				goto draw_overlays;
-			} else {
-				if (((g_players[g_localPlayer].mfd.enabled[1] == 1 &&
-					  g_players[g_localPlayer].mfd.page[1] == 6) ||
-					 (g_players[g_localPlayer].mfd.enabled[2] == 1 &&
-					  g_players[g_localPlayer].mfd.page[2] == 6)) &&
-					g_players[g_localPlayer].mfd.menuRow == 30) {
+				if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
+					if (!g_players[g_localPlayer].mfd.enabled[0]) {
+						if (g_hudElementEnabled[3].enabled) {
+							Hud_UpdateHUDText();
+						}
+						if (g_hudElementEnabled[1].enabled) {
+							Hud_UpdateRadarLeftLabels();
+							Hud_UpdateShieldPercentLabels();
+						}
+						if (g_hudElementEnabled[2].enabled) {
+							Hud_UpdateRadarRightLabels();
+						}
+						Hud_UpdateWarheadCnt();
+						if (g_useHardware3D && !g_flightConfPowerVr) {
+							Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
+						}
+						if (g_hudElementEnabled[0].enabled) {
+							Hud_UpdateCMDText();
+						}
+						Hud_UpdateMfdPages();
+					} else {
+						Hud_UpdateWarheadCnt();
+						Hud_UpdateHUDText();
+					}
+				} else if (((g_players[g_localPlayer].mfd.enabled[1] == 1 &&
+							 g_players[g_localPlayer].mfd.page[1] == 6) ||
+							(g_players[g_localPlayer].mfd.enabled[2] == 1 &&
+							 g_players[g_localPlayer].mfd.page[2] == 6)) &&
+						   g_players[g_localPlayer].mfd.menuRow == 30) {
 					if (g_players[g_localPlayer].mfd.page[1] == 6) {
 						Mfd_DrawCommandMenuPage(1, g_hudMfdLeftTexPixels);
 					} else {
 						Mfd_DrawCommandMenuPage(2, g_hudMfdRightTexPixels);
 					}
 				}
-				goto draw_overlays;
+			} else {
+				Hud_UpdateTargetInfoCache();
+				Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
+				if ((!g_filmPlaybackMode || g_filmOverlayActive != 1) && g_hudElementEnabled[0].enabled) {
+					Hud_UpdateCMDText();
+				}
+				Hud_UpdateMfdPages();
 			}
 		}
 
-		Hud_UpdateTargetInfoCache();
-		Hud_DrawHudTargetInsetIfEnabled(g_localPlayer);
-		if ((g_filmPlaybackMode && g_filmOverlayActive == 1) || !g_hudElementEnabled[0].enabled) {
-			goto update_mfd;
-		}
-	update_cmd:
-		Hud_UpdateCMDText();
-	update_mfd:
-		Hud_UpdateMfdPages();
-
-	draw_overlays:
 		if (!g_useHardware3D) {
 			if (!XwaExteriorHud_HidesHud(g_localPlayer) && !g_inHangarReady &&
 				!g_players[g_localPlayer].mapCameraState) {
@@ -7398,19 +7387,14 @@ int Hud_UpdateHUD(void) {
 			if (g_players[g_localPlayer].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE &&
 				!g_players[g_localPlayer].mapCameraState &&
 				(!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
-				goto draw_offscreen;
+				Hud_DrawOffscreenTargetIndicator2D();
 			}
 		}
-		goto finish;
-	}
-
-	if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) &&
-		XwaExteriorHud_HidesHud(g_localPlayer)) {
-	draw_offscreen:
+	} else if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) &&
+			   XwaExteriorHud_HidesHud(g_localPlayer)) {
 		Hud_DrawOffscreenTargetIndicator2D();
 	}
 
-finish:
 	Hud_DrawNetworkStatusIndicators();
 	Hud_DrawFilmRecordingIndicator();
 	if (g_filmPlaybackMode && g_filmOverlayMfdVisible) {
@@ -7419,11 +7403,9 @@ finish:
 		Mfd_DrawFilmRightOptionsPage();
 	}
 
-	result = g_useHardware3D;
 	if (!g_useHardware3D) {
-		return FlightSurface_Unlock();
+		FlightSurface_Unlock();
 	}
-	return result;
 }
 
 // FUNCTION: XWA 0x46DE50

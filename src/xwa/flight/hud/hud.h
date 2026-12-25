@@ -903,7 +903,7 @@ extern int16_t g_radarTargetMarkerRestoreX;
 extern int16_t g_radarTargetMarkerRestoreY;
 
 void Hud_RenderHud(void);
-int Hud_UpdateHUD(void);
+void Hud_UpdateHUD(void);
 void Hud_InitHUD(void);
 void Hud_FreeHUDResources(void);
 void Hud_ResetHudRuntimeState(void);
