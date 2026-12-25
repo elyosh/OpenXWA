@@ -233,9 +233,6 @@ void ModelTexture_BuildPalettedShadeTable(uint8_t* dst, const uint8_t* rgb24, in
 	} while (remaining != 0);
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x480460
 ModelTextureDefaultTexture* ModelTexture_GetDefaultWhiteTexture(void) {
 	if (g_defaultWhiteTextureDescPtr != NULL) {
@@ -270,8 +267,8 @@ ModelTextureDefaultTexture* ModelTexture_GetDefaultWhiteTexture(void) {
 
 	ModelTexture_BuildPalettedShadeTable(g_defaultWhiteTexture.data.baseTexels, g_defaultWhiteTextureRgb24, 8,
 										 8);
-	memcpy(g_defaultWhiteTexture.data.shadeTable, g_defaultWhiteTexture.data.mipTexels,
-		   sizeof(g_defaultWhiteTexture.data.shadeTable));
+	memmove(g_defaultWhiteTexture.data.shadeTable, g_defaultWhiteTexture.data.mipTexels,
+			sizeof(g_defaultWhiteTexture.data.shadeTable));
 #endif
 
 	memset(g_defaultWhiteTexture.data.mipTexels, g_defaultWhiteTexture.data.baseTexels[0],
@@ -300,9 +297,6 @@ ModelTextureDefaultTexture* ModelTexture_GetDefaultWhiteTexture(void) {
 
 	return g_defaultWhiteTextureDescPtr;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 #ifndef XWA_MODERN
 #pragma optimize("g", off)

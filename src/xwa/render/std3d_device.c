@@ -5,7 +5,6 @@
 #include "xwa/flight/flight.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <string.h>
 
@@ -821,7 +820,7 @@ static HRESULT AERON_DXAPI std3D_EnumTextureFormats(DDSURFACEDESC* pddsd, void* 
 
 	if ((unsigned int)g_std3DNumTexFormats < 12) {
 		fmt = &g_std3DTextureFormats[g_std3DNumTexFormats];
-		memcpy_0(&fmt->ddsd, pddsd, sizeof(fmt->ddsd));
+		memcpy(&fmt->ddsd, pddsd, sizeof(fmt->ddsd));
 
 		if (pddsd->ddpfPixelFormat.dwFlags & DDPF_PALETTEINDEXED8) {
 			fmt->colorInfo.colorMode = STDCOLOR_PAL;
@@ -949,15 +948,15 @@ static HRESULT AERON_DXAPI std3D_EnumDevicesCallback(DxGuid* lpGuid, char* lpDev
 
 	if ((unsigned int)g_std3DNumDevices < 6) {
 		dev = &g_std3DDevices[g_std3DNumDevices];
-		memcpy_0(dev->guid, lpGuid, sizeof(dev->guid));
+		memcpy(dev->guid, lpGuid, sizeof(dev->guid));
 		strncpy(dev->deviceDescription, lpDeviceDesc, 0x80);
 		strncpy(dev->deviceName, lpDeviceName, 0x80);
 		if (lpHWDesc->dcmColorModel) {
 			dev->caps.bHardware = 1;
-			memcpy_0(&dev->d3dDesc, lpHWDesc, sizeof(dev->d3dDesc));
+			memcpy(&dev->d3dDesc, lpHWDesc, sizeof(dev->d3dDesc));
 		} else {
 			dev->caps.bHardware = 0;
-			memcpy_0(&dev->d3dDesc, lpHELDesc, sizeof(dev->d3dDesc));
+			memcpy(&dev->d3dDesc, lpHELDesc, sizeof(dev->d3dDesc));
 		}
 
 		dev->caps.colorModelFlags = 0;
@@ -1245,7 +1244,7 @@ char std3D_CreateZBuffer(int width, int height) {
 	 * bit-depth-validate / attach / describe control flow is reproduced. */
 	g_std3DZBufferRasterInfo.storageType = 1;
 	g_std3DZBufferRasterInfo.bVideoMemory = 0;
-	memcpy_0(&g_std3DZBufferRasterInfo.raster, g_pStd3DRenderTarget, sizeof(Std3DRenderTargetDesc));
+	memcpy(&g_std3DZBufferRasterInfo.raster, g_pStd3DRenderTarget, sizeof(Std3DRenderTargetDesc));
 	g_std3DZBufferRasterInfo.unk58 = 0;
 	g_std3DZBufferRasterInfo.pixels = NULL;
 

@@ -90,8 +90,6 @@ struct ImDSBufferCompat {
 	const ImDSBufferVtableCompat* vtable;
 };
 
-void* memcpy_0(void* dst, const void* src, size_t size) { return memcpy(dst, src, size); }
-
 // GLOBAL: XWA 0x7AAC00
 ImStreamSlot* g_imCurrentStream;
 // GLOBAL: XWA 0x7AAC04
@@ -1269,8 +1267,8 @@ void ImServiceDSBuffer(void** outPtr, unsigned int* outLen, int* outRate) {
 		}
 
 		if (g_imDSLockPtr2 && g_imDSLockBytes2) {
-			memcpy_0(g_imDSLockPtr1, g_imOutputStage, g_imDSLockBytes1);
-			memcpy_0(g_imDSLockPtr2, (char*)g_imOutputStage + g_imDSLockBytes1, g_imDSLockBytes2);
+			memcpy(g_imDSLockPtr1, g_imOutputStage, g_imDSLockBytes1);
+			memcpy(g_imDSLockPtr2, (char*)g_imOutputStage + g_imDSLockBytes1, g_imDSLockBytes2);
 		}
 		result = ((ImDSBufferCompat*)g_imDSoundBuffer)
 					 ->vtable->unlock(g_imDSoundBuffer, g_imDSLockPtr1, g_imDSLockBytes1, g_imDSLockPtr2,

@@ -1,4 +1,4 @@
-// FLAGS: XWA /O2 /Og-
+// FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
 
@@ -180,9 +180,6 @@ static void ImWriteLE16(char* p, unsigned int value) {
 	p[1] = (char)((value >> 8) & 0xff);
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x587700
 char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPerSample, int* pChannels,
 						 int* pField6, int* pDataSize, void** pSyncData, int* pSyncSize) {
@@ -411,9 +408,6 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 
 	return NULL;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x588EBA
 unsigned int ImCalcConvertedSize(int outFormat, unsigned int rate, unsigned int bits, unsigned int channels,
@@ -574,10 +568,6 @@ int ImEncodeSoundToMcmp(char* dst, char* src) {
 	return (int)(encodedDst + encodedSize - dst);
 }
 
-#ifndef XWA_MODERN
-#pragma function(abs)
-#pragma function(strcpy)
-#endif
 // FUNCTION: XWA 0x5891E5
 int ImBuildSyncChunk(char* dst, char* pcmData, unsigned int sampleRate, unsigned char codeBaseA,
 					 unsigned char codeBaseB, int windowDivisor, int bits, int channels, int alignFlag,
@@ -745,7 +735,7 @@ int ImBuildSyncChunk(char* dst, char* pcmData, unsigned int sampleRate, unsigned
 
 			syncValue = ((unsigned int)syncTime & 0xffff0000u) | (((unsigned int)codeHi & 0x7fu) << 8) |
 						((unsigned int)codeLo & 0x7fu);
-			memcpy(out, &syncValue, 4u);
+			*(unsigned int*)out = syncValue;
 			out += 4;
 			lastCodeA = codeHi;
 			lastCodeB = codeLo;
@@ -759,11 +749,11 @@ int ImBuildSyncChunk(char* dst, char* pcmData, unsigned int sampleRate, unsigned
 		int entryCount;
 
 		syncValue = (unsigned int)syncTime & 0xffff0000u;
-		memcpy(out, &syncValue, 4u);
+		*(unsigned int*)out = syncValue;
 		out += 4;
 		entryCount = (int)((out - dst) >> 2) - 2;
 		out = dst + 4;
-		memcpy(out, &entryCount, 4u);
+		*(int*)out = entryCount;
 		return 4 * entryCount + 8;
 	}
 }
@@ -1421,9 +1411,6 @@ void ImVimaDecodeAdpcm(ImVimaState* state, int16_t* dst, unsigned char* src, int
 	}
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x588D23
 void ImVimaDecodeBlock(ImVimaState* state, int16_t* dst, char* src, unsigned int sampleCount) {
 	unsigned int channels;
@@ -1468,6 +1455,3 @@ void ImVimaDecodeBlock(ImVimaState* state, int16_t* dst, char* src, unsigned int
 
 	ImVimaDecodeAdpcm(state, dst, (unsigned char*)src, (int)(sampleCount / (2 * channels)), channels, 1);
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif

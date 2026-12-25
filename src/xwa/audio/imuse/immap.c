@@ -2,7 +2,6 @@
 
 #include "xwa/audio/imuse/imuse.h"
 #include "xwa_runtime/audio/imuse_platform.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <string.h>
 
@@ -713,8 +712,8 @@ int ImNavigateMap(ImDispatch* dispatch) {
 														? (unsigned int)(g_imNavBufSize -
 																		 dispatch->fadeBytesAvailable)
 														: 0x4000u;
-										memcpy_0((char*)dispatch->jumpBuffer + dispatch->fadeBytesAvailable,
-												 ImStreamGet(dispatch->stream, chunkSize), chunkSize);
+										memcpy((char*)dispatch->jumpBuffer + dispatch->fadeBytesAvailable,
+											   ImStreamGet(dispatch->stream, chunkSize), chunkSize);
 										dispatch->fadeBytesAvailable += (int)chunkSize;
 									}
 									g_imNavEventReady = 1;

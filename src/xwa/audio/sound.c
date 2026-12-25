@@ -494,9 +494,6 @@ extern __inline int Sound_FindEffectByName(const char* name) {
 	return soundId;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x4DB1A0
 int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volume, int pan, int pitch,
 					  unsigned int sourceObjOrPointRef) {
@@ -550,16 +547,8 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 		return -1;
 	}
 
-#ifdef XWA_MODERN
-	/* DEVIATION: the original uses memcpy here, but the source and the
-	   destination overlap (the destination is one entry after the source).
-	   memcpy is undefined on overlapping memory, so the port uses memmove. */
 	memmove(&g_soundQueue[queueIndex + 1], &g_soundQueue[queueIndex],
 			(size_t)(g_soundQueueCount - queueIndex) * sizeof(g_soundQueue[0]));
-#else
-	memcpy(&g_soundQueue[queueIndex + 1], &g_soundQueue[queueIndex],
-		   (size_t)(g_soundQueueCount - queueIndex) * sizeof(g_soundQueue[0]));
-#endif
 
 	g_soundQueue[queueIndex].soundId = soundId;
 	g_soundQueue[queueIndex].loop = loop;
@@ -580,9 +569,6 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 	}
 	return queueIndex;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x4DC850
 int Sound_CountPlayingInstances(int soundId) {

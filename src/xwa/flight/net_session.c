@@ -1589,9 +1589,6 @@ int NetReliable_RemoveQueuedPacket(unsigned int queueIndex) {
 	return 0;
 }
 
-#if defined(_MSC_VER) && _MSC_VER <= 1100
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x49E9F0
 int NetReliable_CompactLocalReceiveQueue(void) {
 	unsigned int dstIndex;
@@ -1606,8 +1603,8 @@ int NetReliable_CompactLocalReceiveQueue(void) {
 	while (g_netRecvQueueCount > 0) {
 		if (g_netSessionRecvQueue[srcIndex].directPlayId == 0 ||
 			g_netSessionRecvQueue[srcIndex].directPlayId == g_netSessionState.hostDplayId) {
-			memcpy(&g_netSessionRecvQueue[dstIndex], &g_netSessionRecvQueue[srcIndex],
-				   sizeof(g_netSessionRecvQueue[srcIndex]));
+			memmove(&g_netSessionRecvQueue[dstIndex], &g_netSessionRecvQueue[srcIndex],
+					sizeof(g_netSessionRecvQueue[srcIndex]));
 			++dstIndex;
 			if (dstIndex >= 1024u) {
 				dstIndex = 0;
@@ -1639,9 +1636,6 @@ int NetReliable_CompactLocalReceiveQueue(void) {
 
 	return 1;
 }
-#if defined(_MSC_VER) && _MSC_VER <= 1100
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x49C960
 int NetSession_GetLocalPlayerId(void) { return g_netSessionState.localPlayerId; }

@@ -4600,12 +4600,6 @@ void DeathStar_UpdateLaserChamberFiring(int16_t currentSegmentIdx, int16_t trigg
 	g_deathStarLaserCooldownTimer = 4248;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#define DEATH_STAR_SLOT_MOVE memcpy
-#else
-#define DEATH_STAR_SLOT_MOVE memmove
-#endif
 // FUNCTION: XWA 0x42A010
 void DeathStar_UpdateLaserEffectSegments(int extendBeam) {
 	int slotIdx;
@@ -4618,10 +4612,9 @@ void DeathStar_UpdateLaserEffectSegments(int extendBeam) {
 		object = &g_objectTable[g_deathStarLaserEffectSlots[slotIdx].objectIdx];
 		if (object->objectType == OBJ_None ||
 			object->objectSignature != g_deathStarLaserEffectSlots[slotIdx].objectSignature) {
-			DEATH_STAR_SLOT_MOVE(&g_deathStarLaserEffectSlots[slotIdx],
-								 &g_deathStarLaserEffectSlots[slotIdx + 1],
-								 (size_t)(g_deathStarLaserEffectSlotCount - slotIdx - 1) *
-									 sizeof(g_deathStarLaserEffectSlots[0]));
+			memmove(&g_deathStarLaserEffectSlots[slotIdx], &g_deathStarLaserEffectSlots[slotIdx + 1],
+					(size_t)(g_deathStarLaserEffectSlotCount - slotIdx - 1) *
+						sizeof(g_deathStarLaserEffectSlots[0]));
 			--g_deathStarLaserEffectSlotCount;
 			--slotIdx;
 		}
@@ -4691,9 +4684,6 @@ void DeathStar_UpdateLaserEffectSegments(int extendBeam) {
 		}
 	}
 }
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 
 // FUNCTION: XWA 0x42A270
 uint16_t DeathStar_SpawnLaserGlowSegment(void) {
@@ -4712,8 +4702,8 @@ uint16_t DeathStar_SpawnLaserGlowSegment(void) {
 
 	if (g_deathStarLaserEffectSlotCount == 10) {
 		g_objectTable[g_deathStarLaserEffectSlots[0].objectIdx].objectType = OBJ_None;
-		DEATH_STAR_SLOT_MOVE(g_deathStarLaserEffectSlots, &g_deathStarLaserEffectSlots[1],
-							 9 * sizeof(g_deathStarLaserEffectSlots[0]));
+		memmove(g_deathStarLaserEffectSlots, &g_deathStarLaserEffectSlots[1],
+				9 * sizeof(g_deathStarLaserEffectSlots[0]));
 		--g_deathStarLaserEffectSlotCount;
 	}
 
@@ -4782,9 +4772,6 @@ uint16_t DeathStar_SpawnLaserGlowSegment(void) {
 	return objectSignature;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x42A4B0
 uint16_t DeathStar_SpawnLaserInternalSegment(void) {
 	DeathStarSegmentDef* chamberSegment;
@@ -4803,8 +4790,8 @@ uint16_t DeathStar_SpawnLaserInternalSegment(void) {
 
 	if (g_deathStarLaserEffectSlotCount == 10) {
 		g_objectTable[g_deathStarLaserEffectSlots[0].objectIdx].objectType = OBJ_None;
-		DEATH_STAR_SLOT_MOVE(g_deathStarLaserEffectSlots, &g_deathStarLaserEffectSlots[1],
-							 9 * sizeof(g_deathStarLaserEffectSlots[0]));
+		memmove(g_deathStarLaserEffectSlots, &g_deathStarLaserEffectSlots[1],
+				9 * sizeof(g_deathStarLaserEffectSlots[0]));
 		--g_deathStarLaserEffectSlotCount;
 	}
 
@@ -4868,7 +4855,6 @@ uint16_t DeathStar_SpawnLaserInternalSegment(void) {
 
 	return objectSignature;
 }
-#undef DEATH_STAR_SLOT_MOVE
 
 // FUNCTION: XWA 0x42A6F0
 void DeathStar_ProjectPlayerOntoLaserChamberAxis(int* outX, int* outY, int* outZ) {

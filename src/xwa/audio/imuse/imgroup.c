@@ -1,4 +1,4 @@
-// FLAGS: XWA /O2 /Og-
+// FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
 

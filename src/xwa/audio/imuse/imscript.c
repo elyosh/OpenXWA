@@ -1,8 +1,7 @@
-// FLAGS: XWA /O2 /Og-
+// FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
 
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -758,7 +757,7 @@ int ImSaveFilelist(int* buf, unsigned int bufSize) {
 			*loadedCount = 0;
 			while (file) {
 				++*loadedCount;
-				memcpy_0((char*)buf + savedSize, file, sizeof(*file));
+				memcpy((char*)buf + savedSize, file, sizeof(*file));
 				savedSize += (int)sizeof(*file);
 				file = file->next;
 			}
@@ -767,7 +766,7 @@ int ImSaveFilelist(int* buf, unsigned int bufSize) {
 			*streamCount = 0;
 			while (file) {
 				++*streamCount;
-				memcpy_0((char*)buf + savedSize, file, sizeof(*file));
+				memcpy((char*)buf + savedSize, file, sizeof(*file));
 				savedSize += (int)sizeof(*file);
 				file = file->next;
 			}

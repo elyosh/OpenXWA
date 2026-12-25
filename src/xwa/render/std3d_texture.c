@@ -1,4 +1,4 @@
-// FLAGS: XWA /O2 /Og-
+// FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/render/std3d_device.h"
 
@@ -6,7 +6,6 @@
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <string.h>
 
@@ -52,7 +51,7 @@ Std3DVBuffer* std3D_AllocVBuffer(Std3DRasterInfo* pRasterInfo, int reserved1, in
 
 	((void* (*)(void*, int, size_t))memset)(vbuffer, 0, sizeof(Std3DVBuffer));
 	vbuffer->storageType = 0;
-	memcpy_0(&vbuffer->raster, pRasterInfo, sizeof(vbuffer->raster));
+	memcpy(&vbuffer->raster, pRasterInfo, sizeof(vbuffer->raster));
 	vbuffer->pixels = Memory_AllocTagged("VBUFFERPIXELS", (pRasterInfo->width * pRasterInfo->height) *
 															  (pRasterInfo->bitsPerPixel >> 3));
 	vbuffer->raster.rowPitch = pRasterInfo->width * (pRasterInfo->bitsPerPixel >> 3);
@@ -392,7 +391,7 @@ char std3D_CreateMipSurface(Std3DTextureSurface** apOutSurfaces, Std3DVBuffer** 
 						unsigned int tileX;
 						unsigned int tileY;
 
-						memcpy_0(&rasterInfo, &apSrcVBuffers[mipLevel]->raster, sizeof(rasterInfo));
+						memcpy(&rasterInfo, &apSrcVBuffers[mipLevel]->raster, sizeof(rasterInfo));
 						if (g_pStd3DCurDevice->caps.bSquareOnlyTexture && dstWidth != dstHeight) {
 							scaledWidth = dstWidth > dstHeight ? dstWidth : dstHeight;
 							scaledHeight = scaledWidth;
@@ -419,7 +418,7 @@ char std3D_CreateMipSurface(Std3DTextureSurface** apOutSurfaces, Std3DVBuffer** 
 						apSrcVBuffers[mipLevel] = scaledVBuffer;
 					}
 
-					memcpy_0(&surfaceDesc, &texFmt->ddsd, sizeof(surfaceDesc));
+					memcpy(&surfaceDesc, &texFmt->ddsd, sizeof(surfaceDesc));
 					/* Original allocates 0xB0 (176) bytes; use sizeof so the wider 64-bit
 					 * pointers in Std3DTextureSurface/Std3DTexCacheNode are accounted for. */
 					outSurface = (Std3DTextureSurface*)Memory_AllocTagged("T3DTEXTSURFACE",
@@ -581,7 +580,7 @@ char std3D_CreateMipSurface(Std3DTextureSurface** apOutSurfaces, Std3DVBuffer** 
 						outSurface->pSrcTexture = d3dTextures[mipLevel];
 						outSurface->paletteHandle = ddPalette;
 					}
-					memcpy_0(&outSurface->cacheNode.ddsd, &surfaceDesc, sizeof(outSurface->cacheNode.ddsd));
+					memcpy(&outSurface->cacheNode.ddsd, &surfaceDesc, sizeof(outSurface->cacheNode.ddsd));
 					outSurface->cacheNode.texWidth = apSrcVBuffers[mipLevel]->raster.width;
 					outSurface->cacheNode.texHeight = apSrcVBuffers[mipLevel]->raster.height;
 					outSurface->cacheNode.byteSize =

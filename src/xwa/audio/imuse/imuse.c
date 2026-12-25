@@ -1,11 +1,10 @@
-// FLAGS: XWA /O2 /Og-
+// FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
 #include "xwa_runtime/audio/imuse_platform.h"
 
 #include "aeron/log.h"
 #include "xwa/util/memory.h"
-#include "xwa_runtime/compat/middleware_crt.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -179,9 +178,6 @@ int ImMcmpDecodedSize(const unsigned char* mcmp) {
 	return totalSize;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x588C36
 int ImDecodeMcmpBlock(char* dst, char* mcmp) {
 	struct {
@@ -203,16 +199,13 @@ int ImDecodeMcmpBlock(char* dst, char* mcmp) {
 		(int)(((unsigned int)(unsigned char)mcmp[7] << 24) | ((unsigned int)(unsigned char)mcmp[8] << 16) |
 			  ((unsigned int)(unsigned char)mcmp[9] << 8) | (unsigned int)(unsigned char)mcmp[10]);
 #endif
-	memcpy_0(dst, mcmp + 36, (size_t)decode.size);
+	memcpy(dst, mcmp + 36, (size_t)decode.size);
 	ImParseSoundHeader(dst, NULL, NULL, NULL, NULL, NULL, &decode.dataSize, NULL, NULL);
 	ImVimaResetState((ImVimaState*)decode.state);
 	ImVimaDecodeBlock((ImVimaState*)decode.state, (int16_t*)(dst + decode.size), mcmp + decode.size + 36,
 					  decode.dataSize);
 	return 0;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x58527C
 int ImStartup(void) {
@@ -574,9 +567,6 @@ static unsigned int ImReadBE32Unaligned(const unsigned char* p) {
 }
 #endif
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 
 // FUNCTION: XWA 0x5857F6
 ImMcmpStream* ImResFopen(char* path, const char* mode) {
@@ -734,9 +724,6 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 	return openContext.stream;
 }
 
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x585D81
 int ImMcmpClose(ImMcmpStream* stream) {
@@ -769,11 +756,6 @@ int ImMcmpClose(ImMcmpStream* stream) {
 	return 0;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#pragma function(memcpy)
-#pragma function(strcmp)
-#endif
 // FUNCTION: XWA 0x585E64
 unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 	unsigned int decodeCopySize;
@@ -878,10 +860,6 @@ unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 	localStream->offset += (int)count;
 	return count;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x586380
 int ImInitializeScript(ImHostLoadResourceFn loadFn, ImHostFreeResourceFn freeFn,
@@ -969,9 +947,6 @@ int ImResume(void) {
 // FUNCTION: XWA 0x5866F3
 int ImSetVolume(unsigned int group, unsigned int value) { return ImSetGroupVol(group, (int)value); }
 
-#ifndef XWA_MODERN
-#pragma function(memcmp)
-#endif
 // FUNCTION: XWA 0x586708
 int ImStartSound(unsigned int soundId, int priority) {
 	int result;
@@ -988,9 +963,6 @@ int ImStartSound(unsigned int soundId, int priority) {
 	}
 	return result;
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcmp)
-#endif
 
 // FUNCTION: XWA 0x586A95
 int ImStartStream(int soundId, int priority, int param) {
@@ -1570,7 +1542,7 @@ int ImSaveFades(void* buf, unsigned int bufSize) {
 
 // FUNCTION: XWA 0x58D792
 int ImRestoreFades(void* buf) {
-	memcpy_0(g_imFades, buf, sizeof(g_imFades));
+	memcpy(g_imFades, buf, sizeof(g_imFades));
 	g_imFadesActive = 1;
 	return (int)sizeof(g_imFades);
 }
@@ -1684,11 +1656,6 @@ void ImProcessFades(void) {
 	}
 }
 
-#ifndef XWA_MODERN
-#pragma function(memset)
-#pragma function(strlen)
-#pragma function(strcpy)
-#endif
 
 // FUNCTION: XWA 0x58C9F0
 int ImTriggersInit(void) {
@@ -1708,8 +1675,8 @@ int ImRestoreTriggers(void* buf) {
 
 	sizes.markerTriggers = (int)sizeof(g_imMarkerTriggers);
 	sizes.triggers = (int)sizeof(g_imTriggers);
-	memcpy_0(g_imMarkerTriggers, buf, (size_t)sizes.markerTriggers);
-	memcpy_0(g_imTriggers, (char*)buf + sizes.markerTriggers, (size_t)sizes.triggers);
+	memcpy(g_imMarkerTriggers, buf, (size_t)sizes.markerTriggers);
+	memcpy(g_imTriggers, (char*)buf + sizes.markerTriggers, (size_t)sizes.triggers);
 	g_imTriggersActive = 1;
 	return sizes.markerTriggers + sizes.triggers;
 }
@@ -2131,7 +2098,7 @@ int ImRestoreDispatch(void* buf) {
 	} clear;
 
 	clear.zone = g_imStreamZones;
-	memcpy_0(g_imDispatchPool, buf, sizeof(g_imDispatchPool));
+	memcpy(g_imDispatchPool, buf, sizeof(g_imDispatchPool));
 	for (clear.index = 0; clear.index < g_imLargeBufCount; ++clear.index) {
 		g_imLargeBufFlags[clear.index] = 0;
 	}

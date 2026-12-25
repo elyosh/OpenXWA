@@ -339,9 +339,6 @@ char* GetCraftTypeModelLongName(int craftType) {
 	return NULL;
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#endif
 // FUNCTION: XWA 0x577140
 int TechLibrary_LoadSpecTextTable(void) {
 #ifdef XWA_MODERN
@@ -506,7 +503,7 @@ int TechLibrary_LoadSpecTextTable(void) {
 							wordLength = 1;
 						} else {
 							if (crewText[characterIndex] == ':') {
-								memcpy(&word[1], word, strlen(word));
+								memmove(&word[1], word, strlen(word));
 								word[0] = 4;
 								word[++wordLength] = crewText[characterIndex];
 								word[++wordLength] = 1;
@@ -529,9 +526,6 @@ int TechLibrary_LoadSpecTextTable(void) {
 	return File_Close(stream);
 #endif
 }
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x575C90
 int TechLibrary_UpdateModelControls(void) {

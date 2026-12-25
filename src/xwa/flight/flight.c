@@ -3770,12 +3770,6 @@ int Flight_BuildWorldStateObjectPresenceMap(uint8_t* outMap, uint8_t* worldState
 	return (int)(outMap - outStart);
 }
 
-#ifndef XWA_MODERN
-#pragma function(memcpy)
-#define FLIGHT_WORLD_STATE_MOVE memcpy
-#else
-#define FLIGHT_WORLD_STATE_MOVE memmove
-#endif
 // FUNCTION: XWA 0x4F6240
 int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 	uint8_t* cursor;
@@ -3844,7 +3838,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 								blockStart = cursor;
 								cursor += sizeof(FlightSerializedCraftData);
-								FLIGHT_WORLD_STATE_MOVE(blockStart, cursor, (size_t)(end - cursor));
+								memmove(blockStart, cursor, (size_t)(end - cursor));
 								cursor = blockStart;
 								end -= sizeof(FlightSerializedCraftData);
 							}
@@ -3853,7 +3847,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 							blockStart = cursor;
 							cursor += sizeof(FlightSerializedCraftData);
-							FLIGHT_WORLD_STATE_MOVE(cursor, blockStart, (size_t)(end - blockStart));
+							memmove(cursor, blockStart, (size_t)(end - blockStart));
 							memset(blockStart, 0, (size_t)(cursor - blockStart));
 							end += sizeof(FlightSerializedCraftData);
 						}
@@ -3866,7 +3860,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 								blockStart = cursor;
 								cursor += sizeof(FlightSerializedWarheadGuidanceState);
-								FLIGHT_WORLD_STATE_MOVE(blockStart, cursor, (size_t)(end - cursor));
+								memmove(blockStart, cursor, (size_t)(end - cursor));
 								cursor = blockStart;
 								end -= sizeof(FlightSerializedWarheadGuidanceState);
 							}
@@ -3875,7 +3869,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 							blockStart = cursor;
 							cursor += sizeof(FlightSerializedWarheadGuidanceState);
-							FLIGHT_WORLD_STATE_MOVE(cursor, blockStart, (size_t)(end - blockStart));
+							memmove(cursor, blockStart, (size_t)(end - blockStart));
 							memset(blockStart, 0, (size_t)(cursor - blockStart));
 							end += sizeof(FlightSerializedWarheadGuidanceState);
 						}
@@ -3888,7 +3882,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 								blockStart = cursor;
 								cursor += sizeof(FlightSerializedMobileObjectCharData);
-								FLIGHT_WORLD_STATE_MOVE(blockStart, cursor, (size_t)(end - cursor));
+								memmove(blockStart, cursor, (size_t)(end - cursor));
 								cursor = blockStart;
 								end -= sizeof(FlightSerializedMobileObjectCharData);
 							}
@@ -3897,7 +3891,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 							blockStart = cursor;
 							cursor += sizeof(FlightSerializedMobileObjectCharData);
-							FLIGHT_WORLD_STATE_MOVE(cursor, blockStart, (size_t)(end - blockStart));
+							memmove(cursor, blockStart, (size_t)(end - blockStart));
 							memset(blockStart, 0, (size_t)(cursor - blockStart));
 							end += sizeof(FlightSerializedMobileObjectCharData);
 						}
@@ -3906,7 +3900,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 						blockStart = cursor;
 						cursor += sizeof(FlightSerializedMobileObject);
-						FLIGHT_WORLD_STATE_MOVE(blockStart, cursor, (size_t)(end - cursor));
+						memmove(blockStart, cursor, (size_t)(end - cursor));
 						end -= sizeof(FlightSerializedMobileObject);
 						cursor = blockStart;
 					}
@@ -3915,7 +3909,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 					blockStart = cursor;
 					cursor += sizeof(FlightSerializedMobileObject);
-					FLIGHT_WORLD_STATE_MOVE(cursor, blockStart, (size_t)(end - blockStart));
+					memmove(cursor, blockStart, (size_t)(end - blockStart));
 					memset(blockStart, 0, (size_t)(cursor - blockStart));
 					end += sizeof(FlightSerializedMobileObject);
 				}
@@ -3924,7 +3918,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 				blockStart = cursor;
 				cursor += sizeof(FlightSerializedObjectRecord);
-				FLIGHT_WORLD_STATE_MOVE(blockStart, cursor, (size_t)(end - cursor));
+				memmove(blockStart, cursor, (size_t)(end - cursor));
 				end -= sizeof(FlightSerializedObjectRecord);
 				cursor = blockStart;
 			}
@@ -3933,7 +3927,7 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 
 			blockStart = cursor;
 			cursor += sizeof(FlightSerializedObjectRecord);
-			FLIGHT_WORLD_STATE_MOVE(cursor, blockStart, (size_t)(end - blockStart));
+			memmove(cursor, blockStart, (size_t)(end - blockStart));
 			memset(blockStart, 0, (size_t)(cursor - blockStart));
 			end += sizeof(FlightSerializedObjectRecord);
 		}
@@ -3942,10 +3936,6 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap) {
 	worldStateSize = (int)(end - g_worldStateDupBuffer);
 	return (int)(intptr_t)g_worldStateDupBuffer;
 }
-#undef FLIGHT_WORLD_STATE_MOVE
-#ifndef XWA_MODERN
-#pragma intrinsic(memcpy)
-#endif
 
 // FUNCTION: XWA 0x4F53F0
 int Flight_SaveWorldState(void) {
