@@ -4547,7 +4547,7 @@ static char paiman_boardmaneuver(void) {
 				else
 					g_curCraft->specialCargoName[0] = '\0';
 #else
-				if ((int)&g_paiContext.aiController->orderScratch
+				if ((intptr_t)&g_paiContext.aiController->orderScratch
 						.goalProgress[g_paiContext.curOrderCoord.orderSlot][1] >=
 					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						.fg

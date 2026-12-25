@@ -247,7 +247,7 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 	glyphBlobSize = XwaFrontendFonts_ReadBitmapFontHeader(stream, font);
 #else
 	File_ReadCount(stream, font, BITMAP_FONT_DISK_SIZE);
-	glyphBlobSize = (size_t)font->pGlyphBits;
+	glyphBlobSize = (uintptr_t)font->pGlyphBits;
 #endif
 	glyphBits = Mem_Alloc(glyphBlobSize);
 	font->pGlyphBits = glyphBits;
@@ -281,7 +281,7 @@ void FrontendText_SaveFontAtlasFile(const char* fileName, BitmapFont* font, size
 			XwaFrontendFonts_WriteBitmapFontHeader(stream, font, glyphBlobSize);
 #else
 			header = *font;
-			header.pGlyphBits = (void*)glyphBlobSize;
+			header.pGlyphBits = (void*)(uintptr_t)glyphBlobSize;
 			File_WriteCount(stream, &header, BITMAP_FONT_DISK_SIZE);
 #endif
 			File_WriteCount(stream, font->pGlyphBits, glyphBlobSize);

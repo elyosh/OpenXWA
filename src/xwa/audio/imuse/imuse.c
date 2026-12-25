@@ -942,7 +942,7 @@ int ImCommandDispatch(int command, ...) {
 	va_list args;
 	int result;
 #else
-	int* args;
+	intptr_t* args;
 #endif
 
 	if (!g_imInitialized) {
@@ -951,7 +951,7 @@ int ImCommandDispatch(int command, ...) {
 	}
 
 #ifndef XWA_MODERN
-	args = &command;
+	args = (intptr_t*)&command;
 	args += 10;
 
 	switch (command) {

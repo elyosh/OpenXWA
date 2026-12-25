@@ -5570,29 +5570,20 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 					Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, relX, relY, relZ);
 				uint16_t mesh =
 					ModelMesh_FindNearestByBounds((uint16_t)obj->objectType, localSide, -localFwd, localUp);
-#ifdef XWA_MODERN
-				Vec3f* pickedVertex = NULL;
+				Vec3f* pickedVertex;
 
-				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, &pickedVertex);
-#else
-				// The vertex replaces the component id after its final use.
-				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, (Vec3f**)&hitComponentId);
+#ifdef XWA_MODERN
+				/* The original leaves this unset when the model isn't loaded. */
+				pickedVertex = NULL;
 #endif
+				ModelMesh_PickRandomVertex((uint16_t)obj->objectType, mesh, &pickedVertex);
 				{
 					Vec3f dir = { 0.0f, 1.0f, 0.0f };
 
 					if ((uint16_t)GameRand2() < 0x4000u) {
-#ifdef XWA_MODERN
 						Particle_AttachEffectToObject(7, targetObjIdx, pickedVertex, &dir);
-#else
-						Particle_AttachEffectToObject(7, targetObjIdx, (Vec3f*)hitComponentId, &dir);
-#endif
 					} else {
-#ifdef XWA_MODERN
 						Particle_AttachEffectToObject(0, targetObjIdx, pickedVertex, &dir);
-#else
-						Particle_AttachEffectToObject(0, targetObjIdx, (Vec3f*)hitComponentId, &dir);
-#endif
 					}
 				}
 			} else {

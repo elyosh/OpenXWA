@@ -2972,7 +2972,7 @@ int Flight_SaveWorldState(void) {
 			recordFlags = g_objectTypes[(uint16_t)g_objectTable[slot].objectType].recordFlags;
 			if (g_objectTable[slot].mobj != NULL) {
 				g_objectTable[slot].mobj =
-					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj - (uint32_t)g_mobileObjectPoolBase);
+					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj - (uintptr_t)g_mobileObjectPoolBase);
 				g_objectTable[slot].mobj = (MobileObject*)((uint8_t*)g_objectTable[slot].mobj + 1u);
 			}
 
@@ -2982,28 +2982,28 @@ int Flight_SaveWorldState(void) {
 			if (g_objectTable[slot].mobj != NULL) {
 				g_objectTable[slot].mobj = (MobileObject*)((uint8_t*)g_objectTable[slot].mobj - 1u);
 				g_objectTable[slot].mobj =
-					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj + (uint32_t)g_mobileObjectPoolBase);
+					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj + (uintptr_t)g_mobileObjectPoolBase);
 			}
 
 			if (g_objectTable[slot].mobj != NULL) {
 				if (g_objectTable[slot].mobj->pCraft != NULL) {
 					g_objectTable[slot].mobj->pCraft =
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft -
-									 (uint32_t)g_craftDataPoolBase);
+									 (uintptr_t)g_craftDataPoolBase);
 					g_objectTable[slot].mobj->pCraft =
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft + 1u);
 				}
 				if (g_objectTable[slot].mobj->pWarheadGuidance != NULL) {
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance -
-												(uint32_t)g_warheadGuidancePoolBase);
+												(uintptr_t)g_warheadGuidancePoolBase);
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance + 1u);
 				}
 				if (g_objectTable[slot].mobj->pCharData != NULL) {
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData -
-												(uint32_t)g_mobileObjectCharDataPool);
+												(uintptr_t)g_mobileObjectCharDataPool);
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData + 1u);
 				}
@@ -3016,21 +3016,21 @@ int Flight_SaveWorldState(void) {
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft - 1u);
 					g_objectTable[slot].mobj->pCraft =
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft +
-									 (uint32_t)g_craftDataPoolBase);
+									 (uintptr_t)g_craftDataPoolBase);
 				}
 				if (g_objectTable[slot].mobj->pWarheadGuidance != NULL) {
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance - 1u);
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance +
-												(uint32_t)g_warheadGuidancePoolBase);
+												(uintptr_t)g_warheadGuidancePoolBase);
 				}
 				if (g_objectTable[slot].mobj->pCharData != NULL) {
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData - 1u);
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData +
-												(uint32_t)g_mobileObjectCharDataPool);
+												(uintptr_t)g_mobileObjectCharDataPool);
 				}
 
 				if ((recordFlags & 4u) == 0 && g_objectTable[slot].mobj->pCraft != NULL) {
@@ -3038,7 +3038,7 @@ int Flight_SaveWorldState(void) {
 						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
 							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
 												.mobj->pCraft->effectiveAiObjectLink -
-											(uint32_t)g_objectTable);
+											(uintptr_t)g_objectTable);
 						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
 							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
 												.mobj->pCraft->effectiveAiObjectLink +
@@ -3056,7 +3056,7 @@ int Flight_SaveWorldState(void) {
 						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
 							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
 												.mobj->pCraft->effectiveAiObjectLink +
-											(uint32_t)g_objectTable);
+											(uintptr_t)g_objectTable);
 					}
 				}
 
@@ -3126,8 +3126,8 @@ int Flight_SaveWorldState(void) {
 		int* serializedSize;
 
 		serializedSize = &g_worldStateSize;
-		*serializedSize = 3023 * g_flightPlayerCount - (int)g_worldStateBuffer;
-		*serializedSize += (int)tailCursor;
+		*serializedSize = 3023 * g_flightPlayerCount - (intptr_t)g_worldStateBuffer;
+		*serializedSize += (intptr_t)tailCursor;
 		return *serializedSize;
 	}
 #else
@@ -3455,7 +3455,7 @@ void Flight_RestoreWorldState(void) {
 			if (g_objectTable[slot].mobj != NULL) {
 				g_objectTable[slot].mobj = (MobileObject*)((uint8_t*)g_objectTable[slot].mobj - 1u);
 				g_objectTable[slot].mobj =
-					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj + (uint32_t)g_mobileObjectPoolBase);
+					(MobileObject*)((uint8_t*)g_objectTable[slot].mobj + (uintptr_t)g_mobileObjectPoolBase);
 			}
 			if (g_objectTable[slot].mobj != NULL) {
 				memcpy(g_objectTable[slot].mobj, cursor, sizeof(FlightSerializedMobileObject));
@@ -3466,21 +3466,21 @@ void Flight_RestoreWorldState(void) {
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft - 1u);
 					g_objectTable[slot].mobj->pCraft =
 						(CraftData*)((uint8_t*)g_objectTable[slot].mobj->pCraft +
-									 (uint32_t)g_craftDataPoolBase);
+									 (uintptr_t)g_craftDataPoolBase);
 				}
 				if (g_objectTable[slot].mobj->pWarheadGuidance != NULL) {
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance - 1u);
 					g_objectTable[slot].mobj->pWarheadGuidance =
 						(WarheadGuidanceState*)((uint8_t*)g_objectTable[slot].mobj->pWarheadGuidance +
-												(uint32_t)g_warheadGuidancePoolBase);
+												(uintptr_t)g_warheadGuidancePoolBase);
 				}
 				if (g_objectTable[slot].mobj->pCharData != NULL) {
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData - 1u);
 					g_objectTable[slot].mobj->pCharData =
 						(MobileObjectCharData*)((uint8_t*)g_objectTable[slot].mobj->pCharData +
-												(uint32_t)g_mobileObjectCharDataPool);
+												(uintptr_t)g_mobileObjectCharDataPool);
 				}
 
 				if ((recordFlags & 4u) == 0 && g_objectTable[slot].mobj->pCraft != NULL) {
@@ -3494,7 +3494,7 @@ void Flight_RestoreWorldState(void) {
 						g_objectTable[slot].mobj->pCraft->effectiveAiObjectLink =
 							(ObjectRecord*)((uint8_t*)g_objectTable[slot]
 												.mobj->pCraft->effectiveAiObjectLink +
-											(uint32_t)g_objectTable);
+											(uintptr_t)g_objectTable);
 					}
 				}
 
