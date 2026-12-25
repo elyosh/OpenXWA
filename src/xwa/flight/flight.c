@@ -10386,47 +10386,30 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			}
 		DInput_ReadKeyboardState();
 		/* The keyboard look actions, keypad 2, 4, 5, 6 and 8 by default. */
-#ifdef XWA_MODERN
-#define FLIGHT_LOOK_HELD(dik, look) XwaFlightControls_LookHeld(look)
-#else
-#define FLIGHT_LOOK_HELD(dik, look) g_dinputKeyboardState[dik]
-#endif
 		if (!g_players[playerIdx].viewState.externalCameraActive &&
 			g_players[playerIdx].hyperspacePhase == PLAYER_HYPERSPACE_PHASE_NONE &&
 			g_players[playerIdx].cockpitVisible && !g_players[playerIdx].currentSeatIdx &&
 			g_players[playerIdx].cockpitLookAvailable && g_flightPlayerCount == 1) {
-			if (FLIGHT_LOOK_HELD(0x4b, XWA_INPUT_LOOK_LEFT) || g_currentActionKey == KEY_PAD_4) {
 #ifdef XWA_MODERN
-				g_players[playerIdx].lookYawOffset -= (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
+			XwaFlightControls_UpdateCockpitLook(playerIdx);
 #else
+			if (g_dinputKeyboardState[0x4b] || g_currentActionKey == KEY_PAD_4) {
 				g_players[playerIdx].lookYawOffset -= 1200;
-#endif
 			}
-			if (FLIGHT_LOOK_HELD(0x4d, XWA_INPUT_LOOK_RIGHT) || g_currentActionKey == KEY_PAD_6) {
-#ifdef XWA_MODERN
-				g_players[playerIdx].lookYawOffset += (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
-#else
+			if (g_dinputKeyboardState[0x4d] || g_currentActionKey == KEY_PAD_6) {
 				g_players[playerIdx].lookYawOffset += 1200;
-#endif
 			}
-			if (FLIGHT_LOOK_HELD(0x48, XWA_INPUT_LOOK_UP) || g_currentActionKey == KEY_PAD_8) {
-#ifdef XWA_MODERN
-				g_players[playerIdx].lookPitchOffset += (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
-#else
+			if (g_dinputKeyboardState[0x48] || g_currentActionKey == KEY_PAD_8) {
 				g_players[playerIdx].lookPitchOffset += 1200;
-#endif
 			}
-			if (FLIGHT_LOOK_HELD(0x50, XWA_INPUT_LOOK_DOWN) || g_currentActionKey == KEY_PAD_2) {
-#ifdef XWA_MODERN
-				g_players[playerIdx].lookPitchOffset -= (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
-#else
+			if (g_dinputKeyboardState[0x50] || g_currentActionKey == KEY_PAD_2) {
 				g_players[playerIdx].lookPitchOffset -= 1200;
-#endif
 			}
-			if (FLIGHT_LOOK_HELD(0x4c, XWA_INPUT_LOOK_CENTER) || g_currentActionKey == KEY_PAD_5) {
+			if (g_dinputKeyboardState[0x4c] || g_currentActionKey == KEY_PAD_5) {
 				g_players[playerIdx].lookYawOffset = 0;
 				g_players[playerIdx].lookPitchOffset = 0;
 			}
+#endif
 			if (g_padlockMouseLookEnabled && !g_filmRecording && !g_filmPlaybackMode) {
 				DInput_PollMouseState();
 				if (!g_padlockMouseLookIgnoreNextDelta && (g_dinputMouseState.lX || g_dinputMouseState.lY)) {
@@ -11297,17 +11280,14 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			int16_t delta;
 			int16_t step;
 #ifdef XWA_MODERN
-			uint16_t smoothingStepScale = g_simStepScale;
+			const uint16_t stepScale = g_simStepScale;
 
 			if (seatIdx >= 0 && !swappedControls && !g_players[playerIdx].viewState.externalCameraActive &&
 				XwaModernFlightTiming_IsHighRate()) {
-				/* The turret input is cleared after each aiming step, so keep the original response
-				   of eight ticks. */
-				smoothingStepScale = 236 / 8;
+				/* The turret input is cleared after each aiming step, so smooth it with the original
+				   step of eight ticks. */
+				g_simStepScale = 236 / 8;
 			}
-#define FLIGHT_SMOOTHING_STEP_SCALE smoothingStepScale
-#else
-#define FLIGHT_SMOOTHING_STEP_SCALE g_simStepScale
 #endif
 
 			delta = (int16_t)(yawTarget - g_players[playerIdx].smoothedInputYaw);
@@ -11319,8 +11299,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				if (step < 8) {
 					g_players[playerIdx].smoothedInputYaw += delta;
 				} else {
-					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
-						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+					if (g_simStepScale > 4u) {
+						step = (int16_t)(step / g_simStepScale);
 						if (step == 0) {
 							step = 1;
 						}
@@ -11342,8 +11322,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				if (step < 8) {
 					g_players[playerIdx].smoothedInputPitch += delta;
 				} else {
-					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
-						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+					if (g_simStepScale > 4u) {
+						step = (int16_t)(step / g_simStepScale);
 						if (step == 0) {
 							step = 1;
 						}
@@ -11365,8 +11345,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				if (step < 8) {
 					g_players[playerIdx].smoothedInputRoll += delta;
 				} else {
-					if (FLIGHT_SMOOTHING_STEP_SCALE > 4u) {
-						step = (int16_t)(step / FLIGHT_SMOOTHING_STEP_SCALE);
+					if (g_simStepScale > 4u) {
+						step = (int16_t)(step / g_simStepScale);
 						if (step == 0) {
 							step = 1;
 						}
@@ -11379,6 +11359,9 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					}
 				}
 			}
+#ifdef XWA_MODERN
+			g_simStepScale = stepScale;
+#endif
 		} else {
 			g_players[playerIdx].smoothedInputYaw = 0;
 			g_players[playerIdx].smoothedInputRoll = 0;

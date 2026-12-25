@@ -41,9 +41,10 @@ uint16_t XwaFlightControls_ReadKey(int* fromKeyboard);
 uint16_t XwaFlightControls_ReadLookKey(void);
 /* Whether a keyboard or controller roll action is held. */
 int XwaFlightControls_RollHeld(XwaInputRoll side);
-/* Whether a keyboard look action is held, for the cockpit look in
+/* Turns the view in the cockpit while a keyboard look action is held. The
+ * original reads the keypad keys 2, 4, 5, 6 and 8 for this in
  * Flight_UpdateEntity(). */
-int XwaFlightControls_LookHeld(XwaInputLook look);
+void XwaFlightControls_UpdateCockpitLook(unsigned int playerIdx);
 /* Drops every queued command and blocks held keys until release, such as
  * when the game pauses or resumes. */
 void XwaFlightControls_Recover(void);

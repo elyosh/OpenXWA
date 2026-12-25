@@ -17,6 +17,7 @@
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/movie_task.h"
+#include "xwa_runtime/timing/high_rate_motion.h"
 
 #include <stdbool.h>
 
@@ -208,8 +209,30 @@ int XwaFlightControls_RollHeld(XwaInputRoll side) {
 		   XwaControllerMapping_RollHeld(side);
 }
 
-int XwaFlightControls_LookHeld(XwaInputLook look) {
+static int XwaFlightControls_LookHeld(XwaInputLook look) {
 	return XwaInput_ReconcileKeyboard() == XWA_KEYBOARD_GAMEPLAY && XwaKeyboardMapping_LookHeld(look);
+}
+
+void XwaFlightControls_UpdateCockpitLook(unsigned int playerIdx) {
+	PlayerData* player = &g_players[playerIdx];
+	const int16_t step = (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
+
+	if (XwaFlightControls_LookHeld(XWA_INPUT_LOOK_LEFT) || g_currentActionKey == KEY_PAD_4) {
+		player->lookYawOffset -= step;
+	}
+	if (XwaFlightControls_LookHeld(XWA_INPUT_LOOK_RIGHT) || g_currentActionKey == KEY_PAD_6) {
+		player->lookYawOffset += step;
+	}
+	if (XwaFlightControls_LookHeld(XWA_INPUT_LOOK_UP) || g_currentActionKey == KEY_PAD_8) {
+		player->lookPitchOffset += step;
+	}
+	if (XwaFlightControls_LookHeld(XWA_INPUT_LOOK_DOWN) || g_currentActionKey == KEY_PAD_2) {
+		player->lookPitchOffset -= step;
+	}
+	if (XwaFlightControls_LookHeld(XWA_INPUT_LOOK_CENTER) || g_currentActionKey == KEY_PAD_5) {
+		player->lookYawOffset = 0;
+		player->lookPitchOffset = 0;
+	}
 }
 
 void XwaFlightControls_Recover(void) {

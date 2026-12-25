@@ -13,6 +13,7 @@
  * player made in the cockpit (savedHudEnabled). The HUD key and the MFD keys
  * still only work in the cockpit. */
 
+#ifdef XWA_MODERN
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -37,6 +38,12 @@ int XwaExteriorHud_HudViewState(int playerIdx);
 
 #ifdef __cplusplus
 }
+#endif
+#else
+/* The original never shows the full HUD in the exterior view. */
+#define XwaExteriorHud_Shown(playerIdx) 0
+#define XwaExteriorHud_HidesHud(playerIdx) (g_players[playerIdx].viewState.externalCameraActive)
+#define XwaExteriorHud_HudVisible(playerIdx) (g_players[playerIdx].hudEnabled)
 #endif
 
 #endif

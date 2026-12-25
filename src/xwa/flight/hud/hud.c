@@ -34,8 +34,6 @@
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/camera/exterior_hud.h"
-#include "xwa_runtime/compat/bounded_text.h"
 #include "xwa_runtime/models/component_strength.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/object_limits.h"
@@ -44,16 +42,18 @@
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/render/hud_target_marker.h"
 #include "xwa_runtime/runtime/flight_task.h"
-#include "xwa_runtime/snapshot/snapshot_hud.h"
 #endif
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/camera/exterior_hud.h"
+#include "xwa_runtime/compat/bounded_text.h"
 #include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
+#include "xwa_runtime/snapshot/snapshot_hud.h"
 #include "xwa_runtime/timing/host_clock.h"
 
 #include <math.h>
@@ -63,41 +63,7 @@
 #include <string.h>
 
 #ifdef XWA_MODERN
-#define HUD_PANE_PUSH(id_, x_, y_, w_, h_) XwaSnapshotHud_PushPane((id_), (x_), (y_), (w_), (h_))
-#define HUD_RELATIVE_PANE_PUSH(id_, x_, y_, w_, h_)                                                          \
-	XwaSnapshotHud_PushRelativePane((id_), (x_), (y_), (w_), (h_))
-#define HUD_PANE_POP() XwaSnapshotHud_PopPane()
 static int32_t g_hudCrtCameraDistance;
-#else
-#define HUD_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
-#define HUD_RELATIVE_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
-#define HUD_PANE_POP() ((void)0)
-#endif
-
-#ifdef XWA_MODERN
-/* The port cuts the target name and status texts at the end of their arrays.
-   See HUD_TARGET_TEXT_SIZE. */
-#define HUD_TARGET_TEXT_COPY(out_, text_) XwaBoundedText_Copy((out_), sizeof(out_), (text_))
-#define HUD_TARGET_TEXT_APPEND(out_, text_) XwaBoundedText_Append((out_), sizeof(out_), (text_))
-#else
-#define HUD_TARGET_TEXT_COPY(out_, text_) strcpy((out_), (text_))
-#define HUD_TARGET_TEXT_APPEND(out_, text_) strcat((out_), (text_))
-#endif
-
-#ifdef XWA_MODERN
-/* With the enhanced camera, the exterior view of the player's craft can show
-   the full HUD. The HUD then treats it like the cockpit view, and the
-   reticle follows the craft's nose, as when the player looks around. */
-#define HUD_EXTERIOR_HIDES_HUD() XwaExteriorHud_HidesHud(g_localPlayer)
-#define HUD_VISIBLE() XwaExteriorHud_HudVisible(g_localPlayer)
-#define HUD_RETICLE_PROJECTED()                                                                              \
-	(g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||                   \
-	 XwaExteriorHud_Shown(g_localPlayer))
-#else
-#define HUD_EXTERIOR_HIDES_HUD() g_players[g_localPlayer].viewState.externalCameraActive
-#define HUD_VISIBLE() g_players[g_localPlayer].hudEnabled
-#define HUD_RETICLE_PROJECTED()                                                                              \
-	(g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset)
 #endif
 
 // GLOBAL: XWA 0x5A99B4
@@ -1145,7 +1111,7 @@ void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int
 		return;
 	}
 
-	if ((g_players[g_localPlayer].mfd.enabled[0] || HUD_EXTERIOR_HIDES_HUD() ||
+	if ((g_players[g_localPlayer].mfd.enabled[0] || XwaExteriorHud_HidesHud(g_localPlayer) ||
 		 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
 		!g_inHangarReady && colorIdx == 59 && x + width / 2 > 0 && x + width / 2 < (int16_t)g_screenWidth &&
 		y + height / 2 > 0 && y + height / 2 < (int16_t)g_screenHeight) {
@@ -3786,7 +3752,7 @@ void Hud_RenderHud(void) {
 		filmPlaybackMode = g_filmPlaybackMode;
 	}
 
-	if (HUD_VISIBLE()) {
+	if (XwaExteriorHud_HudVisible(g_localPlayer)) {
 		if (g_inHangarReady) {
 			if (g_useHardware3D) {
 				Hud_DrawCMD3D();
@@ -3863,15 +3829,15 @@ void Hud_RenderHud(void) {
 				if (g_systemMessagePaneVisible) {
 					paneType = g_systemMessagePane.paneType;
 					DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-					HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
-								  g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
-								  g_hudSystemMessagePaneSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+											g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+											g_hudSystemMessagePaneSurfaceHeight);
 					FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 					Hud_DrawHudMessageTextPane(
 						g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 						g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 					FlightText_SetRenderOffset(0, 0);
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 				if (g_flightGroupMessagePaneVisible) {
 					Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text,
@@ -3892,7 +3858,7 @@ void Hud_RenderHud(void) {
 				return;
 			}
 
-			if (HUD_EXTERIOR_HIDES_HUD() && !g_players[g_localPlayer].regionSessionId) {
+			if (XwaExteriorHud_HidesHud(g_localPlayer) && !g_players[g_localPlayer].regionSessionId) {
 				if (g_players[g_localPlayer].hyperspacePhase) {
 					return;
 				}
@@ -3961,15 +3927,15 @@ void Hud_RenderHud(void) {
 				if (g_systemMessagePaneVisible) {
 					paneType = g_systemMessagePane.paneType;
 					DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-					HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
-								  g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
-								  g_hudSystemMessagePaneSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+											g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+											g_hudSystemMessagePaneSurfaceHeight);
 					FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 					Hud_DrawHudMessageTextPane(
 						g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 						g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 					FlightText_SetRenderOffset(0, 0);
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 				if (g_flightGroupMessagePaneVisible) {
 					Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text,
@@ -3987,20 +3953,21 @@ void Hud_RenderHud(void) {
 	}
 
 	if (g_useHardware3D) {
-		if ((!filmPlaybackMode || g_filmOverlayActive != 1) && HUD_EXTERIOR_HIDES_HUD()) {
+		if ((!filmPlaybackMode || g_filmOverlayActive != 1) && XwaExteriorHud_HidesHud(g_localPlayer)) {
 			Hud_DrawTargetArrow3D();
 		}
 		if (g_systemMessagePaneVisible) {
 			paneType = g_systemMessagePane.paneType;
 			DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", g_systemMessagePane.text);
-			HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
-						  g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
+			XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX,
+									g_hudSystemMessagePaneY, g_hudSystemMessagePaneSurfaceWidth,
+									g_hudSystemMessagePaneSurfaceHeight);
 			FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 			Hud_DrawHudMessageTextPane(
 				g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 				g_hudSystemMessagePaneSurfaceHeight, g_systemMessagePane.text, paneType);
 			FlightText_SetRenderOffset(0, 0);
-			HUD_PANE_POP();
+			XwaSnapshotHud_PopPane();
 		}
 		if (g_flightGroupMessagePaneVisible) {
 			Hud_DrawFlightGroupTextPane(g_flightGroupMessagePane.text, g_flightGroupMessagePane.paneType);
@@ -5742,9 +5709,8 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 		const int highPowerCharge = XwaWeaponStats_Value(
 			g_players[g_localPlayer].objectIndex, craft->warheadData[weapon].projectileTypeId,
 			XWA_WEAPON_STAT_HIGH_POWER_CHARGE, HUD_ENERGY_BAR_OVERCHARGE_BASE);
-#define HUD_ENERGY_BAR_HIGH_CHARGE highPowerCharge
 #else
-#define HUD_ENERGY_BAR_HIGH_CHARGE HUD_ENERGY_BAR_OVERCHARGE_BASE
+		enum { highPowerCharge = HUD_ENERGY_BAR_OVERCHARGE_BASE };
 #endif
 
 		emptySegments = 0;
@@ -5758,22 +5724,21 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 
 			++charge;
 			displayCharge = (uint16_t)charge;
-			if (charge <= HUD_ENERGY_BAR_HIGH_CHARGE) {
+			if (charge <= highPowerCharge) {
 				color = secondaryColor;
 			} else {
 				color = primaryColor;
-				displayCharge = (uint16_t)(charge - HUD_ENERGY_BAR_HIGH_CHARGE);
+				displayCharge = (uint16_t)(charge - highPowerCharge);
 			}
 
 			filledSegments = displayCharge / HUD_ENERGY_BAR_SEGMENT_CHARGE;
-			if (filledSegments == 0 &&
-				(charge < HUD_ENERGY_BAR_SEGMENT_CHARGE || charge > HUD_ENERGY_BAR_HIGH_CHARGE)) {
+			if (filledSegments == 0 && (charge < HUD_ENERGY_BAR_SEGMENT_CHARGE || charge > highPowerCharge)) {
 				filledSegments = 1;
 			}
 			if (filledSegments > g_hudEnergyBarMaxSegments) {
 				filledSegments = g_hudEnergyBarMaxSegments;
 			}
-			if (charge > HUD_ENERGY_BAR_HIGH_CHARGE) {
+			if (charge > highPowerCharge) {
 				emptySegments = g_hudEnergyBarMaxSegments - filledSegments;
 			}
 
@@ -5808,7 +5773,6 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 				}
 			}
 		}
-#undef HUD_ENERGY_BAR_HIGH_CHARGE
 		++quadIndex;
 	}
 }
@@ -6285,7 +6249,7 @@ void Hud_DrawFilmMfdFrames3D(void) {
 	leftMfdEnabled = g_players[localPlayer].mfd.enabled[1];
 	if (leftMfdEnabled || g_filmOverlayMfdVisible) {
 		if (!g_players[localPlayer].mapCameraState) {
-			if (!HUD_VISIBLE() && !g_filmOverlayMfdVisible) {
+			if (!XwaExteriorHud_HudVisible(g_localPlayer) && !g_filmOverlayMfdVisible) {
 				return;
 			}
 			if (!g_filmOverlayMfdVisible && leftMfdEnabled && g_filmOverlayActive) {
@@ -6313,7 +6277,7 @@ void Hud_DrawFilmMfdFrames3D(void) {
 	if (rightMfdEnabled || g_filmOverlayMfdVisible) {
 		if (g_filmOverlayMfdVisible || rightMfdEnabled) {
 			if (!g_players[localPlayer].mapCameraState) {
-				if (!HUD_VISIBLE() && !g_filmOverlayMfdVisible) {
+				if (!XwaExteriorHud_HudVisible(g_localPlayer) && !g_filmOverlayMfdVisible) {
 					return;
 				}
 				if (!g_filmOverlayMfdVisible && g_players[localPlayer].mfd.enabled[1] &&
@@ -6409,7 +6373,8 @@ void Hud_DrawReticle3D(void) {
 		return;
 	}
 
-	if (HUD_RETICLE_PROJECTED()) {
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+		XwaExteriorHud_Shown(g_localPlayer)) {
 		int worldZ;
 
 		pai_RotateLocalVectorToWorldScratch(&g_objectTable[g_players[g_localPlayer].objectIndex], 0, 0,
@@ -6470,7 +6435,8 @@ void Hud_DrawReticle3D(void) {
 					}
 				}
 
-				if (HUD_RETICLE_PROJECTED()) {
+				if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+					XwaExteriorHud_Shown(g_localPlayer)) {
 					int aimX;
 					int drawX;
 
@@ -6552,7 +6518,8 @@ void Hud_DrawReticle3D(void) {
 
 	quad.screenX = g_reticleCenterX;
 	quad.screenY = g_screenHeight - g_reticleCenterY;
-	if (HUD_RETICLE_PROJECTED()) {
+	if (g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset ||
+		XwaExteriorHud_Shown(g_localPlayer)) {
 		quad.screenX = g_reticleDrawX;
 		quad.screenY = g_screenHeight - g_reticleDrawY;
 	}
@@ -7198,8 +7165,8 @@ static __inline void Hud_UpdateRadarLeftLabels(void) {
 		OutputDebugStringA("NULL craft data pointer in UpdateRadarLeftLabels()!\n");
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
-				  (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
+							(int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetColor(0x42u);
 	FlightText_SetFontTier(0);
@@ -7261,7 +7228,7 @@ static __inline void Hud_UpdateRadarLeftLabels(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 static __inline void Hud_UpdateRadarRightLabels(void) {
@@ -7272,8 +7239,9 @@ static __inline void Hud_UpdateRadarRightLabels(void) {
 		OutputDebugStringA("NULL craft data pointer in UpdateRadarRightLabels()!\n");
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_RIGHT_SUBSYSTEM, g_screenWidth - (int)(40.0f * g_flightHudScaleFactor), 0,
-				  (int)(40.0f * g_flightHudScaleFactor), (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_RIGHT_SUBSYSTEM,
+							g_screenWidth - (int)(40.0f * g_flightHudScaleFactor), 0,
+							(int)(40.0f * g_flightHudScaleFactor), (int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetColor(0x42u);
 	FlightText_SetFontTier(0);
@@ -7335,7 +7303,7 @@ static __inline void Hud_UpdateRadarRightLabels(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x46D610
@@ -7349,7 +7317,7 @@ int Hud_UpdateHUD(void) {
 		g_drawTarget->pitch = g_surfacePitch;
 	}
 
-	if (HUD_VISIBLE()) {
+	if (XwaExteriorHud_HudVisible(g_localPlayer)) {
 		FlightText_SetWordWrap(0);
 		FlightText_SetClearLineBackground(0);
 		FlightText_SetShadowEnabled(0);
@@ -7359,12 +7327,13 @@ int Hud_UpdateHUD(void) {
 		}
 
 		if (!g_players[g_localPlayer].mapCameraState && (!g_filmPlaybackMode || g_filmOverlayActive != 1)) {
-			if ((HUD_EXTERIOR_HIDES_HUD() || (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
+			if ((XwaExteriorHud_HidesHud(g_localPlayer) ||
+				 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
 				g_hudElementEnabled[3].enabled) {
 				Hud_UpdateHUDText();
 			}
 
-			if (!HUD_EXTERIOR_HIDES_HUD()) {
+			if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
 				if (!g_players[g_localPlayer].mfd.enabled[0]) {
 					if (g_hudElementEnabled[3].enabled) {
 						Hud_UpdateHUDText();
@@ -7417,7 +7386,8 @@ int Hud_UpdateHUD(void) {
 
 	draw_overlays:
 		if (!g_useHardware3D) {
-			if (!HUD_EXTERIOR_HIDES_HUD() && !g_inHangarReady && !g_players[g_localPlayer].mapCameraState) {
+			if (!XwaExteriorHud_HidesHud(g_localPlayer) && !g_inHangarReady &&
+				!g_players[g_localPlayer].mapCameraState) {
 				Hud_DrawReticle2D();
 				Hud_UpdateThreatIndicators();
 				if (!g_players[g_localPlayer].mfd.enabled[0] && g_hudElementEnabled[0].enabled) {
@@ -7433,7 +7403,8 @@ int Hud_UpdateHUD(void) {
 		goto finish;
 	}
 
-	if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) && HUD_EXTERIOR_HIDES_HUD()) {
+	if (!g_useHardware3D && (!g_filmPlaybackMode || g_filmOverlayActive != 1) &&
+		XwaExteriorHud_HidesHud(g_localPlayer)) {
 	draw_offscreen:
 		Hud_DrawOffscreenTargetIndicator2D();
 	}
@@ -8346,8 +8317,9 @@ void Hud_DrawFilmRecordingIndicator(void) {
 		return;
 	}
 #endif
-	HUD_PANE_PUSH(XWA_HUD_PANE_FILM_RECORDING, g_hudFilmRecTextX, g_hudFilmRecTextY,
-				  g_hudFilmRecordingIndicatorSurfaceWidth, g_hudFilmRecordingIndicatorSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_FILM_RECORDING, g_hudFilmRecTextX, g_hudFilmRecTextY,
+							g_hudFilmRecordingIndicatorSurfaceWidth,
+							g_hudFilmRecordingIndicatorSurfaceHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)g_hudFilmRecTextX, (int16_t)g_hudFilmRecTextY);
@@ -8384,7 +8356,7 @@ void Hud_DrawFilmRecordingIndicator(void) {
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x472F30
@@ -8692,7 +8664,7 @@ void Hud_UpdateTargetInfoCache(void) {
 			FlightText_AppendScratchChar(')');
 		}
 	}
-	HUD_TARGET_TEXT_COPY(g_hudTargetNameText, g_flightTextScratchBuffer);
+	XwaBoundedText_Copy(g_hudTargetNameText, sizeof(g_hudTargetNameText), g_flightTextScratchBuffer);
 
 	if (g_objectTable[targetObjIdx].genusId != 0) {
 		const char* statusText;
@@ -8726,29 +8698,33 @@ void Hud_UpdateTargetInfoCache(void) {
 						ModelDefIndex modelIndex;
 
 						if (statusText[0] != '\0') {
-							HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, ", ");
+							XwaBoundedText_Copy(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												statusText);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), ", ");
 						}
 
 						if (g_objectTable[targetCraft->carriedObjectIndex].objectType == OBJ_None ||
 							(modelIndex = GetModelDefIndexFromType(
 								 g_objectTable[targetCraft->carriedObjectIndex].objectType)) == 0xffffu) {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_strWarheadUnknown);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_strWarheadUnknown);
 						} else {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, g_modelDefs[modelIndex].shortName);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_modelDefs[modelIndex].shortName);
 						}
 						statusText = NULL;
-						HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, " : ");
+						XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), " : ");
 						carriedCraft = g_objectTable[targetCraft->carriedObjectIndex].mobj->pCraft;
 						if (carriedCraft->cargoIndex != 0xffu) {
-							HUD_TARGET_TEXT_APPEND(
-								g_hudTargetStatusText,
+							XwaBoundedText_Append(
+								g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
 								g_missionHeader.body.globalCargos[carriedCraft->cargoIndex].name);
 						} else if (carriedCraft->specialCargoName[0] != '\0') {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText, carriedCraft->specialCargoName);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  carriedCraft->specialCargoName);
 						} else {
-							HUD_TARGET_TEXT_APPEND(g_hudTargetStatusText,
-												   g_strPanelStrings[PANEL_STRING_NO_CARGO]);
+							XwaBoundedText_Append(g_hudTargetStatusText, sizeof(g_hudTargetStatusText),
+												  g_strPanelStrings[PANEL_STRING_NO_CARGO]);
 						}
 					}
 				}
@@ -8756,7 +8732,7 @@ void Hud_UpdateTargetInfoCache(void) {
 		}
 
 		if (statusText != NULL) {
-			HUD_TARGET_TEXT_COPY(g_hudTargetStatusText, statusText);
+			XwaBoundedText_Copy(g_hudTargetStatusText, sizeof(g_hudTargetStatusText), statusText);
 		}
 	} else {
 		memset(g_hudTargetStatusText, 0, sizeof(g_hudTargetStatusText));
@@ -8928,8 +8904,8 @@ void Hud_UpdateHUDText(void) {
 	}
 
 	speed = MATH2_fraction(g_objectTable[g_players[g_localPlayer].objectIndex].mobj->speed, 0x71c7);
-	HUD_PANE_PUSH(XWA_HUD_PANE_TOP_SPEED, g_hudSpeedTextX, g_hudSpeedTextY, g_hudSpeedTextSurfaceWidth,
-				  g_hudSpeedTextSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_SPEED, g_hudSpeedTextX, g_hudSpeedTextY,
+							g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight);
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(g_hudSpeedTextX, g_hudSpeedTextY);
 	} else {
@@ -8962,15 +8938,15 @@ void Hud_UpdateHUDText(void) {
 							  g_hudSpeedTextSurfaceWidth, g_hudSpeedTextSurfaceHeight,
 							  g_hudSpeedTextSurfaceWidth * g_flight16bppBytesPerPixel);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 
 	if (craft->activeHudFeatureMask & 0x40) {
 		throttlePercent = craft->throttleSpeed / 655;
 		if (craft->slamActive) {
 			throttlePercent <<= 1;
 		}
-		HUD_PANE_PUSH(XWA_HUD_PANE_TOP_THROTTLE, g_hudThrottleTextX, g_hudThrottleTextY,
-					  g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight);
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_THROTTLE, g_hudThrottleTextX, g_hudThrottleTextY,
+								g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight);
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset(g_hudThrottleTextX, g_hudThrottleTextY);
 		} else {
@@ -8999,12 +8975,12 @@ void Hud_UpdateHUDText(void) {
 								  g_hudThrottleTextSurfaceWidth, g_hudThrottleTextSurfaceHeight,
 								  g_hudThrottleTextSurfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 
 	Hud_AppendObjectDisplayName(g_players[g_localPlayer].objectIndex, 3);
-	HUD_PANE_PUSH(XWA_HUD_PANE_TOP_CRAFT_NAME, g_hudCraftNameTextX, g_hudCraftNameTextY,
-				  g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_CRAFT_NAME, g_hudCraftNameTextX, g_hudCraftNameTextY,
+							g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight);
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(g_hudCraftNameTextX, g_hudCraftNameTextY);
 	} else {
@@ -9029,10 +9005,10 @@ void Hud_UpdateHUDText(void) {
 							  g_hudCraftNameTextSurfaceWidth, g_hudCraftNameTextSurfaceHeight,
 							  g_hudCraftNameTextSurfaceWidth * g_flight16bppBytesPerPixel);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 
-	HUD_PANE_PUSH(XWA_HUD_PANE_TOP_CLOCK, g_hudMissionClockTextX, g_hudMissionClockTextY,
-				  g_hudMissionClockTextSurfaceWidth, g_hudMissionClockTextSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_CLOCK, g_hudMissionClockTextX, g_hudMissionClockTextY,
+							g_hudMissionClockTextSurfaceWidth, g_hudMissionClockTextSurfaceHeight);
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(g_hudMissionClockTextX, g_hudMissionClockTextY);
 	} else {
@@ -9075,12 +9051,12 @@ void Hud_UpdateHUDText(void) {
 							  g_hudMissionClockTextSurfaceHeight,
 							  g_hudMissionClockTextSurfaceWidth * g_flight16bppBytesPerPixel);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 
 	if (g_provingGroundsModeActive) {
-		HUD_PANE_PUSH(XWA_HUD_PANE_TOP_PROVING_STATUS, g_hudProvingGroundStatusTextX,
-					  g_hudProvingGroundStatusTextY, g_hudProvingGroundStatusTextSurfaceWidth,
-					  g_hudProvingGroundStatusTextSurfaceHeight);
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_PROVING_STATUS, g_hudProvingGroundStatusTextX,
+								g_hudProvingGroundStatusTextY, g_hudProvingGroundStatusTextSurfaceWidth,
+								g_hudProvingGroundStatusTextSurfaceHeight);
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset(g_hudProvingGroundStatusTextX, g_hudProvingGroundStatusTextY);
 		} else {
@@ -9135,7 +9111,7 @@ void Hud_UpdateHUDText(void) {
 								  g_hudProvingGroundStatusTextSurfaceHeight,
 								  g_hudProvingGroundStatusTextSurfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 
 	if (!g_provingGroundsModeActive) {
@@ -9147,8 +9123,9 @@ void Hud_UpdateHUDText(void) {
 				launcherSlotCount = g_modelDefs[modelIndex].warheadLauncherSlotCount[0] +
 									g_modelDefs[modelIndex].warheadLauncherSlotCount[1];
 				if (warheadLauncherCount == 0 || launcherSlotCount == 0) {
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX, g_hudWarheadCountTextY,
-								  g_hudWarheadCountTextSurfaceWidth, g_hudWarheadCountTextSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
 					if (g_useHardware3D) {
 						FlightText_SetRenderOffset(g_hudWarheadCountTextX, g_hudWarheadCountTextY);
 					} else {
@@ -9176,10 +9153,11 @@ void Hud_UpdateHUDText(void) {
 											  g_hudWarheadCountTextSurfaceHeight,
 											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
 					}
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				} else if (warheadLauncherCount == 1) {
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX, g_hudWarheadCountTextY,
-								  g_hudWarheadCountTextSurfaceWidth, g_hudWarheadCountTextSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
 					if (g_useHardware3D) {
 						FlightText_SetRenderOffset(g_hudWarheadCountTextX, g_hudWarheadCountTextY);
 					} else {
@@ -9214,11 +9192,11 @@ void Hud_UpdateHUDText(void) {
 											  g_hudWarheadCountTextSurfaceHeight,
 											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
 					}
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				} else if (warheadLauncherCount == 2) {
-					HUD_PANE_PUSH(XWA_HUD_PANE_TOP_WEAPONS, g_hudDualWarheadCountTextX,
-								  g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
-								  g_hudWarheadCountTextSurfaceHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_WEAPONS, g_hudDualWarheadCountTextX,
+											g_hudWarheadCountTextY, g_hudWarheadCountTextSurfaceWidth,
+											g_hudWarheadCountTextSurfaceHeight);
 					if (g_useHardware3D) {
 						FlightText_SetRenderOffset(g_hudDualWarheadCountTextX, g_hudWarheadCountTextY);
 					} else {
@@ -9265,15 +9243,15 @@ void Hud_UpdateHUDText(void) {
 											  g_hudWarheadCountTextSurfaceHeight,
 											  g_hudWarheadCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
 					}
-					HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 			}
 		}
 
 		cmAmmoCount = craft->cmAmmoCount;
-		HUD_PANE_PUSH(XWA_HUD_PANE_TOP_COUNTERMEASURE, g_hudCountermeasureCountTextX,
-					  g_hudCountermeasureCountTextY, g_hudCountermeasureCountTextSurfaceWidth,
-					  g_hudCountermeasureCountTextSurfaceHeight);
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_TOP_COUNTERMEASURE, g_hudCountermeasureCountTextX,
+								g_hudCountermeasureCountTextY, g_hudCountermeasureCountTextSurfaceWidth,
+								g_hudCountermeasureCountTextSurfaceHeight);
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset(g_hudCountermeasureCountTextX, g_hudCountermeasureCountTextY);
 		} else {
@@ -9301,7 +9279,7 @@ void Hud_UpdateHUDText(void) {
 								  g_hudCountermeasureCountTextSurfaceHeight,
 								  g_hudCountermeasureCountTextSurfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 
 		if (!g_provingGroundsModeActive && !g_useHardware3D) {
 			Hud_SetupResourceData(10000, 4900);
@@ -9640,8 +9618,8 @@ void Hud_UpdateShieldPercentLabels(void) {
 	if (((*playerMobileObject)->pCraft->activeHudFeatureMask & 0x20u) == 0) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
-				  (int)(200.0f * g_flightHudScaleFactor));
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_LEFT_SUBSYSTEM, 0, 0, (int)(40.0f * g_flightHudScaleFactor),
+							(int)(200.0f * g_flightHudScaleFactor));
 
 	FlightText_SetClipRect(0, 0,
 						   (uint16_t)(int)((double)(uint16_t)g_hudShieldPercentTextSurfaceWidth *
@@ -9762,7 +9740,7 @@ void Hud_UpdateShieldPercentLabels(void) {
 							  (uint16_t)width, (uint16_t)g_hudShieldPercentTextSurfaceHeight,
 							  width * g_flight16bppBytesPerPixel);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x476940
@@ -9904,8 +9882,9 @@ void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_
 	if (!count) {
 		return;
 	}
-	HUD_RELATIVE_PANE_PUSH(XWA_HUD_PANE_RETICLE_COUNTS, g_reticleDrawX, g_reticleDrawY,
-						   g_hudReticleWarheadCountSurfaceWidth, g_hudReticleWarheadCountSurfaceHeight);
+	XwaSnapshotHud_PushRelativePane(XWA_HUD_PANE_RETICLE_COUNTS, g_reticleDrawX, g_reticleDrawY,
+									g_hudReticleWarheadCountSurfaceWidth,
+									g_hudReticleWarheadCountSurfaceHeight);
 
 	if (g_players[g_localPlayer].selectedWeaponMode != 1) {
 		highlightTier = 1;
@@ -9962,7 +9941,7 @@ void Hud_OutputWarheadCount(uint16_t warheadSlotIdx, int16_t displaySlot, int16_
 								  (uint16_t)g_hudReticleWarheadCountSurfaceHeight, sourcePitch);
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x476FB0
@@ -10484,7 +10463,8 @@ void Hud_DrawHudTargetInsetIfEnabled(int playerIdx) {
 	insetX -= insetWidth >> 1;
 	insetY -= insetHeight;
 
-	if (!HUD_VISIBLE() || !g_hudElementEnabled[0].enabled || playerIdx != g_localPlayer ||
+	if (!XwaExteriorHud_HudVisible(g_localPlayer) || !g_hudElementEnabled[0].enabled ||
+		playerIdx != g_localPlayer ||
 		(!g_inHangarReady && (g_players[g_localPlayer].regionSessionId || g_flightMissionEndPending)) ||
 		g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
 		return;
@@ -10576,7 +10556,7 @@ void Hud_Update3DCrt(uint16_t x, uint16_t y, uint16_t width, uint16_t height, in
 		capturedCrt.projectile_exclude_slots[0] = 0xffffu;
 		capturedCrt.projectile_exclude_slots[1] = 0xffffu;
 		if (!g_replayViewMode) {
-			if (!HUD_EXTERIOR_HIDES_HUD()) {
+			if (!XwaExteriorHud_HidesHud(g_localPlayer)) {
 				capturedCrt.projectile_exclude_slots[0] =
 					(uint16_t)g_players[g_localPlayer].viewState.cameraFocusObjIdx;
 			}
@@ -10748,7 +10728,7 @@ void Hud_Update3DCrt(uint16_t x, uint16_t y, uint16_t width, uint16_t height, in
 				int maxBoundsExtent;
 				int16_t genusId;
 				if ((objIdx == (uint32_t)g_players[g_localPlayer].viewState.cameraFocusObjIdx &&
-					 !HUD_EXTERIOR_HIDES_HUD() && !g_replayViewMode) ||
+					 !XwaExteriorHud_HidesHud(g_localPlayer) && !g_replayViewMode) ||
 					(g_filmPlaybackMode && g_filmOverlayActive == 1 &&
 					 objIdx == (uint32_t)g_filmOverlayViewState.cameraFocusObjIdx &&
 					 !g_filmOverlayViewState.externalCameraActive && !g_replayViewMode) ||
@@ -11484,7 +11464,7 @@ void Hud_DrawFpsOverlay(void) {
 	char buffer[96];
 
 	FlightText_SetFontTier(0);
-	HUD_PANE_PUSH(XWA_HUD_PANE_FPS, 0, 0, g_screenWidth, g_screenHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_FPS, 0, 0, g_screenWidth, g_screenHeight);
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(g_hudCenterX - 23, g_screenHeight - (g_flightFontLineHeight >> 2) -
 														  g_flightFontLineHeight - 6);
@@ -11546,7 +11526,7 @@ void Hud_DrawFpsOverlay(void) {
 							  (uint16_t)(50 * g_flight16bppBytesPerPixel));
 		FlightSurface_Unlock();
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47A4D0
@@ -11581,13 +11561,13 @@ void Hud_DrawSystemTextPane(char* text, int16_t resourceTextId) {
 	int paneUpdate = XwaSnapshotHud_BeginPaneUpdate(XWA_HUD_PANE_MESSAGE_SYSTEM);
 #endif
 	DebugPrintfChannel(0x20, "SYSTEM TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
-				  g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, g_hudSystemMessagePaneX, g_hudSystemMessagePaneY,
+							g_hudSystemMessagePaneSurfaceWidth, g_hudSystemMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudSystemMessagePaneX, g_hudSystemMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudSystemMessagePaneSurface, (uint16_t)g_hudSystemMessagePaneSurfaceWidth,
 							   g_hudSystemMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 #ifdef XWA_MODERN
 	if (paneUpdate) {
 		XwaSnapshotHud_EndClassicFrame();
@@ -11598,27 +11578,27 @@ void Hud_DrawSystemTextPane(char* text, int16_t resourceTextId) {
 // FUNCTION: XWA 0x47A610
 void Hud_DrawFlightGroupTextPane(char* text, int16_t resourceTextId) {
 	DebugPrintfChannel(0x20, "FGROUP TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_FLIGHT_GROUP, g_hudFlightGroupMessagePaneX,
-				  g_hudFlightGroupMessagePaneY, g_hudFlightGroupMessagePaneSurfaceWidth,
-				  g_hudFlightGroupMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_FLIGHT_GROUP, g_hudFlightGroupMessagePaneX,
+							g_hudFlightGroupMessagePaneY, g_hudFlightGroupMessagePaneSurfaceWidth,
+							g_hudFlightGroupMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudFlightGroupMessagePaneX, g_hudFlightGroupMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudFlightGroupMessagePaneSurface,
 							   (uint16_t)g_hudFlightGroupMessagePaneSurfaceWidth,
 							   g_hudFlightGroupMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47A670
 void Hud_DrawReadyMessageTextPane(char* text, int16_t resourceTextId) {
 	DebugPrintfChannel(0x20, "READYM TEXT: %s\n", text);
-	HUD_PANE_PUSH(XWA_HUD_PANE_MESSAGE_READY, g_hudReadyMessagePaneX, g_hudReadyMessagePaneY,
-				  g_hudReadyMessagePaneSurfaceWidth, g_hudReadyMessagePaneSurfaceHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_READY, g_hudReadyMessagePaneX, g_hudReadyMessagePaneY,
+							g_hudReadyMessagePaneSurfaceWidth, g_hudReadyMessagePaneSurfaceHeight);
 	FlightText_SetRenderOffset(g_hudReadyMessagePaneX, g_hudReadyMessagePaneY);
 	Hud_DrawHudMessageTextPane(g_hudReadyMessagePaneSurface, (uint16_t)g_hudReadyMessagePaneSurfaceWidth,
 							   g_hudReadyMessagePaneSurfaceHeight, text, resourceTextId);
 	FlightText_SetRenderOffset(0, 0);
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 /* hudClearTextBox() in the original, where it is inlined into every caller. */
@@ -11980,8 +11960,8 @@ void Hud_UpdateCMDText(void) {
 	if (!drawCmdText) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_CMD, g_hudCmdPanelOriginX, g_hudCmdPanelOriginY, g_hudCmdPanelWidth,
-				  g_hudCmdPanelHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_CMD, g_hudCmdPanelOriginX, g_hudCmdPanelOriginY, g_hudCmdPanelWidth,
+							g_hudCmdPanelHeight);
 
 	Hud_ClearTextBox(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
 
@@ -12136,7 +12116,7 @@ void Hud_UpdateCMDText(void) {
 			}
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x47B640
@@ -12447,9 +12427,9 @@ void Hud_UpdateMfdPages(void) {
 		} else {
 			titleX = g_screenWidth - g_hudMfdSurfaceWidth - g_hudMfdTextInsetX;
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset((int16_t)titleX, (int16_t)g_hudMfdSurfaceY);
@@ -12478,11 +12458,11 @@ void Hud_UpdateMfdPages(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, surfaceWidth, g_hudMfdSurfaceHeight,
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth, g_screenHeight - g_hudMfdPaneHeight,
-					  g_hudMfdPaneWidth, g_hudMfdPaneHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth,
+								g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 
 		switch (g_players[g_localPlayer].mfd.page[side]) {
 			case 0:
@@ -12533,7 +12513,7 @@ void Hud_UpdateMfdPages(void) {
 			default:
 				break;
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 }
 
@@ -12562,9 +12542,9 @@ void Hud_DrawHangarFilmMfdOverlay(void) {
 		} else {
 			titleX = (int16_t)(g_screenWidth - g_hudMfdSurfaceWidth - g_hudMfdTextInsetX);
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset(titleX, (int16_t)g_hudMfdSurfaceY);
@@ -12589,7 +12569,7 @@ void Hud_DrawHangarFilmMfdOverlay(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, g_hudMfdSurfaceWidth,
 								  g_hudMfdSurfaceHeight, g_flight16bppBytesPerPixel * g_hudMfdSurfaceWidth);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 
 	Mfd_DrawFilmLeftStatusPage();
@@ -12619,9 +12599,9 @@ void Hud_DrawFilmOverlayMfdTitles(void) {
 		} else {
 			titleX = g_screenWidth - surfaceWidth - g_hudMfdTextInsetX;
 		}
-		HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
-					  side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
-					  g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
+		XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_TITLE : XWA_HUD_PANE_MFD_RIGHT_TITLE,
+								side == 1 ? 0 : g_screenWidth - g_hudMfdSurfaceWidth, g_hudMfdSurfaceY,
+								g_hudMfdSurfaceWidth, g_hudMfdSurfaceHeight);
 
 		if (g_useHardware3D) {
 			FlightText_SetRenderOffset((int16_t)titleX, (int16_t)g_hudMfdSurfaceY);
@@ -12648,7 +12628,7 @@ void Hud_DrawFilmOverlayMfdTitles(void) {
 								  (uint16_t)titleX, g_hudMfdSurfaceY, surfaceWidth, g_hudMfdSurfaceHeight,
 								  surfaceWidth * g_flight16bppBytesPerPixel);
 		}
-		HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 }
 
@@ -13676,7 +13656,7 @@ void Hud_DrawBoxInXTrans(int x, int y, int width, int height, int colorIdx, int 
 		}
 	}
 
-	if ((g_players[g_localPlayer].mfd.enabled[0] || HUD_EXTERIOR_HIDES_HUD() ||
+	if ((g_players[g_localPlayer].mfd.enabled[0] || XwaExteriorHud_HidesHud(g_localPlayer) ||
 		 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
 		!g_inHangarReady && colorIdx == 59) {
 		int centerX;
@@ -14292,7 +14272,7 @@ void Hud_DrawNetworkStatusIndicators(void) {
 	if (g_flightPlayerCount <= 1 || (g_pingIndicator == 0 && g_lagIndicator == 0)) {
 		return;
 	}
-	HUD_PANE_PUSH(XWA_HUD_PANE_NETWORK, 0, 0, g_screenWidth, g_screenHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_NETWORK, 0, 0, g_screenWidth, g_screenHeight);
 
 	FlightText_SetRenderOffset(0, 0);
 	FlightText_SetShadowEnabled(1u);
@@ -14350,7 +14330,7 @@ void Hud_DrawNetworkStatusIndicators(void) {
 		FlightText_SetShadowColor(g_flightColorEscapeBypassChar);
 		FlightText_DrawString(g_strPanelStrings[PANEL_STRING_LATENCY_STRING]);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x498980
@@ -17625,7 +17605,8 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 	inset = (int16_t)(int)(g_flightHudScaleFactor * 10.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
 	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	HUD_PANE_PUSH(XWA_HUD_PANE_MFD_LEFT_BODY, 0, g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MFD_LEFT_BODY, 0, g_screenHeight - g_hudMfdPaneHeight, paneWidth,
+							paneHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
@@ -17703,7 +17684,7 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
 							  (uint16_t)g_hudMfdPaneHeight, g_flight16bppBytesPerPixel * g_hudMfdPaneWidth);
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x4C30D0
@@ -17721,8 +17702,8 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 	inset = (int16_t)(g_flightHudScaleFactor * 10.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
 	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	HUD_PANE_PUSH(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
-				  g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
+							g_screenHeight - g_hudMfdPaneHeight, paneWidth, paneHeight);
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
@@ -17829,13 +17810,13 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 
 			if (g_useHardware3D) {
 				FlightText_SetRenderOffset(0, 0);
-				HUD_PANE_POP();
+				XwaSnapshotHud_PopPane();
 				return;
 			}
 		} else {
 			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
 			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
-			HUD_PANE_POP();
+			XwaSnapshotHud_PopPane();
 			return;
 		}
 	}
@@ -17853,7 +17834,7 @@ void Mfd_DrawFilmRightOptionsPage(void) {
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight, srcPitchBytes);
 		}
 	}
-	HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x4C3550

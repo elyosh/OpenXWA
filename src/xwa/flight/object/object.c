@@ -26,6 +26,7 @@
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
+#include "xwa_runtime/timing/modern_flight_timing.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/projectile_tables.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
@@ -35,7 +36,6 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/timing/ai_lead.h"
-#include "xwa_runtime/timing/modern_flight_timing.h"
 #include "xwa_runtime/timing/object_movement.h"
 #endif
 
@@ -1386,17 +1386,6 @@ unsigned int Object_DirectionAndDistanceToMeshCenter(uint16_t fromObjIdx, uint16
 	return (unsigned int)collide_roughdistance3d(dx, dy, dz);
 }
 
-/* How much the jolt of a hit (viewState.cameraPanDelta*) fades in this step:
-   64 a second. In the modern build it fades at that rate with any step size.
-   With steps of 1 to 3 ticks, the stock step is 0, so the jolt would never
-   fade and the camera would stay off the seat. */
-#ifdef XWA_MODERN
-#define OBJECT_CAMERA_PAN_DECAY                                                                              \
-	XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236)
-#else
-#define OBJECT_CAMERA_PAN_DECAY (((uint16_t)g_elapsedTicks << 6) / 236)
-#endif
-
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
@@ -1728,17 +1717,21 @@ void Object_UpdateLifetimeAndMovement(void) {
 		}
 
 		if (obj->playerOwnerIdx != -1) {
-			// Player view: decay the camera pan / rotation deltas toward zero.
+			// Player view: decay the camera pan / rotation deltas toward zero. The pan, the jolt of a
+			// hit, fades by 64 a second. With steps of 1 to 3 ticks, the original division gives 0 and
+			// the camera would stay off the seat, so the port adds up the fractions.
 			PlayerViewState* vs = &g_players[obj->playerOwnerIdx].viewState;
 
 			if (vs->cameraPanDeltaX) {
 				if (vs->cameraPanDeltaX < 0) {
-					vs->cameraPanDeltaX += OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaX +=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaX > 0) {
 						vs->cameraPanDeltaX = 0;
 					}
 				} else {
-					vs->cameraPanDeltaX -= OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaX -=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaX < 0) {
 						vs->cameraPanDeltaX = 0;
 					}
@@ -1746,12 +1739,14 @@ void Object_UpdateLifetimeAndMovement(void) {
 			}
 			if (vs->cameraPanDeltaY) {
 				if (vs->cameraPanDeltaY < 0) {
-					vs->cameraPanDeltaY += OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaY +=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaY > 0) {
 						vs->cameraPanDeltaY = 0;
 					}
 				} else {
-					vs->cameraPanDeltaY -= OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaY -=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaY < 0) {
 						vs->cameraPanDeltaY = 0;
 					}
@@ -1759,12 +1754,14 @@ void Object_UpdateLifetimeAndMovement(void) {
 			}
 			if (vs->cameraPanDeltaZ) {
 				if (vs->cameraPanDeltaZ < 0) {
-					vs->cameraPanDeltaZ += OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaZ +=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaZ > 0) {
 						vs->cameraPanDeltaZ = 0;
 					}
 				} else {
-					vs->cameraPanDeltaZ -= OBJECT_CAMERA_PAN_DECAY;
+					vs->cameraPanDeltaZ -=
+						XwaModernFlightTiming_ScaleStepTicks(g_gameTime, (uint16_t)g_elapsedTicks, 64, 236);
 					if (vs->cameraPanDeltaZ < 0) {
 						vs->cameraPanDeltaZ = 0;
 					}

@@ -60,7 +60,6 @@
 #include "xwa_runtime/runtime/flight_dialogs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_task.h"
-#include "xwa_runtime/snapshot/snapshot_hud.h"
 #include "xwa_runtime/timing/hangar_motion.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
@@ -74,19 +73,12 @@
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
+#include "xwa_runtime/snapshot/snapshot_hud.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef XWA_MODERN
-#define HANGAR_HUD_PANE_PUSH(id_, x_, y_, w_, h_) XwaSnapshotHud_PushPane((id_), (x_), (y_), (w_), (h_))
-#define HANGAR_HUD_PANE_POP() XwaSnapshotHud_PopPane()
-#else
-#define HANGAR_HUD_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
-#define HANGAR_HUD_PANE_POP() ((void)0)
-#endif
 
 typedef struct HangarDroidRouteNode {
 	int targetOffsetX;
@@ -2082,8 +2074,8 @@ void Hangar_RenderReadyScreen(void) {
 				if (g_provingGroundsModeActive) {
 					Hangar_DrawProvingGroundStatusPanel();
 				} else {
-					HANGAR_HUD_PANE_PUSH(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth,
-										 g_hudCmdPanelHeight);
+					XwaSnapshotHud_PushPane(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth,
+											g_hudCmdPanelHeight);
 					if (!g_useHardware3D) {
 						FlightSw_SetRenderTarget(g_hudCmdTexPixels, g_hudCmdPanelWidth, g_hudCmdPanelHeight,
 												 g_hudCmdPanelWidth * g_flight16bppBytesPerPixel);
@@ -2267,7 +2259,7 @@ void Hangar_RenderReadyScreen(void) {
 					} else {
 						FlightText_SetRenderOffset(0, 0);
 					}
-					HANGAR_HUD_PANE_POP();
+					XwaSnapshotHud_PopPane();
 				}
 
 				Hangar_DrawMenu();
@@ -6230,7 +6222,7 @@ void Hangar_DrawProvingGroundStatusPanel(void) {
 	int challengeMode;
 	int16_t panelTextWidth;
 	ModelDefIndex modelIndex;
-	HANGAR_HUD_PANE_PUSH(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_CMD, dstX, dstY, g_hudCmdPanelWidth, g_hudCmdPanelHeight);
 
 	challengeMode = g_yardChallengeMode;
 	rowY = 18;
@@ -6369,7 +6361,7 @@ void Hangar_DrawProvingGroundStatusPanel(void) {
 	} else {
 		FlightText_SetRenderOffset(0, 0);
 	}
-	HANGAR_HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x461A90
@@ -6390,10 +6382,10 @@ void Hangar_DrawMenu(void) {
 				 .teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_SECONDARY] != 1)) {
 		Hangar_DrawMenuColumn(1, 2);
 	} else {
-		HANGAR_HUD_PANE_PUSH(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
-							 g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
+		XwaSnapshotHud_PushPane(XWA_HUD_PANE_MFD_RIGHT_BODY, g_screenWidth - g_hudMfdPaneWidth,
+								g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 		Mfd_DrawMissionGoalsPage(2, g_hudMfdRightTexPixels);
-		HANGAR_HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 	}
 }
 
@@ -6404,9 +6396,9 @@ void Hangar_DrawMenuColumn(int level, int side) {
 	int visibleCount;
 	int itemIndex;
 	int endItem;
-	HANGAR_HUD_PANE_PUSH(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
-						 side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth,
-						 g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
+	XwaSnapshotHud_PushPane(side == 1 ? XWA_HUD_PANE_MFD_LEFT_BODY : XWA_HUD_PANE_MFD_RIGHT_BODY,
+							side == 1 ? 0 : g_screenWidth - g_hudMfdPaneWidth,
+							g_screenHeight - g_hudMfdPaneHeight, g_hudMfdPaneWidth, g_hudMfdPaneHeight);
 
 	if (g_useHardware3D) {
 		if (side == 1) {
@@ -6546,7 +6538,7 @@ void Hangar_DrawMenuColumn(int level, int side) {
 
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(0, 0);
-		HANGAR_HUD_PANE_POP();
+		XwaSnapshotHud_PopPane();
 		return;
 	}
 
@@ -6563,7 +6555,7 @@ void Hangar_DrawMenuColumn(int level, int side) {
 							  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
 							  (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth));
 	}
-	HANGAR_HUD_PANE_POP();
+	XwaSnapshotHud_PopPane();
 }
 
 // FUNCTION: XWA 0x4619F0

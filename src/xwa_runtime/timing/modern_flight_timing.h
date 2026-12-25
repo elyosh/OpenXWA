@@ -1,6 +1,7 @@
 #ifndef XWA_RUNTIME_MODERN_FLIGHT_TIMING_H
 #define XWA_RUNTIME_MODERN_FLIGHT_TIMING_H
 
+#ifdef XWA_MODERN
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -59,6 +60,10 @@ int XwaModernFlightTiming_ScaleStepTicks(int step_start_time, uint16_t elapsed_t
 
 #ifdef __cplusplus
 }
+#endif
+#else
+#define XwaModernFlightTiming_ScaleStepTicks(stepStartTime, elapsedTicks, rate, divisor)                     \
+	((elapsedTicks) * (rate) / (divisor))
 #endif
 
 #endif
