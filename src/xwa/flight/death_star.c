@@ -220,10 +220,6 @@ uint8_t g_deathStarLoopSfxActive[2];
 // GLOBAL: XWA 0x5B1668
 int g_deathStarLoopSfxSlotByChannel[2] = { 165, 164 };
 
-static const uint8_t g_deathStarLaserTargetGenusDispatch[GENUS_WeaponEmplacement + 1] = {
-	0, 1, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-};
-
 // GLOBAL: XWA 0x5A93B8
 const float g_deathStarRicochetDamageDifficultyScale = 0.40000001f;
 // GLOBAL: XWA 0x5A93BC
@@ -4891,7 +4887,6 @@ void DeathStar_ApplyFollowSeparationOffset(int objectIdx, int followSlotIdx) {
 void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 	uint32_t scanObjIdx;
 	int bestExtent;
-	ObjectRecord* objects;
 
 	bestExtent = -1;
 	if (g_deathStarSuperlaserRegions[regionIdx].shotActive) {
@@ -4899,8 +4894,6 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 	}
 
 	if (preferredTargetObjIdx == 0xffff) {
-		const uint32_t targetScanEnd = g_activeRegionCraftObjectSlotEnd;
-		objects = g_objectTable;
 		if (g_deathStarSuperlaserRegions[regionIdx].targetFlightGroupCount != 0 &&
 			g_deathStarSuperlaserRegions[regionIdx].nextTargetFlightGroupIndex <
 				g_deathStarSuperlaserRegions[regionIdx].targetFlightGroupCount) {
@@ -4911,14 +4904,14 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 											.targetFlightGroupIds[g_deathStarSuperlaserRegions[regionIdx]
 																	  .nextTargetFlightGroupIndex];
 
-				for (targetScanObjIdx = g_activeRegionObjectSlotStart; targetScanObjIdx < targetScanEnd;
-					 ++targetScanObjIdx) {
-					if (objects[targetScanObjIdx].flightGroupIdx == targetFgIdx) {
+				for (targetScanObjIdx = g_activeRegionObjectSlotStart;
+					 targetScanObjIdx < g_activeRegionCraftObjectSlotEnd; ++targetScanObjIdx) {
+					if (g_objectTable[targetScanObjIdx].flightGroupIdx == targetFgIdx) {
 						break;
 					}
 				}
 
-				if (targetScanObjIdx != targetScanEnd) {
+				if (targetScanObjIdx != g_activeRegionCraftObjectSlotEnd) {
 					preferredTargetObjIdx = (int)targetScanObjIdx;
 					scanObjIdx = 0;
 				}
@@ -4928,7 +4921,8 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 		}
 
 		if (preferredTargetObjIdx == 0xffff) {
-			for (scanObjIdx = g_activeRegionObjectSlotStart; scanObjIdx < targetScanEnd; ++scanObjIdx) {
+			for (scanObjIdx = g_activeRegionObjectSlotStart; scanObjIdx < g_activeRegionCraftObjectSlotEnd;
+				 ++scanObjIdx) {
 				int maxBoundsExtent;
 				int worldX;
 				int* worldY;
@@ -4936,47 +4930,45 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 				int emitterOffsetX;
 				int emitterOffsetY;
 				int emitterOffsetZ;
-				unsigned int genusId;
 				float invDistance;
 				float extent;
 				float deltaY;
 				float deltaZ;
 				float deltaX;
 
-				if (objects[scanObjIdx].objectType == OBJ_None) {
+				if (g_objectTable[scanObjIdx].objectType == OBJ_None) {
 					continue;
 				}
-				if (g_missionFlightGroups[objects[scanObjIdx].flightGroupIdx].fg.iff == 1) {
-					continue;
-				}
-
-				genusId = objects[scanObjIdx].genusId;
-				if (genusId > GENUS_WeaponEmplacement) {
+				if (g_missionFlightGroups[g_objectTable[scanObjIdx].flightGroupIdx].fg.iff == 1) {
 					continue;
 				}
 
-				switch (g_deathStarLaserTargetGenusDispatch[genusId]) {
-					case 0:
-						break;
-					case 1:
-						break;
-					case 2:
-						break;
-					case 3:
+				switch (g_objectTable[scanObjIdx].genusId) {
+					case GENUS_Fighter:
+					case GENUS_Transport:
+					case GENUS_Utility:
+					case GENUS_Freighter:
+					case GENUS_Starship:
+					case GENUS_Platform:
+					case GENUS_SatelliteBuoy:
+					case GENUS_LargeScenery:
+					case GENUS_Container:
+					case GENUS_PilotDroid:
+					case GENUS_WeaponEmplacement:
 						break;
 					default:
 						continue;
 				}
 
 				maxBoundsExtent =
-					(int)g_objectTypes[(uint16_t)objects[scanObjIdx].objectType].maxBoundsExtent;
+					(int)g_objectTypes[(uint16_t)g_objectTable[scanObjIdx].objectType].maxBoundsExtent;
 				if (maxBoundsExtent <= bestExtent) {
 					continue;
 				}
 
-				worldX = objects[scanObjIdx].world_x;
-				worldY = &objects[scanObjIdx].world_y;
-				worldZ = &objects[scanObjIdx].world_z;
+				worldX = g_objectTable[scanObjIdx].world_x;
+				worldY = &g_objectTable[scanObjIdx].world_y;
+				worldZ = &g_objectTable[scanObjIdx].world_z;
 				emitterOffsetX = g_deathStarSuperlaserRegions[regionIdx].emitterOffsetX;
 				emitterOffsetY = g_deathStarSuperlaserRegions[regionIdx].emitterOffsetY;
 				emitterOffsetZ = g_deathStarSuperlaserRegions[regionIdx].emitterOffsetZ;
@@ -4984,9 +4976,7 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 				deltaY = (float)((double)*worldY - (double)emitterOffsetY);
 				deltaZ = (float)((double)*worldZ - (double)emitterOffsetZ);
 				extent = (float)maxBoundsExtent;
-				invDistance =
-					(float)(1.0 / sqrt((double)deltaX * (double)deltaX + (double)deltaY * (double)deltaY +
-									   (double)deltaZ * (double)deltaZ));
+				invDistance = (float)(1.0 / sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ));
 
 				g_collisionProbeWorldX = worldX - (int)(invDistance * deltaX * extent);
 				g_collisionProbeWorldY = *worldY - (int)(invDistance * deltaY * extent);
@@ -4999,9 +4989,6 @@ void DeathStar_SelectSuperlaserTarget(int preferredTargetObjIdx) {
 					preferredTargetObjIdx = (int)scanObjIdx;
 					bestExtent =
 						(int)g_objectTypes[(uint16_t)g_objectTable[scanObjIdx].objectType].maxBoundsExtent;
-					objects = g_objectTable;
-				} else {
-					objects = g_objectTable;
 				}
 			}
 		}
