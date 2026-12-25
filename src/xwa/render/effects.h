@@ -87,7 +87,11 @@ struct XWA_PARTICLE_PACKED_STRUCT ParticleEffectTemplate {
 	TexLevel* field64TexLevel;
 	uint32_t renderFlags;
 	int randomizeColorEndpoints;
-	uint8_t gap70[32];
+	float field70;
+	float field74;
+	float field78;
+	float field7C;
+	uint8_t gap80[16];
 };
 
 struct XWA_PARTICLE_PACKED_STRUCT ParticleEffect {
@@ -213,8 +217,8 @@ ParticleEffect* Particle_AttachEffectToObject(int effectType, uint16_t objectIdx
 											  const Vec3f* direction);
 ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos, const Vec3f* worldVelocity);
 ParticleRecord* Particle_AllocRecord(ParticleEffect* effect);
-double Particle_RandUnitFloat(void);
-double Particle_RandSignedUnitFloat(void);
+float Particle_RandUnitFloat(void);
+float Particle_RandSignedUnitFloat(void);
 
 #ifdef XWA_MODERN
 /* IDs for the snapshot, made from allocation generations. An ID stays the same
@@ -227,9 +231,6 @@ uint32_t Particle_SnapshotRecordId(const ParticleRecord* particle);
 int Particle_SnapshotEffectPoint(const ParticleEffect* effect, int32_t base[3], float offset[3]);
 int Particle_SnapshotRecordPoint(const ParticleRecord* particle, int32_t base[3], float offset[3]);
 void Particle_SetWorldEffectPreciseOrigin(ParticleEffect* effect, const int32_t world[3]);
-/* Sets each template's billboard scale again from g_projScaleDiv512, as
-   Particle_InitEffectTemplates does, without resetting the particles. */
-void Particle_UpdateTemplateBillboardScales(void);
 #endif
 
 /* Object-trail API. */

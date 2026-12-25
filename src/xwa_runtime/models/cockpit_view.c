@@ -75,6 +75,18 @@ static float CockpitView_CraftFov(void) {
 	return OptSynth_TypeCockpitVerticalFov(s_objectType);
 }
 
+/* Sets the billboard scales of the particle templates again after a change of
+   the projection, with the same multipliers as Particle_InitEffectTemplates. */
+static void CockpitView_UpdateParticleScales(void) {
+	static const float multipliers[] = { 512.0f, 512.0f,  1664.0f, 512.0f,  2560.0f, 512.0f, 1024.0f,
+										 512.0f, 2664.0f, 512.0f,  1024.0f, 1664.0f, 1664.0f };
+	size_t i;
+
+	for (i = 0; i < sizeof multipliers / sizeof multipliers[0]; ++i) {
+		g_particleEffectTemplates[i].billboardScale = (uint16_t)(int)(g_projScaleDiv512 * multipliers[i]);
+	}
+}
+
 static void CockpitView_Update(void) {
 	const float fov = CockpitView_CraftFov();
 
@@ -92,7 +104,7 @@ static void CockpitView_Update(void) {
 	}
 	g_projScale = (float)(unsigned int)g_projScaleInt;
 	g_projScaleDiv512 = g_projScale * (1.0f / 512.0f);
-	Particle_UpdateTemplateBillboardScales();
+	CockpitView_UpdateParticleScales();
 	if (fov > 0.0f || s_active) {
 		Aeron_LogInfo("xwa.models", "cockpit view: object type %u, %.1f degrees%s", s_objectType,
 					  (double)XwaCockpitView_VerticalFovDegrees(), fov > 0.0f ? "" : " (stock)");
