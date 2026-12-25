@@ -34,21 +34,9 @@ static const unsigned int g_aiFighterShootMaxRangeBySkill[3] = { 0x6000, 0x8000,
 // GLOBAL: XWA 0x5B6DF4
 static const uint8_t g_aiFighterShootLinkSlot3ValueBySkill[3] = { 3, 4, 5 };
 
-static __inline int16_t paifight_ObjectMatchesTargetPair(uint16_t objIdx,
-														 MissionTriggerVariableType target1Type,
-														 uint16_t target1, int16_t targetOrMode,
-														 MissionTriggerVariableType target2Type,
-														 uint16_t target2);
 static __inline int paifight_AttackTargetPassesLiveFilter(ObjectRecord* object);
 static __inline CraftData* paifight_AssignGunnerTurretTarget(unsigned int laserSlot, int16_t targetObjIdx);
 static __inline uint32_t paifight_ApplyTurretTargetRangePenalty(uint16_t targetObjIdx, uint32_t rangeScore);
-static __inline int paifight_IsWarheadClassProjectile(ObjectTypeId objectType);
-static __inline void paifight_SetGunnerSelfDefenseSearchOrigin(unsigned int laserSlot);
-static __inline int paifight_HasClearTurretSelfDefenseShotYXZ(uint16_t targetObjIdx);
-static __inline int paifight_HasClearTurretSelfDefenseShotXYZ(uint16_t targetObjIdx);
-static __inline int paifight_HasClearTurretSelfDefenseShotZXY(uint16_t targetObjIdx);
-static __inline int paifight_GunnerSelfDefenseTargetIsAlreadyCovered(uint16_t targetObjIdx);
-static __inline int paifight_IsCraftAttackingSelf(uint16_t candidateObjIdx, CraftData* candidateCraft);
 
 // FUNCTION: XWA 0x4A83F0
 uint16_t paifight_SelectTargetComponentMesh(uint16_t targetObjIdx) {
@@ -922,23 +910,6 @@ int16_t paifight_FindAttackerOfOrderTargetFromOrder(uint8_t orderSlot, uint8_t r
 														target2);
 }
 
-static __inline int16_t paifight_ObjectMatchesTargetPair(uint16_t objIdx,
-														 MissionTriggerVariableType target1Type,
-														 uint16_t target1, int16_t targetOrMode,
-														 MissionTriggerVariableType target2Type,
-														 uint16_t target2) {
-	int16_t matchesTarget1;
-	int16_t matchesTarget2;
-
-	matchesTarget1 = Mission_ObjectMatchesTriggerVariable(objIdx, target1Type, target1);
-	matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objIdx, target2Type, target2);
-	if (targetOrMode == 1) {
-		return matchesTarget1 | matchesTarget2;
-	}
-
-	return matchesTarget1 & matchesTarget2;
-}
-
 static __inline int16_t paifight_ObjectMatchesTargetPairKeepFirst(uint16_t objIdx,
 																  MissionTriggerVariableType target1Type,
 																  uint16_t target1, int16_t targetOrMode,
@@ -1040,40 +1011,49 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 
 		object = &g_objectTable[objectIdx];
 		if (object->objectType != OBJ_None &&
-			object->flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
-			paifight_ObjectMatchesTargetPair(objectIdx, target1Type, target1, targetOrMode, target2Type,
-											 target2) &&
-			objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-			pai_IsObjectTargetable(objectIdx) && paifight_AttackTargetPassesLiveFilter(object) &&
-			((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
-			 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx)) &&
-			((g_paiContext.aiTargetSearchFlags & 1u) == 0 ||
-			 (uint16_t)paifight_TargetHasAttackCapacity(objectIdx, (uint16_t)candidateCount))) {
-			uint32_t rangeScore;
+			object->flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
+			int16_t matchesTarget;
+			int16_t matchesTarget2;
 
-			if ((g_paiContext.aiTargetSearchFlags & 0x60u) != 0) {
-				rangeScore =
-					(uint32_t)collide_roughdistance3d(object->world_x - g_paiContext.aiTargetSearchOriginX,
-													  object->world_y - g_paiContext.aiTargetSearchOriginY,
-													  object->world_z - g_paiContext.aiTargetSearchOriginZ);
-				g_targetRangeScore = (int)rangeScore;
+			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
+			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			if (targetOrMode == 1) {
+				matchesTarget |= matchesTarget2;
 			} else {
-				pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdx);
-				rangeScore = (uint32_t)g_targetRangeScore;
+				matchesTarget &= matchesTarget2;
 			}
+			if (matchesTarget && objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
+				pai_IsObjectTargetable(objectIdx) && paifight_AttackTargetPassesLiveFilter(object) &&
+				((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
+				 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx)) &&
+				((g_paiContext.aiTargetSearchFlags & 1u) == 0 ||
+				 (uint16_t)paifight_TargetHasAttackCapacity(objectIdx, (uint16_t)candidateCount))) {
+				uint32_t rangeScore;
 
-			if (rangeScore <= 0x4000u || (uint8_t)Object_HasActiveDecoyBeam(objectIdx) != 1) {
-				uint16_t objectType;
+				if ((g_paiContext.aiTargetSearchFlags & 0x60u) != 0) {
+					rangeScore = (uint32_t)collide_roughdistance3d(
+						object->world_x - g_paiContext.aiTargetSearchOriginX,
+						object->world_y - g_paiContext.aiTargetSearchOriginY,
+						object->world_z - g_paiContext.aiTargetSearchOriginZ);
+					g_targetRangeScore = (int)rangeScore;
+				} else {
+					pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdx);
+					rangeScore = (uint32_t)g_targetRangeScore;
+				}
 
-				rangeScore = (uint32_t)g_targetRangeScore;
-				objectType = object->objectType;
-				if (objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
-					objectType != OBJ_CivilianPilot && rangeScore < bestRangeScore) {
-					uint32_t bestObjectIdxValue;
+				if (rangeScore <= 0x4000u || (uint8_t)Object_HasActiveDecoyBeam(objectIdx) != 1) {
+					uint16_t objectType;
 
-					bestObjectIdxValue = objectIdx;
-					bestRangeScore = rangeScore;
-					bestObjIdx = bestObjectIdxValue;
+					rangeScore = (uint32_t)g_targetRangeScore;
+					objectType = object->objectType;
+					if (objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
+						objectType != OBJ_CivilianPilot && rangeScore < bestRangeScore) {
+						uint32_t bestObjectIdxValue;
+
+						bestObjectIdxValue = objectIdx;
+						bestRangeScore = rangeScore;
+						bestObjIdx = bestObjectIdxValue;
+					}
 				}
 			}
 		}
@@ -2391,159 +2371,6 @@ static __inline uint32_t paifight_ApplyTurretTargetRangePenalty(uint16_t targetO
 	return rangeScore;
 }
 
-static __inline int paifight_IsWarheadClassProjectile(ObjectTypeId objectType) {
-#ifdef XWA_MODERN
-	return laser_GetProjectileWarheadClass(objectType) > 0;
-#else
-	return g_projectileWarheadClassByType[(uint16_t)objectType - OBJ_LaserRebel] != 0;
-#endif
-}
-
-static __inline void paifight_SetGunnerSelfDefenseSearchOrigin(unsigned int laserSlot) {
-	g_paifightSearchOriginY = g_paiContext.aiCurrentPointY;
-	g_paifightSearchOriginX = g_paiContext.aiCurrentPointX;
-	g_paifightSearchOriginZ = g_paiContext.aiCurrentPointZ;
-	if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
-		pai_calcrotatedpoint(&g_objectTable[g_paiContext.aiObjIdx],
-							 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].x,
-							 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].z,
-							 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].y);
-		if (g_objectTable[g_paiContext.aiObjIdx].objectType == OBJ_ImperialStarDestroyer2) {
-			g_rotatedX <<= 1;
-			g_rotatedY <<= 1;
-			g_rotatedZ <<= 1;
-		}
-
-		g_paifightSearchOriginX += g_rotatedX;
-		g_paifightSearchOriginY += g_rotatedY;
-		g_paifightSearchOriginZ += g_rotatedZ;
-		g_collisionSegmentStartWorldX = g_paifightSearchOriginX;
-		g_collisionSegmentStartWorldY = g_paifightSearchOriginY;
-		g_collisionSegmentStartWorldZ = g_paifightSearchOriginZ;
-#ifdef XWA_MODERN
-		XwaTurretSearch_NoteSweepOrigin(&g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot]);
-#endif
-	}
-}
-
-static __inline int paifight_HasClearTurretSelfDefenseShotYXZ(uint16_t targetObjIdx) {
-	if (g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
-		return 1;
-	}
-
-	Mission_ResolveObjectOrMissionPointWorldLoc(targetObjIdx, 0, 0, 0);
-	g_collisionProbeWorldX = worldlocx;
-	g_collisionProbeWorldY = worldlocy;
-	g_collisionProbeWorldZ = worldlocz;
-	g_collisionStagedModelProbe = 1;
-#ifdef XWA_MODERN
-	if (XwaTurretSearch_CheckSweep()) {
-#else
-	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
-#endif
-		g_collisionStagedModelProbe = 0;
-		return 0;
-	}
-	g_collisionStagedModelProbe = 0;
-	return 1;
-}
-
-static __inline int paifight_HasClearTurretSelfDefenseShotXYZ(uint16_t targetObjIdx) {
-	if (g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
-		return 1;
-	}
-
-	Mission_ResolveObjectOrMissionPointWorldLoc(targetObjIdx, 0, 0, 0);
-	g_collisionProbeWorldY = worldlocy;
-	g_collisionProbeWorldX = worldlocx;
-	g_collisionProbeWorldZ = worldlocz;
-	g_collisionStagedModelProbe = 1;
-#ifdef XWA_MODERN
-	if (XwaTurretSearch_CheckSweep()) {
-#else
-	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
-#endif
-		g_collisionStagedModelProbe = 0;
-		return 0;
-	}
-	g_collisionStagedModelProbe = 0;
-	return 1;
-}
-
-static __inline int paifight_HasClearTurretSelfDefenseShotZXY(uint16_t targetObjIdx) {
-	if (g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
-		return 1;
-	}
-
-	Mission_ResolveObjectOrMissionPointWorldLoc(targetObjIdx, 0, 0, 0);
-	g_collisionProbeWorldX = worldlocx;
-	g_collisionProbeWorldY = worldlocy;
-	g_collisionProbeWorldZ = worldlocz;
-	g_collisionStagedModelProbe = 1;
-#ifdef XWA_MODERN
-	if (XwaTurretSearch_CheckSweep()) {
-#else
-	if (collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx)) {
-#endif
-		g_collisionStagedModelProbe = 0;
-		return 0;
-	}
-	g_collisionStagedModelProbe = 0;
-	return 1;
-}
-
-static __inline int paifight_GunnerSelfDefenseTargetIsAlreadyCovered(uint16_t targetObjIdx) {
-	WarheadInventoryEntry* weapon;
-	unsigned int coveredCount;
-	unsigned int slotsRemaining;
-
-	coveredCount = 0;
-	slotsRemaining = g_curCraft->laserSlotCount;
-	if (slotsRemaining > 0) {
-		weapon = g_curCraft->warheadData;
-		do {
-			if (weapon->turretTargetObjIdx == (int16_t)targetObjIdx) {
-				++coveredCount;
-			}
-			++weapon;
-			--slotsRemaining;
-		} while (slotsRemaining != 0);
-	}
-
-	return coveredCount != 0;
-}
-
-static __inline int paifight_IsCraftAttackingSelf(uint16_t candidateObjIdx, CraftData* candidateCraft) {
-	AiController* candidateAi;
-	int laserSlot;
-	char isAttackingSelf;
-
-	candidateAi = pai_GetEffectiveAIController(candidateCraft);
-	isAttackingSelf = 0;
-	if (candidateAi->targetObjIdx == g_paiContext.aiObjIdx) {
-		if (candidateAi->maneuverMode == 12 || candidateAi->maneuverMode == 23) {
-			if (strcmp(g_planTable[candidateAi->currentPlanId].name, "inspectldr1pln") != 0) {
-				isAttackingSelf = 1;
-			}
-		}
-	}
-
-	if (!isAttackingSelf) {
-		for (laserSlot = 0; laserSlot < candidateCraft->laserSlotCount; ++laserSlot) {
-			WarheadInventoryEntry* weapon;
-
-			weapon = &candidateCraft->warheadData[laserSlot];
-			if ((uint16_t)weapon->turretTargetObjIdx == g_paiContext.aiObjIdx && weapon->weaponType >= 4u) {
-				isAttackingSelf = 1;
-				break;
-			}
-		}
-	}
-
-	(void)candidateObjIdx;
-	return isAttackingSelf;
-}
-
 // FUNCTION: XWA 0x4A75B0
 char paifight_fightershootorder(void) {
 	uint16_t targetObjIdx;
@@ -3178,7 +3005,31 @@ char paifight_gunnerselfdefenseorder(void) {
 				continue;
 			}
 
-			paifight_SetGunnerSelfDefenseSearchOrigin(laserSlot);
+			g_paifightSearchOriginY = g_paiContext.aiCurrentPointY;
+			g_paifightSearchOriginX = g_paiContext.aiCurrentPointX;
+			g_paifightSearchOriginZ = g_paiContext.aiCurrentPointZ;
+			if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+				pai_calcrotatedpoint(&g_objectTable[g_paiContext.aiObjIdx],
+									 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].x,
+									 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].z,
+									 g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot].y);
+				if (g_objectTable[g_paiContext.aiObjIdx].objectType == OBJ_ImperialStarDestroyer2) {
+					g_rotatedX <<= 1;
+					g_rotatedY <<= 1;
+					g_rotatedZ <<= 1;
+				}
+
+				g_paifightSearchOriginX += g_rotatedX;
+				g_paifightSearchOriginY += g_rotatedY;
+				g_paifightSearchOriginZ += g_rotatedZ;
+				g_collisionSegmentStartWorldX = g_paifightSearchOriginX;
+				g_collisionSegmentStartWorldY = g_paifightSearchOriginY;
+				g_collisionSegmentStartWorldZ = g_paifightSearchOriginZ;
+#ifdef XWA_MODERN
+				XwaTurretSearch_NoteSweepOrigin(
+					&g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[laserSlot]);
+#endif
+			}
 
 			{
 				uint16_t lastAttackerObjIdx;
@@ -3216,25 +3067,45 @@ char paifight_gunnerselfdefenseorder(void) {
 							g_objectTypes[(uint16_t)g_objectTable[g_paiContext.aiObjIdx].objectType]
 								.maxBoundsExtent;
 					}
-					if (weaponType != 5u ||
-						(g_objectTable[lastAttackerObjIdx].genusId != GENUS_Fighter &&
-						 g_objectTable[lastAttackerObjIdx].genusId != GENUS_Transport) ||
-						rangeScore >= 0x10000u) {
-						rangeScore = paifight_ApplyTurretTargetRangePenalty(lastAttackerObjIdx, rangeScore);
-						if (rangeScore < defenseRangeLimit &&
-							paifight_HasClearTurretSelfDefenseShotYXZ(lastAttackerObjIdx)) {
-							if (!((strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
-										  "board2pln") == 0 &&
-								   g_paiContext.aiController->targetObjIdx == lastAttackerObjIdx) ||
-								  (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
-										  "disableldr1pln") == 0 &&
-								   g_paiContext.aiController->targetObjIdx == lastAttackerObjIdx &&
-								   g_objectTable[g_paiContext.aiController->targetObjIdx]
-										   .mobj->pCraft->shieldFront == 0))) {
+					if (weaponType == 5u &&
+						(g_objectTable[lastAttackerObjIdx].genusId == GENUS_Fighter ||
+						 g_objectTable[lastAttackerObjIdx].genusId == GENUS_Transport) &&
+						rangeScore < 0x10000u) {
+						continue;
+					}
+					rangeScore = paifight_ApplyTurretTargetRangePenalty(lastAttackerObjIdx, rangeScore);
+					if (rangeScore < defenseRangeLimit) {
+						int collisionBlocked;
+
+						collisionBlocked = 0;
+						if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+							Mission_ResolveObjectOrMissionPointWorldLoc(lastAttackerObjIdx, 0, 0, 0);
+							g_collisionProbeWorldY = worldlocy;
+							g_collisionProbeWorldX = worldlocx;
+							g_collisionProbeWorldZ = worldlocz;
+							g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+							collisionBlocked = XwaTurretSearch_CheckSweep();
+#else
+							collisionBlocked = collide_CheckSweptModelCollision(
+								(uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx);
+#endif
+							g_collisionStagedModelProbe = 0;
+						}
+						if (!collisionBlocked &&
+							!((strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
+									  "board2pln") == 0 &&
+							   g_paiContext.aiController->targetObjIdx == lastAttackerObjIdx) ||
+							  (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name,
+									  "disableldr1pln") == 0 &&
+							   g_paiContext.aiController->targetObjIdx == lastAttackerObjIdx &&
+							   g_objectTable[g_paiContext.aiController->targetObjIdx]
+									   .mobj->pCraft->shieldFront == 0))) {
+							if (lastAttackerObjIdx != 0xffffu) {
 								paifight_AssignGunnerTurretTarget(laserSlot, (int16_t)lastAttackerObjIdx);
-								craft = g_curCraft;
-								continue;
 							}
+							craft = g_curCraft;
+							continue;
 						}
 					}
 				} else {
@@ -3272,10 +3143,17 @@ char paifight_gunnerselfdefenseorder(void) {
 					 projectileObjIdx = ++projectileCursor) {
 					ObjectRecord* projectileObj;
 					uint32_t rangeScore;
+					WarheadInventoryEntry* weapon;
+					unsigned int coveredCount;
+					unsigned int slotsRemaining;
 
 					projectileObj = &g_objectTable[projectileObjIdx];
 					if (projectileObj->objectType == OBJ_None || projectileObj->genusId == GENUS_Explosion ||
-						!paifight_IsWarheadClassProjectile(projectileObj->objectType) ||
+#ifdef XWA_MODERN
+						laser_GetProjectileWarheadClass(projectileObj->objectType) <= 0 ||
+#else
+						g_projectileWarheadClassByType[projectileObj->objectType - OBJ_LaserRebel] == 0 ||
+#endif
 						projectileObj->mobj->pWarheadGuidance->targetObjIdx != g_paiContext.aiObjIdx) {
 						continue;
 					}
@@ -3291,12 +3169,43 @@ char paifight_gunnerselfdefenseorder(void) {
 														  projectileObj->world_y - g_paifightSearchOriginY,
 														  projectileObj->world_z - g_paifightSearchOriginZ);
 					g_targetRangeScore = (int)rangeScore;
-					if (rangeScore >= defenseRangeLimit ||
-						paifight_GunnerSelfDefenseTargetIsAlreadyCovered(projectileObjIdx)) {
+					if (rangeScore >= defenseRangeLimit) {
 						continue;
 					}
-					if (!paifight_HasClearTurretSelfDefenseShotXYZ(projectileObjIdx)) {
+
+					coveredCount = 0;
+					slotsRemaining = g_curCraft->laserSlotCount;
+					if (slotsRemaining > 0) {
+						weapon = g_curCraft->warheadData;
+						do {
+							if (weapon->turretTargetObjIdx == (int16_t)projectileObjIdx) {
+								++coveredCount;
+							}
+							++weapon;
+							--slotsRemaining;
+						} while (slotsRemaining != 0);
+					}
+					if (coveredCount != 0) {
 						continue;
+					}
+					if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+						int collisionBlocked;
+
+						Mission_ResolveObjectOrMissionPointWorldLoc(projectileObjIdx, 0, 0, 0);
+						g_collisionProbeWorldY = worldlocy;
+						g_collisionProbeWorldX = worldlocx;
+						g_collisionProbeWorldZ = worldlocz;
+						g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+						collisionBlocked = XwaTurretSearch_CheckSweep();
+#else
+						collisionBlocked = collide_CheckSweptModelCollision((uint16_t)g_paiContext.aiObjIdx,
+																			(uint16_t)g_paiContext.aiObjIdx);
+#endif
+						g_collisionStagedModelProbe = 0;
+						if (collisionBlocked) {
+							continue;
+						}
 					}
 
 					defenseRangeLimit = (uint32_t)g_targetRangeScore;
@@ -3357,6 +3266,9 @@ char paifight_gunnerselfdefenseorder(void) {
 				for (candidateObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
 					 candidateObjIdx < (uint32_t)g_activeRegionCraftObjectSlotEnd; ++candidateObjIdx) {
 					CraftData* candidateCraft;
+					AiController* candidateAi;
+					int candidateSlot;
+					char isAttackingSelf;
 					uint32_t rangeScore;
 					ModelGenusId genusId;
 
@@ -3364,7 +3276,7 @@ char paifight_gunnerselfdefenseorder(void) {
 						continue;
 					}
 #ifdef XWA_MODERN
-					/* Must come before paifight_IsCraftAttackingSelf, which can
+					/* Must come before pai_GetEffectiveAIController, which can
 					   clear the candidate's AI link. */
 					if (XwaTurretIgnore_Skips(candidateObjIdx)) {
 						continue;
@@ -3372,7 +3284,31 @@ char paifight_gunnerselfdefenseorder(void) {
 #endif
 
 					candidateCraft = g_objectTable[candidateObjIdx].mobj->pCraft;
-					if (!paifight_IsCraftAttackingSelf(candidateObjIdx, candidateCraft)) {
+
+					candidateAi = pai_GetEffectiveAIController(candidateCraft);
+					isAttackingSelf = 0;
+					if (candidateAi->targetObjIdx == g_paiContext.aiObjIdx) {
+						if (candidateAi->maneuverMode == 12 || candidateAi->maneuverMode == 23) {
+							if (strcmp(g_planTable[candidateAi->currentPlanId].name, "inspectldr1pln") != 0) {
+								isAttackingSelf = 1;
+							}
+						}
+					}
+
+					if (!isAttackingSelf) {
+						for (candidateSlot = 0; candidateSlot < candidateCraft->laserSlotCount;
+							 ++candidateSlot) {
+							WarheadInventoryEntry* weapon;
+
+							weapon = &candidateCraft->warheadData[candidateSlot];
+							if ((uint16_t)weapon->turretTargetObjIdx == g_paiContext.aiObjIdx &&
+								weapon->weaponType >= 4u) {
+								isAttackingSelf = 1;
+								break;
+							}
+						}
+					}
+					if (!isAttackingSelf) {
 						continue;
 					}
 					if (!pai_IsObjectTargetable(candidateObjIdx)) {
@@ -3399,13 +3335,49 @@ char paifight_gunnerselfdefenseorder(void) {
 					genusId = g_objectTable[candidateObjIdx].genusId;
 					if (genusId == GENUS_Starship || genusId == GENUS_Platform ||
 						genusId == GENUS_Freighter) {
-						if (rangeScore < bestLargeRange &&
-							paifight_HasClearTurretSelfDefenseShotZXY(candidateObjIdx)) {
+						if (rangeScore < bestLargeRange) {
+							if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+								int collisionBlocked;
+
+								Mission_ResolveObjectOrMissionPointWorldLoc(candidateObjIdx, 0, 0, 0);
+								g_collisionProbeWorldX = worldlocx;
+								g_collisionProbeWorldY = worldlocy;
+								g_collisionProbeWorldZ = worldlocz;
+								g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+								collisionBlocked = XwaTurretSearch_CheckSweep();
+#else
+								collisionBlocked = collide_CheckSweptModelCollision(
+									(uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx);
+#endif
+								g_collisionStagedModelProbe = 0;
+								if (collisionBlocked) {
+									continue;
+								}
+							}
 							bestLargeRange = (uint32_t)g_targetRangeScore;
 							bestLargeObjIdx = candidateObjIdx;
 						}
-					} else if (rangeScore < bestOtherRange &&
-							   paifight_HasClearTurretSelfDefenseShotYXZ(candidateObjIdx)) {
+					} else if (rangeScore < bestOtherRange) {
+						if (!g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
+							int collisionBlocked;
+
+							Mission_ResolveObjectOrMissionPointWorldLoc(candidateObjIdx, 0, 0, 0);
+							g_collisionProbeWorldX = worldlocx;
+							g_collisionProbeWorldY = worldlocy;
+							g_collisionProbeWorldZ = worldlocz;
+							g_collisionStagedModelProbe = 1;
+#ifdef XWA_MODERN
+							collisionBlocked = XwaTurretSearch_CheckSweep();
+#else
+							collisionBlocked = collide_CheckSweptModelCollision(
+								(uint16_t)g_paiContext.aiObjIdx, (uint16_t)g_paiContext.aiObjIdx);
+#endif
+							g_collisionStagedModelProbe = 0;
+							if (collisionBlocked) {
+								continue;
+							}
+						}
 						bestOtherRange = (uint32_t)g_targetRangeScore;
 						bestOtherObjIdx = candidateObjIdx;
 					}
@@ -3860,17 +3832,3 @@ char paifight_CanCountMagPulseAsRocket(uint16_t sourceObjIdx, ObjectTypeId warhe
 
 	return 1;
 }
-
-#ifdef XWA_MODERN
-int paifight_ModernHasClearSelfDefenseShotYXZ(uint16_t targetObjIdx) {
-	return paifight_HasClearTurretSelfDefenseShotYXZ(targetObjIdx);
-}
-
-int paifight_ModernHasClearSelfDefenseShotZXY(uint16_t targetObjIdx) {
-	return paifight_HasClearTurretSelfDefenseShotZXY(targetObjIdx);
-}
-
-int paifight_ModernIsCraftAttackingSelf(uint16_t candidateObjIdx, CraftData* candidateCraft) {
-	return paifight_IsCraftAttackingSelf(candidateObjIdx, candidateCraft);
-}
-#endif
