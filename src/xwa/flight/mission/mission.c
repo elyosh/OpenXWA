@@ -476,16 +476,6 @@ typedef struct XWA_LEGACY_PACKED LegacyGlobalGoal {
 #endif
 #undef XWA_LEGACY_PACKED
 
-static __inline unsigned int Mission_ConvertLegacyDelayValue(unsigned int value) {
-	if (value < 4) {
-		return 5 * value;
-	}
-	if (value < 0xb4) {
-		return value + 16;
-	}
-	return (value >> 1) + 106;
-}
-
 // FUNCTION: XWA 0x420300
 int Mission_LoadFile(char* fileName) {
 	int16_t fgIdx, messageIdx, teamIdx, i;
@@ -1144,36 +1134,26 @@ int Mission_ApplyStringLocalization(char* fileName) {
 	unsigned int cargoIdx;
 	char baseName[128];
 	char key[32768];
-	char firstChar;
-	char markerChar;
-	char regionChar;
 	int battleNo;
 	int missionNo;
 	char useFilenameKey;
-	int dotIndex;
+	unsigned int dotIndex;
 
 	useFilenameKey = 0;
 	if (!Linez_IsLoaded()) {
 		return 0;
 	}
 
-	dotIndex = 0;
-
 	strcpy(baseName, fileName);
-	if (strlen(baseName) != 0) {
-		while (baseName[dotIndex] != '.') {
-			++dotIndex;
-			if (dotIndex >= (int)strlen(baseName)) {
-				break;
-			}
-		}
+	for (dotIndex = 0; dotIndex < strlen(baseName); ++dotIndex) {
 		if (baseName[dotIndex] == '.') {
 			baseName[dotIndex] = '\0';
+			break;
 		}
 	}
 
-	sscanf(fileName, "%c%c%d%c%d", &firstChar, &markerChar, &battleNo, &regionChar, &missionNo);
-	if (markerChar != 'b' && markerChar != 'B') {
+	sscanf(fileName, "%c%c%d%c%d", &key[0], &key[1], &battleNo, &key[2], &missionNo);
+	if (key[1] != 'b' && key[1] != 'B') {
 		useFilenameKey = 1;
 	}
 
@@ -1188,9 +1168,9 @@ int Mission_ApplyStringLocalization(char* fileName) {
 				sprintf(key, "!R_%s_%d!", baseName, messageIdx + 1);
 			} else {
 				sprintf(key, "!R0%d0%d%2d!", (uint8_t)battleNo, (uint8_t)missionNo, messageIdx + 1);
-				if (key[6] == ' ') {
-					key[6] = '0';
-				}
+			}
+			if (key[6] == ' ') {
+				key[6] = '0';
 			}
 			strcat(key, message->message);
 			resolvedText = Linez_ResolveString(key);
@@ -4288,62 +4268,6 @@ int PilotData_HasNetworkPlayerDpid(int dpid) {
 	return 0;
 }
 
-// Resets per-mission scoring/kill accounting for a player slot bound to a
-// freshly spawned player craft. The original inlines this block twice (pilot
-// and gunner slots); factored out here for clarity.
-static __inline void Mission_ResetPlayerSpawnStats(int playerIdx, uint16_t boundSignature, uint16_t fgIdx) {
-	PerMissionKills* pk = &g_players[playerIdx].perMissionKills;
-	int i;
-
-	g_players[playerIdx].boundObjectSignature = boundSignature;
-	g_players[playerIdx].boundFlightGroupIdx = fgIdx;
-	g_players[playerIdx].missionStats.laserHitsScored = 0;
-	g_players[playerIdx].missionStats.laserShotsFired = 0;
-	g_players[playerIdx].missionStats.ionHitsScored = 0;
-	g_players[playerIdx].missionStats.ionShotsFired = 0;
-	pk->warheadHits = 0;
-	g_players[playerIdx].warheadsFired = 0;
-	g_players[playerIdx].missionStats.missionScore = 0;
-	g_players[playerIdx].missionStats.missionBonusScoreTenths = 0;
-	g_players[playerIdx].missionStats.ratingPromoPoints = 0;
-	g_players[playerIdx].missionStats.worseRatingPromoPoints = 0;
-	g_players[playerIdx].missionStats.field10 = 0;
-	g_players[playerIdx].missionStats.field14 = 0;
-	g_players[playerIdx].missionStats.field18 = 0;
-	pk->friendliesKilled = 0;
-	pk->field2 = 0;
-	pk->numSpecialInspected = 0;
-	for (i = 0; i < 192; ++i) {
-		pk->killsFullOnFlightGroup[i] = 0;
-		pk->killsSharedOnFlightGroup[i] = 0;
-		pk->killsAssistOnFlightGroup[i] = 0;
-		pk->killsFullFromFlightGroup[i] = 0;
-		pk->killsSharedFromFlightGroup[i] = 0;
-	}
-	for (i = 0; i < 25; ++i) {
-		pk->killsFullOnPlayerRating[i] = 0;
-		pk->killsSharedOnPlayerRating[i] = 0;
-		pk->killsAssistOnPlayerRating[i] = 0;
-		pk->killedByPlayerRating[i] = 0;
-	}
-	for (i = 0; i < 6; ++i) {
-		pk->killsFullOnAiRating[i] = 0;
-		pk->killsSharedOnAiRating[i] = 0;
-		pk->killsAssistOnAiRating[i] = 0;
-	}
-	for (i = 0; i < 8; ++i) {
-		pk->killsFullOnPlayer[i] = 0;
-		pk->killsSharedOnPlayer[i] = 0;
-		pk->killsFullFromPlayer[i] = 0;
-		pk->killsSharedFromPlayer[i] = 0;
-	}
-	pk->killedByAiRating = 0;
-	pk->totalCraftLosses = 0;
-	pk->lossesByCollisions = 0;
-	pk->lossesByStarships = 0;
-	pk->lossesByMines = 0;
-}
-
 // FUNCTION: XWA 0x418FA0
 // Runs flight-group wave-completion handling after one of its craft leaves or
 // dies. If no active, non-departing craft from flightGroupIdx remains in any
@@ -4576,62 +4500,6 @@ void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx) {
 	return;
 }
 
-// Combines two arrival-trigger condition results (0/1/2/4) with AND semantics:
-// both met -> 1, either pending -> 2, otherwise -> 4.
-static __inline char Mission_CombineArrivalConditionPair(int result1, int result2) {
-	if ((result1 & result2 & 1) != 0)
-		return 1;
-	return ((result1 | result2) & 2) != 0 ? 2 : 4;
-}
-
-// Stamps a flight group's designation code into g_missionFlightRuntimeState.teamFgDesignationCode for the
-// team(s) selected by the FG's enableDesignation byte (direct team index < 8, or
-// a relationship selector: 8 all, 9 other teams, 10 non-allies, 11 allies).
-static __inline void Mission_AssignFgDesignationCode(int fgIdx, int team, uint8_t selector, int code) {
-	int t;
-	if (selector < 8) {
-		g_missionFlightRuntimeState.teamFgDesignationCode[selector][fgIdx] = code;
-		return;
-	}
-	for (t = 0; t < 10; ++t) {
-		if (selector == 8)
-			g_missionFlightRuntimeState.teamFgDesignationCode[t][fgIdx] = code;
-		else if (selector == 9) {
-			if (team != t)
-				g_missionFlightRuntimeState.teamFgDesignationCode[t][fgIdx] = code;
-		} else if (selector == 11) {
-			if (g_missionTeams[team].allies[t] == 1)
-				g_missionFlightRuntimeState.teamFgDesignationCode[t][fgIdx] = code;
-		} else if (selector == 10) {
-			if (g_missionTeams[team].allies[t] == 0)
-				g_missionFlightRuntimeState.teamFgDesignationCode[t][fgIdx] = code;
-		}
-	}
-}
-
-static __inline void Mission_SpawnCurrentFlightGroupAtMissionStart(void) {
-	ObjectTypeId objType;
-
-	Mission_SetActiveRegionObjectRanges(
-		g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_1]);
-	g_missionFgStats[g_currentFlightGroupIdx].hasArrived = 1;
-	objType = (ObjectTypeId)g_objectTypeTables
-				  .craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType];
-	if ((g_objectTypes[(uint16_t)objType].flags & 0x80) == 0) {
-		g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
-			g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
-		Mission_SpawnFlightGroupWaveCraft(0xFFFFu);
-	} else {
-		if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
-			g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)
-			g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
-				g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
-		else
-			g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining = 0;
-		Mission_SpawnFlightGroupStaticObjects(0xFFFFu);
-	}
-}
-
 // FUNCTION: XWA 0x417580
 // Initializes in-flight runtime state after mission load and model/SFX loading:
 // builds per-region hyperspace point tables from FG designations, pre-evaluates
@@ -4762,13 +4630,13 @@ void Mission_InitFlightRuntimeState(void) {
 		g_currentFlightGroupIdx = 0;
 		if (flightGroupCount > 0) {
 			do {
-				char combined;
+				int combined;
 				uint8_t d1;
 				uint8_t d2;
 				uint8_t c1;
 				uint8_t c2;
-				char a1state;
-				char a2state;
+				int a1state;
+				int a2state;
 				uint8_t enabled = g_missionDifficultyArrivalMasks[g_flightDifficulty] &
 								  g_fgArrivalDifficultyMasks[g_missionFlightGroups[g_currentFlightGroupIdx]
 																 .fg.arrivalDifficulty];
@@ -4784,7 +4652,10 @@ void Mission_InitFlightRuntimeState(void) {
 							&g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[0].triggers[0], 0, 10);
 						int r2 = Mission_EvaluateCondition(
 							&g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[0].triggers[1], 0, 10);
-						a1state = Mission_CombineArrivalConditionPair(r1, r2);
+						if ((r1 & r2 & 1) != 0)
+							a1state = 1;
+						else
+							a1state = ((r1 | r2) & 2) != 0 ? 2 : 4;
 					}
 					d1 = g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[1].triggers[0].condition;
 					d2 = g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[1].triggers[1].condition;
@@ -4794,7 +4665,10 @@ void Mission_InitFlightRuntimeState(void) {
 							&g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[1].triggers[0], 0, 10);
 						int r2 = Mission_EvaluateCondition(
 							&g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[1].triggers[1], 0, 10);
-						a2state = Mission_CombineArrivalConditionPair(r1, r2);
+						if ((r1 & r2 & 1) != 0)
+							a2state = 1;
+						else
+							a2state = ((r1 | r2) & 2) != 0 ? 2 : 4;
 					}
 					if (g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivals12OrArrivals34 == 1) {
 						if (((a1state | a2state) & 1) != 0)
@@ -4895,14 +4769,51 @@ void Mission_InitFlightRuntimeState(void) {
 			!g_missionFgStats[g_currentFlightGroupIdx].outcomeCount[0])
 			continue;
 
-		if (g_missionFlightGroups[g_currentFlightGroupIdx].playerOwnerIdx != -1)
-			Mission_SpawnCurrentFlightGroupAtMissionStart();
-		else if (!g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[0].triggers[0].condition &&
-				 !g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalDelayMinutes &&
-				 !g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalDelaySeconds &&
-				 (!g_missionFlightGroups[g_currentFlightGroupIdx].fg.playerNumber ||
-				  !g_missionFlightGroups[g_currentFlightGroupIdx].fg.arriveOnlyIfHuman))
-			Mission_SpawnCurrentFlightGroupAtMissionStart();
+		if (g_missionFlightGroups[g_currentFlightGroupIdx].playerOwnerIdx != -1) {
+			Mission_SetActiveRegionObjectRanges(
+				g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_1]);
+			g_missionFgStats[g_currentFlightGroupIdx].hasArrived = 1;
+			objType2 =
+				(ObjectTypeId)g_objectTypeTables
+					.craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType];
+			if ((g_objectTypes[(uint16_t)objType2].flags & 0x80) == 0) {
+				g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
+					g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
+				Mission_SpawnFlightGroupWaveCraft(0xFFFFu);
+			} else {
+				if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
+					g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)
+					g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
+						g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
+				else
+					g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining = 0;
+				Mission_SpawnFlightGroupStaticObjects(0xFFFFu);
+			}
+		} else if (!g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrival[0].triggers[0].condition &&
+				   !g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalDelayMinutes &&
+				   !g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalDelaySeconds &&
+				   (!g_missionFlightGroups[g_currentFlightGroupIdx].fg.playerNumber ||
+					!g_missionFlightGroups[g_currentFlightGroupIdx].fg.arriveOnlyIfHuman)) {
+			Mission_SetActiveRegionObjectRanges(
+				g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPointRegions[XWA_FG_POINT_START_1]);
+			g_missionFgStats[g_currentFlightGroupIdx].hasArrived = 1;
+			objType2 =
+				(ObjectTypeId)g_objectTypeTables
+					.craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType];
+			if ((g_objectTypes[(uint16_t)objType2].flags & 0x80) == 0) {
+				g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
+					g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
+				Mission_SpawnFlightGroupWaveCraft(0xFFFFu);
+			} else {
+				if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
+					g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH)
+					g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining =
+						g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfWaves;
+				else
+					g_missionFgStats[g_currentFlightGroupIdx].wavesRemaining = 0;
+				Mission_SpawnFlightGroupStaticObjects(0xFFFFu);
+			}
+		}
 		// Count this FG's craft toward its team's countable-craft flag.
 		objType2 = (ObjectTypeId)g_objectTypeTables
 					   .craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType];
@@ -4994,7 +4905,8 @@ void Mission_InitFlightRuntimeState(void) {
 	for (g_currentFlightGroupIdx = 0; g_currentFlightGroupIdx < (int16_t)g_missionHeader.numFlightGroups;
 		 ++g_currentFlightGroupIdx) {
 		XwaFlightGroup* fg = &g_missionFlightGroups[g_currentFlightGroupIdx].fg;
-		int fgTeam = fg->team;
+		unsigned int fgTeam = fg->team;
+		unsigned int team;
 		int designationCode = 0;
 		uint8_t selector;
 
@@ -5004,8 +4916,32 @@ void Mission_InitFlightRuntimeState(void) {
 			if (designation != -1 && ++designation <= 12)
 				designationCode = designation;
 		}
-		if (designationCode)
-			Mission_AssignFgDesignationCode(g_currentFlightGroupIdx, fgTeam, selector, designationCode);
+		if (designationCode) {
+			/* 8: all teams, 9: other teams, 10: enemies, 11: allies */
+			if (selector < 8) {
+				g_missionFlightRuntimeState.teamFgDesignationCode[selector][g_currentFlightGroupIdx] =
+					designationCode;
+			} else {
+				for (team = 0; team < 10; ++team) {
+					if (selector == 8) {
+						g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+							designationCode;
+					} else if (selector == 9) {
+						if (fgTeam != team)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					} else if (selector == 11) {
+						if (g_missionTeams[fgTeam].allies[team] == 1)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					} else if (selector == 10) {
+						if (g_missionTeams[fgTeam].allies[team] == 0)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					}
+				}
+			}
+		}
 
 		designationCode = 0;
 		if (fg->enableDesignation2 != 0xFF) {
@@ -5014,8 +4950,31 @@ void Mission_InitFlightRuntimeState(void) {
 			if (designation != -1 && ++designation <= 12)
 				designationCode = designation;
 		}
-		if (designationCode)
-			Mission_AssignFgDesignationCode(g_currentFlightGroupIdx, fgTeam, selector, designationCode);
+		if (designationCode) {
+			if (selector < 8) {
+				g_missionFlightRuntimeState.teamFgDesignationCode[selector][g_currentFlightGroupIdx] =
+					designationCode;
+			} else {
+				for (team = 0; team < 10; ++team) {
+					if (selector == 8) {
+						g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+							designationCode;
+					} else if (selector == 9) {
+						if (fgTeam != team)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					} else if (selector == 11) {
+						if (g_missionTeams[fgTeam].allies[team] == 1)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					} else if (selector == 10) {
+						if (g_missionTeams[fgTeam].allies[team] == 0)
+							g_missionFlightRuntimeState.teamFgDesignationCode[team][g_currentFlightGroupIdx] =
+								designationCode;
+					}
+				}
+			}
+		}
 	}
 
 	// Reset per-player flight runtime state.
@@ -5462,15 +5421,6 @@ void Mission_UpdateFlightGroupArrivals(void) {
 	}
 }
 
-// Resolves the model genus id for a flight group's craft type, matching the
-// inline g_objectTypes[g_objectTypeTables.craftTypeToObjectType[craftType]].genusId lookup
-// the original performs in several places.
-static __inline ModelGenusId Mission_FlightGroupCraftGenus(uint16_t fgIdx) {
-	uint16_t objType =
-		(uint16_t)g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[fgIdx].fg.craftType];
-	return g_objectTypes[objType].genusId;
-}
-
 // FUNCTION: XWA 0x418720
 // Mark the current flight group (g_currentFlightGroupIdx) as arrived and dispatch
 // its initial spawn path: static/scenery-style groups (model flag 0x80) use
@@ -5677,7 +5627,10 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 		if (g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalMethod != 1 && missionRunning &&
 			instanceFilter == 0xFFFF) {
 			int playerOwnerIdx = g_missionFlightGroups[g_currentFlightGroupIdx].playerOwnerIdx;
-			ModelGenusId genus = Mission_FlightGroupCraftGenus(g_currentFlightGroupIdx);
+			ModelGenusId genus =
+				g_objectTypes[g_objectTypeTables.craftTypeToObjectType
+								  [g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType]]
+					.genusId;
 			g_spawnGenusId = genus;
 			if (playerOwnerIdx == -1 && genus != GENUS_SatelliteBuoy) {
 				trig2_xyangle += 0x8000;
@@ -5772,7 +5725,10 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 	g_spawnTeamId = g_missionFlightGroups[g_currentFlightGroupIdx].fg.team;
 	g_spawnStatus1 = g_missionFlightGroups[g_currentFlightGroupIdx].fg.status1;
 	g_spawnStatus2 = g_missionFlightGroups[g_currentFlightGroupIdx].fg.status2;
-	g_spawnGenusId = Mission_FlightGroupCraftGenus(g_currentFlightGroupIdx);
+	g_spawnGenusId =
+		g_objectTypes[g_objectTypeTables
+						  .craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType]]
+			.genusId;
 	g_spawnGroupAI = g_missionFlightGroups[g_currentFlightGroupIdx].fg.groupAI;
 
 	didSpawn = 0;
@@ -5817,7 +5773,9 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 							g_spawnUseExactPosition = 1;
 							g_unusedSpawnCarrierObjIdxLatch = inited;
 							g_currentFlightGroupIdx = (uint16_t)compFg;
-							g_spawnGenusId = Mission_FlightGroupCraftGenus((uint16_t)compFg);
+							g_spawnGenusId = g_objectTypes[g_objectTypeTables.craftTypeToObjectType
+															   [g_missionFlightGroups[compFg].fg.craftType]]
+												 .genusId;
 							g_spawnStatus1 = g_missionFlightGroups[compFg].fg.status1;
 							g_spawnStatus2 = g_missionFlightGroups[compFg].fg.status2;
 							comp = Mission_InitFlightGroupObjectSlot(0xFFFFu, (ObjectIndex)0xFFFF);
@@ -5877,7 +5835,10 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 								// Connector rod spawned with the head FG context.
 								g_currentFlightGroupIdx = headFg;
 								g_spawnLinkedObjectFlag = 1;
-								g_spawnGenusId = Mission_FlightGroupCraftGenus(headFg);
+								g_spawnGenusId =
+									g_objectTypes[g_objectTypeTables.craftTypeToObjectType
+													  [g_missionFlightGroups[headFg].fg.craftType]]
+										.genusId;
 								g_spawnStatus1 = g_missionFlightGroups[headFg].fg.status1;
 								g_spawnStatus2 = g_missionFlightGroups[headFg].fg.status2;
 								rod = Mission_InitFlightGroupObjectSlot(0xFFFFu, (ObjectIndex)0xFFFF);
@@ -5893,7 +5854,10 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 								// Mid segment spawned with the segment FG context.
 								g_currentFlightGroupIdx = (uint16_t)segFg;
 								g_spawnLinkedObjectFlag = 0;
-								g_spawnGenusId = Mission_FlightGroupCraftGenus((uint16_t)segFg);
+								g_spawnGenusId =
+									g_objectTypes[g_objectTypeTables.craftTypeToObjectType
+													  [g_missionFlightGroups[segFg].fg.craftType]]
+										.genusId;
 								g_spawnStatus1 = g_missionFlightGroups[segFg].fg.status1;
 								g_spawnStatus2 = g_missionFlightGroups[segFg].fg.status2;
 								seg = Mission_InitFlightGroupObjectSlot(0xFFFFu, (ObjectIndex)0xFFFF);
@@ -5914,7 +5878,11 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 						// Trailing connector rod (head FG context).
 						g_currentFlightGroupIdx = g_spawnSavedFlightGroupIdx;
 						g_spawnLinkedObjectFlag = 1;
-						g_spawnGenusId = Mission_FlightGroupCraftGenus(g_spawnSavedFlightGroupIdx);
+						g_spawnGenusId =
+							g_objectTypes
+								[g_objectTypeTables.craftTypeToObjectType
+									 [g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.craftType]]
+									.genusId;
 						g_spawnStatus1 = g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.status1;
 						g_spawnStatus2 = g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.status2;
 						tailRod = Mission_InitFlightGroupObjectSlot(0xFFFFu, (ObjectIndex)0xFFFF);
@@ -5929,7 +5897,11 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 						g_objectTable[inited].mobj->pCraft->linkedPrevObjectIdx = tailRod;
 						// Matching back piece spawned from the saved head FG.
 						g_currentFlightGroupIdx = g_spawnSavedFlightGroupIdx;
-						g_spawnGenusId = Mission_FlightGroupCraftGenus(g_spawnSavedFlightGroupIdx);
+						g_spawnGenusId =
+							g_objectTypes
+								[g_objectTypeTables.craftTypeToObjectType
+									 [g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.craftType]]
+									.genusId;
 						g_spawnStatus1 = g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.status1;
 						g_spawnStatus2 = g_missionFlightGroups[g_spawnSavedFlightGroupIdx].fg.status2;
 						back = Mission_InitFlightGroupObjectSlot(0xFFFFu, (ObjectIndex)0xFFFF);
@@ -6621,10 +6593,104 @@ ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint1
 		g_curCraft->warheadsFiredCount = 0;
 	}
 	if ((uint8_t)objectTypeOverride && ((uint16_t)existingObjIdx == 0xFFFF)) {
-		uint16_t boundSig = g_objectTable[objIdx].objectSignature;
-		Mission_ResetPlayerSpawnStats(playerOwnerIdx, boundSig, g_currentFlightGroupIdx);
-		if (boundPlayerSlot != -1)
-			Mission_ResetPlayerSpawnStats(boundPlayerSlot, boundSig, g_currentFlightGroupIdx);
+		int i;
+
+		g_players[playerOwnerIdx].boundObjectSignature = g_objectTable[objIdx].objectSignature;
+		g_players[playerOwnerIdx].boundFlightGroupIdx = g_currentFlightGroupIdx;
+		g_players[playerOwnerIdx].missionStats.laserHitsScored = 0;
+		g_players[playerOwnerIdx].missionStats.laserShotsFired = 0;
+		g_players[playerOwnerIdx].missionStats.ionHitsScored = 0;
+		g_players[playerOwnerIdx].missionStats.ionShotsFired = 0;
+		g_players[playerOwnerIdx].perMissionKills.warheadHits = 0;
+		g_players[playerOwnerIdx].warheadsFired = 0;
+		g_players[playerOwnerIdx].missionStats.missionScore = 0;
+		g_players[playerOwnerIdx].missionStats.missionBonusScoreTenths = 0;
+		g_players[playerOwnerIdx].missionStats.ratingPromoPoints = 0;
+		g_players[playerOwnerIdx].missionStats.worseRatingPromoPoints = 0;
+		g_players[playerOwnerIdx].missionStats.field10 = 0;
+		g_players[playerOwnerIdx].missionStats.field14 = 0;
+		g_players[playerOwnerIdx].missionStats.field18 = 0;
+		g_players[playerOwnerIdx].perMissionKills.friendliesKilled = 0;
+		g_players[playerOwnerIdx].perMissionKills.field2 = 0;
+		g_players[playerOwnerIdx].perMissionKills.numSpecialInspected = 0;
+		for (i = 0; i < 192; ++i) {
+			g_players[playerOwnerIdx].perMissionKills.killsFullOnFlightGroup[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedOnFlightGroup[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsAssistOnFlightGroup[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsFullFromFlightGroup[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedFromFlightGroup[i] = 0;
+		}
+		for (i = 0; i < 25; ++i) {
+			g_players[playerOwnerIdx].perMissionKills.killsFullOnPlayerRating[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedOnPlayerRating[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsAssistOnPlayerRating[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killedByPlayerRating[i] = 0;
+		}
+		for (i = 0; i < 6; ++i) {
+			g_players[playerOwnerIdx].perMissionKills.killsFullOnAiRating[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedOnAiRating[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsAssistOnAiRating[i] = 0;
+		}
+		for (i = 0; i < 8; ++i) {
+			g_players[playerOwnerIdx].perMissionKills.killsFullOnPlayer[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedOnPlayer[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsFullFromPlayer[i] = 0;
+			g_players[playerOwnerIdx].perMissionKills.killsSharedFromPlayer[i] = 0;
+		}
+		g_players[playerOwnerIdx].perMissionKills.killedByAiRating = 0;
+		g_players[playerOwnerIdx].perMissionKills.totalCraftLosses = 0;
+		g_players[playerOwnerIdx].perMissionKills.lossesByCollisions = 0;
+		g_players[playerOwnerIdx].perMissionKills.lossesByStarships = 0;
+		g_players[playerOwnerIdx].perMissionKills.lossesByMines = 0;
+		if (boundPlayerSlot != -1) {
+			g_players[boundPlayerSlot].boundObjectSignature = g_objectTable[objIdx].objectSignature;
+			g_players[boundPlayerSlot].boundFlightGroupIdx = g_currentFlightGroupIdx;
+			g_players[boundPlayerSlot].missionStats.laserHitsScored = 0;
+			g_players[boundPlayerSlot].missionStats.laserShotsFired = 0;
+			g_players[boundPlayerSlot].missionStats.ionHitsScored = 0;
+			g_players[boundPlayerSlot].missionStats.ionShotsFired = 0;
+			g_players[boundPlayerSlot].perMissionKills.warheadHits = 0;
+			g_players[boundPlayerSlot].warheadsFired = 0;
+			g_players[boundPlayerSlot].missionStats.missionScore = 0;
+			g_players[boundPlayerSlot].missionStats.missionBonusScoreTenths = 0;
+			g_players[boundPlayerSlot].missionStats.ratingPromoPoints = 0;
+			g_players[boundPlayerSlot].missionStats.worseRatingPromoPoints = 0;
+			g_players[boundPlayerSlot].missionStats.field10 = 0;
+			g_players[boundPlayerSlot].missionStats.field14 = 0;
+			g_players[boundPlayerSlot].missionStats.field18 = 0;
+			g_players[boundPlayerSlot].perMissionKills.friendliesKilled = 0;
+			g_players[boundPlayerSlot].perMissionKills.field2 = 0;
+			g_players[boundPlayerSlot].perMissionKills.numSpecialInspected = 0;
+			for (i = 0; i < 192; ++i) {
+				g_players[boundPlayerSlot].perMissionKills.killsFullOnFlightGroup[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedOnFlightGroup[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsAssistOnFlightGroup[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsFullFromFlightGroup[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedFromFlightGroup[i] = 0;
+			}
+			for (i = 0; i < 25; ++i) {
+				g_players[boundPlayerSlot].perMissionKills.killsFullOnPlayerRating[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedOnPlayerRating[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsAssistOnPlayerRating[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killedByPlayerRating[i] = 0;
+			}
+			for (i = 0; i < 6; ++i) {
+				g_players[boundPlayerSlot].perMissionKills.killsFullOnAiRating[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedOnAiRating[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsAssistOnAiRating[i] = 0;
+			}
+			for (i = 0; i < 8; ++i) {
+				g_players[boundPlayerSlot].perMissionKills.killsFullOnPlayer[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedOnPlayer[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsFullFromPlayer[i] = 0;
+				g_players[boundPlayerSlot].perMissionKills.killsSharedFromPlayer[i] = 0;
+			}
+			g_players[boundPlayerSlot].perMissionKills.killedByAiRating = 0;
+			g_players[boundPlayerSlot].perMissionKills.totalCraftLosses = 0;
+			g_players[boundPlayerSlot].perMissionKills.lossesByCollisions = 0;
+			g_players[boundPlayerSlot].perMissionKills.lossesByStarships = 0;
+			g_players[boundPlayerSlot].perMissionKills.lossesByMines = 0;
+		}
 	}
 
 	// Hull / damage state.
@@ -8728,14 +8794,6 @@ void Mission_RecordPlayerCraftLossAttribution(int attackerPlayerIdx, int victimO
 	}
 }
 
-static __inline unsigned int Mission_GetKillCreditObjectType(unsigned int victimObjIdx) {
-	ObjectRecord* object;
-
-	object = &g_objectTable[victimObjIdx];
-	return g_objectTypeTables
-		.craftTypeToObjectType[g_missionFlightGroups[object->flightGroupIdx].fg.craftType];
-}
-
 // FUNCTION: XWA 0x4D88D0
 void Mission_CreditDestructionDamageContributors(uint16_t sourceObjIdx, uint16_t victimObjIdx) {
 	unsigned int playerIdx;
@@ -9051,7 +9109,8 @@ void Mission_CreditPlayerKillContribution(uint16_t victimObjIdx, int specialCarg
 	if (g_missionTeams[(uint16_t)g_players[playerIdx].playerIff].allies[victimTeam] == 0) {
 		unsigned int objectType;
 
-		objectType = Mission_GetKillCreditObjectType(victimObjIdx);
+		objectType = g_objectTypeTables.craftTypeToObjectType
+						 [g_missionFlightGroups[g_objectTable[victimObjIdx].flightGroupIdx].fg.craftType];
 		if (g_objectTypes[objectType].familyId == 0) {
 			pointValue = Mission_ComputeCraftPointValue(victimObjIdx);
 		} else {
@@ -9120,7 +9179,8 @@ void Mission_CreditPlayerKillContribution(uint16_t victimObjIdx, int specialCarg
 	} else if (contributionTier == 2 || contributionTier == 3) {
 		unsigned int objectType;
 
-		objectType = Mission_GetKillCreditObjectType(victimObjIdx);
+		objectType = g_objectTypeTables.craftTypeToObjectType
+						 [g_missionFlightGroups[g_objectTable[victimObjIdx].flightGroupIdx].fg.craftType];
 		if (g_objectTypes[objectType].familyId == 0) {
 			pointValue = Mission_ComputeCraftPointValue(victimObjIdx);
 		} else {
@@ -9233,7 +9293,8 @@ int Mission_CreditTeamKillContribution(uint16_t victimObjIdx, int specialCargoFl
 		int pointValue;
 		int goalScoreResult;
 
-		objectType = Mission_GetKillCreditObjectType(victimObjIdx);
+		objectType = g_objectTypeTables.craftTypeToObjectType
+						 [g_missionFlightGroups[g_objectTable[victimObjIdx].flightGroupIdx].fg.craftType];
 		if (g_objectTypes[objectType].familyId == 0) {
 			killPointValue = Mission_ComputeCraftPointValue(victimObjIdx);
 		} else {
@@ -9283,7 +9344,8 @@ int Mission_CreditTeamKillContribution(uint16_t victimObjIdx, int specialCargoFl
 		int pointValue;
 		unsigned int objectType;
 
-		objectType = Mission_GetKillCreditObjectType(victimObjIdx);
+		objectType = g_objectTypeTables.craftTypeToObjectType
+						 [g_missionFlightGroups[g_objectTable[victimObjIdx].flightGroupIdx].fg.craftType];
 		if (g_objectTypes[objectType].familyId == 0) {
 			pointValue = Mission_ComputeCraftPointValue(victimObjIdx);
 		} else {

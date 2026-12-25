@@ -1113,7 +1113,6 @@ static int16_t goals_ExtraLineIfWouldWrap(const char* text);
 static const char* goals_GetObjectTypeDisplayName(uint16_t objectType, int plural);
 void Hud_DrawRadarBlips(void);
 static __inline void Hud_ClearTextBox(void* surface, int width, int height);
-static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface);
 
 // FUNCTION: XWA 0x448BE0
 void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth) {
@@ -2229,9 +2228,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2257,9 +2254,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2288,9 +2283,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, usePlural);
-			if (text != NULL) {
-				(void)FlightText_MeasureStringWidth(text);
-			}
+			(void)goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
@@ -2311,24 +2304,14 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			objectType =
 				g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[targetId].fg.craftType];
 			text = goals_GetObjectTypeDisplayName(objectType, 0);
-			if (text != NULL && (int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-									(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-				extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-			} else {
-				extraHeight = 0;
-			}
+			extraHeight = goals_ExtraLineIfWouldWrap(text);
 			FlightText_DrawString(text);
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			g_flightDrawCharFn(' ');
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
 			FlightText_DrawString(": ");
 			if (conditionTextOverride != NULL) {
-				if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(conditionTextOverride) >
-					(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-				} else {
-					extraHeight = 0;
-				}
+				extraHeight = goals_ExtraLineIfWouldWrap(conditionTextOverride);
 				consumedHeight = (int16_t)(consumedHeight + extraHeight);
 				FlightText_DrawString(conditionTextOverride);
 			} else {
@@ -2371,12 +2354,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			FlightText_DrawString(g_missionFlightGroups[targetId].fg.name);
 			FlightText_DrawString(": ");
-			if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(conditionTextOverride) >
-				(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-				extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-			} else {
-				extraHeight = 0;
-			}
+			extraHeight = goals_ExtraLineIfWouldWrap(conditionTextOverride);
 			consumedHeight = (int16_t)(consumedHeight + extraHeight);
 			FlightText_DrawString(conditionTextOverride);
 		} else {
@@ -2394,12 +2372,7 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 
 				objectType = g_objectTypeTables.craftTypeToObjectType[(uint16_t)(targetId + 1u)];
 				text = goals_GetObjectTypeDisplayName(objectType, 1);
-				if (text != NULL && (int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-										(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					extraHeight = (int16_t)((uint16_t)g_flightFontLineHeight + 1u);
-				} else {
-					extraHeight = 0;
-				}
+				extraHeight = goals_ExtraLineIfWouldWrap(text);
 				FlightText_DrawString(text);
 				consumedHeight = (int16_t)(lineHeight + extraHeight);
 				FlightText_DrawString(": ");
@@ -2442,13 +2415,8 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 				consumedHeight = (int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(text));
 				FlightText_DrawString(text);
 #else
-				if (g_goalAiLevelString_BiasedBase[targetId] != NULL &&
-					(int)g_flightCursorX +
-							(int)FlightText_MeasureStringWidth(g_goalAiLevelString_BiasedBase[targetId]) >
-						(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-					consumedHeight =
-						(int16_t)(consumedHeight + (int16_t)((uint16_t)g_flightFontLineHeight + 1u));
-				}
+				consumedHeight = (int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(
+																g_goalAiLevelString_BiasedBase[targetId]));
 				FlightText_DrawString(g_goalAiLevelString_BiasedBase[targetId]);
 #endif
 				break;
@@ -2480,6 +2448,8 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 	return consumedHeight;
 }
 
+/* Inlined in the exe too: it compares the address of the local text buffers of
+   goals_outputgoal with NULL, which only happens when a function is inlined. */
 static __inline int16_t goals_ExtraLineIfWouldWrap(const char* text) {
 	uint16_t width;
 	uint16_t inset;
@@ -2500,17 +2470,26 @@ static __inline int16_t goals_ExtraLineIfWouldWrap(const char* text) {
 	return 0;
 }
 
+/* Inlined in the exe too: goals_outputgoal contains this code six times, and
+   reads the same unset variable when the object type has no name. */
 static __inline const char* goals_GetObjectTypeDisplayName(uint16_t objectType, int plural) {
 	ModelDefIndex modelIdx;
+	const char* name;
 
+#ifdef XWA_MODERN
+	name = NULL;
+#endif
 	modelIdx = GetModelDefIndexFromType(objectType);
 	if (modelIdx != (ModelDefIndex)0xffff) {
-		return plural ? g_strSpeciesNamesPlural[modelIdx] : g_modelDefs[modelIdx].shortName;
+		if (plural) {
+			name = g_strSpeciesNamesPlural[modelIdx];
+		} else {
+			name = g_modelDefs[modelIdx].shortName;
+		}
+	} else if (objectType >= OBJ_CommSat1 && objectType <= OBJ_NavBuoy2) {
+		name = g_strBuoyNames[objectType - OBJ_CommSat1];
 	}
-	if ((uint16_t)objectType >= (uint16_t)OBJ_CommSat1 && (uint16_t)objectType <= (uint16_t)OBJ_NavBuoy2) {
-		return g_strBuoyNames[(uint16_t)objectType - (uint16_t)OBJ_CommSat1];
-	}
-	return NULL;
+	return name;
 }
 
 // FUNCTION: XWA 0x455330
@@ -16162,7 +16141,32 @@ void Mfd_DrawRaceScoreboardPage(int mfdSide, void* mfdSurface) {
 	}
 }
 
-static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface) {
+// FUNCTION: XWA 0x4C0360
+void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
+	enum {
+		MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY = 0x00a6,
+		MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY = 0x00a7,
+		MFD_FRIENDLY_CRAFT_MAX_ROWS = 192
+	};
+	uint16_t playerIff;
+	uint32_t rows[MFD_FRIENDLY_CRAFT_MAX_ROWS];
+	uint16_t rowCount;
+	int rowTotal;
+	uint16_t lineStep;
+	int16_t bodyBottomY;
+	uint16_t paneWidth;
+	int16_t needsRedraw;
+	int visibleRows;
+	uint16_t lastVisibleRow;
+	int shieldPct;
+	int i;
+	int j;
+	int rowIndex;
+
+	needsRedraw = 0;
+	rowCount = 0;
+	shieldPct = 0;
+
 	if (g_useHardware3D) {
 		if (mfdSide == 1) {
 			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
@@ -16175,91 +16179,6 @@ static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface) {
 		FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
 								 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
 	}
-}
-
-static __inline void Mfd_FinishFriendlyCraftPage(int mfdSide, void* mfdSurface, int useTextInsetLeft) {
-	if (g_useHardware3D) {
-		FlightText_SetRenderOffset(0, 0);
-		return;
-	}
-
-	FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-	if (mfdSide == 1) {
-		Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
-							  (uint16_t)(useTextInsetLeft ? g_hudMfdTextInsetX : 5),
-							  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
-							  (uint16_t)g_hudMfdPaneHeight,
-							  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
-	} else {
-		Blit16ToFlightSurface(
-			mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
-			(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
-			(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
-	}
-}
-
-static __inline void Mfd_DrawFriendlyCraftCenteredMessage(int mfdSide, void* mfdSurface, int stringIndex,
-														  unsigned int color, int useTextInsetLeft) {
-	int centerY;
-	int lineHeight;
-
-	if (!g_useHardware3D) {
-		g_flightFillClipRectFn();
-	}
-	centerY = (uint16_t)g_hudMfdPaneHeight;
-	lineHeight = (uint8_t)g_flightFontLineHeight;
-	FlightText_SetCursor(0, (centerY >> 1) - lineHeight);
-	FlightText_SetColor(color);
-	FlightText_DrawStringCentered(g_strMfdStrings[stringIndex]);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, useTextInsetLeft);
-}
-
-static __inline unsigned int Mfd_FriendlyCraftScaledPercent(uint16_t q16Percent) {
-	return (unsigned int)(q16Percent / 655);
-}
-
-static __inline int Mfd_FriendlyCraftIsHiddenFromPlayer(CraftData* craft, uint16_t playerIff) {
-	return (int8_t)craft->iffVisibility[playerIff] < 0;
-}
-
-static __inline void Mfd_FriendlyCraftSetPercentColor(int percent) {
-	if (percent <= 20) {
-		FlightText_SetColor(0x4au);
-	} else if (percent <= 50) {
-		FlightText_SetColor(0x4eu);
-	} else {
-		FlightText_SetColor(0x46u);
-	}
-}
-
-// FUNCTION: XWA 0x4C0360
-void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
-	enum {
-		MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY = 0x00a6,
-		MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY = 0x00a7,
-		MFD_FRIENDLY_CRAFT_MAX_ROWS = 192
-	};
-	uint16_t playerIff;
-	uint32_t rows[MFD_FRIENDLY_CRAFT_MAX_ROWS];
-	uint16_t rowCount;
-	int rowTotal;
-	int lineStep;
-	uint16_t bodyBottomY;
-	uint16_t paneWidth;
-	int paneHeight;
-	int16_t needsRedraw;
-	int visibleRows;
-	uint16_t lastVisibleRow;
-	unsigned int shieldPct;
-	int i;
-	int j;
-	int rowIndex;
-
-	needsRedraw = 0;
-	rowCount = 0;
-	shieldPct = 0;
-
-	Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
 	FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 	FlightText_SetCursor(0, 0);
 	FlightText_SetFontTier(0);
@@ -16296,20 +16215,78 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 				return;
 			}
 			if (g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
-				Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NOT_AVAILABLE, 0x43u, 0);
+				if (!g_useHardware3D) {
+					g_flightFillClipRectFn();
+				}
+				FlightText_SetCursor(0,
+									 ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+				FlightText_SetColor(0x43u);
+				FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
+				if (g_useHardware3D) {
+					FlightText_SetRenderOffset(0, 0);
+				} else {
+					FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+					if (mfdSide == 1) {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					} else {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+											  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					}
+				}
 				return;
 			}
 			if (playerCraft->systemHealth[4] == 0) {
 				g_msgArgTable[0] = 103;
 				g_msgArgTable[1] = MSG_DAMAGED;
 				msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
-				Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+				if (g_useHardware3D) {
+					if (mfdSide == 1) {
+						FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+												   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+					} else {
+						FlightText_SetRenderOffset(
+							(int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+							(int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+					}
+				} else {
+					FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth,
+											 (uint16_t)g_hudMfdPaneHeight,
+											 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
 				FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 				FlightText_SetFontTier(0);
 				FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 				FlightText_SetShadowEnabled(0);
-				Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_TARGETING_DAMAGED, 0x4au,
-													 0);
+				if (!g_useHardware3D) {
+					g_flightFillClipRectFn();
+				}
+				FlightText_SetCursor(0,
+									 ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+				FlightText_SetColor(0x4au);
+				FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_TARGETING_DAMAGED]);
+				if (g_useHardware3D) {
+					FlightText_SetRenderOffset(0, 0);
+				} else {
+					FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+					if (mfdSide == 1) {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					} else {
+						Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+											  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+											  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+											  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+											  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+					}
+				}
 				return;
 			}
 		} else {
@@ -16352,8 +16329,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 									break;
 								}
 #endif
-								rows[rowCount++] =
-									((uint32_t)objects[tableIdx].mobj->team << 24) | (uint16_t)objIdx;
+								rows[rowCount++] = ((uint32_t)objects[tableIdx].mobj->team << 24) | objIdx;
 							}
 						}
 					}
@@ -16373,7 +16349,6 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 			do {
 				uint32_t rowI;
 				uint32_t rowJ;
-
 				rowI = rows[i];
 				rowJ = rows[j];
 				if ((rowJ & 0xff000000u) < (rowI & 0xff000000u)) {
@@ -16388,14 +16363,35 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	} while (j < rowTotal);
 
 	if (rowCount == 0) {
-		Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NO_FRIENDLY_FGS, 0x43u, 0);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+		FlightText_SetColor(0x43u);
+		FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NO_FRIENDLY_FGS]);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+			if (mfdSide == 1) {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			} else {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+									  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
+		}
 		return;
 	}
 
 	lineStep = (uint8_t)g_flightFontLineHeight - (int)(g_flightHudScaleFactor * -2.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
-	paneHeight = (uint16_t)g_hudMfdPaneHeight;
-	bodyBottomY = paneHeight;
+	bodyBottomY = (int16_t)g_hudMfdPaneHeight;
 	if (g_useHardware3D) {
 		bodyBottomY -= lineStep;
 	}
@@ -16412,7 +16408,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 		g_mfdFriendlyCraftPageState.topRowIndex = 0;
 		needsRedraw = 1;
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
 	} else if ((uint16_t)g_players[g_localPlayer].regionIndex !=
@@ -16429,87 +16425,86 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	}
 
 	FlightText_SetColor(0x43u);
-	FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_strOverlayStrings[13]);
-	FlightText_SetCursor((int16_t)g_mfdFriendlyCraftShieldHullHeaderX, 0);
+	FlightText_SetCursor(g_mfdFriendlyCraftShieldHullHeaderX, 0);
 	FlightText_SetScratch(g_strPanelStrings[PANEL_STRING_HUD_S]);
 	FlightText_AppendScratchString("/");
 	FlightText_AppendScratchString(g_strPanelStrings[PANEL_STRING_HUD_H]);
 	FlightText_DrawString(g_flightTextScratchBuffer);
 	FlightText_DrawStringRightAligned(g_strOverlayStrings[14]);
-	FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 
-	if ((uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount != (uint16_t)rowCount) {
-		if ((uint16_t)g_mfdFriendlyCraftPageState.topRowIndex != 0) {
-			if ((uint16_t)rowCount < (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount;
+	if (g_mfdFriendlyCraftPageState.cachedRowCount != rowCount) {
+		if (g_mfdFriendlyCraftPageState.topRowIndex != 0) {
+			if (rowCount < g_mfdFriendlyCraftPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFriendlyCraftPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.leftTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
+					g_mfdFriendlyCraftPageState.leftTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
 				} else if (mfdSide == 2) {
-					g_mfdFriendlyCraftPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.rightTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					g_mfdFriendlyCraftPageState.rightTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.rightTopRowIndex;
 				}
-			} else if ((uint16_t)rowCount > (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFriendlyCraftPageState.cachedRowCount;
+			} else if (rowCount > g_mfdFriendlyCraftPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFriendlyCraftPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.leftTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					g_mfdFriendlyCraftPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFriendlyCraftPageState.rightTopRowIndex + diff);
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					g_mfdFriendlyCraftPageState.leftTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
+				}
+				if (mfdSide == 2) {
+					g_mfdFriendlyCraftPageState.rightTopRowIndex +=
+						rowCount - g_mfdFriendlyCraftPageState.cachedRowCount;
+					g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.rightTopRowIndex;
 				}
 			}
 		}
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
-		g_mfdFriendlyCraftPageState.cachedRowCount = (uint16_t)rowCount;
+		g_mfdFriendlyCraftPageState.cachedRowCount = rowCount;
 		needsRedraw = 1;
 	}
 
 	if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
-		if (g_currentActionKey == MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY) {
-			if ((uint16_t)g_mfdFriendlyCraftPageState.topRowIndex != 0) {
-				if (mfdSide == 1) {
-					--g_mfdFriendlyCraftPageState.leftTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					--g_mfdFriendlyCraftPageState.rightTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+		switch (g_currentActionKey) {
+			case MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY:
+				if (rowCount > 1) {
+					if (mfdSide == 1) {
+						if (g_mfdFriendlyCraftPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFriendlyCraftPageState.leftTopRowIndex;
+							g_mfdFriendlyCraftPageState.topRowIndex =
+								g_mfdFriendlyCraftPageState.leftTopRowIndex;
+						}
+					} else if (mfdSide == 2) {
+						if (g_mfdFriendlyCraftPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFriendlyCraftPageState.rightTopRowIndex;
+							g_mfdFriendlyCraftPageState.topRowIndex =
+								g_mfdFriendlyCraftPageState.rightTopRowIndex;
+						}
+					}
 				}
-			}
-			needsRedraw = 1;
-		} else if (g_currentActionKey == MFD_FRIENDLY_CRAFT_SCROLL_DOWN_KEY) {
-			if (rowCount > 1 && (uint16_t)g_mfdFriendlyCraftPageState.topRowIndex <
-									(uint16_t)(rowTotal - ((bodyBottomY - lineStep) / lineStep))) {
-				if (mfdSide == 1) {
-					++g_mfdFriendlyCraftPageState.leftTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					++g_mfdFriendlyCraftPageState.rightTopRowIndex;
-					g_mfdFriendlyCraftPageState.topRowIndex =
-						(uint16_t)g_mfdFriendlyCraftPageState.rightTopRowIndex;
+				needsRedraw = 1;
+				break;
+
+			case MFD_FRIENDLY_CRAFT_SCROLL_UP_KEY:
+				if (g_mfdFriendlyCraftPageState.topRowIndex != 0) {
+					if (mfdSide == 1) {
+						--g_mfdFriendlyCraftPageState.leftTopRowIndex;
+						g_mfdFriendlyCraftPageState.topRowIndex = g_mfdFriendlyCraftPageState.leftTopRowIndex;
+					} else if (mfdSide == 2) {
+						--g_mfdFriendlyCraftPageState.rightTopRowIndex;
+						g_mfdFriendlyCraftPageState.topRowIndex =
+							g_mfdFriendlyCraftPageState.rightTopRowIndex;
+					}
 				}
-			}
-			needsRedraw = 1;
+				needsRedraw = 1;
+				break;
 		}
 	}
 
@@ -16528,16 +16523,15 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 	}
 
 	if (needsRedraw || g_useHardware3D) {
-		int16_t y;
+		uint16_t y;
 
 		y = lineStep;
-		FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+		FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
 
 		for (rowIndex = 0; rowIndex < rowTotal; ++rowIndex) {
-			uint32_t row;
 			uint16_t objectIdx;
 			int objectTableIdx;
 			const char* rowColorPtr;
@@ -16553,14 +16547,13 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 				continue;
 			}
 
-			row = rows[rowIndex];
-			objectIdx = (uint16_t)row;
-			rowColorPtr = &g_mfdCraftListStatusLetters[row >> 24];
+			objectIdx = (uint16_t)rows[rowIndex];
+			rowColorPtr = &g_mfdCraftListStatusLetters[rows[rowIndex] >> 24];
 			hullPct = 0;
 
 			FlightText_SetColor((uint8_t)*rowColorPtr);
 			Mfd_BuildScratchCraftListName(objectIdx, g_localPlayer, 1);
-			FlightText_SetCursor(0, (int16_t)y);
+			FlightText_SetCursor(0, y);
 			FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFriendlyCraftNameColumnWidth);
 			FlightText_DrawString(g_flightTextScratchBuffer);
 
@@ -16583,24 +16576,32 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					avgShield = (craft->shieldRear + craft->shieldFront) / 2;
 					maxShield = Craft_GetObjectMaxShield(objectIdx);
 					if (avgShield != 0 && maxShield != 0) {
-						shieldPct = 2u * Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-											 (uint32_t)avgShield, (uint32_t)maxShield));
+						shieldPct =
+							(uint16_t)MATH2_percentage((uint32_t)avgShield, (uint32_t)maxShield) / 655 * 2;
 					} else {
 						shieldPct = 0;
 					}
-					Mfd_FriendlyCraftSetPercentColor(shieldPct);
-					if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-															 (uint16_t)g_players[g_localPlayer].playerIff)) {
-						FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
-						FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+					if (shieldPct <= 20) {
+						FlightText_SetColor(0x4au);
+					} else if (shieldPct <= 50) {
+						FlightText_SetColor(0x4eu);
 					} else {
 						FlightText_SetColor(0x46u);
-						FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
-						FlightText_DrawString("???");
 					}
-					FlightText_SetColor((uint8_t)*rowColorPtr);
-					shColumnX += FlightText_MeasureStringWidth("200");
-					FlightText_SetCursor((int16_t)shColumnX, (int16_t)y);
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						FlightText_SetCursor(shColumnX, y);
+						FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+						FlightText_SetColor((uint8_t)*rowColorPtr);
+						shColumnX = FlightText_MeasureStringWidth("200") + g_mfdFriendlyCraftNameColumnWidth;
+						FlightText_SetCursor(shColumnX, y);
+					} else {
+						FlightText_SetColor(0x46u);
+						FlightText_SetCursor(shColumnX, y);
+						FlightText_DrawString("???");
+						FlightText_SetColor((uint8_t)*rowColorPtr);
+						shColumnX = FlightText_MeasureStringWidth("200") + g_mfdFriendlyCraftNameColumnWidth;
+						FlightText_SetCursor(shColumnX, y);
+					}
 					g_flightDrawCharFn('/');
 				}
 
@@ -16608,32 +16609,32 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					if ((uint32_t)craft->hullDamage > (uint32_t)craft->hullMax) {
 						hullPct = 1;
 					} else {
-						hullPct = Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-							(uint32_t)(craft->hullMax - craft->hullDamage), (uint32_t)craft->hullMax));
+						hullPct = (uint16_t)MATH2_percentage((uint32_t)(craft->hullMax - craft->hullDamage),
+															 (uint32_t)craft->hullMax) /
+								  655;
 						if (hullPct == 0) {
 							hullPct = 100;
 						}
 					}
 				}
 
-				if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-														 (uint16_t)g_players[g_localPlayer].playerIff)) {
+				if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 					if (hullPct != 0) {
 						FlightText_FormatScratchInt((int)hullPct);
-						FlightText_SetCursor((int16_t)(shColumnX + FlightText_MeasureStringWidth("/")),
-											 (int16_t)y);
+						FlightText_SetCursor(shColumnX + FlightText_MeasureStringWidth("/"), y);
 						if (hullPct <= 20u) {
 							FlightText_SetColor(0x4au);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						} else if (shieldPct <= 50) {
 							FlightText_SetColor(0x4eu);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						} else {
 							FlightText_SetColor(0x46u);
+							FlightText_DrawString(g_flightTextScratchBuffer);
 						}
-						FlightText_DrawString(g_flightTextScratchBuffer);
 					}
 				} else {
-					FlightText_SetCursor((int16_t)(shColumnX + FlightText_MeasureStringWidth("/")),
-										 (int16_t)y);
+					FlightText_SetCursor(shColumnX + FlightText_MeasureStringWidth("/"), y);
 					FlightText_SetColor(0x46u);
 					FlightText_DrawString("???");
 				}
@@ -16641,8 +16642,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 				FlightText_SetColor((uint8_t)*rowColorPtr);
 				playerOwnerIdx = g_objectTable[objectTableIdx].playerOwnerIdx;
 				if (playerOwnerIdx != -1) {
-					if (!Mfd_FriendlyCraftIsHiddenFromPlayer(craft,
-															 (uint16_t)g_players[g_localPlayer].playerIff)) {
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 						uint16_t targetObjIdx;
 
 						targetObjIdx = (uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx;
@@ -16656,8 +16656,7 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 					} else {
 						FlightText_SetScratch("?????");
 					}
-				} else if (!Mfd_FriendlyCraftIsHiddenFromPlayer(
-							   craft, (uint16_t)g_players[g_localPlayer].playerIff)) {
+				} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 					AiController* ai;
 					uint16_t targetObjIdx;
 
@@ -16689,7 +16688,23 @@ void Mfd_DrawFriendlyCraftPage(int mfdSide, void* mfdSurface) {
 		g_mfdFriendlyCraftPageState.mirrorRedrawPending = 1;
 	}
 	FlightText_SetClearLineBackground(0);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, 1);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+		if (mfdSide == 1) {
+			Blit16ToFlightSurface(
+				mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)g_hudMfdTextInsetX,
+				(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
+				(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		} else {
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		}
+	}
 }
 
 // FUNCTION: XWA 0x4C1400
@@ -16705,9 +16720,10 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	uint16_t rowCount;
 	int rowTotal;
 	uint16_t lineStep;
-	uint16_t bodyBottomY;
+	int16_t bodyBottomY;
 	uint16_t paneWidth;
 	int16_t needsRedraw;
+	int visibleRows;
 	uint16_t lastVisibleRow;
 	int shieldPct;
 
@@ -16715,7 +16731,18 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	craft = NULL;
 	shieldPct = 0;
 
-	Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+	if (g_useHardware3D) {
+		if (mfdSide == 1) {
+			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+		} else {
+			FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+		}
+	} else {
+		FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+	}
 	FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 	FlightText_SetCursor(0, 0);
 	FlightText_SetFontTier(0);
@@ -16750,19 +16777,76 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 			return;
 		}
 		if (g_players[g_localPlayer].hyperspacePhase != PLAYER_HYPERSPACE_PHASE_NONE) {
-			Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NOT_AVAILABLE, 0x43u, 0);
+			if (!g_useHardware3D) {
+				g_flightFillClipRectFn();
+			}
+			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+			FlightText_SetColor(0x43u);
+			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NOT_AVAILABLE]);
+			if (g_useHardware3D) {
+				FlightText_SetRenderOffset(0, 0);
+			} else {
+				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+				if (mfdSide == 1) {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				} else {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+										  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
+			}
 			return;
 		}
 		if (craft->systemHealth[4] == 0) {
 			g_msgArgTable[0] = 103;
 			g_msgArgTable[1] = MSG_DAMAGED;
 			msg_emitInFlightMessage(MSG_SYSTEMCOND, g_localPlayer);
-			Mfd_SetupPaneRenderTarget(mfdSide, mfdSurface);
+			if (g_useHardware3D) {
+				if (mfdSide == 1) {
+					FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
+											   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+				} else {
+					FlightText_SetRenderOffset(
+						(int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+						(int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+				}
+			} else {
+				FlightSw_SetRenderTarget(mfdSurface, (uint16_t)g_hudMfdPaneWidth,
+										 (uint16_t)g_hudMfdPaneHeight,
+										 (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
 			FlightText_SetClipRect(0, 0, (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight);
 			FlightText_SetFontTier(0);
 			FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 			FlightText_SetShadowEnabled(0);
-			Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_TARGETING_DAMAGED, 0x4au, 0);
+			if (!g_useHardware3D) {
+				g_flightFillClipRectFn();
+			}
+			FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+			FlightText_SetColor(0x4au);
+			FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_TARGETING_DAMAGED]);
+			if (g_useHardware3D) {
+				FlightText_SetRenderOffset(0, 0);
+			} else {
+				FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+				if (mfdSide == 1) {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				} else {
+					Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+										  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+										  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+										  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+										  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+				}
+			}
 			return;
 		}
 	}
@@ -16812,7 +16896,7 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 				break;
 			}
 #endif
-			rows[rowCount++] = ((uint32_t)objectTeam << 24) | (uint16_t)objIdx;
+			rows[rowCount++] = ((uint32_t)g_objectTable[tableIdx].mobj->team << 24) | objIdx;
 		}
 	}
 
@@ -16828,7 +16912,6 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 				do {
 					uint32_t rowI;
 					uint32_t rowJ;
-
 					rowI = rows[i];
 					rowJ = rows[j];
 					if ((rowJ & 0xff000000u) < (rowI & 0xff000000u)) {
@@ -16844,13 +16927,35 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	}
 
 	if (rowCount == 0) {
-		Mfd_DrawFriendlyCraftCenteredMessage(mfdSide, mfdSurface, MFD_STRING_NO_ENEMY_FGS, 0x43u, 0);
+		if (!g_useHardware3D) {
+			g_flightFillClipRectFn();
+		}
+		FlightText_SetCursor(0, ((uint16_t)g_hudMfdPaneHeight >> 1) - (uint8_t)g_flightFontLineHeight);
+		FlightText_SetColor(0x43u);
+		FlightText_DrawStringCentered(g_strMfdStrings[MFD_STRING_NO_ENEMY_FGS]);
+		if (g_useHardware3D) {
+			FlightText_SetRenderOffset(0, 0);
+		} else {
+			FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+			if (mfdSide == 1) {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			} else {
+				Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+									  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+									  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+									  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+									  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+			}
+		}
 		return;
 	}
 
 	lineStep = (uint8_t)g_flightFontLineHeight - (int)(g_flightHudScaleFactor * -2.0f);
 	paneWidth = (uint16_t)g_hudMfdPaneWidth;
-	bodyBottomY = (uint16_t)g_hudMfdPaneHeight;
+	bodyBottomY = (int16_t)g_hudMfdPaneHeight;
 	if (g_useHardware3D) {
 		bodyBottomY -= lineStep;
 	}
@@ -16867,7 +16972,7 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		g_mfdFlightGroupsPageState.topRowIndex = 0;
 		needsRedraw = 1;
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
 	} else if ((uint16_t)g_players[g_localPlayer].regionIndex !=
@@ -16884,93 +16989,88 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 	}
 
 	FlightText_SetColor(0x43u);
-	FlightText_SetClipRect(0, 0, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, 0, paneWidth, bodyBottomY);
 	FlightText_SetCursor(0, 0);
 	FlightText_DrawString(g_strOverlayStrings[13]);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsShieldHullHeaderX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsShieldHullHeaderX, 0);
 	FlightText_SetScratch(g_strPanelStrings[PANEL_STRING_HUD_S]);
 	FlightText_AppendScratchString("/");
 	FlightText_AppendScratchString(g_strPanelStrings[PANEL_STRING_HUD_H]);
 	FlightText_DrawString(g_flightTextScratchBuffer);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsTargetColumnX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsTargetColumnX, 0);
 	FlightText_DrawString(g_strOverlayStrings[14]);
-	FlightText_SetCursor((int16_t)g_mfdFlightGroupsStatusColumnX, 0);
+	FlightText_SetCursor(g_mfdFlightGroupsStatusColumnX, 0);
 	FlightText_DrawString(g_strOverlayStrings[15]);
-	FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+	FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 
-	if ((uint16_t)g_mfdFlightGroupsPageState.cachedRowCount != (uint16_t)rowCount) {
-		if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-			if ((uint16_t)rowCount < (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount;
+	if (g_mfdFlightGroupsPageState.cachedRowCount != rowCount) {
+		if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+			if (rowCount < g_mfdFlightGroupsPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFlightGroupsPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.leftTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.leftTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				} else if (mfdSide == 2) {
-					g_mfdFlightGroupsPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.rightTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.rightTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				}
-			} else if ((uint16_t)rowCount > (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount) {
-				int diff;
-
-				diff = rowCount - (uint16_t)g_mfdFlightGroupsPageState.cachedRowCount;
+			} else if (rowCount > g_mfdFlightGroupsPageState.cachedRowCount) {
 				if (mfdSide == 1) {
-					g_mfdFlightGroupsPageState.leftTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.leftTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					g_mfdFlightGroupsPageState.rightTopRowIndex =
-						(uint16_t)(g_mfdFlightGroupsPageState.rightTopRowIndex + diff);
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
+					g_mfdFlightGroupsPageState.leftTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
+				}
+				if (mfdSide == 2) {
+					g_mfdFlightGroupsPageState.rightTopRowIndex +=
+						rowCount - g_mfdFlightGroupsPageState.cachedRowCount;
+					g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
 				}
 			}
 		}
 		if (!g_useHardware3D) {
-			FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+			FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 			g_flightFillClipRectFn();
 		}
-		g_mfdFlightGroupsPageState.cachedRowCount = (uint16_t)rowCount;
+		g_mfdFlightGroupsPageState.cachedRowCount = rowCount;
 		needsRedraw = 1;
 	}
 
 	if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
-		unsigned int actionKey;
+		switch (g_currentActionKey) {
+			case MFD_FLIGHT_GROUPS_SCROLL_DOWN_KEY:
+				if (rowCount > 1) {
+					if (mfdSide == 1) {
+						if (g_mfdFlightGroupsPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFlightGroupsPageState.leftTopRowIndex;
+							g_mfdFlightGroupsPageState.topRowIndex =
+								g_mfdFlightGroupsPageState.leftTopRowIndex;
+						}
+					} else if (mfdSide == 2) {
+						if (g_mfdFlightGroupsPageState.topRowIndex <
+							rowTotal - (bodyBottomY - lineStep) / lineStep) {
+							++g_mfdFlightGroupsPageState.rightTopRowIndex;
+							g_mfdFlightGroupsPageState.topRowIndex =
+								g_mfdFlightGroupsPageState.rightTopRowIndex;
+						}
+					}
+				}
+				needsRedraw = 1;
+				break;
 
-		actionKey = (uint16_t)g_currentActionKey - MFD_FLIGHT_GROUPS_SCROLL_UP_KEY;
-		if (actionKey == 0) {
-			if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-				if (mfdSide == 1) {
-					--g_mfdFlightGroupsPageState.leftTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					--g_mfdFlightGroupsPageState.rightTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.rightTopRowIndex;
+			case MFD_FLIGHT_GROUPS_SCROLL_UP_KEY:
+				if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+					if (mfdSide == 1) {
+						--g_mfdFlightGroupsPageState.leftTopRowIndex;
+						g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.leftTopRowIndex;
+					} else if (mfdSide == 2) {
+						--g_mfdFlightGroupsPageState.rightTopRowIndex;
+						g_mfdFlightGroupsPageState.topRowIndex = g_mfdFlightGroupsPageState.rightTopRowIndex;
+					}
 				}
-			}
-			needsRedraw = 1;
-		} else if (actionKey == MFD_FLIGHT_GROUPS_SCROLL_DOWN_KEY - MFD_FLIGHT_GROUPS_SCROLL_UP_KEY) {
-			if (rowTotal > 1 && (uint16_t)g_mfdFlightGroupsPageState.topRowIndex <
-									(uint16_t)(rowTotal - ((bodyBottomY - lineStep) / lineStep))) {
-				if (mfdSide == 1) {
-					++g_mfdFlightGroupsPageState.leftTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.leftTopRowIndex;
-				} else if (mfdSide == 2) {
-					++g_mfdFlightGroupsPageState.rightTopRowIndex;
-					g_mfdFlightGroupsPageState.topRowIndex =
-						(uint16_t)g_mfdFlightGroupsPageState.rightTopRowIndex;
-				}
-			}
-			needsRedraw = 1;
+				needsRedraw = 1;
+				break;
 		}
 	}
 
@@ -16979,23 +17079,20 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		needsRedraw = 1;
 	}
 
-	{
-		lastVisibleRow =
-			(uint16_t)g_mfdFlightGroupsPageState.topRowIndex + ((bodyBottomY - lineStep) / lineStep);
-		if (lastVisibleRow > rowCount) {
-			if ((uint16_t)g_mfdFlightGroupsPageState.topRowIndex != 0) {
-				--g_mfdFlightGroupsPageState.topRowIndex;
-			}
-			lastVisibleRow =
-				(uint16_t)g_mfdFlightGroupsPageState.topRowIndex + ((bodyBottomY - lineStep) / lineStep);
+	visibleRows = (bodyBottomY - lineStep) / lineStep;
+	lastVisibleRow = g_mfdFlightGroupsPageState.topRowIndex + visibleRows;
+	if (lastVisibleRow > rowCount) {
+		if (g_mfdFlightGroupsPageState.topRowIndex != 0) {
+			--g_mfdFlightGroupsPageState.topRowIndex;
 		}
+		lastVisibleRow = g_mfdFlightGroupsPageState.topRowIndex + visibleRows;
 	}
 
 	if (needsRedraw || g_useHardware3D) {
-		int16_t y;
+		uint16_t y;
 
 		y = lineStep;
-		FlightText_SetClipRect(0, (int16_t)lineStep, (uint16_t)paneWidth, (uint16_t)bodyBottomY);
+		FlightText_SetClipRect(0, lineStep, paneWidth, bodyBottomY);
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
@@ -17004,11 +17101,11 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 			int rowIndex;
 
 			for (rowIndex = 0; rowIndex < rowTotal; ++rowIndex) {
-				uint32_t row;
 				uint16_t objectIdx;
 				const char* rowColor;
 				MobileObject* mobj;
-				unsigned int hullPct;
+				int hullPct;
+				int playerOwnerIdx;
 
 				FlightText_SetColor(0x43u);
 				if (rowIndex < (uint16_t)g_mfdFlightGroupsPageState.topRowIndex ||
@@ -17016,13 +17113,12 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 					continue;
 				}
 
-				row = rows[rowIndex];
-				objectIdx = (uint16_t)row;
-				rowColor = &g_mfdCraftListStatusLetters[row >> 24];
+				objectIdx = (uint16_t)rows[rowIndex];
+				rowColor = &g_mfdCraftListStatusLetters[rows[rowIndex] >> 24];
 
 				FlightText_SetColor((uint8_t)*rowColor);
 				Mfd_BuildScratchCraftListName(objectIdx, g_localPlayer, 1);
-				FlightText_SetCursor(0, (int16_t)y);
+				FlightText_SetCursor(0, y);
 				FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFlightGroupsNameColumnWidth);
 				FlightText_DrawString(g_flightTextScratchBuffer);
 
@@ -17038,8 +17134,8 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 					}
 #endif
 
-					FlightText_SetCursor((int16_t)g_mfdFlightGroupsShieldHullValueX, (int16_t)y);
-					if (craft->craftState != CRAFT_STATE_DYING &&
+					FlightText_SetCursor(g_mfdFlightGroupsShieldHullValueX, y);
+					if (craft != NULL && craft->craftState != CRAFT_STATE_DYING &&
 						craft->craftState != CRAFT_STATE_DESTROYED) {
 						int avgShield;
 						int maxShield;
@@ -17047,91 +17143,102 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 						avgShield = (craft->shieldRear + craft->shieldFront) / 2;
 						maxShield = Craft_GetObjectMaxShield(objectIdx);
 						if (avgShield != 0 && maxShield != 0) {
-							shieldPct = 2u * Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-												 (uint32_t)avgShield, (uint32_t)maxShield));
+							shieldPct = (uint16_t)MATH2_percentage((uint32_t)avgShield, (uint32_t)maxShield) /
+										655 * 2;
 						} else {
 							shieldPct = 0;
 						}
-						Mfd_FriendlyCraftSetPercentColor(shieldPct);
-						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
+						if (shieldPct <= 20) {
+							FlightText_SetColor(0x4au);
+						} else if (shieldPct <= 50) {
+							FlightText_SetColor(0x4eu);
+						} else {
+							FlightText_SetColor(0x46u);
+						}
+						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+							FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
+						} else {
 							FlightText_SetColor(0x46u);
 							FlightText_DrawString("???");
-						} else {
-							FlightText_DrawDecimalNumber((uint16_t)shieldPct, 3u, 1u);
 						}
 					}
 
 					FlightText_SetColor((uint8_t)*rowColor);
 					g_flightDrawCharFn('/');
 					FlightText_SetCursor(
-						(int16_t)(g_mfdFlightGroupsShieldHullValueX + FlightText_MeasureStringWidth("200/")),
-						(int16_t)y);
+						g_mfdFlightGroupsShieldHullValueX + FlightText_MeasureStringWidth("200/"), y);
 					if (craft->craftState != CRAFT_STATE_DYING &&
 						craft->craftState != CRAFT_STATE_DESTROYED) {
-						if ((uint32_t)craft->hullDamage <= (uint32_t)craft->hullMax) {
-							hullPct = Mfd_FriendlyCraftScaledPercent((uint16_t)MATH2_percentage(
-								(uint32_t)(craft->hullMax - craft->hullDamage), (uint32_t)craft->hullMax));
+						if ((uint32_t)craft->hullDamage > (uint32_t)craft->hullMax) {
+							hullPct = 1;
+						} else {
+							hullPct =
+								(uint16_t)MATH2_percentage((uint32_t)(craft->hullMax - craft->hullDamage),
+														   (uint32_t)craft->hullMax) /
+								655;
 							if (hullPct == 0) {
 								hullPct = 100;
 							}
-						} else {
-							hullPct = 1;
 						}
 					}
 
-					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						if (hullPct != 0) {
+							FlightText_FormatScratchInt(hullPct);
+							if (hullPct <= 20) {
+								FlightText_SetColor(0x4au);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							} else if (shieldPct <= 50) {
+								FlightText_SetColor(0x4eu);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							} else {
+								FlightText_SetColor(0x46u);
+								FlightText_DrawString(g_flightTextScratchBuffer);
+							}
+						}
+					} else {
 						FlightText_SetColor(0x46u);
 						FlightText_DrawString("???");
-					} else if (hullPct != 0) {
-						FlightText_FormatScratchInt((int)hullPct);
-						if (hullPct <= 20u) {
-							FlightText_SetColor(0x4au);
-						} else if (shieldPct <= 50u) {
-							FlightText_SetColor(0x4eu);
-						} else {
-							FlightText_SetColor(0x46u);
-						}
-						FlightText_DrawString(g_flightTextScratchBuffer);
 					}
 
 					FlightText_SetColor((uint8_t)*rowColor);
-					FlightText_SetCursor((int16_t)g_mfdFlightGroupsTargetColumnX, (int16_t)y);
-					if (g_objectTable[objectIdx].playerOwnerIdx == -1) {
-						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
-							FlightText_SetScratch("?????");
-						} else {
-							AiController* ai;
+					FlightText_SetCursor(g_mfdFlightGroupsTargetColumnX, y);
+					playerOwnerIdx = g_objectTable[objectIdx].playerOwnerIdx;
+					if (playerOwnerIdx != -1) {
+						if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
 							uint16_t targetObjIdx;
 
-							ai = pai_GetEffectiveAIController(craft);
-							targetObjIdx = ai->targetObjIdx;
-							if (targetObjIdx != 255u && targetObjIdx != 0xffffu && targetObjIdx < 0x8000u) {
+							targetObjIdx = (uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx;
+							if (targetObjIdx != 0xffffu && targetObjIdx >= g_activeRegionObjectSlotStart &&
+								targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
+								g_objectTable[targetObjIdx].mobj != NULL) {
 								Hud_AppendObjectDisplayName(targetObjIdx, 7);
 							} else {
 								FlightText_SetScratch(g_strComponentStrings[32]);
 							}
+						} else {
+							FlightText_SetScratch("?????");
 						}
-					} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] <
+					} else if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >=
 							   0) {
-						FlightText_SetScratch("?????");
-					} else {
+						AiController* ai;
 						uint16_t targetObjIdx;
 
-						targetObjIdx = (uint16_t)g_players[g_objectTable[objectIdx].playerOwnerIdx]
-										   .currentTargetObjectIdx;
-						if (targetObjIdx != 0xffffu && targetObjIdx >= g_activeRegionObjectSlotStart &&
-							targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
-							g_objectTable[targetObjIdx].mobj != NULL) {
+						ai = pai_GetEffectiveAIController(craft);
+						targetObjIdx = ai->targetObjIdx;
+						if (targetObjIdx != 255u && targetObjIdx != 0xffffu && targetObjIdx < 0x8000u) {
 							Hud_AppendObjectDisplayName(targetObjIdx, 7);
 						} else {
 							FlightText_SetScratch(g_strComponentStrings[32]);
 						}
+					} else {
+						FlightText_SetScratch("?????");
 					}
 					FlightText_TruncateStringToWidth(NULL, (unsigned int)g_mfdFlightGroupsTargetColumnWidth);
 					FlightText_DrawString(g_flightTextScratchBuffer);
 				}
 
-				FlightText_SetCursor((int16_t)g_mfdFlightGroupsStatusColumnX, (int16_t)y);
+				FlightText_SetCursor(g_mfdFlightGroupsStatusColumnX, y);
 				{
 					int inspectUnknown;
 					int destroy;
@@ -17297,15 +17404,17 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 						}
 					}
 
-					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 0) {
-						FlightText_DrawString("??????");
-					} else if (statusStringIdx != 0) {
-						FlightText_SetScratch(g_strOverlayStrings[statusStringIdx]);
-						FlightText_TruncateStringToWidth(NULL,
-														 (unsigned int)g_mfdFlightGroupsStatusColumnWidth);
-						FlightText_DrawString(g_flightTextScratchBuffer);
+					if ((int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] >= 0) {
+						if (statusStringIdx != 0) {
+							FlightText_SetScratch(g_strOverlayStrings[statusStringIdx]);
+							FlightText_TruncateStringToWidth(
+								NULL, (unsigned int)g_mfdFlightGroupsStatusColumnWidth);
+							FlightText_DrawString(g_flightTextScratchBuffer);
+						} else {
+							FlightText_DrawString(g_strComponentStrings[32]);
+						}
 					} else {
-						FlightText_DrawString(g_strComponentStrings[32]);
+						FlightText_DrawString("??????");
 					}
 				}
 
@@ -17324,7 +17433,23 @@ void Mfd_DrawFlightGroupsPage(int mfdSide, void* mfdSurface) {
 		g_mfdFlightGroupsPageState.mirrorRedrawPending = 1;
 	}
 	FlightText_SetClearLineBackground(0);
-	Mfd_FinishFriendlyCraftPage(mfdSide, mfdSurface, 1);
+	if (g_useHardware3D) {
+		FlightText_SetRenderOffset(0, 0);
+	} else {
+		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
+		if (mfdSide == 1) {
+			Blit16ToFlightSurface(
+				mfdSurface, g_flightColorEscapeBypassChar, 0, 0, (uint16_t)g_hudMfdTextInsetX,
+				(uint16_t)(g_screenHeight - g_hudMfdPaneHeight), (uint16_t)g_hudMfdPaneWidth,
+				(uint16_t)g_hudMfdPaneHeight, (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		} else {
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
+								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
+								  (uint16_t)g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
+		}
+	}
 }
 
 // FUNCTION: XWA 0x4C28C0

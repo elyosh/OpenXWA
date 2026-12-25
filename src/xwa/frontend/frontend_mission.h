@@ -372,6 +372,20 @@ XWA_MISSION_STATIC_ASSERT(xwa_frontend_mission_text_tail_offset,
 
 #undef XWA_MISSION_PACKED_STRUCT
 
+/* Converts a delay of the version 17 mission format to the version 18 format.
+   The original has no separate function for this: the code is repeated at each use, in two source files. */
+static __inline unsigned int Mission_ConvertLegacyDelayValue(unsigned int value) {
+	if (value < 4) {
+		return 5 * value;
+	}
+
+	if (value < 0xB4) {
+		return value + 16;
+	}
+
+	return (value >> 1) + 106;
+}
+
 int FrontendMission_ConvertLegacyDelayValues(FrontendMission* mission);
 int FrontendMission_Localize(FrontendMission* mission, struct FrontendBriefingContent* briefing,
 							 int teamIndex, char* missionFileName);
