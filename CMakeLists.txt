@@ -367,6 +367,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/timing/ai_lead.c
     src/xwa_runtime/timing/host_clock.c
     src/xwa_runtime/timing/modern_flight_timing.c
+    src/xwa_runtime/timing/object_movement.c
 )
 
 add_library(xwa_core ${XWA_RECOVERED_SOURCES} ${XWA_RUNTIME_SOURCES})

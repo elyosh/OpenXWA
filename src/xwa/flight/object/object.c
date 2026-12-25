@@ -36,6 +36,7 @@
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
+#include "xwa_runtime/timing/object_movement.h"
 #endif
 
 #include <math.h>
@@ -186,7 +187,7 @@ uint16_t Object_AllocSlotForGenus(uint16_t genusId) {
 		}
 
 #ifdef XWA_MODERN
-		Object_ResetMoveFraction(g_objectTable[candidateObjIdx].mobj);
+		XwaObjectMovement_ResetFraction(g_objectTable[candidateObjIdx].mobj);
 #endif
 		collide_ResetObjectProximityForSlot(candidateObjIdx);
 		return candidateObjIdx;
@@ -1277,7 +1278,7 @@ void MobileObject_SetRandomSpinAxis(int objIdx) {
 }
 
 // FUNCTION: XWA 0x497590
-ObjectRecord* Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj) {
+extern __inline void Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj) {
 	obj->world_x += trig2_xmovedist;
 	if (obj->world_x < -0x01000000) {
 		obj->world_x = -0x01000000;
@@ -1301,8 +1302,6 @@ ObjectRecord* Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj) {
 	if (obj->world_z > 0x01000000) {
 		obj->world_z = 0x01000000;
 	}
-
-	return obj;
 }
 
 // FUNCTION: XWA 0x505D40
@@ -1387,140 +1386,6 @@ unsigned int Object_DirectionAndDistanceToMeshCenter(uint16_t fromObjIdx, uint16
 	return (unsigned int)collide_roughdistance3d(dx, dy, dz);
 }
 
-// Sets trig2_x/y/zmovedist from a mobile object's active velocity override. Mirrors the inline
-// override-movement blocks in Object_UpdateLifetimeAndMovement (craft, space bomb, salvage paths).
-static __inline void Object_ComputeVelocityOverrideMove(ObjectRecord* obj) {
-	int speedQ16 = (int)((uint32_t)obj->mobj->velocityOverrideSpeed << 16);
-	int zComponent;
-	trig2_xmovedist =
-		24 *
-		((int)((uint16_t)g_elapsedTicks * (uint32_t)Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirX)) /
-		 236);
-	trig2_ymovedist =
-		24 *
-		((int)((uint16_t)g_elapsedTicks * (uint32_t)Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirY)) /
-		 236);
-	zComponent = Math_MulQ15(speedQ16, obj->mobj->velocityOverrideDirZ);
-	trig2_xmovedist >>= 16;
-	trig2_ymovedist >>= 16;
-	trig2_zmovedist = (24 * (((int)(uint16_t)g_elapsedTicks * zComponent) / 236)) >> 16;
-}
-
-// Decays an active velocity override's speed and sub-tick fraction by one sim step, clearing it
-// when it runs out. Fixed-point borrow logic preserved exactly from the original.
-static __inline void Object_DecayVelocityOverride(MobileObject* mobj) {
-	uint32_t prod = (uint32_t)(uint16_t)g_elapsedTicks * mobj->velocityOverrideDuration;
-	uint32_t q = prod / 236;
-	uint32_t scaled = (prod + 65300u * q) << 16;
-	uint16_t newSpeed = (uint16_t)(mobj->velocityOverrideSpeed - q);
-	uint16_t newElapsed;
-	if (scaled / 236u <= mobj->velocityOverrideElapsed) {
-		newElapsed = 0;
-	} else {
-		newElapsed = (uint16_t)(mobj->velocityOverrideElapsed - scaled / 236u - 1);
-		newSpeed = (uint16_t)(newSpeed - 1);
-	}
-	if (newSpeed & 0x8000) {
-		newSpeed = 0;
-		newElapsed = 0;
-		mobj->velocityOverrideActive = 0;
-	}
-	mobj->velocityOverrideSpeed = newSpeed;
-	mobj->velocityOverrideElapsed = newElapsed;
-}
-
-#ifdef XWA_MODERN
-void Object_ResetMoveFraction(MobileObject* mobj) {
-	mobj->moveFractionX = 0;
-	mobj->moveFractionY = 0;
-	mobj->moveFractionZ = 0;
-}
-
-/* Keeps the fraction of an object's per-axis Q15 step. The original
- * integer-only step drops it every frame. That floors every small negative
- * component to -1 while the matching positive one becomes 0, so slow objects
- * drift toward negative world axes (craft sink at low speed) when modern
- * flight simulation uses short steps. */
-static int Object_StepQ15(int16_t direction, uint16_t scalar, uint16_t* fraction) {
-	int64_t moved = (int64_t)direction * scalar + *fraction;
-	*fraction = (uint16_t)(moved & 0x7fff);
-	return (int)(moved >> 15);
-}
-
-/* Forward distance covered this step at the given speed. The original
- * truncates elapsedTicks * unitsPerSecond / 236 on every step, so with short
- * steps slow craft lose most of their movement and docking approaches crawl
- * or stall. Measuring the step against the game clock's position within its
- * 236-tick second keeps the remainder without per-object state: every second
- * still covers exactly unitsPerSecond, whatever the step size. */
-static int Object_ForwardMoveScalar(uint16_t speed) {
-	uint64_t unitsPerSecond = (4660u * (uint32_t)speed + 128u) >> 8;
-	uint64_t start = (uint32_t)g_gameTime % 236u;
-	uint64_t end = start + (uint16_t)g_elapsedTicks;
-	return (int)(end * unitsPerSecond / 236u - start * unitsPerSecond / 236u);
-}
-#endif
-
-static void Object_AddForwardMove(MobileObject* mobj, uint16_t scalar) {
-#ifdef XWA_MODERN
-	trig2_xmovedist += Object_StepQ15(mobj->moveX, scalar, &mobj->moveFractionX);
-	trig2_ymovedist += Object_StepQ15(mobj->moveY, scalar, &mobj->moveFractionY);
-	trig2_zmovedist += Object_StepQ15(mobj->moveZ, scalar, &mobj->moveFractionZ);
-#else
-	trig2_xmovedist += Math_MulQ15((int16_t)mobj->moveX, scalar);
-	trig2_ymovedist += Math_MulQ15((int16_t)mobj->moveY, scalar);
-	trig2_zmovedist += Math_MulQ15((int16_t)mobj->moveZ, scalar);
-#endif
-}
-
-static void Object_ComputeProjectileForwardMove(MobileObject* projectile, uint16_t scalar) {
-	trig2_xmovedist = 0;
-	trig2_ymovedist = 0;
-	trig2_zmovedist = 0;
-	Object_AddForwardMove(projectile, scalar);
-}
-
-/* Smallest push applied while a push accumulator drains. The original takes
- * the sign of the halved clamp, which is 0 for an accumulator of +1: that
- * pushes it to +2 and back forever, jittering the craft instead of settling. */
-static int Object_MinimumPushStep(int accumulator, int clamp) {
-#ifdef XWA_MODERN
-	(void)clamp;
-	return accumulator < 0 ? -1 : 1;
-#else
-	(void)accumulator;
-	return ((int16_t)clamp <= 0) ? -1 : 1;
-#endif
-}
-
-// Applies the movement scratch delta directly in the update loop, where the original code inlined
-// the world-bound clamp rather than calling Object_AddTrigMoveDeltaAndClampWorldPosition.
-static __inline void Object_ApplyTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj) {
-	obj->world_x += trig2_xmovedist;
-	if (obj->world_x < -0x01000000) {
-		obj->world_x = -0x01000000;
-	}
-	if (obj->world_x > 0x01000000) {
-		obj->world_x = 0x01000000;
-	}
-
-	obj->world_y += trig2_ymovedist;
-	if (obj->world_y < -0x01000000) {
-		obj->world_y = -0x01000000;
-	}
-	if (obj->world_y > 0x01000000) {
-		obj->world_y = 0x01000000;
-	}
-
-	obj->world_z += trig2_zmovedist;
-	if (obj->world_z < -0x01000000) {
-		obj->world_z = -0x01000000;
-	}
-	if (obj->world_z > 0x01000000) {
-		obj->world_z = 0x01000000;
-	}
-}
-
 /* How much the jolt of a hit (viewState.cameraPanDelta*) fades in this step:
    64 a second. In the modern build it fades at that rate with any step size.
    With steps of 1 to 3 ticks, the stock step is 0, so the jolt would never
@@ -1565,6 +1430,12 @@ void Object_UpdateLifetimeAndMovement(void) {
 		CraftData* pCraft;
 		MobileObject* fm;
 		int fwdScalar;
+		int speedQ16;
+		MobileObject* overrideMobj;
+		int speedLoss;
+		unsigned int lossFraction;
+		uint16_t newSpeed;
+		uint16_t newFraction;
 		if (singleIdx != -1) {
 			if (singleObjDone) {
 				break;
@@ -2090,7 +1961,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 									   fm->explosionStopTicks);
 			}
 		}
-		fwdScalar = Object_ForwardMoveScalar(fm->speed);
+		fwdScalar = XwaObjectMovement_ForwardDistance(fm->speed);
 #else
 		if (fm->speed) {
 			fwdScalar = (uint16_t)g_elapsedTicks * ((4660 * fm->speed + 128) >> 8) / 236;
@@ -2135,14 +2006,54 @@ void Object_UpdateLifetimeAndMovement(void) {
 					trig2_zmovedist = 0;
 					vm = obj->mobj;
 					if (vm->velocityOverrideActive) {
-						Object_ComputeVelocityOverrideMove(obj);
+						/* unsigned, because these products can wrap around */
+						speedQ16 = (int)((uint32_t)obj->mobj->velocityOverrideSpeed << 16);
+						trig2_xmovedist =
+							24 * ((int)((uint16_t)g_elapsedTicks *
+										(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirX, speedQ16)) /
+								  236);
+						trig2_ymovedist =
+							24 * ((int)((uint16_t)g_elapsedTicks *
+										(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirY, speedQ16)) /
+								  236);
+						trig2_zmovedist =
+							24 * ((int)((uint16_t)g_elapsedTicks *
+										(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirZ, speedQ16)) /
+								  236);
+						trig2_xmovedist >>= 16;
+						trig2_ymovedist >>= 16;
+						trig2_zmovedist >>= 16;
 						if (genus != GENUS_LargeScenery || obj->objectType == OBJ_MoltenBlock) {
-							Object_DecayVelocityOverride(obj->mobj);
+							/* The speed falls by velocityOverrideDuration per second, and
+							 * velocityOverrideElapsed is its fraction. */
+							overrideMobj = obj->mobj;
+							speedLoss = (uint16_t)g_elapsedTicks * overrideMobj->velocityOverrideDuration;
+							newSpeed = (uint16_t)(overrideMobj->velocityOverrideSpeed - speedLoss / 236);
+							newFraction = 0;
+							lossFraction = ((unsigned int)(speedLoss % 236) << 16) / 236;
+							if (lossFraction > overrideMobj->velocityOverrideElapsed) {
+								newFraction =
+									(uint16_t)(overrideMobj->velocityOverrideElapsed - lossFraction - 1);
+								--newSpeed;
+							}
+							if (newSpeed & 0x8000) {
+								newSpeed = 0;
+								newFraction = 0;
+								overrideMobj->velocityOverrideActive = 0;
+							}
+							overrideMobj->velocityOverrideSpeed = newSpeed;
+							overrideMobj->velocityOverrideElapsed = newFraction;
 						}
 					}
 					nm = obj->mobj;
 					if (!nm->velocityOverrideActive || nm->velocityOverrideDuration) {
-						Object_AddForwardMove(nm, (uint16_t)fwdScalar);
+#ifdef XWA_MODERN
+						XwaObjectMovement_AddForwardMove(nm, (uint16_t)fwdScalar);
+#else
+						trig2_xmovedist += Math_MulQ15(obj->mobj->moveX, (uint16_t)fwdScalar);
+						trig2_ymovedist += Math_MulQ15(obj->mobj->moveY, (uint16_t)fwdScalar);
+						trig2_zmovedist += Math_MulQ15(obj->mobj->moveZ, (uint16_t)fwdScalar);
+#endif
 					}
 
 					if (mc->workingSubsystems) {
@@ -2182,7 +2093,13 @@ void Object_UpdateLifetimeAndMovement(void) {
 							}
 							step = (uint16_t)g_elapsedTicks * (int16_t)clamp / 236;
 							if (!step) {
-								step = Object_MinimumPushStep(pax, clamp);
+#ifdef XWA_MODERN
+								/* The original takes the sign of the halved value, which is 0 when 1 is left.
+								   That adds 1 and removes it again forever, and the craft shakes. */
+								step = pax < 0 ? -1 : 1;
+#else
+								step = (int16_t)clamp <= 0 ? -1 : 1;
+#endif
 							}
 							mc->pushAccumX = pax - step;
 							trig2_xmovedist += step;
@@ -2198,7 +2115,11 @@ void Object_UpdateLifetimeAndMovement(void) {
 							}
 							step = (uint16_t)g_elapsedTicks * (int16_t)clamp / 236;
 							if (!step) {
-								step = Object_MinimumPushStep(pay, clamp);
+#ifdef XWA_MODERN
+								step = pay < 0 ? -1 : 1;
+#else
+								step = (int16_t)clamp <= 0 ? -1 : 1;
+#endif
 							}
 							mc->pushAccumY = pay - step;
 							trig2_ymovedist += step;
@@ -2216,7 +2137,11 @@ void Object_UpdateLifetimeAndMovement(void) {
 							}
 							step = (uint16_t)g_elapsedTicks * (int16_t)clamp / 236;
 							if (!step) {
-								step = Object_MinimumPushStep(paz, clamp);
+#ifdef XWA_MODERN
+								step = paz < 0 ? -1 : 1;
+#else
+								step = (int16_t)clamp <= 0 ? -1 : 1;
+#endif
 							}
 							if (aiCtrl->maneuverMode != 34) {
 								mc->pushAccumZ = paz - step;
@@ -2225,7 +2150,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 						}
 					}
 
-					Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
+					Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
 
 					// Position a carried object relative to this craft.
 					if (mc->carriedObjectIndex != 0xFFFF) {
@@ -2311,42 +2236,60 @@ void Object_UpdateLifetimeAndMovement(void) {
 				uint16_t tgtIdx;
 
 				if (obj->objectType == OBJ_WarheadSpaceBomb) {
-					if (fm->framesAlive < 2) {
-						// Launch frames: ride the velocity override, then also advance by forward speed
-						// (no speed ramp during launch).
-						Object_ComputeVelocityOverrideMove(obj);
-						Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
-						Object_ComputeProjectileForwardMove(obj->mobj, (uint16_t)fwdScalar);
-						Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
-						goto advance;
-					}
-					if (fm->velocityOverrideActive) {
-						// Boost phase: ramp speed toward the guidance minimum, then forward move.
-						if (fm->velocityOverrideActive) {
-							uint16_t speed = fm->speed;
-							if (speed < pWG->minSpeed) {
+					if (fm->framesAlive < 2 || fm->velocityOverrideActive) {
+						if (fm->framesAlive < 2) {
+							/* During the first two frames, the bomb also moves with the launching craft. */
+							/* unsigned, because these products can wrap around */
+							speedQ16 = (int)((uint32_t)obj->mobj->velocityOverrideSpeed << 16);
+							trig2_xmovedist =
+								24 *
+								((int)((uint16_t)g_elapsedTicks *
+									   (uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirX, speedQ16)) /
+								 236);
+							trig2_ymovedist =
+								24 *
+								((int)((uint16_t)g_elapsedTicks *
+									   (uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirY, speedQ16)) /
+								 236);
+							trig2_zmovedist =
+								24 *
+								((int)((uint16_t)g_elapsedTicks *
+									   (uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirZ, speedQ16)) /
+								 236);
+							trig2_xmovedist >>= 16;
+							trig2_ymovedist >>= 16;
+							trig2_zmovedist >>= 16;
+							Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
+						} else if (fm->velocityOverrideActive) {
+							/* Then it speeds up to its minimum speed. */
+							if (fm->speed < pWG->minSpeed) {
 #ifdef XWA_MODERN
-								fm->speed =
-									(uint16_t)(speed + (uint16_t)g_elapsedTicks *
-														   (uint16_t)XwaWeaponStats_Value(
-															   fm->sourceObjIdx, OBJ_WarheadSpaceBomb,
-															   XWA_WEAPON_STAT_SPEED,
-															   g_projectileSpeedByType[OBJ_WarheadSpaceBomb -
-																					   OBJ_LaserRebel]) /
-														   236);
+								fm->speed +=
+									(uint16_t)g_elapsedTicks *
+									(uint16_t)XwaWeaponStats_Value(
+										fm->sourceObjIdx, OBJ_WarheadSpaceBomb, XWA_WEAPON_STAT_SPEED,
+										g_projectileSpeedByType[OBJ_WarheadSpaceBomb - OBJ_LaserRebel]) /
+									236;
 #else
-								fm->speed =
-									(uint16_t)(speed + (uint16_t)g_elapsedTicks *
-														   g_projectileSpeedByType[OBJ_WarheadSpaceBomb -
-																				   OBJ_LaserRebel] /
-														   236);
+								fm->speed += (uint16_t)g_elapsedTicks *
+											 g_projectileSpeedByType[OBJ_WarheadSpaceBomb - OBJ_LaserRebel] /
+											 236;
 #endif
 							} else {
 								fm->velocityOverrideActive = 0;
 							}
 						}
-						Object_ComputeProjectileForwardMove(obj->mobj, (uint16_t)fwdScalar);
-						Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
+#ifdef XWA_MODERN
+						trig2_xmovedist = 0;
+						trig2_ymovedist = 0;
+						trig2_zmovedist = 0;
+						XwaObjectMovement_AddForwardMove(obj->mobj, (uint16_t)fwdScalar);
+#else
+						trig2_xmovedist = Math_MulQ15(obj->mobj->moveX, (uint16_t)fwdScalar);
+						trig2_ymovedist = Math_MulQ15(obj->mobj->moveY, (uint16_t)fwdScalar);
+						trig2_zmovedist = Math_MulQ15(obj->mobj->moveZ, (uint16_t)fwdScalar);
+#endif
+						Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
 						goto advance;
 					}
 				}
@@ -2534,8 +2477,17 @@ void Object_UpdateLifetimeAndMovement(void) {
 				if (obj->mobj->moveVectorDirty) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
 				}
-				Object_ComputeProjectileForwardMove(obj->mobj, (uint16_t)fwdScalar);
-				Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
+#ifdef XWA_MODERN
+				trig2_xmovedist = 0;
+				trig2_ymovedist = 0;
+				trig2_zmovedist = 0;
+				XwaObjectMovement_AddForwardMove(obj->mobj, (uint16_t)fwdScalar);
+#else
+				trig2_xmovedist = Math_MulQ15(obj->mobj->moveX, (uint16_t)fwdScalar);
+				trig2_ymovedist = Math_MulQ15(obj->mobj->moveY, (uint16_t)fwdScalar);
+				trig2_zmovedist = Math_MulQ15(obj->mobj->moveZ, (uint16_t)fwdScalar);
+#endif
+				Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
 				goto advance;
 
 			projectile_detonate:
@@ -2563,7 +2515,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 				trig2_xmovedist = Math_MulQ15((int16_t)obj->mobj->moveX, (uint16_t)fwdScalar);
 				trig2_ymovedist = Math_MulQ15((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
 				trig2_zmovedist = Math_MulQ15((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
-				Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
+				Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
 				goto advance;
 
 			case GENUS_SalvageJunk: {
@@ -2578,9 +2530,43 @@ void Object_UpdateLifetimeAndMovement(void) {
 				}
 				svm = obj->mobj;
 				if (svm->velocityOverrideActive) {
-					Object_ComputeVelocityOverrideMove(obj);
+					/* unsigned, because these products can wrap around */
+					speedQ16 = (int)((uint32_t)obj->mobj->velocityOverrideSpeed << 16);
+					trig2_xmovedist =
+						24 * ((int)((uint16_t)g_elapsedTicks *
+									(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirX, speedQ16)) /
+							  236);
+					trig2_ymovedist =
+						24 * ((int)((uint16_t)g_elapsedTicks *
+									(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirY, speedQ16)) /
+							  236);
+					trig2_zmovedist =
+						24 * ((int)((uint16_t)g_elapsedTicks *
+									(uint32_t)Math_MulQ15(obj->mobj->velocityOverrideDirZ, speedQ16)) /
+							  236);
+					trig2_xmovedist >>= 16;
+					trig2_ymovedist >>= 16;
+					trig2_zmovedist >>= 16;
 					if (obj->objectType == OBJ_MoltenBlock) {
-						Object_DecayVelocityOverride(obj->mobj);
+						/* The speed falls by velocityOverrideDuration per second, and velocityOverrideElapsed
+						 * is its fraction. */
+						overrideMobj = obj->mobj;
+						speedLoss = (uint16_t)g_elapsedTicks * overrideMobj->velocityOverrideDuration;
+						newSpeed = (uint16_t)(overrideMobj->velocityOverrideSpeed - speedLoss / 236);
+						newFraction = 0;
+						lossFraction = ((unsigned int)(speedLoss % 236) << 16) / 236;
+						if (lossFraction > overrideMobj->velocityOverrideElapsed) {
+							newFraction =
+								(uint16_t)(overrideMobj->velocityOverrideElapsed - lossFraction - 1);
+							--newSpeed;
+						}
+						if (newSpeed & 0x8000) {
+							newSpeed = 0;
+							newFraction = 0;
+							overrideMobj->velocityOverrideActive = 0;
+						}
+						overrideMobj->velocityOverrideSpeed = newSpeed;
+						overrideMobj->velocityOverrideElapsed = newFraction;
 					}
 				}
 				snm = obj->mobj;
@@ -2589,7 +2575,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 					trig2_ymovedist += Math_MulQ15((int16_t)obj->mobj->moveY, (uint16_t)fwdScalar);
 					trig2_zmovedist += Math_MulQ15((int16_t)obj->mobj->moveZ, (uint16_t)fwdScalar);
 				}
-				Object_ApplyTrigMoveDeltaAndClampWorldPosition(obj);
+				Object_AddTrigMoveDeltaAndClampWorldPosition(obj);
 				goto advance;
 			}
 

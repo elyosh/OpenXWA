@@ -256,43 +256,6 @@ typedef struct CollisionTargetRangeScratch {
 	int hitOffsetZ;
 } CollisionTargetRangeScratch;
 
-static __inline int16_t collide_AddMoveComponentNoSignOverflow(int16_t base, int delta) {
-	int sum;
-
-	sum = (int)((uint16_t)base + (uint16_t)delta);
-	if ((((uint16_t)((uint16_t)base ^ (uint16_t)sum) >> 8) & 0x80u) != 0) {
-		return base;
-	}
-	return (int16_t)sum;
-}
-
-static __inline int collide_roughdistance3d_inline(int dx, int dy, int dz) {
-	int absDx;
-	int absDy;
-	int absDz;
-
-	absDx = dx;
-	absDy = dy;
-	absDz = dz;
-	if (absDx < 0) {
-		absDx = -absDx;
-	}
-	if (absDy < 0) {
-		absDy = -absDy;
-	}
-	if (absDz < 0) {
-		absDz = -absDz;
-	}
-
-	if (absDy < absDx && absDx > absDz) {
-		return (absDz >> 2) + absDx + (absDy >> 2);
-	}
-	if (absDy <= absDx || absDy <= absDz) {
-		return (absDx >> 2) + absDz + (absDy >> 2);
-	}
-	return (absDz >> 2) + absDy + (absDx >> 2);
-}
-
 // FUNCTION: XWA 0x412170
 unsigned int collide_roughdistance3du(unsigned int abs_dx, unsigned int abs_dy, unsigned int abs_dz) {
 	if (abs_dx > abs_dy && abs_dx > abs_dz) {
@@ -305,7 +268,7 @@ unsigned int collide_roughdistance3du(unsigned int abs_dx, unsigned int abs_dy, 
 }
 
 // FUNCTION: XWA 0x4121C0
-int collide_roughdistance3d(int dx, int dy, int dz) {
+extern __inline int collide_roughdistance3d(int dx, int dy, int dz) {
 	int absDy;
 	int absDz;
 	int absDx;
@@ -2968,9 +2931,9 @@ void collide_InsertMobileObjectProximityCandidate(MobileObjectProximityList* lis
 	int entryCount;
 
 	owner = &g_objectTable[ownerObjIdx];
-	distance = collide_roughdistance3d_inline(owner->world_x - g_objectTable[candidateObjIdx].world_x,
-											  owner->world_y - g_objectTable[candidateObjIdx].world_y,
-											  owner->world_z - g_objectTable[candidateObjIdx].world_z);
+	distance = collide_roughdistance3d(owner->world_x - g_objectTable[candidateObjIdx].world_x,
+									   owner->world_y - g_objectTable[candidateObjIdx].world_y,
+									   owner->world_z - g_objectTable[candidateObjIdx].world_z);
 
 	clearance = g_objectTypes[(uint16_t)owner->objectType].maxBoundsExtent;
 	if (distance >= clearance) {
@@ -6537,63 +6500,6 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	}
 }
 
-// Find candidateObjIdx in the proximity list and shift the remaining entries down, dropping the count.
-// Reproduces the in-place removal used at the invalid-candidate and dead-candidate sites.
-static __inline void collide_RemoveProximityEntry(MobileObjectProximityList* list,
-												  unsigned int candidateObjIdx) {
-	int count = list->count;
-	int pos;
-	int i;
-
-	for (pos = 0; pos < count; ++pos) {
-		if (list->objIdx[pos] == candidateObjIdx) {
-			break;
-		}
-	}
-	if (pos == count) {
-		return;
-	}
-	for (i = pos + 1; i < list->count; ++i) {
-		list->objIdx[i - 1] = list->objIdx[i];
-		list->score[i - 1] = list->score[i];
-	}
-	--list->count;
-}
-
-// Copies the latest collision impact plane (center + normal) from the glow-mark scratch globals into
-// the impact-effect globals consumed by ricochet/particle code.
-static __inline void collide_CaptureImpactPlane(void) {
-	g_collisionImpactEffectNormal.x = g_glowMarkScratchNormalVec->x;
-	g_collisionImpactEffectNormal.y = g_glowMarkScratchNormalVec->y;
-	g_collisionImpactEffectNormal.z = g_glowMarkScratchNormalVec->z;
-	g_collisionImpactEffectCenter.x = g_glowMarkPlaneScratch.center.x;
-	g_collisionImpactEffectCenter.y = g_glowMarkPlaneScratch.center.y;
-	g_collisionImpactEffectCenter.z = g_glowMarkPlaneScratch.center.z;
-}
-
-// Returns nonzero if the projectile hit landed on one of the target model's engine-glow meshes.
-static __inline int collide_HitMeshIsEngineGlow(ObjectTypeId targetType, uint16_t hitComponent) {
-	ModelDefIndex modelIdx = GetModelDefIndexFromType(targetType);
-	unsigned int i;
-	if (modelIdx == (ModelDefIndex)0xFFFF) {
-		return 0;
-	}
-	for (i = 0; i < g_modelDefs[modelIdx].engineGlowCount; ++i) {
-		if ((uint16_t)g_modelDefs[modelIdx].engineGlowMeshIdx[i] == hitComponent) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static __inline uint8_t collide_GetProjectileWarheadClass(ObjectTypeId projectileType) {
-#ifdef XWA_MODERN
-	return laser_GetProjectileWarheadClass(projectileType) > 0;
-#else
-	return g_projectileWarheadClassByType[(uint16_t)projectileType - OBJ_LaserRebel];
-#endif
-}
-
 /* Handles the collisions of every object in the region. For a player's craft it also
    handles the engine wash, the inspection of the target, and the offers to dock or to
    enter hyperspace. */
@@ -6681,9 +6587,9 @@ void collide_collisions(void) {
 				g_collisionSweepStartX = g_objectTable[targetObjIdx].mobj->prevWorldX;
 				g_collisionSweepStartY = g_objectTable[targetObjIdx].mobj->prevWorldY;
 				g_collisionSweepStartZ = g_objectTable[targetObjIdx].mobj->prevWorldZ;
-				g_approxDist = collide_roughdistance3d_inline(g_collisionProbeWorldX - g_collisionSweepEndX,
-															  g_collisionProbeWorldY - g_collisionSweepEndY,
-															  g_collisionProbeWorldZ - g_collisionSweepEndZ);
+				g_approxDist = collide_roughdistance3d(g_collisionProbeWorldX - g_collisionSweepEndX,
+													   g_collisionProbeWorldY - g_collisionSweepEndY,
+													   g_collisionProbeWorldZ - g_collisionSweepEndZ);
 				targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
 				if (targetCraft->craftState != CRAFT_STATE_DYING &&
 					targetCraft->craftState != CRAFT_STATE_DESTROYED &&
@@ -6889,9 +6795,9 @@ void collide_collisions(void) {
 							g_collisionSweepEndY += g_rotatedY;
 							g_collisionSweepEndZ += g_rotatedZ;
 							mirrorDist =
-								collide_roughdistance3d_inline(g_collisionSweepEndX - g_collisionProbeWorldX,
-															   g_collisionSweepEndY - g_collisionProbeWorldY,
-															   g_collisionSweepEndZ - g_collisionProbeWorldZ);
+								collide_roughdistance3d(g_collisionSweepEndX - g_collisionProbeWorldX,
+														g_collisionSweepEndY - g_collisionProbeWorldY,
+														g_collisionSweepEndZ - g_collisionProbeWorldZ);
 							if (mirrorDist < dockRange) {
 								g_hangarLaunchMirrorAttachOffsets = 1;
 								if (!g_players[playerIdx].pendingActionId) {
@@ -6915,9 +6821,9 @@ void collide_collisions(void) {
 						g_collisionSweepEndX += g_rotatedX;
 						g_collisionSweepEndY += g_rotatedY;
 						g_collisionSweepEndZ += g_rotatedZ;
-						dist = collide_roughdistance3d_inline(g_collisionSweepEndX - g_collisionProbeWorldX,
-															  g_collisionSweepEndY - g_collisionProbeWorldY,
-															  g_collisionSweepEndZ - g_collisionProbeWorldZ);
+						dist = collide_roughdistance3d(g_collisionSweepEndX - g_collisionProbeWorldX,
+													   g_collisionSweepEndY - g_collisionProbeWorldY,
+													   g_collisionSweepEndZ - g_collisionProbeWorldZ);
 						if (dist < dockRange) {
 							if (dist < mirrorDist) {
 								g_hangarLaunchMirrorAttachOffsets = 0;
@@ -6986,13 +6892,27 @@ void collide_collisions(void) {
 			int hitComponent;
 			int isRicochet;
 			int doRicochet;
+			int count;
+			int i;
 
 			candIdx = list->objIdx[entryIdx];
 			if (g_objectTable[candIdx].objectType == OBJ_None ||
 				g_objectTable[candIdx].genusId == GENUS_Explosion ||
 				g_objectTable[candIdx].objectType == OBJ_NavBuoy3 ||
 				g_objectTable[candIdx].objectType == OBJ_HyperBuoy) {
-				collide_RemoveProximityEntry(list, candIdx);
+				count = list->count;
+				for (i = 0; i < count; ++i) {
+					if (list->objIdx[i] == candIdx) {
+						break;
+					}
+				}
+				if (i != count) {
+					for (++i; i < list->count; ++i) {
+						list->objIdx[i - 1] = list->objIdx[i];
+						list->score[i - 1] = list->score[i];
+					}
+					--list->count;
+				}
 				--entryIdx;
 				continue;
 			}
@@ -7068,7 +6988,8 @@ void collide_collisions(void) {
 					g_collisionSweepStartY = g_objectTable[candIdx].mobj->prevWorldY;
 					g_collisionSweepStartZ = g_objectTable[candIdx].mobj->prevWorldZ;
 					hitComponent = (int)collide_lasercraftcollide(sourceObjIdx, candIdx);
-					collide_CaptureImpactPlane();
+					g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+					g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
 					if ((uint16_t)hitComponent) {
 						if (g_provingGroundsModeActive) {
 							doRicochet = Yard_HandleChallengeObjectCollision((uint16_t)sourceObjIdx,
@@ -7165,10 +7086,14 @@ void collide_collisions(void) {
 														 g_objectTable[sourceObjIdx].yaw,
 														 &g_objectTable[sourceObjIdx]);
 								}
-								newMoveX = collide_AddMoveComponentNoSignOverflow(
-									g_objectTable[sourceObjIdx].mobj->moveX, newMoveX);
-								newMoveY = collide_AddMoveComponentNoSignOverflow(
-									g_objectTable[sourceObjIdx].mobj->moveY, newMoveY);
+								newMoveX += g_objectTable[sourceObjIdx].mobj->moveX;
+								if ((newMoveX ^ g_objectTable[sourceObjIdx].mobj->moveX) & 0x8000) {
+									newMoveX = g_objectTable[sourceObjIdx].mobj->moveX;
+								}
+								newMoveY += g_objectTable[sourceObjIdx].mobj->moveY;
+								if ((newMoveY ^ g_objectTable[sourceObjIdx].mobj->moveY) & 0x8000) {
+									newMoveY = g_objectTable[sourceObjIdx].mobj->moveY;
+								}
 								yawBefore = g_objectTable[sourceObjIdx].yaw;
 								g_objectTable[sourceObjIdx].yaw = trig2_arctan(newMoveX, newMoveY);
 								/* The original sets the other craft's pitch here. */
@@ -7215,10 +7140,14 @@ void collide_collisions(void) {
 									FVIEW_calcrotatemove(g_objectTable[candIdx].pitch,
 														 g_objectTable[candIdx].yaw, &g_objectTable[candIdx]);
 								}
-								newMoveX = collide_AddMoveComponentNoSignOverflow(
-									g_objectTable[candIdx].mobj->moveX, newMoveX);
-								newMoveY = collide_AddMoveComponentNoSignOverflow(
-									g_objectTable[candIdx].mobj->moveY, newMoveY);
+								newMoveX += g_objectTable[candIdx].mobj->moveX;
+								if ((newMoveX ^ g_objectTable[candIdx].mobj->moveX) & 0x8000) {
+									newMoveX = g_objectTable[candIdx].mobj->moveX;
+								}
+								newMoveY += g_objectTable[candIdx].mobj->moveY;
+								if ((newMoveY ^ g_objectTable[candIdx].mobj->moveY) & 0x8000) {
+									newMoveY = g_objectTable[candIdx].mobj->moveY;
+								}
 								yawBefore = g_objectTable[candIdx].yaw;
 								g_objectTable[candIdx].yaw = trig2_arctan(newMoveX, newMoveY);
 								g_objectTable[candIdx].pitch = trig2_w_arcsin(newMoveX);
@@ -7289,7 +7218,8 @@ void collide_collisions(void) {
 					int16_t staticHit;
 
 					staticHit = static_laserstaticcollide(sourceObjIdx, candIdx);
-					collide_CaptureImpactPlane();
+					g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+					g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
 					if (staticHit) {
 						int allowModelSweep;
 						int hitRadius;
@@ -7426,7 +7356,8 @@ void collide_collisions(void) {
 							g_collisionSweepStartY = g_objectTable[hitObjIdx].mobj->prevWorldY;
 							g_collisionSweepStartZ = g_objectTable[hitObjIdx].mobj->prevWorldZ;
 							hitComponent = (int)collide_lasercraftcollide(attackerObjIdx, hitObjIdx);
-							collide_CaptureImpactPlane();
+							g_collisionImpactEffectNormal = *g_glowMarkScratchNormalVec;
+							g_collisionImpactEffectCenter = g_glowMarkPlaneScratch.center;
 							if ((uint16_t)hitComponent) {
 								if (g_provingGroundsModeActive) {
 									doRicochet = Yard_HandleChallengeObjectCollision(
@@ -7563,14 +7494,29 @@ void collide_collisions(void) {
 							hitComponent = (int)collide_lasercraftcollide(sourceObjIdx, candIdx);
 							if ((uint16_t)hitComponent) {
 								CraftData* craft;
+								ModelDefIndex modelIdx;
+								unsigned int glowIdx;
+								int16_t drawMark;
 
 								if (candIdx >= g_projectileObjectSlotStart &&
 									candIdx < g_projectileObjectSlotEnd) {
 									/* one projectile hits another */
-									if (collide_GetProjectileWarheadClass(
-											g_objectTable[sourceObjIdx].objectType)) {
-										if (!collide_GetProjectileWarheadClass(
-												g_objectTable[candIdx].objectType)) {
+#ifdef XWA_MODERN
+									if (laser_GetProjectileWarheadClass(
+											g_objectTable[sourceObjIdx].objectType) > 0) {
+#else
+									if (g_projectileWarheadClassByType[(uint16_t)g_objectTable[sourceObjIdx]
+																		   .objectType -
+																	   OBJ_LaserRebel]) {
+#endif
+#ifdef XWA_MODERN
+										if (laser_GetProjectileWarheadClass(
+												g_objectTable[candIdx].objectType) <= 0) {
+#else
+										if (!g_projectileWarheadClassByType[(uint16_t)g_objectTable[candIdx]
+																				.objectType -
+																			OBJ_LaserRebel]) {
+#endif
 											Mission_RecordProjectileHitStats(candIdx, 1);
 										} else if (g_objectTable[sourceObjIdx]
 													   .mobj->pWarheadGuidance->targetObjIdx == candIdx) {
@@ -7659,7 +7605,12 @@ void collide_collisions(void) {
 									GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 279, -1.0f,
 														  -1.0f);
 #endif
-								} else if (!collide_GetProjectileWarheadClass(projectileType)) {
+#ifdef XWA_MODERN
+								} else if (laser_GetProjectileWarheadClass(projectileType) <= 0) {
+#else
+								} else if (!g_projectileWarheadClassByType[(uint16_t)projectileType -
+																		   OBJ_LaserRebel]) {
+#endif
 									if (!g_glowMarkWorldSegmentMode && (uint16_t)GameRand2() > 0xF000) {
 										int placeMark;
 										ObjectMeshTextureLayerBlock* patch;
@@ -7685,9 +7636,21 @@ void collide_collisions(void) {
 										}
 										if (placeMark &&
 											g_objectTable[candIdx].objectType != OBJ_SmeltingRoom) {
-											if (!collide_HitMeshIsEngineGlow(
-													g_objectTable[candIdx].objectType,
-													(uint16_t)hitComponent)) {
+											drawMark = 1;
+											modelIdx =
+												GetModelDefIndexFromType(g_objectTable[candIdx].objectType);
+											if (modelIdx != (ModelDefIndex)0xFFFF) {
+												for (glowIdx = 0;
+													 glowIdx < g_modelDefs[modelIdx].engineGlowCount;
+													 ++glowIdx) {
+													if (g_modelDefs[modelIdx].engineGlowMeshIdx[glowIdx] ==
+														(uint16_t)hitComponent) {
+														drawMark = 0;
+														break;
+													}
+												}
+											}
+											if (drawMark) {
 #ifdef XWA_MODERN
 												XwaCraftWeapons_TintImpactMark(
 													GlowMark_QueueRequest(candIdx, (int16_t)projectileType,
@@ -7717,8 +7680,19 @@ void collide_collisions(void) {
 										}
 									}
 								} else if ((uint8_t)GameRand2()) {
-									if (!collide_HitMeshIsEngineGlow(g_objectTable[candIdx].objectType,
-																	 (uint16_t)hitComponent)) {
+									drawMark = 1;
+									modelIdx = GetModelDefIndexFromType(g_objectTable[candIdx].objectType);
+									if (modelIdx != (ModelDefIndex)0xFFFF) {
+										for (glowIdx = 0; glowIdx < g_modelDefs[modelIdx].engineGlowCount;
+											 ++glowIdx) {
+											if (g_modelDefs[modelIdx].engineGlowMeshIdx[glowIdx] ==
+												(uint16_t)hitComponent) {
+												drawMark = 0;
+												break;
+											}
+										}
+									}
+									if (drawMark) {
 #ifdef XWA_MODERN
 										XwaCraftWeapons_TintImpactMark(
 											GlowMark_QueueRequest(candIdx, (int16_t)projectileType, 419,
@@ -7762,7 +7736,19 @@ void collide_collisions(void) {
 			}
 			if (g_objectTable[candIdx].objectType == OBJ_None ||
 				g_objectTable[candIdx].genusId == GENUS_Explosion) {
-				collide_RemoveProximityEntry(list, candIdx);
+				count = list->count;
+				for (i = 0; i < count; ++i) {
+					if (list->objIdx[i] == candIdx) {
+						break;
+					}
+				}
+				if (i != count) {
+					for (++i; i < list->count; ++i) {
+						list->objIdx[i - 1] = list->objIdx[i];
+						list->score[i - 1] = list->score[i];
+					}
+					--list->count;
+				}
 				--entryIdx;
 			}
 		}

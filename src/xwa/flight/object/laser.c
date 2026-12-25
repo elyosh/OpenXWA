@@ -42,6 +42,7 @@
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
+#include "xwa_runtime/timing/object_movement.h"
 #endif
 
 #include <math.h>
@@ -1622,7 +1623,7 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 #ifdef XWA_MODERN
 		/* Player projectile slots bypass Object_AllocSlotForGenus. */
 		if (playerIdx != -1) {
-			Object_ResetMoveFraction(g_objectTable[projectileObjIdx].mobj);
+			XwaObjectMovement_ResetFraction(g_objectTable[projectileObjIdx].mobj);
 		}
 #endif
 		g_objectTable[projectileObjIdx].mobj->sourceObjIdx = -1;
@@ -3203,7 +3204,7 @@ uint16_t laser_createprojectilefromstatic(uint16_t staticObjIdx, uint16_t shoote
 	projectileMobj = g_objectTable[projectileObjIdx].mobj;
 #ifdef XWA_MODERN
 	/* A static launcher can replace an occupied projectile if no free slot is available. */
-	Object_ResetMoveFraction(projectileMobj);
+	XwaObjectMovement_ResetFraction(projectileMobj);
 #endif
 	guidance = projectileMobj->pWarheadGuidance;
 #ifdef XWA_MODERN
@@ -3347,7 +3348,7 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 #ifdef XWA_MODERN
 		/* Player projectile slots bypass Object_AllocSlotForGenus. */
 		if (projectileGenus == GENUS_PlayerProjectile) {
-			Object_ResetMoveFraction(g_objectTable[resultObjIdx].mobj);
+			XwaObjectMovement_ResetFraction(g_objectTable[resultObjIdx].mobj);
 		}
 #endif
 

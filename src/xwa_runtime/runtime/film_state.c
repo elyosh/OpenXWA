@@ -19,6 +19,7 @@
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
+#include "xwa_runtime/timing/object_movement.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -49,7 +50,7 @@
 	   doesn't save: u16 count of objects, then for each one u16 slot,
 	   explosion start speed, stop ticks, age ticks (an explosion that slows
 	   down, explosions.destroyed_objects.stop_ms), move fraction x, y, z
-	   (the fraction of a unit carried to the next step, Object_StepQ15).
+	   (the fraction of a unit carried to the next step, XwaObjectMovement_AddForwardMove).
    A newer block version is skipped. */
 
 enum {
@@ -407,7 +408,7 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
 /* ---- the movement that the world state doesn't save ------------------- */
 
 /* The mobile object in `slot` when it has movement that the world state doesn't save: a fraction of a unit
-   carried to its next step (Object_StepQ15), or an explosion that slows down
+   carried to its next step (XwaObjectMovement_AddForwardMove), or an explosion that slows down
    (explosions.destroyed_objects.stop_ms). NULL otherwise. */
 static const MobileObject* FilmState_SavedMovement(uint32_t slot) {
 	const ObjectRecord* object = &g_objectTable[slot];
@@ -499,7 +500,7 @@ static void FilmState_RestoreMovement(const FilmStateMovement* movement) {
 			mobj->explosionStartSpeed = 0;
 			mobj->explosionStopTicks = 0;
 			mobj->explosionAgeTicks = 0;
-			Object_ResetMoveFraction(mobj);
+			XwaObjectMovement_ResetFraction(mobj);
 		}
 	}
 	for (i = 0; i < movement->count; ++i) {
