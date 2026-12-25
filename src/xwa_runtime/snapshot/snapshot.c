@@ -758,10 +758,14 @@ static const XwaGeometryAtlas* binding_video(const char* fileName) {
 	return atlas && atlas->video[0] ? atlas : NULL;
 }
 
-void XwaSnapshot_NoteResourceBinding(const char* fileName, const char* name, int frame_count) {
-	if (!fileName || !name || !fileName[0] || !name[0]) {
+void XwaSnapshot_NoteResource(const char* fileName, const char* name) {
+	const int resource = FrontImage_FindResourceByName(name);
+	int frame_count;
+
+	if (!fileName || !fileName[0] || resource < 0 || !g_frontState.resourceTable[resource].desc) {
 		return;
 	}
+	frame_count = g_frontState.resourceTable[resource].desc->frameCount;
 	char file[XWA_SNAP_FRONTEND_FILE_MAX];
 	binding_normalize_file(fileName, file, sizeof file);
 	uint16_t frames = frame_count > 0 && frame_count <= UINT16_MAX ? (uint16_t)frame_count : 1;

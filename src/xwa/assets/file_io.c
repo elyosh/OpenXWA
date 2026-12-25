@@ -1,3 +1,5 @@
+// FLAGS: XWA /O2 /G6
+
 #define XWA_FILE_IO_IMPLEMENTATION
 #include "xwa/assets/file_io.h"
 
@@ -220,26 +222,26 @@ bool File_ReadLine(XwaFile* stream, char* buffer, size_t bufferSize) {
 	return AeronVfs_ReadLine(stream, buffer, bufferSize) != 0;
 }
 
-// FUNCTION: XWA 0x52AE60
-bool File_ReadByte(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 1); }
-
-// FUNCTION: XWA 0x52AE90
-bool File_ReadWord(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 2); }
-
-// FUNCTION: XWA 0x52AEC0
-bool File_ReadDword(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 4); }
-
 // FUNCTION: XWA 0x52AEF0
-int16_t File_ReadCount(XwaFile* stream, void* buffer, size_t count) {
+extern __inline int16_t File_ReadCount(XwaFile* stream, void* buffer, size_t count) {
 #ifdef XWA_MODERN
 	return AeronVfs_Read(stream, buffer, count, NULL) != 0;
 #else
-	int16_t readFailed;
+	int16_t failed;
 
-	readFailed = fread(buffer, 1, count, stream) != count;
-	return readFailed == 0;
+	failed = fread(buffer, 1, count, stream) != count;
+	return failed == 0;
 #endif
 }
+
+// FUNCTION: XWA 0x52AE60
+int16_t File_ReadByte(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 1); }
+
+// FUNCTION: XWA 0x52AE90
+int16_t File_ReadWord(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 2); }
+
+// FUNCTION: XWA 0x52AEC0
+int16_t File_ReadDword(XwaFile* stream, void* buffer) { return File_ReadCount(stream, buffer, 4); }
 
 size_t File_ReadPartial(XwaFile* stream, void* buffer, size_t count) {
 	size_t bytesRead;
@@ -249,44 +251,26 @@ size_t File_ReadPartial(XwaFile* stream, void* buffer, size_t count) {
 	return bytesRead;
 }
 
-// FUNCTION: XWA 0x52AF20
-bool File_WriteByte(XwaFile* stream, int value) {
-	unsigned char byteValue = (unsigned char)value;
-
-	return File_WriteCount(stream, &byteValue, 1);
-}
-
-// FUNCTION: XWA 0x52AF50
-bool File_WriteWord(XwaFile* stream, int value) {
-	unsigned char bytes[2];
-
-	bytes[0] = (unsigned char)value;
-	bytes[1] = (unsigned char)((unsigned int)value >> 8);
-	return File_WriteCount(stream, bytes, sizeof(bytes));
-}
-
-// FUNCTION: XWA 0x52AF80
-bool File_WriteDword(XwaFile* stream, int value) {
-	unsigned char bytes[4];
-
-	bytes[0] = (unsigned char)value;
-	bytes[1] = (unsigned char)((unsigned int)value >> 8);
-	bytes[2] = (unsigned char)((unsigned int)value >> 16);
-	bytes[3] = (unsigned char)((unsigned int)value >> 24);
-	return File_WriteCount(stream, bytes, sizeof(bytes));
-}
-
 // FUNCTION: XWA 0x52AFB0
-int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count) {
+extern __inline int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count) {
 #ifdef XWA_MODERN
 	return AeronVfs_Write(stream, buffer, count, NULL) != 0;
 #else
-	int16_t writeFailed;
+	int16_t failed;
 
-	writeFailed = fwrite(buffer, 1, count, stream) != count;
-	return writeFailed == 0;
+	failed = fwrite(buffer, 1, count, stream) != count;
+	return failed == 0;
 #endif
 }
+
+// FUNCTION: XWA 0x52AF20
+int16_t File_WriteByte(XwaFile* stream, unsigned char value) { return File_WriteCount(stream, &value, 1); }
+
+// FUNCTION: XWA 0x52AF50
+int16_t File_WriteWord(XwaFile* stream, int value) { return File_WriteCount(stream, &value, 2); }
+
+// FUNCTION: XWA 0x52AF80
+int16_t File_WriteDword(XwaFile* stream, int value) { return File_WriteCount(stream, &value, 4); }
 
 // FUNCTION: XWA 0x52AFE0
 int File_CheckGameCdPresent(int diskNum) {

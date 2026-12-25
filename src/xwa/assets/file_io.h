@@ -60,15 +60,15 @@ int File_CheckGameCdPresent(int diskNum);
 int File_DetectGameAndCdPaths(const char* probeFilePath);
 
 bool File_ReadLine(XwaFile* stream, char* buffer, size_t bufferSize);
-bool File_ReadByte(XwaFile* stream, void* buffer);
-bool File_ReadWord(XwaFile* stream, void* buffer);
-bool File_ReadDword(XwaFile* stream, void* buffer);
+int16_t File_ReadByte(XwaFile* stream, void* buffer);
+int16_t File_ReadWord(XwaFile* stream, void* buffer);
+int16_t File_ReadDword(XwaFile* stream, void* buffer);
 int16_t File_ReadCount(XwaFile* stream, void* buffer, size_t count);
 size_t File_ReadPartial(XwaFile* stream, void* buffer, size_t count);
 
-bool File_WriteByte(XwaFile* stream, int value);
-bool File_WriteWord(XwaFile* stream, int value);
-bool File_WriteDword(XwaFile* stream, int value);
+int16_t File_WriteByte(XwaFile* stream, unsigned char value);
+int16_t File_WriteWord(XwaFile* stream, int value);
+int16_t File_WriteDword(XwaFile* stream, int value);
 int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count);
 
 #ifdef __cplusplus

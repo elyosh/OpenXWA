@@ -1469,7 +1469,7 @@ void XwaSnapshot_SetNextSpriteFraction(int frac_x, int frac_y);
  * raw path ("frontres\\family\\familyroom.bmp"); it is normalized to
  * the baked-asset key ("family/familyroom") and stamped into
  * subsequent sprite records for that name. */
-void XwaSnapshot_NoteResourceBinding(const char* fileName, const char* name, int frame_count);
+void XwaSnapshot_NoteResource(const char* fileName, const char* name);
 void XwaSnapshot_NoteResourceFree(const char* name);
 /* The raw path of the file that resource `name` holds now, or NULL. */
 const char* XwaSnapshot_BoundSourceFile(const char* name);

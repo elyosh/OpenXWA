@@ -236,6 +236,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/pilot_folder.c
     src/xwa_runtime/hooks/orientation_hook.c
     src/xwa_runtime/frontend/awards.c
+    src/xwa_runtime/frontend/cbm_file.c
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c
     src/xwa_runtime/frontend/email_body.c
