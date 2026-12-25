@@ -358,7 +358,7 @@ int Hangar_EnterCraft(uint16_t fromObjIdx) {
 	}
 	g_hangarTipStep = 0;
 	if (g_players[g_localPlayer].currentSeatIdx) {
-		Player_CycleGunnerSeat(g_localPlayer, (void*)1);
+		Player_CycleGunnerSeat(g_localPlayer, 1);
 	}
 	g_players[g_localPlayer].selectedTargetComponent = 0;
 	g_players[g_localPlayer].pendingActionTimer = 0;

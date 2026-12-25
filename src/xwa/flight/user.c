@@ -3380,7 +3380,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						int partner;
 
 						if (g_flightPlayerCount == 1) {
-							Player_CycleGunnerSeat(playerIdx, (void*)1);
+							Player_CycleGunnerSeat(playerIdx, 1);
 						}
 						Player_HandleHyperspaceCommand(craft, playerIdx,
 													   (char)g_players[playerIdx].pendingActionParam);
@@ -4815,10 +4815,10 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 		case KEY_ALT_W:
 			if (g_players[playerIdx].viewState.externalCameraActive) {
 				Player_StepExtView((int)playerIdx);
-				Player_CycleGunnerSeat(playerIdx, NULL);
+				Player_CycleGunnerSeat(playerIdx, 0);
 				Hud_SetHudEnabled((int)playerIdx, g_players[playerIdx].savedHudEnabled);
 			} else {
-				Player_CycleGunnerSeat(playerIdx, NULL);
+				Player_CycleGunnerSeat(playerIdx, 0);
 			}
 			break;
 		default:
@@ -4827,7 +4827,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 }
 
 // FUNCTION: XWA 0x501D90
-void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag) {
+void Player_CycleGunnerSeat(int playerIdx, int forcePilotFlag) {
 	CraftData* craft;
 	int objectIndex;
 	int objectType;
@@ -4878,7 +4878,7 @@ void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag) {
 				}
 				if (otherPlayerIdx == -1) {
 					++g_players[playerIdx].currentSeatIdx;
-					if (forcePilotFlag != NULL || g_players[playerIdx].currentSeatIdx > seatCount) {
+					if (forcePilotFlag || g_players[playerIdx].currentSeatIdx > seatCount) {
 						g_players[playerIdx].currentSeatIdx = 0;
 					}
 					Player_ResetGunnerSeatCameraState(playerIdx, g_players[playerIdx].objectIndex, 0);
@@ -4913,7 +4913,7 @@ void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag) {
 						}
 						if (otherPlayerIdx == -1) {
 							++g_players[playerIdx].currentSeatIdx;
-							if (forcePilotFlag != NULL || g_players[playerIdx].currentSeatIdx > 2) {
+							if (forcePilotFlag || g_players[playerIdx].currentSeatIdx > 2) {
 								g_players[playerIdx].currentSeatIdx = 0;
 							}
 							Player_ResetGunnerSeatCameraState(playerIdx, g_players[playerIdx].objectIndex, 0);
@@ -4940,7 +4940,7 @@ void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag) {
 						}
 						if (otherPlayerIdx == -1) {
 							++g_players[playerIdx].currentSeatIdx;
-							if (forcePilotFlag != NULL || g_players[playerIdx].currentSeatIdx > 1) {
+							if (forcePilotFlag || g_players[playerIdx].currentSeatIdx > 1) {
 								g_players[playerIdx].currentSeatIdx = 0;
 							}
 							Player_ResetGunnerSeatCameraState(playerIdx, g_players[playerIdx].objectIndex, 0);

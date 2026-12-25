@@ -18,7 +18,7 @@ extern uint16_t g_targetAngleScore;
 
 void Flight_UpdateEntity(unsigned int playerIdx);
 void Flight_ProcessPlayerActions(unsigned int playerIdx);
-void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag);
+void Player_CycleGunnerSeat(int playerIdx, int forcePilotFlag);
 int16_t Player_FindNearestObjective(int goalCondType, int playerIdx);
 void Player_TransferShieldBankEnergy(uint16_t dstBank, uint16_t srcBank, int playerIdx);
 void Player_UpdateHudViewForCameraFocus(int playerIdx);
