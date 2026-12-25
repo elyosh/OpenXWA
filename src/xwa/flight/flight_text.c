@@ -716,6 +716,19 @@ static __inline void FlightText_InitProjVertex(ProjVertex* vert, float sx, float
 	vert->w = w;
 }
 
+static __inline int FlightText_AllVerticesInsideViewport(const ProjVertex* verts, int count) {
+	int i;
+
+	for (i = 0; i < count; ++i) {
+		if (verts[i].sx < g_renderZeroFloat || verts[i].sx >= (float)g_screenWidth ||
+			verts[i].sy < g_renderZeroFloat || verts[i].sy >= (float)g_screenHeight) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
 // FUNCTION: XWA 0x452440
 static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, int color) {
 	FlightTextGlyphBitmapHw* glyph;
@@ -727,7 +740,6 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 	float stepUV;
 	float depthZ;
 	int glyphKind;
-	int vertIdx;
 	int x0;
 	int y0;
 	int x1;
@@ -820,13 +832,7 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 		FlightText_InitProjVertex(&verts[1], (float)(x + x1), (float)(y + y1), depthZ, uv.u1, uv.v1);
 		FlightText_InitProjVertex(&verts[2], (float)(x + x2), (float)(y + y2), depthZ, uv.u2, uv.v2);
 
-		for (vertIdx = 0; vertIdx < g_clipCountA; vertIdx++) {
-			if (verts[vertIdx].sx < g_renderZeroFloat || verts[vertIdx].sx >= (float)g_screenWidth ||
-				verts[vertIdx].sy < g_renderZeroFloat || verts[vertIdx].sy >= (float)g_screenHeight) {
-				break;
-			}
-		}
-		if (vertIdx < g_clipCountA) {
+		if (!FlightText_AllVerticesInsideViewport(verts, g_clipCountA)) {
 			if (g_fontStretchFixup != 0) {
 				RenderBillboard_ClipScreenAlignedQuad(verts);
 				if (g_clipCountA < 2) {
@@ -901,13 +907,10 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 				FlightText_InitProjVertex(&verts[3], (float)x, (float)leftBottomY, depthZ, baseU,
 										  baseV + stepUV);
 
-				for (vertIdx = 0; vertIdx < g_clipCountA; vertIdx++) {
-					if (verts[vertIdx].sx < g_renderZeroFloat || verts[vertIdx].sx >= (float)g_screenWidth ||
-						verts[vertIdx].sy < g_renderZeroFloat || verts[vertIdx].sy >= (float)g_screenHeight) {
-						DebugPrintfChannel(0x10000, "Clipped character %c (x %d,y %d,w %d,h %d).\n", ch, x, y,
-										   glyphWidth, h);
-						return;
-					}
+				if (!FlightText_AllVerticesInsideViewport(verts, g_clipCountA)) {
+					DebugPrintfChannel(0x10000, "Clipped character %c (x %d,y %d,w %d,h %d).\n", ch, x, y,
+									   glyphWidth, h);
+					return;
 				}
 			}
 		}
