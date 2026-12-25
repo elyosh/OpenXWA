@@ -199,7 +199,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			unsigned int slot;
 			const XwaGuid* providerGuid;
 			int localPlayerId;
-			wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+			wasBackBufferLocked = g_backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			Net_DisableAutoDialRegistrySetting();
 			g_netAppGuid = g_netXwaDirectPlayAppGuid;
@@ -704,7 +704,7 @@ int Net_SetPlayerReady(int playerId) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 
 	for (playerIndex = 0; playerIndex < g_netPlayerCount; ++playerIndex) {
@@ -859,7 +859,7 @@ int Net_HasQueuedPacketTypeOrBacklog(int packetType) {
 	int remaining;
 
 	if (g_netDirectPlayInterface != 0) {
-		wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+		wasBackBufferLocked = g_backBufferLocked;
 		FrontendDisplay_UnlockBackBuffer();
 		Net_PumpIncomingPackets();
 		if (g_netDirectPlayRuntimeState.recvQueueCount > 512) {
@@ -907,7 +907,7 @@ int Net_HasQueuedJoinRequestOrBacklog(void) {
 	int remaining;
 
 	if (g_netDirectPlayInterface != 0) {
-		wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+		wasBackBufferLocked = g_backBufferLocked;
 		FrontendDisplay_UnlockBackBuffer();
 		Net_PumpIncomingPackets();
 		if (g_netDirectPlayRuntimeState.recvQueueCount > 512) {
@@ -1196,7 +1196,7 @@ int Net_SetPlayerNameWithLockGuard(int playerId, const char* longName, const cha
 	int wasBackBufferLocked;
 	HRESULT result;
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	dplay = (XwaDirectPlay4*)g_netDirectPlayInterface;
 	if (dplay == NULL) {

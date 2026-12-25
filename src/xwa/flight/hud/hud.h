@@ -116,11 +116,6 @@ typedef struct RadarBlip {
 #define HUD_RADAR_MAX_BLIPS 1024
 #endif
 
-typedef union RadarBlipCount {
-	int value;
-	uint16_t lowWord;
-} RadarBlipCount;
-
 typedef struct HudPoint {
 	int x;
 	int y;
@@ -908,8 +903,6 @@ extern RadarBlip g_radarForeBlipBufferB[48];
 extern RadarBlip g_radarAftBlipBufferA[48];
 extern RadarBlip g_radarAftBlipBufferB[48];
 #endif
-extern RadarBlipCount g_radarForeBlipCount;
-extern RadarBlipCount g_radarAftBlipCount;
 extern uint16_t g_radarForePrevBlipCount;
 extern uint16_t g_radarAftPrevBlipCount;
 extern RadarBlip* g_radarForeEraseBlips;

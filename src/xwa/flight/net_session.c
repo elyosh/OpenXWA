@@ -402,10 +402,7 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 		int32_t toId;
 		uint32_t wireSize;
 		uint32_t response[2];
-		union {
-			NetSessionWirePacket normal;
-			NetSessionSequencedWirePacket resent;
-		} wire;
+		NetSessionWirePacket wire;
 
 		g_netSessionState.unusedReceivePollFlag = 0;
 		while (1) {
@@ -450,15 +447,15 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 				continue;
 			}
 
-			packetType = wire.normal.header & 0x7f;
-			isChannelB = (wire.normal.header & 0x80) != 0;
-			isChannelA = (wire.normal.header & 0x8000) == 0;
-			sequence = (wire.normal.header >> 8) & 0x7f;
-			payload = (uint8_t*)&wire.normal.payloadSize;
+			packetType = wire.header & 0x7f;
+			isChannelB = (wire.header & 0x80) != 0;
+			isChannelA = (wire.header & 0x8000) == 0;
+			sequence = (wire.header >> 8) & 0x7f;
+			payload = (uint8_t*)&wire.payloadSize;
 			if (packetType < 0x3c || packetType >= 0x40) {
 				hasSizeTrailer = 1;
-				payloadSize = wire.normal.payloadSize;
-				payload = wire.normal.payload;
+				payloadSize = wire.payloadSize;
+				payload = wire.payload;
 			} else {
 				hasSizeTrailer = 0;
 			}
@@ -623,9 +620,11 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 			NetReliable_FindOrCreatePeerSlot(fromId);
 			if (isChannelA && isChannelB) {
 				/* A packet that the sender sent again. The byte after the header gives its channel. */
+				NetSessionSequencedWirePacket* resent;
 				int packetClass;
 
-				packetClass = wire.resent.packetClass;
+				resent = (NetSessionSequencedWirePacket*)&wire;
+				packetClass = resent->packetClass;
 				if (packetClass == 0) {
 					isChannelA = 1;
 					isChannelB = 0;
@@ -636,10 +635,10 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 					isChannelA = 0;
 					isChannelB = 0;
 				}
-				payload = (uint8_t*)&wire.resent.payloadSize;
+				payload = (uint8_t*)&resent->payloadSize;
 				if (hasSizeTrailer) {
-					payload = wire.resent.payload;
-					payloadSize = wire.resent.payloadSize;
+					payload = resent->payload;
+					payloadSize = resent->payloadSize;
 				} else {
 					payloadSize = wireSize - 2;
 				}
@@ -756,10 +755,10 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 			if (isChannelB && isDuplicate) {
 				continue;
 			}
-			payload = (uint8_t*)&wire.normal.payloadSize;
+			payload = (uint8_t*)&wire.payloadSize;
 			if (hasSizeTrailer) {
-				payload = wire.normal.payload;
-				payloadSize = wire.normal.payloadSize;
+				payload = wire.payload;
+				payloadSize = wire.payloadSize;
 			} else {
 				payloadSize = wireSize - 2;
 			}

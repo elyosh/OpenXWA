@@ -253,17 +253,20 @@ GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam
 
 	if (request != NULL) {
 		if (g_glowMarkWorldSegmentMode != 0) {
+			GlowMarkSegmentGeometry* segment;
+
 			request->worldSegmentMode = 1;
-			request->geom.segment.startWorldX = g_glowMarkSegmentStartWorld[0];
-			request->geom.segment.startWorldY = g_glowMarkSegmentStartWorld[1];
-			request->geom.segment.startWorldZ = g_glowMarkSegmentStartWorld[2];
-			request->geom.segment.endWorldX = g_glowMarkSegmentEndWorld[0];
-			request->geom.segment.endWorldY = g_glowMarkSegmentEndWorld[1];
-			request->geom.segment.endWorldZ = g_glowMarkSegmentEndWorld[2];
+			segment = (GlowMarkSegmentGeometry*)&request->plane;
+			segment->startWorldX = g_glowMarkSegmentStartWorld[0];
+			segment->startWorldY = g_glowMarkSegmentStartWorld[1];
+			segment->startWorldZ = g_glowMarkSegmentStartWorld[2];
+			segment->endWorldX = g_glowMarkSegmentEndWorld[0];
+			segment->endWorldY = g_glowMarkSegmentEndWorld[1];
+			segment->endWorldZ = g_glowMarkSegmentEndWorld[2];
 		} else {
 			request->worldSegmentMode = 0;
 			request->deriveUvAxesFromReference = 1;
-			memcpy(&request->geom.plane, &g_glowMarkPlaneScratch, sizeof(g_glowMarkPlaneScratch));
+			memcpy(&request->plane, &g_glowMarkPlaneScratch, sizeof(g_glowMarkPlaneScratch));
 		}
 
 		request->objectIndex = objectIndex;
@@ -335,6 +338,7 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 		}
 
 		if (g_glowMarkWorldSegmentMode != 0) {
+			GlowMarkSegmentGeometry* segment;
 			float maxBoundsExtent;
 			int localStartX;
 			int localStartY;
@@ -353,12 +357,13 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				g_glowMarkInvScaleV = 1.0f / request->scaleV;
 			}
 
-			request->geom.segment.startWorldX -= obj->world_x;
-			request->geom.segment.startWorldY -= obj->world_y;
-			request->geom.segment.startWorldZ -= obj->world_z;
-			request->geom.segment.endWorldX -= obj->world_x;
-			request->geom.segment.endWorldY -= obj->world_y;
-			request->geom.segment.endWorldZ -= obj->world_z;
+			segment = (GlowMarkSegmentGeometry*)&request->plane;
+			segment->startWorldX -= obj->world_x;
+			segment->startWorldY -= obj->world_y;
+			segment->startWorldZ -= obj->world_z;
+			segment->endWorldX -= obj->world_x;
+			segment->endWorldY -= obj->world_y;
+			segment->endWorldZ -= obj->world_z;
 
 			if (obj->mobj != NULL) {
 				MobileObject* mobj;
@@ -368,46 +373,33 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 					FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
 					FVIEW_calcrotateorient(obj->roll, obj->angleD, obj);
 				}
-				localStartX =
-					Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-								 request->geom.segment.startWorldX, request->geom.segment.startWorldY,
-								 request->geom.segment.startWorldZ);
-				localStartY = -Math_Dot3Q15(
-					mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Math_Dot3Q15(
-					mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
+				localStartX = Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartY = -Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
+											segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartZ = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
 				localEndX = Math_Dot3Q15(mobj->cachedSideX, mobj->cachedSideY, mobj->cachedSideZ,
-										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										 request->geom.segment.endWorldZ);
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
 				localEndY = -Math_Dot3Q15(mobj->cachedFwdX, mobj->cachedFwdY, mobj->cachedFwdZ,
-										  request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										  request->geom.segment.endWorldZ);
+										  segment->endWorldX, segment->endWorldY, segment->endWorldZ);
 				localEndZ = Math_Dot3Q15(mobj->cachedUpX, mobj->cachedUpY, mobj->cachedUpZ,
-										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										 request->geom.segment.endWorldZ);
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
 			} else {
 				FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
 				FVIEW_calcrotateorient(obj->roll, obj->angleD, NULL);
-				localStartX = Math_Dot3Q15(
-					g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartY = -Math_Dot3Q15(
-					g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
-				localStartZ = Math_Dot3Q15(
-					g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, request->geom.segment.startWorldX,
-					request->geom.segment.startWorldY, request->geom.segment.startWorldZ);
+				localStartX = Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartY = -Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15,
+											segment->startWorldX, segment->startWorldY, segment->startWorldZ);
+				localStartZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15,
+										   segment->startWorldX, segment->startWorldY, segment->startWorldZ);
 				localEndX = Math_Dot3Q15(g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15,
-										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										 request->geom.segment.endWorldZ);
+										 segment->endWorldX, segment->endWorldY, segment->endWorldZ);
 				localEndY = -Math_Dot3Q15(g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15,
-										  request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										  request->geom.segment.endWorldZ);
-				localEndZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15,
-										 request->geom.segment.endWorldX, request->geom.segment.endWorldY,
-										 request->geom.segment.endWorldZ);
+										  segment->endWorldX, segment->endWorldY, segment->endWorldZ);
+				localEndZ = Math_Dot3Q15(g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15, segment->endWorldX,
+										 segment->endWorldY, segment->endWorldZ);
 			}
 
 			patch->center.x = (float)(localStartX >> 1);
@@ -448,16 +440,16 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				float uAxisY;
 				float uAxisZ;
 
-				patch->normal.x = request->geom.plane.normal.x;
-				patch->normal.y = request->geom.plane.normal.y;
-				patch->normal.z = request->geom.plane.normal.z;
-				dx = g_glowMarkPlaneScratch.center.x - request->geom.plane.uAxis.x;
-				dy = g_glowMarkPlaneScratch.center.y - request->geom.plane.uAxis.y;
-				dz = g_glowMarkPlaneScratch.center.z - request->geom.plane.uAxis.z;
-				patch->center.x = request->geom.plane.center.x;
-				patch->center.y = request->geom.plane.center.y;
+				patch->normal.x = request->plane.normal.x;
+				patch->normal.y = request->plane.normal.y;
+				patch->normal.z = request->plane.normal.z;
+				dx = g_glowMarkPlaneScratch.center.x - request->plane.uAxis.x;
+				dy = g_glowMarkPlaneScratch.center.y - request->plane.uAxis.y;
+				dz = g_glowMarkPlaneScratch.center.z - request->plane.uAxis.z;
+				patch->center.x = request->plane.center.x;
+				patch->center.y = request->plane.center.y;
 				invLen = 1.0f / (float)sqrt(dx * dx + dy * dy + dz * dz);
-				patch->center.z = request->geom.plane.center.z;
+				patch->center.z = request->plane.center.z;
 				patch->planeD = -(patch->normal.x * patch->center.x + patch->normal.y * patch->center.y +
 								  patch->normal.z * patch->center.z);
 				uAxisX = dx * invLen;
@@ -470,20 +462,20 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 				patch->vAxis.y = uAxisZ * patch->normal.x - uAxisX * patch->normal.z;
 				patch->vAxis.z = uAxisX * patch->normal.y - uAxisY * patch->normal.x;
 			} else {
-				patch->normal.x = request->geom.plane.normal.x;
-				patch->normal.y = request->geom.plane.normal.y;
-				patch->normal.z = request->geom.plane.normal.z;
-				patch->center.x = request->geom.plane.center.x;
-				patch->center.y = request->geom.plane.center.y;
-				patch->center.z = request->geom.plane.center.z;
+				patch->normal.x = request->plane.normal.x;
+				patch->normal.y = request->plane.normal.y;
+				patch->normal.z = request->plane.normal.z;
+				patch->center.x = request->plane.center.x;
+				patch->center.y = request->plane.center.y;
+				patch->center.z = request->plane.center.z;
 				patch->planeD = -(patch->normal.x * patch->center.x + patch->normal.y * patch->center.y +
 								  patch->normal.z * patch->center.z);
-				patch->uAxis.x = request->geom.plane.uAxis.x;
-				patch->uAxis.y = request->geom.plane.uAxis.y;
-				patch->uAxis.z = request->geom.plane.uAxis.z;
-				patch->vAxis.x = request->geom.plane.vAxis.x;
-				patch->vAxis.y = request->geom.plane.vAxis.y;
-				patch->vAxis.z = request->geom.plane.vAxis.z;
+				patch->uAxis.x = request->plane.uAxis.x;
+				patch->uAxis.y = request->plane.uAxis.y;
+				patch->uAxis.z = request->plane.uAxis.z;
+				patch->vAxis.x = request->plane.vAxis.x;
+				patch->vAxis.y = request->plane.vAxis.y;
+				patch->vAxis.z = request->plane.vAxis.z;
 			}
 		}
 
@@ -499,7 +491,7 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 		patchMinZ = patch->center.z - patchRadius;
 		patchMaxZ = patchRadius + patch->center.z;
 
-		modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+		modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 		if (modelHandle == 0) {
 			return;
 		}

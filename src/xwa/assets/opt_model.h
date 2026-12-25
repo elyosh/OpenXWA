@@ -78,11 +78,7 @@ typedef struct OptTextureData {
 #define XWA_LOADED_MODEL_COUNT 557
 #endif
 
-typedef union LoadedModelHandleTable {
-	uint16_t byObjectType[XWA_LOADED_MODEL_COUNT];
-} LoadedModelHandleTable;
-
-extern LoadedModelHandleTable g_loadedModels;
+extern uint16_t g_loadedModels[XWA_LOADED_MODEL_COUNT];
 extern uint16_t g_cockpitModel;
 extern uint16_t g_exteriorModel;
 

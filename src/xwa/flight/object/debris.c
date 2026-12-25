@@ -83,7 +83,7 @@ bool Debris_InitRubbleModelTables(void) {
 		uint32_t volume;
 
 		objectType = OBJ_Rubble01 + rubbleIdx;
-		if (g_loadedModels.byObjectType[objectType] == 0) {
+		if (g_loadedModels[objectType] == 0) {
 			g_rubbleModelBoundsSize[rubbleIdx].x = 0;
 			g_rubbleModelBoundsSize[rubbleIdx].y = 0;
 			g_rubbleModelBoundsSize[rubbleIdx].z = 0;

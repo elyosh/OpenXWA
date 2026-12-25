@@ -282,7 +282,7 @@ void XwaHangarScene_Rebuild(void) {
 	g_hangarBackdropObjectType = g_pilotData.hangarType ? 179 : OBJ_Hangar;
 	launchRef->objectType = (ObjectTypeId)g_hangarBackdropObjectType;
 	XwaHangars_ReleaseStaleModel((uint16_t)g_hangarBackdropObjectType);
-	if (!g_loadedModels.byObjectType[(uint16_t)g_hangarBackdropObjectType]) {
+	if (!g_loadedModels[(uint16_t)g_hangarBackdropObjectType]) {
 		Hangar_LoadCraftModelByType((ObjectTypeId)g_hangarBackdropObjectType);
 		Math_SetFpuSinglePrecisionMode();
 	}

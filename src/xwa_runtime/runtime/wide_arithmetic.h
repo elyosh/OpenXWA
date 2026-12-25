@@ -1,14 +1,14 @@
 #ifndef XWA_RUNTIME_RUNTIME_WIDE_ARITHMETIC_H
 #define XWA_RUNTIME_RUNTIME_WIDE_ARITHMETIC_H
 
-/* Q15 arithmetic used by the recovered code. The original wrote these as inline
+/* Wide arithmetic used by the recovered code. The original wrote these as inline
  * assembly helpers and VC5 inlined them at every use, so they have no address in
  * the executable. They live here, outside src/xwa, because every function defined
  * there must have an original address.
  *
  * Each helper has a C form for native builds and the original assembly for the
- * matching build. The five helpers cover every Q15 calculation of this kind in the
- * executable. Do not add one without finding its instruction sequence there. */
+ * matching build. Do not add one without finding its instruction sequence in the
+ * executable. */
 
 #include <stdint.h>
 
@@ -163,6 +163,69 @@ static inline int Math_RodriguesTermNegativeCos(int axisA_Q15, int axisB_Q15, in
 		mov axisA_Q15, eax
 	}
 	return axisA_Q15;
+#endif
+}
+
+/* a * b / divisor with a 64-bit product. The result is 0x7FFFFFFF when the quotient
+ * does not fit in 32 bits, or when the divisor is zero. */
+static inline int Math_MulDivU32(int a, int b, int divisor) {
+#ifdef XWA_MODERN
+	uint64_t product = (uint64_t)(uint32_t)a * (uint32_t)b;
+
+	if ((uint32_t)(product >> 32) >= (uint32_t)divisor) {
+		return 0x7fffffff;
+	}
+	return (int)(uint32_t)(product / (uint32_t)divisor);
+#else
+	__asm {
+		mov eax, a
+		mul b
+		cmp edx, divisor
+		jnb short mulDivOverflow
+		div divisor
+		jmp short mulDivDone
+	mulDivOverflow:
+		mov eax, 7fffffffh
+	mulDivDone:
+		mov a, eax
+	}
+	return a;
+#endif
+}
+
+/* Defined in renderer.c. */
+extern uint8_t perspShift;
+extern int g_projScaleHalfInt;
+
+/* Perspective projection: ((value << perspShift) + g_projScaleHalfInt) / z with a 64-bit numerator.
+ * The result is 0x7FFFFF00 when the quotient does not fit in 32 bits. */
+static inline int Math_ProjectDivSaturated(int value, int z) {
+#ifdef XWA_MODERN
+	uint64_t numerator = ((uint64_t)(uint32_t)value << (perspShift & 0x1f)) + (uint32_t)g_projScaleHalfInt;
+
+	if ((uint32_t)(numerator >> 32) >= (uint32_t)z) {
+		return 0x7fffff00;
+	}
+	return (int)(uint32_t)(numerator / (uint32_t)z);
+#else
+	__asm {
+		mov eax, value
+		mov cl, perspShift
+		xor edx, edx
+		shld edx, eax, cl
+		shl eax, cl
+		add eax, g_projScaleHalfInt
+		adc edx, 0
+		cmp edx, z
+		jb short projectDivide
+		mov eax, 0x7fffff00
+		jmp short projectDone
+	projectDivide:
+		div z
+	projectDone:
+		mov value, eax
+	}
+	return value;
 #endif
 }
 

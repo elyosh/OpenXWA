@@ -191,7 +191,7 @@ int FrontendScreen_PushState(FrontendScreenUpdateFn updateFn, FrontendRect* scre
 					return 0;
 				}
 
-				wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+				wasBackBufferLocked = g_backBufferLocked;
 				if (g_offscreenRestoreEnabled) {
 					FrontendDisplay_LockOffscreenSurface();
 				} else {
@@ -225,7 +225,7 @@ int FrontendScreen_PushState(FrontendScreenUpdateFn updateFn, FrontendRect* scre
 				return 0;
 			}
 
-			wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+			wasBackBufferLocked = g_backBufferLocked;
 			if (g_offscreenRestoreEnabled) {
 				FrontendDisplay_LockOffscreenSurface();
 			} else {
@@ -321,7 +321,7 @@ void FrontendScreen_PopState(void) {
 				unsigned short* source;
 				unsigned char* destRow;
 
-				wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+				wasBackBufferLocked = g_backBufferLocked;
 				if (g_offscreenRestoreEnabled) {
 					FrontendDisplay_LockOffscreenSurface();
 				} else {
@@ -361,7 +361,7 @@ void FrontendScreen_PopState(void) {
 		} else {
 			int wasBackBufferLocked;
 
-			wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+			wasBackBufferLocked = g_backBufferLocked;
 			if (g_offscreenRestoreEnabled) {
 				FrontendDisplay_LockOffscreenSurface();
 			} else {

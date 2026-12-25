@@ -237,7 +237,7 @@ static const ArticulationModel* Articulation_Model(unsigned int objIdx, Articula
 		Articulation_Craft(objIdx) != NULL ? (uint16_t)g_objectTable[objIdx].objectType : 0;
 	const char* variant;
 
-	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	optModel = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (optModel == NULL) {
 		return NULL;
@@ -272,7 +272,7 @@ static int Articulation_IsOriginalOpt(unsigned int objIdx) {
 	const uint16_t objectType =
 		Articulation_Craft(objIdx) != NULL ? (uint16_t)g_objectTable[objIdx].objectType : 0;
 
-	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType != 0 && objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	optModel = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (optModel == NULL) {
 		return 0;

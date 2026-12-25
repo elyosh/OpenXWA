@@ -3006,7 +3006,7 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 					if (g_objectTable[objectIdx].objectType != 0 &&
 						Mission_ObjectMatchesTriggerVariableEx(
 							(uint16_t)objectIdx, (MissionTriggerVariableType)variableType, variable,
-							g_paiContext.curOrderCoord.fields.flightGroupIdx)) {
+							g_paiContext.curOrderCoord.flightGroupIdx)) {
 						if (condition == 49) {
 							if (g_objectTable[objectIdx].regionIdx == (uint16_t)trigger->parameter - 1u) {
 								break;

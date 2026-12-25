@@ -226,18 +226,13 @@ typedef struct GlowMarkSegmentGeometry {
 	uint8_t reserved18[24];
 } GlowMarkSegmentGeometry;
 
-typedef union GlowMarkRequestGeometry {
-	GlowMarkPlaneGeometry plane;
-	GlowMarkSegmentGeometry segment;
-	float values[12];
-} GlowMarkRequestGeometry;
-
 #pragma pack(push, 1)
 typedef struct GlowMarkRequest {
 	int objectIndex;
 	int worldSegmentMode;
 	uint16_t effectParam;
-	GlowMarkRequestGeometry geom;
+	/* Holds a GlowMarkSegmentGeometry when worldSegmentMode is set. */
+	GlowMarkPlaneGeometry plane;
 	uint16_t deriveUvAxesFromReference;
 	uint16_t objectType;
 	uint8_t persistentUntilCleared;
@@ -249,7 +244,7 @@ typedef struct GlowMarkRequest {
 
 typedef char
 	glow_mark_request_size_check[(sizeof(GlowMarkRequest) == 0x47 + sizeof(GlowMarkRequest*)) ? 1 : -1];
-typedef char glow_mark_request_geom_offset_check[(offsetof(GlowMarkRequest, geom) == 0x0A) ? 1 : -1];
+typedef char glow_mark_request_geom_offset_check[(offsetof(GlowMarkRequest, plane) == 0x0A) ? 1 : -1];
 typedef char glow_mark_request_next_offset_check[(offsetof(GlowMarkRequest, next) == 0x47) ? 1 : -1];
 
 typedef struct ObjectRenderState {
@@ -405,11 +400,6 @@ typedef struct SoftwareLightSample {
 	float intensity;
 	float rowDelta;
 } SoftwareLightSample;
-
-typedef union Sw3dFloatInt {
-	float asFloat;
-	int asInt;
-} Sw3dFloatInt;
 
 typedef struct ProjVertex {
 	float sx;
@@ -895,14 +885,14 @@ extern int g_sw3dSpanShadeDitherAccum;
 extern int g_sw3dShadeDitherInitialByScanlineParity[2];
 extern int g_sw3dSpanStartX;
 extern int g_sw3dSpanLength;
-extern Sw3dFloatInt g_sw3dSpanStepUQ8;
-extern Sw3dFloatInt g_sw3dSpanStepVQ8;
-extern Sw3dFloatInt g_sw3dSpanShadeQ8;
-extern Sw3dFloatInt g_sw3dSpanShadeStepQ8;
-extern Sw3dFloatInt g_sw3dSpanUQ8;
-extern Sw3dFloatInt g_sw3dSpanVQ8;
-extern const Sw3dFloatInt g_sw3dTexCoordBiasByShift[12];
-extern const Sw3dFloatInt g_sw3dFloatToIntRoundBias;
+extern int g_sw3dSpanStepUQ8;
+extern int g_sw3dSpanStepVQ8;
+extern int g_sw3dSpanShadeQ8;
+extern int g_sw3dSpanShadeStepQ8;
+extern int g_sw3dSpanUQ8;
+extern int g_sw3dSpanVQ8;
+extern const float g_sw3dTexCoordBiasByShift[12];
+extern const float g_sw3dFloatToIntRoundBias;
 extern const float g_sw3dOneFloat;
 extern const float g_sw3dLightSampleInvBlockSize;
 extern const float g_sw3dLightSampleBlockSizeFloat;

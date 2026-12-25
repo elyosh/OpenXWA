@@ -96,7 +96,7 @@ void DeathStar_PreloadSegmentObjectTextures(ObjectRecord* object, int firstFrame
 	int rootIndex;
 
 	result = object->objectType;
-	modelHandle = g_loadedModels.byObjectType[result];
+	modelHandle = g_loadedModels[result];
 	if (modelHandle == 0 || (g_objectTypes[result].assetFlags & OBJECT_TYPE_ASSET_MODEL_LOADED) == 0) {
 		return;
 	}
@@ -136,39 +136,6 @@ void Backdrop_DrawModelTexQuadAtScreen(ObjectTypeId objectType, int screenX, int
 	RenderQuad_DrawModelTexture(objectType, &quad, -1);
 }
 
-// Projects a camera-space coordinate to the screen: (value << perspShift + g_projScaleHalfInt) / z,
-// saturated to 0x7FFFFF00 when the 64-bit quotient would not fit in 32 bits.
-static inline int Backdrop_ProjectDivSaturated(int value, int z) {
-#ifndef XWA_MODERN
-	__asm {
-		mov eax, value
-		mov cl, perspShift
-		xor edx, edx
-		shld edx, eax, cl
-		shl eax, cl
-		add eax, g_projScaleHalfInt
-		adc edx, 0
-		cmp edx, z
-		jb short project_div
-		mov eax, 0x7FFFFF00
-		jmp short project_done
-	project_div:
-		div z
-	project_done:
-		mov value, eax
-	}
-	return value;
-#else
-	uint64_t numerator;
-
-	numerator = ((uint64_t)(uint32_t)value << (perspShift & 0x1f)) + (uint32_t)g_projScaleHalfInt;
-	if ((uint32_t)(numerator >> 32) >= (uint32_t)z) {
-		return 0x7fffff00;
-	}
-	return (int)(uint32_t)(numerator / (uint32_t)z);
-#endif
-}
-
 // FUNCTION: XWA 0x407330
 void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
 									   ObjectTypeId objectType, int16_t screenScale) {
@@ -180,13 +147,13 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 			return;
 		}
 		viewX = -viewX;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedX = -viewX;
 	} else {
 		if (viewX > viewZ) {
 			return;
 		}
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedX = viewX;
 	}
 
@@ -195,14 +162,14 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 			return;
 		}
 		viewX = -viewY;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedY = -viewX;
 	} else {
 		if (viewY > viewZ) {
 			return;
 		}
 		viewX = viewY;
-		viewX = Backdrop_ProjectDivSaturated(viewX, viewZ);
+		viewX = Math_ProjectDivSaturated(viewX, viewZ);
 		projectedY = viewX;
 	}
 

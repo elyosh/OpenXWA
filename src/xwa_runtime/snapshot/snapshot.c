@@ -1770,7 +1770,7 @@ void XwaSnapshot_CaptureFlight(void) {
 				k->inverted = (uint8_t)XwaGunnerSeats_Value(pobj->objectType, k->seat - 1,
 															XWA_GUNNER_SEAT_INVERTED, k->seat == 2);
 				if (turretType != 0) {
-					handle = g_loadedModels.byObjectType[turretType];
+					handle = g_loadedModels[turretType];
 				}
 				if (pobj->mobj != NULL && pobj->mobj->pCraft != NULL) {
 					k->aim_angle_a = (int16_t)pobj->mobj->pCraft->turretAim.aimAngleA[(k->seat - 1) & 1];

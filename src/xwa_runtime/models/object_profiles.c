@@ -233,7 +233,7 @@ static int ObjectProfiles_Collect(uint16_t objectType, const char* profile, int*
 	}
 	name[length] = '\0';
 
-	handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	model = handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(handle) : NULL;
 	if (model == NULL) {
 		return 0;
@@ -265,7 +265,7 @@ int XwaObjectProfiles_HideWithoutCraft(uint16_t objectType, uint16_t sourceType,
 	int index;
 
 	if (states == NULL || objectType >= OBJ_Count || !XwaModelRole_IsReplacement(objectType) ||
-		g_loadedModels.byObjectType[objectType] == 0) {
+		g_loadedModels[objectType] == 0) {
 		return 0;
 	}
 	entry = NULL;

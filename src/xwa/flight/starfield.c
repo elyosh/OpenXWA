@@ -1039,7 +1039,7 @@ void Flight_RenderHyperspaceTransitionEffects(void) {
 		savedObject0 = g_objectTable[0];
 		savedMobile0 = *g_objectTable[0].mobj;
 
-		laserModel = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[OBJ_LaserRebel]);
+		laserModel = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[OBJ_LaserRebel]);
 		savedLaserModelHeader = *laserModel;
 		g_hyperspaceModelHeaderPatch.selfMarker = laserModel;
 		*laserModel = g_hyperspaceModelHeaderPatch;

@@ -2332,7 +2332,7 @@ int collide_CheckLocalSweepAgainstObjectModel(unsigned int sourceObjIdx, unsigne
 	g_collideSweepWalkerEnd.z = localSegmentEnd[2];
 	g_collideSweepLocalEnd.z = g_collideSweepWalkerEnd.z;
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)g_objectTable[targetObjIdx].objectType];
+	modelHandle = g_loadedModels[(uint16_t)g_objectTable[targetObjIdx].objectType];
 	if (modelHandle == 0) {
 		return 0;
 	}
@@ -2478,7 +2478,7 @@ int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetO
 		g_curCraft = targetObj->mobj->pCraft;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)targetObj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)targetObj->objectType];
 	if (modelHandle == 0) {
 		return 0;
 	}

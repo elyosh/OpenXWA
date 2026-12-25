@@ -1054,9 +1054,9 @@ RadarBlip g_radarAftBlipBufferA[48];
 RadarBlip g_radarAftBlipBufferB[48];
 #endif
 // GLOBAL: XWA 0x68C858
-RadarBlipCount g_radarForeBlipCount;
+static uint16_t g_radarForeBlipCount;
 // GLOBAL: XWA 0x68C85C
-RadarBlipCount g_radarAftBlipCount;
+static uint16_t g_radarAftBlipCount;
 // GLOBAL: XWA 0x68C860
 uint16_t g_radarForePrevBlipCount = 0;
 // GLOBAL: XWA 0x68C864
@@ -2695,7 +2695,7 @@ void Hud_InitHUD(void) {
 	g_hudCenterY = g_screenHeight >> 1;
 
 	{
-		volatile float centerXf;
+		float centerXf;
 
 		g_hudColors[0] = (uint32_t)FrontendColor_GetIndexed(g_gameConfig.hudColor[g_flightPlayerCount > 1]);
 		g_hudColors[1] = g_hudColors[g_gameConfig.hudColor[g_flightPlayerCount > 1] + 2];
@@ -9203,11 +9203,11 @@ void Hud_DrawRadarBlips(void) {
 		return;
 	}
 
-	g_radarForePrevBlipCount = g_radarForeBlipCount.lowWord;
-	g_radarAftPrevBlipCount = g_radarAftBlipCount.lowWord;
+	g_radarForePrevBlipCount = g_radarForeBlipCount;
+	g_radarAftPrevBlipCount = g_radarAftBlipCount;
 	g_radarTargetMarkerRestoreX = g_radarTargetMarkerDrawX;
-	g_radarAftBlipCount.lowWord = 0;
-	g_radarForeBlipCount.lowWord = 0;
+	g_radarAftBlipCount = 0;
+	g_radarForeBlipCount = 0;
 	g_radarTargetMarkerRestoreY = g_radarTargetMarkerDrawY;
 	if (g_radarBlipBufferParity) {
 		g_radarForeEraseBlips = g_radarForeBlipBufferB;
@@ -9276,14 +9276,14 @@ void Hud_DrawRadarBlips(void) {
 	if (g_radarForePrevBlipCount && !g_useHardware3D) {
 		g_flightDrawPointArrayMaskedFn(&g_radarForeEraseBlips->x, g_radarForePrevBlipCount);
 	}
-	if (g_radarForeBlipCount.lowWord) {
-		g_flightDrawPointArrayFn(&g_radarForeDrawBlips->x, g_radarForeBlipCount.lowWord);
+	if (g_radarForeBlipCount) {
+		g_flightDrawPointArrayFn(&g_radarForeDrawBlips->x, g_radarForeBlipCount);
 	}
 	if (g_radarAftPrevBlipCount && !g_useHardware3D) {
 		g_flightDrawPointArrayMaskedFn(&g_radarAftEraseBlips->x, g_radarAftPrevBlipCount);
 	}
-	if (g_radarAftBlipCount.lowWord) {
-		g_flightDrawPointArrayFn(&g_radarAftDrawBlips->x, g_radarAftBlipCount.lowWord);
+	if (g_radarAftBlipCount) {
+		g_flightDrawPointArrayFn(&g_radarAftDrawBlips->x, g_radarAftBlipCount);
 	}
 
 	if (g_players[g_localPlayer].currentTargetObjectIdx != 0xffffu) {
@@ -9409,7 +9409,7 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		uint16_t blipX;
 
 #ifdef XWA_MODERN
-		uint16_t blipIdx = g_radarForeBlipCount.lowWord;
+		uint16_t blipIdx = g_radarForeBlipCount;
 		if (blipIdx + 1u < XwaObjectLimits_RadarBlips()) {
 			XwaSnapshotHud_NoteRadarBlip(targetObjIdx, g_objectTable[targetObjIdx].objectSignature, 0,
 										 targetObjIdx ==
@@ -9426,22 +9426,22 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		if (radary < 0) {
 			radary = 0;
 		}
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].x = blipX;
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].y = (uint16_t)radary;
-		g_radarForeDrawBlips[(uint16_t)g_radarForeBlipCount.value].color = (uint16_t)color;
-		g_radarForeBlipCount.lowWord += 1;
+		g_radarForeDrawBlips[g_radarForeBlipCount].x = blipX;
+		g_radarForeDrawBlips[g_radarForeBlipCount].y = (uint16_t)radary;
+		g_radarForeDrawBlips[g_radarForeBlipCount].color = (uint16_t)color;
+		g_radarForeBlipCount += 1;
 #ifdef XWA_MODERN
-		if (g_radarForeBlipCount.lowWord == XwaObjectLimits_RadarBlips()) {
-			g_radarForeBlipCount.lowWord = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
+		if (g_radarForeBlipCount == XwaObjectLimits_RadarBlips()) {
+			g_radarForeBlipCount = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
 		}
 #else
-		if (g_radarForeBlipCount.lowWord == 48u) {
-			g_radarForeBlipCount.lowWord = 47;
+		if (g_radarForeBlipCount == 48u) {
+			g_radarForeBlipCount = 47;
 		}
 #endif
 	} else if (!foreRadar && g_hudElementEnabled[2].enabled) {
 #ifdef XWA_MODERN
-		uint16_t blipIdx = g_radarAftBlipCount.lowWord;
+		uint16_t blipIdx = g_radarAftBlipCount;
 		if (blipIdx + 1u < XwaObjectLimits_RadarBlips()) {
 			XwaSnapshotHud_NoteRadarBlip(targetObjIdx, g_objectTable[targetObjIdx].objectSignature, 1,
 										 targetObjIdx ==
@@ -9457,17 +9457,17 @@ void Hud_AddBlipToRadar(uint16_t targetObjIdx) {
 		if (radary < 0) {
 			radary = 0;
 		}
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].x = (uint16_t)radarx;
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].y = (uint16_t)radary;
-		g_radarAftDrawBlips[(uint16_t)g_radarAftBlipCount.value].color = (uint16_t)color;
-		g_radarAftBlipCount.lowWord += 1;
+		g_radarAftDrawBlips[g_radarAftBlipCount].x = (uint16_t)radarx;
+		g_radarAftDrawBlips[g_radarAftBlipCount].y = (uint16_t)radary;
+		g_radarAftDrawBlips[g_radarAftBlipCount].color = (uint16_t)color;
+		g_radarAftBlipCount += 1;
 #ifdef XWA_MODERN
-		if (g_radarAftBlipCount.lowWord == XwaObjectLimits_RadarBlips()) {
-			g_radarAftBlipCount.lowWord = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
+		if (g_radarAftBlipCount == XwaObjectLimits_RadarBlips()) {
+			g_radarAftBlipCount = (uint16_t)(XwaObjectLimits_RadarBlips() - 1u);
 		}
 #else
-		if (g_radarAftBlipCount.lowWord == 48u) {
-			g_radarAftBlipCount.lowWord = 47;
+		if (g_radarAftBlipCount == 48u) {
+			g_radarAftBlipCount = 47;
 		}
 #endif
 	}

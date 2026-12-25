@@ -1,11 +1,7 @@
 // FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
-
-#ifdef XWA_MODERN
-#include "aeron/sync.h"
-#include "aeron/time.h"
-#endif
+#include "xwa_runtime/audio/imuse_platform.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -105,7 +101,7 @@ ImStreamSlot g_imStreamSlots[3];
 // GLOBAL: XWA 0x7B0EC0
 unsigned int uDelay;
 // GLOBAL: XWA 0x7B0EC4
-IM_CROSS_THREAD unsigned int g_imTimerTicks;
+unsigned int g_imTimerTicks;
 // GLOBAL: XWA 0x7B0ED0
 int g_imDSBlockCount;
 // GLOBAL: XWA 0x7B0EF4
@@ -125,11 +121,11 @@ int g_imDSWriteCursor;
 // GLOBAL: XWA 0x7B0ECC
 uint32_t g_imDSLockBytes2;
 // GLOBAL: XWA 0x7B0F08
-IM_CROSS_THREAD int g_imDSPaused;
+int g_imDSPaused;
 // GLOBAL: XWA 0x7B0F0C
 void* hObject;
 // GLOBAL: XWA 0x7B0F14
-IM_CROSS_THREAD int g_imWaveCsInitialized;
+int g_imWaveCsInitialized;
 // GLOBAL: XWA 0x7B0F18
 int g_imDSFillToggle;
 // GLOBAL: XWA 0x7B0F1C
@@ -248,72 +244,10 @@ ImTimeGetTimeFn timeGetTime;
 #define ImTimeKillEvent timeKillEvent
 #define ImTimeGetTime timeGetTime
 #else
-void ImPlatformCsInit(ImCriticalSection* critSec) { critSec->mutex = Aeron_MutexCreate(); }
-
-void ImPlatformCsEnter(ImCriticalSection* critSec) { Aeron_MutexLock((AeronMutex*)critSec->mutex); }
-
-void ImPlatformCsLeave(ImCriticalSection* critSec) { Aeron_MutexUnlock((AeronMutex*)critSec->mutex); }
-
-void ImPlatformCsDelete(ImCriticalSection* critSec) {
-	Aeron_MutexDestroy((AeronMutex*)critSec->mutex);
-	critSec->mutex = NULL;
-}
-
 #define ImInitializeCriticalSection ImPlatformCsInit
 #define ImEnterCriticalSection ImPlatformCsEnter
 #define ImLeaveCriticalSection ImPlatformCsLeave
 #define ImDeleteCriticalSection ImPlatformCsDelete
-
-static int ImCloseHandle(void* handle) {
-	(void)handle;
-	return 1;
-}
-
-/* Resolves to uPeriod = 50 in ImWaveOutStart, hence uDelay = 20 ms. */
-static int ImTimeGetDevCaps(ImTimeCaps* caps, unsigned int size) {
-	(void)size;
-	caps->wPeriodMin = 1;
-	caps->wPeriodMax = 100;
-	return 0;
-}
-
-/* Aeron timers are already high resolution; no global timer period to adjust. */
-static unsigned int ImTimeBeginPeriod(unsigned int period) {
-	(void)period;
-	return 0;
-}
-
-static unsigned int ImTimeEndPeriod(unsigned int period) {
-	(void)period;
-	return 0;
-}
-
-/* iMUSE installs a single timer, and ImTimerCallback ignores every argument, so
-   the ids are passed as zero. */
-static ImTimerCallbackFn g_imTimerCallback;
-
-static void ImTimerTrampoline(void* user) {
-	(void)user;
-	if (g_imTimerCallback) {
-		g_imTimerCallback(0, 0, 15, 0, 0);
-	}
-}
-
-static unsigned int ImTimeSetEvent(unsigned int delay, unsigned int resolution, ImTimerCallbackFn callback,
-								   uintptr_t user, unsigned int eventFlags) {
-	(void)resolution;
-	(void)user;
-	(void)eventFlags;
-	g_imTimerCallback = callback;
-	return (unsigned int)Aeron_TimerCreate(delay, ImTimerTrampoline, NULL);
-}
-
-static unsigned int ImTimeKillEvent(unsigned int timerId) {
-	Aeron_TimerDestroy((AeronTimer)timerId);
-	return 0;
-}
-
-static unsigned int ImTimeGetTime(void) { return (unsigned int)(Aeron_NowUs() / 1000u); }
 #endif
 
 // FUNCTION: XWA 0x58504A
@@ -430,19 +364,19 @@ void ImHeartbeat(void) {
 	int nextGroup4Volume;
 
 	nowMs = ImTimeGetTime();
-	if (g_imHeartbeatGuard || IM_ATOMIC_LOAD(g_imBusyCount) ||
+	if (IM_ATOMIC_LOAD(g_imHeartbeatGuard) || IM_ATOMIC_LOAD(g_imBusyCount) ||
 		(g_imLastHeartbeatMs >= 0 && nowMs - (unsigned int)g_imLastHeartbeatMs < 20u)) {
 		return;
 	}
 
 	g_imLastHeartbeatMs = (int)nowMs;
-	g_imHeartbeatGuard = 1;
+	IM_ATOMIC_STORE(g_imHeartbeatGuard, 1);
 	if (!IM_ATOMIC_LOAD(g_imBusyCount)) {
 		ImRenderFrame();
 	}
 
 	if (g_imPauseCount) {
-		g_imHeartbeatGuard = 0;
+		IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 		return;
 	}
 
@@ -501,7 +435,7 @@ void ImHeartbeat(void) {
 		}
 	}
 
-	g_imHeartbeatGuard = 0;
+	IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 }
 
 // FUNCTION: XWA 0x590510
@@ -1459,9 +1393,9 @@ int ImWaveOutStart(void) {
 			int retries;
 #endif
 
-			if (!g_imWaveCsInitialized) {
+			if (!IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
 				ImInitializeCriticalSection(&g_imWaveCritSec);
-				g_imWaveCsInitialized = 1;
+				IM_ATOMIC_STORE(g_imWaveCsInitialized, 1);
 			}
 			if (ImTimeGetDevCaps(&caps, 8)) {
 				ImLog("timeGetDevCaps failed. (%d)", 79);
@@ -1533,7 +1467,7 @@ void IM_STDCALL ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_
 	if (IM_ATOMIC_LOAD(g_imDSPaused)) {
 		return;
 	}
-	if (!g_imWaveCsInitialized) {
+	if (!IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
 		return;
 	}
 
@@ -1582,9 +1516,9 @@ void ImWaveOutStop(void) {
 	ImTimeEndPeriod(uPeriod);
 	ImLeaveCriticalSection(&g_imWaveCritSec);
 #endif
-	if (g_imWaveCsInitialized) {
+	if (IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
 		ImDeleteCriticalSection(&g_imWaveCritSec);
-		g_imWaveCsInitialized = 0;
+		IM_ATOMIC_STORE(g_imWaveCsInitialized, 0);
 	}
 }
 

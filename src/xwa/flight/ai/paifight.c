@@ -105,37 +105,34 @@ bool paifight_OrderSlotHasFutureTargets(uint8_t orderSlot, uint8_t regionIdx) {
 	unsigned int orderIndex;
 
 	orderIndex = orderSlot + 4 * regionIdx;
-	if (paifight_HasFutureFgTargets(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.orders[orderIndex]
-										.target1Type,
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.orders[orderIndex]
-										.target1,
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.orders[orderIndex]
-										.target1OrTarget2,
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.orders[orderIndex]
-										.target2Type,
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-										.fg.orders[orderIndex]
-										.target2)) {
+	if (paifight_HasFutureFgTargets(
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[orderIndex]
+				.target1Type,
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1,
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[orderIndex]
+				.target1OrTarget2,
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[orderIndex]
+				.target2Type,
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2)) {
 		return true;
 	}
 
-	if (paifight_HasFutureFgTargets(g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	if (paifight_HasFutureFgTargets(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.orders[orderIndex]
 										.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.orders[orderIndex]
 										.secondaryTargets[XWA_ORDER_TARGET_3],
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.orders[orderIndex]
 										.target3OrTarget4,
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.orders[orderIndex]
 										.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-									g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+									g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 										.fg.orders[orderIndex]
 										.secondaryTargets[XWA_ORDER_TARGET_4])) {
 		return true;
@@ -153,9 +150,7 @@ bool paifight_OrderSlotHasRemainingTargets(uint8_t orderSlot, uint8_t regionIdx)
 	orderIndex = orderSlot + 4 * regionIdx;
 	planId = g_builtinPlanIdByNameIndex
 		[g_orderLeaderBuiltinPlanNameIndex
-			 [g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				  .fg.orders[orderIndex]
-				  .order]];
+			 [g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].order]];
 
 	if (strcmp(g_planTable[planId].name, "disableldr1pln") == 0) {
 		g_paiContext.aiRequireLiveOrderTarget = 1;
@@ -173,36 +168,32 @@ bool paifight_OrderSlotHasRemainingTargets(uint8_t orderSlot, uint8_t regionIdx)
 
 	if (strcmp(g_planTable[planId].name, "inspectldr1pln") == 0) {
 		count = paifight_CountHiddenInspectTargets(
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.target1Type,
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.orders[orderIndex]
-				.target1,
-			(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1,
+			(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.target1OrTarget2,
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.target2Type,
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-				.fg.orders[orderIndex]
-				.target2);
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2);
 		if (count == 0xffffu) {
 			count = paifight_CountHiddenInspectTargets(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg.orders[orderIndex]
 					.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg.orders[orderIndex]
 					.secondaryTargets[XWA_ORDER_TARGET_3],
-				(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg.orders[orderIndex]
 					.target3OrTarget4,
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg.orders[orderIndex]
 					.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-				g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					.fg.orders[orderIndex]
 					.secondaryTargets[XWA_ORDER_TARGET_4]);
 		}
@@ -214,34 +205,28 @@ bool paifight_OrderSlotHasRemainingTargets(uint8_t orderSlot, uint8_t regionIdx)
 	}
 
 	count = paifight_CountRemainingOrderTargets(
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target1Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1,
-		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1,
+		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target1OrTarget2,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target2Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target2);
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2);
 	if (count == 0xffffu) {
 		count = paifight_CountRemainingOrderTargets(
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.secondaryTargets[XWA_ORDER_TARGET_3],
-			(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.target3OrTarget4,
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				.fg.orders[orderIndex]
 				.secondaryTargets[XWA_ORDER_TARGET_4]);
 	}
@@ -315,8 +300,7 @@ int16_t paifight_CountHiddenInspectTargets(uint16_t target1Type, uint16_t target
 			objectIdx = (uint16_t)regionBase;
 			while ((uint32_t)objectIdx < regionCraftEnd) {
 				if (g_objectTable[objectIdx].objectType != OBJ_None &&
-					g_objectTable[objectIdx].flightGroupIdx !=
-						g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+					g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
 					int matchesTarget1;
 					int matchesTarget2;
 
@@ -365,7 +349,7 @@ int16_t paifight_FindNearestUninspectedOrderTarget(uint16_t target1Type, uint16_
 	for (objectIdx = (uint16_t)g_activeRegionObjectSlotStart; objectIdx < g_activeRegionCraftObjectSlotEnd;
 		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
-			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
 			int matchesTarget1;
 			int matchesTarget2;
 
@@ -411,37 +395,31 @@ int16_t paifight_FindInspectOrderTargetFromOrder(uint8_t orderSlot, uint8_t regi
 
 	orderIndex = orderSlot + 4 * regionIdx;
 	result = paifight_FindNearestUninspectedOrderTarget(
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target1Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1,
-		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1,
+		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target1OrTarget2,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target2Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target2);
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2Type,
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2);
 	if (result != -1) {
 		return result;
 	}
 
 	return paifight_FindNearestUninspectedOrderTarget(
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargets[XWA_ORDER_TARGET_3],
-		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target3OrTarget4,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargets[XWA_ORDER_TARGET_4]);
 }
@@ -475,7 +453,7 @@ int16_t paifight_CountRemainingOrderTargets(uint16_t target1Type, uint16_t targe
 
 			object = &g_objectTable[objectIdx];
 			if (object->objectType != OBJ_None &&
-				object->flightGroupIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+				object->flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
 				int matchesTarget1;
 				int matchesTarget2;
 
@@ -910,38 +888,34 @@ int16_t paifight_FindAttackerOfOrderTargetFromOrder(uint8_t orderSlot, uint8_t r
 	int16_t result;
 
 	orderIndex = orderSlot + 4 * regionIdx;
-	target2 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target2;
-	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target2Type;
-	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2;
+	target2Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2Type;
+	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					   .fg.orders[orderIndex]
 					   .target1OrTarget2;
-	target1 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1;
-	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target1Type;
+	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1;
+	target1Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1Type;
 	result = paifight_FindNearestAttackerOfMatchingTarget(target1Type, target1, targetOrMode, target2Type,
 														  target2);
 	if (result != -1) {
 		return result;
 	}
 
-	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				  .fg.orders[orderIndex]
 				  .secondaryTargets[XWA_ORDER_TARGET_4];
-	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[orderIndex]
 					  .secondaryTargetTypes[XWA_ORDER_TARGET_4];
-	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					   .fg.orders[orderIndex]
 					   .target3OrTarget4;
-	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				  .fg.orders[orderIndex]
 				  .secondaryTargets[XWA_ORDER_TARGET_3];
-	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[orderIndex]
 					  .secondaryTargetTypes[XWA_ORDER_TARGET_3];
 	return paifight_FindNearestAttackerOfMatchingTarget(target1Type, target1, targetOrMode, target2Type,
@@ -1018,7 +992,7 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 	objectIdx = (uint16_t)g_activeRegionObjectSlotStart;
 	while ((uint32_t)objectIdx < g_activeRegionCraftObjectSlotEnd) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
-			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx &&
+			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
 			paifight_ObjectMatchesTargetPairKeepFirst(objectIdx, target1Type, target1, targetOrMode,
 													  target2Type, target2) &&
 			objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
@@ -1066,7 +1040,7 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 
 		object = &g_objectTable[objectIdx];
 		if (object->objectType != OBJ_None &&
-			object->flightGroupIdx != g_paiContext.curOrderCoord.fields.flightGroupIdx &&
+			object->flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
 			paifight_ObjectMatchesTargetPair(objectIdx, target1Type, target1, targetOrMode, target2Type,
 											 target2) &&
 			objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
@@ -1148,37 +1122,35 @@ int16_t paifight_FindAttackOrderTargetFromOrder(uint8_t orderSlot, uint8_t regio
 
 	orderIndex = orderSlot + 4 * regionIdx;
 	result = paifight_FindNearestAttackOrderTarget(
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target1Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1,
-		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1,
+		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target1OrTarget2,
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target2Type,
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-			.fg.orders[orderIndex]
-			.target2);
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2);
 	if (result != -1) {
 		return result;
 	}
 
 	return paifight_FindNearestAttackOrderTarget(
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargets[XWA_ORDER_TARGET_3],
-		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.target3OrTarget4,
-		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		(MissionTriggerVariableType)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[orderIndex]
 			.secondaryTargets[XWA_ORDER_TARGET_4]);
 }
@@ -1208,7 +1180,7 @@ bool paifight_OrderSlotCanTarget(uint8_t orderSlot, uint8_t regionIdx) {
 	const char* planName;
 	int16_t targetObjIdx;
 
-	order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	order = &g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				 .fg.orders[4 * regionIdx + orderSlot];
 	planId = g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order->order]];
 	planName = g_planTable[planId].name;
@@ -1400,37 +1372,33 @@ uint16_t paifight_FindEscortLeaderTargetFromOrder(uint8_t orderSlot, uint8_t reg
 	uint16_t result;
 
 	orderIndex = orderSlot + 4 * regionIdx;
-	target2 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target2;
-	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target2Type;
-	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2;
+	target2Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2Type;
+	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					   .fg.orders[orderIndex]
 					   .target1OrTarget2;
-	target1 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1;
-	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target1Type;
+	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1;
+	target1Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1Type;
 	result = paifight_FindNearestEscortLeaderTarget(target1Type, target1, targetOrMode, target2Type, target2);
 	if (result != 0xffffu) {
 		return result;
 	}
 
-	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				  .fg.orders[orderIndex]
 				  .secondaryTargets[XWA_ORDER_TARGET_4];
-	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[orderIndex]
 					  .secondaryTargetTypes[XWA_ORDER_TARGET_4];
-	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	targetOrMode = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					   .fg.orders[orderIndex]
 					   .target3OrTarget4;
-	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 				  .fg.orders[orderIndex]
 				  .secondaryTargets[XWA_ORDER_TARGET_3];
-	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[orderIndex]
 					  .secondaryTargetTypes[XWA_ORDER_TARGET_3];
 	return paifight_FindNearestEscortLeaderTarget(target1Type, target1, targetOrMode, target2Type, target2);
@@ -1473,16 +1441,16 @@ char paifight_scanfortargetorder(void) {
 			strcmp(g_planTable[planId].name, "followtarget1pln") == 0 ||
 			strcmp(g_planTable[planId].name, "kamikaze1pln") == 0) {
 			targetObjIdx = (uint16_t)paifight_FindAttackOrderTargetFromOrder(
-				g_paiContext.curOrderCoord.fields.orderSlot, g_paiContext.curOrderCoord.fields.regionIdx);
+				g_paiContext.curOrderCoord.orderSlot, g_paiContext.curOrderCoord.regionIdx);
 		} else if (strcmp(g_planTable[planId].name, "capescortersldr1pln") == 0) {
-			targetObjIdx = paifight_FindEscortLeaderTargetFromOrder(
-				g_paiContext.curOrderCoord.fields.orderSlot, g_paiContext.curOrderCoord.fields.regionIdx);
+			targetObjIdx = paifight_FindEscortLeaderTargetFromOrder(g_paiContext.curOrderCoord.orderSlot,
+																	g_paiContext.curOrderCoord.regionIdx);
 		} else if (strcmp(g_planTable[planId].name, "inspectldr1pln") == 0) {
 			targetObjIdx = (uint16_t)paifight_FindInspectOrderTargetFromOrder(
-				g_paiContext.curOrderCoord.fields.orderSlot, g_paiContext.curOrderCoord.fields.regionIdx);
+				g_paiContext.curOrderCoord.orderSlot, g_paiContext.curOrderCoord.regionIdx);
 		} else {
 			targetObjIdx = (uint16_t)paifight_FindAttackerOfOrderTargetFromOrder(
-				g_paiContext.curOrderCoord.fields.orderSlot, g_paiContext.curOrderCoord.fields.regionIdx);
+				g_paiContext.curOrderCoord.orderSlot, g_paiContext.curOrderCoord.regionIdx);
 		}
 
 		if (targetObjIdx != 0xffffu) {
@@ -1508,40 +1476,34 @@ char paifight_checkescortorder(void) {
 
 	g_paiContext.aiController->escortTargetFG = -1;
 
-	orderIndex =
-		g_paiContext.curOrderCoord.fields.orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx;
-	target2 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target2;
-	target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target2Type;
-	targetRelationOp = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+	orderIndex = g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx;
+	target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2;
+	target2Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target2Type;
+	targetRelationOp = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						   .fg.orders[orderIndex]
 						   .target1OrTarget2;
-	target1 =
-		g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.orders[orderIndex].target1;
-	target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					  .fg.orders[orderIndex]
-					  .target1Type;
+	target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1;
+	target1Type =
+		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.orders[orderIndex].target1Type;
 	if (paifight_searchforclosestingroup(target1Type, target1, targetRelationOp, target2Type, target2) !=
 		-1) {
 		g_paiContext.aiController->escortTargetFG = (char)g_aiEscortCandidateFgIdx;
 	} else {
-		fallbackOrderIndex =
-			g_paiContext.curOrderCoord.fields.orderSlot + 4 * g_paiContext.curOrderCoord.fields.regionIdx;
-		target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		fallbackOrderIndex = g_paiContext.curOrderCoord.orderSlot + 4 * g_paiContext.curOrderCoord.regionIdx;
+		target2 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[fallbackOrderIndex]
 					  .secondaryTargets[XWA_ORDER_TARGET_4];
-		target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		target2Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						  .fg.orders[fallbackOrderIndex]
 						  .secondaryTargetTypes[XWA_ORDER_TARGET_4];
-		targetRelationOp = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		targetRelationOp = (int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							   .fg.orders[fallbackOrderIndex]
 							   .target3OrTarget4;
-		target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		target1 = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 					  .fg.orders[fallbackOrderIndex]
 					  .secondaryTargets[XWA_ORDER_TARGET_3];
-		target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+		target1Type = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 						  .fg.orders[fallbackOrderIndex]
 						  .secondaryTargetTypes[XWA_ORDER_TARGET_3];
 		if (paifight_searchforclosestingroup(target1Type, target1, targetRelationOp, target2Type, target2) !=
@@ -1585,7 +1547,7 @@ char paifight_coverleaderorder(void) {
 
 								candidateObject = &g_objectTable[slotObjIdx];
 								if (candidateObject->flightGroupIdx ==
-									g_paiContext.curOrderCoord.fields.flightGroupIdx) {
+									g_paiContext.curOrderCoord.flightGroupIdx) {
 									CraftData* candidateCraft;
 
 									candidateCraft = candidateObject->mobj->pCraft;
@@ -1646,11 +1608,10 @@ char paifight_escorttargetorder(void) {
 		}
 
 		escortTargetFG = (uint8_t)g_paiContext.aiController->escortTargetFG;
-		switch (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					.fg
-					.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-							g_paiContext.curOrderCoord.fields.orderSlot]
-					.variable2) {
+		switch (
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+				.variable2) {
 			case 0:
 				rangeLimit = 0x40000u;
 				break;
@@ -2002,57 +1963,57 @@ char paifight_gunneroffenseorder(void) {
 
 				if (state.candidateSetsNeedBuild == 1) {
 					paifight_BuildGunnerTargetCandidateSet(
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1Type,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1,
-						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1OrTarget2,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target2Type,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target2,
 						0);
 					paifight_BuildGunnerTargetCandidateSet(
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.secondaryTargets[XWA_ORDER_TARGET_3],
-						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target3OrTarget4,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.secondaryTargets[XWA_ORDER_TARGET_4],
 						1u);
 					currentCraft = g_curCraft;
@@ -2111,30 +2072,30 @@ char paifight_gunneroffenseorder(void) {
 					int16_t targetObjIdx;
 
 					targetObjIdx = paifight_FindNearestGunnerTargetInCandidateSet(
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1Type,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1,
-						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target1OrTarget2,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target2Type,
-						g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+						g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 							.fg
-							.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-									g_paiContext.curOrderCoord.fields.orderSlot]
+							.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+									g_paiContext.curOrderCoord.orderSlot]
 							.target2,
 						0);
 					if (targetObjIdx != -1) {
@@ -2147,30 +2108,30 @@ char paifight_gunneroffenseorder(void) {
 						}
 					} else {
 						targetObjIdx = paifight_FindNearestGunnerTargetInCandidateSet(
-							g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.secondaryTargetTypes[XWA_ORDER_TARGET_3],
-							g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.secondaryTargets[XWA_ORDER_TARGET_3],
-							(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							(int16_t)g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.target3OrTarget4,
-							g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.secondaryTargetTypes[XWA_ORDER_TARGET_4],
-							g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+							g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg
-								.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-										g_paiContext.curOrderCoord.fields.orderSlot]
+								.orders[4 * g_paiContext.curOrderCoord.regionIdx +
+										g_paiContext.curOrderCoord.orderSlot]
 								.secondaryTargets[XWA_ORDER_TARGET_4],
 							1);
 						if (targetObjIdx != -1) {
@@ -2187,8 +2148,7 @@ char paifight_gunneroffenseorder(void) {
 					int16_t attackerObjIdx;
 
 					attackerObjIdx = paifight_FindAttackerOfOrderTargetFromOrder(
-						g_paiContext.curOrderCoord.fields.orderSlot,
-						g_paiContext.curOrderCoord.fields.regionIdx);
+						g_paiContext.curOrderCoord.orderSlot, g_paiContext.curOrderCoord.regionIdx);
 					if (attackerObjIdx != -1) {
 						craft = paifight_AssignGunnerTurretTarget(state.laserSlot, attackerObjIdx);
 					}
@@ -2628,10 +2588,9 @@ char paifight_fightershootorder(void) {
 
 #ifdef XWA_MODERN
 	/* With laser ranges in the mod, the range follows the flight group's rank. */
-	if (!XwaAiAttack_LaserRange(
-			g_paiContext.aiObjIdx,
-			g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.groupAI,
-			&maxLaserRange)) {
+	if (!XwaAiAttack_LaserRange(g_paiContext.aiObjIdx,
+								g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI,
+								&maxLaserRange)) {
 		maxLaserRange = g_aiFighterShootMaxRangeBySkill[g_paiContext.aiSkillTier];
 	}
 #else
@@ -2876,9 +2835,9 @@ char paifight_fightershootorder(void) {
 	if (strcmp(plan->name, "capfreeldr1pln") == 0) {
 		const XwaOrder* order;
 
-		order = &g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
-					 .fg.orders[4 * g_paiContext.curOrderCoord.fields.regionIdx +
-								g_paiContext.curOrderCoord.fields.orderSlot];
+		order =
+			&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
 		if (order->variable3 == 1) {
 			acceptAnyWarhead = 1;
 		} else if (order->variable3 == 2) {
@@ -3533,10 +3492,8 @@ char paifight_gunnerselfdefenseorder(void) {
 		if (craft->cmTypeId == 1) {
 			if (craft->chaffActiveTimer == 0) {
 				craft->chaffActiveTimer = 10;
-				if (g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.status1 !=
-						21 &&
-					g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx].fg.status2 !=
-						21) {
+				if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status1 != 21 &&
+					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.status2 != 21) {
 					--g_curCraft->cmAmmoCount;
 				}
 			}

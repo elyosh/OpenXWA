@@ -1847,28 +1847,6 @@ void FlightPalette_SetRange(RgbTriplet* rgbTriples, int startIdx, uint16_t count
 	}
 }
 
-static __inline uint16_t FlightPalette_PackRgb565(const RgbTriplet* colors, uint8_t colorIndex) {
-	const RgbTriplet* volatile color;
-	uint16_t packedColor;
-
-	color = &colors[colorIndex];
-	packedColor = (uint16_t)(((color->r >> 1) << 11) | (color->g << 5) | (color->b >> 1));
-	return packedColor;
-}
-
-static __inline uint16_t FlightPalette_PackRgb555(uint8_t red, uint8_t green, uint8_t blue) {
-	uint16_t bluePart;
-	uint16_t redGreen;
-
-	redGreen = (uint16_t)green & 0x7feu;
-	bluePart = red & 0x3eu;
-	bluePart <<= 5;
-	redGreen |= bluePart;
-	bluePart = blue >> 1;
-	bluePart &= 0x7fffu;
-	return (uint16_t)((redGreen << 4) | bluePart);
-}
-
 // FUNCTION: XWA 0x4D2210
 void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int startIndex, int count) {
 	int remaining;
@@ -1883,8 +1861,6 @@ void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int star
 	uint8_t r;
 	uint8_t g;
 	uint8_t b;
-	RgbTriplet colors[1];
-	uint8_t colorIndex;
 	uint8_t lowChannel;
 	uint8_t offsetChannel;
 	uint8_t inverseOffsetChannel;
@@ -1894,22 +1870,18 @@ void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int star
 
 		endIndex = startIndex + count;
 		if (startIndex < endIndex) {
-			uint8_t* srcGreen;
+			RgbTriplet* src;
 
 			dst = &dst16[startIndex];
+			src = &srcRgb[startIndex];
 			remaining = endIndex - startIndex;
-			srcGreen = &srcRgb[startIndex].g;
 			do {
 				if (!Display_IsPixelFormat555()) {
-					colors[0].r = srcGreen[-1];
-					colors[0].g = srcGreen[0];
-					colors[0].b = srcGreen[1];
-					colorIndex = 0;
-					*dst = FlightPalette_PackRgb565(colors, colorIndex);
+					*dst = (uint16_t)(((src->r >> 1) << 11) | (src->g << 5) | (src->b >> 1));
 				} else {
-					*dst = FlightPalette_PackRgb555(srcGreen[-1], srcGreen[0], srcGreen[1]);
+					*dst = (uint16_t)((((src->g & 0x7fe) | ((src->r & 0x3e) << 5)) << 4) | (src->b >> 1));
 				}
-				srcGreen += 3;
+				++src;
 				++dst;
 				--remaining;
 			} while (remaining != 0);
@@ -2034,13 +2006,9 @@ void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int star
 		}
 
 		if (!Display_IsPixelFormat555()) {
-			colors[0].r = r;
-			colors[0].g = g;
-			colors[0].b = b;
-			colorIndex = 0;
-			*dst = FlightPalette_PackRgb565(colors, colorIndex);
+			*dst = (uint16_t)(((r >> 1) << 11) | (g << 5) | (b >> 1));
 		} else {
-			*dst = FlightPalette_PackRgb555(r, g, b);
+			*dst = (uint16_t)((((g & 0x7fe) | ((r & 0x3e) << 5)) << 4) | (b >> 1));
 		}
 		srcByte += 3;
 		++dst;

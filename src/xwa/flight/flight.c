@@ -322,7 +322,7 @@ uint8_t g_dormantFlightRegionSessionEarlyReturnFlag;
 // GLOBAL: XWA 0x7D4B64
 uint16_t g_unusedFlightSimStepScaleWordMirror;
 // GLOBAL: XWA 0x6343E8
-FlightCraftModelIndex g_curCraftModelIndex;
+uint16_t g_curCraftModelIndex = 0;
 // GLOBAL: XWA 0x76E5A8
 int g_flightNetClockProbeTimestamp;
 // GLOBAL: XWA 0x76E5B0
@@ -334,15 +334,11 @@ int g_flightNetWorldStateAckReceivedFlag;
 // GLOBAL: XWA 0x8C1604
 int g_singleObjectUpdateOverrideIdx = -1;
 // GLOBAL: XWA 0x7CAB50
-uint32_t g_unusedForceFeedbackPrevSpeedSnapshotLo;
+FlightForceFeedbackSpeedSnapshot g_unusedForceFeedbackPrevSpeedSnapshot;
 // GLOBAL: XWA 0x7CAB40
 FlightForceFeedbackSpeedSnapshot g_forceFeedbackLocalSpeedSnapshot;
-// GLOBAL: XWA 0x7CAB44
-uint32_t g_forceFeedbackLocalSpeedSnapshotHigh;
 // GLOBAL: XWA 0x91094E
 uint8_t g_unusedFlightAction140ToggleFlag;
-// GLOBAL: XWA 0x7CAB54
-uint32_t g_unusedForceFeedbackPrevSpeedSnapshotHigh;
 // GLOBAL: XWA 0x771220
 uint32_t g_worldChecksum[16];
 // GLOBAL: XWA 0x770ED8
@@ -2450,7 +2446,7 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 #ifdef XWA_MODERN
 	int fromKeyboard;
 #else
-	volatile int joystickButtons;
+	int joystickButtons;
 #endif
 
 	if ((playerIdxOrSentinel == g_localPlayer || playerIdxOrSentinel == -2) && g_inHangarReady != 0 &&
@@ -2465,9 +2461,6 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 		throttleRaw = 0;
 #endif
 		axisR = 0;
-#ifndef XWA_MODERN
-		joystickButtons = 0;
-#endif
 		keyMods = 0;
 #ifdef XWA_MODERN
 		/* The keyboard bindings, the controllers and the mouse. They are read
@@ -2513,7 +2506,7 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 			int keyModAlt2;
 			int keyModAlt3;
 			int hatMasks[4];
-			int filteredMask;
+			int previousMask;
 			unsigned int i;
 
 			keyModAlt2 = 0;
@@ -2522,6 +2515,7 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 			hatMasks[1] = 0;
 			hatMasks[2] = 0;
 			hatMasks[3] = 0;
+			previousMask = g_controlMask;
 			buttonBit = 1;
 
 			for (buttonIdx = 0; buttonIdx < 20u; ++buttonIdx) {
@@ -2552,7 +2546,7 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 							break;
 					}
 
-					if ((g_controlMask & buttonBit) == 0) {
+					if ((previousMask & buttonBit) == 0) {
 						if (key != 0) {
 							joystickButtons &= ~buttonBit;
 						} else {
@@ -2564,14 +2558,12 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 				buttonBit <<= 1;
 			}
 
-			filteredMask = joystickButtons;
 			g_controlMask = joystickButtons;
 			for (i = 0; i < 4u; ++i) {
 				if (hatMasks[i] != 0) {
-					filteredMask &= ~hatMasks[i];
+					g_controlMask &= ~hatMasks[i];
 				}
 			}
-			g_controlMask = filteredMask;
 			keyMods = keyModAlt2 + 2 * keyModAlt3;
 		}
 
@@ -5021,7 +5013,7 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 					uint8_t order;
 					pai_setupcraftcontext(objIdx);
 					g_curCraft = craft;
-					aiRegion = g_paiContext.curOrderCoord.fields.regionIdx;
+					aiRegion = g_paiContext.curOrderCoord.regionIdx;
 					slot = 0;
 					while (slot < 4 &&
 						   g_paiContext.aiController->orderScratch.completionState[aiRegion][slot])
@@ -5033,7 +5025,7 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 							++completedSlot;
 						slot = 0;
 					}
-					order = g_missionFlightGroups[g_paiContext.curOrderCoord.fields.flightGroupIdx]
+					order = g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 								.fg.orders[slot + 4 * aiRegion]
 								.order;
 					g_paiContext.aiController->currentPlanId =
@@ -5255,9 +5247,8 @@ void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allo
 		uint16_t oldRemainder;
 
 #ifdef XWA_MODERN
-		const uint16_t accelRate =
-			(uint16_t)XwaStatsProfiles_Value((unsigned int)objectIdx, XWA_STATS_ACCELERATION,
-											 g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].accelRate);
+		const uint16_t accelRate = (uint16_t)XwaStatsProfiles_Value(
+			(unsigned int)objectIdx, XWA_STATS_ACCELERATION, g_modelDefs[g_curCraftModelIndex].accelRate);
 
 		step = (uint16_t)MATH2_fraction(accelRate, 0x4000u);
 		if (step == 0) {
@@ -5265,14 +5256,12 @@ void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allo
 		}
 		step += (uint16_t)MATH2_fraction((uint16_t)(accelRate - step), (uint16_t)fracQ16);
 #else
-		step =
-			(uint16_t)MATH2_fraction(g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].accelRate, 0x4000u);
+		step = (uint16_t)MATH2_fraction(g_modelDefs[g_curCraftModelIndex].accelRate, 0x4000u);
 		if (step == 0) {
 			step = 1;
 		}
-		step += (uint16_t)MATH2_fraction(
-			(uint16_t)(g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].accelRate - step),
-			(uint16_t)fracQ16);
+		step += (uint16_t)MATH2_fraction((uint16_t)(g_modelDefs[g_curCraftModelIndex].accelRate - step),
+										 (uint16_t)fracQ16);
 #endif
 		mobj = g_objectTable[objectIdx].mobj;
 		if (mobj->pCraft->slamActive != 0) {
@@ -5310,9 +5299,8 @@ void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allo
 		uint16_t oldRemainder;
 
 #ifdef XWA_MODERN
-		const uint16_t decelRate =
-			(uint16_t)XwaStatsProfiles_Value((unsigned int)objectIdx, XWA_STATS_DECELERATION,
-											 g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].decelRate);
+		const uint16_t decelRate = (uint16_t)XwaStatsProfiles_Value(
+			(unsigned int)objectIdx, XWA_STATS_DECELERATION, g_modelDefs[g_curCraftModelIndex].decelRate);
 
 		step = (uint16_t)MATH2_fraction(decelRate, 0x4000u);
 		if (step == 0) {
@@ -5320,14 +5308,12 @@ void Flight_SlewObjectSpeedTowardTarget(int objectIdx, int targetSpeed, int allo
 		}
 		step += (uint16_t)MATH2_fraction((uint16_t)(decelRate - step), (uint16_t)(0xffffu - fracQ16));
 #else
-		step =
-			(uint16_t)MATH2_fraction(g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].decelRate, 0x4000u);
+		step = (uint16_t)MATH2_fraction(g_modelDefs[g_curCraftModelIndex].decelRate, 0x4000u);
 		if (step == 0) {
 			step = 1;
 		}
-		step += (uint16_t)MATH2_fraction(
-			(uint16_t)(g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].decelRate - step),
-			(uint16_t)(0xffffu - fracQ16));
+		step += (uint16_t)MATH2_fraction((uint16_t)(g_modelDefs[g_curCraftModelIndex].decelRate - step),
+										 (uint16_t)(0xffffu - fracQ16));
 #endif
 
 		speedDelta = -speedDelta;
@@ -5708,7 +5694,7 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 		   vector as dirty. */
 		Flight_ModernApplyAiTurn(slot, g_gameTime + (uint16_t)savedElapsedTicks);
 #endif
-		g_curCraftModelIndex.words[0] = g_curCraft->modelDefIndex;
+		g_curCraftModelIndex = g_curCraft->modelDefIndex;
 		playerOwnerIdx = g_objectTable[slot].playerOwnerIdx;
 		aiDriven = playerOwnerIdx == -1 || g_players[playerOwnerIdx].aiControlledFlag;
 
@@ -5893,8 +5879,8 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 						if (g_curCraft->aiFlight.enterFlag == 0 || g_curCraft->aiFlight.enterFlag == 4) {
 							int16_t bank;
 
-							bank = (int16_t)MATH2_fraction(
-								turnStep, g_modelDefs[(uint16_t)g_curCraftModelIndex.packed].autoBankFactor);
+							bank = (int16_t)MATH2_fraction(turnStep,
+														   g_modelDefs[g_curCraftModelIndex].autoBankFactor);
 							if (targetDelta < 0x8000u) {
 								g_objectTable[slot].roll = (uint16_t)(g_objectTable[slot].roll - bank);
 								if ((g_objectTable[slot].genusId == GENUS_Starship ||
@@ -5983,7 +5969,7 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 				}
 
 				if (g_players[g_localPlayer].objectIndex == slot) {
-					g_forceFeedbackLocalSpeedSnapshot.words[0] = targetSpeed;
+					g_forceFeedbackLocalSpeedSnapshot.targetSpeed = targetSpeed;
 				}
 				if (targetSpeed < g_objectTable[slot].mobj->speed) {
 					uint32_t speedDelta;
@@ -13085,7 +13071,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			pitchTargetLocal = -pitchTargetLocal;
 		}
 
-		g_forceFeedbackLocalSpeedSnapshot.words[1] = (uint16_t)rollTarget;
+		g_forceFeedbackLocalSpeedSnapshot.rollTarget = (uint16_t)rollTarget;
 		if (seatIdx == -1 && ((craft->workingSubsystems & 0x20) == 0 ||
 							  (craft->beamEffectAccum[1] && !craft->chaffActiveTimer))) {
 			yawTarget = 0;

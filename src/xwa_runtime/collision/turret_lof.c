@@ -286,7 +286,7 @@ static void TurretLof_FillSample(const TurretLofMap* map, OptimizedPolyObject* m
 static TurretLofMap* TurretLof_Map(unsigned int objectType, int selector, int skippedMesh,
 								   const int hardpoint[3], const OptimizedPolyObject* model,
 								   const XwaSweepCullEntry* entry) {
-	const MemoryHandle modelHandle = g_loadedModels.byObjectType[objectType];
+	const MemoryHandle modelHandle = g_loadedModels[objectType];
 	TurretLofMap* map = NULL;
 	uint32_t hash;
 	unsigned int probe;
@@ -538,7 +538,7 @@ int XwaTurretLof_Check(uint16_t objIdx, const int hardpoint[3]) {
 		/* The sweep also runs from the auxiliary hardpoints. */
 		return collide_CheckSweptModelCollision(objIdx, objIdx);
 	}
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	if (modelHandle == 0) {
 		return collide_CheckSweptModelCollision(objIdx, objIdx);
 	}

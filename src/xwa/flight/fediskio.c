@@ -178,11 +178,6 @@ static const uint8_t g_modelDefSpecialHardpointAction[21] = {
 	0, 12, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12, 12, 12, 12, 12, 11,
 };
 
-typedef union ModelDefLocalOutputBuffer {
-	char debugText[2048];
-	int floatXStorage[512];
-} ModelDefLocalOutputBuffer;
-
 // GLOBAL: XWA 0x5B30E0
 const uint8_t g_optHardpointWeaponGroupKindByType[40] = {
 #include "xwa/flight/hardpoint_weapon_kinds.inc"
@@ -233,8 +228,10 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 	int meshCount;
 	int meshIndex;
 	int floatCount;
-	ModelDefLocalOutputBuffer outputBuffer;
-	int floatZAndNegY[512];
+	char debugText[1024];
+	int floatX[256];
+	int floatZ[256];
+	int floatNegY[256];
 	int outY;
 	int outZ;
 	int outX;
@@ -375,9 +372,9 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 			int* floatNegYWrite;
 			int* floatXWrite;
 
-			floatZWrite = &floatZAndNegY[floatCount];
-			floatNegYWrite = &floatZAndNegY[floatCount + 256];
-			floatXWrite = &outputBuffer.floatXStorage[floatCount + 256];
+			floatZWrite = &floatZ[floatCount];
+			floatNegYWrite = &floatNegY[floatCount];
+			floatXWrite = &floatX[floatCount];
 			for (hardpointIndex = 0; hardpointIndex < hardpointCount; ++hardpointIndex) {
 				uint16_t handled;
 
@@ -485,9 +482,9 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 									.z = outZ;
 								++g_modelDefs[modelEntryIdx].jammingPointCount;
 							} else {
-								sprintf(outputBuffer.debugText,
-										"ERROR:  Species %i has over %i jamming points.\r\n", modelSlot, 8);
-								g_OutputDebugStringA(outputBuffer.debugText);
+								sprintf(debugText, "ERROR:  Species %i has over %i jamming points.\r\n",
+										modelSlot, 8);
+								g_OutputDebugStringA(debugText);
 							}
 							handled = 1;
 							break;
@@ -853,10 +850,10 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 				}
 				g_modelFloatHardpointDataHandles[modelSlot] = handle;
 				floatHardpoints = (ModelFloatHardpoint*)Memory_LockHandle(handle);
-				floatZRead = floatZAndNegY;
+				floatZRead = floatZ;
 				for (i = 0; i < floatCount; ++i) {
-					floatHardpoints->x = outputBuffer.floatXStorage[i + 256];
-					floatHardpoints->negY = floatZAndNegY[i + 256];
+					floatHardpoints->x = floatX[i];
+					floatHardpoints->negY = floatNegY[i];
 					floatHardpoints->z = *floatZRead++;
 					++floatHardpoints;
 				}
@@ -882,11 +879,11 @@ void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {
 	int meshIndex;
 	int meshIndexCounter;
 
-	loadedModelHandle = g_loadedModels.byObjectType[modelSlot];
+	loadedModelHandle = g_loadedModels[modelSlot];
 	exteriorModel = g_exteriorModel;
 	if (exteriorModel != 0) {
 		g_drawingOwnCraft = 1;
-		g_loadedModels.byObjectType[modelSlot] = exteriorModel;
+		g_loadedModels[modelSlot] = exteriorModel;
 	}
 
 	g_exteriorEngineGlowCount = 0;
@@ -925,7 +922,7 @@ void FeDiskIo_LoadExteriorGlowEmitters(unsigned int modelSlot) {
 		uint16_t restoreModelHandle;
 
 		restoreModelHandle = loadedModelHandle;
-		g_loadedModels.byObjectType[modelSlot] = restoreModelHandle;
+		g_loadedModels[modelSlot] = restoreModelHandle;
 	}
 	g_drawingOwnCraft = 0;
 }
@@ -937,8 +934,8 @@ void FeDiskIo_LoadCockpitGlowEmitters(unsigned int modelSlot) {
 	uint16_t meshIndex;
 
 	g_cockpitViewActive = 1;
-	loadedModelHandle = g_loadedModels.byObjectType[modelSlot];
-	g_loadedModels.byObjectType[modelSlot] = g_cockpitModel;
+	loadedModelHandle = g_loadedModels[modelSlot];
+	g_loadedModels[modelSlot] = g_cockpitModel;
 
 	g_cockpitEngineGlowCount = 0;
 	g_cockpitSparkHardpointCount = 0;
@@ -996,7 +993,7 @@ void FeDiskIo_LoadCockpitGlowEmitters(unsigned int modelSlot) {
 		}
 	}
 
-	g_loadedModels.byObjectType[modelSlot] = loadedModelHandle;
+	g_loadedModels[modelSlot] = loadedModelHandle;
 	g_cockpitViewActive = 0;
 }
 
@@ -1736,22 +1733,21 @@ void FeDiskIo_FreeModelResources(void) {
 	FeDiskIo_FreeGlobalBuffers();
 
 	for (objectType = 0; objectType < XWA_LOADED_MODEL_COUNT; ++objectType) {
-		if (g_loadedModels.byObjectType[objectType] != 0) {
+		if (g_loadedModels[objectType] != 0) {
 			int duplicateObjectType;
 
 			for (duplicateObjectType = objectType + 1; duplicateObjectType < XWA_LOADED_MODEL_COUNT;
 				 ++duplicateObjectType) {
-				if (g_loadedModels.byObjectType[duplicateObjectType] ==
-					g_loadedModels.byObjectType[objectType]) {
+				if (g_loadedModels[duplicateObjectType] == g_loadedModels[objectType]) {
 					g_objectTypes[duplicateObjectType].curTexLevel = NULL;
-					g_loadedModels.byObjectType[duplicateObjectType] = 0;
+					g_loadedModels[duplicateObjectType] = 0;
 					g_objectTypes[duplicateObjectType].texLevels = NULL;
 				}
 			}
 
-			OptModel_FreeHandle(g_loadedModels.byObjectType[objectType]);
+			OptModel_FreeHandle(g_loadedModels[objectType]);
 			g_objectTypes[objectType].curTexLevel = NULL;
-			g_loadedModels.byObjectType[objectType] = 0;
+			g_loadedModels[objectType] = 0;
 #ifdef XWA_MODERN
 			/* The original writes
 			   g_objectTypes[XWA_LOADED_MODEL_COUNT].texLevels here, because
@@ -3537,7 +3533,7 @@ void FeDiskIo_LoadResources(void) {
 
 	modelInfo = g_objectTypes;
 	memset(g_modelFloatHardpointDataHandles, 0, sizeof(g_modelFloatHardpointDataHandles));
-	memset(&g_loadedModels, 0, sizeof(g_loadedModels));
+	memset(g_loadedModels, 0, sizeof(g_loadedModels));
 	builtModelCount = 0;
 	remainingObjectTypes = XWA_LOADED_MODEL_COUNT;
 	do {
@@ -3671,7 +3667,7 @@ void FeDiskIo_LoadResources(void) {
 						 g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR)) {
 						g_objectTypes[loadedObjectType].curTexLevel = texLevel;
 						modelIndex = (uint16_t)g_objectTypes[loadedObjectType].modelDefIndex;
-						g_loadedModels.byObjectType[loadedObjectType] = modelHandle;
+						g_loadedModels[loadedObjectType] = modelHandle;
 						if (hasLoadedModel) {
 							FeDiskIo_BuildModelDef(modelIndex, loadedModelSlot);
 							++builtModelCount;
@@ -3719,8 +3715,8 @@ void FeDiskIo_LoadResources(void) {
 								 * FeDiskIo_GetMeshVertexComponentMap. */
 								uint8_t** rootMap;
 
-								model = (OptimizedPolyObject*)Memory_LockHandle(
-									g_loadedModels.byObjectType[loadedObjectType]);
+								model =
+									(OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[loadedObjectType]);
 								OptModel_AdjustOptimizedPolyObjectPointers(model);
 								allocSize = sizeof(*rootMap) * (size_t)model->rootNodeCount;
 								for (rootNodeIdx = 0; rootNodeIdx < model->rootNodeCount; ++rootNodeIdx) {
@@ -3755,7 +3751,7 @@ void FeDiskIo_LoadResources(void) {
 									rootMap[rootNodeIdx] = NULL;
 								}
 								Memory_UnlockHandle(handle);
-								Memory_UnlockHandle(g_loadedModels.byObjectType[loadedObjectType]);
+								Memory_UnlockHandle(g_loadedModels[loadedObjectType]);
 							}
 						}
 					}
@@ -3863,8 +3859,8 @@ static __inline void FeDiskIo_FinalizeCockpitModelLoad(uint16_t objectType) {
 
 		g_flightRenderToFrontend = 1;
 
-		previousSlot0Handle = g_loadedModels.byObjectType[0];
-		g_loadedModels.byObjectType[0] = g_cockpitModel;
+		previousSlot0Handle = g_loadedModels[0];
+		g_loadedModels[0] = g_cockpitModel;
 		meshCount = ModelMesh_GetCount(0);
 		g_cockpitModelMeshCache.meshCount = meshCount;
 		meshIdx = 0;
@@ -3878,7 +3874,7 @@ static __inline void FeDiskIo_FinalizeCockpitModelLoad(uint16_t objectType) {
 		}
 
 		g_flightRenderToFrontend = 0;
-		g_loadedModels.byObjectType[0] = previousSlot0Handle;
+		g_loadedModels[0] = previousSlot0Handle;
 	}
 
 	{
@@ -3899,7 +3895,7 @@ static __inline void FeDiskIo_FinalizeCockpitModelLoad(uint16_t objectType) {
 			g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0];
 #endif
 		if (turretObjectType != 0) {
-			if (g_loadedModels.byObjectType[turretObjectType] != 0) {
+			if (g_loadedModels[turretObjectType] != 0) {
 				g_players[g_localPlayer].cockpitToggleAvailable = 1;
 				return;
 			}
@@ -4023,7 +4019,6 @@ void FeDiskIo_LoadExteriorModel(void) {
 	int localDplayId;
 	int meshCount;
 	int meshIdx;
-	volatile uint16_t* loadedModelSlot0;
 	const char* flightModelsDir;
 	const char* exteriorOptName;
 
@@ -4072,9 +4067,8 @@ load_model:
 		g_exteriorModelLoaded = 1;
 		g_flightRenderToFrontend = 1;
 
-		loadedModelSlot0 = &g_loadedModels.byObjectType[0];
-		previousSlot0Handle = *loadedModelSlot0;
-		g_loadedModels.byObjectType[0] = g_exteriorModel;
+		previousSlot0Handle = g_loadedModels[0];
+		g_loadedModels[0] = g_exteriorModel;
 		meshCount = ModelMesh_GetCount(0);
 		g_exteriorModelMeshCache.meshCount = meshCount;
 		meshIdx = 0;
@@ -4088,7 +4082,7 @@ load_model:
 		}
 
 		g_flightRenderToFrontend = 0;
-		g_loadedModels.byObjectType[0] = previousSlot0Handle;
+		g_loadedModels[0] = previousSlot0Handle;
 	} else {
 		g_exteriorModelLoaded = 0;
 	}

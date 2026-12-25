@@ -1,6 +1,7 @@
 // FLAGS: XWA /O2 /Og- /Oi-
 
 #include "xwa/audio/imuse/imuse.h"
+#include "xwa_runtime/audio/imuse_platform.h"
 #include "xwa_runtime/compat/middleware_crt.h"
 
 #include <string.h>

@@ -326,7 +326,7 @@ int FrontendSound_LoadSoundFile(char* fileName, char* soundName, int create3DFla
 		return 1;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 #ifdef XWA_MODERN
 	buffer = DirectSound_LoadWaveBuffer(g_frontendDirectSound, root, fileName, create3DFlags);
@@ -840,7 +840,7 @@ int FrontendSound_UnloadBufferByName(char* soundName) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	while (FrontendSound_StopOldestVoiceByName(g_frontendSoundBuffers[bufferIndex].name) == 1) {
 	}
@@ -895,7 +895,7 @@ int FrontendSound_PlayUISound(char* soundName, int allowRestartExisting, int loo
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 
 	if (g_frontendActiveVoiceCount == FRONTEND_SOUND_VOICE_COUNT) {
@@ -1087,7 +1087,7 @@ int FrontendSound_StopOldestVoiceByName(char* name) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	stopResult = buffer->lpVtbl->Stop(buffer);
 	buffer->lpVtbl->Release(buffer);

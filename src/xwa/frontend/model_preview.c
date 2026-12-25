@@ -268,9 +268,9 @@ int ModelPreview_FreeResources(void) {
 			g_modelPreviewTexture237Loaded = 0;
 		}
 	}
-	if (g_loadedModels.byObjectType[0]) {
-		OptModel_FreeHandle(g_loadedModels.byObjectType[0]);
-		g_loadedModels.byObjectType[0] = 0;
+	if (g_loadedModels[0]) {
+		OptModel_FreeHandle(g_loadedModels[0]);
+		g_loadedModels[0] = 0;
 	}
 	return 1;
 }
@@ -362,7 +362,7 @@ char ModelPreview_LoadModel(const char* modelName, int craftType) {
 	g_dirLightingEnabled = 1;
 
 	if (!g_modelPreviewOpt) {
-		g_loadedModels.byObjectType[0] = 0;
+		g_loadedModels[0] = 0;
 	}
 
 	strcpy(baseName, modelName);
@@ -395,16 +395,16 @@ char ModelPreview_LoadModel(const char* modelName, int craftType) {
 #endif
 
 	g_loadingModel = 1;
-	if (g_loadedModels.byObjectType[0]) {
-		OptModel_FreeHandle(g_loadedModels.byObjectType[0]);
-		g_loadedModels.byObjectType[0] = 0;
+	if (g_loadedModels[0]) {
+		OptModel_FreeHandle(g_loadedModels[0]);
+		g_loadedModels[0] = 0;
 	}
 	handle = OptModel_LoadHandle(fileName);
 	if (!handle) {
 		g_loadingModel = 0;
 		return 0;
 	}
-	g_loadedModels.byObjectType[0] = handle;
+	g_loadedModels[0] = handle;
 	strcpy(g_modelPreviewOptFileName, baseName);
 	strcat(g_modelPreviewOptFileName, ".opt");
 #ifdef XWA_MODERN
@@ -423,7 +423,7 @@ char ModelPreview_LoadModel(const char* modelName, int craftType) {
 	g_modelPreviewOpt = (OptimizedPolyObject*)Memory_LockHandle(handle);
 	if (!g_modelPreviewOpt) {
 		OptModel_FreeHandle(handle);
-		g_loadedModels.byObjectType[0] = 0;
+		g_loadedModels[0] = 0;
 		g_loadingModel = 0;
 		return 0;
 	}
@@ -517,14 +517,14 @@ char ModelPreview_LoadModel(const char* modelName, int craftType) {
 	if (g_frontendD3DInitialized && g_objectTypes[g_modelPreviewObjectType].modelDefIndex != -1) {
 		OptNode* firstRootNode;
 
-		opt = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[0]);
+		opt = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[0]);
 		OptModel_AdjustOptimizedPolyObjectPointers(opt);
 		rootNodeCount = opt->rootNodeCount;
 		firstRootNode = opt->rootNodes[0];
 		if (firstRootNode->nodeType == OPT_TEXTURE || firstRootNode->nodeType == OPT_TEXTURE_REF) {
 			--rootNodeCount;
 		}
-		Memory_UnlockHandle(g_loadedModels.byObjectType[0]);
+		Memory_UnlockHandle(g_loadedModels[0]);
 		if (rootNodeCount > XWA_CRAFT_MESH_SLOT_COUNT) {
 			rootNodeCount = XWA_CRAFT_MESH_SLOT_COUNT;
 		}
@@ -582,7 +582,7 @@ int ModelPreview_RenderViewport(int x, int y, int width, int height, void* softw
 	float objMatR2Y;
 	float objMatR2Z;
 
-	if (!g_loadedModels.byObjectType[0]) {
+	if (!g_loadedModels[0]) {
 		return 0;
 	}
 
@@ -800,7 +800,7 @@ int ModelPreview_RenderWireframeViewport(int x, int y, int width, int height, in
 	int savedLocalLightsLevel;
 	int traceIndex;
 
-	if (!g_loadedModels.byObjectType[0]) {
+	if (!g_loadedModels[0]) {
 		return 0;
 	}
 

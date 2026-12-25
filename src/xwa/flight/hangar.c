@@ -3257,7 +3257,7 @@ void Hangar_RenderScene(void) {
 					if (objectType == OBJ_None) {
 						continue;
 					}
-					savedModel = g_loadedModels.byObjectType[objectType];
+					savedModel = g_loadedModels[objectType];
 					g_curModelMaxExtent = g_objectTypes[objectType].maxBoundsExtent;
 					g_camRelWorldX = g_objectTable[objectIdx].world_x;
 					g_camRelWorldY = g_objectTable[objectIdx].world_y;
@@ -3279,21 +3279,19 @@ void Hangar_RenderScene(void) {
 											   .turretObjectType[g_players[g_localPlayer].currentSeatIdx - 1];
 #endif
 						if (turretObjectType != 0) {
-							g_loadedModels.byObjectType[objectType] =
-								g_loadedModels.byObjectType[turretObjectType];
+							g_loadedModels[objectType] = g_loadedModels[turretObjectType];
 						} else {
 							HANGAR_OUTPUT_DEBUG_STRING("Can't find cockpit model\n");
 						}
 					} else {
-						g_loadedModels.byObjectType[objectType] = g_cockpitModel;
+						g_loadedModels[objectType] = g_cockpitModel;
 					}
 				} else if (objectIdx == g_players[g_localPlayer].objectIndex &&
 						   g_players[g_localPlayer].viewState.externalCameraActive) {
-					savedModel = g_loadedModels.byObjectType[(uint16_t)g_objectTable[objectIdx].objectType];
+					savedModel = g_loadedModels[(uint16_t)g_objectTable[objectIdx].objectType];
 					g_drawingOwnCraft = 1;
 					if (g_exteriorModelLoaded) {
-						g_loadedModels.byObjectType[(uint16_t)g_objectTable[objectIdx].objectType] =
-							g_exteriorModel;
+						g_loadedModels[(uint16_t)g_objectTable[objectIdx].objectType] = g_exteriorModel;
 					}
 					viewX = entry->viewX;
 					viewY = entry->viewY;
@@ -3312,7 +3310,7 @@ void Hangar_RenderScene(void) {
 				RenderScene_DrawObjectModel(&g_objectTable[objectIdx]);
 				g_objectPointLightCount = 0;
 				if (savedModel != 0xffffu) {
-					g_loadedModels.byObjectType[(uint16_t)g_objectTable[objectIdx].objectType] = savedModel;
+					g_loadedModels[(uint16_t)g_objectTable[objectIdx].objectType] = savedModel;
 				}
 				g_cockpitViewActive = 0;
 				g_drawingOwnCraft = 0;
@@ -3395,9 +3393,9 @@ void Hangar_RenderScene(void) {
 									if (objectType == OBJ_None) {
 										break;
 									}
-									savedModel = g_loadedModels.byObjectType[objectType];
+									savedModel = g_loadedModels[objectType];
 									g_cockpitViewActive = 1;
-									g_loadedModels.byObjectType[objectType] = g_cockpitModel;
+									g_loadedModels[objectType] = g_cockpitModel;
 								}
 								viewX = entry->viewX;
 								viewY = entry->viewY;
@@ -3406,8 +3404,7 @@ void Hangar_RenderScene(void) {
 								RenderScene_DrawObjectModelHardware(&objectTable[objectIdx]);
 								objectTable = g_objectTable;
 								if (savedModel != 0xffffu) {
-									g_loadedModels.byObjectType[(uint16_t)objectTable[objectIdx].objectType] =
-										savedModel;
+									g_loadedModels[(uint16_t)objectTable[objectIdx].objectType] = savedModel;
 								}
 								g_cockpitViewActive = 0;
 								g_drawingOwnCraft = 0;
@@ -5639,7 +5636,7 @@ lbl58:
 	XwaHangars_Resolve();
 	XwaHangars_ReleaseStaleModel((uint16_t)g_hangarBackdropObjectType);
 #endif
-	if (!g_loadedModels.byObjectType[(uint16_t)g_hangarBackdropObjectType]) {
+	if (!g_loadedModels[(uint16_t)g_hangarBackdropObjectType]) {
 		Hangar_LoadCraftModelByType((ObjectTypeId)g_hangarBackdropObjectType);
 		Math_SetFpuSinglePrecisionMode();
 	}
@@ -6002,10 +5999,10 @@ int16_t Hangar_SpawnObjectRelativeToLaunchRef(uint16_t objectType, int relX, int
 	   loads again below. */
 	XwaHangars_ReleaseStaleModel(objectType);
 #endif
-	if (g_loadedModels.byObjectType[objectType] == 0) {
+	if (g_loadedModels[objectType] == 0) {
 		Hangar_LoadCraftModelByType(objectType);
 		Math_SetFpuSinglePrecisionMode();
-		if (g_loadedModels.byObjectType[objectType] == 0) {
+		if (g_loadedModels[objectType] == 0) {
 			return -1;
 		}
 	}
@@ -8098,7 +8095,7 @@ ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType) {
 	}
 
 	objectType = (uint16_t)newObjectType;
-	if (g_loadedModels.byObjectType[objectType] == 0) {
+	if (g_loadedModels[objectType] == 0) {
 		if (Hangar_LoadCraftModelByType((ObjectTypeId)newObjectType) == 0) {
 			return (ObjectIndex)-1;
 		}
@@ -8115,7 +8112,7 @@ ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType) {
 		for (seat = 0; seat < XwaGunnerSeats_Count((unsigned int)newObjectType); ++seat) {
 			turretObjectType =
 				(uint16_t)XwaGunnerSeats_Value((unsigned int)newObjectType, seat, XWA_GUNNER_SEAT_COCKPIT, 0);
-			if (turretObjectType != OBJ_None && g_loadedModels.byObjectType[turretObjectType] == 0) {
+			if (turretObjectType != OBJ_None && g_loadedModels[turretObjectType] == 0) {
 				Hangar_LoadCraftModelByType((ObjectTypeId)turretObjectType);
 				Math_SetFpuSinglePrecisionMode();
 			}
@@ -8124,7 +8121,7 @@ ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType) {
 #endif
 		if (modelIndex != (ModelDefIndex)0xffffu) {
 		turretObjectType = g_modelDefs[(uint16_t)modelIndex].turretObjectType[0];
-		if (turretObjectType != OBJ_None && g_loadedModels.byObjectType[turretObjectType] == 0) {
+		if (turretObjectType != OBJ_None && g_loadedModels[turretObjectType] == 0) {
 			Hangar_LoadCraftModelByType((ObjectTypeId)turretObjectType);
 			Math_SetFpuSinglePrecisionMode();
 		}
@@ -8132,9 +8129,9 @@ ObjectIndex Hangar_SwitchPlayerCraft(int newObjectType) {
 
 	oldObjectType = g_objectTable[g_hangarPlayerObjIdx].objectType;
 	if (g_objectTypes[(uint16_t)oldObjectType].assetFlags == 0 &&
-		g_loadedModels.byObjectType[(uint16_t)oldObjectType] != 0) {
-		OptModel_FreeHandle(g_loadedModels.byObjectType[(uint16_t)oldObjectType]);
-		g_loadedModels.byObjectType[(uint16_t)g_objectTable[g_hangarPlayerObjIdx].objectType] = 0;
+		g_loadedModels[(uint16_t)oldObjectType] != 0) {
+		OptModel_FreeHandle(g_loadedModels[(uint16_t)oldObjectType]);
+		g_loadedModels[(uint16_t)g_objectTable[g_hangarPlayerObjIdx].objectType] = 0;
 	}
 
 	g_currentFlightGroupIdx = g_objectTable[g_hangarPlayerObjIdx].flightGroupIdx;

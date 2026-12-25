@@ -449,7 +449,7 @@ void FlightView_RenderCockpitModel(void) {
 	g_cockpitViewActive = 1;
 
 	objectType = (uint16_t)g_objectTable[playerObjectIdx].objectType;
-	loadedModelSlot = &g_loadedModels.byObjectType[objectType];
+	loadedModelSlot = &g_loadedModels[objectType];
 	savedLoadedModel = *loadedModelSlot;
 	if (g_players[g_localPlayer].currentSeatIdx != 0) {
 		ModelDefIndex modelIndex;
@@ -465,7 +465,7 @@ void FlightView_RenderCockpitModel(void) {
 			g_modelDefs[modelIndex].turretObjectType[g_players[g_localPlayer].currentSeatIdx - 1];
 #endif
 		if (turretObjectType != 0) {
-			*loadedModelSlot = g_loadedModels.byObjectType[turretObjectType];
+			*loadedModelSlot = g_loadedModels[turretObjectType];
 		} else {
 			FLIGHT_VIEW_OUTPUT_DEBUG_STRING("Can't find cockpit model\n");
 		}
@@ -1314,19 +1314,19 @@ char FlightView_IsLensFlareSourceVisible(int worldX, int worldY, int worldZ) {
 
 			playerObj = &g_objectTable[playerObjIdx];
 			objectType = (uint16_t)playerObj->objectType;
-			savedModel = g_loadedModels.byObjectType[objectType];
+			savedModel = g_loadedModels[objectType];
 			setDrawingOwnCraft = 0;
 			if (!g_drawingOwnCraft) {
 				setDrawingOwnCraft = 1;
 				g_drawingOwnCraft = 1;
 			}
 
-			g_loadedModels.byObjectType[objectType] = g_exteriorModel;
+			g_loadedModels[objectType] = g_exteriorModel;
 			if (collide_CheckSweptModelCollision((unsigned int)playerObjIdx, (unsigned int)playerObjIdx) >
 				0) {
 				visible = 0;
 			}
-			g_loadedModels.byObjectType[objectType] = savedModel;
+			g_loadedModels[objectType] = savedModel;
 			if (setDrawingOwnCraft) {
 				g_drawingOwnCraft = 0;
 			}
@@ -1345,14 +1345,14 @@ char FlightView_IsLensFlareSourceVisible(int worldX, int worldY, int worldZ) {
 
 		playerObj = &g_objectTable[playerObjIdx];
 		objectType = (uint16_t)playerObj->objectType;
-		savedModel = g_loadedModels.byObjectType[objectType];
+		savedModel = g_loadedModels[objectType];
 		setCockpitViewActive = 0;
 		if (!g_cockpitViewActive) {
 			setCockpitViewActive = 1;
 			g_cockpitViewActive = 1;
 		}
 
-		g_loadedModels.byObjectType[objectType] = g_cockpitModel;
+		g_loadedModels[objectType] = g_cockpitModel;
 		localSegmentEnd[0] = player->seatEyeLocalX;
 		localSegmentEnd[1] = player->seatEyeLocalY;
 		localSegmentEnd[2] = player->seatEyeLocalZ;
@@ -1375,7 +1375,7 @@ char FlightView_IsLensFlareSourceVisible(int worldX, int worldY, int worldZ) {
 			visible = 0;
 		}
 
-		g_loadedModels.byObjectType[objectType] = savedModel;
+		g_loadedModels[objectType] = savedModel;
 		if (setCockpitViewActive) {
 			g_cockpitViewActive = 0;
 		}
@@ -1978,14 +1978,14 @@ char FlightView_Render(void) {
 						if (obj->objectType == OBJ_None) {
 							continue;
 						}
-						savedModel = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+						savedModel = g_loadedModels[(uint16_t)obj->objectType];
 						g_curModelMaxExtent = g_objectTypes[(uint16_t)obj->objectType].maxBoundsExtent;
 						g_camRelWorldX = obj->world_x;
 						g_camRelWorldY = obj->world_y;
 						g_camRelWorldZ = obj->world_z;
 						g_cockpitViewActive = 1;
 						if (g_players[g_localPlayer].currentSeatIdx == 0) {
-							g_loadedModels.byObjectType[(uint16_t)obj->objectType] = g_cockpitModel;
+							g_loadedModels[(uint16_t)obj->objectType] = g_cockpitModel;
 						} else {
 							ModelDefIndex modelIndex;
 							uint16_t turretObjectType;
@@ -2003,8 +2003,7 @@ char FlightView_Render(void) {
 									.turretObjectType[g_players[g_localPlayer].currentSeatIdx - 1];
 #endif
 							if (turretObjectType != 0) {
-								g_loadedModels.byObjectType[(uint16_t)obj->objectType] =
-									g_loadedModels.byObjectType[turretObjectType];
+								g_loadedModels[(uint16_t)obj->objectType] = g_loadedModels[turretObjectType];
 							} else {
 								OutputDebugStringA("Can't find cockpit model\n");
 							}
@@ -2019,9 +2018,9 @@ char FlightView_Render(void) {
 					} else if (objectIdx == (uint16_t)g_players[g_localPlayer].objectIndex &&
 							   g_players[g_localPlayer].viewState.externalCameraActive) {
 						g_drawingOwnCraft = 1;
-						savedModel = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+						savedModel = g_loadedModels[(uint16_t)obj->objectType];
 						if (g_exteriorModelLoaded) {
-							g_loadedModels.byObjectType[(uint16_t)obj->objectType] = g_exteriorModel;
+							g_loadedModels[(uint16_t)obj->objectType] = g_exteriorModel;
 						}
 						viewX = entry->viewX;
 						viewY = entry->viewY;
@@ -2073,7 +2072,7 @@ char FlightView_Render(void) {
 					g_objectPointLightCount = 0;
 
 					if (savedModel != 0xffffu) {
-						g_loadedModels.byObjectType[(uint16_t)obj->objectType] = savedModel;
+						g_loadedModels[(uint16_t)obj->objectType] = savedModel;
 					}
 					g_cockpitViewActive = 0;
 					g_drawingOwnCraft = 0;

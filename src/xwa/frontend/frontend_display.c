@@ -59,7 +59,7 @@ int g_frameCounter = 0;
 // GLOBAL: XWA 0xA2143D
 int g_frameIntervalMs = 1000 / 24;
 // GLOBAL: XWA 0x9F6FF4
-FrontendDisplayBackBufferLock g_backBufferLocked = { 0 };
+uint8_t g_backBufferLocked = 0;
 // GLOBAL: XWA 0x9F6FF6
 int g_surfaceClearColor = 0;
 // GLOBAL: XWA 0x9F6F87
@@ -402,7 +402,7 @@ int FrontendDisplay_InitSurfaces(void) {
 }
 
 void FrontendDisplay_FreeSurfaces(void) {
-	if (g_backBufferLocked.value) {
+	if (g_backBufferLocked) {
 		FrontendDisplay_UnlockBackBuffer();
 	}
 	Frontend3D_ShutdownDevice();
@@ -434,7 +434,7 @@ void FrontendDisplay_FreeSurfaces(void) {
 	g_backBufferPitch = 0;
 	g_offscreenSurfacePitch = 0;
 	g_frontSurfacePitch = 0;
-	g_backBufferLocked.value = 0;
+	g_backBufferLocked = 0;
 }
 
 // FUNCTION: XWA 0x53F800
@@ -502,7 +502,7 @@ unsigned char* FrontendDisplay_LockBackBuffer(void) {
 		return 0;
 	}
 	g_drawSurfacePitch = g_backBufferPitch;
-	if (!g_backBufferLocked.value) {
+	if (!g_backBufferLocked) {
 		g_backBufferDesc.dwSize = 108;
 		while (1) {
 			hr = g_backBufferSurface->lpVtbl->Lock(g_backBufferSurface, NULL, &g_backBufferDesc, 0, NULL);
@@ -514,7 +514,7 @@ unsigned char* FrontendDisplay_LockBackBuffer(void) {
 				break;
 			}
 		}
-		g_backBufferLocked.value = 1;
+		g_backBufferLocked = 1;
 	}
 	return (unsigned char*)g_backBufferDesc.lpSurface;
 }
@@ -528,7 +528,7 @@ int FrontendDisplay_UnlockBackBuffer(void) {
 		result = (int)(intptr_t)g_backBufferSurface;
 		if (g_backBufferSurface) {
 			result = g_backBufferSurface->lpVtbl->Unlock(g_backBufferSurface, NULL);
-			g_backBufferLocked.value = 0;
+			g_backBufferLocked = 0;
 		}
 	}
 	return result;
@@ -552,7 +552,7 @@ int FrontendDisplay_ClearBackBuffer(void) {
 	if (g_directDraw) {
 		result = (int)(intptr_t)g_backBufferSurface;
 		if (g_backBufferSurface) {
-			wasLocked = g_backBufferLocked.value;
+			wasLocked = g_backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 			memset(&fx, 0, sizeof(fx));
@@ -614,7 +614,7 @@ void FrontendDisplay_ClearOffscreenSurface(void) {
 
 	if (g_directDraw) {
 		if (g_offscreenSurface) {
-			wasLocked = g_backBufferLocked.word & 0xff;
+			wasLocked = g_backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
 			FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 			memset(&fx, 0, sizeof(fx));
@@ -703,7 +703,7 @@ int FrontendDisplay_UnlockOffscreenSurface(int saveToBackup) {
 	}
 	g_offscreenSurface->lpVtbl->Unlock(g_offscreenSurface, NULL);
 	g_drawSurfacePitch = g_backBufferPitch;
-	if (g_backBufferLocked.value) {
+	if (g_backBufferLocked) {
 		drawSurfacePtr = (unsigned char*)g_backBufferDesc.lpSurface;
 	} else {
 		drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -737,7 +737,7 @@ int FrontendDisplay_SaveBackBuffer(void) {
 	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_BACKBUFFER_SAVE, 0, 0, 639, 479);
 #endif
 
-	wasLocked = g_backBufferLocked.value;
+	wasLocked = g_backBufferLocked;
 	src = FrontendDisplay_LockBackBuffer();
 	FrontendDisplay_LockOffscreenSurface();
 	dst = g_drawSurfacePtr;
@@ -764,7 +764,7 @@ int FrontendDisplay_RestoreBackBuffer(void) {
 	XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_OFFSCREEN_RESTORE, 0, 0, 639, 479);
 #endif
 
-	wasLocked = g_backBufferLocked.value;
+	wasLocked = g_backBufferLocked;
 	dst = FrontendDisplay_LockBackBuffer();
 	FrontendDisplay_LockOffscreenSurface();
 	src = g_drawSurfacePtr;
@@ -795,7 +795,7 @@ int FrontendDisplay_CopyFrontToBackBuffer(void) {
 	if (!g_frontSurface) {
 		return 0;
 	}
-	wasLocked = g_backBufferLocked.value;
+	wasLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	FrontendDraw_RectAssign(&rc, 0, 0, 640, 480);
 	while (1) {
@@ -850,7 +850,7 @@ int FrontendDisplay_SwitchDriver(int driverId) {
 	int wasLocked;
 	int wasPixelFormat555;
 
-	wasLocked = g_backBufferLocked.word & 0xff;
+	wasLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	if (Config_GetDisplayDriverIndex(driverId) == 0) {
 		if (g_directDraw == g_directDrawSecondary) {
@@ -959,7 +959,7 @@ int FrontendDisplay_RestorePrimaryDriver(void) {
 	int wasLocked;
 	int wasPixelFormat555;
 
-	wasLocked = g_backBufferLocked.word & 0xff;
+	wasLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	if (g_directDraw != g_directDrawPrimary) {
 		wasPixelFormat555 = g_pixelFormat555;
@@ -1146,7 +1146,7 @@ int FrontendDisplay_PresentFrame(void) {
 	if (!g_directDraw) {
 		return result;
 	}
-	if (g_backBufferLocked.value) {
+	if (g_backBufferLocked) {
 		FrontendDisplay_UnlockBackBuffer();
 	}
 	FrontendDraw_RectAssign(&dst, 0, 0, 640, 480);

@@ -50,7 +50,7 @@ extern __inline int ModelMesh_GetCount(int modelSlot) {
 	int meshCount;
 	OptNode* firstRootNode;
 
-	modelHandle = g_loadedModels.byObjectType[modelSlot];
+	modelHandle = g_loadedModels[modelSlot];
 	if (!modelHandle) {
 		return 0;
 	}
@@ -68,7 +68,7 @@ extern __inline int ModelMesh_GetCount(int modelSlot) {
 		--meshCount;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[modelSlot]);
+	Memory_UnlockHandle(g_loadedModels[modelSlot]);
 	if (meshCount > XWA_CRAFT_MESH_SLOT_COUNT) {
 		meshCount = XWA_CRAFT_MESH_SLOT_COUNT;
 	}
@@ -140,7 +140,7 @@ void ModelMesh_BuildObjectTypeMeshCache(void) {
 		int meshIndex;
 		ObjectTypeMeshCache* cache;
 
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		meshCount = 0;
 
 		if (modelHandle != 0 && (g_flightRenderToFrontend || (g_objectTypes[objectType].assetFlags &
@@ -241,7 +241,7 @@ void ModelMesh_GetVertexNormalsData(int objectType, int meshIndex, Vec3f** outNo
 		return;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -396,7 +396,7 @@ int16_t ModelMesh_AssignDebrisTexSlot(ObjectTypeId objectType, uint16_t slotId) 
 	OptNode* bestTextureNode;
 	int rootIdx;
 
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	if (!modelHandle) {
 		return -1;
 	}
@@ -464,7 +464,7 @@ int16_t ModelMesh_AllocDebrisTexSlot(ObjectTypeId objectType) {
 	OptNode* bestTextureNode;
 	int rootIdx;
 
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	if (!modelHandle) {
 		return -1;
 	}
@@ -589,7 +589,7 @@ MeshDescriptor* ModelMesh_GetDescriptor(int modelSlot, int meshIndex) {
 	OptNode* root;
 	MeshDescriptor* descriptor;
 
-	modelHandle = g_loadedModels.byObjectType[modelSlot];
+	modelHandle = g_loadedModels[modelSlot];
 	if (!modelHandle) {
 		return 0;
 	}
@@ -603,7 +603,7 @@ MeshDescriptor* ModelMesh_GetDescriptor(int modelSlot, int meshIndex) {
 	}
 
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
-	Memory_UnlockHandle(g_loadedModels.byObjectType[modelSlot]);
+	Memory_UnlockHandle(g_loadedModels[modelSlot]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -694,7 +694,7 @@ OptNode* ModelMesh_GetVerticesData(int objectType, int meshIndex, Vec3f** outVer
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -780,7 +780,7 @@ int ModelMesh_GetVertexX(int objectType, int meshIndex, int vertexIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -831,7 +831,7 @@ int ModelMesh_GetVertexX(int objectType, int meshIndex, int vertexIndex) {
 	}
 	result = (int)vertices[vertexIndex].x;
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -849,7 +849,7 @@ int ModelMesh_GetVertexY(int objectType, int meshIndex, int vertexIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -900,7 +900,7 @@ int ModelMesh_GetVertexY(int objectType, int meshIndex, int vertexIndex) {
 	}
 	result = (int)vertices[vertexIndex].y;
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -918,7 +918,7 @@ int ModelMesh_GetVertexZ(int objectType, int meshIndex, int vertexIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -964,7 +964,7 @@ int ModelMesh_GetVertexZ(int objectType, int meshIndex, int vertexIndex) {
 
 #ifdef XWA_MODERN
 	if (verticesNode == 0) {
-		Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+		Memory_UnlockHandle(g_loadedModels[objectType]);
 		return 0;
 	}
 #endif
@@ -976,7 +976,7 @@ int ModelMesh_GetVertexZ(int objectType, int meshIndex, int vertexIndex) {
 	}
 	result = (int)vertices[vertexIndex].z;
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -992,7 +992,7 @@ int ModelMesh_PickRandomVertex(int objectType, int meshIndex, Vec3f** outVertex)
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	{
@@ -1018,7 +1018,7 @@ int ModelMesh_PickRandomVertex(int objectType, int meshIndex, Vec3f** outVertex)
 
 	*outVertex = &vertices[vertexIndex];
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return 1;
 }
 
@@ -1048,7 +1048,7 @@ int ModelMesh_FindNearestVertexForPoint(int objectType, int localX, int localY, 
 		return 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 	verticesNode = ModelMesh_FindVerticesForMesh(model, meshIndex);
@@ -1142,7 +1142,7 @@ int ModelMesh_GetCenterX(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1160,7 +1160,7 @@ int ModelMesh_GetCenterX(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1179,7 +1179,7 @@ int ModelMesh_GetCenterY(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1197,7 +1197,7 @@ int ModelMesh_GetCenterY(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1216,7 +1216,7 @@ int ModelMesh_GetCenterZ(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1234,7 +1234,7 @@ int ModelMesh_GetCenterZ(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1252,7 +1252,7 @@ int ModelMesh_GetComponentFocusX(int objectType, int componentIdx) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1278,7 +1278,7 @@ int ModelMesh_GetComponentFocusX(int objectType, int componentIdx) {
 		value = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return value;
 }
 
@@ -1296,7 +1296,7 @@ int ModelMesh_GetComponentFocusY(int objectType, int componentIdx) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1322,7 +1322,7 @@ int ModelMesh_GetComponentFocusY(int objectType, int componentIdx) {
 		value = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return value;
 }
 
@@ -1340,7 +1340,7 @@ int ModelMesh_GetComponentFocusZ(int objectType, int componentIdx) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1366,7 +1366,7 @@ int ModelMesh_GetComponentFocusZ(int objectType, int componentIdx) {
 		value = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return value;
 }
 
@@ -1387,7 +1387,7 @@ int ModelMesh_GetComponentMaxExtent(int objectType, int componentIdx) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1414,7 +1414,7 @@ int ModelMesh_GetComponentMaxExtent(int objectType, int componentIdx) {
 		extentX = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return extentX;
 }
 
@@ -1433,7 +1433,7 @@ int ModelMesh_GetBoundsMinX(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1451,7 +1451,7 @@ int ModelMesh_GetBoundsMinX(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1470,7 +1470,7 @@ int ModelMesh_GetBoundsMinY(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1488,7 +1488,7 @@ int ModelMesh_GetBoundsMinY(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1507,7 +1507,7 @@ int ModelMesh_GetBoundsMinZ(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1525,7 +1525,7 @@ int ModelMesh_GetBoundsMinZ(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1544,7 +1544,7 @@ int ModelMesh_GetBoundsMaxX(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1562,7 +1562,7 @@ int ModelMesh_GetBoundsMaxX(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1581,7 +1581,7 @@ int ModelMesh_GetBoundsMaxY(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1599,7 +1599,7 @@ int ModelMesh_GetBoundsMaxY(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1618,7 +1618,7 @@ int ModelMesh_GetBoundsMaxZ(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -1636,7 +1636,7 @@ int ModelMesh_GetBoundsMaxZ(int objectType, int meshIndex) {
 		result = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 
@@ -1686,7 +1686,7 @@ int ModelMesh_FindNearestByBounds(int objectType, int localX, int localY, int lo
 		return 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[objectType];
+	modelHandle = g_loadedModels[objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
@@ -1752,7 +1752,7 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	bestRootIndex = 0;
@@ -1858,7 +1858,7 @@ int ModelMesh_FindNearestLiveMainHullByBounds(int objectType, int localX, int lo
 		--bestRootIndex;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return bestRootIndex;
 }
 
@@ -1879,7 +1879,7 @@ int ModelMesh_FindFloatHardpointComponent(int objectType, int localX, int localY
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	bestRootIndex = 0;
@@ -1968,7 +1968,7 @@ int ModelMesh_FindFloatHardpointComponent(int objectType, int localX, int localY
 		}
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return bestRootIndex;
 }
 
@@ -1989,7 +1989,7 @@ int ModelMesh_FindNearestLiveComponentByType(int objectType, MeshType meshTypeFi
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	localX = -1;
@@ -2071,7 +2071,7 @@ int ModelMesh_FindNearestLiveComponentByType(int objectType, MeshType meshTypeFi
 		}
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return localX;
 }
 
@@ -2084,7 +2084,7 @@ int ModelMesh_HasFuselage(int objectType) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
@@ -2098,12 +2098,12 @@ int ModelMesh_HasFuselage(int objectType) {
 
 		descriptor = ModelMesh_FindRootDescriptor(rootNode, model);
 		if (descriptor != NULL && descriptor->meshType == MESH_Fuselage) {
-			Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+			Memory_UnlockHandle(g_loadedModels[objectType]);
 			return 1;
 		}
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return 0;
 }
 
@@ -2123,7 +2123,7 @@ int ModelMesh_GetTargetId(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2142,7 +2142,7 @@ int ModelMesh_GetTargetId(int objectType, int meshIndex) {
 		targetId = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return targetId;
 }
 
@@ -2161,7 +2161,7 @@ int ModelMesh_IsObjectTypeMeshDamageable(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2179,7 +2179,7 @@ int ModelMesh_IsObjectTypeMeshDamageable(int objectType, int meshIndex) {
 		flags = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return flags;
 }
 
@@ -2198,7 +2198,7 @@ int ModelMesh_HasExplosionType1(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2216,7 +2216,7 @@ int ModelMesh_HasExplosionType1(int objectType, int meshIndex) {
 		flags = 0;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return flags;
 }
 
@@ -2228,7 +2228,7 @@ MeshType ModelMesh_GetType(int modelSlot, int meshIndex) {
 	MeshDescriptor* descriptor;
 	MeshType meshType;
 
-	modelHandle = g_loadedModels.byObjectType[modelSlot];
+	modelHandle = g_loadedModels[modelSlot];
 	if (!modelHandle) {
 		return MESH_Default;
 	}
@@ -2259,7 +2259,7 @@ MeshType ModelMesh_GetType(int modelSlot, int meshIndex) {
 		meshType = MESH_Default;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[modelSlot]);
+	Memory_UnlockHandle(g_loadedModels[modelSlot]);
 	return meshType;
 }
 
@@ -2317,7 +2317,7 @@ int ModelMesh_CountHardpoints(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2341,7 +2341,7 @@ int ModelMesh_CountHardpoints(int objectType, int meshIndex) {
 		}
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return count;
 }
 
@@ -2397,7 +2397,7 @@ int ModelMesh_GetHardpointX(int objectType, int meshIndex, int hardpointIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2448,7 +2448,7 @@ int ModelMesh_GetHardpointX(int objectType, int meshIndex, int hardpointIndex) {
 	{
 		uint16_t modelHandle;
 
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		Memory_UnlockHandle(modelHandle);
 	}
 	return result;
@@ -2467,7 +2467,7 @@ int ModelMesh_GetHardpointY(int objectType, int meshIndex, int hardpointIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2518,7 +2518,7 @@ int ModelMesh_GetHardpointY(int objectType, int meshIndex, int hardpointIndex) {
 	{
 		uint16_t modelHandle;
 
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		Memory_UnlockHandle(modelHandle);
 	}
 	return -result;
@@ -2537,7 +2537,7 @@ int ModelMesh_GetHardpointZ(int objectType, int meshIndex, int hardpointIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2588,7 +2588,7 @@ int ModelMesh_GetHardpointZ(int objectType, int meshIndex, int hardpointIndex) {
 	{
 		uint16_t modelHandle;
 
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		Memory_UnlockHandle(modelHandle);
 	}
 	return result;
@@ -2607,7 +2607,7 @@ void ModelMesh_GetHardpoint(int objectType, int meshIndex, int hardpointIndex, O
 		return;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -2651,7 +2651,7 @@ void ModelMesh_GetHardpoint(int objectType, int meshIndex, int hardpointIndex, O
 		*outZ = (int)hardpoint->position.z;
 	}
 
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 }
 
 // FUNCTION: XWA 0x488620
@@ -2687,7 +2687,7 @@ int ModelMesh_CountEngineGlows(int objectType, int meshIndex) {
 	int childIndex;
 
 	if (g_flightRenderToFrontend) {
-		modelHandle = g_loadedModels.byObjectType[0];
+		modelHandle = g_loadedModels[0];
 		if (!modelHandle) {
 			return 0;
 		}
@@ -2696,7 +2696,7 @@ int ModelMesh_CountEngineGlows(int objectType, int meshIndex) {
 		if (!(g_objectTypes[objectType].assetFlags & 1)) {
 			return 0;
 		}
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	}
 
@@ -2724,9 +2724,9 @@ int ModelMesh_CountEngineGlows(int objectType, int meshIndex) {
 	}
 
 	if (g_flightRenderToFrontend) {
-		Memory_UnlockHandle(g_loadedModels.byObjectType[0]);
+		Memory_UnlockHandle(g_loadedModels[0]);
 	} else {
-		Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+		Memory_UnlockHandle(g_loadedModels[objectType]);
 	}
 
 	return count;
@@ -2775,7 +2775,7 @@ OptEngineGlow* ModelMesh_GetEngineGlowParam(int objectType, int meshIndex, int e
 
 	param = 0;
 	if (g_flightRenderToFrontend) {
-		modelHandle = g_loadedModels.byObjectType[0];
+		modelHandle = g_loadedModels[0];
 		if (modelHandle) {
 			model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 
@@ -2816,11 +2816,11 @@ OptEngineGlow* ModelMesh_GetEngineGlowParam(int objectType, int meshIndex, int e
 				param = (OptEngineGlow*)engineGlowNode->param2;
 			}
 
-			Memory_UnlockHandle(g_loadedModels.byObjectType[0]);
+			Memory_UnlockHandle(g_loadedModels[0]);
 			return param;
 		}
 	} else if (g_objectTypes[objectType].assetFlags & 1) {
-		modelHandle = g_loadedModels.byObjectType[objectType];
+		modelHandle = g_loadedModels[objectType];
 		model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 
 		OptModel_AdjustOptimizedPolyObjectPointers(model);
@@ -2860,7 +2860,7 @@ OptEngineGlow* ModelMesh_GetEngineGlowParam(int objectType, int meshIndex, int e
 			param = (OptEngineGlow*)engineGlowNode->param2;
 		}
 
-		Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+		Memory_UnlockHandle(g_loadedModels[objectType]);
 	}
 	return param;
 }
@@ -2969,7 +2969,7 @@ OptRotationScale* ModelMesh_GetRotScaleData(int objectType, int meshIndex) {
 		return 0;
 	}
 
-	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels.byObjectType[objectType]);
+	model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 
 	rootNodes = model->rootNodes;
@@ -3018,7 +3018,7 @@ OptRotationScale* ModelMesh_GetRotScaleData(int objectType, int meshIndex) {
 	} else {
 		result = 0;
 	}
-	Memory_UnlockHandle(g_loadedModels.byObjectType[objectType]);
+	Memory_UnlockHandle(g_loadedModels[objectType]);
 	return result;
 }
 

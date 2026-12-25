@@ -24,11 +24,6 @@ typedef struct DisplayDriverEntry {
 	unsigned char supports8bpp[6];
 } DisplayDriverEntry;
 
-typedef union FrontendDisplayBackBufferLock {
-	int word;
-	unsigned char value;
-} FrontendDisplayBackBufferLock;
-
 #ifndef XWA_MODERN
 typedef int(__stdcall* FrontendDisplaySetCursorPosFunc)(int x, int y);
 #else
@@ -41,7 +36,7 @@ extern int g_pixelFormatCode;
 extern int g_flightRenderToFrontend;
 extern int g_frameCounter;
 extern int g_frameIntervalMs;
-extern FrontendDisplayBackBufferLock g_backBufferLocked;
+extern uint8_t g_backBufferLocked;
 extern int g_surfaceClearColor;
 extern uint8_t g_escapeCloseEnabled;
 extern uint8_t g_presentFrameReady;

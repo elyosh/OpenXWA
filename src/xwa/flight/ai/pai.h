@@ -24,13 +24,10 @@ typedef struct PlanRecord {
 } PlanRecord;
 #pragma pack(pop)
 
-typedef union PaiOrderCoord {
-	uint32_t raw;
-	struct {
-		uint16_t flightGroupIdx;
-		uint8_t orderSlot;
-		uint8_t regionIdx;
-	} fields;
+typedef struct PaiOrderCoord {
+	uint16_t flightGroupIdx;
+	uint8_t orderSlot;
+	uint8_t regionIdx;
 } PaiOrderCoord;
 
 #pragma pack(push, 1)

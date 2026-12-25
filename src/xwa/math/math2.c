@@ -4,31 +4,19 @@
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/timing/host_clock.h"
 #endif
 
-typedef union RandomSeedSlot {
-	int value;
-	uint16_t lowWord;
-} RandomSeedSlot;
-
-typedef union UInt64Parts {
-	uint64_t value;
-	struct {
-		uint32_t low;
-		uint32_t high;
-	} words;
-} UInt64Parts;
-
 // GLOBAL: XWA 0x6937AC
-RandomSeedSlot g_asteroidFieldRandSeed;
+uint16_t g_asteroidFieldRandSeed = 0;
 // GLOBAL: XWA 0x6937B0
-RandomSeedSlot g_randSeed;
+uint16_t g_randSeed = 0;
 // GLOBAL: XWA 0x6937B4
-RandomSeedSlot g_savedRandSeed;
+uint16_t g_savedRandSeed = 0;
 // GLOBAL: XWA 0x6937B8
-RandomSeedSlot g_randSeed2;
+uint16_t g_randSeed2 = 0;
 
 // FUNCTION: XWA 0x494C10
 int32_t MATH2_ABoverC32(int32_t a, int32_t b, int32_t c) {
@@ -49,30 +37,9 @@ int32_t MATH2_ABoverC32(int32_t a, int32_t b, int32_t c) {
 	}
 
 	if (negative) {
-		UInt64Parts product;
-		int32_t result;
-
-		product.value = (uint64_t)(uint32_t)a * (uint64_t)(uint32_t)b;
-		if (product.words.high < (uint32_t)c) {
-			result = (int32_t)(product.value / (uint32_t)c);
-		} else {
-			result = 0x7fffffff;
-		}
-		return -result;
+		return -Math_MulDivU32(a, b, c);
 	}
-
-	{
-		UInt64Parts product;
-		int32_t result;
-
-		product.value = (uint64_t)(uint32_t)a * (uint64_t)(uint32_t)b;
-		if (product.words.high < (uint32_t)c) {
-			result = (int32_t)(product.value / (uint32_t)c);
-		} else {
-			result = 0x7fffffff;
-		}
-		return result;
-	}
+	return Math_MulDivU32(a, b, c);
 }
 
 // FUNCTION: XWA 0x494C90
@@ -129,59 +96,53 @@ uint32_t MATH2_percentage(uint32_t numerator, uint32_t denominator) {
 
 // FUNCTION: XWA 0x494D80
 void Math_SeedRandom(uint16_t seed) {
-	g_randSeed.lowWord = seed;
+	g_randSeed = seed;
 #ifdef XWA_MODERN
 	/* The AI code calls this function each time a craft thinks. Each call
 	   seeds the second generator from the clock again. */
-	g_randSeed2.lowWord = (uint16_t)(seed + XwaTime_RandomSeedClock());
+	g_randSeed2 = (uint16_t)(seed + XwaTime_RandomSeedClock());
 #else
-	g_randSeed2.lowWord = (uint16_t)(seed + timeGetTime());
+	g_randSeed2 = (uint16_t)(seed + timeGetTime());
 #endif
 }
 
 // FUNCTION: XWA 0x494DA0
 uint16_t GameRand_SetSavedSeed(uint16_t seed) {
-	g_asteroidFieldRandSeed.lowWord = seed;
+	g_asteroidFieldRandSeed = seed;
 	return seed;
 }
 
 // FUNCTION: XWA 0x494DB0
 int16_t GameRand_SetSecondarySeed(int16_t seed) {
-	g_randSeed2.lowWord = (uint16_t)seed;
+	g_randSeed2 = (uint16_t)seed;
 	return seed;
 }
 
 // FUNCTION: XWA 0x494DC0
-void GameRand_SavePrimarySeed(void) { g_savedRandSeed.lowWord = g_randSeed.lowWord; }
+void GameRand_SavePrimarySeed(void) { g_savedRandSeed = g_randSeed; }
 
 // FUNCTION: XWA 0x494DD0
-void GameRand_RestorePrimarySeed(void) { g_randSeed.lowWord = g_savedRandSeed.lowWord; }
+void GameRand_RestorePrimarySeed(void) { g_randSeed = g_savedRandSeed; }
 
 // FUNCTION: XWA 0x494DE0
-uint16_t GameRand_GetPrimarySeed(void) { return g_randSeed.lowWord; }
+uint16_t GameRand_GetPrimarySeed(void) { return g_randSeed; }
 
 // FUNCTION: XWA 0x494DF0
-uint16_t GameRand_GetSecondarySeed(void) { return g_randSeed2.lowWord; }
+uint16_t GameRand_GetSecondarySeed(void) { return g_randSeed2; }
 
 // FUNCTION: XWA 0x494E00
-uint16_t GameRand_GetSavedSeed(void) { return g_asteroidFieldRandSeed.lowWord; }
+uint16_t GameRand_GetSavedSeed(void) { return g_asteroidFieldRandSeed; }
 
 // FUNCTION: XWA 0x494E10
 uint16_t GameRand(void) {
-	int result;
-
-	result = 9421 * g_randSeed.value + 1;
-	g_randSeed.lowWord = (uint16_t)result;
-	return result;
+	g_randSeed = (uint16_t)(g_randSeed * 9421 + 1);
+	return g_randSeed;
 }
 
 // FUNCTION: XWA 0x494E40
 uint16_t GameRand2(void) {
-	int result;
-
-	result = 9421 * g_randSeed2.value + 1;
-	g_randSeed2.lowWord = (uint16_t)result;
-	return result;
+	g_randSeed2 = (uint16_t)(g_randSeed2 * 9421 + 1);
+	return g_randSeed2;
 }
 
 // FUNCTION: XWA 0x494E70

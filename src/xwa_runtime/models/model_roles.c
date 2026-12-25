@@ -126,7 +126,7 @@ int XwaModelRole_Validate(const char* key, const struct AeronFlightModel* model,
 
 /* Locks `objectType`'s loaded model; NULL when none is loaded. */
 static const OptimizedPolyObject* ModelRole_LockModel(unsigned short objectType, MemoryHandle* handle) {
-	*handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	*handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	return *handle != 0 ? (const OptimizedPolyObject*)Memory_LockHandle(*handle) : NULL;
 }
 

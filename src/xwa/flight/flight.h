@@ -24,15 +24,11 @@ typedef enum FlightResolutionMode {
 	FLIGHT_RES_1600x1200 = 5
 } FlightResolutionMode;
 
-typedef union FlightForceFeedbackSpeedSnapshot {
-	uint32_t packed;
-	uint16_t words[2];
+typedef struct FlightForceFeedbackSpeedSnapshot {
+	uint16_t targetSpeed;
+	uint16_t rollTarget;
+	uint32_t unused;
 } FlightForceFeedbackSpeedSnapshot;
-
-typedef union FlightCraftModelIndex {
-	uint32_t packed;
-	uint16_t words[2];
-} FlightCraftModelIndex;
 
 typedef enum GameActionKey {
 	KEY_NONE = 0x000,
@@ -389,17 +385,15 @@ extern uint16_t g_simStepScale;
 extern uint8_t g_flightRegionSessionGateMode;
 extern uint8_t g_dormantFlightRegionSessionEarlyReturnFlag;
 extern uint16_t g_unusedFlightSimStepScaleWordMirror;
-extern FlightCraftModelIndex g_curCraftModelIndex;
+extern uint16_t g_curCraftModelIndex;
 extern int g_flightNetClockProbeTimestamp;
 extern int g_flightNetPeerSilenceTicks[8];
 extern int g_flightNetRecoveryUiBlinkTime;
 extern int g_flightNetWorldStateAckReceivedFlag;
 extern int g_singleObjectUpdateOverrideIdx;
-extern uint32_t g_unusedForceFeedbackPrevSpeedSnapshotLo;
+extern FlightForceFeedbackSpeedSnapshot g_unusedForceFeedbackPrevSpeedSnapshot;
 extern FlightForceFeedbackSpeedSnapshot g_forceFeedbackLocalSpeedSnapshot;
-extern uint32_t g_forceFeedbackLocalSpeedSnapshotHigh;
 extern uint8_t g_unusedFlightAction140ToggleFlag;
-extern uint32_t g_unusedForceFeedbackPrevSpeedSnapshotHigh;
 extern uint32_t g_worldChecksum[16];
 extern uint32_t peerChecksum[16];
 extern int g_flightNetLocalResyncChecksums[128];

@@ -841,7 +841,7 @@ int OptSynth_MeshCollides(const OptimizedPolyObject* model, int mesh) {
 }
 
 int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh) {
-	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	const OptimizedPolyObject* model;
 	const XwaOptSynthData* synth;
 
@@ -855,7 +855,7 @@ int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh) {
 }
 
 float OptSynth_TypeCockpitVerticalFov(unsigned int objectType) {
-	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels.byObjectType[objectType] : 0;
+	const MemoryHandle handle = objectType < OBJ_Count ? g_loadedModels[objectType] : 0;
 	const OptimizedPolyObject* model;
 	const XwaOptSynthData* synth;
 	float fov;

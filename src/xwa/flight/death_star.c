@@ -71,7 +71,7 @@ int g_deathStarPlayerObjIdx;
 // GLOBAL: XWA 0x63439C
 uint16_t g_deathStarLastGeneratedRandomSegmentType;
 // GLOBAL: XWA 0x631B6C
-DeathStarSegmentIndex g_deathStarCurrentSegmentIdx;
+uint16_t g_deathStarCurrentSegmentIdx = 0;
 // GLOBAL: XWA 0x6343B0
 int g_deathStarSegmentSetIdx;
 // GLOBAL: XWA 0x631B7C
@@ -165,7 +165,7 @@ int g_deathStarContainerCollisionLightTimer;
 // GLOBAL: XWA 0x631C98
 int g_deathStarFocusChamberObjIdx;
 // GLOBAL: XWA 0x634310
-DeathStarSegmentIndex g_deathStarFocusChamberSegmentIdx;
+uint16_t g_deathStarFocusChamberSegmentIdx = 0;
 // GLOBAL: XWA 0x631C64
 int g_deathStarTripodGunObjIdx;
 // GLOBAL: XWA 0x634304
@@ -191,7 +191,7 @@ float g_deathStarReactorShockwaveDistance;
 // GLOBAL: XWA 0x631CB0
 int g_deathStarReactorShockwaveSpeed;
 // GLOBAL: XWA 0x631CB8
-DeathStarSegmentIndex g_deathStarReactorCoreRoomSegmentIdx;
+uint16_t g_deathStarReactorCoreRoomSegmentIdx = 0;
 // GLOBAL: XWA 0x631CC8
 int g_deathStarReactorCoreObjIdx;
 // GLOBAL: XWA 0x634368
@@ -817,7 +817,7 @@ void DeathStar_Init(void) {
 	g_deathStarSegmentSetIdx = meshIdx;
 	DeathStar_LoadActiveSegments();
 	g_objectTable[g_deathStarPlayerObjIdx].mobj->collisionObjIdx = g_deathStarActiveSegmentObjIdx[0];
-	g_deathStarCurrentSegmentIdx.value = (uint16_t)meshIdx;
+	g_deathStarCurrentSegmentIdx = (uint16_t)meshIdx;
 	{
 		uint16_t depthScaleIdx;
 
@@ -865,24 +865,24 @@ void DeathStar_Shutdown(void) {
 // follow-chain slots, runs each active segment's per-tick callback, and advances the
 // reactor destruction sequence.
 void DeathStarTunnel_Update(void) {
-	DeathStarSegmentIndex newSegmentIdx;
-	DeathStarSegmentIndex playerSegmentIdx;
+	uint16_t newSegmentIdx;
+	uint16_t playerSegmentIdx;
 	int collisionObjIdx;
 	int activeSlotIdx;
 	int searchSlot;
 
 	g_deathStarTunnelTimer += (uint16_t)g_elapsedTicks;
-	newSegmentIdx.paddedValue = g_deathStarCurrentSegmentIdx.paddedValue;
-	playerSegmentIdx.paddedValue = newSegmentIdx.paddedValue;
+	newSegmentIdx = g_deathStarCurrentSegmentIdx;
+	playerSegmentIdx = newSegmentIdx;
 	collisionObjIdx = g_objectTable[g_deathStarPlayerObjIdx].mobj->collisionObjIdx;
 	if (collisionObjIdx == g_deathStarFocusChamberObjIdx) {
-		playerSegmentIdx.paddedValue = g_deathStarFocusChamberSegmentIdx.paddedValue;
-		newSegmentIdx.paddedValue = playerSegmentIdx.paddedValue;
+		playerSegmentIdx = g_deathStarFocusChamberSegmentIdx;
+		newSegmentIdx = playerSegmentIdx;
 	}
 	if (collisionObjIdx == g_deathStarReactorCoreRoomObjIdx ||
 		collisionObjIdx == g_deathStarReactorCoreObjIdx) {
-		playerSegmentIdx.paddedValue = g_deathStarReactorCoreRoomSegmentIdx.paddedValue;
-		newSegmentIdx.paddedValue = playerSegmentIdx.paddedValue;
+		playerSegmentIdx = g_deathStarReactorCoreRoomSegmentIdx;
+		newSegmentIdx = playerSegmentIdx;
 	}
 
 	searchSlot = 0;
@@ -890,24 +890,24 @@ void DeathStarTunnel_Update(void) {
 	for (searchSlot = 0; (uint16_t)searchSlot < (uint16_t)g_deathStarActiveSegmentCount; ++searchSlot) {
 		if (g_deathStarActiveSegmentObjIdx[(uint16_t)searchSlot] == collisionObjIdx) {
 			activeSlotIdx = searchSlot;
-			playerSegmentIdx.value = g_deathStarActiveSegmentIdx[(uint16_t)searchSlot];
-			newSegmentIdx.paddedValue = playerSegmentIdx.paddedValue;
+			playerSegmentIdx = g_deathStarActiveSegmentIdx[(uint16_t)searchSlot];
+			newSegmentIdx = playerSegmentIdx;
 			break;
 		}
 	}
 	if ((uint16_t)searchSlot == (uint16_t)g_deathStarActiveSegmentCount) {
 		int j;
 		for (j = 0; (uint16_t)j < (uint16_t)g_deathStarActiveSegmentCount; ++j) {
-			if (newSegmentIdx.value == g_deathStarActiveSegmentIdx[j]) {
+			if (newSegmentIdx == g_deathStarActiveSegmentIdx[j]) {
 				activeSlotIdx = j;
 				break;
 			}
 		}
 	}
 
-	if (newSegmentIdx.value != g_deathStarCurrentSegmentIdx.value) {
+	if (newSegmentIdx != g_deathStarCurrentSegmentIdx) {
 		unsigned int segmentSet = g_deathStarSegmentSetIdx;
-		int16_t centerSegmentIdx = (int16_t)newSegmentIdx.value;
+		int16_t centerSegmentIdx = (int16_t)newSegmentIdx;
 		uint16_t oldSegmentSet;
 		uint16_t oldCount;
 		uint16_t newActiveCount;
@@ -915,7 +915,7 @@ void DeathStarTunnel_Update(void) {
 		unsigned int slot;
 		uint16_t oldActiveSegmentIdx[10];
 
-		g_deathStarCurrentSegmentIdx.value = newSegmentIdx.value;
+		g_deathStarCurrentSegmentIdx = newSegmentIdx;
 		if ((uint16_t)g_deathStarActiveSegmentCount) {
 			uint16_t activePos;
 			for (activePos = 0; activePos < (uint16_t)g_deathStarActiveSegmentCount; ++activePos) {
@@ -947,11 +947,11 @@ void DeathStarTunnel_Update(void) {
 					}
 				}
 			}
-			newSegmentIdx.paddedValue = playerSegmentIdx.paddedValue;
+			newSegmentIdx = playerSegmentIdx;
 		}
 
 		oldSegmentSet = (uint16_t)segmentSet;
-		segDef = &g_deathStarSegmentSets[segmentSet].segments[(int16_t)newSegmentIdx.value];
+		segDef = &g_deathStarSegmentSets[segmentSet].segments[(int16_t)newSegmentIdx];
 		if (segDef->flags & 0x400) {
 			segmentSet = segDef->nextSegmentSet;
 			g_deathStarSegmentSetIdx = segmentSet;
@@ -966,7 +966,7 @@ void DeathStarTunnel_Update(void) {
 		DeathStar_UpdateActiveSegmentWindow(centerSegmentIdx);
 		DeathStar_RebuildSegmentChildObjects(oldActiveSegmentIdx, oldSegmentSet, oldCount);
 		if (oldSegmentSet != g_deathStarSegmentSetIdx)
-			g_deathStarCurrentSegmentIdx.value = (uint16_t)centerSegmentIdx;
+			g_deathStarCurrentSegmentIdx = (uint16_t)centerSegmentIdx;
 
 		for (slot = g_activeRegionObjectSlotStart; (uint16_t)slot < g_activeRegionCraftObjectSlotEnd;
 			 ++slot) {
@@ -984,7 +984,7 @@ void DeathStarTunnel_Update(void) {
 		{
 			int slotPos;
 			for (slotPos = 0; (uint16_t)slotPos < (uint16_t)g_deathStarActiveSegmentCount; ++slotPos) {
-				if (g_deathStarActiveSegmentIdx[(uint16_t)slotPos] == playerSegmentIdx.value) {
+				if (g_deathStarActiveSegmentIdx[(uint16_t)slotPos] == playerSegmentIdx) {
 					activeSlotIdx = slotPos;
 					break;
 				}
@@ -1658,7 +1658,7 @@ void DeathStar_WriteFilmStateBlock(void) {
 
 	DEATH_STAR_WRITE_FIELD(g_deathStarTunnelFilmStateReserved0);
 	DEATH_STAR_WRITE_FIELD(g_deathStarTunnelTimer);
-	DEATH_STAR_WRITE_FIELD(g_deathStarCurrentSegmentIdx.value);
+	DEATH_STAR_WRITE_FIELD(g_deathStarCurrentSegmentIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarSegmentSetIdx);
 	DEATH_STAR_WRITE_ARRAY(g_deathStarActiveSegmentObjIdx);
 	DEATH_STAR_WRITE_ARRAY(g_deathStarActiveSegmentIdx);
@@ -1704,7 +1704,7 @@ void DeathStar_WriteFilmStateBlock(void) {
 	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberContainersCleared);
 	DEATH_STAR_WRITE_FIELD(g_deathStarAccelChamberContainerSpawnInterval);
 	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberObjIdx);
-	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberSegmentIdx.value);
+	DEATH_STAR_WRITE_FIELD(g_deathStarFocusChamberSegmentIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarTripodGunObjIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarTripodGunsActivated);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomObjIdx);
@@ -1714,7 +1714,7 @@ void DeathStar_WriteFilmStateBlock(void) {
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCylinderAnimTimer);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorReservedFilmState);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftSpeed);
-	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomSegmentIdx.value);
+	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomSegmentIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorDestructionTimer);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftDirX);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreDriftDirY);
@@ -1755,7 +1755,7 @@ void DeathStar_ReadFilmStateBlock(void) {
 
 	DEATH_STAR_READ_FIELD(g_deathStarTunnelFilmStateReserved0);
 	DEATH_STAR_READ_FIELD(g_deathStarTunnelTimer);
-	DEATH_STAR_READ_FIELD(g_deathStarCurrentSegmentIdx.value);
+	DEATH_STAR_READ_FIELD(g_deathStarCurrentSegmentIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarSegmentSetIdx);
 	DEATH_STAR_READ_ARRAY(g_deathStarActiveSegmentObjIdx);
 	DEATH_STAR_READ_ARRAY(g_deathStarActiveSegmentIdx);
@@ -1801,7 +1801,7 @@ void DeathStar_ReadFilmStateBlock(void) {
 	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberContainersCleared);
 	DEATH_STAR_READ_FIELD(g_deathStarAccelChamberContainerSpawnInterval);
 	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberObjIdx);
-	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberSegmentIdx.value);
+	DEATH_STAR_READ_FIELD(g_deathStarFocusChamberSegmentIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarTripodGunObjIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarTripodGunsActivated);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomObjIdx);
@@ -1811,7 +1811,7 @@ void DeathStar_ReadFilmStateBlock(void) {
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCylinderAnimTimer);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorReservedFilmState);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftSpeed);
-	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomSegmentIdx.value);
+	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomSegmentIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorDestructionTimer);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftDirX);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreDriftDirY);
@@ -2002,10 +2002,10 @@ void DeathStar_SpawnScriptedObjects(void) {
 			case OBJ_DS3rdRoom:
 				obj->flightGroupIdx = g_deathStarFocusChamberFgIdx;
 				g_deathStarFocusChamberObjIdx = (int16_t)def->spawnedObjIdx;
-				g_deathStarFocusChamberSegmentIdx.value = (uint16_t)def->segmentIdx;
+				g_deathStarFocusChamberSegmentIdx = (uint16_t)def->segmentIdx;
 				if (def->segmentIdx < 0) {
-					g_deathStarFocusChamberSegmentIdx.value =
-						(uint16_t)(g_deathStarFocusChamberSegmentIdx.value +
+					g_deathStarFocusChamberSegmentIdx =
+						(uint16_t)(g_deathStarFocusChamberSegmentIdx +
 								   g_deathStarSegmentSets[def->segmentSetIdx].count);
 				}
 				break;
@@ -3302,7 +3302,7 @@ void DeathStar_InitReactorAssaultState(void) {
 	g_deathStarReactorShockwaveObjIdx[0] = 0xffff;
 	g_deathStarReactorShockwaveObjIdx[1] = 0xffff;
 	g_deathStarReactorShockwaveObjIdx[2] = 0xffff;
-	g_deathStarReactorCoreRoomSegmentIdx.value =
+	g_deathStarReactorCoreRoomSegmentIdx =
 		(uint16_t)(g_deathStarSegmentSets[DEATH_STAR_REACTOR_SEGMENT_SET].count - 1u);
 	coreObjIdx = g_deathStarReactorCoreObjIdx;
 	g_deathStarReactorShockwaveObjIdx[3] = 0xffff;

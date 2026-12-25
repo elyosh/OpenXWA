@@ -497,9 +497,8 @@ void XwaSnapshotExport_CaptureOptAssets(XwaSnapshot* snapshot) {
 	memset(projectile, 0, sizeof projectile);
 	for (int type = 1; type < XWA_LOADED_MODEL_COUNT; type++) {
 		const uint8_t genus = g_objectTypes[type].genusId;
-		if ((genus == GENUS_PlayerProjectile || genus == GENUS_NpcProjectile) &&
-			g_loadedModels.byObjectType[type] != 0) {
-			projectile[g_loadedModels.byObjectType[type]] = 1;
+		if ((genus == GENUS_PlayerProjectile || genus == GENUS_NpcProjectile) && g_loadedModels[type] != 0) {
+			projectile[g_loadedModels[type]] = 1;
 		}
 	}
 	snapshot->opt_asset_generation = g_optAssetGeneration;
@@ -583,7 +582,7 @@ const char* XwaSnapshotExport_ModelName(int object_type) {
 	/* Primary: the OPT the engine actually LOADED for this type — the
 	 * identity the classic renderer draws (covers hangar props and
 	 * every non-craft loadable). */
-	const uint16_t handle = g_loadedModels.byObjectType[object_type];
+	const uint16_t handle = g_loadedModels[object_type];
 	const char* loaded_name = XwaSnapshotExport_OptHandleName(handle);
 	if (loaded_name) {
 		return loaded_name;

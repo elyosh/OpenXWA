@@ -329,10 +329,10 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 								planId = Player_GetOrderLeaderPlanId(
 									flightGroupIdx, objectTable[activeObjIdx].regionIdx, orderSlot);
 								if (pai_IsBoardingPlanId(planId)) {
-									g_paiContext.curOrderCoord.fields.orderSlot = (uint16_t)orderSlot;
-									g_paiContext.curOrderCoord.fields.regionIdx =
+									g_paiContext.curOrderCoord.orderSlot = (uint16_t)orderSlot;
+									g_paiContext.curOrderCoord.regionIdx =
 										g_objectTable[activeObjIdx].regionIdx;
-									g_paiContext.curOrderCoord.fields.flightGroupIdx = flightGroupIdx;
+									g_paiContext.curOrderCoord.flightGroupIdx = flightGroupIdx;
 									if (pai_CurrentOrderTargetsMatchObject(targetObjIdx)) {
 										break;
 									}
@@ -491,17 +491,16 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 										planId = Player_GetOrderLeaderPlanId(
 											flightGroupIdx, g_objectTable[activeObjIdx].regionIdx, orderSlot);
 										if (strcmp(g_planTable[planId].name, "deliverpln") == 0) {
-											g_paiContext.curOrderCoord.fields.orderSlot = (uint16_t)orderSlot;
-											g_paiContext.curOrderCoord.fields.regionIdx =
+											g_paiContext.curOrderCoord.orderSlot = (uint16_t)orderSlot;
+											g_paiContext.curOrderCoord.regionIdx =
 												g_objectTable[activeObjIdx].regionIdx;
-											g_paiContext.curOrderCoord.fields.flightGroupIdx = flightGroupIdx;
+											g_paiContext.curOrderCoord.flightGroupIdx = flightGroupIdx;
 											if (pai_CurrentOrderTargetsMatchObject(
 													craft->carriedObjectIndex) &&
 												g_objectTable[targetObjIdx].flightGroupIdx ==
 													g_missionFlightGroups[flightGroupIdx]
 														.fg
-														.orders[4 * g_paiContext.curOrderCoord.fields
-																		.regionIdx +
+														.orders[4 * g_paiContext.curOrderCoord.regionIdx +
 																orderSlot]
 														.variable1) {
 												break;
@@ -1495,11 +1494,9 @@ int Player_BindToAvailableCraft(unsigned int playerIdx, unsigned int previousObj
 	int groupIdx;
 	unsigned int launcherIdx;
 
-	g_unusedForceFeedbackPrevSpeedSnapshotLo = 0;
-	g_forceFeedbackLocalSpeedSnapshot.packed = 0;
-	g_unusedForceFeedbackPrevSpeedSnapshotHigh = 0;
+	memset(&g_unusedForceFeedbackPrevSpeedSnapshot, 0, sizeof(g_unusedForceFeedbackPrevSpeedSnapshot));
+	memset(&g_forceFeedbackLocalSpeedSnapshot, 0, sizeof(g_forceFeedbackLocalSpeedSnapshot));
 	savedRegionIdx = regionIdx;
-	g_forceFeedbackLocalSpeedSnapshotHigh = 0;
 
 	originalRegionIdx = g_players[playerIdx].regionIndex;
 	foundCraft = 0;
@@ -2104,7 +2101,7 @@ int Player_UnbindFromCurrentCraft(int playerIdx, int requireAnotherOwnedCraft, i
 
 					matchesOrderTarget = 0;
 					for (orderSlot = 0; orderSlot < 3u; ++orderSlot) {
-						g_paiContext.curOrderCoord.fields.orderSlot = orderSlot;
+						g_paiContext.curOrderCoord.orderSlot = orderSlot;
 						if (pai_CurrentOrderTargetsMatchObject(
 								(uint16_t)g_players[playerIdx].currentTargetObjectIdx)) {
 							matchesOrderTarget = 1;

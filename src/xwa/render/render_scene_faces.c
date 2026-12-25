@@ -52,11 +52,11 @@ const float g_renderProjectionDepthBias = -1.5f;
 // FUNCTION: XWA 0x4487E0
 int RenderScene_EmitFlightVertex(int vertIdx, ProjVertex* verts) {
 	ProjVertex* vert;
-	volatile float tu;
+	float tu;
 	float sx;
 	float sy;
 	float w;
-	volatile float tv;
+	float tv;
 	float depth;
 	int alpha;
 	int red;
@@ -66,10 +66,10 @@ int RenderScene_EmitFlightVertex(int vertIdx, ProjVertex* verts) {
 	float scaledColor;
 
 	vert = &verts[vertIdx];
-	tu = vert->tu;
 	sx = vert->sx;
 	sy = vert->sy;
 	w = vert->w;
+	tu = vert->tu;
 	tv = vert->tv;
 	if (w < g_renderZeroFloat) {
 		w = g_projScale;
@@ -124,11 +124,11 @@ int RenderScene_EmitFlightVertex(int vertIdx, ProjVertex* verts) {
 // FUNCTION: XWA 0x4507F0
 int RenderScene_EmitClippedFaceD3DVertex(int projVertexIdx, ProjVertex* projVerts) {
 	ProjVertex* vert;
-	volatile float tu;
+	float tu;
 	float sx;
 	float sy;
 	float w;
-	volatile float tv;
+	float tv;
 	float depth;
 	int emittedIdx;
 
@@ -1652,9 +1652,9 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	SoftwareLightSample* lightSamples;
 	SoftwareLightSample* leftSample;
 	SoftwareLightSample* rightSample;
-	Sw3dFloatInt endShade;
-	Sw3dFloatInt nextU;
-	Sw3dFloatInt nextV;
+	int endShade;
+	int nextU;
+	int nextV;
 	float uAtY;
 	float vAtY;
 	float* uGradient;
@@ -1750,12 +1750,13 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	rightU = inverseViewZ * uNumerator;
 	rightV = inverseViewZ * vNumerator;
 
-	g_sw3dSpanStepUQ8.asFloat = (rightU - u) * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] +
-								g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asFloat;
-	g_sw3dSpanStepVQ8.asFloat = (rightV - v) * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] +
-								g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asFloat;
-	g_sw3dSpanStepUQ8.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asInt;
-	g_sw3dSpanStepVQ8.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asInt;
+	/* Adding one of the bias constants to a float leaves the fixed-point value in its low bits. */
+	*(float*)&g_sw3dSpanStepUQ8 = (rightU - u) * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] +
+								  g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	*(float*)&g_sw3dSpanStepVQ8 = (rightV - v) * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] +
+								  g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+	g_sw3dSpanStepUQ8 -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	g_sw3dSpanStepVQ8 -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
 
 	if ((unsigned int)block > (unsigned int)endBlock) {
 		g_sw3dSpanLength = endX - g_sw3dSpanStartX;
@@ -1767,40 +1768,40 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 
 	lightIntensityAtEnd = (float)g_sw3dSpanLength * face->spanLightIntensityDx + lightIntensity;
 	lightIntensityBlockStep = face->spanLightIntensityDx * g_sw3dLightSampleBlockSizeFloat;
-	g_sw3dSpanShadeQ8.asFloat = (leftLight + lightIntensity) * g_sw3dLightIntensityToShadeScale +
-								g_sw3dTexCoordBiasByShift[0].asFloat;
-	endShade.asFloat = (rightLight + lightIntensityAtEnd) * g_sw3dLightIntensityToShadeScale +
-					   g_sw3dTexCoordBiasByShift[0].asFloat;
-	g_sw3dSpanShadeQ8.asInt -= g_sw3dTexCoordBiasByShift[0].asInt;
-	if (g_sw3dSpanShadeQ8.asInt < 0) {
-		g_sw3dSpanShadeQ8.asInt = 0;
+	*(float*)&g_sw3dSpanShadeQ8 =
+		(leftLight + lightIntensity) * g_sw3dLightIntensityToShadeScale + g_sw3dTexCoordBiasByShift[0];
+	*(float*)&endShade =
+		(rightLight + lightIntensityAtEnd) * g_sw3dLightIntensityToShadeScale + g_sw3dTexCoordBiasByShift[0];
+	g_sw3dSpanShadeQ8 -= *(const int*)&g_sw3dTexCoordBiasByShift[0];
+	if (g_sw3dSpanShadeQ8 < 0) {
+		g_sw3dSpanShadeQ8 = 0;
 	}
-	if (g_sw3dSpanShadeQ8.asInt > 0xEFF) {
-		g_sw3dSpanShadeQ8.asInt = 0xEFF;
+	if (g_sw3dSpanShadeQ8 > 0xEFF) {
+		g_sw3dSpanShadeQ8 = 0xEFF;
 	}
-	endShade.asInt -= g_sw3dTexCoordBiasByShift[0].asInt;
-	if (endShade.asInt < 0) {
-		endShade.asInt = 0;
+	endShade -= *(const int*)&g_sw3dTexCoordBiasByShift[0];
+	if (endShade < 0) {
+		endShade = 0;
 	}
-	if (endShade.asInt > 0xEFF) {
-		endShade.asInt = 0xEFF;
+	if (endShade > 0xEFF) {
+		endShade = 0xEFF;
 	}
-	shadeStep = endShade.asInt - g_sw3dSpanShadeQ8.asInt;
+	shadeStep = endShade - g_sw3dSpanShadeQ8;
 	if (shadeStep < 0) {
 		shadeStep += g_sw3dLightSampleBlockSize;
 	}
-	g_sw3dSpanShadeStepQ8.asFloat =
-		(float)shadeStep * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] + g_sw3dFloatToIntRoundBias.asFloat;
-	g_sw3dSpanShadeStepQ8.asInt -= g_sw3dFloatToIntRoundBias.asInt;
+	*(float*)&g_sw3dSpanShadeStepQ8 =
+		(float)shadeStep * g_sw3dSpanLengthReciprocal[g_sw3dSpanLength] + g_sw3dFloatToIntRoundBias;
+	g_sw3dSpanShadeStepQ8 -= *(const int*)&g_sw3dFloatToIntRoundBias;
 
-	g_sw3dSpanUQ8.asFloat = u + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asFloat;
-	nextU.asFloat = rightU + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asFloat;
-	g_sw3dSpanVQ8.asFloat = v + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asFloat;
-	nextV.asFloat = rightV + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asFloat;
-	g_sw3dSpanUQ8.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asInt;
-	nextU.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asInt;
-	g_sw3dSpanVQ8.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asInt;
-	nextV.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asInt;
+	*(float*)&g_sw3dSpanUQ8 = u + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	*(float*)&nextU = rightU + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	*(float*)&g_sw3dSpanVQ8 = v + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+	*(float*)&nextV = rightV + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+	g_sw3dSpanUQ8 -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	nextU -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+	g_sw3dSpanVQ8 -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+	nextV -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
 
 	while (1) {
 		if (block <= endBlock) {
@@ -1830,30 +1831,30 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 		rightLight = rightSample->intensity + g_sw3dLightSampleSubrowLerpT * rightSample->rowDelta;
 		lightIntensityAtEnd += lightIntensityBlockStep;
 
-		g_sw3dSpanShadeQ8.asInt = endShade.asInt;
-		endShade.asFloat = (rightLight + lightIntensityAtEnd) * g_sw3dLightIntensityToShadeScale +
-						   g_sw3dTexCoordBiasByShift[0].asFloat;
-		endShade.asInt -= g_sw3dTexCoordBiasByShift[0].asInt;
-		if (endShade.asInt < 0) {
-			endShade.asInt = 0;
+		g_sw3dSpanShadeQ8 = endShade;
+		*(float*)&endShade = (rightLight + lightIntensityAtEnd) * g_sw3dLightIntensityToShadeScale +
+							 g_sw3dTexCoordBiasByShift[0];
+		endShade -= *(const int*)&g_sw3dTexCoordBiasByShift[0];
+		if (endShade < 0) {
+			endShade = 0;
 		}
-		if (endShade.asInt > 0xEFF) {
-			endShade.asInt = 0xEFF;
+		if (endShade > 0xEFF) {
+			endShade = 0xEFF;
 		}
-		shadeStep = endShade.asInt - g_sw3dSpanShadeQ8.asInt;
+		shadeStep = endShade - g_sw3dSpanShadeQ8;
 		if (shadeStep < 0) {
 			shadeStep += g_sw3dLightSampleBlockSize;
 		}
-		g_sw3dSpanShadeStepQ8.asInt = shadeStep >> g_sw3dLightSampleBlockShift;
+		g_sw3dSpanShadeStepQ8 = shadeStep >> g_sw3dLightSampleBlockShift;
 
-		g_sw3dSpanUQ8.asInt = nextU.asInt;
-		g_sw3dSpanVQ8.asInt = nextV.asInt;
-		nextU.asFloat = rightU + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asFloat;
-		nextV.asFloat = rightV + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asFloat;
-		nextU.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift].asInt;
-		nextV.asInt -= g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift].asInt;
-		g_sw3dSpanStepUQ8.asInt = (nextU.asInt - g_sw3dSpanUQ8.asInt) >> g_sw3dLightSampleBlockShift;
-		g_sw3dSpanStepVQ8.asInt = (nextV.asInt - g_sw3dSpanVQ8.asInt) >> g_sw3dLightSampleBlockShift;
+		g_sw3dSpanUQ8 = nextU;
+		g_sw3dSpanVQ8 = nextV;
+		*(float*)&nextU = rightU + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+		*(float*)&nextV = rightV + g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+		nextU -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureWidthShift];
+		nextV -= *(const int*)&g_sw3dTexCoordBiasByShift[g_sw3dSpanTextureHeightShift];
+		g_sw3dSpanStepUQ8 = (nextU - g_sw3dSpanUQ8) >> g_sw3dLightSampleBlockShift;
+		g_sw3dSpanStepVQ8 = (nextV - g_sw3dSpanVQ8) >> g_sw3dLightSampleBlockShift;
 	}
 }
 
@@ -1871,15 +1872,15 @@ void sw3d_DrawTexturedShadeSpanGeneric(void) {
 		int texelIndex;
 		uint8_t texel;
 
-		texelIndex = ((g_sw3dSpanVQ8.asInt >> 8) << g_sw3dSpanTextureWidthShift) + (g_sw3dSpanUQ8.asInt >> 8);
+		texelIndex = ((g_sw3dSpanVQ8 >> 8) << g_sw3dSpanTextureWidthShift) + (g_sw3dSpanUQ8 >> 8);
 		texel = g_sw3dSpanTexels[texelIndex & g_sw3dSpanTexelMask];
-		shadeAccum = (unsigned int)(g_sw3dSpanShadeDitherAccum + g_sw3dSpanShadeQ8.asInt);
+		shadeAccum = (unsigned int)(g_sw3dSpanShadeDitherAccum + g_sw3dSpanShadeQ8);
 		g_sw3dSpanShadeDitherAccum = (uint8_t)shadeAccum;
 		surfacePixels[pixelOffset++] =
 			g_sw3dSpanShadeTable[((shadeAccum >> 8) & 0xF) * 512 + (unsigned int)texel * 2];
-		g_sw3dSpanShadeQ8.asInt += g_sw3dSpanShadeStepQ8.asInt;
-		g_sw3dSpanUQ8.asInt += g_sw3dSpanStepUQ8.asInt;
-		g_sw3dSpanVQ8.asInt += g_sw3dSpanStepVQ8.asInt;
+		g_sw3dSpanShadeQ8 += g_sw3dSpanShadeStepQ8;
+		g_sw3dSpanUQ8 += g_sw3dSpanStepUQ8;
+		g_sw3dSpanVQ8 += g_sw3dSpanStepVQ8;
 	}
 }
 

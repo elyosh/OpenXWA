@@ -904,10 +904,10 @@ int Yard_SpawnObjectAtWorldPos(ObjectTypeId objectType, int worldX, int worldY, 
 	uint16_t objectTypeId;
 
 	objectTypeId = (uint16_t)objectType;
-	if (g_loadedModels.byObjectType[objectTypeId] == 0) {
+	if (g_loadedModels[objectTypeId] == 0) {
 		Hangar_LoadCraftModelByType(objectType);
 		Math_SetFpuSinglePrecisionMode();
-		if (g_loadedModels.byObjectType[objectTypeId] == 0) {
+		if (g_loadedModels[objectTypeId] == 0) {
 			return 0xffff;
 		}
 	}

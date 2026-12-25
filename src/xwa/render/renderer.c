@@ -561,24 +561,23 @@ int g_sw3dSpanStartX;
 // GLOBAL: XWA 0x69285C
 int g_sw3dSpanLength;
 // GLOBAL: XWA 0x693590
-Sw3dFloatInt g_sw3dSpanStepUQ8;
+int g_sw3dSpanStepUQ8;
 // GLOBAL: XWA 0x692852
-Sw3dFloatInt g_sw3dSpanStepVQ8;
+int g_sw3dSpanStepVQ8;
 // GLOBAL: XWA 0x69358C
-Sw3dFloatInt g_sw3dSpanShadeQ8;
+int g_sw3dSpanShadeQ8;
 // GLOBAL: XWA 0x69284C
-Sw3dFloatInt g_sw3dSpanShadeStepQ8;
+int g_sw3dSpanShadeStepQ8;
 // GLOBAL: XWA 0x692830
-Sw3dFloatInt g_sw3dSpanUQ8;
+int g_sw3dSpanUQ8;
 // GLOBAL: XWA 0x69283E
-Sw3dFloatInt g_sw3dSpanVQ8;
+int g_sw3dSpanVQ8;
 // GLOBAL: XWA 0x5B6338
-const Sw3dFloatInt g_sw3dTexCoordBiasByShift[12] = {
-	{ 49152.0f }, { 24576.0f }, { 12288.0f }, { 6144.0f }, { 3072.0f }, { 1536.0f },
-	{ 768.0f },   { 384.0f },   { 192.0f },   { 96.0f },   { 48.0f },   { 24.0f },
+const float g_sw3dTexCoordBiasByShift[12] = {
+	49152.0f, 24576.0f, 12288.0f, 6144.0f, 3072.0f, 1536.0f, 768.0f, 384.0f, 192.0f, 96.0f, 48.0f, 24.0f,
 };
 // GLOBAL: XWA 0x5B6318
-const Sw3dFloatInt g_sw3dFloatToIntRoundBias = { 12582912.0f };
+const float g_sw3dFloatToIntRoundBias = 12582912.0f;
 // GLOBAL: XWA 0x5B6310
 const float g_sw3dOneFloat = 1.0f;
 // GLOBAL: XWA 0x5A9A58

@@ -41,7 +41,7 @@ static NativeOptimizedPolyObject* g_optTextureUploadNative;
 static int OptModel_BuildNativeGraph(NativeOptimizedPolyObject* native);
 
 // GLOBAL: XWA 0x7CA6E0
-LoadedModelHandleTable g_loadedModels;
+uint16_t g_loadedModels[XWA_LOADED_MODEL_COUNT];
 // GLOBAL: XWA 0x91AC9E
 uint16_t g_cockpitModel;
 // GLOBAL: XWA 0x91AB74

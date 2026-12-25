@@ -398,7 +398,7 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 #ifdef XWA_MODERN
 	/* A shot can use another model, set in the settings of the craft that
 	   fired it (XwaWeaponModels). sourceObjectType is the object type of
@@ -816,7 +816,7 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 	memset(&mesh, 0, sizeof(mesh));
@@ -1063,7 +1063,7 @@ void RenderScene_DrawNoAssetSourceModel(ObjectRecord* obj, int nodeSwitchIndex) 
 		g_nodeSwitchIndex = 0;
 	}
 
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)objectType];
+	modelHandle = g_loadedModels[(uint16_t)objectType];
 	model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
 	OptModel_AdjustOptimizedPolyObjectPointers(model);
 

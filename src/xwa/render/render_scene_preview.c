@@ -407,7 +407,7 @@ int RenderScene_ProjectPreviewWireframeModel(ObjectRecord* obj) {
 	int saveMeshForBwing;
 
 	g_projectedFaceTraceCount = 0;
-	modelHandle = g_loadedModels.byObjectType[(uint16_t)obj->objectType];
+	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
 	mobj = obj->mobj;
 	if (mobj != NULL) {
 		g_nodeSwitchIndex = mobj->nodeSwitchIndex;

@@ -12,11 +12,6 @@ extern "C" {
 
 typedef void (*DeathStarSegmentUpdateFn)(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
 
-typedef union DeathStarSegmentIndex {
-	uint16_t value;
-	uint32_t paddedValue;
-} DeathStarSegmentIndex;
-
 #pragma pack(push, 1)
 typedef struct DeathStarChildObjectRef {
 	uint16_t objectType;
@@ -123,7 +118,7 @@ extern int g_deathStarTunnelFilmStateReserved0;
 extern int g_deathStarTunnelTimer;
 extern int g_deathStarPlayerObjIdx;
 extern uint16_t g_deathStarLastGeneratedRandomSegmentType;
-extern DeathStarSegmentIndex g_deathStarCurrentSegmentIdx;
+extern uint16_t g_deathStarCurrentSegmentIdx;
 extern int g_deathStarSegmentSetIdx;
 extern uint16_t g_deathStarEntranceProximityArmed;
 extern int g_deathStarEntranceTransitionState;
@@ -170,7 +165,7 @@ extern uint8_t g_deathStarAccelChamberContainersCleared;
 extern Q16Angle g_deathStarAccelChamberPitchOffset;
 extern int g_deathStarContainerCollisionLightTimer;
 extern int g_deathStarFocusChamberObjIdx;
-extern DeathStarSegmentIndex g_deathStarFocusChamberSegmentIdx;
+extern uint16_t g_deathStarFocusChamberSegmentIdx;
 extern int g_deathStarTripodGunObjIdx;
 extern int g_deathStarTripodGunsActivated;
 extern int g_deathStarReactorCoreRoomObjIdx;
@@ -183,7 +178,7 @@ extern int g_deathStarReactorExplosionOriginY;
 extern int g_deathStarReactorExplosionOriginX;
 extern float g_deathStarReactorShockwaveDistance;
 extern int g_deathStarReactorShockwaveSpeed;
-extern DeathStarSegmentIndex g_deathStarReactorCoreRoomSegmentIdx;
+extern uint16_t g_deathStarReactorCoreRoomSegmentIdx;
 extern int g_deathStarReactorCoreObjIdx;
 extern int g_deathStarReactorCylinderObjIdx;
 extern int g_deathStarReactorDestructionTimer;

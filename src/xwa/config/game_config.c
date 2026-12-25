@@ -2253,7 +2253,6 @@ int Config_CutsceneViewerScreen(void) {
 	int cutsceneIndex;
 	int requiredDisk;
 	int backTextWidth;
-	register int zero;
 	FrontendRect out;
 	FrontendRect rect;
 	FrontendRect savedClipRect;
@@ -2407,8 +2406,7 @@ int Config_CutsceneViewerScreen(void) {
 
 	FrontendDisplay_SetScreenClipRect640x480(&savedClipRect);
 
-	zero = 0;
-	if (selectedPlayRow != zero) {
+	if (selectedPlayRow != 0) {
 		FrontendDisplay_ResetScreenClipRect();
 		CDAudio_SuspendPlayback();
 		Keyboard_FlushCharBuffer();
@@ -2420,11 +2418,11 @@ int Config_CutsceneViewerScreen(void) {
 			g_configCutscenePlaybackIndex = 0;
 			g_movieSkipRequested = 0;
 #else
-			Movie_Play("logofinal", zero);
-			if (g_movieSkipRequested == zero) {
-				Movie_Play("tgintro", zero);
-				if (g_movieSkipRequested == zero) {
-					Movie_Play("intro_final", zero);
+			Movie_Play("logofinal", 0);
+			if (g_movieSkipRequested == 0) {
+				Movie_Play("tgintro", 0);
+				if (g_movieSkipRequested == 0) {
+					Movie_Play("intro_final", 0);
 				}
 			}
 #endif
@@ -2433,12 +2431,12 @@ int Config_CutsceneViewerScreen(void) {
 				(unsigned int)g_cutsceneTable[selectedPlayRow - 2].missionNumber >= (unsigned int)g_diskId;
 			if (requiredDisk != g_currentCdDisk) {
 				do {
-					cutsceneIndex = zero;
+					cutsceneIndex = 0;
 					if (File_CheckGameCdPresent(requiredDisk)) {
 						g_currentCdDisk = requiredDisk;
 						cutsceneIndex = 1;
 					}
-					if (cutsceneIndex != zero) {
+					if (cutsceneIndex != 0) {
 						break;
 					}
 
@@ -2455,13 +2453,13 @@ int Config_CutsceneViewerScreen(void) {
 					}
 					if (!backTextWidth) {
 						Keyboard_FlushCharBuffer();
-						g_pendingMenuScreen = zero;
+						g_pendingMenuScreen = 0;
 #ifdef XWA_MODERN
 						g_menuCursorRow = 6;
 #else
 						g_menuCursorRow = 7;
 #endif
-						return zero;
+						return 0;
 					}
 				} while (1);
 			}
@@ -2469,13 +2467,13 @@ int Config_CutsceneViewerScreen(void) {
 			g_configCutscenePlaybackRow = selectedPlayRow;
 			g_configCutscenePlaybackIndex = 0;
 #else
-			Movie_Play(g_cutsceneTable[selectedPlayRow - 2].movieName, zero);
+			Movie_Play(g_cutsceneTable[selectedPlayRow - 2].movieName, 0);
 #endif
 		}
 
 #ifdef XWA_MODERN
 		if (Config_ContinueCutscenePlayback()) {
-			return zero;
+			return 0;
 		}
 		Config_FinishCutscenePlayback();
 #else
@@ -2487,10 +2485,10 @@ int Config_CutsceneViewerScreen(void) {
 
 	backTextWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_BACK), 20);
 	requiredDisk = FrontendButton_DrawMenuButton(595 - backTextWidth, 400, FrontendString_Get(STR_BACK), 20,
-												 g_colorPaleBlue, 20, zero, "settingsound");
+												 g_colorPaleBlue, 20, 0, "settingsound");
 	if (menuNavKey == CONFIG_KEY_ESCAPE || requiredDisk) {
 		Keyboard_FlushCharBuffer();
-		g_pendingMenuScreen = zero;
+		g_pendingMenuScreen = 0;
 #ifdef XWA_MODERN
 		g_menuCursorRow = 6;
 #else
@@ -2498,7 +2496,7 @@ int Config_CutsceneViewerScreen(void) {
 #endif
 	}
 
-	return zero;
+	return 0;
 }
 
 #ifdef XWA_MODERN

@@ -270,7 +270,7 @@ int16_t Hangar_LoadCraftModelByType(uint16_t objectType) {
 		g_loadingModel = 0;
 		return 0;
 	}
-	g_loadedModels.byObjectType[objectType] = modelHandle;
+	g_loadedModels[objectType] = modelHandle;
 #ifdef XWA_MODERN
 	XwaHangars_ModelLoaded(objectType, modelHandle);
 #endif

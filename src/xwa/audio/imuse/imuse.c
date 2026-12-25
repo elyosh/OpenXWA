@@ -1,6 +1,7 @@
 // FLAGS: XWA /O2 /Og-
 
 #include "xwa/audio/imuse/imuse.h"
+#include "xwa_runtime/audio/imuse_platform.h"
 
 #include "aeron/log.h"
 #include "xwa/util/memory.h"
@@ -77,7 +78,7 @@ void* g_imDirectSoundDevice;
 // GLOBAL: XWA 0x605680
 int g_imLastHeartbeatMs = -1;
 // GLOBAL: XWA 0x605684
-IM_CROSS_THREAD int g_imBusyCount = 1;
+int g_imBusyCount = 1;
 // GLOBAL: XWA 0x784C70
 ImHostServices* g_imHostServicesPtr;
 // GLOBAL: XWA 0x60539C
@@ -105,7 +106,7 @@ int g_imRunning;
 // GLOBAL: XWA 0x78607C
 int g_imInitialized;
 // GLOBAL: XWA 0x786080
-IM_CROSS_THREAD int g_imHeartbeatGuard;
+int g_imHeartbeatGuard;
 // GLOBAL: XWA 0x786070
 int g_imPauseCount;
 // GLOBAL: XWA 0x785F70
@@ -911,7 +912,7 @@ int ImInitSubsystems(void) {
 	g_imVolDuckClockAccum = 0;
 	if (!ImGroupsInit() && !ImFadesInit() && !ImTriggersInit() && !ImTracksInit()) {
 		IM_ATOMIC_STORE(g_imBusyCount, 0);
-		g_imHeartbeatGuard = 0;
+		IM_ATOMIC_STORE(g_imHeartbeatGuard, 0);
 		g_imPauseCount = 0;
 		g_imInitialized = 1;
 		ImLog("Initialization complete...");

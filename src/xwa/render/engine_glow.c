@@ -1230,7 +1230,7 @@ void GlowMark_CreateEngineKnockoutBlastMark(unsigned int objectIndex, uint8_t em
 
 				request->worldSegmentMode = 0;
 				request->deriveUvAxesFromReference = 0;
-				memcpy(&request->geom.plane, &glow->position, sizeof(request->geom.plane));
+				memcpy(&request->plane, &glow->position, sizeof(request->plane));
 				request->scaleU = scaleU;
 				request->scaleV = scaleV;
 				request->persistentUntilCleared = 0;
@@ -1293,7 +1293,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 
 	spawnCount = (int)((uint16_t)GameRand2() % 5) + 5;
 	objectType = g_objectTable[objectIndex].objectType;
-	loadedModelSlot = &g_loadedModels.byObjectType[(uint16_t)objectType];
+	loadedModelSlot = &g_loadedModels[(uint16_t)objectType];
 	savedModelHandle = *loadedModelSlot;
 	if (g_players[g_localPlayer].currentSeatIdx != 0) {
 		ModelDefIndex modelIndex;
@@ -1309,7 +1309,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 			g_modelDefs[modelIndex].turretObjectType[g_players[g_localPlayer].currentSeatIdx - 1];
 #endif
 		if (turretObjectType != 0) {
-			*loadedModelSlot = g_loadedModels.byObjectType[turretObjectType];
+			*loadedModelSlot = g_loadedModels[turretObjectType];
 		} else {
 			g_OutputDebugStringA("Can't find cockpit model\n");
 		}
@@ -1368,7 +1368,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 					request->scaleU = scale;
 					request->scaleV = scale;
 					request->worldSegmentMode = 0;
-					memcpy(&request->geom.plane, &geom, sizeof(request->geom.plane));
+					memcpy(&request->plane, &geom, sizeof(request->plane));
 					request->deriveUvAxesFromReference = 0;
 					request->objectIndex = objectIndex;
 					request->persistentUntilCleared = 0;
@@ -1411,7 +1411,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 					GlowMarkRequest* oldHead;
 
 					request->worldSegmentMode = 0;
-					memcpy(&request->geom.plane, &geom, sizeof(request->geom.plane));
+					memcpy(&request->plane, &geom, sizeof(request->plane));
 					request->deriveUvAxesFromReference = 0;
 					request->scaleU = 50.0f;
 					request->scaleV = 50.0f;

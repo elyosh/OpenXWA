@@ -440,7 +440,7 @@ int FrontendText_LoadFont(int pointSize) {
 		return 0;
 	}
 
-	wasBackBufferLocked = g_backBufferLocked.word & 0xff;
+	wasBackBufferLocked = g_backBufferLocked;
 	FrontendDisplay_UnlockBackBuffer();
 	hdc = GetDC(NULL);
 	oldFont = SelectObject(hdc, fontHandle);

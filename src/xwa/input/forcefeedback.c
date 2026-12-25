@@ -1136,9 +1136,8 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 #endif
 
 	if (g_players[g_localPlayer].objectIndex) {
-		/* Roll the current local speed snapshot into the unused previous-snapshot pair. */
-		g_unusedForceFeedbackPrevSpeedSnapshotLo = g_forceFeedbackLocalSpeedSnapshot.packed;
-		g_unusedForceFeedbackPrevSpeedSnapshotHigh = g_forceFeedbackLocalSpeedSnapshotHigh;
+		/* Nothing reads the previous snapshot. */
+		g_unusedForceFeedbackPrevSpeedSnapshot = g_forceFeedbackLocalSpeedSnapshot;
 	}
 }
 
