@@ -2,6 +2,7 @@
 
 #include "xwa/config/game_config.h"
 #include "xwa_runtime/compat/vc5_crt.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
 #endif
@@ -41,18 +42,17 @@
 #include "xwa/util/time.h"
 
 #ifdef XWA_MODERN
+#include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/config/modern_audio_options.h"
 #include "xwa_runtime/config/modern_input_options.h"
 #include "xwa_runtime/config/modern_pilot_profiles_screen.h"
 #include "xwa_runtime/config/modern_video_options.h"
 #include "xwa_runtime/config/option_section.h"
-#include "xwa_runtime/config/pilot_folder.h"
-#include "xwa_runtime/input/rumble_provider.h"
+#include "xwa_runtime/frontend/options_datapad.h"
 #include "xwa_runtime/runtime/port.h"
 #endif
 
 #include <ctype.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,20 +96,11 @@ int g_frontendSetupNeedsBaseRedraw;
 #ifdef XWA_MODERN
 static int g_configRestrictedOptionsModalRunActive;
 static int g_configExitConfirmPending;
-/* Screen 24 asked the host for the OpenXWA Options window. */
-static int g_configOptionsWindowRequested;
 #endif
 static int g_configOptionsDatapadInitialized;
 #ifdef XWA_MODERN
 static int g_configOptionsDatapadOpeningMovie;
 static int g_configOptionsDatapadClosingMovie;
-static int g_configCutscenePlaybackRow;
-static int g_configCutscenePlaybackIndex;
-#endif
-#ifdef XWA_MODERN
-static int g_configJoystickActionPickerRunActive;
-static int g_configJoystickActionPickerCompleted;
-static int g_configJoystickActionPickerSavedGlyphGradientBg;
 #endif
 #ifdef XWA_MODERN
 static int g_configTextEditRunActive;
@@ -149,47 +140,6 @@ JoystickEntry g_joystickEntries[128];
 unsigned int g_joystickEntryCount;
 // GLOBAL: XWA 0xB0CA20
 ConfigNumericStepperRepeatState g_configNumericStepperRepeatByButtonId[128];
-
-#ifdef XWA_MODERN
-enum {
-	CONFIG_VERSION_TEXT_X = 35,
-	CONFIG_VERSION_TEXT_Y = 420,
-	/* The datapad clips its text at x = 605. */
-	CONFIG_VERSION_TEXT_MAX_WIDTH = 565,
-};
-
-/* Draws the version line of the main menu: "OpenXWA <version>", then
- * " - update available" when a newer OpenXWA can be installed, then
- * " - <mod name>" when OpenXWA runs a mod. A mod name that is too wide for the
- * datapad is cut and ends with "...". */
-static void Config_DrawVersionLine(void) {
-	const char* modName = XwaPort_ModName();
-	char text[384];
-	size_t nameStart;
-	size_t length;
-
-	length =
-		(size_t)snprintf(text, sizeof text, "OpenXWA " OPENXWA_VERSION "%s%s",
-						 XwaPort_UpdateAvailable() ? " - update available" : "", modName[0] ? " - " : "");
-	if (length >= sizeof text - sizeof "...") {
-		length = sizeof text - sizeof "..." - 1;
-	}
-	nameStart = length;
-	/* The text functions read the bytes 1 to 7 as color codes, so control
-	   characters are left out. */
-	for (; *modName && length < sizeof text - sizeof "..."; ++modName) {
-		if ((unsigned char)*modName >= 0x20) {
-			text[length++] = *modName;
-		}
-	}
-	text[length] = '\0';
-	while (length > nameStart && FrontendText_MeasureWidth(text, 10) > CONFIG_VERSION_TEXT_MAX_WIDTH) {
-		--length;
-		memcpy(text + length, "...", sizeof "...");
-	}
-	FrontendText_Draw(10, text, CONFIG_VERSION_TEXT_X, CONFIG_VERSION_TEXT_Y, g_colorPaleBlue);
-}
-#endif
 
 // FUNCTION: XWA 0x51D3D0
 int Config_MainMenuScreen(void) {
@@ -258,7 +208,7 @@ int Config_MainMenuScreen(void) {
 
 	y += 25;
 #ifdef XWA_MODERN
-	Config_DrawVersionLine();
+	XwaOptionsDatapad_DrawVersionLine();
 #else
 	memcpy(versionText, "2.02", sizeof(versionText));
 	sprintf(g_frontendScratchBuffer, "%s %s", FrontendString_Get(STR_CONFIG_VERSION), versionText);
@@ -282,9 +232,8 @@ int Config_MainMenuScreen(void) {
 		}
 	}
 	if (buttonPressed) {
-		g_pendingMenuScreen = 24;
+		XwaOptionsDatapad_OpenOptionsWindow();
 		g_menuCursorRow = 0;
-		g_configOptionsWindowRequested = 0;
 	}
 
 	y += 25;
@@ -1021,8 +970,7 @@ int Config_ControllerOptionsScreen(void) {
 #ifdef XWA_MODERN
 	/* The controller, keyboard and mouse options are in the OpenXWA Options
 	   window. */
-	g_pendingMenuScreen = 24;
-	g_configOptionsWindowRequested = 0;
+	XwaOptionsDatapad_OpenOptionsWindow();
 	return 0;
 #else
 	char keyState;
@@ -1164,8 +1112,7 @@ int Config_ControllerOptionsScreen(void) {
 // FUNCTION: XWA 0x51F870
 int Config_JoystickRemapScreen(void) {
 #ifdef XWA_MODERN
-	g_pendingMenuScreen = 24;
-	g_configOptionsWindowRequested = 0;
+	XwaOptionsDatapad_OpenOptionsWindow();
 	return 0;
 #else
 	unsigned int totalButtonRows;
@@ -2204,43 +2151,6 @@ int Config_CreditsScreen(void) {
 	return 0;
 }
 
-#ifdef XWA_MODERN
-static int Config_ContinueCutscenePlayback(void) {
-	static const char* const introMovies[] = {
-		"logofinal",
-		"tgintro",
-		"intro_final",
-	};
-
-	if (g_configCutscenePlaybackRow == 1) {
-		while (!g_movieSkipRequested &&
-			   g_configCutscenePlaybackIndex < (int)(sizeof(introMovies) / sizeof(introMovies[0]))) {
-			const char* movie = introMovies[g_configCutscenePlaybackIndex++];
-			if (Movie_Play(movie, 0)) {
-				return 1;
-			}
-		}
-		return 0;
-	}
-
-	if (g_configCutscenePlaybackIndex == 0) {
-		g_configCutscenePlaybackIndex = 1;
-		if (Movie_Play(g_cutsceneTable[g_configCutscenePlaybackRow - 2].movieName, 0)) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static void Config_FinishCutscenePlayback(void) {
-	g_configCutscenePlaybackRow = 0;
-	g_configCutscenePlaybackIndex = 0;
-	FrontendDisplay_ResetScreenClipRect();
-	Config_DrawBackgroundToScreens();
-	CDAudio_RequestResumePlayback();
-}
-#endif
-
 // FUNCTION: XWA 0x527060
 int Config_CutsceneViewerScreen(void) {
 	char menuNavKey;
@@ -2259,11 +2169,8 @@ int Config_CutsceneViewerScreen(void) {
 	FrontendRect savedClipRect;
 
 #ifdef XWA_MODERN
-	if (g_configCutscenePlaybackRow != 0) {
-		if (Config_ContinueCutscenePlayback()) {
-			return 0;
-		}
-		Config_FinishCutscenePlayback();
+	if (XwaOptionsDatapad_ContinueCutscene()) {
+		return 0;
 	}
 #endif
 
@@ -2414,11 +2321,7 @@ int Config_CutsceneViewerScreen(void) {
 		FrontendMouse_ClearClicks();
 
 		if (selectedPlayRow == 1) {
-#ifdef XWA_MODERN
-			g_configCutscenePlaybackRow = selectedPlayRow;
-			g_configCutscenePlaybackIndex = 0;
-			g_movieSkipRequested = 0;
-#else
+#ifndef XWA_MODERN
 			Movie_Play("logofinal", 0);
 			if (g_movieSkipRequested == 0) {
 				Movie_Play("tgintro", 0);
@@ -2464,19 +2367,15 @@ int Config_CutsceneViewerScreen(void) {
 					}
 				} while (1);
 			}
-#ifdef XWA_MODERN
-			g_configCutscenePlaybackRow = selectedPlayRow;
-			g_configCutscenePlaybackIndex = 0;
-#else
+#ifndef XWA_MODERN
 			Movie_Play(g_cutsceneTable[selectedPlayRow - 2].movieName, 0);
 #endif
 		}
 
 #ifdef XWA_MODERN
-		if (Config_ContinueCutscenePlayback()) {
+		if (XwaOptionsDatapad_PlayCutscene(selectedPlayRow)) {
 			return 0;
 		}
-		Config_FinishCutscenePlayback();
 #else
 		FrontendDisplay_ResetScreenClipRect();
 		Config_DrawBackgroundToScreens();
@@ -2500,87 +2399,6 @@ int Config_CutsceneViewerScreen(void) {
 	return 0;
 }
 
-#ifdef XWA_MODERN
-static void Config_FinishOptionsDatapadOpen(void) {
-	FrontendCursor_SetImageResourceForCurrentTheme("cursor", g_cursorBitmap);
-	FrontendCursor_SetPos(32, 127);
-	FrontendText_PushGlyphGradientBg(g_colorNearBlack);
-	FrontendScrollbar_SaveState();
-	Frontend_ResetScrollableControls();
-	g_configMenuCenterX = 320;
-	g_menuCursorRow = 0;
-	g_configMenuScrollIndex = 0;
-	g_pendingMenuScreen = 0;
-	g_configExitConfirmPending = 0;
-	g_frontendSetupNeedsBaseRedraw = 1;
-	Keyboard_FlushCharBuffer();
-	Config_LoadJoystickActionDictionary();
-	FrontImage_RegisterResourceDefault("frontres\\config\\configb.bmp", "backconfig");
-	Config_DrawBackgroundToScreens();
-	FrontendText_ResetGlyphScratchBuffer(20);
-}
-
-static void Config_FinishOptionsDatapadClose(void) {
-	XwaModernPilotProfilesScreen_Leave();
-	g_activeTextFieldId = 0;
-	FrontendDraw_ForceFullScreenPresent();
-	Keyboard_FlushCharBuffer();
-	FrontendScreen_PopState();
-	FrontendText_PopGlyphGradientBg();
-	if (!g_configDatapadQuitConfirmed) {
-		FrontendWaveStream_Resume();
-		Music_ResumeIfInitialized();
-	}
-	if (!g_configRestrictedOptionsModalActive) {
-		if (g_gameConfig.datapadMusicEnabled) {
-			Music_SetState(musicState);
-			Music_SetVolume(127 * g_gameConfig.datapadMusicVolume / 10);
-		} else {
-			Music_Stop();
-		}
-	}
-	FrontendMouse_ClearInputGate();
-	FrontImage_FreeResourceByName("backconfig");
-	FrontendText_ResetGlyphScratch();
-	FrontendScrollbar_RestoreState();
-	g_configOptionsDatapadInitialized = 0;
-	g_configExitConfirmPending = 0;
-	if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST) {
-		MissionSetup_BroadcastGameConfigPacket();
-	}
-}
-#endif
-
-#ifdef XWA_MODERN
-/* Screen 24: the OpenXWA Options window, drawn by the host over the datapad.
-   The datapad redraws the current screen every frame inside its clip
-   rectangle, so it shows only the main menu title meanwhile. */
-static void Config_OpenXwaOptionsScreen(void) {
-	const int rowCount = g_configRestrictedOptionsModalActive ? 7 : 10;
-	const int y = 215 - ((25 * rowCount) >> 1);
-	const char* text;
-	unsigned int titleWidth;
-	FrontendRect rect;
-
-	if (!g_configOptionsWindowRequested) {
-		g_configOptionsWindowRequested = 1;
-		XwaPort_RequestOptionsWindow();
-	} else if (!XwaPort_OptionsWindowOpen()) {
-		g_configOptionsWindowRequested = 0;
-		g_pendingMenuScreen = 0;
-		g_menuCursorRow = 0;
-		return;
-	}
-	FrontendDraw_RectAssign(&rect, 0, y, 639, y + 15);
-	text = FrontendString_Get(STR_CONFIG_MAIN_MENU);
-	FrontendText_DrawCentered(20, text, &rect, g_colorLightBlue);
-	titleWidth = FrontendText_MeasureWidth(text, 20);
-	FrontendDraw_Line(g_configMenuCenterX - (int)(titleWidth >> 1), y + 17,
-					  g_configMenuCenterX - (int)(titleWidth >> 1) + (int)titleWidth, y + 17,
-					  g_colorLightBlue);
-}
-#endif
-
 // FUNCTION: XWA 0x51D100
 int Config_OptionsDatapadUpdate(int frameState) {
 	int done;
@@ -2589,14 +2407,9 @@ int Config_OptionsDatapadUpdate(int frameState) {
 
 	(void)frameState;
 #ifdef XWA_MODERN
-	if (g_configOptionsDatapadOpeningMovie) {
-		g_configOptionsDatapadOpeningMovie = 0;
-		Config_FinishOptionsDatapadOpen();
-	}
+	/* The closing movie has ended. */
 	if (g_configOptionsDatapadClosingMovie) {
-		g_configOptionsDatapadClosingMovie = 0;
-		Config_FinishOptionsDatapadClose();
-		return 1;
+		goto closeDatapad;
 	}
 #endif
 	if (!g_configOptionsDatapadInitialized) {
@@ -2604,13 +2417,18 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		Music_PauseIfInitialized();
 		FrontendWaveStream_Pause();
 #ifdef XWA_MODERN
+		/* The port plays a movie over several ticks. The rest runs after it. */
+		g_configOptionsDatapadOpeningMovie = 1;
 		if (Movie_Play("datapad", 1)) {
-			g_configOptionsDatapadOpeningMovie = 1;
 			return 0;
 		}
-		Config_FinishOptionsDatapadOpen();
+	}
+	if (g_configOptionsDatapadOpeningMovie) {
+		g_configOptionsDatapadOpeningMovie = 0;
+		g_configExitConfirmPending = 0;
 #else
 		Movie_Play("datapad", 1);
+#endif
 		FrontendCursor_SetImageResourceForCurrentTheme("cursor", g_cursorBitmap);
 		FrontendCursor_SetPos(32, 127);
 		FrontendText_PushGlyphGradientBg(g_colorNearBlack);
@@ -2626,7 +2444,6 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		FrontImage_RegisterResourceDefault("frontres\\config\\configb.bmp", "backconfig");
 		Config_DrawBackgroundToScreens();
 		FrontendText_ResetGlyphScratchBuffer(20);
-#endif
 	}
 
 	FrontendDraw_RectAssign(&clipRect, 31, 26, 605, 435);
@@ -2688,8 +2505,8 @@ int Config_OptionsDatapadUpdate(int frameState) {
 			}
 			done = 0;
 			break;
-		case 24:
-			Config_OpenXwaOptionsScreen();
+		case XWA_OPTIONS_WINDOW_SCREEN:
+			XwaOptionsDatapad_UpdateOptionsWindow();
 			done = 0;
 			break;
 #endif
@@ -2720,13 +2537,18 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		XwaModernAudioOptions_Flush();
 		XwaModernInputOptions_Flush();
 		XwaOptionSection_FlushAll();
+		g_configOptionsDatapadClosingMovie = 1;
 		if (Movie_Play("dpclose", 1)) {
-			g_configOptionsDatapadClosingMovie = 1;
 			return 0;
 		}
-		Config_FinishOptionsDatapadClose();
+	closeDatapad:
+		g_configOptionsDatapadClosingMovie = 0;
+		g_configExitConfirmPending = 0;
+		XwaModernPilotProfilesScreen_Leave();
+		done = 1;
 #else
 		Movie_Play("dpclose", 1);
+#endif
 		g_activeTextFieldId = 0;
 		FrontendDraw_ForceFullScreenPresent();
 		Keyboard_FlushCharBuffer();
@@ -2752,7 +2574,6 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST) {
 			MissionSetup_BroadcastGameConfigPacket();
 		}
-#endif
 	}
 
 	return done;
@@ -4827,52 +4648,10 @@ int Config_JoystickActionPickerUpdate(int frameState) {
 	return 0;
 }
 
-#ifdef XWA_MODERN
-static void Config_CleanupJoystickActionPickerModal(void) {
-	if (!g_configJoystickActionPickerRunActive) {
-		return;
-	}
-
-	FrontendText_ResetGlyphScratch();
-	FrontendText_SetGlyphGradientBg(g_configJoystickActionPickerSavedGlyphGradientBg);
-	FrontendDisplay_ResetScreenClipRect();
-	g_configJoystickActionPickerCompleted = 1;
-}
-#endif
-
+#ifndef XWA_MODERN
+/* The port sets its controllers in the OpenXWA Options window instead. */
 // FUNCTION: XWA 0x5263C0
 int Config_RunJoystickActionPicker(const char* title, uint16_t* boundActionCode) {
-#ifdef XWA_MODERN
-	FrontendRect rect;
-
-	if (g_configJoystickActionPickerRunActive) {
-		if (!g_configJoystickActionPickerCompleted) {
-			return 0;
-		}
-
-		g_configJoystickActionPickerRunActive = 0;
-		g_configJoystickActionPickerCompleted = 0;
-		return 1;
-	}
-
-	g_configJoystickActionPickerCompleted = 0;
-	g_configJoystickActionPickerSavedGlyphGradientBg = FrontendText_GetGlyphGradientBg();
-	FrontendText_SetGlyphGradientBg(FrontendDisplay_PackRGB(0x10, 0x10, 0x20));
-	FrontendButton_IsOverlayTextEnabled();
-	FrontendDraw_RectAssign(&rect, 0, 0, 640, 480);
-	strcpy(g_frontendScratchBuffer, title);
-	g_configJoystickActionPickerBoundActionCode = boundActionCode;
-	if (!FrontendScreen_BeginModalWithCleanup(Config_JoystickActionPickerUpdate, &rect,
-											  Config_CleanupJoystickActionPickerModal)) {
-		FrontendText_ResetGlyphScratch();
-		FrontendText_SetGlyphGradientBg(g_configJoystickActionPickerSavedGlyphGradientBg);
-		FrontendDisplay_ResetScreenClipRect();
-		return 0;
-	}
-
-	g_configJoystickActionPickerRunActive = 1;
-	return 0;
-#else
 	int savedGlyphGradientBg;
 	FrontendRect rect;
 
@@ -4887,8 +4666,8 @@ int Config_RunJoystickActionPicker(const char* title, uint16_t* boundActionCode)
 	FrontendText_SetGlyphGradientBg(savedGlyphGradientBg);
 	FrontendDisplay_ResetScreenClipRect();
 	return 1;
-#endif
 }
+#endif
 
 typedef enum ConfigKeyword {
 	CONFIG_KEY_LASTPILOT = 0,
@@ -4940,6 +4719,24 @@ typedef enum ConfigKeyword {
 	CONFIG_KEY_MUSIC_VOLUME = 46,
 	CONFIG_KEY_DATAPAD_MUSIC_VOLUME = 47,
 	CONFIG_KEY_JOYBUTTON1 = 48,
+	CONFIG_KEY_JOYBUTTON2 = 49,
+	CONFIG_KEY_JOYBUTTON3 = 50,
+	CONFIG_KEY_JOYBUTTON4 = 51,
+	CONFIG_KEY_JOYBUTTON5 = 52,
+	CONFIG_KEY_JOYBUTTON6 = 53,
+	CONFIG_KEY_JOYBUTTON7 = 54,
+	CONFIG_KEY_JOYBUTTON8 = 55,
+	CONFIG_KEY_JOYBUTTON9 = 56,
+	CONFIG_KEY_JOYBUTTON10 = 57,
+	CONFIG_KEY_JOYBUTTON11 = 58,
+	CONFIG_KEY_JOYBUTTON12 = 59,
+	CONFIG_KEY_JOYBUTTON13 = 60,
+	CONFIG_KEY_JOYBUTTON14 = 61,
+	CONFIG_KEY_JOYBUTTON15 = 62,
+	CONFIG_KEY_JOYBUTTON16 = 63,
+	CONFIG_KEY_JOYBUTTON17 = 64,
+	CONFIG_KEY_JOYBUTTON18 = 65,
+	CONFIG_KEY_JOYBUTTON19 = 66,
 	CONFIG_KEY_JOYBUTTON20 = 67,
 	CONFIG_KEY_DIFFICULTY = 80,
 	CONFIG_KEY_COLLISIONS = 81,
@@ -4964,6 +4761,8 @@ typedef enum ConfigKeyword {
 	CONFIG_KEY_DATAPAD_MUSIC = 100,
 	CONFIG_KEY_SERVER_UPDATE_RATE = 101,
 	CONFIG_KEY_TAUNT1 = 102,
+	CONFIG_KEY_TAUNT2 = 103,
+	CONFIG_KEY_TAUNT3 = 104,
 	CONFIG_KEY_TAUNT4 = 105,
 	CONFIG_KEY_USE_3D_HARDWARE1 = 106,
 	CONFIG_KEY_BILINEAR1 = 107,
@@ -4986,6 +4785,12 @@ typedef enum ConfigKeyword {
 	CONFIG_KEY_THREED_DEVICE1 = 124,
 	CONFIG_KEY_THREED_DEVICE2 = 125,
 	CONFIG_KEY_TEAM_GOAL1 = 126,
+	CONFIG_KEY_TEAM_GOAL2 = 127,
+	CONFIG_KEY_TEAM_GOAL3 = 128,
+	CONFIG_KEY_TEAM_GOAL4 = 129,
+	CONFIG_KEY_TEAM_GOAL5 = 130,
+	CONFIG_KEY_TEAM_GOAL6 = 131,
+	CONFIG_KEY_TEAM_GOAL7 = 132,
 	CONFIG_KEY_TEAM_GOAL8 = 133,
 	CONFIG_KEY_HUD_COLOR1 = 134,
 	CONFIG_KEY_HUD_COLOR2 = 135,
@@ -5207,707 +5012,6 @@ static const char* const g_configKeywords[CONFIG_KEY_COUNT + 1] = {
 	"",
 };
 
-#ifndef XWA_MODERN
-static int Config_GetJoystickButtonCount(int joystickIndex) { return Joystick_GetButtonCount(joystickIndex); }
-#endif
-
-static void Config_CopyFixedText(char* dst, size_t dstSize, const char* src) {
-	size_t length;
-
-	if (dstSize == 0) {
-		return;
-	}
-
-	memset(dst, 0, dstSize);
-	if (src == NULL) {
-		return;
-	}
-
-	length = strlen(src);
-	if (length >= dstSize) {
-		length = dstSize - 1;
-	}
-
-	memcpy(dst, src, length);
-}
-
-static void Config_CopyLoadedText(char* dst, size_t dstSize, const char* src) {
-	size_t length;
-
-	if (dstSize == 0) {
-		return;
-	}
-
-	memset(dst, 0, dstSize);
-	if (src == NULL) {
-		return;
-	}
-
-	length = strlen(src);
-	if (length > dstSize) {
-		length = dstSize;
-	}
-
-	memcpy(dst, src, length);
-}
-
-static uint8_t Config_ReadU8(const char* value) { return (uint8_t)atoi(value); }
-
-static uint16_t Config_ReadU16(const char* value) { return (uint16_t)atoi(value); }
-
-static int Config_FindKeyword(const char* keyword) {
-	int i;
-
-	for (i = 0; i < CONFIG_KEY_COUNT && g_configKeywords[i][0] != '\0'; ++i) {
-		if (strcmp(g_configKeywords[i], keyword) == 0) {
-			return i;
-		}
-	}
-
-	return -1;
-}
-
-static char* Config_SplitLine(char* line) {
-	char* value;
-	size_t length;
-
-	length = strlen(line);
-	if (length != 0 && line[length - 1] == '\n') {
-		line[--length] = '\0';
-	}
-	if (length != 0 && line[length - 1] == '\r') {
-		line[--length] = '\0';
-	}
-
-	value = strchr(line, ' ');
-	if (value == NULL) {
-		return NULL;
-	}
-
-	*value = '\0';
-	return value + 1;
-}
-
-static int Config_Printf(XwaFile* stream, const char* format, ...) {
-	char buffer[512];
-	int count;
-	va_list args;
-
-	va_start(args, format);
-	count = vsnprintf(buffer, sizeof(buffer), format, args);
-	va_end(args);
-
-	if (count < 0) {
-		return 0;
-	}
-
-	if ((size_t)count >= sizeof(buffer)) {
-		count = (int)sizeof(buffer) - 1;
-	}
-
-	return File_WriteCount(stream, buffer, (size_t)count) ? 1 : 0;
-}
-
-static void Config_SetInitialGraphicsDefaults(void) {
-	int i;
-
-	for (i = 0; i < 2; ++i) {
-		g_gameConfig.backdrop[i] = 1;
-		g_gameConfig.starDensity[i] = 2;
-		g_gameConfig.debris[i] = 1;
-		g_gameConfig.localLights[i] = 2;
-		g_gameConfig.specular[i] = 1;
-		g_gameConfig.diffuse[i] = 1;
-		g_gameConfig.dither[i] = 1;
-		g_gameConfig.textureRes[i] = 1;
-		g_gameConfig.mipmap[i] = 10;
-		g_gameConfig.lod[i] = 10;
-#ifdef XWA_MODERN
-		g_gameConfig.screenRes[i] = FLIGHT_RES_1024x768;
-#else
-		g_gameConfig.screenRes[i] = 0;
-#endif
-		g_gameConfig.bpp[i] = 0;
-#ifdef XWA_MODERN
-		g_gameConfig.brightness[i] = 0;
-#else
-		g_gameConfig.brightness[i] = 2;
-#endif
-		g_gameConfig.use3dHardware[i] = 1;
-		g_gameConfig.bilinear[i] = 1;
-		g_gameConfig.hitEffects[i] = 1;
-		g_gameConfig.engineGlow[i] = 1;
-		g_gameConfig.lensFlare[i] = 1;
-		g_gameConfig.threedDevice[i] = 0;
-		g_gameConfig.hudColor[i] = 0;
-#ifdef XWA_MODERN
-		g_gameConfig.hardwareMipmap[i] = 2;
-#else
-		g_gameConfig.hardwareMipmap[i] = 0;
-#endif
-		g_gameConfig.palettizedTextures[i] = 1;
-		g_gameConfig.debrisDensity[i] = 4;
-		g_gameConfig.particleEffects[i] = 1;
-		g_gameConfig.trails[i] = 1;
-		g_gameConfig.explosionRes[i] = 1;
-	}
-
-	/* TODO: Reimplement the legacy FrontendDisplay_GetDriverTable voodoo/3dfx preference if any
-	   compatibility UI still needs a stable hardware-device index. */
-}
-
-#ifndef XWA_MODERN
-static void Config_SetInitialJoystickDefaults(void) {
-	static const uint16_t defaultButtons[] = { 156, 157, 114, 108, 101, 105, 91, 8, 13, 93 };
-	int buttonCount;
-	int i;
-
-	buttonCount = Config_GetJoystickButtonCount(0);
-	if (buttonCount < 4) {
-		buttonCount = 4;
-	}
-
-	for (i = 0; i < buttonCount; ++i) {
-		if (i >= 16) {
-			break;
-		}
-		if (i < (int)(sizeof(defaultButtons) / sizeof(defaultButtons[0]))) {
-			g_gameConfig.joyButtons[i] = defaultButtons[i];
-		}
-	}
-
-	g_gameConfig.joyButtons[16] = 186;
-	g_gameConfig.joyButtons[17] = 184;
-	g_gameConfig.joyButtons[18] = 180;
-	g_gameConfig.joyButtons[19] = 182;
-}
-#else
-void Config_ApplyModernInputOptions(const XwaModernInputOptions* options) {
-	static int previousRumbleEnabled;
-	static int previousRumbleStrength;
-	static int configured;
-	int reconfigureRumble;
-
-	if (!options) {
-		return;
-	}
-	/* The controllers are read by XwaFlightControls, so the joystick table,
-	   rudder and flip settings are not used in flight. Only the force-feedback
-	   settings come from here. */
-	reconfigureRumble = configured && previousRumbleEnabled != options->rumble_enabled;
-	g_gameConfig.ffEnabled = (uint8_t)options->rumble_enabled;
-	g_gameConfig.ffStrength = (uint8_t)options->rumble_strength;
-	g_gameConfig.ffCenter = 0;
-	if (configured && previousRumbleStrength != options->rumble_strength && !reconfigureRumble) {
-		ForceFeedback_SetStrength(1250u * (unsigned int)options->rumble_strength);
-	}
-	previousRumbleEnabled = options->rumble_enabled;
-	previousRumbleStrength = options->rumble_strength;
-	configured = 1;
-	if (reconfigureRumble) {
-		XwaRumble_ReconfigureForceFeedback();
-	}
-}
-#endif
-
-static void Config_SetInitialDefaults(void) {
-	int systemRamMb;
-
-	memset(&g_gameConfig, 0, sizeof(g_gameConfig));
-	Config_SetInitialGraphicsDefaults();
-
-	g_gameConfig.curModem = 0;
-	g_gameConfig.firewall = 0;
-	g_gameConfig.portNumber = 0;
-	g_gameConfig.comPort = 0;
-	g_gameConfig.baudRate = 12;
-	g_gameConfig.stopBits = 0;
-	g_gameConfig.parity = 0;
-	g_gameConfig.flowControl = 0;
-	g_gameConfig.networkType = 0;
-	g_gameConfig.sfxExteriorEnabled = 1;
-	g_gameConfig.sfxInteriorEnabled = 1;
-	g_gameConfig.sfxEngineEnabled = 1;
-	g_gameConfig.sfxDatapadEnabled = 1;
-	g_gameConfig.voicePilotEnabled = 2;
-	g_gameConfig.voiceTacticalOfficerEnabled = 2;
-	g_gameConfig.voiceCommanderEnabled = 1;
-	g_gameConfig.voiceSpecialEnabled = 1;
-	g_gameConfig.musicEnabled = 1;
-	g_gameConfig.datapadMusicEnabled = 1;
-	g_gameConfig.sfxDatapadVolume = 9;
-	g_gameConfig.sfxExteriorVolume = 9;
-	g_gameConfig.sfxInteriorVolume = 9;
-	g_gameConfig.sfxEngineVolume = 5;
-	g_gameConfig.voiceVolume = 9;
-	g_gameConfig.musicVolume = 5;
-	g_gameConfig.datapadMusicVolume = 5;
-	g_gameConfig.difficulty = 1;
-	g_gameConfig.collisions = 0;
-	g_gameConfig.tourDifficulty = 1;
-	g_gameConfig.tourCollisions = 1;
-	g_gameConfig.craftJumping = 1;
-	g_gameConfig.requirePassword = 0;
-	g_gameConfig.inProgressJoin = 0;
-	g_gameConfig.craftSelection = 1;
-	g_gameConfig.locatePlayers = 1;
-	g_gameConfig.lastTeamTimeLimit = 1;
-	g_gameConfig.timeLimit = 10;
-	g_gameConfig.randomSeed = 0;
-	g_gameConfig.asyncFlag = 0;
-	g_gameConfig.eachTeamOwnRegion = 0;
-	g_gameConfig.numberOfTeams = 2;
-	g_gameConfig.environment = 0;
-	g_gameConfig.aiOpponents = 0;
-	g_gameConfig.maxPoints = 10;
-	g_gameConfig.initialDistance = 3;
-	g_gameConfig.helpOn = 1;
-	g_gameConfig.serverUpdateRate = 8;
-	g_gameConfig.invulnerable = 0;
-	g_gameConfig.unlimitedAmmo = 0;
-	g_gameConfig.tourInvulnerable = 0;
-	g_gameConfig.tourUnlimitedAmmo = 0;
-	g_gameConfig.laps = 3;
-#ifndef XWA_MODERN
-	g_gameConfig.rudderEnabled = 1;
-	g_gameConfig.ffStrength = 6;
-	g_gameConfig.ffCenter = 0;
-	g_gameConfig.flipRudder = 0;
-	g_gameConfig.ffEnabled = (uint8_t)ForceFeedback_CheckDevice();
-	g_gameConfig.flipY = 0;
-#endif
-#ifdef XWA_MODERN
-	/* 3D sound places each sound at its source and moves it with the source
-	   while it plays. Modern computers can play the most sounds at once. */
-	g_gameConfig.sound3dEnabled = (uint8_t)XwaModernAudioOptions_Sound3D();
-	g_gameConfig.numberOfSfx = 32;
-#else
-	g_gameConfig.sound3dEnabled = 0;
-	g_gameConfig.numberOfSfx = 8;
-#endif
-#ifdef XWA_MODERN
-	/* The modern build always uses the high quality sounds. */
-	g_gameConfig.sfxQuality = 1;
-#else
-	g_gameConfig.sfxQuality = 0;
-#endif
-	g_gameConfig.presetThrottle[0] = 100;
-	g_gameConfig.presetLaser[0] = 3;
-	g_gameConfig.presetShield[0] = 2;
-	g_gameConfig.presetBeam[0] = 2;
-	g_gameConfig.presetThrottle[1] = 33;
-	g_gameConfig.presetLaser[1] = 2;
-	g_gameConfig.presetShield[1] = 2;
-	g_gameConfig.presetBeam[1] = 2;
-
-#ifdef XWA_MODERN
-	{
-		static XwaModernInputOptions options;
-		XwaModernInputOptions_Get(&options);
-		Config_ApplyModernInputOptions(&options);
-	}
-#else
-	Config_SetInitialJoystickDefaults();
-#endif
-	g_gameConfig.goalType = 0;
-
-	Config_CopyFixedText(g_gameConfig.taunt1, sizeof(g_gameConfig.taunt1), FrontendString_Get(STR_TAUNT1));
-	Config_CopyFixedText(g_gameConfig.taunt2, sizeof(g_gameConfig.taunt2), FrontendString_Get(STR_TAUNT2));
-	Config_CopyFixedText(g_gameConfig.taunt3, sizeof(g_gameConfig.taunt3), FrontendString_Get(STR_TAUNT3));
-	Config_CopyFixedText(g_gameConfig.taunt4, sizeof(g_gameConfig.taunt4), FrontendString_Get(STR_TAUNT4));
-
-	systemRamMb = 1024;
-	if (systemRamMb > 64) {
-		Config_SetDetailDefaultsHigh(-1);
-	} else if (systemRamMb > 32) {
-		Config_SetDetailDefaultsMedium(-1);
-	} else {
-		Config_SetDetailDefaultsLow(-1);
-	}
-}
-
-static void Config_ApplyKeywordValue(int keyword, const char* value) {
-	uint8_t parsedU8;
-	int profile;
-
-	parsedU8 = Config_ReadU8(value);
-
-	switch (keyword) {
-		case CONFIG_KEY_LASTPILOT:
-			Config_CopyLoadedText(g_gameConfig.lastPilotName, 13, value);
-			break;
-		case CONFIG_KEY_BACKDROP1:
-		case CONFIG_KEY_BACKDROP2:
-			g_gameConfig.backdrop[keyword == CONFIG_KEY_BACKDROP2] = parsedU8;
-			break;
-		case CONFIG_KEY_STARDENSITY1:
-		case CONFIG_KEY_STARDENSITY2:
-			g_gameConfig.starDensity[keyword == CONFIG_KEY_STARDENSITY2] = parsedU8;
-			break;
-		case CONFIG_KEY_DEBRIS1:
-		case CONFIG_KEY_DEBRIS2:
-			g_gameConfig.debris[keyword == CONFIG_KEY_DEBRIS2] = parsedU8;
-			break;
-		case CONFIG_KEY_LOCALLIGHTS1:
-		case CONFIG_KEY_LOCALLIGHTS2:
-			g_gameConfig.localLights[keyword == CONFIG_KEY_LOCALLIGHTS2] = parsedU8;
-			break;
-		case CONFIG_KEY_SPECULAR1:
-		case CONFIG_KEY_SPECULAR2:
-			g_gameConfig.specular[keyword == CONFIG_KEY_SPECULAR2] = parsedU8;
-			break;
-		case CONFIG_KEY_DIFFUSE1:
-		case CONFIG_KEY_DIFFUSE2:
-			g_gameConfig.diffuse[keyword == CONFIG_KEY_DIFFUSE2] = parsedU8;
-			break;
-		case CONFIG_KEY_DITHER1:
-		case CONFIG_KEY_DITHER2:
-			g_gameConfig.dither[keyword == CONFIG_KEY_DITHER2] = parsedU8;
-			break;
-		case CONFIG_KEY_TEXTURERES1:
-		case CONFIG_KEY_TEXTURERES2:
-			g_gameConfig.textureRes[keyword == CONFIG_KEY_TEXTURERES2] = parsedU8;
-			break;
-		case CONFIG_KEY_MIPMAP1:
-		case CONFIG_KEY_MIPMAP2:
-			g_gameConfig.mipmap[keyword == CONFIG_KEY_MIPMAP2] = parsedU8;
-			break;
-		case CONFIG_KEY_LOD1:
-		case CONFIG_KEY_LOD2:
-			g_gameConfig.lod[keyword == CONFIG_KEY_LOD2] = parsedU8;
-			break;
-		case CONFIG_KEY_YARD_LOD1:
-		case CONFIG_KEY_YARD_LOD2:
-			g_gameConfig.yardLod[keyword == CONFIG_KEY_YARD_LOD2] = parsedU8;
-			break;
-		case CONFIG_KEY_SCREENRES1:
-		case CONFIG_KEY_SCREENRES2:
-			g_gameConfig.screenRes[keyword == CONFIG_KEY_SCREENRES2] = parsedU8;
-			break;
-		case CONFIG_KEY_BPP1:
-		case CONFIG_KEY_BPP2:
-			g_gameConfig.bpp[keyword == CONFIG_KEY_BPP2] = parsedU8;
-			break;
-		case CONFIG_KEY_BRIGHTNESS1:
-		case CONFIG_KEY_BRIGHTNESS2:
-			g_gameConfig.brightness[keyword == CONFIG_KEY_BRIGHTNESS2] = parsedU8;
-			break;
-		case CONFIG_KEY_NETWORKTYPE:
-			g_gameConfig.networkType = parsedU8;
-			break;
-		case CONFIG_KEY_PHONENUMBER:
-			Config_CopyLoadedText(g_gameConfig.phoneNumber, sizeof(g_gameConfig.phoneNumber), value);
-			break;
-		case CONFIG_KEY_IPADDRESS:
-			Config_CopyLoadedText(g_gameConfig.ipAddress, sizeof(g_gameConfig.ipAddress), value);
-			break;
-		case CONFIG_KEY_SFX_EXTERIOR:
-			g_gameConfig.sfxExteriorEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_INTERIOR:
-			g_gameConfig.sfxInteriorEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_ENGINE:
-			g_gameConfig.sfxEngineEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_DATAPAD:
-			g_gameConfig.sfxDatapadEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_VOICE_PILOT:
-			g_gameConfig.voicePilotEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_VOICE_TACTICAL:
-			g_gameConfig.voiceTacticalOfficerEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_VOICE_COMMANDER:
-			g_gameConfig.voiceCommanderEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_VOICE_SPECIAL:
-			g_gameConfig.voiceSpecialEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_MUSIC:
-			g_gameConfig.musicEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_DATAPAD_VOLUME:
-			g_gameConfig.sfxDatapadVolume = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_EXTERIOR_VOLUME:
-			g_gameConfig.sfxExteriorVolume = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_INTERIOR_VOLUME:
-			g_gameConfig.sfxInteriorVolume = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_ENGINE_VOLUME:
-			g_gameConfig.sfxEngineVolume = parsedU8;
-			break;
-		case CONFIG_KEY_VOICE_VOLUME:
-			g_gameConfig.voiceVolume = parsedU8;
-			break;
-		case CONFIG_KEY_MUSIC_VOLUME:
-			g_gameConfig.musicVolume = parsedU8;
-			break;
-		case CONFIG_KEY_DATAPAD_MUSIC_VOLUME:
-			g_gameConfig.datapadMusicVolume = parsedU8;
-			break;
-		case CONFIG_KEY_DIFFICULTY:
-			g_gameConfig.difficulty = parsedU8;
-			break;
-		case CONFIG_KEY_COLLISIONS:
-			g_gameConfig.collisions = parsedU8;
-			break;
-		case CONFIG_KEY_TOUR_DIFFICULTY:
-			g_gameConfig.tourDifficulty = parsedU8;
-			break;
-		case CONFIG_KEY_TOUR_COLLISIONS:
-			g_gameConfig.tourCollisions = parsedU8;
-			break;
-		case CONFIG_KEY_CRAFT_JUMPING:
-			g_gameConfig.craftJumping = parsedU8;
-			break;
-		case CONFIG_KEY_REQUIRE_PASSWORD:
-			g_gameConfig.requirePassword = parsedU8;
-			break;
-		case CONFIG_KEY_IN_PROGRESS_JOIN:
-			g_gameConfig.inProgressJoin = parsedU8;
-			break;
-		case CONFIG_KEY_CRAFT_SELECTION:
-			g_gameConfig.craftSelection = parsedU8;
-			break;
-		case CONFIG_KEY_LOCATE_PLAYERS:
-			g_gameConfig.locatePlayers = parsedU8;
-			break;
-		case CONFIG_KEY_LAST_TEAM_TIME_LIMIT:
-			g_gameConfig.lastTeamTimeLimit = parsedU8;
-			break;
-		case CONFIG_KEY_RANDOM_SEED:
-			g_gameConfig.randomSeed = atoi(value);
-			break;
-		case CONFIG_KEY_PASSWORD:
-			Config_CopyLoadedText(g_gameConfig.password, sizeof(g_gameConfig.password), value);
-			break;
-		case CONFIG_KEY_ASYNC_FLAG:
-			g_gameConfig.asyncFlag = parsedU8;
-			break;
-		case CONFIG_KEY_EACH_TEAM_OWN_REGION:
-			g_gameConfig.eachTeamOwnRegion = parsedU8;
-			break;
-		case CONFIG_KEY_NUMBER_OF_TEAMS:
-			g_gameConfig.numberOfTeams = parsedU8;
-			break;
-		case CONFIG_KEY_ENVIRONMENT:
-			g_gameConfig.environment = parsedU8;
-			break;
-		case CONFIG_KEY_AI_OPPONENTS:
-			g_gameConfig.aiOpponents = parsedU8;
-			break;
-		case CONFIG_KEY_MAX_POINTS:
-			g_gameConfig.maxPoints = parsedU8;
-			break;
-		case CONFIG_KEY_INITIAL_DISTANCE:
-			g_gameConfig.initialDistance = parsedU8;
-			break;
-		case CONFIG_KEY_HELP_ON:
-			g_gameConfig.helpOn = parsedU8;
-			break;
-		case CONFIG_KEY_DATAPAD_MUSIC:
-			g_gameConfig.datapadMusicEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_SERVER_UPDATE_RATE:
-			g_gameConfig.serverUpdateRate = parsedU8;
-			break;
-		case CONFIG_KEY_USE_3D_HARDWARE1:
-		case CONFIG_KEY_USE_3D_HARDWARE2:
-			g_gameConfig.use3dHardware[keyword == CONFIG_KEY_USE_3D_HARDWARE2] = parsedU8;
-			break;
-		case CONFIG_KEY_BILINEAR1:
-		case CONFIG_KEY_BILINEAR2:
-			g_gameConfig.bilinear[keyword == CONFIG_KEY_BILINEAR2] = parsedU8;
-			break;
-#ifndef XWA_MODERN
-		case CONFIG_KEY_RUDDER_ENABLED:
-			g_gameConfig.rudderEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_FLIP_RUDDER:
-			g_gameConfig.flipRudder = parsedU8;
-			break;
-		case CONFIG_KEY_FF_STRENGTH:
-			g_gameConfig.ffStrength = parsedU8;
-			break;
-		case CONFIG_KEY_FF_CENTER:
-			g_gameConfig.ffCenter = parsedU8;
-			break;
-		case CONFIG_KEY_FF_ENABLED:
-			g_gameConfig.ffEnabled = parsedU8;
-			break;
-		case CONFIG_KEY_FLIP_Y:
-			g_gameConfig.flipY = parsedU8;
-			break;
-#endif
-		case CONFIG_KEY_3D_SOUND_ENABLED:
-#ifdef XWA_MODERN
-			/* The modern build always uses 3D sound: the audio options of
-			   OpenXWA Options build on it. */
-			g_gameConfig.sound3dEnabled = (uint8_t)XwaModernAudioOptions_Sound3D();
-#else
-			g_gameConfig.sound3dEnabled = parsedU8;
-#endif
-			break;
-		case CONFIG_KEY_NUMBER_OF_SFX:
-#ifdef XWA_MODERN
-			/* The modern build always plays up to 32 sounds at once. */
-			g_gameConfig.numberOfSfx = 32;
-#else
-			g_gameConfig.numberOfSfx = parsedU8;
-#endif
-			break;
-		case CONFIG_KEY_HIT_EFFECTS1:
-		case CONFIG_KEY_HIT_EFFECTS2:
-			g_gameConfig.hitEffects[keyword == CONFIG_KEY_HIT_EFFECTS2] = parsedU8;
-			break;
-		case CONFIG_KEY_ENGINE_GLOW1:
-		case CONFIG_KEY_ENGINE_GLOW2:
-			g_gameConfig.engineGlow[keyword == CONFIG_KEY_ENGINE_GLOW2] = parsedU8;
-			break;
-		case CONFIG_KEY_LENSFLARE1:
-		case CONFIG_KEY_LENSFLARE2:
-			g_gameConfig.lensFlare[keyword == CONFIG_KEY_LENSFLARE2] = parsedU8;
-			break;
-		case CONFIG_KEY_THREED_DEVICE1:
-		case CONFIG_KEY_THREED_DEVICE2:
-			g_gameConfig.threedDevice[keyword == CONFIG_KEY_THREED_DEVICE2] = parsedU8;
-			break;
-		case CONFIG_KEY_HUD_COLOR1:
-		case CONFIG_KEY_HUD_COLOR2:
-			g_gameConfig.hudColor[keyword == CONFIG_KEY_HUD_COLOR2] = parsedU8;
-			break;
-		case CONFIG_KEY_PRESET_THROTTLE1:
-		case CONFIG_KEY_PRESET_THROTTLE2:
-			profile = keyword == CONFIG_KEY_PRESET_THROTTLE2;
-			g_gameConfig.presetThrottle[profile] = parsedU8;
-			if (g_gameConfig.presetThrottle[profile] > 100) {
-				g_gameConfig.presetThrottle[profile] = 100;
-			}
-			break;
-		case CONFIG_KEY_PRESET_LASER1:
-		case CONFIG_KEY_PRESET_LASER2:
-			profile = keyword == CONFIG_KEY_PRESET_LASER2;
-			g_gameConfig.presetLaser[profile] = parsedU8;
-			if (g_gameConfig.presetLaser[profile] > 4) {
-				g_gameConfig.presetLaser[profile] = 4;
-			}
-			break;
-		case CONFIG_KEY_PRESET_SHIELD1:
-		case CONFIG_KEY_PRESET_SHIELD2:
-			profile = keyword == CONFIG_KEY_PRESET_SHIELD2;
-			g_gameConfig.presetShield[profile] = parsedU8;
-			if (g_gameConfig.presetShield[profile] > 4) {
-				g_gameConfig.presetShield[profile] = 4;
-			}
-			break;
-		case CONFIG_KEY_PRESET_BEAM1:
-		case CONFIG_KEY_PRESET_BEAM2:
-			profile = keyword == CONFIG_KEY_PRESET_BEAM2;
-			g_gameConfig.presetBeam[profile] = parsedU8;
-			if (g_gameConfig.presetBeam[profile] > 4) {
-				g_gameConfig.presetBeam[profile] = 4;
-			}
-			break;
-		case CONFIG_KEY_INVULNERABLE:
-			g_gameConfig.invulnerable = parsedU8;
-			break;
-		case CONFIG_KEY_UNLIMITED_AMMO:
-			g_gameConfig.unlimitedAmmo = parsedU8;
-			break;
-		case CONFIG_KEY_TOUR_INVULNERABLE:
-			g_gameConfig.tourInvulnerable = parsedU8;
-			break;
-		case CONFIG_KEY_TOUR_UNLIMITED_AMMO:
-			g_gameConfig.tourUnlimitedAmmo = parsedU8;
-			break;
-		case CONFIG_KEY_SFX_QUALITY:
-#ifdef XWA_MODERN
-			/* The modern build always uses the high quality sounds, so the
-			   saved value is ignored. */
-			g_gameConfig.sfxQuality = 1;
-#else
-			g_gameConfig.sfxQuality = parsedU8;
-#endif
-			break;
-		case CONFIG_KEY_HARDWARE_MIPMAP1:
-		case CONFIG_KEY_HARDWARE_MIPMAP2:
-			g_gameConfig.hardwareMipmap[keyword == CONFIG_KEY_HARDWARE_MIPMAP2] = parsedU8;
-			break;
-		case CONFIG_KEY_PALETTIZED_TEXTURES1:
-		case CONFIG_KEY_PALETTIZED_TEXTURES2:
-			g_gameConfig.palettizedTextures[keyword == CONFIG_KEY_PALETTIZED_TEXTURES2] = parsedU8;
-			break;
-		case CONFIG_KEY_DEBRIS_DENSITY1:
-		case CONFIG_KEY_DEBRIS_DENSITY2:
-			g_gameConfig.debrisDensity[keyword == CONFIG_KEY_DEBRIS_DENSITY2] = parsedU8;
-			break;
-		case CONFIG_KEY_FIREWALL:
-			g_gameConfig.firewall = parsedU8;
-			break;
-		case CONFIG_KEY_PORT_NUMBER:
-			g_gameConfig.portNumber = Config_ReadU16(value);
-			break;
-		case CONFIG_KEY_COM_PORT:
-			g_gameConfig.comPort = parsedU8;
-			break;
-		case CONFIG_KEY_BAUD_RATE:
-			g_gameConfig.baudRate = parsedU8;
-			break;
-		case CONFIG_KEY_STOP_BITS:
-			g_gameConfig.stopBits = parsedU8;
-			break;
-		case CONFIG_KEY_PARITY:
-			g_gameConfig.parity = parsedU8;
-			break;
-		case CONFIG_KEY_FLOW_CONTROL:
-			g_gameConfig.flowControl = parsedU8;
-			break;
-		case CONFIG_KEY_CUR_MODEM:
-			g_gameConfig.curModem = parsedU8;
-			break;
-		case CONFIG_KEY_PARTICLE_EFFECTS1:
-		case CONFIG_KEY_PARTICLE_EFFECTS2:
-			g_gameConfig.particleEffects[keyword == CONFIG_KEY_PARTICLE_EFFECTS2] = parsedU8;
-			break;
-		case CONFIG_KEY_TRAILS1:
-		case CONFIG_KEY_TRAILS2:
-			g_gameConfig.trails[keyword == CONFIG_KEY_TRAILS2] = parsedU8;
-			break;
-		case CONFIG_KEY_EXPLOSION_RES1:
-		case CONFIG_KEY_EXPLOSION_RES2:
-			g_gameConfig.explosionRes[keyword == CONFIG_KEY_EXPLOSION_RES2] = parsedU8;
-			break;
-		case CONFIG_KEY_LAPS:
-			g_gameConfig.laps = parsedU8;
-			break;
-		case CONFIG_KEY_PERFORMANCE:
-			g_gameConfig.performance = parsedU8;
-			break;
-		case CONFIG_KEY_GOALTYPE:
-			g_gameConfig.goalType = parsedU8;
-			break;
-		case CONFIG_KEY_TIME_LIMIT:
-			g_gameConfig.timeLimit = parsedU8;
-			break;
-		default:
-#ifndef XWA_MODERN
-			if (keyword >= CONFIG_KEY_JOYBUTTON1 && keyword <= CONFIG_KEY_JOYBUTTON20) {
-				g_gameConfig.joyButtons[keyword - CONFIG_KEY_JOYBUTTON1] = Config_ReadU16(value);
-			} else
-#endif
-				if (keyword >= CONFIG_KEY_TAUNT1 && keyword <= CONFIG_KEY_TAUNT4) {
-				Config_CopyLoadedText(&g_gameConfig.taunt1[(keyword - CONFIG_KEY_TAUNT1) * 70], 70, value);
-			} else if (keyword >= CONFIG_KEY_TEAM_GOAL1 && keyword <= CONFIG_KEY_TEAM_GOAL8) {
-				g_gameConfig.teamGoals[keyword - CONFIG_KEY_TEAM_GOAL1] = parsedU8;
-			}
-			break;
-	}
-}
-
 // FUNCTION: XWA 0x528220
 int Config_SetDetailDefaultsLow(char groupMask) {
 	if ((groupMask & 1) != 0) {
@@ -6108,59 +5212,713 @@ int Config_SetDetailDefaultsHigh(char groupMask) {
 	return 1;
 }
 
-#ifdef XWA_MODERN
-/* Keeps the `lastpilot` value of config.cfg while a mod with its own pilots
-   runs. All mods share config.cfg, so Config_Write writes this value back
-   and not the name of the mod's pilot. */
-static char g_configSharedLastPilotName[sizeof(g_gameConfig.lastPilotName)];
-
-/* A mod with its own pilots loads its last pilot from its campaign folder
-   instead of config.cfg (pilot_folder.h). */
-static void Config_LoadCampaignLastPilot(void) {
-	if (!XwaPilotFolder_IsOwn()) {
-		return;
-	}
-	memcpy(g_configSharedLastPilotName, g_gameConfig.lastPilotName, sizeof(g_configSharedLastPilotName));
-	XwaPilotFolder_ReadLastPilot(g_gameConfig.lastPilotName, sizeof(g_gameConfig.lastPilotName));
-}
+// FUNCTION: XWA 0x5241B0
+void Config_Load(void) {
+	XwaFile* stream;
+	DisplayDriverEntry* drivers;
+	unsigned int driverCount;
+	int driverIndex;
+	int buttonCount;
+	int keyword;
+	char* value;
+	int i;
+	int j;
+#ifndef XWA_MODERN
+	MEMORYSTATUS memoryStatus;
 #endif
 
-// FUNCTION: XWA 0x5241B0
-int Config_Load(void) {
-	XwaFile* stream;
-	char line[256];
-	char* value;
-	int keyword;
+	memset(&g_gameConfig, 0, sizeof(g_gameConfig));
+	drivers = FrontendDisplay_GetDriverTable(&driverCount);
+	for (i = 0; i < 2; ++i) {
+		g_gameConfig.backdrop[i] = 1;
+		g_gameConfig.starDensity[i] = 2;
+		g_gameConfig.debris[i] = 1;
+		g_gameConfig.localLights[i] = 2;
+		g_gameConfig.specular[i] = 1;
+		g_gameConfig.diffuse[i] = 1;
+		g_gameConfig.dither[i] = 1;
+		g_gameConfig.textureRes[i] = 1;
+		g_gameConfig.mipmap[i] = 10;
+		g_gameConfig.lod[i] = 10;
+#ifdef XWA_MODERN
+		g_gameConfig.screenRes[i] = FLIGHT_RES_1024x768;
+#else
+		g_gameConfig.screenRes[i] = 0;
+#endif
+		g_gameConfig.bpp[i] = 0;
+#ifdef XWA_MODERN
+		g_gameConfig.brightness[i] = 0;
+#else
+		g_gameConfig.brightness[i] = 2;
+#endif
+		g_gameConfig.use3dHardware[i] = 0;
+		g_gameConfig.bilinear[i] = 1;
+		g_gameConfig.hitEffects[i] = 1;
+		g_gameConfig.engineGlow[i] = 1;
+		g_gameConfig.lensFlare[i] = 1;
+		g_gameConfig.threedDevice[i] = 0;
+		for (driverIndex = 0; driverIndex < (int)driverCount; ++driverIndex) {
+			for (j = 0; j < (int)strlen(drivers[driverIndex].name); ++j) {
+				g_frontendScratchBuffer[j] = (char)tolower((unsigned char)drivers[driverIndex].name[j]);
+			}
+			g_frontendScratchBuffer[j] = '\0';
+			if (strstr(g_frontendScratchBuffer, "voodoo") || strstr(g_frontendScratchBuffer, "3dfx")) {
+				g_gameConfig.threedDevice[i] = (uint8_t)driverIndex;
+				g_gameConfig.use3dHardware[i] = 1;
+				break;
+			}
+		}
+		g_gameConfig.hudColor[i] = 0;
+		g_gameConfig.hardwareMipmap[i] = 0;
+		g_gameConfig.palettizedTextures[i] = 1;
+		g_gameConfig.debrisDensity[i] = 4;
+		g_gameConfig.particleEffects[i] = 1;
+		g_gameConfig.trails[i] = 1;
+		g_gameConfig.explosionRes[i] = 1;
+	}
 
-	Config_SetInitialDefaults();
+	g_gameConfig.curModem = 0;
+	g_gameConfig.firewall = 0;
+	g_gameConfig.portNumber = 0;
+	g_gameConfig.comPort = 0;
+	g_gameConfig.baudRate = 12;
+	g_gameConfig.stopBits = 0;
+	g_gameConfig.parity = 0;
+	g_gameConfig.flowControl = 0;
+	g_gameConfig.networkType = 0;
+	g_gameConfig.sfxExteriorEnabled = 1;
+	g_gameConfig.sfxInteriorEnabled = 1;
+	g_gameConfig.sfxEngineEnabled = 1;
+	g_gameConfig.sfxDatapadEnabled = 1;
+	g_gameConfig.voicePilotEnabled = 2;
+	g_gameConfig.voiceTacticalOfficerEnabled = 2;
+	g_gameConfig.voiceCommanderEnabled = 1;
+	g_gameConfig.voiceSpecialEnabled = 1;
+	g_gameConfig.musicEnabled = 1;
+	g_gameConfig.datapadMusicEnabled = 1;
+	g_gameConfig.sfxDatapadVolume = 9;
+	g_gameConfig.sfxExteriorVolume = 9;
+	g_gameConfig.sfxInteriorVolume = 9;
+	g_gameConfig.sfxEngineVolume = 5;
+	g_gameConfig.voiceVolume = 9;
+	g_gameConfig.musicVolume = 5;
+	g_gameConfig.datapadMusicVolume = 5;
+	g_gameConfig.difficulty = 1;
+	g_gameConfig.collisions = 0;
+	g_gameConfig.tourDifficulty = 1;
+	g_gameConfig.tourCollisions = 1;
+	g_gameConfig.craftJumping = 1;
+	g_gameConfig.requirePassword = 0;
+	g_gameConfig.inProgressJoin = 0;
+	g_gameConfig.craftSelection = 1;
+	g_gameConfig.locatePlayers = 1;
+	g_gameConfig.lastTeamTimeLimit = 1;
+	g_gameConfig.timeLimit = 10;
+	g_gameConfig.randomSeed = 0;
+	g_gameConfig.asyncFlag = 0;
+	g_gameConfig.eachTeamOwnRegion = 0;
+	g_gameConfig.numberOfTeams = 2;
+	g_gameConfig.environment = 0;
+	g_gameConfig.aiOpponents = 0;
+	g_gameConfig.maxPoints = 10;
+	g_gameConfig.initialDistance = 3;
+	g_gameConfig.helpOn = 1;
+	g_gameConfig.serverUpdateRate = 8;
+	g_gameConfig.invulnerable = 0;
+	g_gameConfig.unlimitedAmmo = 0;
+	g_gameConfig.tourInvulnerable = 0;
+	g_gameConfig.tourUnlimitedAmmo = 0;
+	g_gameConfig.laps = 3;
+	g_gameConfig.rudderEnabled = 1;
+	g_gameConfig.ffStrength = 6;
+	g_gameConfig.ffCenter = 0;
+	g_gameConfig.flipRudder = 0;
+#ifndef XWA_MODERN
+	g_gameConfig.ffEnabled = ForceFeedback_CheckDevice();
+#endif
+	g_gameConfig.flipY = 0;
+	g_gameConfig.sound3dEnabled = 0;
+	g_gameConfig.numberOfSfx = 8;
+	g_gameConfig.sfxQuality = 0;
+	g_gameConfig.presetThrottle[0] = 100;
+	g_gameConfig.presetLaser[0] = 3;
+	g_gameConfig.presetShield[0] = 2;
+	g_gameConfig.presetBeam[0] = 2;
+	g_gameConfig.presetThrottle[1] = 33;
+	g_gameConfig.presetLaser[1] = 2;
+	g_gameConfig.presetShield[1] = 2;
+	g_gameConfig.presetBeam[1] = 2;
+
+	buttonCount = Joystick_GetButtonCount(0);
+	if (buttonCount < 4) {
+		buttonCount = 4;
+	}
+	for (i = 0; i < buttonCount; ++i) {
+		if (i >= 16) {
+			break;
+		}
+		switch (i) {
+			case 0:
+				g_gameConfig.joyButtons[0] = 156;
+				break;
+			case 1:
+				g_gameConfig.joyButtons[1] = 157;
+				break;
+			case 2:
+				g_gameConfig.joyButtons[2] = 114;
+				break;
+			case 3:
+				g_gameConfig.joyButtons[3] = 108;
+				break;
+			case 4:
+				g_gameConfig.joyButtons[4] = 101;
+				break;
+			case 5:
+				g_gameConfig.joyButtons[5] = 105;
+				break;
+			case 6:
+				g_gameConfig.joyButtons[6] = 91;
+				break;
+			case 7:
+				g_gameConfig.joyButtons[7] = 8;
+				break;
+			case 8:
+				g_gameConfig.joyButtons[8] = 13;
+				break;
+			case 9:
+				g_gameConfig.joyButtons[9] = 93;
+				break;
+		}
+	}
+	g_gameConfig.joyButtons[16] = 186;
+	g_gameConfig.joyButtons[17] = 184;
+	g_gameConfig.joyButtons[18] = 180;
+	g_gameConfig.joyButtons[19] = 182;
+
+	g_gameConfig.goalType = 0;
+	memset(g_gameConfig.teamGoals, 0, 8);
+#ifdef XWA_MODERN
+	/* The text of a mod can be longer than the field. */
+	snprintf(g_gameConfig.taunt1, sizeof(g_gameConfig.taunt1), "%s", FrontendString_Get(STR_TAUNT1));
+	snprintf(g_gameConfig.taunt2, sizeof(g_gameConfig.taunt2), "%s", FrontendString_Get(STR_TAUNT2));
+	snprintf(g_gameConfig.taunt3, sizeof(g_gameConfig.taunt3), "%s", FrontendString_Get(STR_TAUNT3));
+	snprintf(g_gameConfig.taunt4, sizeof(g_gameConfig.taunt4), "%s", FrontendString_Get(STR_TAUNT4));
+#else
+	strcpy(g_gameConfig.taunt1, FrontendString_Get(STR_TAUNT1));
+	strcpy(g_gameConfig.taunt2, FrontendString_Get(STR_TAUNT2));
+	strcpy(g_gameConfig.taunt3, FrontendString_Get(STR_TAUNT3));
+	strcpy(g_gameConfig.taunt4, FrontendString_Get(STR_TAUNT4));
+#endif
+
+#ifdef XWA_MODERN
+	Config_SetDetailDefaultsHigh(-1);
+#else
+	memset(&memoryStatus, 0, sizeof(memoryStatus));
+	memoryStatus.dwLength = sizeof(memoryStatus);
+	GlobalMemoryStatus(&memoryStatus);
+	if ((int)memoryStatus.dwTotalPhys <= 0x2000000) {
+		Config_SetDetailDefaultsLow(-1);
+	} else if ((int)memoryStatus.dwTotalPhys <= 0x4000000) {
+		Config_SetDetailDefaultsMedium(-1);
+	} else {
+		Config_SetDetailDefaultsHigh(-1);
+	}
+#endif
 
 	stream = File_Open(AERON_VFS_ROOT_USER, "config.cfg", "r");
 	if (stream == NULL) {
-#ifdef XWA_MODERN
-		Config_LoadCampaignLastPilot();
-#endif
-		return 0;
+		return;
 	}
 
-	while (File_ReadLine(stream, line, sizeof(line))) {
-		value = Config_SplitLine(line);
+	while (1) {
+#ifdef XWA_MODERN
+		if (!File_ReadLine(stream, g_frontendScratchBuffer, 256)) {
+#else
+		if (fgets(g_frontendScratchBuffer, 256, stream) == NULL) {
+#endif
+			break;
+		}
+		if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
+			g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
+		}
+
+		value = NULL;
+		for (i = 0; i < (int)strlen(g_frontendScratchBuffer); ++i) {
+			if (g_frontendScratchBuffer[i] == ' ') {
+				value = &g_frontendScratchBuffer[i + 1];
+				g_frontendScratchBuffer[i] = '\0';
+				break;
+			}
+		}
 		if (value == NULL) {
 			continue;
 		}
 
-		keyword = Config_FindKeyword(line);
-		if (keyword != -1) {
-			Config_ApplyKeywordValue(keyword, value);
+		keyword = -1;
+		for (i = 0; g_configKeywords[i][0] != '\0'; ++i) {
+			if (strcmp(g_configKeywords[i], g_frontendScratchBuffer) == 0) {
+				keyword = i;
+				break;
+			}
+		}
+		if (keyword == -1) {
+			continue;
+		}
+
+		switch (keyword) {
+			case CONFIG_KEY_LASTPILOT:
+				memcpy(g_gameConfig.lastPilotName, value, 13);
+				break;
+			case CONFIG_KEY_BACKDROP1:
+				g_gameConfig.backdrop[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_STARDENSITY1:
+				g_gameConfig.starDensity[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DEBRIS1:
+				g_gameConfig.debris[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LOCALLIGHTS1:
+				g_gameConfig.localLights[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SPECULAR1:
+				g_gameConfig.specular[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DIFFUSE1:
+				g_gameConfig.diffuse[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DITHER1:
+				g_gameConfig.dither[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TEXTURERES1:
+				g_gameConfig.textureRes[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_MIPMAP1:
+				g_gameConfig.mipmap[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LOD1:
+				g_gameConfig.lod[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_YARD_LOD1:
+				g_gameConfig.yardLod[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SCREENRES1:
+				g_gameConfig.screenRes[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BPP1:
+				g_gameConfig.bpp[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BRIGHTNESS1:
+				g_gameConfig.brightness[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BACKDROP2:
+				g_gameConfig.backdrop[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_STARDENSITY2:
+				g_gameConfig.starDensity[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DEBRIS2:
+				g_gameConfig.debris[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LOCALLIGHTS2:
+				g_gameConfig.localLights[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SPECULAR2:
+				g_gameConfig.specular[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DIFFUSE2:
+				g_gameConfig.diffuse[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DITHER2:
+				g_gameConfig.dither[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TEXTURERES2:
+				g_gameConfig.textureRes[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_MIPMAP2:
+				g_gameConfig.mipmap[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LOD2:
+				g_gameConfig.lod[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_YARD_LOD2:
+				g_gameConfig.yardLod[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SCREENRES2:
+				g_gameConfig.screenRes[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BPP2:
+				g_gameConfig.bpp[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BRIGHTNESS2:
+				g_gameConfig.brightness[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_NETWORKTYPE:
+				g_gameConfig.networkType = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PHONENUMBER:
+				memcpy(g_gameConfig.phoneNumber, value, 64);
+				break;
+			case CONFIG_KEY_IPADDRESS:
+				memcpy(g_gameConfig.ipAddress, value, 64);
+				break;
+			case CONFIG_KEY_SFX_EXTERIOR:
+				g_gameConfig.sfxExteriorEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_INTERIOR:
+				g_gameConfig.sfxInteriorEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_ENGINE:
+				g_gameConfig.sfxEngineEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_DATAPAD:
+				g_gameConfig.sfxDatapadEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_VOICE_PILOT:
+				g_gameConfig.voicePilotEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_VOICE_TACTICAL:
+				g_gameConfig.voiceTacticalOfficerEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_VOICE_COMMANDER:
+				g_gameConfig.voiceCommanderEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_VOICE_SPECIAL:
+				g_gameConfig.voiceSpecialEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_MUSIC:
+				g_gameConfig.musicEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_DATAPAD_VOLUME:
+				g_gameConfig.sfxDatapadVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_EXTERIOR_VOLUME:
+				g_gameConfig.sfxExteriorVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_INTERIOR_VOLUME:
+				g_gameConfig.sfxInteriorVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_ENGINE_VOLUME:
+				g_gameConfig.sfxEngineVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_VOICE_VOLUME:
+				g_gameConfig.voiceVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_MUSIC_VOLUME:
+				g_gameConfig.musicVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DATAPAD_MUSIC_VOLUME:
+				g_gameConfig.datapadMusicVolume = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_JOYBUTTON1:
+			case CONFIG_KEY_JOYBUTTON2:
+			case CONFIG_KEY_JOYBUTTON3:
+			case CONFIG_KEY_JOYBUTTON4:
+			case CONFIG_KEY_JOYBUTTON5:
+			case CONFIG_KEY_JOYBUTTON6:
+			case CONFIG_KEY_JOYBUTTON7:
+			case CONFIG_KEY_JOYBUTTON8:
+			case CONFIG_KEY_JOYBUTTON9:
+			case CONFIG_KEY_JOYBUTTON10:
+			case CONFIG_KEY_JOYBUTTON11:
+			case CONFIG_KEY_JOYBUTTON12:
+			case CONFIG_KEY_JOYBUTTON13:
+			case CONFIG_KEY_JOYBUTTON14:
+			case CONFIG_KEY_JOYBUTTON15:
+			case CONFIG_KEY_JOYBUTTON16:
+			case CONFIG_KEY_JOYBUTTON17:
+			case CONFIG_KEY_JOYBUTTON18:
+			case CONFIG_KEY_JOYBUTTON19:
+			case CONFIG_KEY_JOYBUTTON20:
+				g_gameConfig.joyButtons[keyword - CONFIG_KEY_JOYBUTTON1] = (uint16_t)atoi(value);
+				break;
+			case CONFIG_KEY_DIFFICULTY:
+				g_gameConfig.difficulty = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_COLLISIONS:
+				g_gameConfig.collisions = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TOUR_DIFFICULTY:
+				g_gameConfig.tourDifficulty = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TOUR_COLLISIONS:
+				g_gameConfig.tourCollisions = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_CRAFT_JUMPING:
+				g_gameConfig.craftJumping = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_REQUIRE_PASSWORD:
+				g_gameConfig.requirePassword = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_IN_PROGRESS_JOIN:
+				g_gameConfig.inProgressJoin = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_CRAFT_SELECTION:
+				g_gameConfig.craftSelection = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LOCATE_PLAYERS:
+				g_gameConfig.locatePlayers = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LAST_TEAM_TIME_LIMIT:
+				g_gameConfig.lastTeamTimeLimit = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_RANDOM_SEED:
+				g_gameConfig.randomSeed = atoi(value);
+				break;
+			case CONFIG_KEY_PASSWORD:
+				memcpy(g_gameConfig.password, value, 16);
+				break;
+			case CONFIG_KEY_ASYNC_FLAG:
+				g_gameConfig.asyncFlag = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_EACH_TEAM_OWN_REGION:
+				g_gameConfig.eachTeamOwnRegion = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_NUMBER_OF_TEAMS:
+				g_gameConfig.numberOfTeams = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_ENVIRONMENT:
+				g_gameConfig.environment = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_AI_OPPONENTS:
+				g_gameConfig.aiOpponents = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_MAX_POINTS:
+				g_gameConfig.maxPoints = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_INITIAL_DISTANCE:
+				g_gameConfig.initialDistance = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HELP_ON:
+				g_gameConfig.helpOn = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DATAPAD_MUSIC:
+				g_gameConfig.datapadMusicEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SERVER_UPDATE_RATE:
+				g_gameConfig.serverUpdateRate = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TAUNT1:
+			case CONFIG_KEY_TAUNT2:
+			case CONFIG_KEY_TAUNT3:
+			case CONFIG_KEY_TAUNT4:
+				memcpy(&g_gameConfig.taunt1[70 * (keyword - CONFIG_KEY_TAUNT1)], value, 70);
+				break;
+			case CONFIG_KEY_USE_3D_HARDWARE1:
+				g_gameConfig.use3dHardware[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BILINEAR1:
+				g_gameConfig.bilinear[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_USE_3D_HARDWARE2:
+				g_gameConfig.use3dHardware[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BILINEAR2:
+				g_gameConfig.bilinear[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_RUDDER_ENABLED:
+				g_gameConfig.rudderEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FLIP_RUDDER:
+				g_gameConfig.flipRudder = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FF_STRENGTH:
+				g_gameConfig.ffStrength = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FF_CENTER:
+				g_gameConfig.ffCenter = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FF_ENABLED:
+				g_gameConfig.ffEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FLIP_Y:
+				g_gameConfig.flipY = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_3D_SOUND_ENABLED:
+				g_gameConfig.sound3dEnabled = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_NUMBER_OF_SFX:
+				g_gameConfig.numberOfSfx = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HIT_EFFECTS1:
+				g_gameConfig.hitEffects[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_ENGINE_GLOW1:
+				g_gameConfig.engineGlow[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LENSFLARE1:
+				g_gameConfig.lensFlare[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HIT_EFFECTS2:
+				g_gameConfig.hitEffects[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_ENGINE_GLOW2:
+				g_gameConfig.engineGlow[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LENSFLARE2:
+				g_gameConfig.lensFlare[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_THREED_DEVICE1:
+				g_gameConfig.threedDevice[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_THREED_DEVICE2:
+				g_gameConfig.threedDevice[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TEAM_GOAL1:
+			case CONFIG_KEY_TEAM_GOAL2:
+			case CONFIG_KEY_TEAM_GOAL3:
+			case CONFIG_KEY_TEAM_GOAL4:
+			case CONFIG_KEY_TEAM_GOAL5:
+			case CONFIG_KEY_TEAM_GOAL6:
+			case CONFIG_KEY_TEAM_GOAL7:
+			case CONFIG_KEY_TEAM_GOAL8:
+				g_gameConfig.teamGoals[keyword - CONFIG_KEY_TEAM_GOAL1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HUD_COLOR1:
+				g_gameConfig.hudColor[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HUD_COLOR2:
+				g_gameConfig.hudColor[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PRESET_THROTTLE1:
+				g_gameConfig.presetThrottle[0] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetThrottle[0] > 100) {
+					g_gameConfig.presetThrottle[0] = 100;
+				}
+				break;
+			case CONFIG_KEY_PRESET_LASER1:
+				g_gameConfig.presetLaser[0] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetLaser[0] > 4) {
+					g_gameConfig.presetLaser[0] = 4;
+				}
+				break;
+			case CONFIG_KEY_PRESET_SHIELD1:
+				g_gameConfig.presetShield[0] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetShield[0] > 4) {
+					g_gameConfig.presetShield[0] = 4;
+				}
+				break;
+			case CONFIG_KEY_PRESET_BEAM1:
+				g_gameConfig.presetBeam[0] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetBeam[0] > 4) {
+					g_gameConfig.presetBeam[0] = 4;
+				}
+				break;
+			case CONFIG_KEY_PRESET_THROTTLE2:
+				g_gameConfig.presetThrottle[1] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetThrottle[1] > 100) {
+					g_gameConfig.presetThrottle[1] = 100;
+				}
+				break;
+			case CONFIG_KEY_PRESET_LASER2:
+				g_gameConfig.presetLaser[1] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetLaser[1] > 4) {
+					g_gameConfig.presetLaser[1] = 4;
+				}
+				break;
+			case CONFIG_KEY_PRESET_SHIELD2:
+				g_gameConfig.presetShield[1] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetShield[1] > 4) {
+					g_gameConfig.presetShield[1] = 4;
+				}
+				break;
+			case CONFIG_KEY_PRESET_BEAM2:
+				g_gameConfig.presetBeam[1] = (uint8_t)atoi(value);
+				if (g_gameConfig.presetBeam[1] > 4) {
+					g_gameConfig.presetBeam[1] = 4;
+				}
+				break;
+			case CONFIG_KEY_INVULNERABLE:
+				g_gameConfig.invulnerable = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_UNLIMITED_AMMO:
+				g_gameConfig.unlimitedAmmo = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TOUR_INVULNERABLE:
+				g_gameConfig.tourInvulnerable = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TOUR_UNLIMITED_AMMO:
+				g_gameConfig.tourUnlimitedAmmo = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_SFX_QUALITY:
+				g_gameConfig.sfxQuality = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HARDWARE_MIPMAP1:
+				g_gameConfig.hardwareMipmap[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_HARDWARE_MIPMAP2:
+				g_gameConfig.hardwareMipmap[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PALETTIZED_TEXTURES1:
+				g_gameConfig.palettizedTextures[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PALETTIZED_TEXTURES2:
+				g_gameConfig.palettizedTextures[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DEBRIS_DENSITY1:
+				g_gameConfig.debrisDensity[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_DEBRIS_DENSITY2:
+				g_gameConfig.debrisDensity[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FIREWALL:
+				g_gameConfig.firewall = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PORT_NUMBER:
+				g_gameConfig.portNumber = (uint16_t)atoi(value);
+				break;
+			case CONFIG_KEY_COM_PORT:
+				g_gameConfig.comPort = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_BAUD_RATE:
+				g_gameConfig.baudRate = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_STOP_BITS:
+				g_gameConfig.stopBits = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PARITY:
+				g_gameConfig.parity = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_FLOW_CONTROL:
+				g_gameConfig.flowControl = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_CUR_MODEM:
+				g_gameConfig.curModem = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PARTICLE_EFFECTS1:
+				g_gameConfig.particleEffects[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PARTICLE_EFFECTS2:
+				g_gameConfig.particleEffects[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TRAILS1:
+				g_gameConfig.trails[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TRAILS2:
+				g_gameConfig.trails[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_EXPLOSION_RES1:
+				g_gameConfig.explosionRes[0] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_EXPLOSION_RES2:
+				g_gameConfig.explosionRes[1] = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_LAPS:
+				g_gameConfig.laps = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_PERFORMANCE:
+				g_gameConfig.performance = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_GOALTYPE:
+				g_gameConfig.goalType = (uint8_t)atoi(value);
+				break;
+			case CONFIG_KEY_TIME_LIMIT:
+				g_gameConfig.timeLimit = (uint8_t)atoi(value);
+				break;
 		}
 	}
 
-	g_gameConfig.use3dHardware[0] = 1;
-	g_gameConfig.use3dHardware[1] = 1;
-#ifdef XWA_MODERN
-	Config_LoadCampaignLastPilot();
-#endif
-
-	return File_Close(stream);
+	File_Close(stream);
 }
 
 // FUNCTION: XWA 0x526D00
@@ -6176,147 +5934,162 @@ int Config_SetSinglePlayerHardware3D(uint8_t value) {
 int Config_GetDisplayDriverIndex(int profileIdx) { return g_gameConfig.threedDevice[profileIdx]; }
 
 // FUNCTION: XWA 0x5255B0
-int Config_Write(void) {
+void Config_Write(void) {
 	XwaFile* stream;
 	int i;
 
-	Config_CopyFixedText(g_gameConfig.lastPilotName, 13, g_pilotData.name);
+	strncpy(g_gameConfig.lastPilotName, g_pilotData.name, 12);
+	g_gameConfig.lastPilotName[12] = '\0';
 
 	stream = File_Open(AERON_VFS_ROOT_USER, "config.cfg", "w");
 	if (stream == NULL) {
-		return 0;
+		return;
 	}
 
 #ifdef XWA_MODERN
-	/* A mod with its own pilots saves the current pilot's name in its
-	   campaign folder, and config.cfg keeps the last shared pilot. */
-	Config_Printf(stream, "lastpilot %s\n",
-				  XwaPilotFolder_IsOwn() ? g_configSharedLastPilotName : g_pilotData.name);
-	XwaPilotFolder_WriteLastPilot(g_pilotData.name);
+	File_Printf(stream, "lastpilot %s\n", XwaGameConfig_SaveLastPilot(g_pilotData.name));
 #else
-	Config_Printf(stream, "lastpilot %s\n", g_pilotData.name);
+	File_Printf(stream, "lastpilot %s\n", g_pilotData.name);
 #endif
-	for (i = 0; i < 2; ++i) {
-		Config_Printf(stream, "backdrop%d %d\n", i + 1, g_gameConfig.backdrop[i]);
-		Config_Printf(stream, "stardensity%d %d\n", i + 1, g_gameConfig.starDensity[i]);
-		Config_Printf(stream, "debris%d %d\n", i + 1, g_gameConfig.debris[i]);
-		Config_Printf(stream, "locallights%d %d\n", i + 1, g_gameConfig.localLights[i]);
-		Config_Printf(stream, "specular%d %d\n", i + 1, g_gameConfig.specular[i]);
-		Config_Printf(stream, "diffuse%d %d\n", i + 1, g_gameConfig.diffuse[i]);
-		Config_Printf(stream, "dither%d %d\n", i + 1, g_gameConfig.dither[i]);
-		Config_Printf(stream, "textureres%d %d\n", i + 1, g_gameConfig.textureRes[i]);
-		Config_Printf(stream, "mipmap%d %d\n", i + 1, g_gameConfig.mipmap[i]);
-		Config_Printf(stream, "lod%d %d\n", i + 1, g_gameConfig.lod[i]);
-		Config_Printf(stream, "yard_lod%d %d\n", i + 1, g_gameConfig.yardLod[i]);
-		Config_Printf(stream, "screenres%d %d\n", i + 1, g_gameConfig.screenRes[i]);
-		Config_Printf(stream, "bpp%d %d\n", i + 1, g_gameConfig.bpp[i]);
-		Config_Printf(stream, "brightness%d %d\n", i + 1, g_gameConfig.brightness[i]);
-		Config_Printf(stream, "use_3d_hardware%d %d\n", i + 1, g_gameConfig.use3dHardware[i]);
-		Config_Printf(stream, "bilinear%d %d\n", i + 1, g_gameConfig.bilinear[i]);
-		Config_Printf(stream, "hit_effects%d %d\n", i + 1, g_gameConfig.hitEffects[i]);
-		Config_Printf(stream, "engine_glow%d %d\n", i + 1, g_gameConfig.engineGlow[i]);
-		Config_Printf(stream, "lensflare%d %d\n", i + 1, g_gameConfig.lensFlare[i]);
-		Config_Printf(stream, "threed_device%d %d\n", i + 1, g_gameConfig.threedDevice[i]);
-		Config_Printf(stream, "hud_color%d %d\n", i + 1, g_gameConfig.hudColor[i]);
-		Config_Printf(stream, "hardware_mipmap%d %d\n", i + 1, g_gameConfig.hardwareMipmap[i]);
-		Config_Printf(stream, "palettized_textures%d %d\n", i + 1, g_gameConfig.palettizedTextures[i]);
-		Config_Printf(stream, "debris_density%d %d\n", i + 1, g_gameConfig.debrisDensity[i]);
-		Config_Printf(stream, "particle_effects%d %d\n", i + 1, g_gameConfig.particleEffects[i]);
-		Config_Printf(stream, "trails%d %d\n", i + 1, g_gameConfig.trails[i]);
-		Config_Printf(stream, "explosion_res%d %d\n", i + 1, g_gameConfig.explosionRes[i]);
+	for (i = 1; i < 3; ++i) {
+		File_Printf(stream, "backdrop%d %d\n", i, g_gameConfig.backdrop[i - 1]);
+		File_Printf(stream, "stardensity%d %d\n", i, g_gameConfig.starDensity[i - 1]);
+		File_Printf(stream, "debris%d %d\n", i, g_gameConfig.debris[i - 1]);
+		File_Printf(stream, "locallights%d %d\n", i, g_gameConfig.localLights[i - 1]);
+		File_Printf(stream, "specular%d %d\n", i, g_gameConfig.specular[i - 1]);
+		File_Printf(stream, "diffuse%d %d\n", i, g_gameConfig.diffuse[i - 1]);
+		File_Printf(stream, "dither%d %d\n", i, g_gameConfig.dither[i - 1]);
+		File_Printf(stream, "textureres%d %d\n", i, g_gameConfig.textureRes[i - 1]);
+		File_Printf(stream, "mipmap%d %d\n", i, g_gameConfig.mipmap[i - 1]);
+		File_Printf(stream, "lod%d %d\n", i, g_gameConfig.lod[i - 1]);
+		File_Printf(stream, "yard_lod%d %d\n", i, g_gameConfig.yardLod[i - 1]);
+		File_Printf(stream, "screenres%d %d\n", i, g_gameConfig.screenRes[i - 1]);
+		File_Printf(stream, "bpp%d %d\n", i, g_gameConfig.bpp[i - 1]);
+		File_Printf(stream, "brightness%d %d\n", i, g_gameConfig.brightness[i - 1]);
+		File_Printf(stream, "use_3d_hardware%d %d\n", i, g_gameConfig.use3dHardware[i - 1]);
+		File_Printf(stream, "bilinear%d %d\n", i, g_gameConfig.bilinear[i - 1]);
+		File_Printf(stream, "hit_effects%d %d\n", i, g_gameConfig.hitEffects[i - 1]);
+		File_Printf(stream, "engine_glow%d %d\n", i, g_gameConfig.engineGlow[i - 1]);
+		File_Printf(stream, "lensflare%d %d\n", i, g_gameConfig.lensFlare[i - 1]);
+		File_Printf(stream, "threed_device%d %d\n", i, g_gameConfig.threedDevice[i - 1]);
+		File_Printf(stream, "hud_color%d %d\n", i, g_gameConfig.hudColor[i - 1]);
+		File_Printf(stream, "hardware_mipmap%d %d\n", i, g_gameConfig.hardwareMipmap[i - 1]);
+		File_Printf(stream, "palettized_textures%d %d\n", i, g_gameConfig.palettizedTextures[i - 1]);
+		File_Printf(stream, "debris_density%d %d\n", i, g_gameConfig.debrisDensity[i - 1]);
+		File_Printf(stream, "particle_effects%d %d\n", i, g_gameConfig.particleEffects[i - 1]);
+		File_Printf(stream, "trails%d %d\n", i, g_gameConfig.trails[i - 1]);
+		File_Printf(stream, "explosion_res%d %d\n", i, g_gameConfig.explosionRes[i - 1]);
 	}
 
-	Config_Printf(stream, "cur_modem %d\n", g_gameConfig.curModem);
-	Config_Printf(stream, "firewall %d\n", g_gameConfig.firewall);
-	Config_Printf(stream, "port_number %d\n", g_gameConfig.portNumber);
-	Config_Printf(stream, "com_port %d\n", g_gameConfig.comPort);
-	Config_Printf(stream, "baud_rate %d\n", g_gameConfig.baudRate);
-	Config_Printf(stream, "stop_bits %d\n", g_gameConfig.stopBits);
-	Config_Printf(stream, "parity %d\n", g_gameConfig.parity);
-	Config_Printf(stream, "flow_control %d\n", g_gameConfig.flowControl);
-	Config_Printf(stream, "networktype %d\n", g_gameConfig.networkType);
-	Config_Printf(stream, "phonenumber %s\n", g_gameConfig.phoneNumber);
-	Config_Printf(stream, "ipaddress %s\n", g_gameConfig.ipAddress);
-	Config_Printf(stream, "server_update_rate %d\n", g_gameConfig.serverUpdateRate);
-	Config_Printf(stream, "sfx_exterior %d\n", g_gameConfig.sfxExteriorEnabled);
-	Config_Printf(stream, "sfx_interior %d\n", g_gameConfig.sfxInteriorEnabled);
-	Config_Printf(stream, "sfx_engine %d\n", g_gameConfig.sfxEngineEnabled);
-	Config_Printf(stream, "sfx_datapad %d\n", g_gameConfig.sfxDatapadEnabled);
-	Config_Printf(stream, "voice_pilot %d\n", g_gameConfig.voicePilotEnabled);
-	Config_Printf(stream, "voice_tactical_officer %d\n", g_gameConfig.voiceTacticalOfficerEnabled);
-	Config_Printf(stream, "voice_commander %d\n", g_gameConfig.voiceCommanderEnabled);
-	Config_Printf(stream, "voice_special %d\n", g_gameConfig.voiceSpecialEnabled);
-	Config_Printf(stream, "music %d\n", g_gameConfig.musicEnabled);
-	Config_Printf(stream, "sfx_datapad_volume %d\n", g_gameConfig.sfxDatapadVolume);
-	Config_Printf(stream, "sfx_exterior_volume %d\n", g_gameConfig.sfxExteriorVolume);
-	Config_Printf(stream, "sfx_interior_volume %d\n", g_gameConfig.sfxInteriorVolume);
-	Config_Printf(stream, "sfx_engine_volume %d\n", g_gameConfig.sfxEngineVolume);
-	Config_Printf(stream, "voice_volume %d\n", g_gameConfig.voiceVolume);
-	Config_Printf(stream, "music_volume %d\n", g_gameConfig.musicVolume);
-	Config_Printf(stream, "datapad_music_volume %d\n", g_gameConfig.datapadMusicVolume);
-	Config_Printf(stream, "datapad_music %d\n", g_gameConfig.datapadMusicEnabled);
+	File_Printf(stream, "cur_modem %d\n", g_gameConfig.curModem);
+	File_Printf(stream, "firewall %d\n", g_gameConfig.firewall);
+	File_Printf(stream, "port_number %d\n", g_gameConfig.portNumber);
+	File_Printf(stream, "com_port %d\n", g_gameConfig.comPort);
+	File_Printf(stream, "baud_rate %d\n", g_gameConfig.baudRate);
+	File_Printf(stream, "stop_bits %d\n", g_gameConfig.stopBits);
+	File_Printf(stream, "parity %d\n", g_gameConfig.parity);
+	File_Printf(stream, "flow_control %d\n", g_gameConfig.flowControl);
+	File_Printf(stream, "networktype %d\n", g_gameConfig.networkType);
+	File_Printf(stream, "phonenumber %s\n", g_gameConfig.phoneNumber);
+	File_Printf(stream, "ipaddress %s\n", g_gameConfig.ipAddress);
+	File_Printf(stream, "server_update_rate %d\n", g_gameConfig.serverUpdateRate);
+	File_Printf(stream, "sfx_exterior %d\n", g_gameConfig.sfxExteriorEnabled);
+	File_Printf(stream, "sfx_interior %d\n", g_gameConfig.sfxInteriorEnabled);
+	File_Printf(stream, "sfx_engine %d\n", g_gameConfig.sfxEngineEnabled);
+	File_Printf(stream, "sfx_datapad %d\n", g_gameConfig.sfxDatapadEnabled);
+	File_Printf(stream, "voice_pilot %d\n", g_gameConfig.voicePilotEnabled);
+	File_Printf(stream, "voice_tactical_officer %d\n", g_gameConfig.voiceTacticalOfficerEnabled);
+	File_Printf(stream, "voice_commander %d\n", g_gameConfig.voiceCommanderEnabled);
+	File_Printf(stream, "voice_special %d\n", g_gameConfig.voiceSpecialEnabled);
+	File_Printf(stream, "music %d\n", g_gameConfig.musicEnabled);
+	File_Printf(stream, "sfx_datapad_volume %d\n", g_gameConfig.sfxDatapadVolume);
+	File_Printf(stream, "sfx_exterior_volume %d\n", g_gameConfig.sfxExteriorVolume);
+	File_Printf(stream, "sfx_interior_volume %d\n", g_gameConfig.sfxInteriorVolume);
+	File_Printf(stream, "sfx_engine_volume %d\n", g_gameConfig.sfxEngineVolume);
+	File_Printf(stream, "voice_volume %d\n", g_gameConfig.voiceVolume);
+	File_Printf(stream, "music_volume %d\n", g_gameConfig.musicVolume);
+	File_Printf(stream, "datapad_music_volume %d\n", g_gameConfig.datapadMusicVolume);
+	File_Printf(stream, "datapad_music %d\n", g_gameConfig.datapadMusicEnabled);
 
-#ifndef XWA_MODERN
-	for (i = 0; i < 20; ++i) {
-		Config_Printf(stream, "joybutton%d %d\n", i + 1, g_gameConfig.joyButtons[i]);
+	File_Printf(stream, "joybutton1 %d\n", g_gameConfig.joyButtons[0]);
+	File_Printf(stream, "joybutton2 %d\n", g_gameConfig.joyButtons[1]);
+	File_Printf(stream, "joybutton3 %d\n", g_gameConfig.joyButtons[2]);
+	File_Printf(stream, "joybutton4 %d\n", g_gameConfig.joyButtons[3]);
+	File_Printf(stream, "joybutton5 %d\n", g_gameConfig.joyButtons[4]);
+	File_Printf(stream, "joybutton6 %d\n", g_gameConfig.joyButtons[5]);
+	File_Printf(stream, "joybutton7 %d\n", g_gameConfig.joyButtons[6]);
+	File_Printf(stream, "joybutton8 %d\n", g_gameConfig.joyButtons[7]);
+	File_Printf(stream, "joybutton9 %d\n", g_gameConfig.joyButtons[8]);
+	File_Printf(stream, "joybutton10 %d\n", g_gameConfig.joyButtons[9]);
+	File_Printf(stream, "joybutton11 %d\n", g_gameConfig.joyButtons[10]);
+	File_Printf(stream, "joybutton12 %d\n", g_gameConfig.joyButtons[11]);
+	File_Printf(stream, "joybutton13 %d\n", g_gameConfig.joyButtons[12]);
+	File_Printf(stream, "joybutton14 %d\n", g_gameConfig.joyButtons[13]);
+	File_Printf(stream, "joybutton15 %d\n", g_gameConfig.joyButtons[14]);
+	File_Printf(stream, "joybutton16 %d\n", g_gameConfig.joyButtons[15]);
+	File_Printf(stream, "joybutton17 %d\n", g_gameConfig.joyButtons[16]);
+	File_Printf(stream, "joybutton18 %d\n", g_gameConfig.joyButtons[17]);
+	File_Printf(stream, "joybutton19 %d\n", g_gameConfig.joyButtons[18]);
+	File_Printf(stream, "joybutton20 %d\n", g_gameConfig.joyButtons[19]);
+
+	File_Printf(stream, "difficulty %d\n", g_gameConfig.difficulty);
+	File_Printf(stream, "collisions %d\n", g_gameConfig.collisions);
+	File_Printf(stream, "tour_difficulty %d\n", g_gameConfig.tourDifficulty);
+	File_Printf(stream, "tour_collisions %d\n", g_gameConfig.tourCollisions);
+	File_Printf(stream, "craft_jumping %d\n", g_gameConfig.craftJumping);
+	File_Printf(stream, "require_password %d\n", g_gameConfig.requirePassword);
+	File_Printf(stream, "in_progress_join %d\n", g_gameConfig.inProgressJoin);
+	File_Printf(stream, "craft_selection %d\n", g_gameConfig.craftSelection);
+	File_Printf(stream, "locate_players %d\n", g_gameConfig.locatePlayers);
+	File_Printf(stream, "last_team_time_limit %d\n", g_gameConfig.lastTeamTimeLimit);
+	File_Printf(stream, "random_seed %d\n", g_gameConfig.randomSeed);
+	File_Printf(stream, "password %s\n", g_gameConfig.password);
+	File_Printf(stream, "async_flag %d\n", g_gameConfig.asyncFlag);
+	File_Printf(stream, "each_team_own_region %d\n", g_gameConfig.eachTeamOwnRegion);
+	File_Printf(stream, "number_of_teams %d\n", g_gameConfig.numberOfTeams);
+	File_Printf(stream, "environment %d\n", g_gameConfig.environment);
+	File_Printf(stream, "ai_opponents %d\n", g_gameConfig.aiOpponents);
+	File_Printf(stream, "max_points %d\n", g_gameConfig.maxPoints);
+	File_Printf(stream, "initial_distance %d\n", g_gameConfig.initialDistance);
+	File_Printf(stream, "help_on %d\n", g_gameConfig.helpOn);
+	File_Printf(stream, "taunt1 %s\n", g_gameConfig.taunt1);
+	File_Printf(stream, "taunt2 %s\n", g_gameConfig.taunt2);
+	File_Printf(stream, "taunt3 %s\n", g_gameConfig.taunt3);
+	File_Printf(stream, "taunt4 %s\n", g_gameConfig.taunt4);
+	File_Printf(stream, "rudder_enabled %d\n", g_gameConfig.rudderEnabled);
+	File_Printf(stream, "flip_rudder %d\n", g_gameConfig.flipRudder);
+	File_Printf(stream, "ff_strength %d\n", g_gameConfig.ffStrength);
+	File_Printf(stream, "ff_center %d\n", g_gameConfig.ffCenter);
+	File_Printf(stream, "ff_enabled %d\n", g_gameConfig.ffEnabled);
+	File_Printf(stream, "flip_y %d\n", g_gameConfig.flipY);
+	File_Printf(stream, "3d_sound_enabled %d\n", g_gameConfig.sound3dEnabled);
+	File_Printf(stream, "number_of_sfx %d\n", g_gameConfig.numberOfSfx);
+	File_Printf(stream, "goaltype %d\n", g_gameConfig.goalType);
+
+	File_Printf(stream, "team_goal1 %d\n", g_gameConfig.teamGoals[0]);
+	File_Printf(stream, "team_goal2 %d\n", g_gameConfig.teamGoals[1]);
+	File_Printf(stream, "team_goal3 %d\n", g_gameConfig.teamGoals[2]);
+	File_Printf(stream, "team_goal4 %d\n", g_gameConfig.teamGoals[3]);
+	File_Printf(stream, "team_goal5 %d\n", g_gameConfig.teamGoals[4]);
+	File_Printf(stream, "team_goal6 %d\n", g_gameConfig.teamGoals[5]);
+	File_Printf(stream, "team_goal7 %d\n", g_gameConfig.teamGoals[6]);
+	File_Printf(stream, "team_goal8 %d\n", g_gameConfig.teamGoals[7]);
+
+	for (i = 1; i < 3; ++i) {
+		File_Printf(stream, "preset_throttle%d %d\n", i, g_gameConfig.presetThrottle[i - 1]);
+		File_Printf(stream, "preset_laser%d %d\n", i, g_gameConfig.presetLaser[i - 1]);
+		File_Printf(stream, "preset_shield%d %d\n", i, g_gameConfig.presetShield[i - 1]);
+		File_Printf(stream, "preset_beam%d %d\n", i, g_gameConfig.presetBeam[i - 1]);
 	}
-#endif
 
-	Config_Printf(stream, "difficulty %d\n", g_gameConfig.difficulty);
-	Config_Printf(stream, "collisions %d\n", g_gameConfig.collisions);
-	Config_Printf(stream, "tour_difficulty %d\n", g_gameConfig.tourDifficulty);
-	Config_Printf(stream, "tour_collisions %d\n", g_gameConfig.tourCollisions);
-	Config_Printf(stream, "craft_jumping %d\n", g_gameConfig.craftJumping);
-	Config_Printf(stream, "require_password %d\n", g_gameConfig.requirePassword);
-	Config_Printf(stream, "in_progress_join %d\n", g_gameConfig.inProgressJoin);
-	Config_Printf(stream, "craft_selection %d\n", g_gameConfig.craftSelection);
-	Config_Printf(stream, "locate_players %d\n", g_gameConfig.locatePlayers);
-	Config_Printf(stream, "last_team_time_limit %d\n", g_gameConfig.lastTeamTimeLimit);
-	Config_Printf(stream, "random_seed %d\n", g_gameConfig.randomSeed);
-	Config_Printf(stream, "password %s\n", g_gameConfig.password);
-	Config_Printf(stream, "async_flag %d\n", g_gameConfig.asyncFlag);
-	Config_Printf(stream, "each_team_own_region %d\n", g_gameConfig.eachTeamOwnRegion);
-	Config_Printf(stream, "number_of_teams %d\n", g_gameConfig.numberOfTeams);
-	Config_Printf(stream, "environment %d\n", g_gameConfig.environment);
-	Config_Printf(stream, "ai_opponents %d\n", g_gameConfig.aiOpponents);
-	Config_Printf(stream, "max_points %d\n", g_gameConfig.maxPoints);
-	Config_Printf(stream, "initial_distance %d\n", g_gameConfig.initialDistance);
-	Config_Printf(stream, "help_on %d\n", g_gameConfig.helpOn);
-	Config_Printf(stream, "taunt1 %s\n", g_gameConfig.taunt1);
-	Config_Printf(stream, "taunt2 %s\n", g_gameConfig.taunt2);
-	Config_Printf(stream, "taunt3 %s\n", g_gameConfig.taunt3);
-	Config_Printf(stream, "taunt4 %s\n", g_gameConfig.taunt4);
-#ifndef XWA_MODERN
-	Config_Printf(stream, "rudder_enabled %d\n", g_gameConfig.rudderEnabled);
-	Config_Printf(stream, "flip_rudder %d\n", g_gameConfig.flipRudder);
-	Config_Printf(stream, "ff_strength %d\n", g_gameConfig.ffStrength);
-	Config_Printf(stream, "ff_center %d\n", g_gameConfig.ffCenter);
-	Config_Printf(stream, "ff_enabled %d\n", g_gameConfig.ffEnabled);
-	Config_Printf(stream, "flip_y %d\n", g_gameConfig.flipY);
-#endif
-	Config_Printf(stream, "3d_sound_enabled %d\n", g_gameConfig.sound3dEnabled);
-	Config_Printf(stream, "number_of_sfx %d\n", g_gameConfig.numberOfSfx);
-	Config_Printf(stream, "goaltype %d\n", g_gameConfig.goalType);
+	File_Printf(stream, "invulnerable %d\n", g_gameConfig.invulnerable);
+	File_Printf(stream, "unlimited_ammo %d\n", g_gameConfig.unlimitedAmmo);
+	File_Printf(stream, "tour_invulnerable %d\n", g_gameConfig.tourInvulnerable);
+	File_Printf(stream, "tour_unlimited_ammo %d\n", g_gameConfig.tourUnlimitedAmmo);
+	File_Printf(stream, "sfx_quality %d\n", g_gameConfig.sfxQuality);
+	File_Printf(stream, "laps %d\n", g_gameConfig.laps);
+	File_Printf(stream, "performance %d\n", g_gameConfig.performance);
+	File_Printf(stream, "time_limit %d\n", g_gameConfig.timeLimit);
 
-	for (i = 0; i < 8; ++i) {
-		Config_Printf(stream, "team_goal%d %d\n", i + 1, g_gameConfig.teamGoals[i]);
-	}
-
-	for (i = 0; i < 2; ++i) {
-		Config_Printf(stream, "preset_throttle%d %d\n", i + 1, g_gameConfig.presetThrottle[i]);
-		Config_Printf(stream, "preset_laser%d %d\n", i + 1, g_gameConfig.presetLaser[i]);
-		Config_Printf(stream, "preset_shield%d %d\n", i + 1, g_gameConfig.presetShield[i]);
-		Config_Printf(stream, "preset_beam%d %d\n", i + 1, g_gameConfig.presetBeam[i]);
-	}
-
-	Config_Printf(stream, "invulnerable %d\n", g_gameConfig.invulnerable);
-	Config_Printf(stream, "unlimited_ammo %d\n", g_gameConfig.unlimitedAmmo);
-	Config_Printf(stream, "tour_invulnerable %d\n", g_gameConfig.tourInvulnerable);
-	Config_Printf(stream, "tour_unlimited_ammo %d\n", g_gameConfig.tourUnlimitedAmmo);
-	Config_Printf(stream, "sfx_quality %d\n", g_gameConfig.sfxQuality);
-	Config_Printf(stream, "laps %d\n", g_gameConfig.laps);
-	Config_Printf(stream, "performance %d\n", g_gameConfig.performance);
-	Config_Printf(stream, "time_limit %d\n", g_gameConfig.timeLimit);
-
-	return File_Close(stream);
+	File_Close(stream);
 }

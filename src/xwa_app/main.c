@@ -18,13 +18,13 @@
 #include "ui.h"
 #include "update.h"
 #include "window_icon.h"
-#include "xwa/config/game_config.h"
 #include "xwa_remaster/cockpit_buttons.h"
 #include "xwa_remaster/dynamic_cockpit.h"
 #include "xwa_remaster/menu_hands.h"
 #include "xwa_remaster/vr_hands.h"
 #include "xwa_remaster/vr_keyboard.h"
 #include "xwa_remaster/xwa_remaster.h"
+#include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/config/option_section.h"
 #include "xwa_runtime/config/pilot_folder.h"
 #include "xwa_runtime/input/capture.h"
@@ -193,7 +193,7 @@ static void apply_modern_input_options(const XwaModernInputOptions* options) {
 										 options->vr_button_mode == XWA_MODERN_VR_BUTTON_POINT,
 										 options->vr_button_ray_m, options->rumble_enabled);
 	XwaRemasterVrKeyboard_SetHaptics(options->rumble_enabled);
-	Config_ApplyModernInputOptions(options);
+	XwaGameConfig_ApplyInputOptions(options);
 }
 
 /* Each host frame, new gamepads and VR hands get a model with the shipped

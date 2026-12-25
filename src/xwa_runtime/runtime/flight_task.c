@@ -52,6 +52,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/frontend/frontend_fonts.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/cockpit_view.h"
@@ -1360,7 +1361,7 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 
 	g_filmPlaybackMode = 0;
 	g_filmRecording = 0;
-	Config_Load();
+	XwaGameConfig_Load();
 	g_flightConfFlicker = XwaFlightTask_FileExists(AERON_VFS_ROOT_ASSET, "flicker.txt") ? 0 : 1;
 	g_FlightConfRivaTxt = XwaFlightTask_FileExists(AERON_VFS_ROOT_ASSET, "riva.txt") ? 1 : 0;
 	g_flightConfPowerVr = XwaFlightTask_FileExists(AERON_VFS_ROOT_ASSET, "powervr.txt") ? 1 : 0;

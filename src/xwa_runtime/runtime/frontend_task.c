@@ -20,6 +20,7 @@
 #include "xwa/render/std3d_device.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
+#include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -156,7 +157,7 @@ int XwaFrontendTask_Init(void) {
 
 	/* TODO: Recover remaining FrontendDisplay_Init startup side effects that are not yet covered by
 	   Aeron/static storage replacements. */
-	Config_Load();
+	XwaGameConfig_Load();
 
 	if (XwaFilmBenchmark_IsRequested()) {
 		/* As with skipintro, but the first screen starts the film. */

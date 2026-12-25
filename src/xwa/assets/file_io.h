@@ -60,6 +60,12 @@ int File_CheckGameCdPresent(int diskNum);
 int File_DetectGameAndCdPaths(const char* probeFilePath);
 
 bool File_ReadLine(XwaFile* stream, char* buffer, size_t bufferSize);
+/* The exe calls fprintf. The port's files aren't C files, so it can't. */
+#ifdef XWA_MODERN
+int File_Printf(XwaFile* stream, const char* format, ...);
+#else
+#define File_Printf fprintf
+#endif
 int16_t File_ReadByte(XwaFile* stream, void* buffer);
 int16_t File_ReadWord(XwaFile* stream, void* buffer);
 int16_t File_ReadDword(XwaFile* stream, void* buffer);

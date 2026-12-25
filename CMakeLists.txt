@@ -228,6 +228,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/modern_options_menu.c
     src/xwa_runtime/config/modern_pilot_profiles_screen.c
     src/xwa_runtime/config/modern_video_options.c
+    src/xwa_runtime/config/game_config_load.c
     src/xwa_runtime/config/modern_audio_options.c
     src/xwa_runtime/config/modern_speed_effect_options.c
     src/xwa_runtime/config/modern_sun_options.c
@@ -237,6 +238,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/hooks/orientation_hook.c
     src/xwa_runtime/frontend/awards.c
     src/xwa_runtime/frontend/cbm_file.c
+    src/xwa_runtime/frontend/options_datapad.c
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c
     src/xwa_runtime/frontend/email_body.c

@@ -32,6 +32,7 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/frontend_launch.h"
 #endif
@@ -53,19 +54,6 @@ char g_filmFilePath[256];
 PilotData g_pilotDataSnapshot;
 
 #ifndef XWA_MODERN
-typedef struct FrontendFlightMemoryStatus {
-	uint32_t dwLength;
-	uint32_t dwMemoryLoad;
-	uint32_t dwTotalPhys;
-	uint32_t dwAvailPhys;
-	uint32_t dwTotalPageFile;
-	uint32_t dwAvailPageFile;
-	uint32_t dwTotalVirtual;
-	uint32_t dwAvailVirtual;
-} FrontendFlightMemoryStatus;
-
-__declspec(dllimport) void __stdcall GlobalMemoryStatus(FrontendFlightMemoryStatus* status);
-
 extern int g_currentCdDisk;
 int Flight_Main(char* missionCmdLine, char* filmFilePath);
 #endif
@@ -76,7 +64,7 @@ int FrontendFlight_LaunchSession(int frameCounter) {
 	return XwaFrontendLaunch_Request(frameCounter);
 #else
 	char missionPath[128];
-	FrontendFlightMemoryStatus memoryStatus;
+	MEMORYSTATUS memoryStatus;
 	unsigned int totalMemory;
 	unsigned int missionListIndex;
 	int savedValue;
