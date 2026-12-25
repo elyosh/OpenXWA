@@ -12,7 +12,7 @@ enum {
 extern int g_medalValues[FRONTEND_MEDAL_VALUE_COUNT];
 extern int g_medalCount;
 
-void FrontendMedals_LoadTable(void);
+int FrontendMedals_LoadTable(void);
 
 #ifdef __cplusplus
 }

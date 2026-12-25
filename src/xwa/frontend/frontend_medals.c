@@ -16,26 +16,25 @@ int g_medalValues[FRONTEND_MEDAL_VALUE_COUNT];
 int g_medalCount;
 
 // FUNCTION: XWA 0x564280
-void FrontendMedals_LoadTable(void) {
+int FrontendMedals_LoadTable(void) {
 	XwaFile* stream;
+	char* line;
+	int count;
 
 	stream = File_Open(AERON_VFS_ROOT_ASSET, "frontres\\medals\\medals.txt", "r");
 	g_medalCount = 0;
-	if (stream != NULL) {
-		int count;
-
-		count = 0;
-		while (1) {
-			if (File_ReadLine(stream, g_frontendScratchBuffer, 128) == NULL) {
-				break;
-			}
-			g_medalValues[count++] = atoi(g_frontendScratchBuffer);
-			if (count >= FRONTEND_MEDAL_VALUE_COUNT) {
-				break;
-			}
-		}
-
-		g_medalCount = count;
-		File_Close(stream);
+	if (stream == NULL) {
+		return 0;
 	}
+
+	for (count = 0; count < FRONTEND_MEDAL_VALUE_COUNT; ++count) {
+		line = File_ReadLine(stream, g_frontendScratchBuffer, 128);
+		if (line == NULL) {
+			break;
+		}
+		g_medalValues[count] = atoi(g_frontendScratchBuffer);
+	}
+
+	g_medalCount = count;
+	return File_Close(stream);
 }
