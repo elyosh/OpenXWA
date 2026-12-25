@@ -29,6 +29,7 @@
 #include "xwa_runtime/runtime/frontend_task.h"
 #endif
 
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -144,11 +145,16 @@ HRESULT FrontendDisplay_RestoreLostSurfaces(void) {
 	return result;
 }
 
-/* Report a DirectDraw bring-up failure stage. The original popped a Win32 message
- * box; the port logs and returns 0 (failure). */
-static int FrontendDisplay_ReportDirectDrawInitFailure(void* hwnd, int stage) {
-	(void)hwnd;
-	(void)stage;
+// FUNCTION: XWA 0x53E6C0
+int FrontendDisplay_ReportDirectDrawInitFailure(void* hWnd, int stage) {
+	char text[256];
+
+	sprintf(text, "DirectDraw Init FAILED at %d", stage);
+	MessageBoxA(hWnd, text, "X-Wing Alliance", 0);
+#ifndef XWA_MODERN
+	/* In the port, frontend_task.c shuts down when the display can't start. */
+	FrontendDisplay_Shutdown(1);
+#endif
 	return 0;
 }
 
@@ -1248,10 +1254,18 @@ void FrontendDisplay_FlipDirectDrawToGDISurface(void) {
 
 // FUNCTION: XWA 0x53E710
 int FrontendDisplay_ShowGameMessageBox(const char* message) {
-	(void)message;
+	int wasLocked;
 
-	/* TODO: Reimplement FrontendDisplay_ShowGameMessageBox @ 0x53E710. */
-	return 0;
+	wasLocked = g_frontState.backBufferLocked;
+	FrontendDisplay_UnlockBackBuffer();
+	if (g_frontState.directDraw) {
+		g_frontState.directDraw->lpVtbl->FlipToGDISurface(g_frontState.directDraw);
+	}
+	MessageBoxA(g_frontState.hWnd, message, "X-Wing Alliance", 0x30);
+	if (wasLocked) {
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x53F730

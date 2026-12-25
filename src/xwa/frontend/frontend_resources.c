@@ -3,6 +3,7 @@
 #include "xwa/frontend/frontend_resources.h"
 
 #include "xwa/assets/file_io.h"
+#include "xwa/assets/linez.h"
 #include "xwa/assets/ship_list.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
@@ -63,12 +64,51 @@ int Frontend_MarkHostCdAvailable(void) {
 	return 1;
 }
 
-// TODO: stub for XWA 0x529780 — original reads a localized error-text line from
-// the error-text table into the caller buffer and returns non-zero on success.
+// FUNCTION: XWA 0x529780
 int ErrorText_LoadLine(int lineId, char* buffer) {
-	(void)lineId;
-	(void)buffer;
-	return 0;
+	XwaFile* stream;
+	char* line;
+	char text[256];
+	char fileLine[256];
+	int i;
+
+	stream = File_Open(AERON_VFS_ROOT_ASSET, "xwaerr.txt", "r");
+	if (stream == NULL) {
+		return 0;
+	}
+#ifdef XWA_MODERN
+	/* The original reads up to 512 bytes into this buffer of 256 bytes. */
+	line = NULL;
+	for (i = 0; i <= lineId; i++) {
+		line = File_ReadLine(stream, fileLine, sizeof(fileLine));
+	}
+#else
+	for (i = 0; i <= lineId; i++) {
+		line = File_ReadLine(stream, fileLine, 512);
+	}
+#endif
+	File_CloseStream(stream);
+	if (line == NULL) {
+		return 0;
+	}
+
+#ifdef XWA_MODERN
+	/* A translated text can be longer, and the original copies the bytes after
+	   its end too. */
+	memset(text, 0, sizeof(text));
+	strncpy(text, Linez_ResolveString(fileLine), sizeof(text) - 1);
+#else
+	strcpy(text, Linez_ResolveString(fileLine));
+#endif
+	for (i = 0; i < 255; i++) {
+		if (text[i] == '\\' && text[i + 1] == 'n') {
+			*buffer++ = '\n';
+			i++;
+		} else {
+			*buffer++ = text[i];
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x528A50

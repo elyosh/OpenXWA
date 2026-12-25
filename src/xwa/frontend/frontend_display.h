@@ -68,7 +68,11 @@ int FrontendDisplay_DetachExternalSurfaces(void);
 int FrontendDisplay_SetPalette(void);
 int FrontendDisplay_PresentFrame(void);
 void FrontendDisplay_FlipDirectDrawToGDISurface(void);
+int FrontendDisplay_ReportDirectDrawInitFailure(void* hWnd, int stage);
 int FrontendDisplay_ShowGameMessageBox(const char* message);
+#ifndef XWA_MODERN
+void FrontendDisplay_Shutdown(int destroyWindow);
+#endif
 HRESULT FrontendDisplay_RestoreLostSurfaces(void);
 IDirectDrawPalette* FrontendDisplay_LoadPalette(IDirectDraw* pDD, const char* lpName);
 IDirectDraw* FrontendDisplay_GetDirectDraw(void);

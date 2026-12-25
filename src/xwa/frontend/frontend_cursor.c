@@ -2,8 +2,6 @@
 
 #include "xwa/frontend/frontend_cursor.h"
 
-#include "aeron/aeron.h"
-
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
@@ -33,8 +31,6 @@ const FrontendCursorBitmap g_defaultCursorBitmap = { {
 	0x01, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0xff, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x01, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00,
 } };
-
-static int FrontendCursor_HidePlatformCursor(void) { return Aeron_SetHostCursorVisible(0); }
 
 // FUNCTION: XWA 0x55BB80
 void FrontendCursor_Show(void) { g_frontState.cursorVisible = 1; }
@@ -91,12 +87,17 @@ int FrontendCursor_SetPos(int x, int y) {
 }
 
 // FUNCTION: XWA 0x55BBB0
-int FrontendCursor_HideOsCursor(void) { return FrontendCursor_HidePlatformCursor(); }
+int FrontendCursor_HideOsCursor(void) {
+	while (ShowCursor(0) >= 0) {
+	}
+	return 1;
+}
 
 // FUNCTION: XWA 0x55BBD0
 int FrontendCursor_ShowOsCursor(void) {
-	/* Intentional SDL-port deviation: legacy callers must not expose the system cursor. */
-	return FrontendCursor_HidePlatformCursor();
+	while (ShowCursor(1) < 0) {
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x55B5E0

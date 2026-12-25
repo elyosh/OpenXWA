@@ -41,15 +41,6 @@ int g_frontendEmailSelectedRow;
 // GLOBAL: XWA 0x7839CC
 int g_frontendEmailScrollOffset;
 
-static void FrontendEmail_StripTrailingLf(char* line) {
-	size_t length;
-
-	length = strlen(line);
-	if (length != 0 && line[length - 1] == '\n') {
-		line[length - 1] = '\0';
-	}
-}
-
 // FUNCTION: XWA 0x5638D0
 static int FrontendEmail_CompareByFrom(const void* lhs, const void* rhs) {
 	const FrontendEmailEntry* left;
@@ -170,7 +161,10 @@ int FrontendEmail_SortEntries(void) {
 // FUNCTION: XWA 0x5631A0
 int FrontendEmail_LoadList(void) {
 	XwaFile* stream;
+	char* line;
+	unsigned int missionId;
 	int count;
+	int emailIdx;
 #ifdef XWA_MODERN
 	/* The original reads lines of up to 1 KB, and splits a longer line in
 	   two. */
@@ -192,33 +186,28 @@ int FrontendEmail_LoadList(void) {
 	}
 
 	count = 0;
-	while (File_ReadLine(stream, buffer, sizeof(buffer))) {
-		int missionId;
-
-		if (buffer[0] == '/' && buffer[1] == '/') {
-			continue;
-		}
-
-		missionId = atoi(buffer);
-		if (g_frontendMissionLoaded && missionId > g_currentMissionId) {
+	do {
+		while ((line = File_ReadLine(stream, buffer, sizeof(buffer))) != NULL) {
+			if (line[0] == '/' && line[1] == '/') {
+				continue;
+			}
+			missionId = atoi(line);
 			break;
 		}
-
+		if (line == NULL) {
+			break;
+		}
+		if (g_frontendMissionLoaded && missionId > (unsigned int)g_currentMissionId) {
+			break;
+		}
 		do {
-			if (!File_ReadLine(stream, buffer, sizeof(buffer))) {
-				++count;
-				g_frontendEmailCount = count;
-				goto counted_entries;
-			}
-		} while (buffer[0] != '*');
-
-		++count;
-	}
+			line = File_ReadLine(stream, buffer, sizeof(buffer));
+		} while (line != NULL && line[0] != '*');
+		count++;
+	} while (line != NULL);
 
 	g_frontendEmailCount = count;
-
-counted_entries:
-	if (g_frontendEmailCount == 0) {
+	if (count == 0) {
 		File_Close(stream);
 		return 0;
 	}
@@ -235,86 +224,103 @@ counted_entries:
 		File_Close(stream);
 		return 0;
 	}
-
 	memset(g_frontendEmailEntries, 0, sizeof(FrontendEmailEntry) * g_frontendEmailCount);
 
-	count = 0;
-	while (File_ReadLine(stream, buffer, sizeof(buffer))) {
-		int missionId;
-
-		if (buffer[0] == '/' && buffer[1] == '/') {
-			continue;
-		}
-
-		missionId = atoi(buffer);
-		if (g_frontendMissionLoaded && missionId > g_currentMissionId) {
+	emailIdx = 0;
+	do {
+#ifdef XWA_MODERN
+		/* The original counts on both passes finding the same emails, and can
+		   write past the end of the list when they don't. */
+		if (emailIdx >= g_frontendEmailCount) {
 			break;
 		}
-
-		g_frontendEmailEntries[count].field00 = missionId;
-		while (File_ReadLine(stream, buffer, sizeof(buffer))) {
-			if (buffer[0] == '*') {
-				break;
-			}
-
-			if (buffer[0] == '/' && buffer[1] == '/') {
+#endif
+		while ((line = File_ReadLine(stream, buffer, sizeof(buffer))) != NULL) {
+			if (line[0] == '/' && line[1] == '/') {
 				continue;
 			}
-
-			FrontendEmail_StripTrailingLf(buffer);
-			strncpy(g_frontendEmailEntries[count].from, Linez_ResolveString(buffer),
-					sizeof(g_frontendEmailEntries[count].from) - 1);
-			g_frontendEmailEntries[count].from[sizeof(g_frontendEmailEntries[count].from) - 1] = '\0';
+			missionId = atoi(line);
 			break;
 		}
+		if (line == NULL) {
+			break;
+		}
+		if (g_frontendMissionLoaded && missionId > (unsigned int)g_currentMissionId) {
+			break;
+		}
+		g_frontendEmailEntries[emailIdx].field00 = missionId;
 
-		while (File_ReadLine(stream, buffer, sizeof(buffer))) {
-			if (buffer[0] == '*') {
-				break;
-			}
-
-			if (buffer[0] == '/' && buffer[1] == '/') {
+		while ((line = File_ReadLine(stream, buffer, sizeof(buffer))) != NULL && line[0] != '*') {
+			if (line[0] == '/' && line[1] == '/') {
 				continue;
 			}
-
-			FrontendEmail_StripTrailingLf(buffer);
-			strncpy(g_frontendEmailEntries[count].subject, Linez_ResolveString(buffer),
-					sizeof(g_frontendEmailEntries[count].subject) - 1);
-			g_frontendEmailEntries[count].subject[sizeof(g_frontendEmailEntries[count].subject) - 1] = '\0';
+			if (line[strlen(line) - 1] == '\n') {
+				line[strlen(line) - 1] = '\0';
+			}
+			strncpy(g_frontendEmailEntries[emailIdx].from, Linez_ResolveString(line),
+					sizeof(g_frontendEmailEntries[emailIdx].from) - 1);
+			g_frontendEmailEntries[emailIdx].from[sizeof(g_frontendEmailEntries[emailIdx].from) - 1] = '\0';
+			if (g_frontendEmailEntries[emailIdx].from[strlen(g_frontendEmailEntries[emailIdx].from) - 1] ==
+				'\n') {
+				g_frontendEmailEntries[emailIdx].from[strlen(g_frontendEmailEntries[emailIdx].from) - 1] =
+					'\0';
+			}
+			break;
+		}
+		if (line == NULL) {
 			break;
 		}
 
-		g_frontendEmailEntries[count].body[0] = '\0';
-		while (buffer[0] != '*' && File_ReadLine(stream, buffer, sizeof(buffer))) {
-			char* resolvedLine;
-
-			if (buffer[0] == '*') {
-				break;
-			}
-
-			if (buffer[0] == '/' && buffer[1] == '/') {
+		while ((line = File_ReadLine(stream, buffer, sizeof(buffer))) != NULL && line[0] != '*') {
+			if (line[0] == '/' && line[1] == '/') {
 				continue;
 			}
-
-			FrontendEmail_StripTrailingLf(buffer);
-			if (g_frontendEmailEntries[count].body[0]) {
-				strncat(g_frontendEmailEntries[count].body, "$",
-						sizeof(g_frontendEmailEntries[count].body) -
-							strlen(g_frontendEmailEntries[count].body) - 1);
+			if (line[strlen(line) - 1] == '\n') {
+				line[strlen(line) - 1] = '\0';
 			}
-
-			resolvedLine = Linez_ResolveString(buffer);
-			strncat(g_frontendEmailEntries[count].body, resolvedLine,
-					sizeof(g_frontendEmailEntries[count].body) - strlen(g_frontendEmailEntries[count].body) -
-						1);
-		}
-
-		g_frontendEmailEntries[count].emailIndex = count;
-		++count;
-		if (count >= g_frontendEmailCount || buffer[0] != '*') {
+			strncpy(g_frontendEmailEntries[emailIdx].subject, Linez_ResolveString(line),
+					sizeof(g_frontendEmailEntries[emailIdx].subject) - 1);
+			g_frontendEmailEntries[emailIdx].subject[sizeof(g_frontendEmailEntries[emailIdx].subject) - 1] =
+				'\0';
+			if (g_frontendEmailEntries[emailIdx]
+					.subject[strlen(g_frontendEmailEntries[emailIdx].subject) - 1] == '\n') {
+				g_frontendEmailEntries[emailIdx]
+					.subject[strlen(g_frontendEmailEntries[emailIdx].subject) - 1] = '\0';
+			}
 			break;
 		}
-	}
+		if (line == NULL) {
+			break;
+		}
+
+		g_frontendEmailEntries[emailIdx].body[0] = '\0';
+		while ((line = File_ReadLine(stream, buffer, sizeof(buffer))) != NULL && line[0] != '*') {
+			if (line[0] == '/' && line[1] == '/') {
+				continue;
+			}
+			if (line[strlen(line) - 1] == '\n') {
+				line[strlen(line) - 1] = '\0';
+			}
+#ifdef XWA_MODERN
+			/* The original doesn't check the size of the body. */
+			if (g_frontendEmailEntries[emailIdx].body[0] != '\0') {
+				strncat(g_frontendEmailEntries[emailIdx].body, "$",
+						sizeof(g_frontendEmailEntries[emailIdx].body) -
+							strlen(g_frontendEmailEntries[emailIdx].body) - 1);
+			}
+			strncat(g_frontendEmailEntries[emailIdx].body, Linez_ResolveString(line),
+					sizeof(g_frontendEmailEntries[emailIdx].body) -
+						strlen(g_frontendEmailEntries[emailIdx].body) - 1);
+#else
+			if (g_frontendEmailEntries[emailIdx].body[0] != '\0') {
+				strcat(g_frontendEmailEntries[emailIdx].body, "$");
+			}
+			strcat(g_frontendEmailEntries[emailIdx].body, Linez_ResolveString(line));
+#endif
+		}
+		g_frontendEmailEntries[emailIdx].emailIndex = emailIdx;
+		emailIdx++;
+	} while (line != NULL);
 
 	File_Close(stream);
 	FrontendEmail_SortEntries();

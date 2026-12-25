@@ -93,6 +93,7 @@ __declspec(dllimport) int __stdcall RegQueryValueExA(void* key, const char* valu
 													 unsigned int* type, char* data, unsigned int* dataSize);
 __declspec(dllimport) int __stdcall SetCursorPos(int x, int y);
 __declspec(dllimport) int __stdcall SetForegroundWindow(void* hwnd);
+__declspec(dllimport) int __stdcall ShowCursor(int show);
 __declspec(dllimport) int __stdcall TranslateMessage(const MSG* message);
 __declspec(dllimport) int __stdcall VirtualProtect(void* address, unsigned int size, unsigned int newProtect,
 												   uint32_t* oldProtect);
@@ -103,6 +104,7 @@ __declspec(dllimport) int __cdecl wsprintfA(char* buffer, const char* format, ..
 #define MessageBoxA XwaWin32_MessageBoxA
 #define OutputDebugStringA XwaWin32_OutputDebugStringA
 #define SetCursorPos XwaWin32_SetCursorPos
+#define ShowCursor XwaWin32_ShowCursor
 #define VirtualProtect XwaWin32_VirtualProtect
 #define wsprintfA XwaWin32_wsprintfA
 
@@ -112,6 +114,9 @@ int XwaWin32_MessageBoxA(void* hwnd, const char* text, const char* caption, unsi
 void XwaWin32_OutputDebugStringA(const char* outputString);
 /* Moves the mouse. x and y are on the 640x480 screen of the frontend. */
 int XwaWin32_SetCursorPos(int x, int y);
+/* Always hides the system cursor, because the port draws its own. Returns -1 for hide and 0 for show, like
+ * Windows after the first call. */
+int XwaWin32_ShowCursor(int show);
 /* Does nothing and returns 1. The exe makes its own code writable before it
  * changes the render mode, but the port never patches code. */
 int XwaWin32_VirtualProtect(void* address, unsigned int size, unsigned int newProtect, uint32_t* oldProtect);

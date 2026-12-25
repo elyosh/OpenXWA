@@ -26,6 +26,11 @@ int XwaWin32_SetCursorPos(int x, int y) {
 	return Aeron_WarpMouseLogical(presentationX, presentationY);
 }
 
+int XwaWin32_ShowCursor(int show) {
+	Aeron_SetHostCursorVisible(0);
+	return show ? 0 : -1;
+}
+
 int XwaWin32_VirtualProtect(void* address, unsigned int size, unsigned int newProtect, uint32_t* oldProtect) {
 	(void)address;
 	(void)size;
