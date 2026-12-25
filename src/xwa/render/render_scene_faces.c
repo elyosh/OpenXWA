@@ -345,84 +345,7 @@ int RenderScene_ClipAndEmitFace(SceneMesh* mesh) {
 
 				face->nearClipState = g_flightVpHeight;
 
-				g_clipCountB = 0;
-				i = 0;
-#ifdef XWA_MODERN
-				if (g_clipCountA > 0) {
-					prevIdx = g_clipIdxA[g_clipCountA - 1];
-#else
-				prevIdx = g_clipIdxA[g_clipCountA - 1];
-				if (g_clipCountA > 0) {
-#endif
-					do {
-						int curIdx;
-
-						curIdx = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevIdx, curIdx, vertBuf);
-						++i;
-						prevIdx = curIdx;
-					} while (i < g_clipCountA);
-				}
-				clippedCount = g_clipCountB;
-
-				g_clipCountA = 0;
-				i = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-					prevIdx = g_clipIdxB[clippedCount - 1];
-#else
-				prevIdx = g_clipIdxB[clippedCount - 1];
-				if (clippedCount > 0) {
-#endif
-					do {
-						int curIdx;
-
-						curIdx = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevIdx, curIdx, vertBuf);
-						++i;
-						prevIdx = curIdx;
-					} while (i < g_clipCountB);
-				}
-				clippedCount = g_clipCountA;
-
-				g_clipCountB = 0;
-				i = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-					prevIdx = g_clipIdxA[clippedCount - 1];
-#else
-				prevIdx = g_clipIdxA[clippedCount - 1];
-				if (clippedCount > 0) {
-#endif
-					do {
-						int curIdx;
-
-						curIdx = g_clipIdxA[i];
-						RenderClip_ClipPolyLeft(prevIdx, curIdx, vertBuf);
-						++i;
-						prevIdx = curIdx;
-					} while (i < g_clipCountA);
-				}
-				clippedCount = g_clipCountB;
-
-				g_clipCountA = 0;
-				i = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-					prevIdx = g_clipIdxB[clippedCount - 1];
-#else
-				prevIdx = g_clipIdxB[clippedCount - 1];
-				if (clippedCount > 0) {
-#endif
-					do {
-						int curIdx;
-
-						curIdx = g_clipIdxB[i];
-						RenderClip_ClipPolyRight(prevIdx, curIdx, vertBuf);
-						++i;
-						prevIdx = curIdx;
-					} while (i < g_clipCountB);
-				}
+				RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 				i = 0;
 				if (g_clipCountA > 0) {
@@ -716,69 +639,7 @@ void RenderScene_DrawMeshFaces(SceneMesh* mesh) {
 			face->nearClipState = g_flightVpHeight;
 			if ((g_meshRenderFlags & 0x20) == 0) {
 				g_clipOccurred = 0;
-				g_clipCountB = 0;
-#ifdef XWA_MODERN
-				if (g_clipCountA > 0) {
-#endif
-					prevIdx = g_clipIdxA[g_clipCountA - 1];
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curIdx;
-
-						curIdx = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevIdx, curIdx, vertBuf);
-						prevIdx = curIdx;
-					}
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				if (g_clipCountB > 0) {
-#endif
-					prevIdx = g_clipIdxB[g_clipCountB - 1];
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curIdx;
-
-						curIdx = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevIdx, curIdx, vertBuf);
-						prevIdx = curIdx;
-					}
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountB = 0;
-#ifdef XWA_MODERN
-				if (g_clipCountA > 0) {
-#endif
-					prevIdx = g_clipIdxA[g_clipCountA - 1];
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curIdx;
-
-						curIdx = g_clipIdxA[i];
-						RenderClip_ClipPolyLeft(prevIdx, curIdx, vertBuf);
-						prevIdx = curIdx;
-					}
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				if (g_clipCountB > 0) {
-#endif
-					prevIdx = g_clipIdxB[g_clipCountB - 1];
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curIdx;
-
-						curIdx = g_clipIdxB[i];
-						RenderClip_ClipPolyRight(prevIdx, curIdx, vertBuf);
-						prevIdx = curIdx;
-					}
-#ifdef XWA_MODERN
-				}
-#endif
+				RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 			}
 
 			clippedCount = g_clipCountA;

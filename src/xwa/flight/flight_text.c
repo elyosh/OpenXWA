@@ -828,78 +828,7 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 		}
 		if (vertIdx < g_clipCountA) {
 			if (g_fontStretchFixup != 0) {
-				int clippedCount;
-				int i;
-				int prevVert;
-
-				g_clipCountB = 0;
-				clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-#endif
-					prevVert = g_clipIdxA[clippedCount - 1];
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevVert, curVert, verts);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-#endif
-					prevVert = g_clipIdxB[clippedCount - 1];
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevVert, curVert, verts);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountB = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-#endif
-					prevVert = g_clipIdxA[clippedCount - 1];
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyLeft(prevVert, curVert, verts);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-				}
-#endif
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				if (clippedCount > 0) {
-#endif
-					prevVert = g_clipIdxB[clippedCount - 1];
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyRight(prevVert, curVert, verts);
-						prevVert = curVert;
-					}
-#ifdef XWA_MODERN
-				}
-#endif
-
+				RenderBillboard_ClipScreenAlignedQuad(verts);
 				if (g_clipCountA < 2) {
 					return;
 				}

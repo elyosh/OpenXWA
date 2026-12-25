@@ -1162,6 +1162,72 @@ void RenderClip_ClipPolyBottom(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyLeft(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyRight(int prevVert, int curVert, ProjVertex* vertBuf);
 void RenderClip_ClipPolyNear(int prevVert, int curVert, ProjVertex* vertBuf);
+
+/* Clips the polygon in g_clipIdxA at the four screen edges. The result is in
+ * g_clipIdxA again. The exe has this code in 11 functions. With an empty list,
+ * the original reads the entry before the list, but doesn't use it. */
+static __inline void RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
+	int prevVert;
+	int curVert;
+	int i;
+
+	g_clipCountB = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountA <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxA[g_clipCountA - 1];
+	for (i = 0; i < g_clipCountA; ++i) {
+		curVert = g_clipIdxA[i];
+		RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountA = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountB <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxB[g_clipCountB - 1];
+	for (i = 0; i < g_clipCountB; ++i) {
+		curVert = g_clipIdxB[i];
+		RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountB = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountA <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxA[g_clipCountA - 1];
+	for (i = 0; i < g_clipCountA; ++i) {
+		curVert = g_clipIdxA[i];
+		RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+
+	g_clipCountA = 0;
+#ifdef XWA_MODERN
+	if (g_clipCountB <= 0) {
+		g_clipCountA = 0;
+		return;
+	}
+#endif
+	prevVert = g_clipIdxB[g_clipCountB - 1];
+	for (i = 0; i < g_clipCountB; ++i) {
+		curVert = g_clipIdxB[i];
+		RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
+		prevVert = curVert;
+	}
+}
+
 int RenderScene_ClipAndEmitFace(SceneMesh* mesh);
 int RenderScene_EmitFlightVertex(int vertIdx, ProjVertex* verts);
 int RenderScene_EmitClippedFaceD3DVertex(int projVertexIdx, ProjVertex* projVerts);

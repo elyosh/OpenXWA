@@ -244,60 +244,6 @@ extern __inline void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int 
 	RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
 }
 
-static __inline int RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
-	int clippedCount;
-	int prevVert;
-	int curVert;
-	int i;
-
-	g_clipCountB = 0;
-	clippedCount = g_clipCountA;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-	}
-
-	g_clipCountA = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-	}
-
-	g_clipCountB = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-	}
-
-	g_clipCountA = 0;
-	if (clippedCount > 0) {
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-	}
-
-	return clippedCount;
-}
-
 // FUNCTION: XWA 0x44C1C0
 void RenderBillboard_DrawSpriteFacingCamera(ParticleEffect* effect, unsigned int renderFlags) {
 	ParticleEffectTemplate* effectDef;
@@ -673,7 +619,6 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 		float halfHeight;
 		float screenX;
 		float screenY;
-		int clippedCount;
 
 		if (effect->textureFrameCount != 0) {
 			FeDiskIo_SelectTextureFrame(
@@ -790,91 +735,7 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 			vertBuf[3].tv = g_currentQuadTexCoords[3].v * vScale;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			g_clipCountB = 0;
-			clippedCount = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (g_clipCountA > 0) {
-					prevVert = g_clipIdxA[g_clipCountA - 1];
-				}
-#else
-				prevVert = g_clipIdxA[g_clipCountA - 1];
-#endif
-				if (g_clipCountA > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-
-				g_clipCountB = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxA[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxA[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-
-				g_clipCountA = 0;
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-			}
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 			if (g_clipCountA > 2) {
 				int i;
@@ -886,7 +747,6 @@ void RenderBillboard_DrawOriented(ParticleEffect* effect, unsigned int renderFla
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1104,7 +964,6 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 		negSinWidth = -sinWidth;
 
 		if (clippedEndpointCount < 1) {
-			int clippedCount;
 
 			vertBuf[0].sx = screenX0 + sinWidth;
 			g_clipCountA = 4;
@@ -1157,7 +1016,7 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 			vertBuf[3].w = rhw1;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			clippedCount = RenderBillboard_ClipScreenAlignedQuad(vertBuf);
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 			if (g_clipCountA > 2) {
 				int i;
 
@@ -1168,7 +1027,6 @@ void RenderBillboard_DrawStretched(ParticleEffect* effect, unsigned int renderFl
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1449,7 +1307,6 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 		negSinWidth = -sinWidth;
 
 		if ((unsigned int)clippedEndpointCount < 1u) {
-			int clippedCount;
 
 			g_clipCountA = 4;
 			g_clipVertCursor = 4;
@@ -1502,88 +1359,7 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 			vertBuf[3].w = rhw1;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			g_clipCountB = 0;
-			clippedCount = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (g_clipCountA > 0) {
-					prevVert = g_clipIdxA[g_clipCountA - 1];
-				}
-#else
-				prevVert = g_clipIdxA[g_clipCountA - 1];
-#endif
-				if (g_clipCountA > 0) {
-					for (i = 0; i < g_clipCountA; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxA[i];
-						RenderClip_ClipPolyTop(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountB;
-				}
-			}
-
-			g_clipCountA = 0;
-			{
-				int prevVert;
-				int i;
-
-#ifdef XWA_MODERN
-				prevVert = 0;
-				if (clippedCount > 0) {
-					prevVert = g_clipIdxB[clippedCount - 1];
-				}
-#else
-				prevVert = g_clipIdxB[clippedCount - 1];
-#endif
-				if (clippedCount > 0) {
-					for (i = 0; i < g_clipCountB; ++i) {
-						int curVert;
-
-						curVert = g_clipIdxB[i];
-						RenderClip_ClipPolyBottom(prevVert, curVert, vertBuf);
-						prevVert = curVert;
-					}
-					clippedCount = g_clipCountA;
-				}
-			}
-
-			g_clipCountB = 0;
-			if (clippedCount > 0) {
-				int prevVert;
-				int i;
-
-				prevVert = g_clipIdxA[clippedCount - 1];
-				for (i = 0; i < g_clipCountA; ++i) {
-					int curVert;
-
-					curVert = g_clipIdxA[i];
-					RenderClip_ClipPolyLeft(prevVert, curVert, vertBuf);
-					prevVert = curVert;
-				}
-				clippedCount = g_clipCountB;
-			}
-
-			g_clipCountA = 0;
-			if (clippedCount > 0) {
-				int prevVert;
-				int i;
-
-				prevVert = g_clipIdxB[clippedCount - 1];
-				for (i = 0; i < g_clipCountB; ++i) {
-					int curVert;
-
-					curVert = g_clipIdxB[i];
-					RenderClip_ClipPolyRight(prevVert, curVert, vertBuf);
-					prevVert = curVert;
-				}
-				clippedCount = g_clipCountA;
-			}
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
 
 			if (g_clipCountA > 2) {
 				if (effect->textureFrameCount != 0) {
@@ -1627,7 +1403,6 @@ void RenderBillboard_DrawOrientedStretched(ParticleEffect* effect, unsigned int 
 					std3D_BeginInstructions();
 					std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
 					std3D_ExecuteBuffer();
-					clippedCount = g_clipCountA;
 					g_d3dIndexCount = 0;
 					g_d3dVertexCount = 0;
 				}
@@ -1985,7 +1760,8 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 				}
 			}
 
-			if (RenderBillboard_ClipScreenAlignedQuad(vertBuf) > 2) {
+			RenderBillboard_ClipScreenAlignedQuad(vertBuf);
+			if (g_clipCountA > 2) {
 				ProjVertex* alphaVert;
 
 				alphaVert = vertBuf;
