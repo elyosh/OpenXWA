@@ -9887,7 +9887,11 @@ void Mission_ApplyTeamGoalScoreAllEnabledTeams(int16_t eventCondition, uint16_t 
 		return;
 	}
 
+#ifdef XWA_MODERN
+	/* The original reads this without setting it first when the time limit of the first
+	   goal has passed. It gets the value of eventCondition from the stack. */
 	scoreTenths = eventCondition;
+#endif
 	for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
 		goal = &g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload;
 		if (goal->argument == 2 && (uint16_t)goal->condition == (uint16_t)eventCondition &&
@@ -9900,10 +9904,9 @@ void Mission_ApplyTeamGoalScoreAllEnabledTeams(int16_t eventCondition, uint16_t 
 								 60 * (g_missionElapsedClock.minutes + 60 * g_missionElapsedClock.hours);
 			timeLimitSeconds = 5u * (unsigned int)goal->parameter;
 			if (timeLimitSeconds == 0 || missionTimeSeconds <= timeLimitSeconds) {
-				scoreTenths = 250 * (int)goal->points;
-			} else {
-				continue;
+				scoreTenths = goal->points;
 			}
+			scoreTenths *= 250;
 			for (teamIdx = 0; teamIdx < 10; ++teamIdx) {
 				if (goal->enabledForTeam[teamIdx] != 0) {
 					g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][teamIdx] += scoreTenths;
