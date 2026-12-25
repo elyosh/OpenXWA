@@ -11,6 +11,7 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/opt_native.h"
 #endif
@@ -18,10 +19,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-#endif
 
 // GLOBAL: XWA 0x7CA6E0
 uint16_t g_loadedModels[XWA_LOADED_MODEL_COUNT];
@@ -783,11 +780,7 @@ static __inline D3DInfoNode* D3DInfo_AllocOrReuse(int textureId) {
 
 	node = g_d3dInfoFreeListHead;
 	if (node == NULL) {
-#ifdef XWA_MODERN
-		DebugPrintf("%s", "Not enough D3DTextures\n");
-#else
 		OutputDebugStringA("Not enough D3DTextures\n");
-#endif
 		++g_d3dInfoListHead->refCount;
 		return g_d3dInfoListHead;
 	}

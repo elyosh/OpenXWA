@@ -65,10 +65,10 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
-#include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
@@ -104,14 +104,6 @@
 #else
 #define HANGAR_HUD_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
 #define HANGAR_HUD_PANE_POP() ((void)0)
-#endif
-
-#ifndef XWA_MODERN
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define HANGAR_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void Hangar_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define HANGAR_OUTPUT_DEBUG_STRING Hangar_OutputDebugString
 #endif
 
 typedef struct HangarDroidRouteNode {
@@ -2730,7 +2722,7 @@ void Hangar_RenderScene(void) {
 						if (turretObjectType != 0) {
 							g_loadedModels[objectType] = g_loadedModels[turretObjectType];
 						} else {
-							HANGAR_OUTPUT_DEBUG_STRING("Can't find cockpit model\n");
+							OutputDebugStringA("Can't find cockpit model\n");
 						}
 					} else {
 						g_loadedModels[objectType] = g_cockpitModel;

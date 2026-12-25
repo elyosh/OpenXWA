@@ -46,6 +46,7 @@
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/text/text_overrides.h"
 #endif
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/turret_hardpoints.h"
@@ -54,15 +55,6 @@
 
 #include <stdio.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-#define XWA_FEDISKIO_STDCALL __stdcall
-extern void(XWA_FEDISKIO_STDCALL* g_OutputDebugStringA)(const char* lpOutputString);
-#else
-#define XWA_FEDISKIO_STDCALL
-static void FeDiskIo_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA FeDiskIo_OutputDebugString
-#endif
 
 /* Map-room icon buffer: a pointer table (one slot per icon) followed by the icon
  * byte payload. */
@@ -484,7 +476,7 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 							} else {
 								sprintf(debugText, "ERROR:  Species %i has over %i jamming points.\r\n",
 										modelSlot, 8);
-								g_OutputDebugStringA(debugText);
+								OutputDebugStringA(debugText);
 							}
 							handled = 1;
 							break;

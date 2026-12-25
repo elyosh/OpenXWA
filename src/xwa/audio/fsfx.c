@@ -24,6 +24,7 @@
 #include "xwa/util/random.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/audio/sound_banks.h"
@@ -37,15 +38,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* lpOutputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define FSFX_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void Fsfx_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define FSFX_OUTPUT_DEBUG_STRING Fsfx_OutputDebugString
-#endif
 
 // GLOBAL: XWA 0x7B6FF4
 unsigned char g_fsfxVoiceQueueCount;
@@ -490,7 +482,7 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 #define FSFX_LOAD_REBEL_PILOT_VOICE(usedIndex, slotIdx, filePath, displayLabel, duplicateText)               \
 	do {                                                                                                     \
 		if (usedVoice[(usedIndex)]) {                                                                        \
-			FSFX_OUTPUT_DEBUG_STRING(duplicateText);                                                         \
+			OutputDebugStringA(duplicateText);                                                               \
 		} else {                                                                                             \
 			usedVoice[(usedIndex)] = 1;                                                                      \
 			namedLeaderLoaded = 1;                                                                           \

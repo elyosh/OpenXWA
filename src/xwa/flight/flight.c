@@ -54,6 +54,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
@@ -86,10 +87,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#endif
 
 #ifdef XWA_MODERN
 typedef struct ModernTurretAngleRemainder {
@@ -5033,7 +5030,7 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 					char debugMessage[256];
 					sprintf(debugMessage, "Exit hypervector: %x headingxy, %x headingz.\n",
 							g_objectTable[objIdx].yaw, g_objectTable[objIdx].pitch);
-					g_OutputDebugStringA(debugMessage);
+					OutputDebugStringA(debugMessage);
 				}
 #endif
 			} else {

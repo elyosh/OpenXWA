@@ -5,8 +5,6 @@
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
-#include "aeron/aeron.h"
-
 #include "xwa/assets/model_texture.h"
 #include "xwa/audio/cd_audio.h"
 #include "xwa/config/game_config.h"
@@ -20,26 +18,12 @@
 #include "xwa/render/renderer.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/frontend_task.h"
-#include "xwa_runtime/runtime/presentation.h"
 #endif
 
 #include <string.h>
-
-#ifndef XWA_MODERN
-__declspec(dllimport) int __stdcall SetCursorPos(int X, int Y);
-// GLOBAL: XWA 0x5A9274
-FrontendDisplaySetCursorPosFunc g_SetCursorPos = SetCursorPos;
-#else
-static int FrontendDisplay_SetCursorPos(int x, int y) {
-	int presentationX;
-	int presentationY;
-	XwaPresentation_FromClassic(x, y, &presentationX, &presentationY);
-	return Aeron_WarpMouseLogical(presentationX, presentationY);
-}
-FrontendDisplaySetCursorPosFunc g_SetCursorPos = FrontendDisplay_SetCursorPos;
-#endif
 
 enum {
 	FRONTEND_DISPLAY_WIDTH = 640,
@@ -306,7 +290,7 @@ int FrontendDisplay_InitSurfaces(void) {
 	g_frontState.textColorCodes[3] = FrontendDisplay_PackRGB(0xff, 0xff, 0);
 	g_frontState.textColorCodes[4] = FrontendDisplay_PackRGB(0x32, 0x32, 0xff);
 	g_frontState.textColorCodes[5] = FrontendDisplay_PackRGB(0x80, 0x80, 0xff);
-	g_SetCursorPos(0, 0);
+	SetCursorPos(0, 0);
 	FrontendDisplay_ClearBackBuffer();
 	FrontendDisplay_ClearOffscreenSurface();
 	FrontendDisplay_PresentFrame();
@@ -873,7 +857,7 @@ int FrontendDisplay_ReinitSurfaces(void) {
 		directDraw->lpVtbl->SetCooperativeLevel(directDraw, hwnd, DDSCL_NORMAL);
 	}
 	FrontendDisplay_InitSurfaces();
-	g_SetCursorPos(0, 0);
+	SetCursorPos(0, 0);
 	FrontendDisplay_ClearOffscreenSurface();
 	FrontendDisplay_ClearBackBuffer();
 	FrontendDisplay_PresentFrame();

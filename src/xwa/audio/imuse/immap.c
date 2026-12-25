@@ -46,29 +46,6 @@ static inline uint32_t ImReadNative32(const char* values, int index) {
 }
 #endif
 
-#ifndef XWA_MODERN
-#define IM_NAV_STDCALL __stdcall
-#else
-#define IM_NAV_STDCALL
-#endif
-
-#ifndef XWA_MODERN
-typedef void(IM_NAV_STDCALL* ImNavCriticalSectionFn)(ImCriticalSection* critSec);
-// GLOBAL: XWA 0x5A9128
-ImNavCriticalSectionFn InitializeCriticalSection;
-// GLOBAL: XWA 0x5A9124
-ImNavCriticalSectionFn EnterCriticalSection;
-// GLOBAL: XWA 0x5A9120
-ImNavCriticalSectionFn LeaveCriticalSection;
-#define ImNavInitializeCriticalSection InitializeCriticalSection
-#define ImNavEnterCriticalSection EnterCriticalSection
-#define ImNavLeaveCriticalSection LeaveCriticalSection
-#else
-#define ImNavInitializeCriticalSection ImPlatformCsInit
-#define ImNavEnterCriticalSection ImPlatformCsEnter
-#define ImNavLeaveCriticalSection ImPlatformCsLeave
-#endif
-
 // FUNCTION: XWA 0x5932E4
 int ImMatchJumpHook(int* trackHook, int hookId) {
 	if (hookId) {
@@ -617,11 +594,11 @@ int ImNavigateMap(ImDispatch* dispatch) {
 
 	result = -1;
 	if (!g_imNavCsInitialized) {
-		ImNavInitializeCriticalSection(&g_imNavCritSec);
+		InitializeCriticalSection(&g_imNavCritSec);
 		g_imNavCsInitialized = 1;
 	}
 
-	ImNavEnterCriticalSection(&g_imNavCritSec);
+	EnterCriticalSection(&g_imNavCritSec);
 	mapResult = ImGetMap(dispatch);
 	if (mapResult) {
 		result = mapResult;
@@ -745,7 +722,7 @@ int ImNavigateMap(ImDispatch* dispatch) {
 	}
 
 done:
-	ImNavLeaveCriticalSection(&g_imNavCritSec);
+	LeaveCriticalSection(&g_imNavCritSec);
 	return result;
 }
 

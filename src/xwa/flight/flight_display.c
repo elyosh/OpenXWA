@@ -18,51 +18,18 @@
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
-#include "xwa/util/time.h"
-
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
+#include "xwa/util/time.h"
 #include "xwa_runtime/compat/file_vfs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
+#else
+#include "xwa_runtime/compat/win32_mmsystem.h"
 #endif
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-__declspec(dllimport) int __cdecl wsprintfA(char* buffer, const char* format, ...);
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-__declspec(dllimport) int __stdcall MessageBoxA(void* hwnd, const char* text, const char* caption,
-												unsigned int type);
-// GLOBAL: XWA 0x5A926C
-int(__cdecl* g_wsprintfA)(char* buffer, const char* format, ...) = wsprintfA;
-// GLOBAL: XWA 0x5A9284
-int(__stdcall* g_MessageBoxA)(void* hwnd, const char* text, const char* caption,
-							  unsigned int type) = MessageBoxA;
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define FLIGHT_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-#include <stdarg.h>
-static int wsprintfA(char* buffer, const char* format, ...) {
-	va_list args;
-	int result;
-
-	va_start(args, format);
-	result = vsnprintf(buffer, 256, format, args);
-	va_end(args);
-	return result;
-}
-
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define FLIGHT_OUTPUT_DEBUG_STRING OutputDebugStringA
-
-static int MessageBoxA(void* hwnd, const char* text, const char* caption, unsigned int type) {
-	(void)hwnd;
-	(void)type;
-	DebugPrintf("%s: %s", caption, text);
-	return 0;
-}
-#endif
 
 // GLOBAL: XWA 0x91AE64
 int g_flightPrimaryPitch;
@@ -214,12 +181,8 @@ const uint16_t g_lensFlareByGraphicsDetail[4] = { 0, 0, 1, 1 };
 const uint16_t g_yardLodByGraphicsDetail[4] = { 3, 8, 12, 16 };
 
 static __inline char FlightDisplay_ReportInitFailure(int errorCode) {
-#ifndef XWA_MODERN
-	g_wsprintfA(g_flightDisplayDebugMsgBuffer, "___CleanupAndExit  err = %d\n", errorCode);
-#else
 	wsprintfA(g_flightDisplayDebugMsgBuffer, "___CleanupAndExit  err = %d\n", errorCode);
-#endif
-	FLIGHT_OUTPUT_DEBUG_STRING(g_flightDisplayDebugMsgBuffer);
+	OutputDebugStringA(g_flightDisplayDebugMsgBuffer);
 	if (g_flightOffscreenSurface) {
 		g_flightOffscreenSurface->lpVtbl->Release(g_flightOffscreenSurface);
 		g_flightOffscreenSurface = NULL;
@@ -237,11 +200,7 @@ static __inline char FlightDisplay_ReportInitFailure(int errorCode) {
 		g_flightPrimarySurface = NULL;
 	}
 	NetSession_Shutdown();
-#ifndef XWA_MODERN
-	g_MessageBoxA(NULL, "Game could not start", "ERROR", 0);
-#else
 	MessageBoxA(NULL, "Game could not start", "ERROR", 0);
-#endif
 	return 0;
 }
 
@@ -312,12 +271,8 @@ char FlightDisplay_Init(void) {
 					height = 384;
 				}
 				if (displayResult) {
-#ifndef XWA_MODERN
-					g_wsprintfA(g_flightDisplayDebugMsgBuffer, "___CleanupAndExit  err = %d\n", 3);
-#else
 					wsprintfA(g_flightDisplayDebugMsgBuffer, "___CleanupAndExit  err = %d\n", 3);
-#endif
-					FLIGHT_OUTPUT_DEBUG_STRING(g_flightDisplayDebugMsgBuffer);
+					OutputDebugStringA(g_flightDisplayDebugMsgBuffer);
 					if (g_flightOffscreenSurface) {
 						g_flightOffscreenSurface->lpVtbl->Release(g_flightOffscreenSurface);
 					}
@@ -337,11 +292,7 @@ char FlightDisplay_Init(void) {
 						g_flightPrimarySurface = NULL;
 					}
 					NetSession_Shutdown();
-#ifndef XWA_MODERN
-					g_MessageBoxA(NULL, "Game could not start", "ERROR", 0);
-#else
 					MessageBoxA(NULL, "Game could not start", "ERROR", 0);
-#endif
 					return 0;
 				}
 			}

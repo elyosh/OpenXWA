@@ -29,6 +29,7 @@
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
@@ -45,14 +46,6 @@
 
 #include <stddef.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define PLAYER_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void Player_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define PLAYER_OUTPUT_DEBUG_STRING Player_OutputDebugString
-#endif
 
 // GLOBAL: XWA 0x8B94E0
 PlayerData g_players[XWA_PLAYER_COUNT];
@@ -171,7 +164,7 @@ void Player_AutoGunnerToggle(unsigned int playerIdx) {
 	}
 
 	if (craft == NULL) {
-		PLAYER_OUTPUT_DEBUG_STRING("NULL Craft data pointer in AutoGunnerToggle()!\n");
+		OutputDebugStringA("NULL Craft data pointer in AutoGunnerToggle()!\n");
 		return;
 	}
 

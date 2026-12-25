@@ -24,18 +24,11 @@ typedef struct DisplayDriverEntry {
 	unsigned char supports8bpp[6];
 } DisplayDriverEntry;
 
-#ifndef XWA_MODERN
-typedef int(__stdcall* FrontendDisplaySetCursorPosFunc)(int x, int y);
-#else
-typedef int (*FrontendDisplaySetCursorPosFunc)(int x, int y);
-#endif
-
 extern int g_pixelFormatCode;
 extern int g_flightRenderToFrontend;
 extern const unsigned int g_colorDistLUT[256];
 /* DirectDraw device + surfaces (shim COM objects; single source of truth for the
  * frontend surface set, distinct from the flight surfaces). */
-extern FrontendDisplaySetCursorPosFunc g_SetCursorPos;
 
 int Frontend3D_ShutdownDevice(void);
 int FrontendDisplay_InitSurfaces(void);

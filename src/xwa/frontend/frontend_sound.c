@@ -13,6 +13,7 @@
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/audio/sound_banks.h"
 #include "xwa_runtime/frontend/side_panels.h"
@@ -24,7 +25,6 @@
 
 #ifndef XWA_MODERN
 int __stdcall A3D_CreateDirectSound(const DSCompatGuid* deviceGuid, void** outDevice, void* outerUnknown);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
 #endif
 
 enum { DSERR_BUFFERLOST = (int)0x88780096u };
@@ -715,12 +715,12 @@ int FrontendSound_InitDirectSound(void* hwnd) {
 			return 0;
 #else
 		if (A3D_CreateDirectSound(NULL, &g_frontState.frontendDirectSound, NULL) < 0) {
-			g_OutputDebugStringA("A3dCreate failed.\n");
+			OutputDebugStringA("A3dCreate failed.\n");
 			if (g_frontState.frontendDirectSound == NULL &&
 				DirectSoundCreate(NULL, &g_frontState.frontendDirectSound, NULL) != 0)
 				return 0;
 		} else {
-			g_OutputDebugStringA("A3D Object created successfully.\n");
+			OutputDebugStringA("A3D Object created successfully.\n");
 		}
 #endif
 		memset(&deviceCaps, 0, sizeof(deviceCaps));

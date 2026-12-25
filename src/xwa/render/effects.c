@@ -4,17 +4,10 @@
 #include "xwa/flight/flight.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/timing/modern_flight_timing.h"
-#endif
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA OutputDebugStringA
 #endif
 
 /*
@@ -2412,7 +2405,7 @@ void Particle_FreeEffect(ParticleEffect* effect) {
 				break;
 
 			default:
-				g_OutputDebugStringA("BADBADBAD\n");
+				OutputDebugStringA("BADBADBAD\n");
 				break;
 		}
 

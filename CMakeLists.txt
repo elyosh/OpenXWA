@@ -313,6 +313,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/compat/file_vfs.c
     src/xwa_runtime/compat/projectile_tables.c
     src/xwa_runtime/compat/rank_tables.c
+    src/xwa_runtime/compat/win32_api.c
     src/xwa_runtime/models/flight_config.c
     src/xwa_runtime/models/formations.c
     src/xwa_runtime/models/projectiles.c

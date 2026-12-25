@@ -13,6 +13,7 @@
 #include "xwa/flight/starfield.h"
 #include "xwa/flight/yard.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "aeron/log.h"
@@ -26,15 +27,6 @@
 
 #ifdef XWA_MODERN
 #include <math.h>
-#endif
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define FLIGHT_VIEW_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define FLIGHT_VIEW_OUTPUT_DEBUG_STRING OutputDebugStringA
 #endif
 
 /* An offset that FlightView_ComputeSeatEyeOffset adds to the seat's eye
@@ -467,7 +459,7 @@ void FlightView_RenderCockpitModel(void) {
 		if (turretObjectType != 0) {
 			*loadedModelSlot = g_loadedModels[turretObjectType];
 		} else {
-			FLIGHT_VIEW_OUTPUT_DEBUG_STRING("Can't find cockpit model\n");
+			OutputDebugStringA("Can't find cockpit model\n");
 		}
 	} else {
 		*loadedModelSlot = g_cockpitModel;

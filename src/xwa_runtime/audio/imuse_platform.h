@@ -7,6 +7,7 @@
  * macros for every access to them. The original has plain reads and writes. */
 
 #include "xwa/audio/imuse/imuse.h"
+#include "xwa_runtime/compat/win32_mmsystem.h"
 
 #ifdef XWA_MODERN
 #include "aeron/sync.h"
@@ -26,13 +27,26 @@ void ImPlatformCsLeave(ImCriticalSection* critSec);
 void ImPlatformCsDelete(ImCriticalSection* critSec);
 
 int ImCloseHandle(void* handle);
-int ImTimeGetDevCaps(ImTimeCaps* caps, unsigned int size);
+int ImTimeGetDevCaps(TIMECAPS* caps, unsigned int size);
 unsigned int ImTimeBeginPeriod(unsigned int period);
 unsigned int ImTimeEndPeriod(unsigned int period);
 unsigned int ImTimeSetEvent(unsigned int delay, unsigned int resolution, ImPlatformTimerFn callback,
 							uintptr_t user, unsigned int eventFlags);
 unsigned int ImTimeKillEvent(unsigned int timerId);
 unsigned int ImTimeGetTime(void);
+
+/* The recovered code calls these by their Win32 names. */
+#define InitializeCriticalSection ImPlatformCsInit
+#define EnterCriticalSection ImPlatformCsEnter
+#define LeaveCriticalSection ImPlatformCsLeave
+#define DeleteCriticalSection ImPlatformCsDelete
+#define CloseHandle ImCloseHandle
+#define timeBeginPeriod ImTimeBeginPeriod
+#define timeEndPeriod ImTimeEndPeriod
+#define timeGetDevCaps ImTimeGetDevCaps
+#define timeGetTime ImTimeGetTime
+#define timeKillEvent ImTimeKillEvent
+#define timeSetEvent ImTimeSetEvent
 
 #define IM_ATOMIC_LOAD(v) Aeron_AtomicLoad((int*)&(v))
 #define IM_ATOMIC_STORE(v, x) Aeron_AtomicStore((int*)&(v), (int)(x))
@@ -43,6 +57,12 @@ unsigned int ImTimeGetTime(void);
 }
 #endif
 #else
+__declspec(dllimport) void __stdcall InitializeCriticalSection(ImCriticalSection* critSec);
+__declspec(dllimport) void __stdcall EnterCriticalSection(ImCriticalSection* critSec);
+__declspec(dllimport) void __stdcall LeaveCriticalSection(ImCriticalSection* critSec);
+__declspec(dllimport) void __stdcall DeleteCriticalSection(ImCriticalSection* critSec);
+__declspec(dllimport) int __stdcall CloseHandle(void* handle);
+
 #define IM_ATOMIC_LOAD(v) (v)
 #define IM_ATOMIC_STORE(v, x) ((void)((v) = (x)))
 #define IM_ATOMIC_INC(v) ((void)++(v))

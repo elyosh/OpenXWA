@@ -5,6 +5,7 @@
 #include "xwa/flight/starfield.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/compat/rank_tables.h"
@@ -6101,11 +6102,6 @@ static char paiman_orbitmaneuver(void) {
 	paiman_setflighttotarget(0, 1);
 	return 0;
 }
-#ifndef XWA_MODERN
-// TODO: route through the platform debug-output layer. The original calls the
-// Win32 import OutputDebugStringA; this temporary shim preserves the call site.
-void OutputDebugStringA(const char* lpOutputString) { (void)lpOutputString; }
-#endif
 
 // FUNCTION: XWA 0x4B3A40
 static char paiman_releasemaneuver(void) {

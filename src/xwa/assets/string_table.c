@@ -4,15 +4,12 @@
 #include "xwa/assets/linez.h"
 #include "xwa/assets/model_def.h"
 #include "xwa/flight/fediskio.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define STRING_DATA_TAG "STRINGDATA"
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-#endif
 
 // GLOBAL: XWA 0x5B4AB0
 const unsigned char g_goalConditionTextVariantCount[47] = {

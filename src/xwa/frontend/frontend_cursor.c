@@ -11,6 +11,7 @@
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include <string.h>
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/family_missions.h"
@@ -86,7 +87,7 @@ int FrontendCursor_SetPos(int x, int y) {
 
 	g_frontState.mouseX = x;
 	g_frontState.mouseY = y;
-	return g_SetCursorPos(x, y);
+	return SetCursorPos(x, y);
 }
 
 // FUNCTION: XWA 0x55BBB0

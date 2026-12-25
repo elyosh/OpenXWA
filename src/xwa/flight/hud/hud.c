@@ -51,6 +51,7 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #include "xwa_runtime/timing/host_clock.h"
@@ -103,29 +104,6 @@ static int32_t g_hudCrtCameraDistance;
 #define HUD_VISIBLE() g_players[g_localPlayer].hudEnabled
 #define HUD_RETICLE_PROJECTED()                                                                              \
 	(g_players[g_localPlayer].lookYawOffset || g_players[g_localPlayer].lookPitchOffset)
-#endif
-
-#ifndef XWA_MODERN
-#define XWA_HUD_STDCALL __stdcall
-__declspec(dllimport) void XWA_HUD_STDCALL OutputDebugStringA(const char* lpOutputString);
-typedef struct HudLocalTime {
-	uint16_t year;
-	uint16_t month;
-	uint16_t dayOfWeek;
-	uint16_t day;
-	uint16_t hour;
-	uint16_t minute;
-	uint16_t second;
-	uint16_t milliseconds;
-} HudLocalTime;
-__declspec(dllimport) void XWA_HUD_STDCALL GetLocalTime(HudLocalTime* localTime);
-// GLOBAL: XWA 0x5A90B0
-void(XWA_HUD_STDCALL* g_GetLocalTime)(HudLocalTime* localTime) = GetLocalTime;
-// GLOBAL: XWA 0x5A90B4
-void(XWA_HUD_STDCALL* g_OutputDebugStringA)(const char* lpOutputString) = OutputDebugStringA;
-#else
-#define XWA_HUD_STDCALL
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
 #endif
 
 // GLOBAL: XWA 0x5A99B4
@@ -8383,11 +8361,11 @@ void Hud_DrawOffscreenTargetIndicator2D(void) {
 // FUNCTION: XWA 0x472DC0
 void Hud_DrawFilmRecordingIndicator(void) {
 #ifndef XWA_MODERN
-	HudLocalTime localTime;
+	SYSTEMTIME localTime;
 	char blinkVisible = 0;
 
-	g_GetLocalTime(&localTime);
-	if (localTime.milliseconds > 500u) {
+	GetLocalTime(&localTime);
+	if (localTime.wMilliseconds > 500u) {
 		blinkVisible = 1;
 	}
 	if (!g_filmRecording || !blinkVisible) {

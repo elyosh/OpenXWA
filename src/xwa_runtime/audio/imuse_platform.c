@@ -22,7 +22,7 @@ int ImCloseHandle(void* handle) {
 }
 
 /* Resolves to uPeriod = 50 in ImWaveOutStart, hence uDelay = 20 ms. */
-int ImTimeGetDevCaps(ImTimeCaps* caps, unsigned int size) {
+int ImTimeGetDevCaps(TIMECAPS* caps, unsigned int size) {
 	(void)size;
 	caps->wPeriodMin = 1;
 	caps->wPeriodMax = 100;

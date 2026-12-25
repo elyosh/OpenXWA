@@ -270,11 +270,6 @@ typedef struct ImWaveFormatEx {
 	uint16_t cbSize;
 } ImWaveFormatEx;
 
-typedef struct ImTimeCaps {
-	unsigned int wPeriodMin;
-	unsigned int wPeriodMax;
-} ImTimeCaps;
-
 typedef struct ImCriticalSection {
 #ifdef XWA_MODERN
 	void* mutex; /* AeronMutex* */

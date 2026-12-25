@@ -20,22 +20,14 @@
 
 #ifndef XWA_MODERN
 typedef int(__cdecl* MovieSmushFrameCallback)(void);
-typedef int(__cdecl* MovieSmushSetVolumeProc)(int volume);
-typedef int(__cdecl* MovieSmushStartupProc)(int flags, void* directSound);
-typedef int(__cdecl* MovieSmushPlayProc)(const char* path, int frameRate, int x, int y, int flags, int width,
-										 int height, int frameLimit, int userData,
-										 MovieSmushFrameCallback callback, int enableSound,
-										 int audioBufferSize, int videoBufferSize);
-typedef void(__cdecl* MovieSmushShutdownProc)(void);
 
-// GLOBAL: XWA 0x5A92F0
-MovieSmushSetVolumeProc SmushSetVolume;
-// GLOBAL: XWA 0x5A92E8
-MovieSmushStartupProc SmushStartup;
-// GLOBAL: XWA 0x5A92EC
-MovieSmushPlayProc SmushPlay;
-// GLOBAL: XWA 0x5A92E4
-MovieSmushShutdownProc SmushShutdown;
+__declspec(dllimport) void __cdecl SmushShutdown(void);
+__declspec(dllimport) int __cdecl SmushStartup(int flags, void* directSound);
+__declspec(dllimport) int __cdecl SmushPlay(const char* path, int frameRate, int x, int y, int flags,
+											int width, int height, int frameLimit, int userData,
+											MovieSmushFrameCallback callback, int enableSound,
+											int audioBufferSize, int videoBufferSize);
+__declspec(dllimport) int __cdecl SmushSetVolume(int volume);
 
 int Movie_SmushFrameCallback(void);
 int FrontendDisplay_ClearFrontSurface(void);

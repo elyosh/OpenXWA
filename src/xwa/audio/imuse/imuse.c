@@ -547,20 +547,6 @@ int ImMcmpOffsetToBlock(ImMcmpStream* stream, unsigned int offset) {
 	return (int)(block - stream->blockStartOffset);
 }
 
-#ifndef XWA_MODERN
-typedef void(__stdcall* ImMcmpCriticalSectionFn)(ImCriticalSection* critSec);
-ImMcmpCriticalSectionFn InitializeCriticalSection;
-ImMcmpCriticalSectionFn EnterCriticalSection;
-ImMcmpCriticalSectionFn LeaveCriticalSection;
-#define ImMcmpInitializeCriticalSection InitializeCriticalSection
-#define ImMcmpEnterCriticalSection EnterCriticalSection
-#define ImMcmpLeaveCriticalSection LeaveCriticalSection
-#else
-#define ImMcmpInitializeCriticalSection ImPlatformCsInit
-#define ImMcmpEnterCriticalSection ImPlatformCsEnter
-#define ImMcmpLeaveCriticalSection ImPlatformCsLeave
-#endif
-
 #ifdef XWA_MODERN
 static unsigned int ImReadBE32Unaligned(const unsigned char* p) {
 	return ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) | ((unsigned int)p[2] << 8) | p[3];
@@ -606,11 +592,11 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 	}
 
 	if (!g_imMcmpCsInitialized) {
-		ImMcmpInitializeCriticalSection(&g_imMcmpCritSec);
+		InitializeCriticalSection(&g_imMcmpCritSec);
 		g_imMcmpCsInitialized = 1;
 	}
 
-	ImMcmpEnterCriticalSection(&g_imMcmpCritSec);
+	EnterCriticalSection(&g_imMcmpCritSec);
 	openContext.index = g_imMcmpStreamCursor;
 	for (;;) {
 		if (g_imMcmpStreams[openContext.index].file && (openContext.index + 1) % 32 != g_imMcmpStreamCursor) {
@@ -626,7 +612,7 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 
 	openContext.stream = &g_imMcmpStreams[openContext.index];
 	g_imMcmpStreamCursor = openContext.index;
-	ImMcmpLeaveCriticalSection(&g_imMcmpCritSec);
+	LeaveCriticalSection(&g_imMcmpCritSec);
 
 	openContext.stream->file = openContext.file;
 	openContext.stream->offset = 0;

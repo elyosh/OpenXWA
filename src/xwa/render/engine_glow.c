@@ -17,17 +17,10 @@
 #include "xwa/assets/model_bounds.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/object/laser.h"
+#include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#define g_OutputDebugStringA OutputDebugStringA
-#endif
 
 // GLOBAL: XWA 0x5A9EEC
 static float g_shieldGlowTurboScale = 0.60000002f;
@@ -961,7 +954,7 @@ void GlowMark_BeginMeshFacePatch(ObjectMeshTextureLayerBlock* patch) {
 	patch->meshVertexArrays[patch->facePatchCount] = (Vec3f*)g_glowMarkMeshVertexArray;
 
 	if (g_glowMarkMeshVertexCount > 511) {
-		g_OutputDebugStringA("TooManyVerts");
+		OutputDebugStringA("TooManyVerts");
 	}
 
 	coordinateIndex = 0;
@@ -1311,7 +1304,7 @@ char GlowMark_SpawnLocalPlayerHitEffects(void) {
 		if (turretObjectType != 0) {
 			*loadedModelSlot = g_loadedModels[turretObjectType];
 		} else {
-			g_OutputDebugStringA("Can't find cockpit model\n");
+			OutputDebugStringA("Can't find cockpit model\n");
 		}
 	} else {
 		*loadedModelSlot = g_cockpitModel;

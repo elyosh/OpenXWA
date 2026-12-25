@@ -16,8 +16,8 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/render/renderer_internal.h"
-#include "xwa/util/debug.h"
 #include "xwa/util/random.h"
+#include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/effect_records.h"
@@ -26,14 +26,6 @@
 
 #include <math.h>
 #include <string.h>
-
-#ifndef XWA_MODERN
-extern void(__stdcall* g_OutputDebugStringA)(const char* outputString);
-#define DAMAGE_OUTPUT_DEBUG_STRING g_OutputDebugStringA
-#else
-static void Damage_OutputDebugString(const char* outputString) { DebugPrintf("%s", outputString); }
-#define DAMAGE_OUTPUT_DEBUG_STRING Damage_OutputDebugString
-#endif
 
 enum {
 	DAMAGE_MFD_KEY_PREVIOUS_SYSTEM = 0x00a6,
@@ -84,7 +76,7 @@ int16_t Damage_FindAdjacentDamagedSystem(int16_t currentSystemIdx, uint16_t dire
 	}
 
 	if (craft == NULL) {
-		DAMAGE_OUTPUT_DEBUG_STRING("NULL Craft data pointer in nextsystem() in Damage.c\n");
+		OutputDebugStringA("NULL Craft data pointer in nextsystem() in Damage.c\n");
 		return 0;
 	}
 
@@ -181,7 +173,7 @@ void Damage_DisplayMfdPage(int mfdSide, void* mfdTexPixels) {
 		}
 	}
 	if (craft == NULL) {
-		DAMAGE_OUTPUT_DEBUG_STRING("NULL craft data pointer in DisplayDamage()\n");
+		OutputDebugStringA("NULL craft data pointer in DisplayDamage()\n");
 		return;
 	}
 
@@ -397,7 +389,7 @@ void Damage_DisplayMfdPage(int mfdSide, void* mfdTexPixels) {
 						}
 					}
 					if (localCraft == NULL) {
-						DAMAGE_OUTPUT_DEBUG_STRING("NULL Craft data pointer in outputsystem() in Damage.c\n");
+						OutputDebugStringA("NULL Craft data pointer in outputsystem() in Damage.c\n");
 						continue;
 					}
 

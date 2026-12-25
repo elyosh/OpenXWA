@@ -3,6 +3,7 @@
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/yard.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #ifdef XWA_MODERN
 #include "xwa/frontend/frontend_display.h" /* g_flightRenderToFrontend */
@@ -10,32 +11,6 @@
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/models/weapon_models.h"
-#endif
-
-#ifndef XWA_MODERN
-__declspec(dllimport) extern int(__stdcall* VirtualProtect)(void* lpAddress, unsigned int dwSize,
-															unsigned int flNewProtect,
-															unsigned int* lpflOldProtect);
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-#else
-static int VirtualProtect(void* lpAddress, unsigned int dwSize, unsigned int flNewProtect,
-						  unsigned int* lpflOldProtect);
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-
-/* Host shim for the Win32 VirtualProtect the original called before switching renderer
- * mode: it made RenderScene_Initialize's code region writable so the engine could patch
- * its own machine code at runtime. The source port does not self-modify code, so the call
- * only needs to report success (non-zero) and hand back a plausible previous protection. */
-static int VirtualProtect(void* lpAddress, unsigned int dwSize, unsigned int flNewProtect,
-						  unsigned int* lpflOldProtect) {
-	(void)lpAddress;
-	(void)dwSize;
-	(void)flNewProtect;
-	if (lpflOldProtect) {
-		*lpflOldProtect = 0x40u; /* PAGE_EXECUTE_READWRITE */
-	}
-	return 1;
-}
 #endif
 
 // FUNCTION: XWA 0x4421C0

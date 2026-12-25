@@ -37,8 +37,6 @@ typedef unsigned long ImDSDword;
 #endif
 
 typedef int(IM_STDCALL* ImDSReleaseFn)(void* self);
-typedef void(IM_STDCALL* ImTimerCallbackFn)(unsigned int timerId, unsigned int msg, uintptr_t user,
-											uintptr_t dw1, uintptr_t dw2);
 typedef int(IM_STDCALL* ImDSCreateSoundBufferFn)(void* self, const ImDSBufferDescCompat* desc, void** buffer,
 												 void* outer);
 typedef int(IM_STDCALL* ImDSGetCurrentPositionFn)(void* self, int* playCursor, int* writeCursor);
@@ -146,51 +144,6 @@ int g_imMixBuffer[4096];
 int16_t g_imOutputStage[4096];
 // GLOBAL: XWA 0x7B0EF8
 uint32_t g_imDSLockBytes1;
-
-#ifndef XWA_MODERN
-typedef void(IM_STDCALL* ImCriticalSectionFn)(ImCriticalSection* critSec);
-typedef int(IM_STDCALL* ImCloseHandleFn)(void* handle);
-typedef unsigned int(IM_STDCALL* ImTimeGetDevCapsFn)(ImTimeCaps* caps, unsigned int size);
-typedef unsigned int(IM_STDCALL* ImTimePeriodFn)(unsigned int period);
-typedef unsigned int(IM_STDCALL* ImTimeSetEventFn)(unsigned int delay, unsigned int resolution,
-												   ImTimerCallbackFn callback, uintptr_t user,
-												   unsigned int eventFlags);
-typedef unsigned int(IM_STDCALL* ImTimeGetTimeFn)(void);
-ImCriticalSectionFn InitializeCriticalSection;
-ImCriticalSectionFn EnterCriticalSection;
-ImCriticalSectionFn LeaveCriticalSection;
-ImCriticalSectionFn DeleteCriticalSection;
-// GLOBAL: XWA 0x5A912C
-ImCloseHandleFn CloseHandle;
-// GLOBAL: XWA 0x5A929C
-ImTimeGetDevCapsFn timeGetDevCaps;
-// GLOBAL: XWA 0x5A92B0
-ImTimePeriodFn timeBeginPeriod;
-// GLOBAL: XWA 0x5A92BC
-ImTimePeriodFn timeEndPeriod;
-// GLOBAL: XWA 0x5A92A0
-ImTimeSetEventFn timeSetEvent;
-// GLOBAL: XWA 0x5A92C8
-ImTimePeriodFn timeKillEvent;
-// GLOBAL: XWA 0x5A92AC
-ImTimeGetTimeFn timeGetTime;
-#define ImInitializeCriticalSection InitializeCriticalSection
-#define ImEnterCriticalSection EnterCriticalSection
-#define ImLeaveCriticalSection LeaveCriticalSection
-#define ImDeleteCriticalSection DeleteCriticalSection
-#define ImCloseHandle CloseHandle
-#define ImTimeGetDevCaps timeGetDevCaps
-#define ImTimeBeginPeriod timeBeginPeriod
-#define ImTimeEndPeriod timeEndPeriod
-#define ImTimeSetEvent timeSetEvent
-#define ImTimeKillEvent timeKillEvent
-#define ImTimeGetTime timeGetTime
-#else
-#define ImInitializeCriticalSection ImPlatformCsInit
-#define ImEnterCriticalSection ImPlatformCsEnter
-#define ImLeaveCriticalSection ImPlatformCsLeave
-#define ImDeleteCriticalSection ImPlatformCsDelete
-#endif
 
 // FUNCTION: XWA 0x58504A
 int ImGetMusicStreamStatus(int* outBufSize, int* outRefillThreshold, int* outFill, int* outEof) {
@@ -305,7 +258,7 @@ void ImHeartbeat(void) {
 	unsigned int steppedGroup4Volume;
 	int nextGroup4Volume;
 
-	nowMs = ImTimeGetTime();
+	nowMs = timeGetTime();
 	if (IM_ATOMIC_LOAD(g_imHeartbeatGuard) || IM_ATOMIC_LOAD(g_imBusyCount) ||
 		(g_imLastHeartbeatMs >= 0 && nowMs - (unsigned int)g_imLastHeartbeatMs < 20u)) {
 		return;
@@ -1329,17 +1282,17 @@ int ImWaveOutStart(void) {
 	unsigned int startTime;
 #endif
 	{
-		ImTimeCaps caps;
+		TIMECAPS caps;
 		{
 #ifndef XWA_MODERN
 			int retries;
 #endif
 
 			if (!IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
-				ImInitializeCriticalSection(&g_imWaveCritSec);
+				InitializeCriticalSection(&g_imWaveCritSec);
 				IM_ATOMIC_STORE(g_imWaveCsInitialized, 1);
 			}
-			if (ImTimeGetDevCaps(&caps, 8)) {
+			if (timeGetDevCaps(&caps, 8)) {
 				ImLog("timeGetDevCaps failed. (%d)", 79);
 				return 0;
 			}
@@ -1349,10 +1302,10 @@ int ImWaveOutStart(void) {
 						  ? (caps.wPeriodMin > 50 ? caps.wPeriodMin : 50)
 						  : caps.wPeriodMax;
 			uDelay = 1000 / uPeriod;
-			if (ImTimeBeginPeriod(uPeriod)) {
+			if (timeBeginPeriod(uPeriod)) {
 				ImLog("timeBeginPeriod failed. (%d)", 89);
 			}
-			uTimerID = ImTimeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
+			uTimerID = timeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
 			if (!uTimerID) {
 				ImLog("timeSetEvent failed. (%d)", 93);
 #ifdef XWA_MODERN
@@ -1361,11 +1314,11 @@ int ImWaveOutStart(void) {
 			}
 
 #ifndef XWA_MODERN
-			startTime = ImTimeGetTime();
+			startTime = timeGetTime();
 			IM_ATOMIC_STORE(g_imTimerTicks, 0);
 			retries = 3;
 			while (retries-- && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
-				while (ImTimeGetTime() - startTime < 4000 && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
+				while (timeGetTime() - startTime < 4000 && !IM_ATOMIC_LOAD(g_imTimerTicks)) {
 				}
 				if (!IM_ATOMIC_LOAD(g_imTimerTicks)) {
 					if (retries == 2) {
@@ -1373,16 +1326,16 @@ int ImWaveOutStart(void) {
 							  "the bug "
 							  "db.\n");
 					}
-					ImTimeKillEvent(uTimerID);
-					ImTimeEndPeriod(uPeriod);
-					if (ImTimeBeginPeriod(uPeriod)) {
+					timeKillEvent(uTimerID);
+					timeEndPeriod(uPeriod);
+					if (timeBeginPeriod(uPeriod)) {
 						ImLog("timeBeginPeriod failed. (%d)", 109);
 					}
-					uTimerID = ImTimeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
+					uTimerID = timeSetEvent(uDelay, 0, ImTimerCallback, 15, 1);
 					if (!uTimerID) {
 						ImLog("timeSetEvent failed. (%d)", 112);
 					}
-					startTime = ImTimeGetTime();
+					startTime = timeGetTime();
 				}
 			}
 
@@ -1413,11 +1366,11 @@ void IM_STDCALL ImTimerCallback(unsigned int timerId, unsigned int msg, uintptr_
 		return;
 	}
 
-	ImEnterCriticalSection(&g_imWaveCritSec);
+	EnterCriticalSection(&g_imWaveCritSec);
 	if (!IM_ATOMIC_LOAD(g_imDSPaused)) {
 		ImHeartbeat();
 	}
-	ImLeaveCriticalSection(&g_imWaveCritSec);
+	LeaveCriticalSection(&g_imWaveCritSec);
 	IM_ATOMIC_INC(g_imTimerTicks);
 }
 
@@ -1426,7 +1379,7 @@ int ImWaveTerminate(void) {
 	IM_ATOMIC_STORE(g_imDSPaused, 1);
 	ImWaveOutStop();
 	if (hObject) {
-		ImCloseHandle(hObject);
+		CloseHandle(hObject);
 		hObject = NULL;
 	}
 	if (g_imDSoundBuffer) {
@@ -1444,20 +1397,20 @@ void ImWaveOutStop(void) {
 #endif
 		((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->stop(g_imDSoundBuffer);
 #ifdef XWA_MODERN
-	/* DEVIATION: killed outside g_imWaveCritSec, unlike the original. ImTimeKillEvent
+	/* DEVIATION: killed outside g_imWaveCritSec, unlike the original. timeKillEvent
 	   waits for an in-flight callback, which takes that same section. */
-	ImTimeKillEvent(uTimerID);
-	ImEnterCriticalSection(&g_imWaveCritSec);
-	ImTimeEndPeriod(uPeriod);
-	ImLeaveCriticalSection(&g_imWaveCritSec);
+	timeKillEvent(uTimerID);
+	EnterCriticalSection(&g_imWaveCritSec);
+	timeEndPeriod(uPeriod);
+	LeaveCriticalSection(&g_imWaveCritSec);
 #else
-	ImEnterCriticalSection(&g_imWaveCritSec);
-	ImTimeKillEvent(uTimerID);
-	ImTimeEndPeriod(uPeriod);
-	ImLeaveCriticalSection(&g_imWaveCritSec);
+		EnterCriticalSection(&g_imWaveCritSec);
+		timeKillEvent(uTimerID);
+		timeEndPeriod(uPeriod);
+		LeaveCriticalSection(&g_imWaveCritSec);
 #endif
 	if (IM_ATOMIC_LOAD(g_imWaveCsInitialized)) {
-		ImDeleteCriticalSection(&g_imWaveCritSec);
+		DeleteCriticalSection(&g_imWaveCritSec);
 		IM_ATOMIC_STORE(g_imWaveCsInitialized, 0);
 	}
 }

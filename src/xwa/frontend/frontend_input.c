@@ -9,18 +9,6 @@
 #include <stddef.h>
 #include <string.h>
 
-typedef MMRESULT(AERON_WINMMAPI* JoyGetPosExFunc)(uint32_t deviceId, JOYINFOEX* joyInfo);
-typedef MMRESULT(AERON_WINMMAPI* JoyGetDevCapsFunc)(uint32_t deviceId, JOYCAPSA* joyCaps,
-													uint32_t joyCapsSize);
-typedef uint32_t(AERON_WINMMAPI* JoyGetNumDevsFunc)(void);
-
-// GLOBAL: XWA 0x5A92A4
-JoyGetPosExFunc g_joyGetPosEx = joyGetPosEx;
-// GLOBAL: XWA 0x5A92A8
-JoyGetDevCapsFunc g_joyGetDevCaps = joyGetDevCapsA;
-// GLOBAL: XWA 0x5A92B4
-JoyGetNumDevsFunc g_joyGetNumDevs = joyGetNumDevs;
-
 // GLOBAL: XWA 0x781E68
 int g_joystickDetectionCached;
 // GLOBAL: XWA 0x781E6C
@@ -240,7 +228,7 @@ int Joystick_InitDevices(void) {
 	int matchIdx;
 	int dev;
 
-	numDevs = (int)g_joyGetNumDevs();
+	numDevs = (int)joyGetNumDevs();
 	if (!numDevs) {
 		return 0;
 	}
@@ -254,14 +242,14 @@ int Joystick_InitDevices(void) {
 	slot = 0;
 	matchIdx = 0;
 	for (dev = 0; dev < numDevs; ++dev) {
-		if (!g_joyGetDevCaps((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
+		if (!joyGetDevCapsA((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
 			++matchIdx;
 			if (!g_frontState.joystickPreferredId || matchIdx == g_frontState.joystickPreferredId) {
 				g_frontState.joystickButtonCount[slot] = (unsigned char)joyCaps.wNumButtons;
 				g_frontState.joystickHasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
 				joyInfo.dwSize = sizeof(joyInfo);
 				joyInfo.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNCENTERED;
-				if (!g_joyGetPosEx((uint32_t)dev, &joyInfo)) {
+				if (!joyGetPosEx((uint32_t)dev, &joyInfo)) {
 					g_frontState.joystickXMin[slot] = joyCaps.wXmin;
 					g_frontState.joystickXMax[slot] = joyCaps.wXmax;
 					g_frontState.joystickYMin[slot] = joyCaps.wYmin;
@@ -288,12 +276,12 @@ int Joystick_InitDevices(void) {
 		initializedCount = 0;
 		slot = 0;
 		for (dev = 0; dev < numDevs; ++dev) {
-			if (!g_joyGetDevCaps((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
+			if (!joyGetDevCapsA((uint32_t)dev, &joyCaps, sizeof(joyCaps))) {
 				g_frontState.joystickButtonCount[slot] = (unsigned char)joyCaps.wNumButtons;
 				g_frontState.joystickHasPov[slot] = (joyCaps.wCaps & JOYCAPS_HASPOV) != 0;
 				joyInfo.dwSize = sizeof(joyInfo);
 				joyInfo.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNCENTERED;
-				if (!g_joyGetPosEx((uint32_t)dev, &joyInfo)) {
+				if (!joyGetPosEx((uint32_t)dev, &joyInfo)) {
 					g_frontState.joystickXMin[slot] = joyCaps.wXmin;
 					g_frontState.joystickXMax[slot] = joyCaps.wXmax;
 					g_frontState.joystickYMin[slot] = joyCaps.wYmin;
@@ -333,7 +321,7 @@ void Joystick_UpdateState(int joySlot) {
 	deviceId = g_frontState.joyDeviceIds[joySlot];
 	pji.dwSize = sizeof(pji);
 	pji.dwFlags = JOY_RETURNX | JOY_RETURNY | JOY_RETURNBUTTONS | JOY_RETURNPOV | JOY_RETURNCENTERED;
-	g_joyGetPosEx(deviceId, &pji);
+	joyGetPosEx(deviceId, &pji);
 
 	axisDeltaX = (int)pji.dwXpos - (int)g_frontState.joystickXCenter[joySlot];
 	axisDeltaY = (int)pji.dwYpos - (int)g_frontState.joystickYCenter[joySlot];

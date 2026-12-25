@@ -1,15 +1,8 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #include <stdio.h>
-
-#ifndef XWA_MODERN
-#define XWA_HUD_STDCALL __stdcall
-__declspec(dllimport) void XWA_HUD_STDCALL OutputDebugStringA(const char* lpOutputString);
-#else
-#define XWA_HUD_STDCALL
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#endif
 
 // GLOBAL: XWA 0x5A94FC
 const float g_fpsAverageScale = 0.25f;
@@ -88,7 +81,6 @@ void RenderScene_End3D(void) {
 	int availableMemory;
 	int frameTriCount;
 	uint8_t dumpRequested;
-	void(XWA_HUD_STDCALL * debugPrint)(const char*);
 	char debugLine[96];
 
 	if (!g_std3DStartScenePending) {
@@ -107,19 +99,18 @@ void RenderScene_End3D(void) {
 		g_flightRenderStatTexMemUsedBytes = totalMemory - availableMemory;
 		if (dumpRequested) {
 			sprintf(debugLine, "sceneNumVerts = %d sceneNumTris = %d \n", g_frameVertCount, frameTriCount);
-			debugPrint = OutputDebugStringA;
-			debugPrint(debugLine);
+			OutputDebugStringA(debugLine);
 			sprintf(debugLine, "sceneNumTexChanges = %d sceneNumStateChanges = %d \n", g_frameTexSwitches,
 					g_frameStateChanges);
-			debugPrint(debugLine);
+			OutputDebugStringA(debugLine);
 			sprintf(debugLine, "Tex Active %d Tex Thrash %d Total Tex %d \n", g_frameBytesCached,
 					g_frameBytesPurged, g_pStd3DCurDevice->totalMemory - g_pStd3DCurDevice->availableMemory);
-			debugPrint(debugLine);
+			OutputDebugStringA(debugLine);
 			sprintf(debugLine, "framerate = %3.2f\n",
 					(g_fpsSampleHistory[1] + g_fpsSampleHistory[2] + g_fpsSampleHistory[3] +
 					 g_fpsSampleHistory[4]) *
 						g_fpsAverageScale);
-			debugPrint(debugLine);
+			OutputDebugStringA(debugLine);
 			g_flightRenderStatsDumpRequested = 0;
 		}
 		std3D_EndScene();

@@ -4,12 +4,7 @@
 
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
-
-#ifndef XWA_MODERN
-__declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
-#else
-static void OutputDebugStringA(const char* outputString) { DebugPrintf("%s", outputString); }
-#endif
+#include "xwa_runtime/compat/win32_api.h"
 
 // GLOBAL: XWA 0x5A94C0
 const float g_renderMinD3DDepth = 0.000015259022f;
