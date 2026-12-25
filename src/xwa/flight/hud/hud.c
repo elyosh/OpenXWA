@@ -5668,11 +5668,10 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 	FlightTexQuad quad;
 	FlightTexQuad chargeQuads[XWA_CRAFT_WEAPON_SLOT_COUNT];
 	CraftData* craft;
-	int8_t* chargePtr;
-	int* anchorY;
 	uint16_t startWeapon;
 	uint16_t endWeapon;
-	int weaponCount;
+	uint16_t weapon;
+	int quadIndex;
 	int chargeSegmentStepX;
 	int firstSegmentBackstepX;
 	int primaryColor;
@@ -5733,30 +5732,23 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 		firstSegmentBackstepX = (uint16_t)g_hudEnergyChargeNonTripleInitialBackstepX;
 	}
 
-	if (startWeapon >= endWeapon) {
-		return;
-	}
-
-	anchorY = &chargeQuads[1].screenY;
-	chargePtr = &craft->warheadData[startWeapon].laserCharge;
-	weaponCount = endWeapon - startWeapon;
-	do {
+	quadIndex = 1;
+	for (weapon = startWeapon; weapon < endWeapon; ++weapon) {
 		uint32_t emptySegments;
 		int16_t charge;
 #ifdef XWA_MODERN
 		/* The bar changes colour at the high-power charge, which a mod's weapon
 		   profile can change. */
-		const int highPowerCharge =
-			XwaWeaponStats_Value(g_players[g_localPlayer].objectIndex,
-								 craft->warheadData[endWeapon - weaponCount].projectileTypeId,
-								 XWA_WEAPON_STAT_HIGH_POWER_CHARGE, HUD_ENERGY_BAR_OVERCHARGE_BASE);
+		const int highPowerCharge = XwaWeaponStats_Value(
+			g_players[g_localPlayer].objectIndex, craft->warheadData[weapon].projectileTypeId,
+			XWA_WEAPON_STAT_HIGH_POWER_CHARGE, HUD_ENERGY_BAR_OVERCHARGE_BASE);
 #define HUD_ENERGY_BAR_HIGH_CHARGE highPowerCharge
 #else
 #define HUD_ENERGY_BAR_HIGH_CHARGE HUD_ENERGY_BAR_OVERCHARGE_BASE
 #endif
 
 		emptySegments = 0;
-		charge = (int8_t)*chargePtr;
+		charge = craft->warheadData[weapon].laserCharge;
 		if ((craft->activeHudFeatureMask & 2u) != 0 && (craft->activeHudFeatureMask & 4u) != 0 &&
 			charge > 0 && (craft->workingSubsystems & 0x10u) != 0) {
 			uint16_t displayCharge;
@@ -5787,8 +5779,8 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 
 			for (segment = 1; segment <= filledSegments; ++segment) {
 				if (segment == 1) {
-					quad.screenX = anchorY[-1] - firstSegmentBackstepX;
-					quad.screenY = *anchorY;
+					quad.screenX = chargeQuads[quadIndex].screenX - firstSegmentBackstepX;
+					quad.screenY = chargeQuads[quadIndex].screenY;
 				} else {
 					quad.screenX += chargeSegmentStepX;
 				}
@@ -5817,10 +5809,8 @@ void Hud_DrawEnergyBar3D(int isIonBank, int bankWeaponCount) {
 			}
 		}
 #undef HUD_ENERGY_BAR_HIGH_CHARGE
-		chargePtr += sizeof(*craft->warheadData);
-		anchorY += sizeof(*chargeQuads) / sizeof(*anchorY);
-		--weaponCount;
-	} while (weaponCount != 0);
+		++quadIndex;
+	}
 }
 
 // FUNCTION: XWA 0x46AD90
@@ -17875,9 +17865,8 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 	int numberValue;
 	char isMainMenu;
 	unsigned int itemCount;
-	int targetSlot;
+	unsigned int targetSlot;
 	int cursorY;
-	char* primaryLabel;
 	unsigned int drawIndex;
 
 	menuItemBase = 0;
@@ -17950,13 +17939,12 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 		}
 	}
 
-	for (primaryLabel = &g_mfdCommandPrimaryTargetLabels[1][0], targetSlot = 1;
-		 primaryLabel <= &g_mfdCommandPrimaryTargetLabels[6][0]; primaryLabel += 30, ++targetSlot) {
+	for (targetSlot = 1; targetSlot <= 6; ++targetSlot) {
 		if (g_players[g_localPlayer].mfd.commandMenu.primaryTargetObjIdx[targetSlot] != 0xffff) {
 			Mfd_BuildScratchCraftListName(
 				(uint16_t)g_players[g_localPlayer].mfd.commandMenu.primaryTargetObjIdx[targetSlot],
 				g_localPlayer, 0);
-			strcpy(primaryLabel, g_flightTextScratchBuffer);
+			strcpy(g_mfdCommandPrimaryTargetLabels[targetSlot], g_flightTextScratchBuffer);
 		}
 	}
 
@@ -18051,7 +18039,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 	}
 
 	cursorY = headerLineY + 2 * g_flightFontLineHeight;
-	primaryLabel = &g_mfdCommandPrimaryTargetLabels[menuItemBase][0];
 	for (drawIndex = 0; drawIndex < itemCount; ++drawIndex) {
 		if (drawIndex == g_players[g_localPlayer].mfd.menuItem) {
 			FlightText_SetColor(0x46u);
@@ -18108,13 +18095,12 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 			const char* text;
 			int drawnMenuItem;
 
-			if (primaryLabel <= &g_mfdCommandPrimaryTargetLabels[6][0]) {
-				text = primaryLabel;
+			if (menuItemBase <= 6) {
+				text = g_mfdCommandPrimaryTargetLabels[menuItemBase];
 			} else {
 				text = g_strFlightCmdMainMenu[menuItemBase];
 			}
 			++menuItemBase;
-			primaryLabel += 30;
 			FlightText_DrawString(text);
 			drawnMenuItem = menuItemBase - 1;
 			if (drawnMenuItem <= 6 &&
@@ -18135,7 +18121,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 			} else {
 				text = g_strFlightCmdSubMenuItems[menuItemBase];
 				++menuItemBase;
-				primaryLabel += 30;
 				FlightText_DrawString(text);
 			}
 		} else {
@@ -18148,7 +18133,6 @@ void Mfd_DrawCommandMenuPage(int mfdSide, void* mfdSurface) {
 				text = g_strFlightCmdSubMenu[menuItemBase];
 			}
 			++menuItemBase;
-			primaryLabel += 30;
 			FlightText_DrawString(text);
 		}
 

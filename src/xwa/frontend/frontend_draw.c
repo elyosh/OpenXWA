@@ -773,29 +773,27 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				switch (pixelShift) {
-					case 1:
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x3defu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[-1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x7befu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[-1] >> 1) & 0x7befu));
 						}
 						for (i = 0; i < run; ++i) {
-							((unsigned short*)dst)[i] = (unsigned short)color;
+							pixels[i] = (uint16_t)color;
 						}
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x3defu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x3defu) + ((pixels[run] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x7befu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x7befu) + ((pixels[run] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						memset(dst, (int)color, run);
@@ -807,18 +805,18 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		} else {
 			while (rows > 0) {
 				switch (pixelShift) {
-					case 1:
-						*(unsigned short*)dst = (unsigned short)color;
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
+						pixels[0] = (uint16_t)color;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x7befu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[1] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						*dst = (unsigned char)color;
@@ -874,29 +872,27 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				switch (pixelShift) {
-					case 1:
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x3defu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[-1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x7befu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[-1] >> 1) & 0x7befu));
 						}
 						for (i = 0; i < run; ++i) {
-							((unsigned short*)dst)[i] = (unsigned short)color;
+							pixels[i] = (uint16_t)color;
 						}
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x3defu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x3defu) + ((pixels[run] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x7befu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x7befu) + ((pixels[run] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						memset(dst, (int)color, run);
@@ -908,18 +904,18 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		} else {
 			while (rows > 0) {
 				switch (pixelShift) {
-					case 1:
-						*(unsigned short*)dst = (unsigned short)color;
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
+						pixels[0] = (uint16_t)color;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x7befu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[1] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						*dst = (unsigned char)color;
@@ -975,29 +971,27 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				switch (pixelShift) {
-					case 1:
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x3defu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[-1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x7befu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[-1] >> 1) & 0x7befu));
 						}
 						for (i = 0; i < run; ++i) {
-							((unsigned short*)dst)[i] = (unsigned short)color;
+							pixels[i] = (uint16_t)color;
 						}
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x3defu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x3defu) + ((pixels[run] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x7befu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x7befu) + ((pixels[run] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						memset(dst, (int)color, run);
@@ -1009,18 +1003,18 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		} else {
 			while (rows > 0) {
 				switch (pixelShift) {
-					case 1:
-						*(unsigned short*)dst = (unsigned short)color;
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
+						pixels[0] = (uint16_t)color;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x7befu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[1] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						*dst = (unsigned char)color;
@@ -1076,29 +1070,27 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 					error -= 4096;
 				}
 				switch (pixelShift) {
-					case 1:
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x3defu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[-1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst - 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst - 2) >> 1) & 0x7befu));
+							pixels[-1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[-1] >> 1) & 0x7befu));
 						}
 						for (i = 0; i < run; ++i) {
-							((unsigned short*)dst)[i] = (unsigned short)color;
+							pixels[i] = (uint16_t)color;
 						}
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x3defu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x3defu) + ((pixels[run] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2 * run) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2 * run) >> 1) & 0x7befu));
+							pixels[run] =
+								(uint16_t)(((color >> 1) & 0x7befu) + ((pixels[run] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						memset(dst, (int)color, run);
@@ -1110,18 +1102,18 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 		} else {
 			while (rows > 0) {
 				switch (pixelShift) {
-					case 1:
-						*(unsigned short*)dst = (unsigned short)color;
+					case 1: {
+						uint16_t* pixels;
+
+						pixels = (uint16_t*)dst;
+						pixels[0] = (uint16_t)color;
 						if (g_frontState.pixelFormat555) {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x3defu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x3defu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x3defu) + ((pixels[1] >> 1) & 0x3defu));
 						} else {
-							*(unsigned short*)(dst + 2) =
-								(unsigned short)(((color >> 1) & 0x7befu) +
-												 ((*(unsigned short*)(dst + 2) >> 1) & 0x7befu));
+							pixels[1] = (uint16_t)(((color >> 1) & 0x7befu) + ((pixels[1] >> 1) & 0x7befu));
 						}
 						break;
+					}
 
 					case 0:
 						*dst = (unsigned char)color;

@@ -188,10 +188,9 @@ extern __inline void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int 
 	uint32_t textureHeight;
 	int halfWidthPixels;
 	int halfHeightPixels;
-	int corners[12];
+	Vec3i corners[4];
 	int quadDrawFlags;
-	int* corner;
-	int cornerCount;
+	int i;
 
 	curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
 	if ((g_objectTypes[(uint16_t)objectType].assetFlags &
@@ -213,27 +212,24 @@ extern __inline void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int 
 	halfHeightAxisY = Math_MulQ15(halfHeightAxisY, halfHeightPixels);
 	halfHeightAxisZ = Math_MulQ15(halfHeightAxisZ, halfHeightPixels);
 
-	corner = corners;
-	cornerCount = 4;
-	do {
-		corner[0] = viewX;
-		corner[1] = viewY;
-		corner[2] = viewZ;
-		corner += 3;
-	} while (--cornerCount != 0);
+	for (i = 0; i < 4; ++i) {
+		corners[i].x = viewX;
+		corners[i].y = viewY;
+		corners[i].z = viewZ;
+	}
 
-	corners[0] += halfHeightAxisX + halfWidthAxisX;
-	corners[1] += halfWidthAxisY + halfHeightAxisY;
-	corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-	corners[3] += halfHeightAxisX - halfWidthAxisX;
-	corners[4] += halfHeightAxisY - halfWidthAxisY;
-	corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-	corners[6] -= halfHeightAxisX + halfWidthAxisX;
-	corners[7] -= halfWidthAxisY + halfHeightAxisY;
-	corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-	corners[9] += halfWidthAxisX - halfHeightAxisX;
-	corners[10] += halfWidthAxisY - halfHeightAxisY;
-	corners[11] += halfWidthAxisZ - halfHeightAxisZ;
+	corners[0].x += halfHeightAxisX + halfWidthAxisX;
+	corners[0].y += halfWidthAxisY + halfHeightAxisY;
+	corners[0].z += halfWidthAxisZ + halfHeightAxisZ;
+	corners[1].x += halfHeightAxisX - halfWidthAxisX;
+	corners[1].y += halfHeightAxisY - halfWidthAxisY;
+	corners[1].z += halfHeightAxisZ - halfWidthAxisZ;
+	corners[2].x -= halfHeightAxisX + halfWidthAxisX;
+	corners[2].y -= halfWidthAxisY + halfHeightAxisY;
+	corners[2].z -= halfWidthAxisZ + halfHeightAxisZ;
+	corners[3].x += halfWidthAxisX - halfHeightAxisX;
+	corners[3].y += halfWidthAxisY - halfHeightAxisY;
+	corners[3].z += halfWidthAxisZ - halfHeightAxisZ;
 
 	quadDrawFlags = 0x612;
 	if (g_bilinearEnabled) {
@@ -1834,7 +1830,7 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 	TexLevel* curTexLevel;
 	int quadDrawFlags;
 	int stripHalfHeight;
-	int corners[12];
+	Vec3i corners[4];
 	int segmentIndex;
 	int segmentInFrame;
 	int coordIndex;
@@ -1869,30 +1865,30 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 	curTexLevel->argbColor = -1;
 
 	stripHalfHeight = worldRect->stripHalfHeight;
-	corners[0] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[1] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[2] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z + stripHalfHeight);
-	corners[3] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[4] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[5] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z + stripHalfHeight);
-	corners[6] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[7] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[8] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
-										worldRect->stripCoords[1].z - stripHalfHeight);
-	corners[9] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										worldRect->stripCoords[0].z - stripHalfHeight);
-	corners[10] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										 worldRect->stripCoords[0].z - stripHalfHeight);
-	corners[11] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
-										 worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[0].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[0].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[0].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z + stripHalfHeight);
+	corners[1].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[1].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[1].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z + stripHalfHeight);
+	corners[2].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[2].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[2].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[1].x, worldRect->stripCoords[1].y,
+										  worldRect->stripCoords[1].z - stripHalfHeight);
+	corners[3].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[3].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
+	corners[3].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[0].x, worldRect->stripCoords[0].y,
+										  worldRect->stripCoords[0].z - stripHalfHeight);
 
 	g_backdropStripTexCoords[0].u = 0.0f;
 	g_backdropStripTexCoords[0].v = 0.0f;
@@ -1924,65 +1920,57 @@ void Backdrop_DrawCoordinateStrip(WorldRectRecord* worldRect) {
 					curTexLevel->height) {
 					stripHalfHeight = g_objectTypes[(uint16_t)worldRect->objectType].curTexLevel->height *
 									  stripHalfHeight / curTexLevel->height;
-					corners[0] = TRANSFM2_CamMatDotRow0(
+					corners[0].x = TRANSFM2_CamMatDotRow0(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[1] = TRANSFM2_CamMatDotRow1(
+					corners[0].y = TRANSFM2_CamMatDotRow1(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[2] = TRANSFM2_CamMatDotRow2(
+					corners[0].z = TRANSFM2_CamMatDotRow2(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z + stripHalfHeight);
-					corners[9] = TRANSFM2_CamMatDotRow0(
+					corners[3].x = TRANSFM2_CamMatDotRow0(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
-					corners[10] = TRANSFM2_CamMatDotRow1(
+					corners[3].y = TRANSFM2_CamMatDotRow1(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
-					corners[11] = TRANSFM2_CamMatDotRow2(
+					corners[3].z = TRANSFM2_CamMatDotRow2(
 						worldRect->stripCoords[coordIndex - 1].x, worldRect->stripCoords[coordIndex - 1].y,
 						worldRect->stripCoords[coordIndex - 1].z - stripHalfHeight);
 				} else {
-					corners[0] = corners[3];
-					corners[1] = corners[4];
-					corners[2] = corners[5];
-					corners[9] = corners[6];
-					corners[10] = corners[7];
-					corners[11] = corners[8];
+					corners[0] = corners[1];
+					corners[3] = corners[2];
 				}
 				curTexLevel = g_objectTypes[(uint16_t)worldRect->objectType].curTexLevel;
 			} else {
 				g_backdropStripTexCoords[3].u = g_backdropStripTexCoords[1].u;
 				g_backdropStripTexCoords[0].u = g_backdropStripTexCoords[1].u;
-				corners[0] = corners[3];
-				corners[1] = corners[4];
-				corners[2] = corners[5];
-				corners[9] = corners[6];
-				corners[10] = corners[7];
-				corners[11] = corners[8];
+				corners[0] = corners[1];
+				corners[3] = corners[2];
 			}
 
 			g_backdropStripTexCoords[2].u = (float)segmentInFrame / (float)worldRect->stripSegmentsPerFrame;
 			g_backdropStripTexCoords[1].u = g_backdropStripTexCoords[2].u;
 
-			corners[3] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[4] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[5] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z + stripHalfHeight);
-			corners[6] = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
-			corners[7] = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
-			corners[8] = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
-												worldRect->stripCoords[coordIndex].y,
-												worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[1].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[1].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[1].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z + stripHalfHeight);
+			corners[2].x = TRANSFM2_CamMatDotRow0(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[2].y = TRANSFM2_CamMatDotRow1(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
+			corners[2].z = TRANSFM2_CamMatDotRow2(worldRect->stripCoords[coordIndex].x,
+												  worldRect->stripCoords[coordIndex].y,
+												  worldRect->stripCoords[coordIndex].z - stripHalfHeight);
 
 			RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
 			++coordIndex;
@@ -2392,14 +2380,12 @@ void Backdrop_BuildCoordinateBuffers(void) {
 			int stripHalfHeight;
 			int stripSegmentsPerFrame;
 			Vec3i* stripCoords;
-			int coordCount;
 			double initialSin;
 			double initialCos;
 			double baseX;
 			double baseY;
 			int currentX;
 			int currentY;
-			Vec3i* coord;
 			int coordIndex;
 			int step;
 
@@ -2505,23 +2491,20 @@ void Backdrop_BuildCoordinateBuffers(void) {
 			baseX = (double)currentX;
 			baseY = (double)currentY;
 
-			coordCount = stripSegmentCount + 1;
 			step = 1;
-			coord = &stripCoords[coordCount];
 			for (coordIndex = stripSegmentCount; coordIndex >= 0; --coordIndex) {
 				int angleNumerator;
 				double angleSin;
 				double angleCos;
 
-				--coord;
 				if (stripArcWidth > 0x400000) {
 					angleNumerator = (step * (stripArcWidth >> 7) / stripSegmentCount) << 8;
 				} else {
 					angleNumerator = (stripArcWidth * 2) * step / stripSegmentCount;
 				}
-				coord->x = currentX;
-				coord->y = currentY;
-				coord->z = dirZ;
+				stripCoords[coordIndex].x = currentX;
+				stripCoords[coordIndex].y = currentY;
+				stripCoords[coordIndex].z = dirZ;
 				angleSin = sin((double)angleNumerator / (double)dirRadius);
 				angleCos = cos((double)angleNumerator / (double)dirRadius);
 				currentX = (int)(angleCos * baseX - angleSin * baseY);

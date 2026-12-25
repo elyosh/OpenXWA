@@ -1067,7 +1067,7 @@ int ImScriptSetCuePoint(void) { return 0; }
 // FUNCTION: XWA 0x58B204
 int ImScriptSetAttribute(unsigned int attrIndex, int value) {
 	char* dst;
-	const ImScriptEntry* entry;
+	const char* src;
 	int count;
 	int i;
 	int j;
@@ -1089,23 +1089,17 @@ int ImScriptSetAttribute(unsigned int attrIndex, int value) {
 		dst = (char*)(intptr_t)value;
 		count = 0;
 		for (i = 0; i < 29; ++i) {
-			entry = &g_imStateTable[i];
-			do {
-				*dst = entry->filename[0];
-				++dst;
-				entry = (const ImScriptEntry*)((const char*)entry + 1);
-			} while (dst[-1]);
+			src = g_imStateTable[i].filename;
+			while ((*dst++ = *src++) != 0) {
+			}
 			++count;
 		}
 
 		for (i = 0; i < 23; ++i) {
 			for (j = 0; j < 1; ++j) {
-				entry = &g_imSeqTable[i + j];
-				do {
-					*dst = entry->filename[0];
-					++dst;
-					entry = (const ImScriptEntry*)((const char*)entry + 1);
-				} while (dst[-1]);
+				src = g_imSeqTable[i + j].filename;
+				while ((*dst++ = *src++) != 0) {
+				}
 				++count;
 			}
 		}

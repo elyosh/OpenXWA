@@ -1259,7 +1259,6 @@ int MissionSetup_FormatCombatSimSlotSummaryText(int slotIdx) {
 	const char* craftName;
 	CombatSimSlot* slot;
 	char* roleText;
-	char* padEnd;
 	char buffer[32];
 
 	switch (g_missionSetupSlotSummaryMode) {
@@ -1370,13 +1369,9 @@ int MissionSetup_FormatCombatSimSlotSummaryText(int slotIdx) {
 			break;
 	}
 
-	textLength = strlen(g_frontendScratchBuffer);
-	if (textLength < 30) {
-		padEnd = &g_frontendScratchBuffer[textLength + 1];
-		do {
-			padEnd[-1] = ' ';
-			*padEnd++ = '\0';
-		} while (padEnd < &g_frontendScratchBuffer[31]);
+	for (textLength = strlen(g_frontendScratchBuffer); textLength < 30; ++textLength) {
+		g_frontendScratchBuffer[textLength] = ' ';
+		g_frontendScratchBuffer[textLength + 1] = '\0';
 	}
 
 	return 1;

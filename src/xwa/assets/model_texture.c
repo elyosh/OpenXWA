@@ -275,24 +275,23 @@ ModelTextureDefaultTexture* ModelTexture_GetDefaultWhiteTexture(void) {
 		   sizeof(g_defaultWhiteTexture.data.mipTexels));
 
 	if ((g_useHardware3D ? ModelTexture_IsHardwareFormat555() : g_pixelFormatCode == 555) != 0) {
-		int remaining;
 		uint16_t* shade;
+		int i;
 
-		remaining = 4096;
 		shade = g_defaultWhiteTexture.data.shadeTable;
-		do {
+		for (i = 0; i < 4096; ++i) {
 			uint16_t color;
 			int blue;
 			int green;
 			int red;
 
-			color = *shade++;
+			color = *shade;
 			blue = color & 0x1f;
 			color >>= 5;
 			green = color & 0x3f;
 			red = (color >> 6) & 0x1f;
-			shade[-1] = (uint16_t)((red << 10) | (green << 5) | blue);
-		} while (--remaining != 0);
+			*shade++ = (uint16_t)((red << 10) | (green << 5) | blue);
+		}
 	}
 
 	return g_defaultWhiteTextureDescPtr;

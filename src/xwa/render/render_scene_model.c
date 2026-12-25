@@ -1919,9 +1919,9 @@ int RenderScene_ProjectDistantMeshVertices(SceneMesh* mesh) {
 				outVert->sy += (float)(g_projOffsetY + (g_flightVpHeight >> 1));
 				RenderScene_ComputeVertexLighting(mesh, outVert, &mesh->pVertNormals[normalIdx],
 												  &mesh->pModelVerts[vertexIdx], &g_meshEyePos);
+				outVert->tu = mesh->pUVs[uvIdx].u;
+				outVert->tv = mesh->pUVs[uvIdx].v;
 				++outVert;
-				outVert[-1].tu = mesh->pUVs[uvIdx].u;
-				outVert[-1].tv = mesh->pUVs[uvIdx].v;
 			} else {
 				remappedVert = &g_projVertList[mesh->vertBaseIndex + remappedIdx];
 				w = remappedVert->w;

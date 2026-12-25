@@ -185,19 +185,10 @@ const int g_pilotRatingPromotionPointThresholds[25] = {
 const uint8_t g_kalidorCrescentAwardByPerformanceTable[21] = {
 	0xf8, 0x2a, 0, 0, 0, 0, 0, 5, 0, 0, 5, 0, 0, 4, 5, 0, 3, 4, 0, 2, 3,
 };
-// TODO: currently unused — FeDiskIo_CommitFlightResults' Kalidor-Crescent
-// score-loss path (XWA 0x42FA93) is not yet ported; table retained as data.
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-const-variable"
-#endif
 // GLOBAL: XWA 0x5B306C
 const int g_kalidorCrescentScoreLossThresholds[5] = {
 	50000, 40000, 30000, 20000, 10000,
 };
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
 // GLOBAL: XWA 0x5B308C
 const int g_missionAwardScoreMarginThresholds[3] = { 50000, 20000, 0 };
 // GLOBAL: XWA 0x5B30A8
@@ -211,6 +202,7 @@ const unsigned int g_pilotRankPromotionScoreThresholds[8] = {
 
 // FUNCTION: XWA 0x4328B0
 int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
+	uint16_t group;
 	int modelSlot;
 	int result;
 	int meshCount;
@@ -495,7 +487,6 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 						uint16_t weaponType = (uint16_t)(outType + 279);
 #endif
 						int foundGroup;
-						int group;
 
 						foundGroup = 0;
 						for (group = 0; group < 3; ++group) {
@@ -604,7 +595,6 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 
 	if ((g_objectTypes[loadedModelSlot].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) == 0) {
 		uint8_t weaponSlot;
-		int remainingGroups;
 #ifdef XWA_MODERN
 		/* A GLB replacement keeps up to 120 weapon slots. Other models keep
 		   the original 16. */
@@ -620,152 +610,44 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 #endif
 
 		weaponSlot = 0;
-		{
-			uint16_t* laserGroupWeaponType;
-			uint8_t* laserGroupFirstSlot;
+		for (group = 0; group < 3; ++group) {
+			uint16_t targetType;
+			uint8_t startSlot;
+			uint16_t scanMesh;
 
-			laserGroupWeaponType = g_modelDefs[modelEntryIdx].laserGroupWeaponType;
-			laserGroupFirstSlot = g_modelDefs[modelEntryIdx].laserGroupFirstSlot;
-			remainingGroups = 3;
-			do {
-				uint16_t targetType;
-				uint8_t startSlot;
-				uint16_t scanMesh;
-
-				if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-					*laserGroupWeaponType = 0;
-					laserGroupFirstSlot[9] = 0;
-				} else {
+			if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+				g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] = 0;
+				g_modelDefs[modelEntryIdx].laserGroupWeaponKind[group] = 0;
+			} else {
 #ifdef XWA_MODERN
-					targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
-												? XwaWeaponStats_WeaponHardpointType(*laserGroupWeaponType)
-												: *laserGroupWeaponType - 279);
+				targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
+											? XwaWeaponStats_WeaponHardpointType(
+												  g_modelDefs[modelEntryIdx].laserGroupWeaponType[group])
+											: g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] - 279);
 #else
-					targetType = (uint16_t)(*laserGroupWeaponType - 279);
+				targetType = (uint16_t)(g_modelDefs[modelEntryIdx].laserGroupWeaponType[group] - 279);
 #endif
-					startSlot = weaponSlot;
-					if (meshCount > 0) {
-						scanMesh = 0;
-						do {
-							int hardpointCount;
-							uint16_t scanHardpoint;
-							MeshType meshType;
-							uint16_t pairedSlot;
+				startSlot = weaponSlot;
+				if (meshCount > 0) {
+					scanMesh = 0;
+					do {
+						int hardpointCount;
+						uint16_t scanHardpoint;
+						MeshType meshType;
+						uint16_t pairedSlot;
 
-							hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
-							if (hardpointCount) {
-								meshType = ModelMesh_GetType(modelSlot, scanMesh);
-								pairedSlot = 255;
-								for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
-									ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType,
-														   &outX, &outY, &outZ);
-									if (outType != (OptHardpointType)targetType) {
-										continue;
-									}
-
-									if (pairedSlot == 255) {
-										if (loadedModelSlot == 139) {
-											outX >>= 1;
-											outY >>= 1;
-											outZ >>= 1;
-										}
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
-											FEDISKIO_HARDPOINT_COORD(outX);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
-											FEDISKIO_HARDPOINT_COORD(outY);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
-											FEDISKIO_HARDPOINT_COORD(outZ);
-										g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
-											(uint8_t)scanMesh;
-										g_modelDefs[modelEntryIdx]
-											.weaponHardpoints[weaponSlot]
-											.alternateMeshHardpointIdx = 0xff;
-#ifdef XWA_MODERN
-										/* The gunner cockpits that a mod adds
-										   are like type 317, and their turret
-										   hardpoints aren't paired either. */
-										if (loadedModelSlot != 317 &&
-											!XwaCraftDefinitions_GunnerCockpit(loadedModelSlot) &&
-											(meshType == MESH_GunTurret ||
-											 meshType == MESH_RotaryGunTurret)) {
-											pairedSlot = weaponSlot;
-										}
-#else
-										if (loadedModelSlot != 317 && (meshType == MESH_GunTurret ||
-																	   meshType == MESH_RotaryGunTurret)) {
-											pairedSlot = weaponSlot;
-										}
-#endif
-										++weaponSlot;
-										if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-											break;
-										}
-									} else {
-										g_modelDefs[modelEntryIdx]
-											.weaponHardpoints[pairedSlot]
-											.alternateMeshHardpointIdx =
-											(uint8_t)ModelMesh_GetAlternateHardpointIndex(modelSlot, scanMesh,
-																						  scanHardpoint);
-										pairedSlot = 255;
-									}
+						hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
+						if (hardpointCount) {
+							meshType = ModelMesh_GetType(modelSlot, scanMesh);
+							pairedSlot = 255;
+							for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
+								ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType, &outX,
+													   &outY, &outZ);
+								if (outType != (OptHardpointType)targetType) {
+									continue;
 								}
-								if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-									break;
-								}
-							}
-							++scanMesh;
-						} while (scanMesh < meshCount);
-					}
-					if (weaponSlot != startSlot) {
-						*laserGroupFirstSlot = startSlot;
-						laserGroupFirstSlot[3] = (uint8_t)(weaponSlot - 1);
-						laserGroupFirstSlot[6] = (uint8_t)(weaponSlot - startSlot);
-					}
-				}
-				++laserGroupWeaponType;
-				++laserGroupFirstSlot;
-				--remainingGroups;
-			} while (remainingGroups != 0);
-		}
 
-		{
-			uint16_t* warheadLauncherType;
-			uint8_t* warheadLauncherLastSlot;
-
-			warheadLauncherType = g_modelDefs[modelEntryIdx].warheadLauncherType;
-			warheadLauncherLastSlot = g_modelDefs[modelEntryIdx].warheadLauncherLastSlot;
-			remainingGroups = 2;
-			do {
-				uint16_t targetType;
-				uint8_t startSlot;
-				uint16_t scanMesh;
-
-				if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
-					*warheadLauncherType = 0;
-				} else {
-#ifdef XWA_MODERN
-					targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
-												? XwaWeaponStats_WeaponHardpointType(*warheadLauncherType)
-												: *warheadLauncherType - 279);
-#else
-					targetType = (uint16_t)(*warheadLauncherType - 279);
-#endif
-					startSlot = weaponSlot;
-					if (meshCount > 0) {
-						scanMesh = 0;
-						do {
-							int hardpointCount;
-							uint16_t scanHardpoint;
-
-							hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
-							if (hardpointCount) {
-								ModelMesh_GetType(modelSlot, scanMesh);
-								for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
-									ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType,
-														   &outX, &outY, &outZ);
-									if (outType != (OptHardpointType)targetType) {
-										continue;
-									}
+								if (pairedSlot == 255) {
 									if (loadedModelSlot == 139) {
 										outX >>= 1;
 										outY >>= 1;
@@ -779,28 +661,116 @@ int FeDiskIo_BuildModelDef(uint16_t modelEntryIdx, uint16_t loadedModelSlot) {
 										FEDISKIO_HARDPOINT_COORD(outZ);
 									g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
 										(uint8_t)scanMesh;
+									g_modelDefs[modelEntryIdx]
+										.weaponHardpoints[weaponSlot]
+										.alternateMeshHardpointIdx = 0xff;
+#ifdef XWA_MODERN
+									/* The gunner cockpits that a mod adds
+									   are like type 317, and their turret
+									   hardpoints aren't paired either. */
+									if (loadedModelSlot != 317 &&
+										!XwaCraftDefinitions_GunnerCockpit(loadedModelSlot) &&
+										(meshType == MESH_GunTurret || meshType == MESH_RotaryGunTurret)) {
+										pairedSlot = weaponSlot;
+									}
+#else
+									if (loadedModelSlot != 317 &&
+										(meshType == MESH_GunTurret || meshType == MESH_RotaryGunTurret)) {
+										pairedSlot = weaponSlot;
+									}
+#endif
 									++weaponSlot;
 									if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
 										break;
 									}
+								} else {
+									g_modelDefs[modelEntryIdx]
+										.weaponHardpoints[pairedSlot]
+										.alternateMeshHardpointIdx =
+										(uint8_t)ModelMesh_GetAlternateHardpointIndex(modelSlot, scanMesh,
+																					  scanHardpoint);
+									pairedSlot = 255;
 								}
+							}
+							if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+								break;
+							}
+						}
+						++scanMesh;
+					} while (scanMesh < meshCount);
+				}
+				if (weaponSlot != startSlot) {
+					g_modelDefs[modelEntryIdx].laserGroupFirstSlot[group] = startSlot;
+					g_modelDefs[modelEntryIdx].laserGroupLastSlot[group] = (uint8_t)(weaponSlot - 1);
+					g_modelDefs[modelEntryIdx].laserGroupSlotCount[group] = (uint8_t)(weaponSlot - startSlot);
+				}
+			}
+		}
+
+		for (group = 0; group < 2; ++group) {
+			uint16_t targetType;
+			uint8_t startSlot;
+			uint16_t scanMesh;
+
+			if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+				g_modelDefs[modelEntryIdx].warheadLauncherType[group] = 0;
+			} else {
+#ifdef XWA_MODERN
+				targetType = (uint16_t)(XwaMissionSettings_TurbolaserHardpointTypes()
+											? XwaWeaponStats_WeaponHardpointType(
+												  g_modelDefs[modelEntryIdx].warheadLauncherType[group])
+											: g_modelDefs[modelEntryIdx].warheadLauncherType[group] - 279);
+#else
+				targetType = (uint16_t)(g_modelDefs[modelEntryIdx].warheadLauncherType[group] - 279);
+#endif
+				startSlot = weaponSlot;
+				if (meshCount > 0) {
+					scanMesh = 0;
+					do {
+						int hardpointCount;
+						uint16_t scanHardpoint;
+
+						hardpointCount = ModelMesh_CountHardpoints(modelSlot, scanMesh);
+						if (hardpointCount) {
+							ModelMesh_GetType(modelSlot, scanMesh);
+							for (scanHardpoint = 0; scanHardpoint < hardpointCount; ++scanHardpoint) {
+								ModelMesh_GetHardpoint(modelSlot, scanMesh, scanHardpoint, &outType, &outX,
+													   &outY, &outZ);
+								if (outType != (OptHardpointType)targetType) {
+									continue;
+								}
+								if (loadedModelSlot == 139) {
+									outX >>= 1;
+									outY >>= 1;
+									outZ >>= 1;
+								}
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].x =
+									FEDISKIO_HARDPOINT_COORD(outX);
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].y =
+									FEDISKIO_HARDPOINT_COORD(outY);
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].z =
+									FEDISKIO_HARDPOINT_COORD(outZ);
+								g_modelDefs[modelEntryIdx].weaponHardpoints[weaponSlot].meshIdx =
+									(uint8_t)scanMesh;
+								++weaponSlot;
 								if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
 									break;
 								}
 							}
-							++scanMesh;
-						} while (scanMesh < meshCount);
-					}
-					if (weaponSlot != startSlot) {
-						warheadLauncherLastSlot[-2] = startSlot;
-						*warheadLauncherLastSlot = (uint8_t)(weaponSlot - 1);
-						warheadLauncherLastSlot[2] = (uint8_t)(weaponSlot - startSlot);
-					}
+							if (weaponSlot == FEDISKIO_WEAPON_SLOT_LIMIT) {
+								break;
+							}
+						}
+						++scanMesh;
+					} while (scanMesh < meshCount);
 				}
-				++warheadLauncherType;
-				++warheadLauncherLastSlot;
-				--remainingGroups;
-			} while (remainingGroups != 0);
+				if (weaponSlot != startSlot) {
+					g_modelDefs[modelEntryIdx].warheadLauncherFirstSlot[group] = startSlot;
+					g_modelDefs[modelEntryIdx].warheadLauncherLastSlot[group] = (uint8_t)(weaponSlot - 1);
+					g_modelDefs[modelEntryIdx].warheadLauncherSlotCount[group] =
+						(uint8_t)(weaponSlot - startSlot);
+				}
+			}
 		}
 	} else {
 		if (g_flightRenderToFrontend == 0) {
@@ -2557,17 +2527,13 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		} else if (g_missionFlightRuntimeState.teamGoalStatus[localPlayerIff][TEAM_GOAL_PRIMARY] != 1) {
 			award = score < -25000 ? 6 : 0;
 		} else {
-			const int* threshold;
-
 			award = 1;
-			threshold = g_kalidorCrescentScoreLossThresholds;
-			do {
-				if (score >= *threshold) {
+			for (i = 0; i < 5; ++i) {
+				if (score >= g_kalidorCrescentScoreLossThresholds[i]) {
 					break;
 				}
-				++threshold;
 				++award;
-			} while (threshold <= &g_kalidorCrescentScoreLossThresholds[4]);
+			}
 			if (g_playerFlightGroupWaveMode == 2) {
 				award = 5;
 			} else if (award >= 6) {

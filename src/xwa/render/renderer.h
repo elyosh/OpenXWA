@@ -70,7 +70,7 @@ typedef int (*FlightDebugPrintFn)();
 #endif
 typedef char (*FlightResetPaletteFn)(void);
 typedef void (*FlightSetPaletteRangeFn)(RgbTriplet* rgbTriples, int startIdx, uint16_t count);
-typedef char* (*FlightGetPaletteFn)(char* dst768);
+typedef void (*FlightGetPaletteFn)(RgbTriplet* dstRgb);
 typedef void (*FlightSetPaletteFn)(RgbTriplet* srcRgb);
 typedef int (*FlightComputePixelOffsetFn)(int x, int y);
 typedef int (*FlightBlitSpriteFn)(uint8_t* rleData, int16_t x, int16_t y, int endMarker, int mirror);
@@ -1275,7 +1275,7 @@ void FlightPalette_BuildRgbRange(RgbTriplet* srcRgb, RgbTriplet* dstRgb, int sta
 void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int startIndex, int count);
 char FlightPalette_Reset(void);
 void FlightPalette_SetRange(RgbTriplet* rgbTriples, int startIdx, uint16_t count);
-char* FlightPalette_GetFull(char* dst768);
+void FlightPalette_GetFull(RgbTriplet* dstRgb);
 void FlightPalette_SetFull(RgbTriplet* srcRgb);
 int FlightSw_GetLineBufferAddr(int line);
 int FlightSw_GetLinePitch(void);
@@ -1356,7 +1356,7 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 int EngineGlow_AdjustSuperStarDestroyerDepth(int objIdx, int sortDepth, const OptEngineGlow* glow);
 void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cacheNode, float depthZ,
 									  int nearFlag);
-void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFlags);
+void RenderQuad_DrawTextured3D(const Vec3i* corners, TexLevel* texLevel, int d3dFlags);
 int RenderQuad_DrawRotatedSprite(FlightTexQuad* quad, TexLevel* texLevel, int d3dFlags);
 void RenderQuad_DrawGlow(int* corners5, int depthZ, Std3DTextureSurface* tex, int edgeColor, int centerColor);
 void* sw3d_AllocSceneBuffers(void);

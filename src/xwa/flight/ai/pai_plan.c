@@ -732,39 +732,23 @@ uint8_t* pai_getplandataptrbyname(const char* planName) {
 void pai_cacheBuiltinPlanIds(void) {
 	const char** namePtr;
 	uint8_t* outPlanIds;
-	unsigned int cacheIndex;
 	const char* planName;
+	int planId;
 
 	outPlanIds = g_builtinPlanIdByNameIndex;
 	namePtr = g_builtinPlanNameTable;
-	cacheIndex = 0;
 	for (;;) {
-		unsigned int planId;
-		PlanRecord* plan;
-
-		planId = 0;
-		plan = g_planTable;
 		planName = *namePtr;
 		if (*planName == '\0') {
 			break;
 		}
-
-		for (;
-#ifdef _M_IX86
-			 (intptr_t)plan < (intptr_t)&g_mobileObjectPoolBase;
-#else
-			 plan < &g_planTable[256];
-#endif
-		) {
-			if (strncmp(plan->name, planName, sizeof(plan->name)) == 0) {
+		for (planId = 0; planId < 256; ++planId) {
+			if (strncmp(g_planTable[planId].name, planName, sizeof(g_planTable[planId].name)) == 0) {
 				break;
 			}
-			++planId;
-			++plan;
 		}
-
-		outPlanIds[cacheIndex] = planId;
-		++cacheIndex;
+		*outPlanIds = (uint8_t)planId;
+		++outPlanIds;
 		++namePtr;
 	}
 }

@@ -1085,17 +1085,12 @@ uint16_t FlightText_FormatScratchInt(int value) {
 			++digitCount;
 		}
 
-		digitIndex = digitCount;
-		if (digitIndex > 0) {
-			out += digitCount;
-			do {
-				int digit = value % 10;
-				value /= 10;
-				*(out - 1) = (char)(digit + '0');
-				--out;
-				--digitIndex;
-			} while (digitIndex != 0);
-			out = digitsStart;
+		for (digitIndex = digitCount; digitIndex > 0; --digitIndex) {
+			int digit;
+
+			digit = value % 10;
+			value /= 10;
+			out[digitIndex - 1] = (char)(digit + '0');
 		}
 	} else {
 		*out = '0';
@@ -1401,8 +1396,8 @@ uint16_t FlightText_MeasureStringWidth(const char* str) {
 void FlightText_TruncateStringToWidth(char* str, unsigned int maxWidth) {
 	char* buf;
 	uint16_t width;
-	int trailingIdx;
-	char* trailingPtr;
+	int charsLeft;
+	char* cutChar;
 
 	buf = g_flightTextScratchBuffer;
 	if (str != NULL) {
@@ -1412,27 +1407,19 @@ void FlightText_TruncateStringToWidth(char* str, unsigned int maxWidth) {
 	if (buf != NULL) {
 		width = FlightText_MeasureStringWidth(buf);
 		if (width > maxWidth) {
-			trailingIdx = (int)strlen(buf) - 1;
-			trailingPtr = &buf[trailingIdx];
+			charsLeft = (int)strlen(buf) - 1;
+			cutChar = buf + charsLeft;
 			width = FlightText_MeasureStringWidth(buf);
 			while (width > maxWidth) {
-				while (trailingIdx > 0) {
-					char ch = *trailingPtr;
-
-					if (ch >= 32 && ch != 0xfe) {
-						*trailingPtr = '\0';
-						--trailingIdx;
+				while (charsLeft > 0) {
+					if (*cutChar >= 32 && *cutChar != 0xfe) {
+						*cutChar = '\0';
+						--charsLeft;
 						break;
 					}
-					--trailingIdx;
+					--charsLeft;
 				}
-#ifdef XWA_MODERN
-				if (trailingPtr > buf) {
-					--trailingPtr;
-				}
-#else
-				--trailingPtr;
-#endif
+				--cutChar;
 				width = FlightText_MeasureStringWidth(buf);
 			}
 		}

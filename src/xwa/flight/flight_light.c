@@ -940,7 +940,6 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 	int worldY;
 	int worldZ;
 	int objectIndex;
-	PointLight* dstLight;
 
 	sceneLightIdx = 0;
 	lightScale = 1.0f;
@@ -956,7 +955,6 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 
 		sceneLightIter = 0;
 		if (g_scenePointLightCount > 0) {
-			dstLight = g_objectPointLights;
 			while (1) {
 				deltaY = g_scenePointLights[sceneLightIdx].fixed.y - worldY;
 				cullDistance = g_objectTypes[(uint16_t)obj->objectType].maxBoundsExtent +
@@ -966,33 +964,40 @@ void FlightLight_BuildObjectPointLights(ObjectRecord* obj) {
 
 				if (collide_roughdistance3d(deltaX, deltaY, deltaZ) < cullDistance) {
 					if (obj->mobj != NULL) {
-						dstLight->fixed.x = Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX,
-														 obj->mobj->cachedSideY, obj->mobj->cachedSideZ);
-						dstLight->fixed.y = -Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedFwdX,
-														  obj->mobj->cachedFwdY, obj->mobj->cachedFwdZ);
-						dstLight->fixed.z = Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX,
-														 obj->mobj->cachedUpY, obj->mobj->cachedUpZ);
+						g_objectPointLights[outLightCount].fixed.x =
+							Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedSideX,
+										 obj->mobj->cachedSideY, obj->mobj->cachedSideZ);
+						g_objectPointLights[outLightCount].fixed.y =
+							-Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedFwdX,
+										  obj->mobj->cachedFwdY, obj->mobj->cachedFwdZ);
+						g_objectPointLights[outLightCount].fixed.z =
+							Math_Dot3Q15(deltaX, deltaY, deltaZ, obj->mobj->cachedUpX, obj->mobj->cachedUpY,
+										 obj->mobj->cachedUpZ);
 					} else {
 						FVIEW_SetObjectTransform(obj->roll, obj->pitch, obj->yaw, obj->angleD, NULL);
-						dstLight->fixed.x = Math_Dot3Q15(deltaX, deltaY, deltaZ, g_fviewSideX_Q15,
-														 g_fviewSideY_Q15, g_fviewSideZ_Q15);
-						dstLight->fixed.y = -Math_Dot3Q15(deltaX, deltaY, deltaZ, g_fviewFwdX_Q15,
-														  g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
-						dstLight->fixed.z = Math_Dot3Q15(deltaX, deltaY, deltaZ, g_fviewUpX_Q15,
-														 g_fviewUpY_Q15, g_fviewUpZ_Q15);
+						g_objectPointLights[outLightCount].fixed.x = Math_Dot3Q15(
+							deltaX, deltaY, deltaZ, g_fviewSideX_Q15, g_fviewSideY_Q15, g_fviewSideZ_Q15);
+						g_objectPointLights[outLightCount].fixed.y = -Math_Dot3Q15(
+							deltaX, deltaY, deltaZ, g_fviewFwdX_Q15, g_fviewFwdY_Q15, g_fviewFwdZ_Q15);
+						g_objectPointLights[outLightCount].fixed.z = Math_Dot3Q15(
+							deltaX, deltaY, deltaZ, g_fviewUpX_Q15, g_fviewUpY_Q15, g_fviewUpZ_Q15);
 					}
 
-					dstLight->x = (float)dstLight->fixed.x;
+					g_objectPointLights[outLightCount].x = (float)g_objectPointLights[outLightCount].fixed.x;
+					g_objectPointLights[outLightCount].y = (float)g_objectPointLights[outLightCount].fixed.y;
+					g_objectPointLights[outLightCount].z = (float)g_objectPointLights[outLightCount].fixed.z;
+					g_objectPointLights[outLightCount].intensity =
+						g_scenePointLights[sceneLightIdx].intensity * lightScale;
+					g_objectPointLights[outLightCount].field20 =
+						g_scenePointLights[sceneLightIdx].field20 * lightScale;
+					g_objectPointLights[outLightCount].colorR =
+						g_scenePointLights[sceneLightIdx].colorR * lightScale;
+					g_objectPointLights[outLightCount].colorG =
+						g_scenePointLights[sceneLightIdx].colorG * lightScale;
+					g_objectPointLights[outLightCount].colorB =
+						g_scenePointLights[sceneLightIdx].colorB * lightScale;
 					++outLightCount;
-					++dstLight;
-					dstLight[-1].y = (float)dstLight[-1].fixed.y;
-					dstLight[-1].z = (float)dstLight[-1].fixed.z;
-					dstLight[-1].intensity = g_scenePointLights[sceneLightIdx].intensity * lightScale;
-					dstLight[-1].field20 = g_scenePointLights[sceneLightIdx].field20 * lightScale;
-					dstLight[-1].colorR = g_scenePointLights[sceneLightIdx].colorR * lightScale;
-					dstLight[-1].colorG = g_scenePointLights[sceneLightIdx].colorG * lightScale;
-					dstLight[-1].colorB = g_scenePointLights[sceneLightIdx].colorB * lightScale;
-					if (dstLight == &g_objectPointLights[XWA_OBJECT_POINT_LIGHT_COUNT]) {
+					if (outLightCount == XWA_OBJECT_POINT_LIGHT_COUNT) {
 						break;
 					}
 				}

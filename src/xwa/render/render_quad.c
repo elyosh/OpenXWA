@@ -113,12 +113,9 @@ void RenderQuad_SubmitClippedTriangle(ProjVertex* verts3, Std3DTexCacheNode* cac
 }
 
 // FUNCTION: XWA 0x44AFE0
-void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFlags) {
+void RenderQuad_DrawTextured3D(const Vec3i* corners, TexLevel* texLevel, int d3dFlags) {
 	Std3DTextureSurface* textureSurface;
 	ProjVertex vertBuf[40];
-	const int* corner;
-	ProjVertex* vert;
-	OptTexCoord* texCoord;
 	float uScale;
 	float vScale;
 	int nearFlag;
@@ -154,35 +151,25 @@ void RenderQuad_DrawTextured3D(const int* corners, TexLevel* texLevel, int d3dFl
 		}
 	}
 
-	corner = corners + 2;
-	vert = vertBuf;
-	texCoord = g_currentQuadTexCoords;
-	i = 4;
-	do {
-		float* projectedW;
-
-		projectedW = &vert->w;
-		if (corner[0] < 1) {
+	for (i = 0; i < 4; ++i) {
+		if (corners[i].z < 1) {
 			nearFlag = 1;
-			*projectedW = (float)(corner[0] - 1);
-			vert->sx = (float)corner[-2];
-			vert->sy = (float)corner[-1];
+			vertBuf[i].w = (float)(corners[i].z - 1);
+			vertBuf[i].sx = (float)corners[i].x;
+			vertBuf[i].sy = (float)corners[i].y;
 		} else {
-			*projectedW = g_projScale / (float)corner[0];
-			vert->sx = (float)corner[-2] * *projectedW + g_flightVpCenterXf;
-			vert->sy = (float)corner[-1] * *projectedW + g_projOffsetYf + g_flightVpCenterYf;
+			vertBuf[i].w = g_projScale / (float)corners[i].z;
+			vertBuf[i].sx = (float)corners[i].x * vertBuf[i].w + g_flightVpCenterXf;
+			vertBuf[i].sy = (float)corners[i].y * vertBuf[i].w + g_projOffsetYf + g_flightVpCenterYf;
 		}
-		vert->litColor[0] = 1.0f;
-		vert->litColor[1] = 0.0f;
-		vert->litColor[2] = 0.0f;
-		vert->litColor[3] = 0.0f;
-		vert->tu = texCoord->u * uScale;
-		vert->tv = texCoord->v * vScale;
-		vert->extraLayerUVCount = 0;
-		corner += 3;
-		++texCoord;
-		++vert;
-	} while (--i != 0);
+		vertBuf[i].litColor[0] = 1.0f;
+		vertBuf[i].litColor[1] = 0.0f;
+		vertBuf[i].litColor[2] = 0.0f;
+		vertBuf[i].litColor[3] = 0.0f;
+		vertBuf[i].tu = g_currentQuadTexCoords[i].u * uScale;
+		vertBuf[i].tv = g_currentQuadTexCoords[i].v * vScale;
+		vertBuf[i].extraLayerUVCount = 0;
+	}
 
 	if (nearFlag) {
 		for (i = 0; i < g_clipCountA; ++i) {

@@ -2037,26 +2037,18 @@ int FlightNet_SampleAndSendInput(void) {
 				NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetInputDeltaBatchPacket,
 									  packetLen);
 				if (g_activeFlightPlayerCount < g_flightNetSmallSessionPlayerThreshold) {
-					PlayerData* playerCursor;
-					int* connectedCursor;
-
-					playerIdx = 0;
-					playerCursor = g_players;
-					connectedCursor = g_playerConnected;
-					do {
+					for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
 						int destPlayerId;
 
-						if (playerCursor->connectedFlag && playerIdx != g_localPlayer) {
-							destPlayerId = playerCursor->network.directPlayId;
-							if (destPlayerId != NetSession_GetHostDplayId() && *connectedCursor != 0) {
+						if (g_players[playerIdx].connectedFlag && playerIdx != g_localPlayer) {
+							destPlayerId = g_players[playerIdx].network.directPlayId;
+							if (destPlayerId != NetSession_GetHostDplayId() &&
+								g_playerConnected[playerIdx] != 0) {
 								NetSession_SendPacket(destPlayerId, g_flightNetInputDeltaBatchPacket,
 													  g_flightNetInputDeltaBatchLen);
 							}
 						}
-						++connectedCursor;
-						++playerIdx;
-						++playerCursor;
-					} while (connectedCursor < g_playerConnected + XWA_PLAYER_COUNT);
+					}
 				}
 				g_flightNetInputDeltaBatchLen = 5;
 				g_flightNetInputDeltaBatchPacket[0] = 22;

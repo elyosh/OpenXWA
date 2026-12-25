@@ -4525,16 +4525,11 @@ static char paiman_boardmaneuver(void) {
 					if (g_curCraft->cargoIndex != 0xffu) {
 						craft->cargoIndex = g_curCraft->cargoIndex;
 					} else {
-						char* dst = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						int i;
 
-						do {
-							++k;
-							++dst;
-							--nn;
-							dst[-1] = g_curCraft->specialCargoName[k - 1];
-						} while (nn);
+						for (i = 0; i < 16; ++i) {
+							craft->specialCargoName[i] = g_curCraft->specialCargoName[i];
+						}
 					}
 					craft->boardingState = 2;
 				}
@@ -4606,13 +4601,11 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = 0xffu;
 					} else {
-						char* src = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						int i;
 
-						do {
-							g_curCraft->specialCargoName[k++] = *src++;
-						} while (--nn);
+						for (i = 0; i < 16; ++i) {
+							g_curCraft->specialCargoName[i] = craft->specialCargoName[i];
+						}
 						craft->specialCargoName[0] = '\0';
 					}
 					craft->boardingState = 1;
@@ -4630,20 +4623,14 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = cargoIndex;
 					} else {
-						char* pp = craft->specialCargoName;
-						int k = 0;
-						int nn = 16;
+						int i;
 
-						for (;;) {
-							char tmp;
+						for (i = 0; i < 16; ++i) {
+							char cargoChar;
 
-							tmp = g_curCraft->specialCargoName[k];
-							g_curCraft->specialCargoName[k] = *pp;
-							*pp = tmp;
-							++k;
-							++pp;
-							if (!--nn)
-								break;
+							cargoChar = g_curCraft->specialCargoName[i];
+							g_curCraft->specialCargoName[i] = craft->specialCargoName[i];
+							craft->specialCargoName[i] = cargoChar;
 						}
 					}
 					craft->boardingState = 2;

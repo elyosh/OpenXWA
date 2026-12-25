@@ -1678,9 +1678,6 @@ char FlightPalette_Reset(void) {
 
 // FUNCTION: XWA 0x4D4070
 void FlightPalette_BuildRgbRange(RgbTriplet* srcRgb, RgbTriplet* dstRgb, int startIndex, int count) {
-	int remaining;
-	RgbTriplet* dst;
-	uint8_t* srcByte;
 	uint8_t r;
 	uint8_t g;
 	uint8_t b;
@@ -1693,87 +1690,36 @@ void FlightPalette_BuildRgbRange(RgbTriplet* srcRgb, RgbTriplet* dstRgb, int sta
 	uint8_t lowChannel;
 	uint8_t offsetChannel;
 	uint8_t inverseOffsetChannel;
-	int byteOffset;
 
 	if (g_flightBrightnessScaleQ8 == 256) {
-		if (count == 0) {
-			return;
+		while (count-- != 0) {
+			dstRgb[startIndex].r = srcRgb[startIndex].r;
+			dstRgb[startIndex].g = srcRgb[startIndex].g;
+			dstRgb[startIndex].b = srcRgb[startIndex].b;
+			++startIndex;
 		}
-#ifdef XWA_MODERN
-		{
-			RgbTriplet* src;
-
-			/* The original x86 loop reads part of the source through a 32-bit
-			   offset from the destination pointer, which truncates on 64-bit
-			   hosts. This loop steps both pointers instead. */
-			src = &srcRgb[startIndex];
-			dst = &dstRgb[startIndex];
-			remaining = count;
-			do {
-				dst->r = src->r;
-				dst->g = src->g;
-				dst->b = src->b;
-				++src;
-				++dst;
-				--remaining;
-			} while (remaining != 0);
-		}
-#else
-		{
-			int srcByteDelta;
-			uint8_t* srcByte;
-			uint8_t* dstByte;
-
-			srcByte = (uint8_t*)&srcRgb[startIndex];
-			dstByte = &dstRgb[startIndex].g;
-			srcByteDelta = (uint8_t*)srcRgb - (uint8_t*)dstRgb;
-			remaining = count;
-			do {
-				dstByte[-1] = srcByte[0];
-				srcByte += 3;
-				dstByte[0] = dstByte[srcByteDelta];
-				dstByte[1] = srcByte[-1];
-				dstByte += 3;
-				--remaining;
-			} while (remaining != 0);
-		}
-#endif
 		return;
 	}
 
-	remaining = count;
-	--remaining;
-	if (remaining == -1) {
-		return;
-	}
+	while (count-- != 0) {
+		r = srcRgb[startIndex].r;
+		g = srcRgb[startIndex].g;
+		b = srcRgb[startIndex].b;
 
-	byteOffset = startIndex + startIndex * 2;
-	dst = (RgbTriplet*)((uint8_t*)dstRgb + byteOffset);
-	srcByte = (uint8_t*)srcRgb + byteOffset + 2;
-	++remaining;
-	do {
-		r = srcByte[-2];
-		g = srcByte[-1];
-		b = srcByte[0];
-
-		if (r < g || r < b) {
-			if (g < r || g < b) {
-				maxChannel = b;
-			} else {
-				maxChannel = g;
-			}
-		} else {
+		if (r >= g && r >= b) {
 			maxChannel = r;
+		} else if (g >= r && g >= b) {
+			maxChannel = g;
+		} else {
+			maxChannel = b;
 		}
 
-		if (r > g || r > b) {
-			if (g > r || g > b) {
-				minChannel = b;
-			} else {
-				minChannel = g;
-			}
-		} else {
+		if (r <= g && r <= b) {
 			minChannel = r;
+		} else if (g <= r && g <= b) {
+			minChannel = g;
+		} else {
+			minChannel = b;
 		}
 
 		if (maxChannel != 0) {
@@ -1858,13 +1804,11 @@ void FlightPalette_BuildRgbRange(RgbTriplet* srcRgb, RgbTriplet* dstRgb, int sta
 			b = value6;
 		}
 
-		dst->r = r;
-		dst->g = g;
-		dst->b = b;
-		++dst;
-		srcByte += 3;
-		--remaining;
-	} while (remaining != 0);
+		dstRgb[startIndex].r = r;
+		dstRgb[startIndex].g = g;
+		dstRgb[startIndex].b = b;
+		++startIndex;
+	}
 }
 
 // FUNCTION: XWA 0x4D4540
@@ -1892,10 +1836,7 @@ void FlightPalette_SetRange(RgbTriplet* rgbTriples, int startIdx, uint16_t count
 
 // FUNCTION: XWA 0x4D2210
 void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int startIndex, int count) {
-	int remaining;
-	uint8_t* srcByte;
 	uint8_t minChannel;
-	uint16_t* dst;
 	uint8_t saturation6;
 	uint8_t maxChannel;
 	uint8_t hueSector;
@@ -1909,61 +1850,38 @@ void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int star
 	uint8_t inverseOffsetChannel;
 
 	if (g_flightBrightnessScaleQ8 == 256) {
-		int endIndex;
+		int i;
 
-		endIndex = startIndex + count;
-		if (startIndex < endIndex) {
-			RgbTriplet* src;
-
-			dst = &dst16[startIndex];
-			src = &srcRgb[startIndex];
-			remaining = endIndex - startIndex;
-			do {
-				if (!Display_IsPixelFormat555()) {
-					*dst = (uint16_t)(((src->r >> 1) << 11) | (src->g << 5) | (src->b >> 1));
-				} else {
-					*dst = (uint16_t)((((src->g & 0x7fe) | ((src->r & 0x3e) << 5)) << 4) | (src->b >> 1));
-				}
-				++src;
-				++dst;
-				--remaining;
-			} while (remaining != 0);
+		for (i = startIndex; i < startIndex + count; ++i) {
+			if (!Display_IsPixelFormat555()) {
+				dst16[i] = (uint16_t)(((srcRgb[i].r >> 1) << 11) | (srcRgb[i].g << 5) | (srcRgb[i].b >> 1));
+			} else {
+				dst16[i] = (uint16_t)((((srcRgb[i].g & 0x7fe) | ((srcRgb[i].r & 0x3e) << 5)) << 4) |
+									  (srcRgb[i].b >> 1));
+			}
 		}
 		return;
 	}
 
-	remaining = count;
-	--remaining;
-	if (remaining == -1) {
-		return;
-	}
+	while (count-- != 0) {
+		r = srcRgb[startIndex].r;
+		g = srcRgb[startIndex].g;
+		b = srcRgb[startIndex].b;
 
-	srcByte = &srcRgb[startIndex].b;
-	dst = &dst16[startIndex];
-	++remaining;
-	do {
-		r = srcByte[-2];
-		g = srcByte[-1];
-		b = srcByte[0];
-
-		if (r < g || r < b) {
-			if (g < r || g < b) {
-				maxChannel = b;
-			} else {
-				maxChannel = g;
-			}
-		} else {
+		if (r >= g && r >= b) {
 			maxChannel = r;
+		} else if (g >= r && g >= b) {
+			maxChannel = g;
+		} else {
+			maxChannel = b;
 		}
 
-		if (r > g || r > b) {
-			if (g > r || g > b) {
-				minChannel = b;
-			} else {
-				minChannel = g;
-			}
-		} else {
+		if (r <= g && r <= b) {
 			minChannel = r;
+		} else if (g <= r && g <= b) {
+			minChannel = g;
+		} else {
+			minChannel = b;
 		}
 
 		if (maxChannel != 0) {
@@ -2049,30 +1967,24 @@ void FlightPalette_Build16BppRange(RgbTriplet* srcRgb, uint16_t* dst16, int star
 		}
 
 		if (!Display_IsPixelFormat555()) {
-			*dst = (uint16_t)(((r >> 1) << 11) | (g << 5) | (b >> 1));
+			dst16[startIndex] = (uint16_t)(((r >> 1) << 11) | (g << 5) | (b >> 1));
 		} else {
-			*dst = (uint16_t)((((g & 0x7fe) | ((r & 0x3e) << 5)) << 4) | (b >> 1));
+			dst16[startIndex] = (uint16_t)((((g & 0x7fe) | ((r & 0x3e) << 5)) << 4) | (b >> 1));
 		}
-		srcByte += 3;
-		++dst;
-		--remaining;
-	} while (remaining != 0);
+		++startIndex;
+	}
 }
 
 // FUNCTION: XWA 0x4D45C0
-char* FlightPalette_GetFull(char* dst768) {
-	char* result;
-	int i;
+void FlightPalette_GetFull(RgbTriplet* dstRgb) {
+	uint16_t i;
 
-	result = (char*)&g_swPalette[0].g;
 	for (i = 0; i < 256; ++i) {
-		dst768[0] = *(result - 1);
-		dst768[1] = result[0];
-		dst768[2] = result[1];
-		result += 3;
-		dst768 += 3;
+		dstRgb->r = g_swPalette[i].r;
+		dstRgb->g = g_swPalette[i].g;
+		dstRgb->b = g_swPalette[i].b;
+		++dstRgb;
 	}
-	return result;
 }
 
 // FUNCTION: XWA 0x4D45F0

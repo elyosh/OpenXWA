@@ -3895,13 +3895,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 					}
 
 					for (row = visibleHeight; row != 0; --row) {
-						const unsigned char* srcPixel = src;
-						unsigned char* rowDest = dest;
 						int col;
 
-						for (col = visibleWidth; col != 0; --col) {
-							if (*srcPixel != 0) {
-								int srcValue = *srcPixel;
+						/* src is the last pixel of the row. The image is drawn mirrored. */
+						for (col = 0; col < visibleWidth; ++col) {
+							if (src[-col] != 0) {
+								int srcValue = src[-col];
 								int sourceIntensity = image->colorLUT[srcValue] & 0x1f;
 								int tintRed;
 								int tintGreen;
@@ -3930,10 +3929,8 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 									redPart = red << 6;
 								}
 
-								*(uint16_t*)rowDest = (uint16_t)(blue + 32 * (green + redPart));
+								((uint16_t*)dest)[col] = (uint16_t)(blue + 32 * (green + redPart));
 							}
-							--srcPixel;
-							rowDest += 2;
 						}
 
 						src += image->width;
@@ -3952,14 +3949,12 @@ int FrontImage_BlitRectTintedOriented(ImageResource* image, FrontendRect* srcRec
 				}
 
 				for (row = visibleHeight; row != 0; --row) {
-					const unsigned char* srcPixel = src;
 					int col;
 
 					for (col = 0; col < visibleWidth; ++col) {
-						if (*srcPixel != 0) {
-							dest[col] = *srcPixel;
+						if (src[-col] != 0) {
+							dest[col] = src[-col];
 						}
-						--srcPixel;
 					}
 
 					src += image->width;
@@ -6022,7 +6017,7 @@ int FrontImage_RebuildPaletteCache(void) {
 						do {
 							if (displayBpp == 16) {
 								int colorIndex = 0;
-								unsigned char* palette = &desc->image[frameIndex].palette[2];
+								unsigned char* palette = desc->image[frameIndex].palette;
 
 								do {
 									int redPart;
@@ -6030,14 +6025,14 @@ int FrontImage_RebuildPaletteCache(void) {
 									int color;
 
 									if (g_frontState.pixelFormat555) {
-										redPart = 32 * (*(palette - 2) >> 3);
-										greenPart = *(palette - 1) >> 3;
+										redPart = 32 * (palette[0] >> 3);
+										greenPart = palette[1] >> 3;
 									} else {
-										redPart = *(palette - 2) >> 3 << 6;
-										greenPart = *(palette - 1) >> 2;
+										redPart = palette[0] >> 3 << 6;
+										greenPart = palette[1] >> 2;
 									}
 
-									color = (*palette >> 3) + 32 * (greenPart + redPart);
+									color = (palette[2] >> 3) + 32 * (greenPart + redPart);
 									palette += 4;
 									desc->image[frameIndex].colorLUT[colorIndex] = color;
 									++colorIndex;

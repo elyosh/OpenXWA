@@ -108,7 +108,7 @@ InputFrame* FlightSync_InsertInputFrame(int playerIdx, int timestamp, const Flig
 	idx = 0;
 	count = g_inputFrameCount[playerIdx];
 	frame = g_inputHistory[playerIdx];
-	arrayEnd = &frame[count];
+	arrayEnd = frame + count;
 
 	while (idx < count && frame->timestamp < timestamp) {
 		++idx;
@@ -121,13 +121,9 @@ InputFrame* FlightSync_InsertInputFrame(int playerIdx, int timestamp, const Flig
 			return NULL;
 		}
 		g_inputFrameCount[playerIdx] = count + 1;
-		if (arrayEnd > frame) {
-			InputFrame* shiftDestination;
-
-			shiftDestination = arrayEnd + 1;
-			do {
-				*--shiftDestination = *--arrayEnd;
-			} while (arrayEnd > frame);
+		while (arrayEnd > frame) {
+			--arrayEnd;
+			arrayEnd[1] = arrayEnd[0];
 		}
 	} else if (timestamp == existingTime) {
 		if (!frame->valid) {

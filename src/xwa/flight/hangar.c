@@ -6826,7 +6826,6 @@ char Hangar_BuildMenu(int resetCursor) {
 					Hangar_BuildCraftSelectMenu();
 					break;
 				case 4: {
-					uint16_t* warheadListEntry;
 					int listIndex;
 					int itemIndex;
 
@@ -6834,14 +6833,12 @@ char Hangar_BuildMenu(int resetCursor) {
 					strcpy(g_hangarMenuColTitle[1], g_strHangarMenuTitles[HANGAR_MENU_TITLE_SELECT_WARHEAD]);
 					g_hangarMenuCursor[1] = 0;
 					g_hangarMenuItemCount[1] = 0;
-					warheadListEntry = g_hangarWarheadList;
-					listIndex = 0;
 					itemIndex = 0;
-					while (warheadListEntry < g_hangarWarheadList + 9) {
+					for (listIndex = 0; listIndex < 9; ++listIndex) {
 						uint16_t warheadType;
 
-						warheadType = g_warheadTypeIds[*warheadListEntry];
-						if (warheadType != 0 || warheadListEntry == g_hangarWarheadList) {
+						warheadType = g_warheadTypeIds[g_hangarWarheadList[listIndex]];
+						if (warheadType != 0 || listIndex == 0) {
 							const char* label;
 
 							if (warheadType == 0) {
@@ -6855,12 +6852,14 @@ char Hangar_BuildMenu(int resetCursor) {
 							   menu item shows how many of these warheads are
 							   left in it. */
 							if (warheadType != 0 &&
-								XwaWarheadPools_Left(playerObj->flightGroupIdx, *warheadListEntry) >= 0) {
+								XwaWarheadPools_Left(playerObj->flightGroupIdx,
+													 g_hangarWarheadList[listIndex]) >= 0) {
 								char* text = g_hangarMenuItemLabels[1][itemIndex];
 								const size_t length = strlen(text);
 
 								snprintf(text + length, HANGAR_MENU_TEXT_LENGTH - length, " (%d)",
-										 XwaWarheadPools_Left(playerObj->flightGroupIdx, *warheadListEntry));
+										 XwaWarheadPools_Left(playerObj->flightGroupIdx,
+															  g_hangarWarheadList[listIndex]));
 							}
 #endif
 							g_hangarMenuItemCount[1] = ++itemIndex;
@@ -6874,13 +6873,10 @@ char Hangar_BuildMenu(int resetCursor) {
 								g_hangarMenuCursor[1] = listIndex;
 							}
 						}
-						++warheadListEntry;
-						++listIndex;
 					}
 					break;
 				}
 				case 5: {
-					uint16_t* beamListEntry;
 					int listIndex;
 					int itemIndex;
 
@@ -6888,15 +6884,13 @@ char Hangar_BuildMenu(int resetCursor) {
 					strcpy(g_hangarMenuColTitle[1], g_strHangarMenuTitles[HANGAR_MENU_TITLE_SELECT_BEAM]);
 					g_hangarMenuCursor[1] = 0;
 					g_hangarMenuItemCount[1] = 0;
-					beamListEntry = g_hangarBeamList;
-					listIndex = 0;
 					itemIndex = 0;
-					while (beamListEntry < g_hangarBeamList + 5) {
+					for (listIndex = 0; listIndex < 5; ++listIndex) {
 						uint16_t beamType;
 						const char* label;
 
-						beamType = *beamListEntry;
-						if (beamType != 0 || beamListEntry == g_hangarBeamList) {
+						beamType = g_hangarBeamList[listIndex];
+						if (beamType != 0 || listIndex == 0) {
 							switch (beamType) {
 								case 1:
 									label = g_strHangarMiscStrings[HANGAR_MISC_BEAM_TRACTOR];
@@ -6920,8 +6914,6 @@ char Hangar_BuildMenu(int resetCursor) {
 								g_hangarMenuCursor[1] = listIndex;
 							}
 						}
-						++beamListEntry;
-						++listIndex;
 					}
 					break;
 				}
