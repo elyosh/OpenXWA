@@ -26,7 +26,6 @@ char* ImHost_ReadLine(XwaFile* stream, char* dst, int size);
 unsigned int ImHost_WriteFile(XwaFile* stream, void* src, unsigned int size);
 int ImHost_TellFile(XwaFile* stream);
 int ImHost_SeekFile(XwaFile* stream, int offset, int origin);
-int ImHost_AtEof(XwaFile* stream);
 int ImHost_GetFileSize(const char* path);
 int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...);
 void* ImHost_AllocHandle(unsigned int size);

@@ -341,24 +341,9 @@ int Film_SeekPastEmbeddedMissionData(void) {
 	return 1;
 }
 
-static int Film_CloseWriteFileOnError(void) {
-	File_Close(g_filmFile);
-	g_filmFile = 0;
-	g_filmRecording = 0;
-	return 0;
-}
-
-static int Film_WriteRawBytes(const void* src, size_t size) {
-	if (size == 0 || File_WriteCount(g_filmFile, src, size)) {
-		return 1;
-	}
-
-	return Film_CloseWriteFileOnError();
-}
-
 // FUNCTION: XWA 0x438740
 int Film_WriteBytesBuffered(const void* src, size_t size) {
-	size_t bufferSize;
+	int written;
 
 	if (g_filmFile == 0) {
 		return 0;
@@ -367,44 +352,58 @@ int Film_WriteBytesBuffered(const void* src, size_t size) {
 		return 0;
 	}
 
-	bufferSize = (size_t)g_filmWriteBufferSize;
-	if (size <= bufferSize) {
-		size_t bufferedBytes;
+	if (size > (size_t)g_filmWriteBufferSize) {
+#ifdef XWA_MODERN
+		/* The original stops the recording when the buffer is empty here. */
+		if (g_filmWriteBufferedBytes != 0 &&
+			File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+#else
+		if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+#endif
+			File_CloseStream(g_filmFile);
+			g_filmFile = 0;
+			g_filmRecording = 0;
+		} else {
+			g_filmWriteBufferedBytes = 0;
+		}
+		if (g_filmRecording != 2) {
+			return 0;
+		}
 
-		bufferedBytes = (size_t)g_filmWriteBufferedBytes;
-		if (size + bufferedBytes > bufferSize) {
-			if (Film_WriteRawBytes(g_filmWriteBuffer, bufferedBytes)) {
-				g_filmWriteBufferedBytes = 0;
-				bufferedBytes = 0;
+		while (size > 0) {
+			if (size < 0x2000) {
+				written = (int)File_WriteBlock(g_filmFile, src, size);
+				src = (const char*)src + size;
+				size = 0;
+			} else {
+				written = (int)File_WriteBlock(g_filmFile, src, 0x2000);
+				src = (const char*)src + 0x2000;
+				size -= 0x2000;
 			}
-			if (g_filmRecording != 2) {
+			if (written != 1) {
+				File_CloseStream(g_filmFile);
+				g_filmFile = 0;
+				g_filmRecording = 0;
 				return 0;
 			}
 		}
-
-		memcpy(g_filmWriteBuffer + bufferedBytes, src, size);
-		g_filmWriteBufferedBytes += (int)size;
 		return 1;
 	}
 
-	if (Film_WriteRawBytes(g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes)) {
-		g_filmWriteBufferedBytes = 0;
-	}
-	if (g_filmRecording != 2) {
-		return 0;
-	}
-
-	while (size != 0) {
-		size_t chunkSize;
-
-		chunkSize = size >= 0x2000u ? 0x2000u : size;
-		if (!Film_WriteRawBytes(src, chunkSize)) {
+	if (size + g_filmWriteBufferedBytes > (size_t)g_filmWriteBufferSize) {
+		if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+			File_CloseStream(g_filmFile);
+			g_filmFile = 0;
+			g_filmRecording = 0;
+		} else {
+			g_filmWriteBufferedBytes = 0;
+		}
+		if (g_filmRecording != 2) {
 			return 0;
 		}
-		src = (const uint8_t*)src + chunkSize;
-		size -= chunkSize;
 	}
-
+	memcpy(g_filmWriteBuffer + g_filmWriteBufferedBytes, src, size);
+	g_filmWriteBufferedBytes += (int)size;
 	return 1;
 }
 
@@ -417,15 +416,8 @@ int Film_FlushWriteBuffer(void) {
 		return 0;
 	}
 
-	/* fwrite(buf, 0, 1, file) fails, unlike File_WriteCount's zero-byte case. */
-#ifdef XWA_MODERN
-	if (g_filmWriteBufferedBytes == 0 ||
-		!File_WriteCount(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes)) {
-		File_Close(g_filmFile);
-#else
-	if (fwrite(g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes, 1, (FILE*)g_filmFile) != 1) {
-		fclose((FILE*)g_filmFile);
-#endif
+	if (File_WriteBlock(g_filmFile, g_filmWriteBuffer, (size_t)g_filmWriteBufferedBytes) != 1) {
+		File_CloseStream(g_filmFile);
 		g_filmFile = 0;
 		g_filmRecording = 0;
 		return 0;

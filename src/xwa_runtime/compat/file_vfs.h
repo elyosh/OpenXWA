@@ -28,8 +28,16 @@ char* File_ReadLine(AeronFile* stream, char* buffer, int bufferSize);
 size_t File_ReadPartial(AeronFile* stream, void* buffer, size_t count);
 /* fwrite. Returns the number of bytes written. */
 size_t File_WritePartial(AeronFile* stream, const void* buffer, size_t count);
+/* fread and fwrite with one element. They return 1, or 0 when `count` is 0 or
+ * not all bytes were read or written. */
+size_t File_ReadBlock(AeronFile* stream, void* buffer, size_t count);
+size_t File_WriteBlock(AeronFile* stream, const void* buffer, size_t count);
+/* fclose. In the port this is the same as File_Close. */
+int File_CloseStream(AeronFile* stream);
 /* fprintf. Text after the first 511 bytes is cut. */
 int File_Printf(AeronFile* stream, const char* format, ...);
+/* feof. */
+int File_Eof(AeronFile* stream);
 /* remove. Returns 0, or -1 on an error. A missing file is not an error. */
 int File_Remove(AeronVfsRoot root, const char* fileName);
 /* rename. Returns 0, or -1 on an error. */

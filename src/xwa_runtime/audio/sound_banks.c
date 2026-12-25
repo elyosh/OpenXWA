@@ -584,6 +584,6 @@ int XwaSoundBanks_IsPlaceholder(const char* fileName) {
 			name = c + 1;
 		}
 	}
-	return Xwa_Stricmp(name, "none") == 0 || Xwa_Stricmp(name, "none.wav") == 0 ||
+	return Xwa_CrtStricmp(name, "none") == 0 || Xwa_CrtStricmp(name, "none.wav") == 0 ||
 		   SoundBanks_StartsWith(name, "unused") || SoundBanks_StartsWith(name, "not-used");
 }

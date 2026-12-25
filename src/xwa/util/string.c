@@ -5,21 +5,6 @@
 // GLOBAL: XWA 0x631860
 char g_emptyString[1];
 
-int Xwa_Stricmp(const char* left, const char* right) {
-	unsigned char leftCh;
-	unsigned char rightCh;
-
-	do {
-		leftCh = (unsigned char)tolower((unsigned char)*left++);
-		rightCh = (unsigned char)tolower((unsigned char)*right++);
-		if (leftCh != rightCh) {
-			return (int)leftCh - (int)rightCh;
-		}
-	} while (leftCh != '\0');
-
-	return 0;
-}
-
 // FUNCTION: XWA 0x4128D0
 int StrCmpI(const char* lhs, const char* rhs) {
 	const char* cursor;

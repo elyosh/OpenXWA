@@ -47,7 +47,11 @@ XwaFile* File_Open(const char* fileName, const char* mode);
 #define File_ReadLine(stream, buffer, bufferSize) fgets(buffer, bufferSize, stream)
 #define File_ReadPartial(stream, buffer, count) fread(buffer, 1, count, stream)
 #define File_WritePartial(stream, buffer, count) fwrite(buffer, 1, count, stream)
+#define File_ReadBlock(stream, buffer, count) fread(buffer, count, 1, stream)
+#define File_WriteBlock(stream, buffer, count) fwrite(buffer, count, 1, stream)
+#define File_CloseStream fclose
 #define File_Printf fprintf
+#define File_Eof feof
 #define File_Remove(root, fileName) remove(fileName)
 #define File_Rename(root, oldFileName, newFileName) rename(oldFileName, newFileName)
 #endif

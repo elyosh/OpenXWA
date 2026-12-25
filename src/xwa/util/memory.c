@@ -5,7 +5,7 @@
 #include <string.h>
 
 // GLOBAL: XWA 0x781E5C
-int g_handleAllocatorInitialized = 0;
+char g_handleAllocatorInitialized = 0;
 // GLOBAL: XWA 0x781E50
 int g_handleAllocatedCount = 0;
 // GLOBAL: XWA 0x781E54
@@ -28,20 +28,6 @@ const int g_handleMask = 0x3fff;
    handle memory can tell when a handle was freed or reused. */
 uint32_t g_handleGeneration = 0;
 #endif
-
-static void Memory_InitHandleAllocatorIfNeeded(void) {
-	if (g_handleAllocatorInitialized) {
-		return;
-	}
-
-	g_handleAllocatedCount = 0;
-	g_handleAllocatedPeakCount = 0;
-	g_handleAllocatedTotalBytes = 0;
-	memset(g_handleLockCount, 0, sizeof(g_handleLockCount));
-	memset(g_handleSizeTable, 0, sizeof(g_handleSizeTable));
-	memset(g_handlePtrTable, 0, sizeof(g_handlePtrTable));
-	g_handleAllocatorInitialized = 1;
-}
 
 // FUNCTION: XWA 0x50E070
 void* Memory_AllocTagged(const char* tag, size_t size) {
@@ -81,11 +67,18 @@ MemoryHandle Memory_AllocHandleZeroed(const char* tag, size_t size) {
 
 // FUNCTION: XWA 0x50E130
 MemoryHandle Memory_AllocHandleInternal(const char* tag, int size, int clearFlag) {
-	int i;
-	void* block;
+	uint16_t i;
 
 	(void)tag;
-	Memory_InitHandleAllocatorIfNeeded();
+	if (!g_handleAllocatorInitialized) {
+		g_handleAllocatedCount = 0;
+		memset(g_handleLockCount, 0, sizeof(g_handleLockCount));
+		memset(g_handleSizeTable, 0, sizeof(g_handleSizeTable));
+		memset(g_handlePtrTable, 0, sizeof(g_handlePtrTable));
+		g_handleAllocatedPeakCount = 0;
+		g_handleAllocatedTotalBytes = 0;
+		g_handleAllocatorInitialized = 1;
+	}
 
 	if (size <= 0) {
 		DebugPrintf("zero or negative size in Alloc_Handle()");
@@ -99,27 +92,28 @@ MemoryHandle Memory_AllocHandleInternal(const char* tag, int size, int clearFlag
 
 	if (i == MEMORY_MAX_HANDLES) {
 		DebugPrintf("out of handles in Alloc_Handle");
+#ifdef XWA_MODERN
+		/* The original writes after the end of the tables here. */
 		return 0;
+#endif
 	}
 
-	block = malloc((size_t)size);
-	g_handlePtrTable[i] = block;
-	if (block == NULL) {
+	g_handlePtrTable[i] = malloc((size_t)size);
+	if (g_handlePtrTable[i] == NULL) {
 		return 0;
 	}
 
 	if (clearFlag) {
-		memset(block, 0, (size_t)size);
+		memset(g_handlePtrTable[i], 0, (size_t)size);
 	}
 
+	g_handleSizeTable[i] = size;
+	g_handleLockCount[i] = 0;
+	g_handleAllocatedTotalBytes += size;
 	++g_handleAllocatedCount;
 	if (g_handleAllocatedCount > g_handleAllocatedPeakCount) {
 		g_handleAllocatedPeakCount = g_handleAllocatedCount;
 	}
-
-	g_handleAllocatedTotalBytes += size;
-	g_handleSizeTable[i] = size;
-	g_handleLockCount[i] = 0;
 #ifdef XWA_MODERN
 	++g_handleGeneration;
 #endif

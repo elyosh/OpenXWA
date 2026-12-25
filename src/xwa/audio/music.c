@@ -1,6 +1,7 @@
 #include "xwa/audio/music.h"
 
 #include "aeron/log.h"
+#include "xwa/assets/file_io.h"
 #include "xwa/assets/model_mesh.h"
 #include "xwa/audio/imuse/imhost.h"
 #include "xwa/audio/imuse/imuse.h"
@@ -63,7 +64,7 @@ int Music_Init(void* directSound) {
 	g_imHostServices.readFile = (unsigned int (*)(void*, void*, unsigned int))ImHost_ReadFile;
 	g_imHostServices.readLine = (char* (*)(void*, char*, int))ImHost_ReadLine;
 	g_imHostServices.writeFile = (int (*)(void*, void*, unsigned int))ImHost_WriteFile;
-	g_imHostServices.atEof = (int (*)(void*))ImHost_AtEof;
+	g_imHostServices.atEof = (int (*)(void*))File_Eof;
 	g_imHostServices.tellFile = (int (*)(void*))ImHost_TellFile;
 	g_imHostServices.seekFile = (int (*)(void*, int, int))ImHost_SeekFile;
 	g_imHostServices.getFileSize = ImHost_GetFileSize;

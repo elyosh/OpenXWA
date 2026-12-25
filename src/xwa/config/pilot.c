@@ -328,7 +328,7 @@ int Pilot_Save(int toTempFile) {
 					if (stream != NULL) {
 						File_ReadCount(stream, g_frontendScratchBuffer, sizeof(g_pilotData.name));
 						File_Close(stream);
-						if (!Xwa_Stricmp(g_frontendScratchBuffer, g_pilotData.name)) {
+						if (!Xwa_CrtStricmp(g_frontendScratchBuffer, g_pilotData.name)) {
 							strcpy(fileName, node->fileName);
 							break;
 						}

@@ -178,16 +178,6 @@ int ImHost_SeekFile(XwaFile* stream, int offset, int origin) {
 #endif
 }
 
-// atEof host callback. The original wired the CRT feof directly into the host
-// services table (no dedicated XWA function), so there is no original to match.
-// iMUSE's music path never calls atEof, so a never-EOF stub is sufficient.
-int ImHost_AtEof(XwaFile* stream) {
-	(void)stream;
-	return 0;
-}
-
-/* An empty function. The original uses it as the iMUSE unlockHandle callback, as the debug output function
- * when debugging is off, and for two entries of g_maneuverInitTable. */
 // FUNCTION: XWA 0x49AA30
 void Xwa_NoOp(void) {}
 

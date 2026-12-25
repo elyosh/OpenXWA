@@ -84,6 +84,8 @@ size_t File_ReadPartial(AeronFile* stream, void* buffer, size_t count) {
 	return bytesRead;
 }
 
+int File_Eof(AeronFile* stream) { return AeronVfs_Eof(stream); }
+
 int File_Remove(AeronVfsRoot root, const char* fileName) {
 	if (g_fileVfs == NULL || fileName == NULL) {
 		return -1;
@@ -107,6 +109,16 @@ size_t File_WritePartial(AeronFile* stream, const void* buffer, size_t count) {
 	AeronVfs_Write(stream, buffer, count, &bytesWritten);
 	return bytesWritten;
 }
+
+size_t File_ReadBlock(AeronFile* stream, void* buffer, size_t count) {
+	return count != 0 && File_ReadPartial(stream, buffer, count) == count;
+}
+
+size_t File_WriteBlock(AeronFile* stream, const void* buffer, size_t count) {
+	return count != 0 && File_WritePartial(stream, buffer, count) == count;
+}
+
+int File_CloseStream(AeronFile* stream) { return File_Close(stream); }
 
 int File_Printf(AeronFile* stream, const char* format, ...) {
 	char text[512];

@@ -143,7 +143,7 @@ static int XwaModernPilotProfiles_Refresh(const char* preferred_name) {
 		entry->active = 0;
 		entry->duplicate = 0;
 		for (i = 0; i < g_pilotProfilesScreen.count - 1; ++i) {
-			if (!Xwa_Stricmp(g_pilotProfilesScreen.entries[i].name, entry->name)) {
+			if (!Xwa_CrtStricmp(g_pilotProfilesScreen.entries[i].name, entry->name)) {
 				entry->duplicate = 1;
 				break;
 			}
@@ -155,12 +155,12 @@ static int XwaModernPilotProfiles_Refresh(const char* preferred_name) {
 	for (i = 0; i < g_pilotProfilesScreen.count; ++i) {
 		XwaPilotProfileEntry* entry = &g_pilotProfilesScreen.entries[i];
 
-		if (!entry->duplicate && !active_found && !Xwa_Stricmp(entry->name, g_pilotData.name)) {
+		if (!entry->duplicate && !active_found && !Xwa_CrtStricmp(entry->name, g_pilotData.name)) {
 			entry->active = 1;
 			active_found = 1;
 		}
 		if (selected_index < 0 && preferred_name && !entry->duplicate &&
-			!Xwa_Stricmp(entry->name, preferred_name)) {
+			!Xwa_CrtStricmp(entry->name, preferred_name)) {
 			selected_index = i;
 		}
 	}
@@ -184,7 +184,7 @@ static int XwaModernPilotProfiles_NameExists(const char* name) {
 	int i;
 
 	for (i = 0; i < g_pilotProfilesScreen.count; ++i) {
-		if (!Xwa_Stricmp(g_pilotProfilesScreen.entries[i].name, name)) {
+		if (!Xwa_CrtStricmp(g_pilotProfilesScreen.entries[i].name, name)) {
 			return 1;
 		}
 	}
@@ -281,7 +281,7 @@ static void XwaModernPilotProfiles_SwitchConfirmed(void) {
 	}
 	entry = &g_pilotProfilesScreen.entries[g_pilotProfilesScreen.pending_profile_index];
 	if (!XwaModernPilotProfiles_Read(entry->file_name, &candidate) ||
-		Xwa_Stricmp(entry->name, candidate.name)) {
+		Xwa_CrtStricmp(entry->name, candidate.name)) {
 		Aeron_LogError("xwa.pilot", "Pilot profile '%s' changed or could not be read", entry->file_name);
 		XwaModernPilotProfiles_ShowNotice("The selected pilot could not be loaded.",
 										  "The active pilot was not changed.");
