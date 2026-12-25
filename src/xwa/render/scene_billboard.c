@@ -2140,10 +2140,10 @@ void Backdrop_RenderCurrentRegion(void) {
 
 						worldZ = record->worldDirQ20.z;
 						worldY = record->worldDirQ20.y;
-						halfWidthAxisY = g_camMatR1_Z;
-						halfHeightAxisX = g_camMatR2_Y;
-						halfWidthAxisZ = g_camMatR0_Z;
-						halfHeightAxisY = g_camMatR1_Y;
+						halfHeightAxisY = g_camMatR1_Z;
+						halfWidthAxisZ = g_camMatR2_Y;
+						halfHeightAxisX = g_camMatR0_Z;
+						halfWidthAxisY = g_camMatR1_Y;
 						worldX = record->worldDirQ20.x;
 						halfWidthAxisX = g_camMatR0_Y;
 						objectType = record->objectType;
