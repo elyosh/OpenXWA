@@ -1,11 +1,11 @@
 #ifndef XWA_ASSETS_OPT_MODEL_H
 #define XWA_ASSETS_OPT_MODEL_H
 
-#include <stdint.h>
-
 #ifdef XWA_MODERN
 #include "xwa/assets/object_type.h"
 #endif
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

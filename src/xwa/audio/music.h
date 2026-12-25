@@ -1,9 +1,9 @@
 #ifndef XWA_AUDIO_MUSIC_H
 #define XWA_AUDIO_MUSIC_H
 
-#include <stdint.h>
-
 #include "xwa/audio/imuse/imuse.h"
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

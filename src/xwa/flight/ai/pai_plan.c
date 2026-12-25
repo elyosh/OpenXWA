@@ -1,5 +1,6 @@
-#include "xwa/flight/ai/ai_internal.h"
+#include "xwa/flight/ai/pai_plan.h"
 
+#include "xwa/flight/ai/ai_internal.h"
 #ifndef XWA_MODERN
 #include "xwa/flight/fediskio.h"
 

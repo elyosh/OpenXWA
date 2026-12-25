@@ -1,9 +1,9 @@
 #ifndef XWA_INPUT_DINPUT_H
 #define XWA_INPUT_DINPUT_H
 
-#include <stdint.h>
-
 #include "aeron/compat/dinput.h"
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

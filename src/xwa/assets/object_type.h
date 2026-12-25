@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* The game describes a craft at three levels, each a fixed table:
  *   - the craft type (craftTypeToObjectType, 0x5B0F70, 232 entries): the
  *     number that missions, pilot files, SHIPLIST.TXT and SPECDESC.TXT use.
@@ -680,5 +684,9 @@ typedef struct ObjectTypeTables {
 extern ObjectTypeTables g_objectTypeTables;
 
 int ObjectType_GetWarheadKindIndex(uint16_t objectType);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

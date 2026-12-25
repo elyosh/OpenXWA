@@ -1,14 +1,14 @@
 // FLAGS: XWA /O2 /G6
 
 #include "xwa/frontend/frontend_draw.h"
+
+#include "xwa/frontend/frontend_display.h"
+#include "xwa/frontend/frontend_state.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
 #include <string.h>
-
-#include "xwa/frontend/frontend_display.h"
-#include "xwa/frontend/frontend_state.h"
 
 // GLOBAL: XWA 0x9F60D4
 unsigned char* g_drawSurfacePtr = 0;

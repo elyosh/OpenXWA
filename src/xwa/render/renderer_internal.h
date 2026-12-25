@@ -27,6 +27,10 @@
 #include <stddef.h>
 #include <string.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define RENDER_DATAPOOL_TAG "DATAPOOL"
 
 #if defined(__clang__) && defined(_MSC_VER) && _MSC_VER == 1100
@@ -190,5 +194,9 @@ char FlightText_SetFontTier(int tier);
 uint16_t FlightText_SelectHardwareFontForLineHeight(uint16_t lineHeight);
 void FlightText_SetHardwareGlyphDepth(float depthZ);
 uint8_t FlightText_SetShadowEnabled(uint8_t enabled);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

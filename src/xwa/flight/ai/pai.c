@@ -1,5 +1,6 @@
-#include "xwa/flight/ai/ai_internal.h"
+#include "xwa/flight/ai/pai.h"
 
+#include "xwa/flight/ai/ai_internal.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/ai/ai_trace.h"
 #endif

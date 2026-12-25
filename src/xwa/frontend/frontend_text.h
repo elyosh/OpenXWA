@@ -1,11 +1,11 @@
 #ifndef XWA_FRONTEND_FRONTEND_TEXT_H
 #define XWA_FRONTEND_FRONTEND_TEXT_H
 
-#include <stddef.h>
-#include <stdint.h>
-
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_rect.h"
+
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

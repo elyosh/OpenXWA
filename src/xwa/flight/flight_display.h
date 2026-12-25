@@ -1,10 +1,10 @@
 #ifndef XWA_FLIGHT_FLIGHT_DISPLAY_H
 #define XWA_FLIGHT_FLIGHT_DISPLAY_H
 
+#include "aeron/compat/ddraw.h"
+
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "aeron/compat/ddraw.h"
 
 #ifdef __cplusplus
 extern "C" {

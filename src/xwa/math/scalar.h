@@ -3,6 +3,14 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void Math_SetFpuSinglePrecisionMode(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -1,12 +1,12 @@
 #include "xwa/frontend/frontend_net.h"
 
-#include <string.h>
-
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"
+
+#include <string.h>
 
 // GLOBAL: XWA 0x9EAC40
 MpRosterEntry g_mpRoster[8];

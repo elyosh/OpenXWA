@@ -1,10 +1,10 @@
 #ifndef XWA_FRONTEND_FRONTEND_MISSION_H
 #define XWA_FRONTEND_FRONTEND_MISSION_H
 
+#include "xwa/frontend/frontend_rect.h"
+
 #include <stddef.h>
 #include <stdint.h>
-
-#include "xwa/frontend/frontend_rect.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -4,6 +4,10 @@
 #include "aeron/compat/win_types.h"
 #include "xwa/net/net_types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct XwaDirectPlay4 XwaDirectPlay4;
 
 typedef struct XwaDirectPlayName {
@@ -47,5 +51,9 @@ typedef struct XwaDirectPlay4Vtbl {
 struct XwaDirectPlay4 {
 	const XwaDirectPlay4Vtbl* lpVtbl;
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

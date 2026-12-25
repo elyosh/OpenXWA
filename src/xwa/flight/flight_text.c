@@ -1,8 +1,9 @@
-#include "xwa/render/renderer_internal.h"
+#include "xwa/flight/flight_text.h"
 
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/flight/fediskio.h"
 #include "xwa/flight/flight.h"
+#include "xwa/render/renderer_internal.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"

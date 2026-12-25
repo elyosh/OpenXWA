@@ -1,3 +1,5 @@
+#include "xwa/flight/ai/paiman.h"
+
 #include "xwa/audio/imuse/imhost.h"
 #include "xwa/flight/ai/ai_internal.h"
 #include "xwa/flight/death_star.h"

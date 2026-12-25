@@ -44,13 +44,13 @@
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #include "xwa_runtime/timing/object_movement.h"
 #endif
+#include "xwa_runtime/runtime/wide_arithmetic.h"
+
+#include "xwa/flight/object/projectile_tables.inc"
 
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
-
-#include "xwa/flight/object/projectile_tables.inc"
-#include "xwa_runtime/runtime/wide_arithmetic.h"
 
 // GLOBAL: XWA 0x5FE738
 const uint16_t g_warheadLeadErrorModulusByAiLevel[6] = { 15, 10, 6, 5, 2, 0 };

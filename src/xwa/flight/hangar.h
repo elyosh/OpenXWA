@@ -1,9 +1,9 @@
 #ifndef XWA_FLIGHT_HANGAR_H
 #define XWA_FLIGHT_HANGAR_H
 
-#include <stdint.h>
+#include "xwa/flight/object/object.h"
 
-#include "xwa/flight/object/object.h" /* Q16Angle, ObjectTypeId, ObjectIndex */
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

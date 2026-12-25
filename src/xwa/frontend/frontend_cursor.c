@@ -10,11 +10,12 @@
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa_runtime/compat/win32_api.h"
-#include <string.h>
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/family_missions.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
+
+#include <string.h>
 
 enum {
 	FRONTEND_CURSOR_HOTSPOT_OFFSET = 5,

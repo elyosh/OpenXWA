@@ -1,3 +1,5 @@
+#include "xwa/flight/ai/paiorder.h"
+
 #include "xwa/flight/ai/ai_internal.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/ai_attack.h"

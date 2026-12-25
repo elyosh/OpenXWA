@@ -1,6 +1,10 @@
 #ifndef XWA_ASSETS_UI_STRING_H
 #define XWA_ASSETS_UI_STRING_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum UIString {
 	STR_PILOT_REGISTRATION = 0,
 	STR_REVIEW_CRAFT = 1,
@@ -1220,5 +1224,9 @@ typedef enum UIString {
 	STR_FILM_DUPLICATE2 = 1215,
 	STR_FILM_DUPLICATE3 = 1216
 } UIString;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -1,10 +1,10 @@
 #ifndef XWA_RENDER_EFFECTS_H
 #define XWA_RENDER_EFFECTS_H
 
-#include <stdint.h>
-
 #include "xwa/assets/sprite_texture.h" /* TexLevel */
 #include "xwa/render/renderer.h"       /* RenderBatch, ObjectTrailEmitter/Point, EngineGlowKnockoutMark */
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {

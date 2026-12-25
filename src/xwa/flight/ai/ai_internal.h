@@ -1,5 +1,5 @@
-#ifndef XWA_FLIGHT_AI_INTERNAL_H
-#define XWA_FLIGHT_AI_INTERNAL_H
+#ifndef XWA_FLIGHT_AI_AI_INTERNAL_H
+#define XWA_FLIGHT_AI_AI_INTERNAL_H
 
 #include "xwa/flight/ai/pai.h"
 #include "xwa/flight/ai/pai_plan.h"
@@ -29,6 +29,10 @@
 
 #include <string.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern PaiManeuverFunc g_aiCourseOrderManeuverTable[41];
 extern PaiManeuverFunc g_orderTable[66];
 
@@ -40,5 +44,9 @@ extern const uint8_t g_aiUnderAttackSideRearManeuverChoices[8];
 
 uint8_t* pai_getplandataptrbyname(const char* planName);
 void pai_SetFlightGroupFormation(int flightGroupIdx, int formationType, int separation);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

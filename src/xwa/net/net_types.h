@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct XwaGuid {
 	uint32_t Data1;
 	uint16_t Data2;
@@ -53,5 +57,9 @@ typedef char xwa_net_queued_packet_size[(sizeof(NetQueuedPacket) == 0x210) ? 1 :
 typedef char xwa_net_reliable_peer_slot_size[(sizeof(NetReliablePeerSlot) == 0x238) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_packet_drop_count_offset
 	[(offsetof(NetReliablePeerSlot, packetDropCount) == 0x22C) ? 1 : -1];
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
