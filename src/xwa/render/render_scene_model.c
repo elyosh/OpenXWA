@@ -28,26 +28,6 @@ const float g_sw3dLightRoughSpecularMinorScale = 0.1936f;
 // GLOBAL: XWA 0x5A9490
 const float g_sw3dLightRoughSpecularMajorScale = -0.4632f;
 
-static inline void RenderScene_AppendVisibleFace(SceneFace** outFace, SceneMesh* mesh, int faceIndex) {
-	SceneFace* face;
-	int phongSlotIndex;
-
-	face = *outFace;
-	face->faceId = g_faceIdCounter;
-	face->faceIndex = faceIndex;
-	face->pMesh = mesh;
-	phongSlotIndex = g_phongSlotIndex;
-	face->pPhongData = g_scenePhongData + sizeof(SoftwareLightSample) * g_phongSlotStride * phongSlotIndex;
-	if (g_phongSlotIndex < 199) {
-		++g_phongSlotIndex;
-	}
-	face->packed = faceIndex + (g_curLayerId << 16);
-	face->pScanEdge = NULL;
-
-	*outFace = face + 1;
-	++g_visFaceCount;
-}
-
 // FUNCTION: XWA 0x47DE30
 int RenderScene_CullMeshFacesFromView(SceneMesh* mesh) {
 	Vec3f* faceNormal;
@@ -87,7 +67,18 @@ int RenderScene_CullMeshFacesFromView(SceneMesh* mesh) {
 			viewVec[2] = g_meshEyePos.z - modelVerts[vertexIdx + 2];
 
 			if (Math3D_Dot3(viewVec, &faceNormal[faceIndex].x) >= g_sw3dZeroFloat) {
-				RenderScene_AppendVisibleFace(&outFace, mesh, faceIndex);
+				outFace->faceId = g_faceIdCounter;
+				outFace->faceIndex = faceIndex;
+				outFace->pMesh = mesh;
+				outFace->pPhongData =
+					g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
+				if (g_phongSlotIndex < 199) {
+					++g_phongSlotIndex;
+				}
+				outFace->packed = faceIndex + (g_curLayerId << 16);
+				outFace->pScanEdge = NULL;
+				++outFace;
+				++g_visFaceCount;
 			}
 
 			++g_faceIdCounter;
@@ -121,18 +112,28 @@ int RenderScene_CullMeshFaces(SceneMesh* mesh) {
 		g_meshEyePos.z += mesh->pos.z;
 	}
 
+	faceNormal = mesh->pFaceNormals;
 	outFace = &g_visFaceList[g_visFaceCount];
 	faceIndex = 0;
 	if (mesh->faceCount > 0) {
-		faceNormal = mesh->pFaceNormals;
 		do {
-			if (Math3D_Dot3(g_fixedCullDir, &faceNormal->x) >= 0.0f) {
-				RenderScene_AppendVisibleFace(&outFace, mesh, faceIndex);
+			if (Math3D_Dot3(g_fixedCullDir, &faceNormal[faceIndex].x) >= g_sw3dZeroFloat) {
+				outFace->faceId = g_faceIdCounter;
+				outFace->faceIndex = faceIndex;
+				outFace->pMesh = mesh;
+				outFace->pPhongData =
+					g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
+				if (g_phongSlotIndex < 199) {
+					++g_phongSlotIndex;
+				}
+				outFace->packed = faceIndex + (g_curLayerId << 16);
+				outFace->pScanEdge = NULL;
+				++outFace;
+				++g_visFaceCount;
 			}
 
-			++faceNormal;
-			++faceIndex;
 			++g_faceIdCounter;
+			++faceIndex;
 		} while (faceIndex < mesh->faceCount);
 	}
 
@@ -167,7 +168,7 @@ int RenderScene_AppendMeshFacesNoCull(SceneMesh* mesh) {
 		outFace->faceIndex = faceIndex;
 		outFace->pMesh = mesh;
 		outFace->pPhongData =
-			g_scenePhongData + sizeof(SoftwareLightSample) * g_phongSlotStride * g_phongSlotIndex;
+			g_scenePhongData + sizeof(SoftwareLightSample) * (g_phongSlotIndex * g_phongSlotStride);
 		if (g_phongSlotIndex < 199) {
 			++g_phongSlotIndex;
 		}
@@ -1703,33 +1704,6 @@ void RenderScene_DrawModelNodeHardware(OptimizedPolyObject* model, OptNode* node
 	}
 }
 
-static __inline float RenderScene_RoughDistance3(float x, float y, float z, float zero, float minorScale) {
-	float absX;
-	float absY;
-	float absZ;
-
-	absX = x;
-	absY = y;
-	absZ = z;
-	if (absX < zero) {
-		absX = -absX;
-	}
-	if (absY < zero) {
-		absY = -absY;
-	}
-	if (absZ < zero) {
-		absZ = -absZ;
-	}
-
-	if (absX >= absY && absX >= absZ) {
-		return (absZ + absY) * minorScale + absX;
-	}
-	if (absY >= absX && absY >= absZ) {
-		return (absZ + absX) * minorScale + absY;
-	}
-	return (absY + absX) * minorScale + absZ;
-}
-
 // FUNCTION: XWA 0x442480
 void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec3f* normal, Vec3f* pos,
 									   Vec3f* eyePos) {
@@ -1788,6 +1762,9 @@ void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec
 
 	for (lightIdx = 0; lightIdx < g_objectPointLightCount; ++lightIdx) {
 		Vec3f delta;
+		float absX;
+		float absY;
+		float absZ;
 		float distance;
 		float invDistance;
 		float dot;
@@ -1799,8 +1776,25 @@ void RenderScene_ComputeVertexLighting(SceneMesh* mesh, ProjVertex* outVert, Vec
 		dot = delta.y * normal->y + delta.x * normal->x;
 		dot += delta.z * normal->z;
 
-		distance = RenderScene_RoughDistance3(delta.x, delta.y, delta.z, g_renderZeroFloat,
-											  g_renderRoughDistanceScale);
+		absX = delta.x;
+		absY = delta.y;
+		absZ = delta.z;
+		if (absX < g_renderZeroFloat) {
+			absX = -absX;
+		}
+		if (absY < g_renderZeroFloat) {
+			absY = -absY;
+		}
+		if (absZ < g_renderZeroFloat) {
+			absZ = -absZ;
+		}
+		if (absX >= absY && absX >= absZ) {
+			distance = (absZ + absY) * g_renderRoughDistanceScale + absX;
+		} else if (absY >= absX && absY >= absZ) {
+			distance = (absZ + absX) * g_renderRoughDistanceScale + absY;
+		} else {
+			distance = (absY + absX) * g_renderRoughDistanceScale + absZ;
+		}
 		invDistance = g_renderUnitFloat / distance;
 		if (invDistance * dot >= g_renderPointLightFacingThreshold) {
 			scale = invDistance * g_renderHalfFloat;
@@ -2116,12 +2110,6 @@ void RenderScene_TransformProjectVertices(SceneMesh* mesh) {
 	g_projVertCount += mesh->projVertCursor;
 }
 
-static inline void RenderScene_CopyTextureGradient(float* outGradient, const Vec3f* gradient) {
-	outGradient[0] = gradient->x;
-	outGradient[1] = gradient->y;
-	outGradient[2] = gradient->z;
-}
-
 // FUNCTION: XWA 0x439A00
 SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 													 const FaceTextureGradients* faceTexGradients,
@@ -2130,7 +2118,7 @@ SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 	double y;
 	double z;
 
-	RenderScene_CopyTextureGradient(&face->gradients[0], &faceTexGradients->gradient0);
+	*(Vec3f*)&face->gradients[0] = faceTexGradients->gradient0;
 
 	x = face->gradients[0];
 	z = face->gradients[2];
@@ -2140,7 +2128,7 @@ SceneFace* RenderScene_TransformFaceTextureGradients(SceneFace* face,
 	face->gradients[1] = viewPosAndOrient[7] * y + viewPosAndOrient[10] * z + viewPosAndOrient[4] * x;
 	face->gradients[2] = viewPosAndOrient[11] * z + viewPosAndOrient[8] * y + viewPosAndOrient[5] * x;
 
-	RenderScene_CopyTextureGradient(&face->gradients[3], &faceTexGradients->gradient1);
+	*(Vec3f*)&face->gradients[3] = faceTexGradients->gradient1;
 
 	x = face->gradients[3];
 	z = face->gradients[5];
@@ -2429,13 +2417,33 @@ static void sw3d_ComputeVertexLightIntensity(SceneMesh* mesh, ProjVertex* outVer
 		dotXY = deltaX * normal->x + deltaY * normal->y;
 		dot = dotXY + deltaZ * normal->z;
 		if (dot >= g_sw3dLightZero) {
+			float absX;
+			float absY;
+			float absZ;
 			float distance;
 			float distanceSquared;
 			float scale;
 			float specular;
 
-			distance = RenderScene_RoughDistance3(deltaX, deltaY, deltaZ, g_sw3dLightZero,
-												  g_sw3dLightRoughDistanceScale);
+			absX = deltaX;
+			absY = deltaY;
+			absZ = deltaZ;
+			if (absX < g_sw3dLightZero) {
+				absX = -absX;
+			}
+			if (absY < g_sw3dLightZero) {
+				absY = -absY;
+			}
+			if (absZ < g_sw3dLightZero) {
+				absZ = -absZ;
+			}
+			if (absX >= absY && absX >= absZ) {
+				distance = (absZ + absY) * g_sw3dLightRoughDistanceScale + absX;
+			} else if (absY >= absX && absY >= absZ) {
+				distance = (absZ + absX) * g_sw3dLightRoughDistanceScale + absY;
+			} else {
+				distance = (absY + absX) * g_sw3dLightRoughDistanceScale + absZ;
+			}
 			distanceSquared = distance * distance;
 			scale = dot / distanceSquared;
 			if (g_specularEnabled) {

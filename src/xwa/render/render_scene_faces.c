@@ -1445,32 +1445,6 @@ void sw3d_DrawTexturedShadeSpanKernel_w8_h7(void);
 void sw3d_DrawTexturedShadeSpanKernel_w8_h8(void);
 void sw3d_DrawTexturedShadeSpanGeneric(void);
 
-static __inline void sw3d_UpdateLightSampleAtBoundary(SoftwareLightSample* sample, int screenX, int screenY,
-													  float viewZ) {
-	float sampleIntensity;
-	int stampDelta;
-
-	stampDelta = g_sw3dCurrentLightSampleCacheStamp - sample->stamp;
-	if (stampDelta == 0) {
-		return;
-	}
-
-	if (stampDelta != 1) {
-		sample->stamp = g_sw3dCurrentLightSampleCacheStamp;
-		sample->intensity =
-			FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, screenX, screenY, viewZ);
-		sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(
-			g_sw3dCurrentFace, screenX, screenY + g_sw3dLightSampleBlockSize, viewZ);
-		sample->rowDelta = sampleIntensity - sample->intensity;
-	} else {
-		sample->stamp = g_sw3dCurrentLightSampleCacheStamp;
-		sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(
-			g_sw3dCurrentFace, screenX, screenY + g_sw3dLightSampleBlockSize, viewZ);
-		sample->intensity += sample->rowDelta;
-		sample->rowDelta = sampleIntensity - sample->intensity;
-	}
-}
-
 // FUNCTION: XWA 0x48AE60
 void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	SceneFace* face;
@@ -1511,6 +1485,8 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	int withinBlockY;
 	int shadeStep;
 	int stampDelta;
+	int sampleY;
+	float sampleIntensity;
 
 	face = g_sw3dCurrentFace;
 	lightSamples = (SoftwareLightSample*)face->pPhongData;
@@ -1569,7 +1545,28 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	block = startBlock + 1;
 	inverseViewZ = g_sw3dOneFloat / boundaryViewZ;
 	rightSample = &lightSamples[block];
-	sw3d_UpdateLightSampleAtBoundary(rightSample, boundaryX, blockStartY, boundaryViewZ);
+	stampDelta = g_sw3dCurrentLightSampleCacheStamp - rightSample->stamp;
+	if (stampDelta != 0) {
+		if (stampDelta != 1) {
+			rightSample->stamp = g_sw3dCurrentLightSampleCacheStamp;
+			sampleY = g_sw3dCurrentScanY - (g_sw3dCurrentScanY & g_sw3dLightSampleBlockMask);
+			sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																			 sampleY, boundaryViewZ);
+			rightSample->intensity = sampleIntensity;
+			sampleY += g_sw3dLightSampleBlockSize;
+			sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																			 sampleY, boundaryViewZ);
+			rightSample->rowDelta = sampleIntensity - rightSample->intensity;
+		} else {
+			rightSample->stamp = g_sw3dCurrentLightSampleCacheStamp;
+			sampleY = g_sw3dCurrentScanY - (g_sw3dCurrentScanY & g_sw3dLightSampleBlockMask) +
+					  g_sw3dLightSampleBlockSize;
+			sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																			 sampleY, boundaryViewZ);
+			rightSample->intensity += rightSample->rowDelta;
+			rightSample->rowDelta = sampleIntensity - rightSample->intensity;
+		}
+	}
 	rightLight = rightSample->intensity + g_sw3dLightSampleSubrowLerpT * rightSample->rowDelta;
 	leftLight += (rightLight - leftLight) * ((float)withinBlockX * g_sw3dLightSampleInvBlockSize);
 	rightU = inverseViewZ * uNumerator;
@@ -1804,7 +1801,28 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 		}
 		block++;
 		rightSample++;
-		sw3d_UpdateLightSampleAtBoundary(rightSample, boundaryX, blockStartY, boundaryViewZ);
+		stampDelta = g_sw3dCurrentLightSampleCacheStamp - rightSample->stamp;
+		if (stampDelta != 0) {
+			if (stampDelta != 1) {
+				rightSample->stamp = g_sw3dCurrentLightSampleCacheStamp;
+				sampleY = g_sw3dCurrentScanY - (g_sw3dCurrentScanY & g_sw3dLightSampleBlockMask);
+				sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																				 sampleY, boundaryViewZ);
+				rightSample->intensity = sampleIntensity;
+				sampleY += g_sw3dLightSampleBlockSize;
+				sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																				 sampleY, boundaryViewZ);
+				rightSample->rowDelta = sampleIntensity - rightSample->intensity;
+			} else {
+				rightSample->stamp = g_sw3dCurrentLightSampleCacheStamp;
+				sampleY = g_sw3dCurrentScanY - (g_sw3dCurrentScanY & g_sw3dLightSampleBlockMask) +
+						  g_sw3dLightSampleBlockSize;
+				sampleIntensity = FlightLight_ComputeSoftwareFaceSampleIntensity(g_sw3dCurrentFace, boundaryX,
+																				 sampleY, boundaryViewZ);
+				rightSample->intensity += rightSample->rowDelta;
+				rightSample->rowDelta = sampleIntensity - rightSample->intensity;
+			}
+		}
 		rightU = inverseViewZ * uNumerator;
 		rightV = inverseViewZ * vNumerator;
 		rightLight = rightSample->intensity + g_sw3dLightSampleSubrowLerpT * rightSample->rowDelta;

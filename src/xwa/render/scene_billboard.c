@@ -137,8 +137,8 @@ void Backdrop_DrawModelTexQuadAtScreen(ObjectTypeId objectType, int screenX, int
 }
 
 // FUNCTION: XWA 0x407330
-void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
-									   ObjectTypeId objectType, int16_t screenScale) {
+extern __inline void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t angle,
+													   ObjectTypeId objectType, int16_t screenScale) {
 	int projectedX;
 	int projectedY;
 
@@ -178,25 +178,14 @@ void Backdrop_ProjectAndDrawScreenQuad(int viewX, int viewY, int viewZ, int16_t 
 									  angle, screenScale);
 }
 
-static __inline int Backdrop_ScaleAxisComponent(int extent, int axisComponent) {
-	return Math_MulQ15(axisComponent, extent);
-}
-
-static __inline int Backdrop_ComputeTextureAxisExtent(uint16_t texSize, uint16_t screenScale) {
-	uint32_t shiftedSize;
-	uint32_t extentBase;
-
-	shiftedSize = (uint32_t)texSize << (9 - perspShift);
-	extentBase = shiftedSize + (shiftedSize >> 1);
-	return (int)((uint32_t)screenScale * extentBase >> 8);
-}
-
 // FUNCTION: XWA 0x407480
-void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY, int viewZ,
-								   int halfWidthAxisX, int halfWidthAxisY, int halfWidthAxisZ,
-								   int halfHeightAxisX, int halfHeightAxisY, int halfHeightAxisZ,
-								   uint16_t screenScale) {
+extern __inline void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY, int viewZ,
+												   int halfWidthAxisX, int halfWidthAxisY, int halfWidthAxisZ,
+												   int halfHeightAxisX, int halfHeightAxisY,
+												   int halfHeightAxisZ, uint16_t screenScale) {
 	TexLevel* curTexLevel;
+	uint32_t textureWidth;
+	uint32_t textureHeight;
 	int halfWidthPixels;
 	int halfHeightPixels;
 	int corners[12];
@@ -211,16 +200,18 @@ void Backdrop_DrawHardwareAxisQuad(ObjectTypeId objectType, int viewX, int viewY
 		return;
 	}
 
-	halfHeightPixels = Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-	halfWidthPixels = Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
+	textureWidth = (uint32_t)curTexLevel->width << (9 - perspShift);
+	textureHeight = (uint32_t)curTexLevel->height << (9 - perspShift);
+	halfWidthPixels = (int)((textureWidth + (textureWidth >> 1)) * screenScale >> 8);
+	halfHeightPixels = (int)((textureHeight + (textureHeight >> 1)) * screenScale >> 8);
 
-	halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-	halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-	halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
+	halfWidthAxisX = Math_MulQ15(halfWidthAxisX, halfWidthPixels);
+	halfWidthAxisY = Math_MulQ15(halfWidthAxisY, halfWidthPixels);
+	halfWidthAxisZ = Math_MulQ15(halfWidthAxisZ, halfWidthPixels);
 
-	halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-	halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-	halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
+	halfHeightAxisX = Math_MulQ15(halfHeightAxisX, halfHeightPixels);
+	halfHeightAxisY = Math_MulQ15(halfHeightAxisY, halfHeightPixels);
+	halfHeightAxisZ = Math_MulQ15(halfHeightAxisZ, halfHeightPixels);
 
 	corner = corners;
 	cornerCount = 4;
@@ -305,10 +296,6 @@ static __inline int RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
 	}
 
 	return clippedCount;
-}
-
-static __inline uint32_t RenderBillboard_GetTrailTextureModelKey(const ObjectTrailEmitter* trail) {
-	return trail->textureObjectType;
 }
 
 // FUNCTION: XWA 0x44C1C0
@@ -1780,7 +1767,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 		trailScreenScale = g_renderTrailScreenScaleBase / viewZ;
 	}
 
-	if (RenderBillboard_GetTrailTextureModelKey(trail) != 0) {
+	if (trail->textureObjectType != 0) {
 		if (trail->animFrameCount != 0) {
 			float frameTickScale;
 
@@ -1793,7 +1780,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 			FeDiskIo_SelectTextureFrame(trail->textureObjectType, 1u, (int)trailScreenScale);
 		}
 
-		trail->curTexLevel = g_objectTypes[RenderBillboard_GetTrailTextureModelKey(trail)].curTexLevel;
+		trail->curTexLevel = g_objectTypes[trail->textureObjectType].curTexLevel;
 		if (trail->curTexLevel != NULL && trail->curTexLevel->image != NULL) {
 			Std3DTextureSurface* textureSurface;
 
@@ -2237,21 +2224,12 @@ void Backdrop_RenderCurrentRegion(void) {
 	unsigned int recordIdx;
 	int screenScale;
 	uint16_t objectType;
-	TexLevel* curTexLevel;
-	int viewX;
-	int viewY;
-	int viewZ;
-	int halfWidthPixels;
-	int halfHeightPixels;
 	int halfWidthAxisX;
 	int halfWidthAxisY;
 	int halfWidthAxisZ;
 	int halfHeightAxisX;
 	int halfHeightAxisY;
 	int halfHeightAxisZ;
-	int quadDrawFlags;
-	int* corner;
-	int cornerCount;
 
 	missionType = g_missionHeader.body.missionType;
 	if (missionType == XWA_MISSION_TYPE_DEATH_STAR) {
@@ -2330,58 +2308,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2416,58 +2346,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2506,58 +2388,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2601,87 +2435,9 @@ void Backdrop_RenderCurrentRegion(void) {
 							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
 							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
-						int projectedX;
-						int projectedY;
-						int projectionInput;
-						uint32_t projectionHigh;
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						if (viewX < 0) {
-							projectionInput = -viewX;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedX = -projectionInput;
-							}
-						} else if (viewX > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewX >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewX << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedX = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedX = 0x7fffff00;
-							}
-						}
-
-						if (viewY < 0) {
-							projectionInput = -viewY;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedY = -projectionInput;
-							}
-						} else if (viewY > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewY >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewY << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedY = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedY = 0x7fffff00;
-							}
-						}
-
-						Backdrop_DrawModelTexQuadAtScreen(
-							(uint16_t)objectType, g_flightVpCenterX + projectedX,
-							g_flightVpHeight - projectedY - g_projOffsetY - g_flightVpCenterY, angle,
-							screenScale);
+						Backdrop_ProjectAndDrawScreenQuad(
+							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
+							angle, objectType, screenScale);
 					}
 				}
 				break;
@@ -2710,58 +2466,10 @@ void Backdrop_RenderCurrentRegion(void) {
 						record->viewDirQ20.z = TRANSFM2_CamMatDotRow2(worldX, worldY, worldZ);
 					}
 					if (g_useHardware3D) {
-						int corners[12];
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						curTexLevel = g_objectTypes[(uint16_t)objectType].curTexLevel;
-						if ((g_objectTypes[(uint16_t)objectType].assetFlags &
-							 (OBJECT_TYPE_ASSET_TEXTURE_DRAW | OBJECT_TYPE_ASSET_TEXTURE_READY)) != 0 &&
-							curTexLevel != NULL) {
-							halfHeightPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->height, screenScale);
-							halfWidthPixels =
-								Backdrop_ComputeTextureAxisExtent(curTexLevel->width, screenScale);
-
-							halfWidthAxisX = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisX);
-							halfWidthAxisY = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisY);
-							halfWidthAxisZ = Backdrop_ScaleAxisComponent(halfWidthPixels, halfWidthAxisZ);
-							halfHeightAxisX = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisX);
-							halfHeightAxisY = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisY);
-							halfHeightAxisZ = Backdrop_ScaleAxisComponent(halfHeightPixels, halfHeightAxisZ);
-
-							corner = corners;
-							cornerCount = 4;
-							do {
-								corner[0] = viewX;
-								corner[1] = viewY;
-								corner[2] = viewZ;
-								corner += 3;
-							} while (--cornerCount != 0);
-
-							corners[0] += halfHeightAxisX + halfWidthAxisX;
-							corners[1] += halfWidthAxisY + halfHeightAxisY;
-							corners[2] += halfWidthAxisZ + halfHeightAxisZ;
-							corners[3] += halfHeightAxisX - halfWidthAxisX;
-							corners[4] += halfHeightAxisY - halfWidthAxisY;
-							corners[5] += halfHeightAxisZ - halfWidthAxisZ;
-							corners[6] -= halfHeightAxisX + halfWidthAxisX;
-							corners[7] -= halfWidthAxisY + halfHeightAxisY;
-							corners[8] -= halfWidthAxisZ + halfHeightAxisZ;
-							corners[9] += halfWidthAxisX - halfHeightAxisX;
-							corners[10] += halfWidthAxisY - halfHeightAxisY;
-							corners[11] += halfWidthAxisZ - halfHeightAxisZ;
-
-							quadDrawFlags = 0x612;
-							if (g_bilinearEnabled) {
-								quadDrawFlags = 0x792;
-							}
-
-							curTexLevel->argbColor = -1;
-							RenderQuad_DrawTextured3D(corners, curTexLevel, quadDrawFlags);
-						}
+						Backdrop_DrawHardwareAxisQuad(
+							objectType, record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9,
+							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
+							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
 						Backdrop_ProjectAndDrawScreenQuad(
 							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
@@ -2799,87 +2507,9 @@ void Backdrop_RenderCurrentRegion(void) {
 							record->viewDirQ20.z >> 9, halfWidthAxisX, halfWidthAxisY, halfWidthAxisZ,
 							halfHeightAxisX, halfHeightAxisY, halfHeightAxisZ, screenScale);
 					} else {
-						int projectedX;
-						int projectedY;
-						int projectionInput;
-						uint32_t projectionHigh;
-
-						viewX = record->viewDirQ20.x >> 9;
-						viewY = record->viewDirQ20.y >> 9;
-						viewZ = record->viewDirQ20.z >> 9;
-
-						if (viewX < 0) {
-							projectionInput = -viewX;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedX = -projectionInput;
-							}
-						} else if (viewX > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewX >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewX << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedX = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedX = 0x7fffff00;
-							}
-						}
-
-						if (viewY < 0) {
-							projectionInput = -viewY;
-							if (projectionInput > viewZ) {
-								break;
-							} else {
-								projectionHigh = (uint32_t)projectionInput >> (32 - perspShift);
-								projectionInput = (int)((uint32_t)projectionInput << perspShift);
-								projectionInput += g_projScaleHalfInt;
-								if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-									++projectionHigh;
-								}
-								if (projectionHigh < (uint32_t)viewZ) {
-									projectionInput = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-								} else {
-									projectionInput = 0x7fffff00;
-								}
-								projectedY = -projectionInput;
-							}
-						} else if (viewY > viewZ) {
-							break;
-						} else {
-							projectionHigh = (uint32_t)viewY >> (32 - perspShift);
-							projectionInput = (int)((uint32_t)viewY << perspShift);
-							projectionInput += g_projScaleHalfInt;
-							if ((uint32_t)projectionInput < (uint32_t)g_projScaleHalfInt) {
-								++projectionHigh;
-							}
-							if (projectionHigh < (uint32_t)viewZ) {
-								projectedY = (int)((uint32_t)projectionInput / (uint32_t)viewZ);
-							} else {
-								projectedY = 0x7fffff00;
-							}
-						}
-
-						Backdrop_DrawModelTexQuadAtScreen(
-							(uint16_t)objectType, g_flightVpCenterX + projectedX,
-							g_flightVpHeight - projectedY - g_projOffsetY - g_flightVpCenterY, angle,
-							screenScale);
+						Backdrop_ProjectAndDrawScreenQuad(
+							record->viewDirQ20.x >> 9, record->viewDirQ20.y >> 9, record->viewDirQ20.z >> 9,
+							angle, objectType, screenScale);
 					}
 				}
 				break;

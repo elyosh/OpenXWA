@@ -1821,10 +1821,6 @@ void EngineGlow_ExtrudeQuadAlongViewNormal(int* viewQuad, const int* lookAxisVie
 	}
 }
 
-static __inline int EngineGlow_MeshRotationAngleQ16(unsigned char meshRotation) {
-	return (int16_t)((uint16_t)(unsigned char)-meshRotation << 8);
-}
-
 // FUNCTION: XWA 0x42DB60
 int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* glow, unsigned char meshIdx,
 									  int* outViewQuad, float scale) {
@@ -1858,9 +1854,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)glow->position.z;
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 
@@ -1898,9 +1893,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->lookAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
@@ -1914,9 +1908,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->rightAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
@@ -1930,9 +1923,8 @@ int16_t EngineGlow_BuildProjectedQuad(unsigned int objIdx, const OptEngineGlow* 
 	positionZ = (int)(glow->upAxis.z * 32767.0);
 	g_rotatedZ = positionZ;
 	if (meshRotation) {
-		ModelMesh_ApplyAnimatedMeshRotationToPoint(
-			(int16_t)EngineGlow_MeshRotationAngleQ16((unsigned char)meshRotation),
-			(uint16_t)objectTypeForMesh, meshIdx, g_rotatedX, g_rotatedY, positionZ);
+		ModelMesh_ApplyAnimatedMeshRotationToPoint((uint8_t)-meshRotation << 8, (uint16_t)objectTypeForMesh,
+												   meshIdx, g_rotatedX, g_rotatedY, positionZ);
 		positionZ = g_rotatedZ;
 	}
 	pai_RotateLocalVectorToWorldScratchMaybeStatic(&g_objectTable[objIdx], g_rotatedX, positionZ,
