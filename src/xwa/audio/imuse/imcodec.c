@@ -168,18 +168,6 @@ typedef struct IM_SOUND_PACKED ImAiffCommonChunk {
 #endif
 #undef IM_SOUND_PACKED
 
-static void ImWriteLE32(char* p, unsigned int value) {
-	p[0] = (char)(value & 0xff);
-	p[1] = (char)((value >> 8) & 0xff);
-	p[2] = (char)((value >> 16) & 0xff);
-	p[3] = (char)((value >> 24) & 0xff);
-}
-
-static void ImWriteLE16(char* p, unsigned int value) {
-	p[0] = (char)(value & 0xff);
-	p[1] = (char)((value >> 8) & 0xff);
-}
-
 // FUNCTION: XWA 0x587700
 char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPerSample, int* pChannels,
 						 int* pField6, int* pDataSize, void** pSyncData, int* pSyncSize) {
@@ -765,96 +753,129 @@ static const unsigned char g_imMapTemplate1[10] = { 0x40, 0x0d, 0xac, 0x44, 0, 0
 // GLOBAL: XWA 0x5ABC00
 static const unsigned char g_imMapTemplate2[10] = { 0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0 };
 
+/* The exe has a copy of this code, with its own local variable, for every value that
+   ImBuildMap writes, so these were macros. */
+#define IM_PUT_LE32(p, value)                                                                                \
+	{                                                                                                        \
+		unsigned int put = (value);                                                                          \
+		*(unsigned int*)(p) = put;                                                                           \
+		(p) += 4;                                                                                            \
+	}
+#define IM_PUT_LE16(p, value)                                                                                \
+	{                                                                                                        \
+		unsigned short put = (unsigned short)(value);                                                        \
+		*(unsigned short*)(p) = put;                                                                         \
+		(p) += 2;                                                                                            \
+	}
+#define IM_PUT_BE32(p, value)                                                                                \
+	{                                                                                                        \
+		unsigned int put = (value);                                                                          \
+		put = (put >> 24) | ((put >> 8) & 0xFF00) | ((put & 0xFF00) << 8) | (put << 24);                     \
+		*(unsigned int*)(p) = put;                                                                           \
+		(p) += 4;                                                                                            \
+	}
+#define IM_PUT_BE16(p, value)                                                                                \
+	{                                                                                                        \
+		unsigned short put = (unsigned short)(value);                                                        \
+		put = (unsigned short)(((put & 0xFF) << 8) | (put >> 8));                                            \
+		*(unsigned short*)(p) = put;                                                                         \
+		(p) += 2;                                                                                            \
+	}
+
 // FUNCTION: XWA 0x587D9D
 int ImBuildMap(void* dst, int formatType, unsigned int sampleRate, unsigned int bitsPerSample,
 			   unsigned int channels, unsigned int dataSize, void* syncChunk) {
 	char* out;
 	unsigned int syncSize;
-	unsigned int frameCount;
 
 	out = (char*)dst;
 	switch (formatType) {
-		case 1:
-			memcpy(out, "iMUS", 4u);
-			ImWriteBE32((unsigned char*)out + 4, (int)(dataSize + 80));
-			memcpy(out + 8, "MAP ", 4u);
-			ImWriteBE32((unsigned char*)out + 12, 56);
-			memcpy(out + 16, "FRMT", 4u);
-			ImWriteBE32((unsigned char*)out + 20, 20);
-			ImWriteBE32((unsigned char*)out + 24, 80);
-			ImWriteBE32((unsigned char*)out + 28, 0);
-			ImWriteBE32((unsigned char*)out + 32, (int)bitsPerSample);
-			ImWriteBE32((unsigned char*)out + 36, (int)sampleRate);
-			ImWriteBE32((unsigned char*)out + 40, (int)channels);
-			memcpy(out + 44, "REGN", 4u);
-			ImWriteBE32((unsigned char*)out + 48, 8);
-			ImWriteBE32((unsigned char*)out + 52, 80);
-			ImWriteBE32((unsigned char*)out + 56, (int)dataSize);
-			memcpy(out + 60, "STOP", 4u);
-			ImWriteBE32((unsigned char*)out + 64, 4);
-			ImWriteBE32((unsigned char*)out + 68, (int)(dataSize + 80));
-			memcpy(out + 72, "DATA", 4u);
-			ImWriteBE32((unsigned char*)out + 76, (int)dataSize);
-			out += 80;
-			break;
-
 		case 3:
 			syncSize = 0;
 			if (syncChunk) {
-				syncSize = 4u * ((const unsigned int*)syncChunk)[1] + 16u;
+				syncSize = 4 * ((unsigned int*)syncChunk)[1] + 16;
 			}
-
-			memcpy(out, "RIFF", 4u);
-			ImWriteLE32(out + 4, dataSize + syncSize + 36u);
-			memcpy(out + 8, "WAVEfmt ", 8u);
-			ImWriteLE32(out + 16, 16u);
-			ImWriteLE16(out + 20, 1u);
-			ImWriteLE16(out + 22, channels);
-			ImWriteLE32(out + 24, sampleRate);
-			ImWriteLE32(out + 28, channels * (bitsPerSample >> 3) * sampleRate);
-			ImWriteLE16(out + 32, channels * (bitsPerSample >> 3));
-			ImWriteLE16(out + 34, channels);
-			out += 36;
-
+			memcpy(out, "RIFF", 4);
+			out += 4;
+			IM_PUT_LE32(out, dataSize + syncSize + 36);
+			memcpy(out, "WAVEfmt ", 8);
+			out += 8;
+			IM_PUT_LE32(out, 16);
+			IM_PUT_LE16(out, 1);
+			IM_PUT_LE16(out, channels);
+			IM_PUT_LE32(out, sampleRate);
+			IM_PUT_LE32(out, sampleRate * (bitsPerSample >> 3) * channels);
+			IM_PUT_LE16(out, (bitsPerSample >> 3) * channels);
+			IM_PUT_LE16(out, bitsPerSample);
 			if (syncSize) {
-				memcpy(out, "sync", 4u);
-				ImWriteLE32(out + 4, syncSize - 8u);
-				memcpy(out + 8, syncChunk, (size_t)(syncSize - 8u));
-				out = (char*)dst + syncSize + 36u;
+				syncSize -= 8;
+				memcpy(out, "sync", 4);
+				out += 4;
+				IM_PUT_LE32(out, syncSize);
+				memcpy(out, syncChunk, syncSize);
+				out += syncSize;
 			}
+			memcpy(out, "data", 4);
+			out += 4;
+			IM_PUT_LE32(out, dataSize);
+			break;
 
-			memcpy(out, "data", 4u);
+		case 1:
+			memcpy(out, "iMUS", 4);
 			out += 4;
-			ImWriteLE32(out, dataSize);
+			IM_PUT_BE32(out, dataSize + 80);
+			memcpy(out, "MAP ", 4);
 			out += 4;
+			IM_PUT_BE32(out, 56);
+			memcpy(out, "FRMT", 4);
+			out += 4;
+			IM_PUT_BE32(out, 20);
+			IM_PUT_BE32(out, 80);
+			IM_PUT_BE32(out, 0);
+			IM_PUT_BE32(out, bitsPerSample);
+			IM_PUT_BE32(out, sampleRate);
+			IM_PUT_BE32(out, channels);
+			memcpy(out, "REGN", 4);
+			out += 4;
+			IM_PUT_BE32(out, 8);
+			IM_PUT_BE32(out, 80);
+			IM_PUT_BE32(out, dataSize);
+			memcpy(out, "STOP", 4);
+			out += 4;
+			IM_PUT_BE32(out, 4);
+			IM_PUT_BE32(out, dataSize + 80);
+			memcpy(out, "DATA", 4);
+			out += 4;
+			IM_PUT_BE32(out, dataSize);
 			break;
 
 		case 5:
-			memcpy(out, "FORM", 4u);
-			ImWriteBE32((unsigned char*)out + 4, (int)(dataSize + 54));
-			memcpy(out + 8, "AIFFCOMM", 8u);
-			ImWriteBE32((unsigned char*)out + 16, 18);
-			out[20] = (char)((channels >> 8) & 0xff);
-			out[21] = (char)(channels & 0xff);
-			frameCount = dataSize / (channels * (bitsPerSample >> 3));
-			ImWriteBE32((unsigned char*)out + 22, (int)frameCount);
-			out[26] = (char)((bitsPerSample >> 8) & 0xff);
-			out[27] = (char)(bitsPerSample & 0xff);
-			if (sampleRate == 11025) {
-				memcpy(out + 28, g_imMapTemplate0, 10u);
-			} else if (sampleRate == 44100) {
-				memcpy(out + 28, g_imMapTemplate2, 10u);
-			} else {
-				memcpy(out + 28, g_imMapTemplate1, 10u);
+			memcpy(out, "FORM", 4);
+			out += 4;
+			IM_PUT_BE32(out, dataSize + 54);
+			memcpy(out, "AIFFCOMM", 8);
+			out += 8;
+			IM_PUT_BE32(out, 18);
+			IM_PUT_BE16(out, channels);
+			IM_PUT_BE32(out, dataSize / ((bitsPerSample >> 3) * channels));
+			IM_PUT_BE16(out, bitsPerSample);
+			switch (sampleRate) {
+				case 11025:
+					memcpy(out, g_imMapTemplate0, 10);
+					break;
+				case 44100:
+					memcpy(out, g_imMapTemplate2, 10);
+					break;
+				default:
+					memcpy(out, g_imMapTemplate1, 10);
+					break;
 			}
-			memcpy(out + 38, "SSND", 4u);
-			ImWriteBE32((unsigned char*)out + 42, (int)(dataSize + 8));
-			ImWriteBE32((unsigned char*)out + 46, 0);
-			ImWriteBE32((unsigned char*)out + 50, 0);
-			out += 54;
-			break;
-
-		default:
+			out += 10;
+			memcpy(out, "SSND", 4);
+			out += 4;
+			IM_PUT_BE32(out, dataSize + 8);
+			IM_PUT_BE32(out, 0);
+			IM_PUT_BE32(out, 0);
 			break;
 	}
 
@@ -990,90 +1011,66 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 	return (unsigned int)(out - dst);
 }
 
-static int ImVimaAbsBitCount(int sample) {
-	int bits;
-
-	if (sample < 0) {
-		sample = -sample;
-	}
-	bits = 1;
-	while (sample) {
-		sample >>= 1;
-		++bits;
-	}
-	return bits;
-}
-
-static int ImVimaClampStatsSample(int sample) {
-	if (sample < -32767) {
-		return -32767;
-	}
-	if (sample > 32767) {
-		return 32767;
-	}
-	return sample;
-}
-
-static unsigned char* ImVimaWriteStatsSample(unsigned char* out, int quantized) {
-	if (quantized <= 127 && quantized >= -127) {
-		*out++ = (unsigned char)quantized;
-	} else {
-		*out++ = 0x80;
-		*out++ = (unsigned char)(quantized >> 8);
-		*out++ = (unsigned char)quantized;
-	}
-	return out;
-}
-
 // FUNCTION: XWA 0x589F93
 int ImVimaEncodeStats(unsigned char* dst, int16_t* samples, int byteCount, FILE* statsFile) {
 	int leftHist[17];
 	int rightHist[17];
-	int sampleWords;
+	unsigned char* out;
+	int16_t* src;
 	int i;
+	int bits;
+	int value;
 	int leftShift;
 	int rightShift;
-	int budget;
 	int leftSaved;
 	int rightSaved;
 	int useLeft;
 	int leftRound;
 	int rightRound;
-	unsigned char* out;
-	int16_t* src;
-	int sample;
-	int adjusted;
-	int quantized;
-	int decoded;
+	int left;
 	int right;
-	int totalBytes;
+	int leftDecoded;
+	int rightDecoded;
 
 	out = dst;
-	sampleWords = byteCount >> 1;
+	byteCount >>= 1;
 	for (i = 0; i < 17; ++i) {
 		rightHist[i] = 0;
 		leftHist[i] = 0;
 	}
 
-	src = samples;
-	for (i = 0; i < sampleWords; i += 2) {
-		++leftHist[ImVimaAbsBitCount(*src++)];
-		++rightHist[ImVimaAbsBitCount(*src++)];
+	for (i = 0, src = samples; i < byteCount; i += 2) {
+		value = *src++;
+		value = value < 0 ? -value : value;
+		for (bits = 1; value; value >>= 1, ++bits) {
+		}
+		++leftHist[bits];
+
+		value = *src++;
+		value = value < 0 ? -value : value;
+		for (bits = 1; value; value >>= 1, ++bits) {
+		}
+		++rightHist[bits];
 	}
 
-	rightShift = 8;
-	for (leftShift = 8; leftShift > 0 && !leftHist[leftShift + 8]; --leftShift) {
+	leftShift = rightShift = 8;
+	while (leftShift > 0 && !leftHist[leftShift + 8]) {
+		--leftShift;
 	}
 	while (rightShift > 0 && !rightHist[rightShift + 8]) {
 		--rightShift;
 	}
 
-	budget = 192;
-	rightSaved = 0;
-	leftSaved = 0;
-	while (budget) {
+	/* value counts the free escape slots here */
+	value = 192;
+	leftSaved = rightSaved = 0;
+	while (value) {
 		if (leftShift > 0 && rightShift > 0) {
-			useLeft = leftHist[leftShift + 8] < rightHist[rightShift + 8];
+			if (leftHist[leftShift + 8] < rightHist[rightShift + 8]) {
+				useLeft = 1;
+			} else {
+				useLeft = 0;
+			}
 		} else if (leftShift > 0) {
 			useLeft = 1;
 		} else if (rightShift > 0) {
@@ -1083,24 +1080,24 @@ int ImVimaEncodeStats(unsigned char* dst, int16_t* samples, int byteCount, FILE*
 		}
 
 		if (useLeft) {
-			if (leftHist[leftShift + 8] > budget) {
+			if (leftHist[leftShift + 8] > value) {
 				break;
 			}
-			budget -= leftHist[leftShift + 8];
+			value -= leftHist[leftShift + 8];
 			--leftShift;
 			++leftSaved;
 		} else {
-			if (rightHist[rightShift + 8] > budget) {
+			if (rightHist[rightShift + 8] > value) {
 				break;
 			}
-			budget -= rightHist[rightShift + 8];
+			value -= rightHist[rightShift + 8];
 			--rightShift;
 			++rightSaved;
 		}
 	}
 
-	leftRound = leftShift ? (1 << (leftShift - 1)) : 0;
-	rightRound = rightShift ? (1 << (rightShift - 1)) : 0;
+	leftRound = leftShift ? 1 << (leftShift - 1) : 0;
+	rightRound = rightShift ? 1 << (rightShift - 1) : 0;
 
 	if (statsFile) {
 		fprintf(statsFile, "L = %4d:", leftShift);
@@ -1113,96 +1110,100 @@ int ImVimaEncodeStats(unsigned char* dst, int16_t* samples, int byteCount, FILE*
 			fprintf(statsFile, "%4d,", rightHist[i]);
 		}
 		fprintf(statsFile, "%4d\n", rightHist[16]);
-		fprintf(statsFile, "%d escape slots used, %dL/%dR bits saved\n\n", 192 - budget, leftSaved,
+		fprintf(statsFile, "%d escape slots used, %dL/%dR bits saved\n\n", 192 - value, leftSaved,
 				rightSaved);
 	}
 
+	/* two bytes for the size, which is filled in at the end */
 	*out = 0;
 	*out++ = 0;
-	*++out = (unsigned char)(rightShift + 16 * leftShift);
 	++out;
+	*out++ = (unsigned char)((leftShift << 4) + rightShift);
 
-	src = samples;
-	for (i = 0; i < sampleWords; i += 2) {
-		sample = *src++;
-		adjusted = sample < 0 ? sample - leftRound : sample + leftRound;
-		adjusted = ImVimaClampStatsSample(adjusted);
-		quantized = adjusted >> leftShift;
-		decoded = quantized << leftShift;
-		out = ImVimaWriteStatsSample(out, quantized);
-		(void)(sample - decoded);
+	for (i = 0, src = samples; i < byteCount; i += 2) {
+		left = *src++;
+		value = left;
+		value = value < 0 ? value - leftRound : value + leftRound;
+		value = value < -32767 ? -32767 : value;
+		value = value > 32767 ? 32767 : value;
+		value >>= leftShift;
+		leftDecoded = value << leftShift;
+		if (value > 127 || value < -127) {
+			*out++ = 0x80;
+			*out++ = (unsigned char)(leftDecoded >> 8);
+			*out++ = (unsigned char)leftDecoded;
+		} else {
+			*out++ = (unsigned char)value;
+		}
 
 		right = *src++;
-		adjusted = right < 0 ? right - rightRound : right + rightRound;
-		adjusted = ImVimaClampStatsSample(adjusted);
-		quantized = adjusted >> rightShift;
-		decoded = quantized << rightShift;
-		out = ImVimaWriteStatsSample(out, quantized);
-		(void)(right - decoded);
+		value = right;
+		value = value < 0 ? value - rightRound : value + rightRound;
+		value = value < -32767 ? -32767 : value;
+		value = value > 32767 ? 32767 : value;
+		value >>= rightShift;
+		rightDecoded = value << rightShift;
+		if (value > 127 || value < -127) {
+			*out++ = 0x80;
+			*out++ = (unsigned char)(rightDecoded >> 8);
+			*out++ = (unsigned char)rightDecoded;
+		} else {
+			*out++ = (unsigned char)value;
+		}
 	}
 
-	totalBytes = (int)(out - dst);
-	dst[0] = (unsigned char)((totalBytes - 2) >> 8);
-	dst[1] = (unsigned char)(totalBytes - 2);
-	return totalBytes;
-}
-
-static void ImWriteBE16(unsigned char* p, int value) {
-	p[0] = (unsigned char)((value >> 8) & 0xff);
-	p[1] = (unsigned char)(value & 0xff);
+	value = (int)(out - dst);
+	out = dst;
+	*out++ = (unsigned char)((value - 2) >> 8);
+	*out++ = (unsigned char)(value - 2);
+	return value;
 }
 
 // FUNCTION: XWA 0x588771
 unsigned int ImVimaEncode(ImVimaState* state, unsigned char* dst, int16_t* samples, unsigned int byteCount,
 						  unsigned int channelCount) {
+	unsigned char* start;
 	unsigned int chunkSize;
-	unsigned char* out;
-	unsigned int encodeChannels;
 
-	out = dst;
-	if (channelCount <= 2) {
-		*out++ = 0xe4;
-		*out++ = 0x11;
-		*out++ = 0x11;
-		*out++ = 0x64;
-		*out++ = 0x22;
-		*out++ = 0x22;
-		*out++ = 'W';
-		*out++ = 'V';
-		*out++ = 'S';
-		*out++ = 'M';
-
+	if (channelCount > 2) {
+		channelCount -= 2;
+		*dst++ = (unsigned char)(channelCount > 1 ? ~state->stepIndex[0] : state->stepIndex[0]);
+		*(uint16_t*)dst =
+			(uint16_t)((((uint16_t)state->predictor[0] & 0xFF) << 8) | ((uint16_t)state->predictor[0] >> 8));
+		dst += 2;
+		if (channelCount > 1) {
+			*dst++ = (unsigned char)state->stepIndex[1];
+			*(uint16_t*)dst = (uint16_t)((((uint16_t)state->predictor[1] & 0xFF) << 8) |
+										 ((uint16_t)state->predictor[1] >> 8));
+			dst += 2;
+		}
+		return channelCount * 3 +
+			   ImVimaEncodeBlock(state, dst, samples, byteCount / (channelCount * 2), channelCount, 1, 1);
+	} else {
+		start = dst;
+		*dst++ = 0xE4;
+		*dst++ = 0x11;
+		*dst++ = 0x11;
+		*dst++ = 0x64;
+		*dst++ = 0x22;
+		*dst++ = 0x22;
+		*dst++ = 'W';
+		*dst++ = 'V';
+		*dst++ = 'S';
+		*dst++ = 'M';
 		while (byteCount) {
 			chunkSize = 4096;
-			if (byteCount <= 4096) {
+			if (byteCount > 4096) {
+				byteCount -= 4096;
+			} else {
 				chunkSize = byteCount;
 				byteCount = 0;
-			} else {
-				byteCount -= 4096;
 			}
-			out += ImVimaEncodeStats(out, samples, (int)chunkSize, NULL);
+			dst += ImVimaEncodeStats(dst, samples, chunkSize, NULL);
 			samples += 2048;
 		}
-		return (unsigned int)(out + 10 - dst);
+		return (unsigned int)(dst + 10 - start);
 	}
-
-	encodeChannels = channelCount - 2;
-	if (encodeChannels > 1) {
-		*out++ = (unsigned char)~state->stepIndex[0];
-	} else {
-		*out++ = (unsigned char)state->stepIndex[0];
-	}
-	ImWriteBE16(out, state->predictor[0]);
-	out += 2;
-
-	if (encodeChannels > 1) {
-		*out++ = (unsigned char)state->stepIndex[1];
-		ImWriteBE16(out, state->predictor[1]);
-		out += 2;
-	}
-
-	return ImVimaEncodeBlock(state, out, samples, byteCount / (2 * encodeChannels), encodeChannels, 1, 1) +
-		   3 * encodeChannels;
 }
 
 // FUNCTION: XWA 0x58A622
