@@ -7,16 +7,22 @@
 
 #include "xwa/assets/model_texture.h"
 #include "xwa/audio/cd_audio.h"
+#include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_draw.h"
+#include "xwa/frontend/frontend_file_stream.h"
 #include "xwa/frontend/frontend_image.h"
+#include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
+#include "xwa/frontend/net_transport.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
+#include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
+#include "xwa/util/time.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
@@ -1308,9 +1314,132 @@ int FrontendDisplay_SetFrameRate(int fps) {
 	return g_frontState.frameIntervalMs;
 }
 
-/* Matches the clears in FrontendDisplay_RunMainLoop @ 0x53E760 and
-   FrontendDisplay_RunFrame @ 0x53FD00 after the active screen update runs. */
-void FrontendDisplay_ClearReactivatedFlag(void) { g_frontState.frontendDisplayReactivated = 0; }
+#ifndef XWA_MODERN
+/* Waits for the time of the next frame, shows the last frame, then draws the
+   new one. Returns 1 when the screen is done, 2 when the window has closed, and
+   0 otherwise. The port runs its frames in xwa_runtime. */
+// FUNCTION: XWA 0x53FD00
+int FrontendDisplay_RunFrame(void) {
+	FrontendScreenExitFn exitFn;
+	MSG message;
+	int lastTick;
+	int tick;
+	int framePresented;
+	int result;
+
+	framePresented = 0;
+	lastTick = GetTickCount();
+	while (1) {
+		if (g_frontState.appActive) {
+			if (framePresented) {
+				break;
+			}
+
+			FrontendFileStream_ServiceSlots();
+			if (PeekMessageA(&message, NULL, 0, 0, 0)) {
+				if (g_configRestrictedOptionsModalActive) {
+					if (message.message != WM_ACTIVATEAPP && message.message != WM_KILLFOCUS &&
+						message.message != WM_ACTIVATE && message.message != WM_CANCELMODE &&
+						message.message != WM_NCACTIVATE && message.message != WM_MOUSEACTIVATE) {
+						if (!GetMessageA(&message, NULL, 0, 0)) {
+							return 2;
+						}
+						TranslateMessage(&message);
+						DispatchMessageA(&message);
+					} else {
+						PeekMessageA(&message, NULL, 0, 0, PM_REMOVE);
+					}
+				} else {
+					if (!GetMessageA(&message, NULL, 0, 0)) {
+						return 2;
+					}
+					TranslateMessage(&message);
+					DispatchMessageA(&message);
+				}
+			} else {
+				tick = GetTickCount();
+				if (tick - lastTick >= g_frontState.frameIntervalMs) {
+					lastTick = tick;
+					FrontendDisplay_PresentFrame();
+					g_frontState.dirtyRectCount = 0;
+					g_frontState.dirtyRectOverflow = 0;
+					framePresented = 1;
+					Joystick_UpdateState(0);
+					Joystick_UpdateState(1);
+				}
+			}
+		} else {
+			if (g_configRestrictedOptionsModalActive && GetForegroundWindow() != g_frontState.hWnd) {
+				SetForegroundWindow(g_frontState.hWnd);
+			}
+			if (PeekMessageA(&message, NULL, 0, 0, 0)) {
+				if (g_configRestrictedOptionsModalActive) {
+					if (!GetMessageA(&message, NULL, 0, 0)) {
+						return 2;
+					}
+					TranslateMessage(&message);
+					DispatchMessageA(&message);
+				} else {
+					if (!GetMessageA(&message, NULL, 0, 0)) {
+						return 2;
+					}
+					TranslateMessage(&message);
+					DispatchMessageA(&message);
+				}
+			}
+		}
+	}
+
+	if (g_frontState.glyphScratchTtl) {
+		memset(g_frontState.glyphScratchBuffer, 0, sizeof(g_frontState.glyphScratchBuffer));
+	}
+	g_frontState.cursorLabelText[0] = '\0';
+	Net_PumpIncomingPackets();
+	DebugPrintf();
+	Music_Update();
+	if (g_frontState.screenStates[g_frontState.screenStackTop].updateFn != NULL) {
+		GetKeyboardState(g_frontState.keyState);
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+		exitFn = g_frontState.screenStates[g_frontState.screenStackTop].exitFn;
+		result = g_frontState.screenStates[g_frontState.screenStackTop].updateFn(g_frontState.frameCounter);
+		if (g_frontState.screenCallbacksDirty == 1 || result == 1) {
+			g_frontState.screenCallbacksDirty = 0;
+			if (exitFn != NULL) {
+				exitFn(g_frontState.frameCounter);
+			}
+		}
+		FrontendDisplay_UnlockBackBuffer();
+		g_frontState.frontendDisplayReactivated = 0;
+		if (g_frontState.cursorVisible == 1) {
+			FrontendCursor_Draw();
+		}
+
+		memset(&g_frontState.joystickButtonReleased[0], 0, 32);
+		memset(&g_frontState.joystickButtonReleased[32], 0, 32);
+		++g_frontState.frameCounter;
+		if (result == 1) {
+			return 1;
+		}
+
+		if (g_frontState.glyphScratchTtl) {
+			--g_frontState.glyphScratchTtl;
+		}
+		g_frontState.mouseClickLatch.leftClick = 0;
+		g_frontState.mouseClickLatch.rightClick = 0;
+		g_frontState.mouseClickLatch.leftDblClick = 0;
+		g_frontState.mouseClickLatch.rightDblClick = 0;
+		if (g_frontState.cdAudioCurrentTrack && GetTickCount() > g_frontState.cdAudioTrackEndTick) {
+			if (g_frontState.cdAudioLoopCurrentTrack) {
+				CDAudio_PlayTrackFromTime(g_frontState.cdAudioCurrentTrack, 0, 0);
+			} else {
+				g_frontState.cdAudioPlaybackComplete = 1;
+			}
+		}
+	}
+
+	return 0;
+}
+#endif
 
 // FUNCTION: XWA 0x53F810
 int FrontendDisplay_GetFrameCounter(void) { return g_frontState.frameCounter; }

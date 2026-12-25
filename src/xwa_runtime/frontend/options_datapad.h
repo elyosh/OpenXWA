@@ -31,6 +31,13 @@ void XwaOptionsDatapad_UpdateOptionsWindow(void);
 int XwaOptionsDatapad_PlayCutscene(int row);
 int XwaOptionsDatapad_ContinueCutscene(void);
 
+/* The part of Frontend_HandleEscapeQuit @ 0x529330 that opens the datapad when
+ * the player presses Escape. The datapad runs over several ticks, so the screen
+ * calls this on each frame. Returns 1 when the player quits the game in the
+ * datapad. When the player switched to another pilot instead, it goes to the
+ * concourse. */
+int XwaOptionsDatapad_UpdateEscape(void);
+
 #ifdef __cplusplus
 }
 #endif

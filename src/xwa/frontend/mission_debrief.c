@@ -4,6 +4,7 @@
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/awards.h"
 #include "xwa_runtime/frontend/concourse_layout.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/models/craft_names.h"
 #endif
 
@@ -903,14 +904,14 @@ int MissionDebrief_Update(int frameCounter) {
 															(void*)FrontendString_Get(STR_FLY_AGAIN),
 															g_colorPaleBlue, g_colorLightBlue, 7, "flysound");
 #ifdef XWA_MODERN
-			if (result || FrontendDialog_ConfirmClickPending(FRONTEND_CONFIRM_CLICK_FLY_AGAIN)) {
+			if (result || XwaModalDialog_ConfirmClickPending(XWA_CONFIRM_CLICK_FLY_AGAIN)) {
 #else
 			if (result) {
 #endif
 				if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 					if (g_pilotData.campaignMode && g_missionOutcome) {
 #ifdef XWA_MODERN
-						result = FrontendDialog_ConfirmClick(FRONTEND_CONFIRM_CLICK_FLY_AGAIN, result, NULL,
+						result = XwaModalDialog_ConfirmClick(XWA_CONFIRM_CLICK_FLY_AGAIN, result, NULL,
 															 FrontendString_Get(STR_DEBRIEF_REFLY_CONFIRM1),
 															 FrontendString_Get(STR_DEBRIEF_REFLY_CONFIRM2),
 															 FrontendString_Get(STR_DEBRIEF_REFLY_CONFIRM3),
@@ -980,8 +981,8 @@ int MissionDebrief_Update(int frameCounter) {
 						(void*)FrontendString_Get(STR_DISCONNECT_FROM_GAME_SESSION), g_colorPaleBlue,
 						g_colorLightBlue, 8, "buttonsound");
 #ifdef XWA_MODERN
-					result = FrontendDialog_ConfirmClick(
-						FRONTEND_CONFIRM_CLICK_DISCONNECT_DEBRIEF, result, NULL,
+					result = XwaModalDialog_ConfirmClick(
+						XWA_CONFIRM_CLICK_DISCONNECT_DEBRIEF, result, NULL,
 						FrontendString_Get(STR_GAME_IN_PROGRESS1), FrontendString_Get(STR_GAME_IN_PROGRESS2),
 						FrontendString_Get(STR_GAME_IN_PROGRESS3), FrontendString_Get(STR_OKAY),
 						FrontendString_Get(STR_CANCEL));
@@ -1079,7 +1080,7 @@ int MissionDebrief_Update(int frameCounter) {
 					&scratch.rect, "leave", "leave", (void*)FrontendString_Get(STR_MAP_LEAVE_OF_ABSENCE),
 					g_colorPaleBlue, g_colorLightBlue, 6, "buttonsound");
 #ifdef XWA_MODERN
-				if (result || FrontendDialog_ConfirmClickPending(FRONTEND_CONFIRM_CLICK_SKIP_MISSION)) {
+				if (result || XwaModalDialog_ConfirmClickPending(XWA_CONFIRM_CLICK_SKIP_MISSION)) {
 #else
 				if (result) {
 #endif
@@ -2367,11 +2368,11 @@ int MissionDebrief_ConfirmSkipMission(void) {
 #ifdef XWA_MODERN
 	int answered;
 
-	/* The dialog runs over several frames (FrontendDialog_ConfirmClick). The
+	/* The dialog runs over several frames (XwaModalDialog_ConfirmClick). The
 	   first call plays the question and opens the dialog. The call that gets
 	   the answer goes on with the end of the function. */
-	if (FrontendDialog_ConfirmClickPending(FRONTEND_CONFIRM_CLICK_SKIP_MISSION)) {
-		confirmed = FrontendDialog_ConfirmClick(FRONTEND_CONFIRM_CLICK_SKIP_MISSION, 0, &answered, NULL, NULL,
+	if (XwaModalDialog_ConfirmClickPending(XWA_CONFIRM_CLICK_SKIP_MISSION)) {
+		confirmed = XwaModalDialog_ConfirmClick(XWA_CONFIRM_CLICK_SKIP_MISSION, 0, &answered, NULL, NULL,
 												NULL, NULL, NULL);
 		if (!answered) {
 			return 0;
@@ -2396,8 +2397,8 @@ int MissionDebrief_ConfirmSkipMission(void) {
 		FrontendWaveStream_PlayWaveFile(g_frontendScratchBuffer, 0, 0);
 
 #ifdef XWA_MODERN
-		FrontendDialog_ConfirmClick(
-			FRONTEND_CONFIRM_CLICK_SKIP_MISSION, 1, NULL, FrontendString_Get(STR_MAP_LEAVE_MESSAGE_1A),
+		XwaModalDialog_ConfirmClick(
+			XWA_CONFIRM_CLICK_SKIP_MISSION, 1, NULL, FrontendString_Get(STR_MAP_LEAVE_MESSAGE_1A),
 			FrontendString_Get(STR_MAP_LEAVE_MESSAGE_1B), FrontendString_Get(STR_MAP_LEAVE_MESSAGE_1C),
 			FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL));
 #else
@@ -2419,8 +2420,8 @@ int MissionDebrief_ConfirmSkipMission(void) {
 		FrontendWaveStream_PlayWaveFile(g_frontendScratchBuffer, 0, 0);
 
 #ifdef XWA_MODERN
-		FrontendDialog_ConfirmClick(
-			FRONTEND_CONFIRM_CLICK_SKIP_MISSION, 1, NULL, FrontendString_Get(STR_MAP_LEAVE_MESSAGE_2A),
+		XwaModalDialog_ConfirmClick(
+			XWA_CONFIRM_CLICK_SKIP_MISSION, 1, NULL, FrontendString_Get(STR_MAP_LEAVE_MESSAGE_2A),
 			FrontendString_Get(STR_MAP_LEAVE_MESSAGE_2B), FrontendString_Get(STR_MAP_LEAVE_MESSAGE_2C),
 			FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL));
 #else

@@ -23,6 +23,16 @@ typedef struct MEMORYSTATUS {
 	uint32_t dwAvailVirtual;
 } MEMORYSTATUS;
 
+typedef struct MSG {
+	void* hwnd;
+	uint32_t message;
+	uint32_t wParam;
+	int32_t lParam;
+	uint32_t time;
+	int32_t x;
+	int32_t y;
+} MSG;
+
 typedef struct SYSTEMTIME {
 	uint16_t wYear;
 	uint16_t wMonth;
@@ -51,23 +61,39 @@ typedef struct WIN32_FIND_DATAA {
 #define HKEY_LOCAL_MACHINE ((void*)0x80000002)
 #define INVALID_HANDLE_VALUE ((void*)-1)
 #define KEY_READ 0x20019
+#define PM_REMOVE 1
+#define WM_ACTIVATE 0x06
+#define WM_KILLFOCUS 0x08
+#define WM_ACTIVATEAPP 0x1C
+#define WM_CANCELMODE 0x1F
+#define WM_MOUSEACTIVATE 0x21
+#define WM_NCACTIVATE 0x86
 
+__declspec(dllimport) int __stdcall DispatchMessageA(const MSG* message);
 __declspec(dllimport) int __stdcall FindClose(void* findHandle);
 __declspec(dllimport) void* __stdcall FindFirstFileA(const char* fileName, WIN32_FIND_DATAA* findData);
 __declspec(dllimport) int __stdcall FindNextFileA(void* findHandle, WIN32_FIND_DATAA* findData);
 __declspec(dllimport) unsigned int __stdcall GetDriveTypeA(const char* rootPath);
+__declspec(dllimport) void* __stdcall GetForegroundWindow(void);
+__declspec(dllimport) int __stdcall GetKeyboardState(unsigned char* keyState);
 __declspec(dllimport) unsigned int __stdcall GetLogicalDriveStringsA(unsigned int size, char* buffer);
 __declspec(dllimport) void __stdcall GetLocalTime(SYSTEMTIME* systemTime);
+__declspec(dllimport) int __stdcall GetMessageA(MSG* message, void* hwnd, unsigned int filterMin,
+												unsigned int filterMax);
 __declspec(dllimport) void __stdcall GlobalMemoryStatus(MEMORYSTATUS* status);
 __declspec(dllimport) int __stdcall MessageBoxA(void* hwnd, const char* text, const char* caption,
 												unsigned int type);
 __declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
+__declspec(dllimport) int __stdcall PeekMessageA(MSG* message, void* hwnd, unsigned int filterMin,
+												 unsigned int filterMax, unsigned int removeMessage);
 __declspec(dllimport) int __stdcall RegCloseKey(void* key);
 __declspec(dllimport) int __stdcall RegOpenKeyExA(void* key, const char* subKey, unsigned int options,
 												  unsigned int access, void** outKey);
 __declspec(dllimport) int __stdcall RegQueryValueExA(void* key, const char* valueName, void* reserved,
 													 unsigned int* type, char* data, unsigned int* dataSize);
 __declspec(dllimport) int __stdcall SetCursorPos(int x, int y);
+__declspec(dllimport) int __stdcall SetForegroundWindow(void* hwnd);
+__declspec(dllimport) int __stdcall TranslateMessage(const MSG* message);
 __declspec(dllimport) int __stdcall VirtualProtect(void* address, unsigned int size, unsigned int newProtect,
 												   uint32_t* oldProtect);
 __declspec(dllimport) int __cdecl wsprintfA(char* buffer, const char* format, ...);

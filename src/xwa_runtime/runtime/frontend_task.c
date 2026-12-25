@@ -21,6 +21,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/config/game_config_load.h"
+#include "xwa_runtime/frontend/modal_screen.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -42,9 +43,7 @@ static void XwaFrontendTask_SetInitialCallbacks(FrontendScreenUpdateFn updateFn,
 	g_frontState.screenStackTop = 0;
 	g_frontState.screenCallbacksDirty = 0;
 	g_frontState.pendingScreenUpdateFn = 0;
-	g_modalScreenActive = 0;
-	g_modalScreenDepth = 0;
-	g_modalScreenStatus = FRONTEND_SCREEN_MODAL_INACTIVE;
+	XwaModalScreen_Reset();
 	g_frontState.screenStates[0].updateFn = updateFn;
 	g_frontState.screenStates[0].exitFn = exitFn;
 	g_frontState.frameCounter = 0;
@@ -230,7 +229,7 @@ void XwaFrontendTask_ServiceFrameSystems(void) {
 /* Tick-model replacement for the active loop body of original
    FrontendDisplay_RunMainLoop @ 0x53E760. */
 void XwaFrontendTask_Tick(void) {
-	FrontendScreenModalStatus modalStatus;
+	XwaModalScreenStatus modalStatus;
 	uint64_t nowUs;
 	int result;
 
@@ -250,15 +249,15 @@ void XwaFrontendTask_Tick(void) {
 	/* Original RunMainLoop also handled CDAudio resume/track-end work here. CD audio is intentionally
 	   not ported because it is not used by the original game frontend flow. */
 
-	if (FrontendScreen_IsModalActive()) {
-		modalStatus = FrontendScreen_TickModal();
-		if (modalStatus == FRONTEND_SCREEN_MODAL_DONE) {
-			FrontendScreen_EndModal();
-		} else if (modalStatus == FRONTEND_SCREEN_MODAL_QUIT || modalStatus == FRONTEND_SCREEN_MODAL_FAILED) {
+	if (XwaModalScreen_IsActive()) {
+		modalStatus = XwaModalScreen_Tick();
+		if (modalStatus == XWA_MODAL_SCREEN_DONE) {
+			XwaModalScreen_End();
+		} else if (modalStatus == XWA_MODAL_SCREEN_QUIT || modalStatus == XWA_MODAL_SCREEN_FAILED) {
 			g_xwaFrontendShouldQuit = 1;
 		}
 	} else {
-		result = FrontendScreen_RunFrame();
+		result = XwaModalScreen_RunTopScreen();
 		if (result == 1 || result == 2) {
 			g_xwaFrontendShouldQuit = 1;
 		}

@@ -40,8 +40,6 @@ int g_filmNamePromptOverwriteConfirm;
 // GLOBAL: XWA 0x783028
 char g_filmNamePromptName[128];
 
-static int g_filmNamePromptRunActive;
-
 // FUNCTION: XWA 0x541260
 int FilmNamePrompt_Update(int frameCounter) {
 	FrontendRect rect;
@@ -178,28 +176,11 @@ int FilmNamePrompt_Update(int frameCounter) {
 	return 0;
 }
 
+#ifndef XWA_MODERN
+/* The port's version is in xwa_runtime/runtime/flight_modal.c. */
 // FUNCTION: XWA 0x541760
 char* FilmNamePrompt_Run(void) {
-	FrontendScreenModalStatus modalStatus;
-	FrontendRect screenRect;
-
-	if (g_filmNamePromptRunActive) {
-		modalStatus = FrontendScreen_GetModalStatus();
-		if (modalStatus != FRONTEND_SCREEN_MODAL_INACTIVE && modalStatus != FRONTEND_SCREEN_MODAL_DONE) {
-			return 0;
-		}
-
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendDisplay_ClearOffscreenSurface();
-		FrontendDisplay_PresentFrame();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendCursor_FreeResources();
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		g_filmNamePromptRunActive = 0;
-		return g_filmNamePromptName;
-	}
+	FrontendRect rc;
 
 	Keyboard_FlushCharBuffer();
 	FrontendCursor_LoadResources();
@@ -208,19 +189,20 @@ char* FilmNamePrompt_Run(void) {
 	FrontendText_SetGlyphGradientBg(g_colorNearBlack);
 	FrontendSound_LoadList("sfx\\sfx.lst");
 	FrontendCursor_Show();
-	FrontendDraw_RectAssign(&screenRect, 0, 0, 639, 479);
+	FrontendDraw_RectAssign(&rc, 0, 0, 639, 479);
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-	if (!FrontendScreen_BeginModal(FilmNamePrompt_Update, &screenRect)) {
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendCursor_FreeResources();
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		return 0;
-	}
-
-	g_filmNamePromptRunActive = 1;
-	return 0;
+	FrontendScreen_RunModal(FilmNamePrompt_Update, &rc);
+	FrontendCursor_Hide();
+	FrontendDisplay_UnlockBackBuffer();
+	FrontendDisplay_ClearBackBuffer();
+	FrontendDisplay_ClearOffscreenSurface();
+	FrontendDisplay_PresentFrame();
+	FrontendDisplay_ClearBackBuffer();
+	FrontendCursor_FreeResources();
+	FrontendSound_UnloadList("sfx\\sfx.lst");
+	return g_filmNamePromptName;
 }
+#endif
 
 // FUNCTION: XWA 0x4388D0
 int Film_ReadBytes(void* dst, int size) {

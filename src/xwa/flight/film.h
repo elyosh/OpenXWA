@@ -17,7 +17,9 @@ int Film_SeekToEmbeddedMissionData(void);
 int Film_SeekPastEmbeddedMissionData(void);
 int Film_FlushWriteBuffer(void);
 int FilmNamePrompt_Update(int frameCounter);
+#ifndef XWA_MODERN
 char* FilmNamePrompt_Run(void);
+#endif
 
 extern uint8_t* g_filmWriteBuffer;
 extern MemoryHandle g_filmWriteBufferHandle;

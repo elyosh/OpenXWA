@@ -78,7 +78,9 @@ void FrontendDisplay_SetScreenClipRect640x480(const FrontendRect* src);
 int FrontendDisplay_GetReactivatedFlag(void);
 int FrontendDisplay_SetDirtyRectBlitEnabled(unsigned char enabled);
 int FrontendDisplay_SetFrameRate(int fps);
-void FrontendDisplay_ClearReactivatedFlag(void);
+#ifndef XWA_MODERN
+int FrontendDisplay_RunFrame(void);
+#endif
 int FrontendDisplay_GetFrameCounter(void);
 int FrontendDisplay_GetPixelFormat555(void);
 int Display_IsPixelFormat555(void);

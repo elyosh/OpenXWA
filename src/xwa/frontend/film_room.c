@@ -29,6 +29,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/movie/movie.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
 
@@ -227,12 +228,11 @@ int FilmRoom_DrawLoadDeleteButtons(void) {
 	FrontendDraw_RectAssign(&buttonRect, 320, 351, 419, 363);
 	FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_DELETE), &buttonRect, textColor);
 #ifdef XWA_MODERN
-	if (pressed || FrontendDialog_ConfirmClickPending(FRONTEND_CONFIRM_CLICK_DELETE_FILM)) {
-		if (FrontendDialog_ConfirmClick(FRONTEND_CONFIRM_CLICK_DELETE_FILM, pressed, NULL,
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE1),
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE2),
-										FrontendString_Get(STR_FILM_CONFIRM_DELETE3),
-										FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
+	if (pressed || XwaModalDialog_ConfirmClickPending(XWA_CONFIRM_CLICK_DELETE_FILM)) {
+		if (XwaModalDialog_ConfirmClick(
+				XWA_CONFIRM_CLICK_DELETE_FILM, pressed, NULL, FrontendString_Get(STR_FILM_CONFIRM_DELETE1),
+				FrontendString_Get(STR_FILM_CONFIRM_DELETE2), FrontendString_Get(STR_FILM_CONFIRM_DELETE3),
+				FrontendString_Get(STR_OKAY), FrontendString_Get(STR_CANCEL))) {
 #else
 	if (pressed) {
 		if (FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_FILM_CONFIRM_DELETE1),

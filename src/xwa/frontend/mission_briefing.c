@@ -3,6 +3,7 @@
 #include "xwa/frontend/mission_briefing.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/family_missions.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 #include "xwa/flight/fediskio.h"
@@ -2641,8 +2642,8 @@ int MissionBriefing_Update(int frameCounter) {
 			if (Net_IsHost()) {
 #ifdef XWA_MODERN
 				{
-					if (FrontendDialog_ConfirmClick(
-							FRONTEND_CONFIRM_CLICK_RESTART_HOSTED_BRIEFING,
+					if (XwaModalDialog_ConfirmClick(
+							XWA_CONFIRM_CLICK_RESTART_HOSTED_BRIEFING,
 							FrontendButton_DrawSpriteWithHoverText(
 								&rect, "back", "back", (void*)FrontendString_Get(STR_RETURN_SELECT_MISSION),
 								(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 8,
@@ -2668,8 +2669,8 @@ int MissionBriefing_Update(int frameCounter) {
 			} else {
 #ifdef XWA_MODERN
 				{
-					if (FrontendDialog_ConfirmClick(
-							FRONTEND_CONFIRM_CLICK_LEAVE_JOINED_BRIEFING,
+					if (XwaModalDialog_ConfirmClick(
+							XWA_CONFIRM_CLICK_LEAVE_JOINED_BRIEFING,
 							FrontendButton_DrawSpriteWithHoverText(
 								&rect, "back", "back", (void*)FrontendString_Get(STR_LEAVE),
 								(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 8,

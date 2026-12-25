@@ -19,9 +19,9 @@
 extern "C" {
 #endif
 
-/* Called by FrontendScreen_RunFrame before it runs the top screen. */
+/* Called by XwaModalScreen_RunTopScreen before it runs the top screen. */
 void XwaFrontendScreens_NoteRun(void);
-/* Called by FrontendScreen_RunFrame after the screen's update and before
+/* Called by XwaModalScreen_RunTopScreen after the screen's update and before
  * the exit function of a screen that it leaves. The update can switch to the
  * next screen, and the exit frees the background, but what the update drew
  * keeps the layout of the screen that drew it. */

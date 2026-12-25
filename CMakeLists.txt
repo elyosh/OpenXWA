@@ -238,6 +238,8 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/hooks/orientation_hook.c
     src/xwa_runtime/frontend/awards.c
     src/xwa_runtime/frontend/cbm_file.c
+    src/xwa_runtime/frontend/modal_dialogs.c
+    src/xwa_runtime/frontend/modal_screen.c
     src/xwa_runtime/frontend/options_datapad.c
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c

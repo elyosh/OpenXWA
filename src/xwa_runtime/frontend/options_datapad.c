@@ -2,14 +2,18 @@
 
 #include "xwa/audio/cd_audio.h"
 #include "xwa/config/game_config.h"
+#include "xwa/frontend/concourse.h"
 #include "xwa/frontend/cutscene.h"
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
+#include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/movie/movie.h"
 
+#include "xwa_runtime/config/modern_pilot_profiles_screen.h"
+#include "xwa_runtime/frontend/modal_screen.h"
 #include "xwa_runtime/runtime/port.h"
 
 #include <stdio.h>
@@ -26,6 +30,7 @@ enum {
 static int s_optionsWindowRequested;
 static int s_cutsceneRow;
 static int s_cutsceneIndex;
+static int s_escapeOptionsOpen;
 
 void XwaOptionsDatapad_DrawVersionLine(void) {
 	const char* modName = XwaPort_ModName();
@@ -127,5 +132,36 @@ int XwaOptionsDatapad_ContinueCutscene(void) {
 	FrontendDisplay_ResetScreenClipRect();
 	Config_DrawBackgroundToScreens();
 	CDAudio_RequestResumePlayback();
+	return 0;
+}
+
+int XwaOptionsDatapad_UpdateEscape(void) {
+	FrontendRect rect;
+	XwaModalScreenStatus status;
+	int pilotChanged;
+
+	if (s_escapeOptionsOpen) {
+		status = XwaModalScreen_GetStatus();
+		if (status != XWA_MODAL_SCREEN_INACTIVE && status != XWA_MODAL_SCREEN_DONE) {
+			return 0;
+		}
+
+		s_escapeOptionsOpen = 0;
+		pilotChanged = XwaModernPilotProfilesScreen_TakeActiveChanged();
+		if (g_configDatapadQuitConfirmed) {
+			return 1;
+		}
+		if (pilotChanged) {
+			FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
+		}
+		return 0;
+	}
+
+	if (Keyboard_BufferContains(27)) {
+		Keyboard_FlushCharBuffer();
+		FrontendDraw_RectAssign(&rect, 0, 0, 639, 479);
+		g_configDatapadQuitConfirmed = 0;
+		s_escapeOptionsOpen = XwaModalScreen_Begin(Config_OptionsDatapadUpdate, &rect, NULL);
+	}
 	return 0;
 }

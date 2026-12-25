@@ -1,24 +1,16 @@
 #include "xwa/frontend/frontend_screen.h"
 #ifdef XWA_MODERN
-#include "xwa_runtime/frontend/frontend_screens.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
-#include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_state.h"
-#include "xwa/frontend/frontend_text.h"
 #include "xwa/util/memory.h"
 
+#include <stdlib.h>
 #include <string.h>
-
-int g_modalScreenActive;
-int g_modalScreenDepth;
-FrontendScreenModalStatus g_modalScreenStatus = FRONTEND_SCREEN_MODAL_INACTIVE;
-static int g_frontendScreenRunFrameActive;
-static FrontendScreenModalCleanupFn g_modalScreenCleanupFns[FRONTEND_SCREEN_MAX_STACK];
 
 // FUNCTION: XWA 0x541810
 void FrontendScreen_SetCallbacks(FrontendScreenUpdateFn updateFn, FrontendScreenExitFn exitFn) {
@@ -39,96 +31,41 @@ int FrontendScreen_QueuePush(FrontendScreenUpdateFn updateFn, FrontendRect* scre
 	return 1;
 }
 
-/* State-machine replacement for the setup portion of original
-   FrontendScreen_RunModal @ 0x541890. */
-int FrontendScreen_BeginModalWithCleanup(FrontendScreenUpdateFn updateFn, FrontendRect* screenRect,
-										 FrontendScreenModalCleanupFn cleanupFn) {
-	if (g_modalScreenDepth >= FRONTEND_SCREEN_MAX_STACK) {
-		return 0;
-	}
+#ifndef XWA_MODERN
+/* The port's version is in xwa_runtime/frontend/modal_screen.c. */
+// FUNCTION: XWA 0x541890
+int FrontendScreen_RunModal(FrontendScreenUpdateFn updateFn, FrontendRect* screenRect) {
+	int result;
 
 	FrontendDisplay_UnlockBackBuffer();
-	if (!FrontendScreen_PushState(updateFn, screenRect)) {
-		g_modalScreenStatus = FRONTEND_SCREEN_MODAL_FAILED;
-		return 0;
-	}
-
-	g_frontState.frameCounter = g_frontendScreenRunFrameActive ? -1 : 0;
-	memset(g_frontState.joystickButtonReleased, 0, sizeof(g_frontState.joystickButtonReleased));
+	FrontendScreen_PushState(updateFn, screenRect);
+	g_frontState.frameCounter = 0;
+	memset(&g_frontState.joystickButtonReleased[0], 0, 32);
+	memset(&g_frontState.joystickButtonReleased[32], 0, 32);
 	if (g_frontState.glyphScratchTtl) {
 		--g_frontState.glyphScratchTtl;
 	}
-	FrontendMouse_ClearClicks();
-	g_modalScreenCleanupFns[g_modalScreenDepth] = cleanupFn;
-	++g_modalScreenDepth;
-	g_modalScreenActive = 1;
-	g_modalScreenStatus = FRONTEND_SCREEN_MODAL_RUNNING;
-	return 1;
-}
+	g_frontState.mouseClickLatch.leftClick = 0;
+	g_frontState.mouseClickLatch.rightClick = 0;
 
-int FrontendScreen_BeginModal(FrontendScreenUpdateFn updateFn, FrontendRect* screenRect) {
-	return FrontendScreen_BeginModalWithCleanup(updateFn, screenRect, 0);
-}
-
-/* State-machine replacement for the per-frame FrontendDisplay_RunFrame @ 0x53FD00
-   calls inside original FrontendScreen_RunModal @ 0x541890. */
-FrontendScreenModalStatus FrontendScreen_TickModal(void) {
-	int result;
-
-	if (!g_modalScreenActive) {
-		return FRONTEND_SCREEN_MODAL_INACTIVE;
-	}
-
-	if (g_modalScreenStatus != FRONTEND_SCREEN_MODAL_RUNNING) {
-		return g_modalScreenStatus;
-	}
-
-	result = FrontendScreen_RunFrame();
-	if (result == 1) {
-		g_modalScreenStatus = FRONTEND_SCREEN_MODAL_DONE;
-	} else if (result == 2) {
-		g_modalScreenStatus = FRONTEND_SCREEN_MODAL_QUIT;
-	}
-
-	return g_modalScreenStatus;
-}
-
-/* State-machine replacement for the cleanup portion of original
-   FrontendScreen_RunModal @ 0x541890. */
-void FrontendScreen_EndModal(void) {
-	FrontendScreenModalCleanupFn cleanupFn;
-
-	if (!g_modalScreenActive) {
-		return;
-	}
-
-	cleanupFn = 0;
-	if (g_modalScreenDepth > 0) {
-		--g_modalScreenDepth;
-		cleanupFn = g_modalScreenCleanupFns[g_modalScreenDepth];
-		g_modalScreenCleanupFns[g_modalScreenDepth] = 0;
+	while (1) {
+		result = FrontendDisplay_RunFrame();
+		if (result == 1) {
+			break;
+		}
+		if (result == 2) {
+			exit(0);
+		}
 	}
 
 	Keyboard_FlushCharBuffer();
 	FrontendScreen_PopState();
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-	FrontendMouse_ClearClicks();
-	if (cleanupFn) {
-		cleanupFn();
-	}
-
-	if (g_modalScreenDepth > 0) {
-		g_modalScreenActive = 1;
-		g_modalScreenStatus = FRONTEND_SCREEN_MODAL_RUNNING;
-	} else {
-		g_modalScreenActive = 0;
-		g_modalScreenStatus = FRONTEND_SCREEN_MODAL_INACTIVE;
-	}
+	g_frontState.mouseClickLatch.leftClick = 0;
+	g_frontState.mouseClickLatch.rightClick = 0;
+	return 1;
 }
-
-int FrontendScreen_IsModalActive(void) { return g_modalScreenDepth > 0; }
-
-FrontendScreenModalStatus FrontendScreen_GetModalStatus(void) { return g_modalScreenStatus; }
+#endif
 
 // FUNCTION: XWA 0x541930
 int FrontendScreen_PushState(FrontendScreenUpdateFn updateFn, FrontendRect* screenRect) {
@@ -378,68 +315,4 @@ void FrontendScreen_PopState(void) {
 	FrontendDisplay_SetScreenClipRect640x480(&states[newStackTop].savedClipRect);
 	g_frontState.screenStackTop = newStackTop;
 	g_frontState.frameCounter = states[newStackTop].savedFrameCounter;
-}
-
-/* Reimplements the retained screen update/cursor slice shared by original
-   FrontendDisplay_RunMainLoop @ 0x53E760 and FrontendDisplay_RunFrame @ 0x53FD00.
-   Aeron/XwaFrontendTask own the original Win32 message pump, frame throttle,
-   keyboard-state refresh, presentation, and legacy CD-audio boundary work. */
-int FrontendScreen_RunFrame(void) {
-	FrontendScreenState* state;
-	FrontendScreenExitFn exitFn;
-	int result;
-
-	state = &g_frontState.screenStates[g_frontState.screenStackTop];
-	if (state->updateFn == 0) {
-		return 0;
-	}
-
-	g_frontState.cursorLabelText[0] = 0;
-	if (g_frontState.glyphScratchTtl) {
-		memset(g_frontState.glyphScratchBuffer, 0, sizeof(g_frontState.glyphScratchBuffer));
-	}
-
-	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-	if (g_drawSurfacePtr == 0) {
-		return 0;
-	}
-
-	exitFn = state->exitFn;
-	g_frontendScreenRunFrameActive = 1;
-#ifdef XWA_MODERN
-	/* Records the screen that runs this tick, since its layout is the frontend
-	   frame's layout, and counts the frame. */
-	XwaFrontendScreens_NoteRun();
-#endif
-	result = state->updateFn(g_frontState.frameCounter);
-#ifdef XWA_MODERN
-	XwaFrontendScreens_NoteDrawn();
-#endif
-	if (g_frontState.screenCallbacksDirty == 1 || result == 1) {
-		g_frontState.screenCallbacksDirty = 0;
-		if (exitFn != 0) {
-			exitFn(g_frontState.frameCounter);
-		}
-	}
-	g_frontendScreenRunFrameActive = 0;
-
-	FrontendDisplay_UnlockBackBuffer();
-	FrontendDisplay_ClearReactivatedFlag();
-
-	if (g_frontState.pendingScreenUpdateFn != 0) {
-		FrontendScreen_PushState(g_frontState.pendingScreenUpdateFn, &g_frontState.pendingScreenRect);
-		g_frontState.pendingScreenUpdateFn = 0;
-	}
-
-	if (g_frontState.cursorVisible == 1) {
-		FrontendCursor_Draw();
-	}
-
-	memset(g_frontState.joystickButtonReleased, 0, sizeof(g_frontState.joystickButtonReleased));
-	++g_frontState.frameCounter;
-	if (g_frontState.glyphScratchTtl) {
-		--g_frontState.glyphScratchTtl;
-	}
-	memset(&g_frontState.mouseClickLatch, 0, sizeof(g_frontState.mouseClickLatch));
-	return result;
 }

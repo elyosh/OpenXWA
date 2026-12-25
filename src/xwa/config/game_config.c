@@ -48,6 +48,7 @@
 #include "xwa_runtime/config/modern_pilot_profiles_screen.h"
 #include "xwa_runtime/config/modern_video_options.h"
 #include "xwa_runtime/config/option_section.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/frontend/options_datapad.h"
 #include "xwa_runtime/runtime/port.h"
 #endif
@@ -94,11 +95,7 @@ unsigned int g_configCreditsLineCount;
 int g_frontendSetupNeedsBaseRedraw;
 
 #ifdef XWA_MODERN
-static int g_configRestrictedOptionsModalRunActive;
 static int g_configExitConfirmPending;
-#endif
-static int g_configOptionsDatapadInitialized;
-#ifdef XWA_MODERN
 static int g_configOptionsDatapadOpeningMovie;
 static int g_configOptionsDatapadClosingMovie;
 #endif
@@ -165,7 +162,7 @@ int Config_MainMenuScreen(void) {
 	if (g_configExitConfirmPending) {
 		int confirmResult;
 
-		if (!FrontendDialog_TakeConfirmDialogResult(&confirmResult)) {
+		if (!XwaModalDialog_TakeConfirmResult(&confirmResult)) {
 			return 0;
 		}
 		g_configExitConfirmPending = 0;
@@ -500,7 +497,7 @@ int Config_MainMenuScreen(void) {
 		line1 = FrontendString_Get(STR_GAME_IN_PROGRESS1);
 	}
 #ifdef XWA_MODERN
-	if (FrontendDialog_BeginConfirmDialog(line1, line2, line3, okayLabel, cancelLabel)) {
+	if (XwaModalDialog_BeginConfirm(line1, line2, line3, okayLabel, cancelLabel)) {
 		g_configExitConfirmPending = 1;
 	}
 	return 0;
@@ -2381,15 +2378,13 @@ int Config_OptionsDatapadUpdate(int frameState) {
 	int networkDismiss;
 	FrontendRect clipRect;
 
-	(void)frameState;
 #ifdef XWA_MODERN
 	/* The closing movie has ended. */
 	if (g_configOptionsDatapadClosingMovie) {
 		goto closeDatapad;
 	}
 #endif
-	if (!g_configOptionsDatapadInitialized) {
-		g_configOptionsDatapadInitialized = 1;
+	if (!frameState) {
 		Music_PauseIfInitialized();
 		FrontendWaveStream_Pause();
 #ifdef XWA_MODERN
@@ -2440,6 +2435,9 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		case 4:
 			done = Config_ControllerOptionsScreen();
 			break;
+		case 13:
+			done = Config_JoystickRemapScreen();
+			break;
 		case 7:
 			done = Config_SinglePlayerVideoOptionsScreen();
 			break;
@@ -2457,9 +2455,6 @@ int Config_OptionsDatapadUpdate(int frameState) {
 			break;
 		case 12:
 			done = Config_MultiplayerSoftwareVideoScreen();
-			break;
-		case 13:
-			done = Config_JoystickRemapScreen();
 			break;
 		case 14:
 			done = Config_CreditsScreen();
@@ -2546,7 +2541,6 @@ int Config_OptionsDatapadUpdate(int frameState) {
 		FrontImage_FreeResourceByName("backconfig");
 		FrontendText_ResetGlyphScratch();
 		FrontendScrollbar_RestoreState();
-		g_configOptionsDatapadInitialized = 0;
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_HOST) {
 			MissionSetup_BroadcastGameConfigPacket();
 		}
@@ -2564,33 +2558,12 @@ int Config_DrawBackgroundToScreens(void) {
 	return 1;
 }
 
+#ifndef XWA_MODERN
+/* The port's version is in xwa_runtime/runtime/flight_modal.c. */
 // FUNCTION: XWA 0x528150
 int Config_RunRestrictedOptionsModal(void) {
 	FrontendRect rc;
 
-#ifdef XWA_MODERN
-	FrontendScreenModalStatus modalStatus;
-
-	if (g_configRestrictedOptionsModalRunActive) {
-		modalStatus = FrontendScreen_GetModalStatus();
-		if (modalStatus != FRONTEND_SCREEN_MODAL_INACTIVE && modalStatus != FRONTEND_SCREEN_MODAL_DONE) {
-			return 0;
-		}
-
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendDisplay_ClearOffscreenSurface();
-		FrontendDisplay_PresentFrame();
-		FrontendDisplay_ClearBackBuffer();
-		FrontendCursor_FreeResources();
-		g_configRestrictedOptionsModalActive = 0;
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		g_configRestrictedOptionsModalRunActive = 0;
-		g_configOptionsDatapadInitialized = 0;
-		return g_configDatapadQuitConfirmed;
-	}
-#endif
 
 	Keyboard_FlushCharBuffer();
 	FrontendCursor_LoadResources();
@@ -2603,20 +2576,6 @@ int Config_RunRestrictedOptionsModal(void) {
 	FrontendDraw_RectAssign(&rc, 0, 0, 639, 479);
 	g_configDatapadQuitConfirmed = 0;
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
-#ifdef XWA_MODERN
-	if (!FrontendScreen_BeginModal(Config_OptionsDatapadUpdate, &rc)) {
-		FrontendCursor_Hide();
-		FrontendDisplay_UnlockBackBuffer();
-		FrontendCursor_FreeResources();
-		g_configRestrictedOptionsModalActive = 0;
-		FrontendSound_UnloadList("sfx\\sfx.lst");
-		g_configOptionsDatapadInitialized = 0;
-		return 0;
-	}
-
-	g_configRestrictedOptionsModalRunActive = 1;
-	return 0;
-#else
 	FrontendScreen_RunModal(Config_OptionsDatapadUpdate, &rc);
 	FrontendCursor_Hide();
 	FrontendDisplay_UnlockBackBuffer();
@@ -2628,8 +2587,8 @@ int Config_RunRestrictedOptionsModal(void) {
 	g_configRestrictedOptionsModalActive = 0;
 	FrontendSound_UnloadList("sfx\\sfx.lst");
 	return g_configDatapadQuitConfirmed;
-#endif
 }
+#endif
 
 // FUNCTION: XWA 0x528990
 int Config_GetMenuNavKey(void) {

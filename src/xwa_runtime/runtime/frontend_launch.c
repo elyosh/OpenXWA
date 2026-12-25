@@ -70,7 +70,7 @@ static void XwaFrontendLaunch_SetPostFlightCallbacks(FrontendScreenUpdateFn upda
 													 FrontendScreenExitFn exitFn) {
 	FrontendScreen_SetCallbacks(updateFn, exitFn);
 	/* XwaFrontendLaunch_Complete runs from XwaPort, outside
-	   FrontendScreen_RunFrame. The original SetCallbacks dirty bit is only
+	   XwaModalScreen_RunTopScreen. The original SetCallbacks dirty bit is only
 	   meaningful while replacing the current callback from inside that frame. */
 	g_frontState.screenCallbacksDirty = 0;
 	g_frontState.frameCounter = 0;
