@@ -137,10 +137,6 @@ const double g_briefingKilometersScale = 0.001;
 CraftTechStats stats;
 extern int g_currentCdDisk;
 
-static __inline int BriefingMap_GetSelectedCraftType(void) {
-	return (uint8_t)g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
-}
-
 static __inline void BriefingMap_SetPreviewOrientation(int craftType) {
 	int category;
 
@@ -152,21 +148,6 @@ static __inline void BriefingMap_SetPreviewOrientation(int craftType) {
 		ModelPreview_SetObjectEulerDegrees(90.0f, (float)yawDeg, (float)rollDeg);
 	}
 	ModelPreview_SetObjectAngleDDegrees((float)angleDeg);
-}
-
-static __inline void BriefingMap_ClearPreviewScratchRect(void* buffer, const FrontendRect* rect) {
-	int row;
-	int rowCount;
-	unsigned char* pixels;
-	int byteCount;
-
-	rowCount = (int16_t)(rect->bottom - rect->top + 1);
-	pixels = (unsigned char*)buffer + BRIEFING_PREVIEW_SCRATCH_PITCH * rect->top + 2 * rect->left;
-	byteCount = (int16_t)(2 * (rect->right - rect->left) + 2);
-	for (row = 0; row < rowCount; ++row) {
-		memset(pixels, 0x20, (size_t)byteCount);
-		pixels += BRIEFING_PREVIEW_SCRATCH_PITCH;
-	}
 }
 
 // FUNCTION: XWA 0x567BD0
@@ -529,7 +510,7 @@ void BriefingMap_DrawCraftIconHighlight(FrontendRect* viewportRect, int unused, 
 	iconIndex = (int16_t)briefingIconIndex;
 	mapX = g_briefingMapCurrentRegionIcons[iconIndex].mapX;
 	mapY = g_briefingMapCurrentRegionIcons[iconIndex].mapY;
-	craftType = (uint8_t)g_briefingMapCurrentRegionIcons[iconIndex].craftType;
+	craftType = g_briefingMapCurrentRegionIcons[iconIndex].craftType;
 	switch (g_briefingMapCurrentRegionIcons[iconIndex].iconClass) {
 		case 0:
 			colorBase = 0;
@@ -721,7 +702,7 @@ void BriefingMap_DrawOverlays(FrontendRect* viewportRect, int unused) {
 			int16_t craftType;
 
 			iconIndex = i;
-			craftType = (uint8_t)g_briefingMapCurrentRegionIcons[iconIndex].craftType;
+			craftType = g_briefingMapCurrentRegionIcons[iconIndex].craftType;
 			if (craftType) {
 				int shipListIndex;
 				int iconWidth;
@@ -1142,6 +1123,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 	int revealHeight;
 	int16_t solidRevealWidth;
 	int16_t solidRevealHeight;
+	int16_t clearBytes;
+	int16_t clearHeight;
 	FrontendRect clipBounds;
 	FrontendRect textRect;
 	FrontendRect titleRect;
@@ -1371,7 +1354,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 
 		if (g_briefingSelectionRevealComplete) {
 			if (g_briefingPlaybackActive) {
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					if (!(g_briefingDsBriefAnimTick % 2)) {
 						FrontImage_AdvanceSpriteFrame("dsbrief", 1);
 					}
@@ -1383,11 +1367,13 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 				}
 			}
-			BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+			BriefingMap_SetPreviewOrientation(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			ModelPreview_SetObjectWorldPosition(
 				0, g_briefingSelectionPreviewBaseY + 800 * (17 - g_briefingMapPrimaryHighlightPhase), 0);
 			if (g_briefingMapPrimaryHighlightPhase == 17) {
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					FrontImage_DrawSprite("dsbrief", 188, 88);
 				} else {
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
@@ -1396,7 +1382,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					ModelPreview_RenderViewport(rect.left, rect.top, rect.right - rect.left + 1,
 												rect.bottom - rect.top + 1, NULL, 0, 0);
 				}
-			} else if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+			} else if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					   CRAFT_TYPE_DEATH_STAR_2) {
 #ifdef XWA_MODERN
 				DebugPrintf(NULL);
 #else
@@ -1409,8 +1396,10 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 											rect.bottom - rect.top + 1, NULL, 0, 0);
 			}
 		} else if (g_briefingMapPrimaryHighlightPhase < 17 &&
-				   BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
-			BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+				   g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					   CRAFT_TYPE_DEATH_STAR_2) {
+			BriefingMap_SetPreviewOrientation(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			ModelPreview_SetObjectWorldPosition(
 				0, g_briefingSelectionPreviewBaseY + 800 * (17 - g_briefingMapPrimaryHighlightPhase), 0);
 			if (g_briefingMapPrimaryHighlightPhase == 17) {
@@ -1454,7 +1443,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				revealWidth = outX - rect.left + 1;
 				revealHeight = outY - rect.top + 1;
 
-				if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+					CRAFT_TYPE_DEATH_STAR_2) {
 					FrontendDisplay_GetScreenClipRect(&outRect);
 					FrontendDraw_RectCopy(&previewClip, viewportRect);
 					previewClip.right = outX;
@@ -1463,7 +1453,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					FrontImage_DrawSprite("dsbrief", 188, 88);
 					FrontendDisplay_SetScreenClipRect640x480(&outRect);
 				} else if (g_gameConfig.use3dHardware[0]) {
-					BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+					BriefingMap_SetPreviewOrientation(
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 					ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 														  g_briefingModelLightDz);
@@ -1483,7 +1474,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 				}
 #ifdef XWA_MODERN
-				if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+				if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+					CRAFT_TYPE_DEATH_STAR_2) {
 					/* Remaster: the loop below composites the SCRATCH
 					 * wireframe over the solid model in the L-shaped
 					 * unrevealed remainder. */
@@ -1549,7 +1541,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 								default:
 									break;
 							}
-						} else if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+						} else if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+									   .craftType != CRAFT_TYPE_DEATH_STAR_2) {
 							sourcePixel = *(unsigned short*)&selectionRow[2 * col];
 							if (sourcePixel != BRIEFING_TRANSPARENT_WORD) {
 								*(unsigned short*)&drawRow[2 * col] = sourcePixel;
@@ -1650,7 +1643,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				if (++g_briefingMapPrimaryHighlightPhase == 12) {
 					g_briefingSelectionRevealComplete = 0;
 					yawDeg = 225.0;
-					if (BriefingMap_GetSelectedCraftType() == CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType ==
+						CRAFT_TYPE_DEATH_STAR_2) {
 						if (g_pilotData.campaignMode) {
 							FrontImage_RegisterResourceDefault("frontres\\dsbrief\\dsbrief.flc", "dsbrief");
 						} else {
@@ -1660,8 +1654,9 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 						g_briefingDsBriefAnimTick = 0;
 						FrontImage_SetSpriteFrame("dsbrief", 0);
 					} else {
-						craftModelName =
-							FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+						craftModelName = FeDiskIo_GetCraftModelName(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
 						if (craftModelName) {
 							strcpy(g_frontendScratchBuffer, craftModelName);
 							g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -1674,21 +1669,28 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 							stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 							if (stream == NULL) {
-								ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+								ModelPreview_LoadModel(
+									craftModelName,
+									g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+										.craftType);
 							} else {
 								File_Close(stream);
-								ModelPreview_LoadModel(g_frontendScratchBuffer,
-													   BriefingMap_GetSelectedCraftType());
+								ModelPreview_LoadModel(
+									g_frontendScratchBuffer,
+									g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+										.craftType);
 							}
 						}
 						memset(&stats, 0, sizeof(stats));
-						stats.craftType = BriefingMap_GetSelectedCraftType();
+						stats.craftType =
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 						BuildCraftTechStats(&stats);
 						ModelBounds_ComputeMaxMinExtentRatio(0);
 						g_briefingSelectionPreviewBaseY = 600;
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						if (BriefingMap_GetSelectedCraftType() == 127) {
+						if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType == 127) {
 							ModelPreview_SetNodeSwitchIndex(1);
 						} else {
 							ModelPreview_SetNodeSwitchIndex(0);
@@ -1703,10 +1705,13 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					Seed = 0;
 					FrontendDraw_RectCopy(&rect, &viewport);
 					FrontendDisplay_SetScreenClipRect640x480(&rect);
-					if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+						CRAFT_TYPE_DEATH_STAR_2) {
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+						BriefingMap_SetPreviewOrientation(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
 						ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 #ifdef XWA_MODERN
 						DebugPrintf(NULL);
@@ -1731,11 +1736,21 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 
 					FrontendDraw_RectCopy(&rect, &viewport);
 					FrontendDisplay_SetScreenClipRect640x480(&rect);
-					if (BriefingMap_GetSelectedCraftType() != CRAFT_TYPE_DEATH_STAR_2) {
+					if (g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
+						CRAFT_TYPE_DEATH_STAR_2) {
 						ModelPreview_SetWhiteDirectionalLight(g_briefingModelLightDx, g_briefingModelLightDy,
 															  g_briefingModelLightDz);
-						BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
-						BriefingMap_ClearPreviewScratchRect(g_briefingPreviewImageBuffer, &rect);
+						BriefingMap_SetPreviewOrientation(
+							g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex]
+								.craftType);
+						clearBytes = (int16_t)(2 * (rect.right - rect.left) + 2);
+						clearHeight = (int16_t)(rect.bottom - rect.top + 1);
+						previewRow = (unsigned char*)g_briefingPreviewImageBuffer +
+									 BRIEFING_PREVIEW_SCRATCH_PITCH * rect.top + 2 * rect.left;
+						for (row = 0; row < clearHeight; ++row) {
+							memset(previewRow, 0x20, clearBytes);
+							previewRow += BRIEFING_PREVIEW_SCRATCH_PITCH;
+						}
 						ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 						if (g_gameConfig.use3dHardware[0]) {
 							ModelPreview_SetWhiteDirectionalLight(
@@ -1754,7 +1769,14 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					}
 
 					FrontendDraw_RectCopy(&rect, &viewport);
-					BriefingMap_ClearPreviewScratchRect(g_briefingSelectionImageBuffer, &rect);
+					clearBytes = (int16_t)(2 * (rect.right - rect.left) + 2);
+					clearHeight = (int16_t)(rect.bottom - rect.top + 1);
+					selectionRow = (unsigned char*)g_briefingSelectionImageBuffer +
+								   BRIEFING_PREVIEW_SCRATCH_PITCH * rect.top + 2 * rect.left;
+					for (row = 0; row < clearHeight; ++row) {
+						memset(selectionRow, 0x20, clearBytes);
+						selectionRow += BRIEFING_PREVIEW_SCRATCH_PITCH;
+					}
 #ifdef XWA_MODERN
 					/* Remaster: clear the external render target before the
 					 * wireframe is drawn into it, as the classic code clears
@@ -1762,7 +1784,8 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 					XwaSnapshot_EmitSurfaceEvent(XWA_SURFACE_EVENT_EXTERNAL_CLEAR, rect.left, rect.top,
 												 rect.right, rect.bottom);
 #endif
-					BriefingMap_SetPreviewOrientation(BriefingMap_GetSelectedCraftType());
+					BriefingMap_SetPreviewOrientation(
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 					ModelPreview_SetObjectWorldPosition(0, g_briefingSelectionPreviewBaseY - 600, 0);
 #ifdef XWA_MODERN
 					DebugPrintf(NULL);
@@ -2303,8 +2326,9 @@ int MissionBriefing_Update(int frameCounter) {
 		if (g_briefingMapPrimaryHighlightActive && g_briefingMapPrimaryHighlightPhase <= 17 &&
 			g_briefingMapPrimaryHighlightPhase >= 12 &&
 			g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
-				(int8_t)CRAFT_TYPE_DEATH_STAR_2) {
-			craftModelName = FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+				CRAFT_TYPE_DEATH_STAR_2) {
+			craftModelName = FeDiskIo_GetCraftModelName(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			if (craftModelName != NULL) {
 				strcpy(g_frontendScratchBuffer, craftModelName);
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -2317,13 +2341,18 @@ int MissionBriefing_Update(int frameCounter) {
 				stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 				if (stream == NULL) {
-					ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						craftModelName,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				} else {
 					File_Close(stream);
-					ModelPreview_LoadModel(g_frontendScratchBuffer, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						g_frontendScratchBuffer,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				}
 				memset(&stats, 0, sizeof(stats));
-				stats.craftType = BriefingMap_GetSelectedCraftType();
+				stats.craftType =
+					g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 				BuildCraftTechStats(&stats);
 			}
 		}
@@ -2761,8 +2790,9 @@ int MissionBriefing_Update(int frameCounter) {
 		if (g_briefingMapPrimaryHighlightActive && g_briefingMapPrimaryHighlightPhase <= 17 &&
 			g_briefingMapPrimaryHighlightPhase >= 12 &&
 			g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType !=
-				(int8_t)CRAFT_TYPE_DEATH_STAR_2) {
-			craftModelName = FeDiskIo_GetCraftModelName((unsigned int)BriefingMap_GetSelectedCraftType());
+				CRAFT_TYPE_DEATH_STAR_2) {
+			craftModelName = FeDiskIo_GetCraftModelName(
+				g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 			if (craftModelName != NULL) {
 				strcpy(g_frontendScratchBuffer, craftModelName);
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 4] = '\0';
@@ -2775,13 +2805,18 @@ int MissionBriefing_Update(int frameCounter) {
 				stream = File_Open(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer, "rb");
 #endif
 				if (stream == NULL) {
-					ModelPreview_LoadModel(craftModelName, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						craftModelName,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				} else {
 					File_Close(stream);
-					ModelPreview_LoadModel(g_frontendScratchBuffer, BriefingMap_GetSelectedCraftType());
+					ModelPreview_LoadModel(
+						g_frontendScratchBuffer,
+						g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType);
 				}
 				memset(&stats, 0, sizeof(stats));
-				stats.craftType = BriefingMap_GetSelectedCraftType();
+				stats.craftType =
+					g_briefingMapCurrentRegionIcons[g_briefingMapPrimaryHighlightIconIndex].craftType;
 				BuildCraftTechStats(&stats);
 			}
 		}
