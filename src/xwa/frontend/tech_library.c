@@ -227,7 +227,7 @@ int BuildCraftTechStats(CraftTechStats* stats) {
 	} else {
 		stats->shieldRating = 0;
 	}
-	stats->hullRating = g_modelDefs[modelIndex].hullStrength / 105u;
+	stats->hullRating = g_modelDefs[modelIndex].hullStrength / 105;
 
 	boundSizeShift = g_modelDefs[modelIndex].boundSizeShift;
 	boundSize = (int16_t)g_modelDefs[modelIndex].boundSizeX << boundSizeShift;

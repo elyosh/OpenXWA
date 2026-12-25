@@ -256,8 +256,6 @@ typedef struct CollisionTargetRangeScratch {
 	int hitOffsetZ;
 } CollisionTargetRangeScratch;
 
-static __inline int collide_MulWrap32(int a, int b) { return (int)((uint32_t)a * (uint32_t)b); }
-
 static __inline int16_t collide_AddMoveComponentNoSignOverflow(int16_t base, int delta) {
 	int sum;
 
@@ -6397,18 +6395,12 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 	absDot = (dot <= 0) ? -dot : dot;
 	proj = (int)((float)absDot * mag * g_collideRicochetProjectionScale);
 
-#ifdef XWA_MODERN
-	reflX = (int)((uint32_t)collide_MulWrap32(proj, outDir.x) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirX));
-	reflY = (int)((uint32_t)collide_MulWrap32(proj, outDir.y) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirY));
-	reflZ = (int)((uint32_t)collide_MulWrap32(proj, outDir.z) +
-				  (uint32_t)collide_MulWrap32((int)mobj->velocityOverrideSpeed, mobj->velocityOverrideDirZ));
-#else
-	reflX = proj * outDir.x + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirX;
-	reflY = proj * outDir.y + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirY;
-	reflZ = proj * outDir.z + mobj->velocityOverrideSpeed * mobj->velocityOverrideDirZ;
-#endif
+	reflX =
+		(int)((uint32_t)proj * outDir.x + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirX);
+	reflY =
+		(int)((uint32_t)proj * outDir.y + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirY);
+	reflZ =
+		(int)((uint32_t)proj * outDir.z + (uint32_t)mobj->velocityOverrideSpeed * mobj->velocityOverrideDirZ);
 	rx = (float)reflX;
 	ry = (float)reflY;
 	rz = (float)reflZ;
@@ -6465,7 +6457,7 @@ void collide_applySurfaceRicochet(unsigned int objectObjIdx, unsigned int hitAga
 		hullStrength = (unsigned int)XwaStatsProfiles_Value(
 			objectObjIdx, XWA_STATS_HULL, g_modelDefs[objCraft->modelDefIndex].hullStrength);
 #else
-		hullStrength = (unsigned int)g_modelDefs[objCraft->modelDefIndex].hullStrength;
+		hullStrength = g_modelDefs[objCraft->modelDefIndex].hullStrength;
 #endif
 		speedRatio = (double)g_objectTable[objectObjIdx].mobj->speed /
 					 (double)(uint16_t)objCraft->aiFlight.maxSpeedCache;

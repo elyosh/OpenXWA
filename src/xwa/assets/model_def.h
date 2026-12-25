@@ -52,7 +52,7 @@ typedef struct ModelDef {
 	int shieldStrength;
 	uint8_t field_13;
 	uint8_t gap_14;
-	int hullStrength;
+	uint32_t hullStrength;
 	int systemDamageHullThreshold;
 	uint16_t systemStrength;
 	uint8_t componentMaxHp;
@@ -130,7 +130,6 @@ extern uint8_t g_spaceBombEngineGlowMeshIdx[XWA_CRAFT_ENGINE_EMITTER_COUNT];
 extern uint8_t g_spaceBombEngineGlowCount;
 extern uint8_t g_unusedSpaceBombEngineGlowInitByte;
 
-int ModelDef_IsFloatingHardpointModel(uint16_t loadedModelSlot);
 int ComputeCraftCombatRating(ObjectTypeId objectType);
 
 #ifdef __cplusplus

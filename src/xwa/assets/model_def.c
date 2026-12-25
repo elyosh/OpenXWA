@@ -5,6 +5,7 @@
 #include "xwa/assets/model_bounds.h"
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/flight/object/laser.h"
 #include "xwa/frontend/frontend_display.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/tech_ratings.h"
@@ -39,58 +40,9 @@ uint8_t g_spaceBombEngineGlowCount;
 // GLOBAL: XWA 0x8D5941
 uint8_t g_unusedSpaceBombEngineGlowInitByte;
 
-static int ModelDef_GetProjectileDamage(ObjectTypeId objectType) {
-	switch (objectType) {
-		case OBJ_LaserRebel:
-			return 250;
-		case OBJ_LaserRebelTurbo:
-			return 500;
-		case OBJ_LaserImperial:
-			return 200;
-		case OBJ_LaserImperialTurbo:
-			return 400;
-		case OBJ_LaserIon:
-			return 200;
-		case OBJ_LaserIonTurbo:
-			return 400;
-		case OBJ_WarheadTorpedo:
-			return 10000;
-		case OBJ_WarheadMissile:
-			return 3000;
-		case OBJ_WarheadLaser1:
-			return 1500;
-		case OBJ_WarheadLaser2:
-			return 1600;
-		case OBJ_WarheadIon:
-			return 800;
-		case OBJ_WarheadAdvancedTorpedo:
-			return 15000;
-		case OBJ_WarheadAdvancedMissile:
-			return 6000;
-		case OBJ_WarheadSpaceBomb:
-			return 65000;
-		case OBJ_WarheadRocket:
-			return 35000;
-		case OBJ_WarheadMagPulse:
-			return 3000;
-		case OBJ_WarheadIonPulse:
-			return 6000;
-		case OBJ_WarheadLaser3:
-			return 600;
-		case OBJ_WarheadFlare:
-			return 500;
-		default:
-			return 0;
-	}
-}
-
-int ModelDef_IsFloatingHardpointModel(uint16_t loadedModelSlot) {
-	return (g_objectTypes[loadedModelSlot].flags & 0x0800u) != 0;
-}
-
 // FUNCTION: XWA 0x4DD160
 int ComputeCraftCombatRating(ObjectTypeId objectType) {
-	int modelIndex;
+	uint16_t modelIndex;
 	ModelDef* modelDef;
 	ModelGenusId genusId;
 	int shieldScore;
@@ -100,16 +52,17 @@ int ComputeCraftCombatRating(ObjectTypeId objectType) {
 	int weaponScore;
 	int rating;
 	int group;
+	int slotCount;
 #ifdef XWA_MODERN
 	ModelDef profiledRecord;
 #endif
 
-	if ((uint16_t)objectType >= OBJ_Count) {
-		modelIndex = -1;
+	if ((uint16_t)objectType < OBJ_Count) {
+		modelIndex = (uint16_t)g_objectTypes[(uint16_t)objectType].modelDefIndex;
 	} else {
-		modelIndex = g_objectTypes[(uint16_t)objectType].modelDefIndex;
+		modelIndex = 0xffff;
 	}
-	if (modelIndex == -1) {
+	if (modelIndex == 0xffff) {
 		return 5;
 	}
 
@@ -118,6 +71,13 @@ int ComputeCraftCombatRating(ObjectTypeId objectType) {
 	   and for the points that the craft is worth. */
 	profiledRecord = g_modelDefs[modelIndex];
 	XwaTechRatings_ProfileRecord((unsigned int)objectType, &profiledRecord);
+	/* A mod can give a laser group without a weapon type. */
+	for (group = 0; group < 3; ++group) {
+		if (profiledRecord.laserGroupWeaponType[group] < OBJ_LaserRebel ||
+			profiledRecord.laserGroupWeaponType[group] >= OBJ_LaserRebel + XWA_PROJECTILE_TYPE_COUNT) {
+			profiledRecord.laserGroupSlotCount[group] = 0;
+		}
+	}
 	modelDef = &profiledRecord;
 #else
 	modelDef = &g_modelDefs[modelIndex];
@@ -128,7 +88,7 @@ int ComputeCraftCombatRating(ObjectTypeId objectType) {
 		shieldScore = 10;
 	}
 
-	durabilityScore = (shieldScore + modelDef->hullStrength / 100) / 2;
+	durabilityScore = (int)(modelDef->hullStrength / 100 + shieldScore) / 2;
 	genusId = g_objectTypes[objectType].genusId;
 	if (genusId == GENUS_Starship || genusId == GENUS_Platform) {
 		durabilityScore *= 16;
@@ -142,17 +102,19 @@ int ComputeCraftCombatRating(ObjectTypeId objectType) {
 	speedScore = modelDef->maxSpeed >> 1;
 
 	weaponScore = 0;
-	if (ModelDef_IsFloatingHardpointModel((uint16_t)objectType)) {
+	if (g_objectTypes[objectType].flags & 0x800) {
 		for (group = 0; group < 3; ++group) {
-			if (modelDef->laserGroupSlotCount[group]) {
+			slotCount = modelDef->laserGroupSlotCount[group];
+			if (slotCount) {
 				weaponScore +=
-					modelDef->laserGroupSlotCount[group] * (modelDef->laserGroupFireRange[group] / 0x10000) *
-					ModelDef_GetProjectileDamage((ObjectTypeId)modelDef->laserGroupWeaponType[group]) / 10;
+					g_projectileDamageByType[modelDef->laserGroupWeaponType[group] - OBJ_LaserRebel] *
+					(modelDef->laserGroupFireRange[group] / 0x10000) * slotCount / 10;
 			}
 		}
 	} else {
 		for (group = 0; group < 3; ++group) {
-			if (modelDef->laserGroupSlotCount[group]) {
+			slotCount = modelDef->laserGroupSlotCount[group];
+			if (slotCount) {
 				int fireRange;
 				int score;
 
@@ -160,8 +122,8 @@ int ComputeCraftCombatRating(ObjectTypeId objectType) {
 				if (!fireRange) {
 					fireRange = 0x10000;
 				}
-				score = ModelDef_GetProjectileDamage((ObjectTypeId)modelDef->laserGroupWeaponType[group]) *
-						modelDef->laserGroupSlotCount[group] * (fireRange / 0x10000) / 10;
+				score = g_projectileDamageByType[modelDef->laserGroupWeaponType[group] - OBJ_LaserRebel] *
+						slotCount * (fireRange / 0x10000) / 10;
 				if (modelDef->laserGroupWeaponKind[group] == 4) {
 					score *= 2;
 				}
