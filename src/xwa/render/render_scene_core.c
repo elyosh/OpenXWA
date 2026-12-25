@@ -366,6 +366,12 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int result;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	mobj = obj->mobj;
 	if (mobj) {
@@ -530,12 +536,6 @@ int16_t RenderScene_DrawObjectModel(ObjectRecord* obj) {
 			mesh.viewPos.z = mesh.viewPos.z - Math3D_RotateVec3Z(&pivot, (Matrix3x3*)mesh.viewOrient);
 		}
 
-#ifdef XWA_MODERN
-		/* Looked up on first use, once per draw (see the bridge alignment
-		   below). -1 and -2 mean not looked up yet. */
-		int alignsBridge = -1;
-		int modelBridgeIndex = -2;
-#endif
 		for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 			OptNode* node;
 			OptNodeType nodeType;
@@ -784,6 +784,12 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int result;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	mobj = obj->mobj;
 	if (mobj) {
@@ -890,12 +896,6 @@ int RenderScene_DrawObjectModelHardware(ObjectRecord* obj) {
 		mesh.viewPos.z = mesh.viewPos.z - Math3D_RotateVec3Z(&pivot, (Matrix3x3*)mesh.viewOrient);
 	}
 
-#ifdef XWA_MODERN
-	/* Looked up on first use, once per draw (see the bridge alignment below).
-	   -1 and -2 mean not looked up yet. */
-	int alignsBridge = -1;
-	int modelBridgeIndex = -2;
-#endif
 	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 		OptNode* node;
 		OptNodeType nodeType;

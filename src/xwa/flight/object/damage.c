@@ -1105,6 +1105,9 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 	int localY;
 	int localZ;
 	uint16_t explosionObjIdx;
+#ifdef XWA_MODERN
+	XwaExplosionRecord modernRecord;
+#endif
 
 	vertices = NULL;
 	sourceObj = &g_objectTable[sourceObjIdx];
@@ -1131,8 +1134,6 @@ unsigned int Craft_SpawnExplosionObjectAtMesh(uint16_t sourceObjIdx, uint16_t me
 #ifdef XWA_MODERN
 	/* The hull explosion's record: the vertex, or the mesh's centre, and the vertex's normal, which draws no
 	   random number. localX is overwritten below. */
-	XwaExplosionRecord modernRecord;
-
 	XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_HULL_EXPLOSION);
 	XwaEffectRecords_SetSource(&modernRecord, sourceObjIdx);
 	modernRecord.component = meshIdx;

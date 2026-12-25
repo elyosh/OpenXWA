@@ -700,7 +700,9 @@ int ModelPreview_RenderViewport(int x, int y, int width, int height, void* softw
 			/* Only the file name: with the path, long names such as
 			   CorellianTransport2Exterior.opt wouldn't fit in opt_name. */
 			const char* base = g_modelPreviewOptFileName;
-			for (const char* c = g_modelPreviewOptFileName; *c; c++) {
+			const char* c;
+
+			for (c = g_modelPreviewOptFileName; *c; c++) {
 				if (*c == '\\' || *c == '/') {
 					base = c + 1;
 				}

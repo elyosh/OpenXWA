@@ -2413,23 +2413,6 @@ void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYaw
 
 // FUNCTION: XWA 0x5042F0
 void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjIdx) {
-#ifdef XWA_MODERN
-	/* Turn the craft around its own axes, as the community gimbal lock fix
-	 * does, so it doesn't lock up when it points straight up or down. */
-	XwaOrientationAngles current;
-	XwaOrientationAngles updated;
-
-	current.yaw = g_objectTable[shipObjIdx].yaw;
-	current.pitch = g_objectTable[shipObjIdx].pitch;
-	current.roll = g_objectTable[shipObjIdx].roll;
-	updated = XwaOrientation_ApplyPitchYaw(current, pitchQ16, negYawQ16);
-
-	g_objectTable[shipObjIdx].yaw = updated.yaw;
-	g_objectTable[shipObjIdx].pitch = updated.pitch;
-	g_objectTable[shipObjIdx].roll = updated.roll;
-	g_objectTable[shipObjIdx].angleD = 0;
-	return;
-#endif
 	int yawRawQ16;
 	int yawNegQ16;
 	int newPitchQ16;
@@ -2448,6 +2431,11 @@ void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjId
 	int16_t newZ;
 	int rollQ16;
 
+#ifdef XWA_MODERN
+	/* The original math below locks up when the craft points straight up or down. */
+	XwaOrientation_TurnObject(shipObjIdx, pitchQ16, negYawQ16);
+	return;
+#endif
 	if (g_objectTable[shipObjIdx].mobj->orientMatrixDirty) {
 		FVIEW_calcrotatemove(g_objectTable[shipObjIdx].pitch, g_objectTable[shipObjIdx].yaw,
 							 &g_objectTable[shipObjIdx]);

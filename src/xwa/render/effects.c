@@ -1615,6 +1615,7 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 #ifdef XWA_MODERN
 		float spawnDeltaScale;
 		uint16_t spawnElapsedTicks;
+		int emissionBatch;
 
 		spawnElapsedTicks = modernHighRate ? XWA_PARTICLE_LEGACY_UPDATE_TICKS : (uint16_t)g_elapsedTicks;
 		spawnDeltaScale = (float)spawnElapsedTicks * 0.0042372881f;
@@ -1713,7 +1714,7 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 		}
 
 #ifdef XWA_MODERN
-		for (int emissionBatch = 0; emissionBatch < modernEmissionBatchPeriods; ++emissionBatch) {
+		for (emissionBatch = 0; emissionBatch < modernEmissionBatchPeriods; ++emissionBatch) {
 #endif
 			spawnCount = (int)effect->spawnBatchCount;
 			spawnStep = 1.0f / effect->spawnBatchCount;

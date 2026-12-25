@@ -406,6 +406,12 @@ int RenderScene_ProjectPreviewWireframeModel(ObjectRecord* obj) {
 	int rootIndex;
 	int meshOrdinal;
 	int saveMeshForBwing;
+#ifdef XWA_MODERN
+	/* Looked up on first use, once per draw (see the bridge alignment below).
+	   -1 and -2 mean not looked up yet. */
+	int alignsBridge = -1;
+	int modelBridgeIndex = -2;
+#endif
 
 	g_projectedFaceTraceCount = 0;
 	modelHandle = g_loadedModels[(uint16_t)obj->objectType];
@@ -480,11 +486,6 @@ int RenderScene_ProjectPreviewWireframeModel(ObjectRecord* obj) {
 
 	meshOrdinal = 0;
 	saveMeshForBwing = 0;
-#ifdef XWA_MODERN
-	/* Found on first use, once per draw (see the bridge alignment below). */
-	int alignsBridge = -1;
-	int modelBridgeIndex = -2;
-#endif
 	for (rootIndex = 0; rootIndex < model->rootNodeCount; ++rootIndex) {
 		OptNode* node;
 		OptNodeType nodeType;

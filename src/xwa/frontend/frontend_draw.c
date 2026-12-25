@@ -164,15 +164,15 @@ int FrontendDraw_EndExternalSurface(void) {
 
 // FUNCTION: XWA 0x543490
 void FrontendDraw_HorizontalLineClipped(int x0, int x1, int y, int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_HLINE, x0, y, x1, y, 0, 0, (uint32_t)color);
-#endif
-
 	int pixelShift;
 	unsigned char* row;
 	unsigned char* dst;
 	int count;
 	int wordCount;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_HLINE, x0, y, x1, y, 0, 0, (uint32_t)color);
+#endif
 
 	pixelShift = g_frontState.displayBpp >> 4;
 	if (y < g_frontState.clipMinY || y > g_frontState.clipMaxY) {
@@ -268,15 +268,15 @@ fillBytes:
 
 // FUNCTION: XWA 0x5435E0
 void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_VLINE, x, y0, x, y1, 0, 0, (uint32_t)color);
-#endif
-
 	int pixelShift;
 	unsigned char* dst;
 	int count;
 	int startY;
 	int endY;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_VLINE, x, y0, x, y1, 0, 0, (uint32_t)color);
+#endif
 
 	if (x < g_frontState.clipMinX || x > g_frontState.clipMaxX) {
 		return;
@@ -377,10 +377,6 @@ void FrontendDraw_VerticalLineClipped(int y0, int y1, int x, int color) {
 
 // FUNCTION: XWA 0x542C90
 void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_LINE, x0, y0, x1, y1, 0, 0, (uint32_t)color);
-#endif
-
 	unsigned char clipped;
 	int error;
 	int pixelShift;
@@ -390,6 +386,10 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 	int run;
 	int i;
 	unsigned char* dst;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_LINE, x0, y0, x1, y1, 0, 0, (uint32_t)color);
+#endif
 
 	/* Positions along the line are in 1/4096 of a pixel. */
 	error = 2048;
@@ -705,10 +705,6 @@ void FrontendDraw_Line(int x0, int y0, int x1, int y1, int color) {
 
 // FUNCTION: XWA 0x542120
 void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_LINE_AA, x0, y0, x1, y1, 0, 0, color);
-#endif
-
 	unsigned char clipped;
 	int error;
 	int pixelShift;
@@ -718,6 +714,10 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 	int run;
 	int i;
 	unsigned char* dst;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_LINE_AA, x0, y0, x1, y1, 0, 0, color);
+#endif
 
 	/* Positions along the line are in 1/4096 of a pixel. */
 	error = 2048;
@@ -1141,11 +1141,6 @@ void FrontendDraw_LineAntialiased(int x0, int y0, int x1, int y1, unsigned int c
 
 // FUNCTION: XWA 0x558D90
 void FrontendDraw_FillRectTranslucent(FrontendRect* rect, int dx, int dy, unsigned int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_FILL_TRANSLUCENT, rect->left, rect->top, rect->right, rect->bottom, dx,
-						  dy, color);
-#endif
-
 	FrontendRect dst;
 	int width;
 	int pitch;
@@ -1156,6 +1151,11 @@ void FrontendDraw_FillRectTranslucent(FrontendRect* rect, int dx, int dy, unsign
 	unsigned int blend;
 	unsigned char* ptr;
 	unsigned char* pixel;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_FILL_TRANSLUCENT, rect->left, rect->top, rect->right, rect->bottom, dx,
+						  dy, color);
+#endif
 
 	if (rect->right > rect->left && rect->bottom > rect->top) {
 		FrontendDraw_RectCopy(&dst, rect);
@@ -1225,10 +1225,6 @@ void FrontendDraw_FillRectTranslucent(FrontendRect* rect, int dx, int dy, unsign
 
 // FUNCTION: XWA 0x5590D0
 void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
-#ifdef XWA_MODERN
-	XwaSnapshot_EmitPaint(XWA_PAINT_RECT_OUTLINE, rect->left, rect->top, rect->right, rect->bottom, dx, dy,
-						  (uint32_t)color);
-#endif
 	FrontendRect original;
 	FrontendRect dst;
 	int drawTopEdge;
@@ -1240,6 +1236,11 @@ void FrontendDraw_RectOutline(FrontendRect* rect, int dx, int dy, int color) {
 	unsigned char* ptr;
 	int y;
 	int i;
+
+#ifdef XWA_MODERN
+	XwaSnapshot_EmitPaint(XWA_PAINT_RECT_OUTLINE, rect->left, rect->top, rect->right, rect->bottom, dx, dy,
+						  (uint32_t)color);
+#endif
 
 	drawTopEdge = 1;
 	drawBottomEdge = 1;

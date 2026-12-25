@@ -2069,12 +2069,14 @@ void FlightObject_UpdateSpecialBehavior(void) {
 						continue;
 					}
 					if (g_curCraft->warheadData[slot].turretTargetObjIdx == -1) {
+						uint8_t mr;
+
 #ifdef XWA_MODERN
 						if (XwaMissionSettings_NoTurretIdleSpin()) {
 							continue;
 						}
 #endif
-						uint8_t mr = g_curCraft->meshRotation[meshIdx];
+						mr = g_curCraft->meshRotation[meshIdx];
 						g_curCraft->meshRotation[meshIdx] = (mr & 1) ? (uint8_t)(mr + 4) : (uint8_t)(mr - 4);
 						if ((uint16_t)GameRand() < 0x600u) {
 							g_curCraft->meshRotation[meshIdx] ^= 1u;
@@ -10928,9 +10930,6 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 							g_players[playerIdx].viewState.cameraDistanceStep = 0x100;
 						}
 					} else if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
-#ifdef XWA_MODERN
-						XwaHighRateMotion_ResetMapCameraStep(playerIdx);
-#endif
 						int dist = collide_roughdistance3d(
 							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x -
 								g_players[playerIdx].viewState.savedTargetX,
@@ -10938,6 +10937,10 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 								g_players[playerIdx].viewState.savedTargetY,
 							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_z -
 								g_players[playerIdx].viewState.savedTargetZ);
+
+#ifdef XWA_MODERN
+						XwaHighRateMotion_ResetMapCameraStep(playerIdx);
+#endif
 						if (dist > 28672) {
 							g_players[playerIdx].viewState.cameraDistanceStep = 28672;
 						} else {

@@ -2977,6 +2977,14 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 				uint32_t rangeLimit;
 				uint8_t targetFgIdx;
 				uint32_t objectIdx;
+#ifdef XWA_MODERN
+				/* A mission can make the proximity triggers skip objects
+				   without craft data, such as projectiles. */
+				const int craftOnly = XwaMissionSettings_ProximityTriggersCheckCraftOnly();
+				const uint16_t* targets;
+				uint32_t targetCount;
+				uint32_t targetIndex;
+#endif
 
 				if (trigger->amount == 0) {
 					rangeLimit = 2035;
@@ -2988,13 +2996,6 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 
 				targetFgIdx = (uint8_t)(trigger->parameter - 5);
 #ifdef XWA_MODERN
-				/* A mission can make the proximity triggers skip objects
-				   without craft data, such as projectiles. */
-				const int craftOnly = XwaMissionSettings_ProximityTriggersCheckCraftOnly();
-				const uint16_t* targets;
-				uint32_t targetCount;
-				uint32_t targetIndex;
-
 				XwaProximityTargets_Reset();
 #endif
 				for (objectIdx = 0; objectIdx < g_regionObjectSlotEnd; ++objectIdx) {
