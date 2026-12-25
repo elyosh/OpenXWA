@@ -56,11 +56,32 @@ int g_forceFeedbackEffectGainSupported;
 // GLOBAL: XWA 0x63CF80
 uint8_t g_forceFeedbackSuppressEffect7RestartOnce;
 
-static void ForceFeedback_StartEffect(int effectNum);
 int ForceFeedback_ReportError(int hresult);
 int ForceFeedback_InitEffect(void);
 int AERON_DXAPI ForceFeedback_EnumDeviceCallback(const DIDEVICEINSTANCEA* deviceInstance, void* context);
 int AERON_DXAPI ForceFeedback_EnumEffectsNoopCallback(const DIEFFECTINFOA* effectInfo, void* context);
+
+extern __inline void ForceFeedback_StartEffect(int effectNum);
+
+/* The exe has this code 13 times, but not as a function of its own. */
+static __inline void ForceFeedback_StopEffect(int effectNum) {
+	HRESULT hr;
+
+	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
+		if (effectNum >= 10 || effectNum < 0) {
+			debugFuncPtr(2, "EffectNum out of range in StopEffect");
+		} else if (g_forceFeedbackEffects[effectNum].effect) {
+			hr = g_forceFeedbackEffects[effectNum].effect->lpVtbl->Stop(
+				g_forceFeedbackEffects[effectNum].effect);
+			if (hr < 0) {
+				debugFuncPtr(2, "StopEffect on effect %d failed ", effectNum);
+				ForceFeedback_ReportError(hr);
+			}
+			g_forceFeedbackEffects[effectNum].isPlaying = 0;
+			g_forceFeedbackEffects[effectNum].remainingTicks = 0;
+		}
+	}
+}
 
 // FUNCTION: XWA 0x435490
 uint8_t ForceFeedback_CheckDevice(void) {
@@ -219,15 +240,8 @@ int ForceFeedback_Init(void) {
 	/* Stop any effects still marked playing before re-arming the amplification gain. */
 	if (g_forceFeedbackEffectsEnabled) {
 		for (i = 0; i < 10; ++i) {
-			if (g_forceFeedbackEffects[i].isPlaying && g_forceFeedbackDevice &&
-				g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[i].effect) {
-				hr = g_forceFeedbackEffects[i].effect->lpVtbl->Stop(g_forceFeedbackEffects[i].effect);
-				if (hr < 0) {
-					debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[i].isPlaying = 0;
-				g_forceFeedbackEffects[i].remainingTicks = 0;
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
 		}
 		g_forceFeedbackEffectsEnabled = 0;
@@ -853,8 +867,6 @@ int ForceFeedback_ReportError(int hresult) {
 // FUNCTION: XWA 0x436C40
 uint8_t ForceFeedback_SetStrength(unsigned int strength) {
 	DIPROPDWORD gain;
-	ForceFeedbackEffectSlot* slot;
-	IDirectInputEffect** effectPtr;
 	int i;
 	HRESULT hr;
 
@@ -874,40 +886,10 @@ uint8_t ForceFeedback_SetStrength(unsigned int strength) {
 	}
 
 	if (g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
 		for (i = 0; i < 10; ++i) {
-			slot = &g_forceFeedbackEffects[i];
-			effectPtr = &slot->effect;
-#else
-		i = 0;
-		effectPtr = &g_forceFeedbackEffects[0].effect;
-		while ((intptr_t)effectPtr <
-			   (intptr_t)&g_forceFeedbackEffects[0].effect + (intptr_t)sizeof(g_forceFeedbackEffects)) {
-			slot = (ForceFeedbackEffectSlot*)((char*)effectPtr - offsetof(ForceFeedbackEffectSlot, effect));
-#endif
-			if (slot->isPlaying && g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
-				if ((unsigned int)i >= 10) {
-#else
-				if ((intptr_t)effectPtr >= (intptr_t)&g_forceFeedbackEffects[0].effect +
-											   (intptr_t)sizeof(g_forceFeedbackEffects) ||
-					(intptr_t)effectPtr < (intptr_t)&g_forceFeedbackEffects[0].effect) {
-#endif
-					debugFuncPtr(2, "EffectNum out of range in StopEffect");
-				} else if (*effectPtr) {
-					hr = (*effectPtr)->lpVtbl->Stop(*effectPtr);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					slot->isPlaying = 0;
-					slot->remainingTicks = 0;
-				}
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
-#ifndef XWA_MODERN
-			effectPtr = (IDirectInputEffect**)((char*)effectPtr + sizeof(ForceFeedbackEffectSlot));
-			++i;
-#endif
 		}
 		g_forceFeedbackEffectsEnabled = 0;
 	}
@@ -956,15 +938,7 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 	eff.cbTypeSpecificParams = 2 * sizeof(DICONDITION);
 	eff.lpvTypeSpecificParams = cond;
 
-	if (g_forceFeedbackEffects[0].effect) {
-		hr = g_forceFeedbackEffects[0].effect->lpVtbl->Stop(g_forceFeedbackEffects[0].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 0);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[0].isPlaying = 0;
-		g_forceFeedbackEffects[0].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(0);
 	if (!g_forceFeedbackDevice) {
 		return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
 	}
@@ -976,16 +950,7 @@ int ForceFeedback_SetCenteringStrength(unsigned int centerStrength) {
 			ForceFeedback_ReportError(hr);
 		}
 	}
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[0].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[0].effect->lpVtbl->Start(g_forceFeedbackEffects[0].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 0);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[0].isPlaying = 1;
-		g_forceFeedbackEffects[0].remainingTicks = g_forceFeedbackEffects[0].durationTicks;
-	}
+	ForceFeedback_StartEffect(0);
 	return (int)(intptr_t)g_forceFeedbackEffects[0].effect;
 }
 
@@ -994,46 +959,13 @@ unsigned int ForceFeedback_GetCenteringStrength(void) { return g_forceFeedbackCe
 
 // FUNCTION: XWA 0x436F60
 void ForceFeedback_StopAllEffects(void) {
-	ForceFeedbackEffectSlot* slot;
-	IDirectInputEffect** effectPtr;
 	int i;
-	HRESULT hr;
 
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
 		for (i = 0; i < 10; ++i) {
-			slot = &g_forceFeedbackEffects[i];
-			effectPtr = &slot->effect;
-#else
-		i = 0;
-		effectPtr = &g_forceFeedbackEffects[0].effect;
-		while ((intptr_t)effectPtr <
-			   (intptr_t)&g_forceFeedbackEffects[0].effect + (intptr_t)sizeof(g_forceFeedbackEffects)) {
-			slot = (ForceFeedbackEffectSlot*)((char*)effectPtr - offsetof(ForceFeedbackEffectSlot, effect));
-#endif
-			if (slot->isPlaying && g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
-#ifdef XWA_MODERN
-				if ((unsigned int)i >= 10) {
-#else
-				if ((intptr_t)effectPtr >= (intptr_t)&g_forceFeedbackEffects[0].effect +
-											   (intptr_t)sizeof(g_forceFeedbackEffects) ||
-					(intptr_t)effectPtr < (intptr_t)&g_forceFeedbackEffects[0].effect) {
-#endif
-					debugFuncPtr(2, "EffectNum out of range in StopEffect");
-				} else if (*effectPtr) {
-					hr = (*effectPtr)->lpVtbl->Stop(*effectPtr);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					slot->isPlaying = 0;
-					slot->remainingTicks = 0;
-				}
+			if (g_forceFeedbackEffects[i].isPlaying) {
+				ForceFeedback_StopEffect(i);
 			}
-#ifndef XWA_MODERN
-			effectPtr = (IDirectInputEffect**)((char*)effectPtr + sizeof(ForceFeedbackEffectSlot));
-			++i;
-#endif
 		}
 		g_forceFeedbackEffectsEnabled = 0;
 	}
@@ -1052,7 +984,6 @@ int ForceFeedback_EnableEffects(void) {
 void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 	int restartPending;
 	int i;
-	HRESULT hr;
 
 	if (!g_forceFeedbackDevice || !g_forceFeedbackEffectsEnabled || !g_forceFeedbackStrength) {
 		return;
@@ -1061,31 +992,13 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 	restartPending = 0;
 	for (i = 0; i < 10; ++i) {
 		if (restartPending) {
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[i].effect &&
-				g_forceFeedbackStrength) {
-				hr = g_forceFeedbackEffects[i].effect->lpVtbl->Start(g_forceFeedbackEffects[i].effect, 1, 0);
-				if (hr < 0) {
-					debugFuncPtr(2, "StartEffect on effect %d failed ", i);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[i].isPlaying = 1;
-				g_forceFeedbackEffects[i].remainingTicks = g_forceFeedbackEffects[i].durationTicks;
-			}
+			ForceFeedback_StartEffect(i);
 			restartPending = 0;
 		}
 		if (!g_forceFeedbackEffects[i].field_0D && g_forceFeedbackEffects[i].isPlaying == 1) {
 			g_forceFeedbackEffects[i].remainingTicks -= elapsedTicks;
 			if (g_forceFeedbackEffects[i].remainingTicks <= 0) {
-				if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled &&
-					g_forceFeedbackEffects[i].effect) {
-					hr = g_forceFeedbackEffects[i].effect->lpVtbl->Stop(g_forceFeedbackEffects[i].effect);
-					if (hr < 0) {
-						debugFuncPtr(2, "StopEffect on effect %d failed ", i);
-						ForceFeedback_ReportError(hr);
-					}
-					g_forceFeedbackEffects[i].isPlaying = 0;
-					g_forceFeedbackEffects[i].remainingTicks = 0;
-				}
+				ForceFeedback_StopEffect(i);
 				restartPending = 1;
 			}
 		}
@@ -1097,25 +1010,8 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 		if (g_forceFeedbackSuppressEffect7RestartOnce) {
 			g_forceFeedbackSuppressEffect7RestartOnce = 0;
 		} else if (g_forceFeedbackEffects[6].isPlaying) {
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[7].effect &&
-				g_forceFeedbackStrength) {
-				hr = g_forceFeedbackEffects[7].effect->lpVtbl->Start(g_forceFeedbackEffects[7].effect, 1, 0);
-				if (hr < 0) {
-					debugFuncPtr(2, "StartEffect on effect %d failed ", 7);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[7].isPlaying = 1;
-				g_forceFeedbackEffects[7].remainingTicks = g_forceFeedbackEffects[7].durationTicks;
-			}
-			if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[6].effect) {
-				hr = g_forceFeedbackEffects[6].effect->lpVtbl->Stop(g_forceFeedbackEffects[6].effect);
-				if (hr < 0) {
-					debugFuncPtr(2, "StopEffect on effect %d failed ", 6);
-					ForceFeedback_ReportError(hr);
-				}
-				g_forceFeedbackEffects[6].isPlaying = 0;
-				g_forceFeedbackEffects[6].remainingTicks = 0;
-			}
+			ForceFeedback_StartEffect(7);
+			ForceFeedback_StopEffect(6);
 		}
 #ifdef XWA_MODERN
 	}
@@ -1128,36 +1024,10 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 }
 
 // FUNCTION: XWA 0x437280
-void ForceFeedback_PlayLaserFireEffect(void) {
-	HRESULT hr;
-
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[5].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[5].effect->lpVtbl->Start(g_forceFeedbackEffects[5].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 5);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[5].isPlaying = 1;
-		g_forceFeedbackEffects[5].remainingTicks = g_forceFeedbackEffects[5].durationTicks;
-	}
-}
+void ForceFeedback_PlayLaserFireEffect(void) { ForceFeedback_StartEffect(5); }
 
 // FUNCTION: XWA 0x4372F0
-void ForceFeedback_PlayWarheadFireEffect(void) {
-	HRESULT hr;
-
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[1].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[1].effect->lpVtbl->Start(g_forceFeedbackEffects[1].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 1);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[1].isPlaying = 1;
-		g_forceFeedbackEffects[1].remainingTicks = g_forceFeedbackEffects[1].durationTicks;
-	}
-}
+void ForceFeedback_PlayWarheadFireEffect(void) { ForceFeedback_StartEffect(1); }
 
 // FUNCTION: XWA 0x437360
 void ForceFeedback_PlayLongDirectionalDamageEffect(int directionDegrees) {
@@ -1179,15 +1049,7 @@ void ForceFeedback_PlayLongDirectionalDamageEffect(int directionDegrees) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
@@ -1196,16 +1058,7 @@ void ForceFeedback_PlayLongDirectionalDamageEffect(int directionDegrees) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1229,15 +1082,7 @@ void ForceFeedback_PlayShortDirectionalDamageEffect(int directionDegrees) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
@@ -1246,16 +1091,7 @@ void ForceFeedback_PlayShortDirectionalDamageEffect(int directionDegrees) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1267,7 +1103,6 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	int dy;
 	int dz;
 	unsigned int distance;
-	HRESULT hr;
 
 	if (!g_flightSideEffectsEnabled || g_flightSimSideEffectsSuppressed || !g_forceFeedbackDevice ||
 		!g_forceFeedbackStrength || !g_forceFeedbackEffectsEnabled) {
@@ -1295,17 +1130,7 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	switch (proximityEffectKind) {
 		case 1:
 			if (distance < 0x4000) {
-				if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled &&
-					g_forceFeedbackEffects[3].effect && g_forceFeedbackStrength) {
-					hr = g_forceFeedbackEffects[3].effect->lpVtbl->Start(g_forceFeedbackEffects[3].effect, 1,
-																		 0);
-					if (hr < 0) {
-						debugFuncPtr(2, "StartEffect on effect %d failed ", 3);
-						ForceFeedback_ReportError(hr);
-					}
-					g_forceFeedbackEffects[3].isPlaying = 1;
-					g_forceFeedbackEffects[3].remainingTicks = g_forceFeedbackEffects[3].durationTicks;
-				}
+				ForceFeedback_StartEffect(3);
 			}
 			return;
 		case 0:
@@ -1319,36 +1144,18 @@ void ForceFeedback_PlayProximityEffectForObject(int proximityEffectKind, unsigne
 	}
 	if (distance < 0x4000) {
 		/* Very close: fire the short close-impact effect 8, else fall back to effect 3. */
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[8].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[8].effect->lpVtbl->Start(g_forceFeedbackEffects[8].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 8);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[8].isPlaying = 1;
-			g_forceFeedbackEffects[8].remainingTicks = g_forceFeedbackEffects[8].durationTicks;
-		}
+		ForceFeedback_StartEffect(8);
 		if (g_forceFeedbackEffects[8].isPlaying != 1) {
 			ForceFeedback_StartEffect(3);
 		}
 		return;
 	}
 	/* Mid range: play the periodic proximity effect 3. */
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[3].effect &&
-		g_forceFeedbackStrength) {
-		hr = g_forceFeedbackEffects[3].effect->lpVtbl->Start(g_forceFeedbackEffects[3].effect, 1, 0);
-		if (hr < 0) {
-			debugFuncPtr(2, "StartEffect on effect %d failed ", 3);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[3].isPlaying = 1;
-		g_forceFeedbackEffects[3].remainingTicks = g_forceFeedbackEffects[3].durationTicks;
-	}
+	ForceFeedback_StartEffect(3);
 }
 
 // FUNCTION: XWA 0x4378A0
-static void ForceFeedback_StartEffect(int effectNum) {
+extern __inline void ForceFeedback_StartEffect(int effectNum) {
 	HRESULT hr;
 
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled) {
@@ -1399,16 +1206,7 @@ void ForceFeedback_PlayImpactEffect(int directionDegrees, int impactMagnitude) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1447,15 +1245,7 @@ void ForceFeedback_PlayCriticalDamageEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
 		g_forceFeedbackStrength) {
 		hr = g_forceFeedbackEffects[2].effect->lpVtbl->SetParameters(g_forceFeedbackEffects[2].effect, &eff,
@@ -1465,16 +1255,7 @@ void ForceFeedback_PlayCriticalDamageEffect(void) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1498,15 +1279,7 @@ void ForceFeedback_PlayBoardOrPickupReleaseEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
@@ -1515,16 +1288,7 @@ void ForceFeedback_PlayBoardOrPickupReleaseEffect(void) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
 
@@ -1556,16 +1320,7 @@ void ForceFeedback_PlayHyperspaceOutboundEffect(void) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1597,16 +1352,7 @@ void ForceFeedback_PlayHyperspaceInboundEffect(void) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[4].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[4].effect->lpVtbl->Start(g_forceFeedbackEffects[4].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 4);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[4].isPlaying = 1;
-			g_forceFeedbackEffects[4].remainingTicks = g_forceFeedbackEffects[4].durationTicks;
-		}
+		ForceFeedback_StartEffect(4);
 	}
 }
 
@@ -1646,15 +1392,7 @@ void ForceFeedback_PlayCraftDestructionEffect(void) {
 	eff.rgdwAxes = axes;
 	eff.rglDirection = dir;
 
-	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect) {
-		hr = g_forceFeedbackEffects[2].effect->lpVtbl->Stop(g_forceFeedbackEffects[2].effect);
-		if (hr < 0) {
-			debugFuncPtr(2, "StopEffect on effect %d failed ", 2);
-			ForceFeedback_ReportError(hr);
-		}
-		g_forceFeedbackEffects[2].isPlaying = 0;
-		g_forceFeedbackEffects[2].remainingTicks = 0;
-	}
+	ForceFeedback_StopEffect(2);
 	effect = g_forceFeedbackEffects[2].effect;
 	if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && effect && g_forceFeedbackStrength) {
 		hr = effect->lpVtbl->SetParameters(effect, &eff, DIEP_GAIN | DIEP_DIRECTION);
@@ -1663,15 +1401,6 @@ void ForceFeedback_PlayCraftDestructionEffect(void) {
 			ForceFeedback_ReportError(hr);
 			return;
 		}
-		if (g_forceFeedbackDevice && g_forceFeedbackEffectsEnabled && g_forceFeedbackEffects[2].effect &&
-			g_forceFeedbackStrength) {
-			hr = g_forceFeedbackEffects[2].effect->lpVtbl->Start(g_forceFeedbackEffects[2].effect, 1, 0);
-			if (hr < 0) {
-				debugFuncPtr(2, "StartEffect on effect %d failed ", 2);
-				ForceFeedback_ReportError(hr);
-			}
-			g_forceFeedbackEffects[2].isPlaying = 1;
-			g_forceFeedbackEffects[2].remainingTicks = g_forceFeedbackEffects[2].durationTicks;
-		}
+		ForceFeedback_StartEffect(2);
 	}
 }
