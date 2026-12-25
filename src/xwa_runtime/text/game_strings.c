@@ -351,8 +351,8 @@ int XwaGameStrings_Load(void) {
 		return 2;
 	}
 
-	g_strPressSpaceBar = GameStrings_ReadResolvedString(stream);
-	if (g_strPressSpaceBar == NULL || !GameStrings_StoreGoalConditionTable(stream, g_strGoalCondMasculine) ||
+	g_strGoalEscape[0] = GameStrings_ReadResolvedString(stream);
+	if (g_strGoalEscape[0] == NULL || !GameStrings_StoreGoalConditionTable(stream, g_strGoalCondMasculine) ||
 		!GameStrings_StoreTable(stream, g_strPercentages, 15) ||
 		!GameStrings_StoreTable(stream, g_strOperators, 3) ||
 		!GameStrings_StoreTable(stream, g_strGoalTitles, 10) ||

@@ -230,13 +230,9 @@ int g_collideSweepAuxHardpointWorldOffsetX;
 int g_collideSweepAuxHardpointWorldOffsetY;
 // GLOBAL: XWA 0x91B3F8
 int g_collideSweepAuxHardpointWorldOffsetZ;
-// GLOBAL: XWA 0x5B66B4
-const int g_laserConvergenceDistanceByLevel_BiasedBase[4] = {
-	0x01330132,
-	0x000027ae,
-	0x0000770a,
-	0x0000c666,
-};
+/* For the convergence levels 1 to 3. */
+// GLOBAL: XWA 0x5B66B8
+const int g_laserConvergenceDistanceByLevel[3] = { 10158, 30474, 50790 };
 
 typedef struct CollisionTargetRangeScratch {
 	int segmentStartWorldX;
@@ -1138,8 +1134,7 @@ uint16_t collide_targetinrange(int16_t shooterObjIdx, int16_t targetObjIdx, int1
 					}
 				}
 			} else {
-				convergeDistance =
-					g_laserConvergenceDistanceByLevel_BiasedBase[shooterCraft->laserConvergeLevel];
+				convergeDistance = g_laserConvergenceDistanceByLevel[shooterCraft->laserConvergeLevel - 1];
 				useConvergedAim = 1;
 			}
 		}

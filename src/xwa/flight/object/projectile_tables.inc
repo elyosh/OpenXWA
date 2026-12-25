@@ -1,7 +1,5 @@
-/* The projectile tables of the 2.02.00 executable. The tables by type have an
-   entry for each weapon type, from 280 (OBJ_LaserRebel) to 307. The original
-   code also reads them by object type, at an address 280 entries before the
-   table (the _BiasedBase symbols of the matching build). laser.c includes this
+/* The projectile tables of the 2.02.00 executable. Each table has an entry for
+   each weapon type, from 280 (OBJ_LaserRebel) to 307. laser.c includes this
    file, and so does the mod importer, for its copy of the stock tables. A
    mod's flight settings can change the game's copy
    (xwa_runtime/models/projectiles.h). */

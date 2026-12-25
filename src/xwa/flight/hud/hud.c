@@ -62,12 +62,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef XWA_MODERN
-/* 0x9CF624 in the exe, the slot before g_strPressSpaceBar. We do not know yet
-   which table the original reads here. */
-extern char* g_goalAiLevelString_BiasedBase[];
-#endif
-
 #ifdef XWA_MODERN
 #define HUD_PANE_PUSH(id_, x_, y_, w_, h_) XwaSnapshotHud_PushPane((id_), (x_), (y_), (w_), (h_))
 #define HUD_RELATIVE_PANE_PUSH(id_, x_, y_, w_, h_)                                                          \
@@ -2414,13 +2408,14 @@ int16_t goals_outputgoal(uint16_t targetId, uint16_t condition, uint16_t targetT
 
 			case GOALS_TARGET_AI_LEVEL:
 #ifdef XWA_MODERN
-				text = targetId == 1u ? g_strPressSpaceBar : NULL;
+				/* The original doesn't check the number. */
+				text = targetId == 1u ? g_strGoalEscape[0] : NULL;
 				consumedHeight = (int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(text));
 				FlightText_DrawString(text);
 #else
-				consumedHeight = (int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(
-																g_goalAiLevelString_BiasedBase[targetId]));
-				FlightText_DrawString(g_goalAiLevelString_BiasedBase[targetId]);
+				consumedHeight =
+					(int16_t)(consumedHeight + goals_ExtraLineIfWouldWrap(g_strGoalEscape[targetId - 1]));
+				FlightText_DrawString(g_strGoalEscape[targetId - 1]);
 #endif
 				break;
 

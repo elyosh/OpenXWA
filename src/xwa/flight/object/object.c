@@ -1669,7 +1669,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 										g_projectileScoreByType[obj->objectType - OBJ_LaserRebel]);
 #else
 									g_players[ownerPlayer].missionStats.missionScore -=
-										g_projectileScoreByObjectType_BiasedBase[obj->objectType];
+										g_projectileScoreByType[obj->objectType - OBJ_LaserRebel];
 #endif
 								}
 							}
@@ -2315,7 +2315,7 @@ void Object_UpdateLifetimeAndMovement(void) {
 							XwaProjectileTables_HomingProfileBase(obj->objectType) + homingTier;
 #else
 						uint16_t profile =
-							(uint8_t)g_projectileHomingProfileBaseByObjectType_BiasedBase[obj->objectType] +
+							g_projectileHomingProfileBaseByType[obj->objectType - OBJ_LaserRebel] +
 							homingTier;
 #endif
 						int targetIsActiveBeam = 0;

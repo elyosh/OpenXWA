@@ -27,7 +27,7 @@ char* g_strFileErrorMessages[5];
 // GLOBAL: XWA 0x91AFE0
 char* g_strDiskIoMessages[43];
 // GLOBAL: XWA 0x9CF628
-char* g_strPressSpaceBar;
+char* g_strGoalEscape[1];
 // GLOBAL: XWA 0x9CC920
 char* g_strGoalCondMasculine[XWA_GOAL_CONDITION_TEXT_COUNT];
 // GLOBAL: XWA 0x9C70A0
@@ -236,7 +236,7 @@ void StringTable_LoadGameStrings(void) {
 				--length;
 			}
 			memcpy(dest, line, length + 1);
-			g_strPressSpaceBar = Linez_ResolveString(dest);
+			g_strGoalEscape[0] = Linez_ResolveString(dest);
 			dest += length + 1;
 			++i;
 		}

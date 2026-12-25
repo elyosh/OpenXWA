@@ -91,7 +91,7 @@ extern int g_collideSweepAuxHardpointIdx;
 extern int g_collideSweepAuxHardpointWorldOffsetX;
 extern int g_collideSweepAuxHardpointWorldOffsetY;
 extern int g_collideSweepAuxHardpointWorldOffsetZ;
-extern const int g_laserConvergenceDistanceByLevel_BiasedBase[4];
+extern const int g_laserConvergenceDistanceByLevel[3];
 
 unsigned int collide_roughdistance3du(unsigned int abs_dx, unsigned int abs_dy, unsigned int abs_dz);
 int collide_roughdistance3d(int dx, int dy, int dz);

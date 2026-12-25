@@ -24,18 +24,6 @@ extern uint8_t g_projectileHomingProfileBaseByType[XWA_PROJECTILE_TYPE_COUNT];
 extern uint16_t g_projectileHomingTurnRateByProfile[42];
 extern uint16_t g_projectileHomingSpeedAdjustRateByProfile[42];
 
-#ifndef XWA_MODERN
-/* The original code reads some projectile tables by object type, at the
-   table's address minus 280 entries. */
-extern const uint16_t g_projectileSpeedByObjectType_BiasedBase[];           /* 0x5B62F8 */
-extern const uint16_t g_projectileLifetimeSecondsByObjectType_BiasedBase[]; /* 0x5B6330 */
-extern const uint16_t g_projectileLifetimeFracQ16ByObjectType_BiasedBase[]; /* 0x5B6368 */
-extern const uint16_t g_projectileScoreByObjectType_BiasedBase[];           /* 0x5B63F8 */
-extern const uint8_t g_projectileRequiredIffByObjectType_BiasedBase[];
-extern const uint16_t g_projectileAlternateIffTypeByObjectType_BiasedBase[];
-extern const uint8_t g_projectileHomingProfileBaseByObjectType_BiasedBase[]; /* 0x5B6658 */
-#endif
-
 extern const uint16_t g_warheadLeadErrorModulusByAiLevel[6];
 extern const uint16_t g_warheadFireChanceThresholdByAiLevel[6];
 extern const uint8_t g_projectileRequiredIffByShooterIff[8];

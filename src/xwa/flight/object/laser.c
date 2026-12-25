@@ -1255,7 +1255,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 						  ? 0xffu
 						  : XwaCraftWeapons_WeaponSide((int)(ownerObj - g_objectTable), projectileType);
 #else
-		requiredIff = g_projectileRequiredIffByObjectType_BiasedBase[projectileType];
+		requiredIff = g_projectileRequiredIffByType[projectileType - OBJ_LaserRebel];
 #endif
 		if (requiredIff != 0xffu &&
 			g_projectileRequiredIffByShooterIff[(uint8_t)ownerObj->mobj->iff] != requiredIff) {
@@ -1263,7 +1263,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 			projectileType = (uint16_t)XwaCraftWeapons_OtherSideWeaponType((int)(ownerObj - g_objectTable),
 																		   projectileType);
 #else
-			projectileType = g_projectileAlternateIffTypeByObjectType_BiasedBase[projectileType];
+			projectileType = g_projectileAlternateIffTypeByType[projectileType - OBJ_LaserRebel];
 #endif
 		}
 	}
@@ -1282,7 +1282,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 				(uint16_t)XwaWeaponStats_Value((int)ownerObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
 											   g_projectileSpeedByType[projectileType - OBJ_LaserRebel]);
 #else
-			projectileSpeed = g_projectileSpeedByObjectType_BiasedBase[projectileType];
+			projectileSpeed = g_projectileSpeedByType[projectileType - OBJ_LaserRebel];
 #endif
 			speedDenom = (uint16_t)(projectileSpeed / 5 + 18 * projectileSpeed);
 			speedDenom = (uint16_t)(speedDenom / (uint16_t)g_simStepScale);
@@ -1753,10 +1753,10 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 			uint16_t lifetimeTimer;
 
 			lifetimeTimer =
-				(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileType]);
+				(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileType - OBJ_LaserRebel]);
 			lifetimeTimer =
 				(uint16_t)(lifetimeTimer +
-						   MATH2_fraction(g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileType],
+						   MATH2_fraction(g_projectileLifetimeFracQ16ByType[projectileType - OBJ_LaserRebel],
 										  236u));
 			g_objectTable[projectileObjIdx].mobj->lifetimeTimer = lifetimeTimer;
 		}
@@ -1978,8 +1978,7 @@ int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTy
 						}
 					}
 				} else {
-					convergeDistance =
-						g_laserConvergenceDistanceByLevel_BiasedBase[firerCraft->laserConvergeLevel];
+					convergeDistance = g_laserConvergenceDistanceByLevel[firerCraft->laserConvergeLevel - 1];
 					useConvergedAim = 1;
 				}
 			} else {
@@ -3226,9 +3225,9 @@ uint16_t laser_createprojectilefromstatic(uint16_t staticObjIdx, uint16_t shoote
 	g_objectTable[projectileObjIdx].mobj->damageAmount =
 		g_projectileDamageByType[projectileObjectType - OBJ_LaserRebel];
 	g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
-		(int)(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileObjectType] +
+		(int)(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileObjectType - OBJ_LaserRebel] +
 						MATH2_fraction(
-							g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileObjectType], 236u));
+							g_projectileLifetimeFracQ16ByType[projectileObjectType - OBJ_LaserRebel], 236u));
 #endif
 
 	Mission_ResolveObjectOrMissionPointWorldLoc(staticObjIdx, 0, 0, 0);
@@ -3418,11 +3417,11 @@ int laser_createcountermeasureprojectile(unsigned int ownerObjIdx, ObjectTypeId 
 			uint16_t wholeSecondsTicks;
 
 			wholeSecondsTicks =
-				(uint16_t)(236u * g_projectileLifetimeSecondsByObjectType_BiasedBase[projectileObjectType]);
+				(uint16_t)(236u * g_projectileLifetimeSecondsByType[projectileObjectType - OBJ_LaserRebel]);
 			wholeSecondsTicks =
 				(uint16_t)(wholeSecondsTicks +
 						   MATH2_fraction(
-							   g_projectileLifetimeFracQ16ByObjectType_BiasedBase[projectileObjectType],
+							   g_projectileLifetimeFracQ16ByType[projectileObjectType - OBJ_LaserRebel],
 							   236u));
 			g_objectTable[(uint16_t)projectileObjIdx].mobj->lifetimeTimer = wholeSecondsTicks;
 		}

@@ -9529,12 +9529,12 @@ void Mission_RecordProjectileHitStats(unsigned int projectileObjIdx, char awardW
 					return;
 				}
 				g_players[ownerPlayerIdx].missionStats.missionScore +=
-					g_projectileScoreByObjectType_BiasedBase[g_objectTable[projectileObjIdx].objectType];
+					g_projectileScoreByType[g_objectTable[projectileObjIdx].objectType - OBJ_LaserRebel];
 			}
 			if (awardWarheadPoints) {
 				g_missionFlightRuntimeState
 					.teamScores[TEAM_SCORE_MISSION][g_missionFlightGroups[flightGroupIdx].fg.team] +=
-					g_projectileScoreByObjectType_BiasedBase[g_objectTable[projectileObjIdx].objectType];
+					g_projectileScoreByType[g_objectTable[projectileObjIdx].objectType - OBJ_LaserRebel];
 			}
 #endif
 			break;
@@ -10072,17 +10072,10 @@ int Mission_ComputeCraftLoadoutPointValue(int craftType, int warheadType, int be
 				rounds2 = (uint8_t)MATH2_fraction(rounds2, g_warheadAmmoCounts[warheadType]);
 				if (rounds2 == 0)
 					rounds2 = 1;
-#ifdef XWA_MODERN
 				loadoutPointValue += (g_modelDefs[modelIndex].warheadLauncherLastSlot[launcherIdx] -
 									  g_modelDefs[modelIndex].warheadLauncherFirstSlot[launcherIdx] + 1) *
 									 g_projectileScoreByType[g_warheadTypeIds[warheadType] - OBJ_LaserRebel] *
 									 rounds2;
-#else
-				loadoutPointValue += (g_modelDefs[modelIndex].warheadLauncherLastSlot[launcherIdx] -
-									  g_modelDefs[modelIndex].warheadLauncherFirstSlot[launcherIdx] + 1) *
-									 g_projectileScoreByObjectType_BiasedBase[g_warheadTypeIds[warheadType]] *
-									 rounds2;
-#endif
 			}
 		}
 
@@ -10134,11 +10127,7 @@ unsigned int Mission_ComputeCraftPointValue(int objIdx) {
 		warheadCount =
 			craft->warheadData[g_modelDefs[modelIndex].warheadLauncherFirstSlot[launcherIdx]].count +
 			craft->warheadData[g_modelDefs[modelIndex].warheadLauncherLastSlot[launcherIdx]].count;
-#ifdef XWA_MODERN
 		points += g_projectileScoreByType[projectileType - OBJ_LaserRebel] * warheadCount;
-#else
-		points += g_projectileScoreByObjectType_BiasedBase[projectileType] * warheadCount;
-#endif
 	}
 
 	return points + g_beamTypePointValue[craft->beamTypeId] + g_countermeasureTypePointValue[craft->cmTypeId];

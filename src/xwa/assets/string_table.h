@@ -144,7 +144,7 @@ extern MemoryHandle g_stringDataHandle;
 extern char* g_strDamageSystemNames[12];
 extern char* g_strFileErrorMessages[5];
 extern char* g_strDiskIoMessages[43];
-extern char* g_strPressSpaceBar;
+extern char* g_strGoalEscape[1];
 extern char* g_strGoalCondMasculine[XWA_GOAL_CONDITION_TEXT_COUNT];
 extern char* g_strGoalCondFeminine[XWA_GOAL_CONDITION_TEXT_COUNT];
 extern char* g_strGoalCondNeutered[XWA_GOAL_CONDITION_TEXT_COUNT];
