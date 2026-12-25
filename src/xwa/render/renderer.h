@@ -77,9 +77,9 @@ typedef int (*FlightBlitSpriteFn)(uint8_t* rleData, int16_t x, int16_t y, int en
 typedef int (*FlightBlitSpriteFadedFn)(uint8_t* rleData, int16_t x, int16_t y, int endMarker,
 									   char paletteShift, int16_t fadeAmount);
 typedef uint8_t (*FlightDrawCharFn)(uint8_t ch);
-typedef int (*FlightFillClipRectFn)(void);
-typedef int16_t (*FlightFillRectClippedFn)(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-										   uint16_t borderThickness);
+typedef void (*FlightFillClipRectFn)(void);
+typedef void (*FlightFillRectClippedFn)(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
+										uint16_t borderThickness);
 typedef int (*FlightSaveScreenRectFn)(int16_t* dst, int srcX, int srcY, int width, int height);
 typedef void (*FlightRestoreScreenRectFn)(const int16_t* src, int dstX, int dstY, int width, int height);
 typedef void (*FlightDrawPointArrayFn)(uint16_t* points, uint16_t count);
@@ -1232,9 +1232,9 @@ int FlightSw_BlitSpriteRleFaded(uint8_t* rleData, int16_t x, int16_t y, int endM
 								int16_t fadeAmount);
 uint8_t FlightText_DrawHardwareGlyph(uint8_t ch);
 uint8_t FlightText_DrawSoftwareGlyph(uint8_t ch);
-int FlightSw_FillClipRect(void);
-int16_t FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-								 uint16_t borderThickness);
+void FlightSw_FillClipRect(void);
+void FlightSw_FillRectOrBorder(uint16_t borderThickness);
+void FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t borderThickness);
 int FlightSw_SaveScreenRect(int16_t* dst, int srcX, int srcY, int width, int height);
 void FlightSw_RestoreScreenRect(const int16_t* src, int dstX, int dstY, int width, int height);
 void FlightSw_DrawPointArray(uint16_t* points, uint16_t count);

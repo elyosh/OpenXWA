@@ -109,6 +109,10 @@ uint16_t g_flightFillRectRight = 0xffff;
 uint16_t g_flightFillRectLeft = 0xffff;
 // GLOBAL: XWA 0x74C284
 uint16_t g_flightFillRectTop = 0xffff;
+// GLOBAL: XWA 0x74C2A8
+int g_flightFillRectCurrentY = -1;
+// GLOBAL: XWA 0x74C2AC
+unsigned int g_flightFillRectRemainingRows = 0xffffffff;
 
 /* Per-row pixel counter shared by FlightSw_SaveScreenRect /
  * FlightSw_RestoreScreenRect while copying a rectangle row. */
@@ -2089,21 +2093,80 @@ int FlightSw_BlitSpriteRleFaded(uint8_t* rleData, int16_t x, int16_t y, int endM
 }
 
 // FUNCTION: XWA 0x4D3130
-int FlightSw_FillClipRect(void) {
-	/* TODO: Reimplement FlightSw_FillClipRect @ 0x4D3130. */
-	return 0;
+void FlightSw_FillClipRect(void) {
+	g_flightFillRectTop = g_flightClipTop;
+	g_flightFillRectBottom = g_flightClipBottom;
+	g_flightFillRectLeft = g_flightClipLeft;
+	g_flightFillRectRight = g_flightClipRight;
+	FlightSw_FillRectOrBorder(0);
 }
 
 // FUNCTION: XWA 0x4D3170
-int FlightSw_FillRectOrBorder(uint16_t borderThickness) {
-	(void)borderThickness;
-	/* TODO: Reimplement FlightSw_FillRectOrBorder @ 0x4D3170. */
-	return 0;
+void FlightSw_FillRectOrBorder(uint16_t borderThickness) {
+	uint16_t* dst;
+	int rowBase;
+	int16_t count;
+	int16_t gap;
+	int16_t i;
+
+	g_flightFillRectRemainingRows = g_flightFillRectBottom - g_flightFillRectTop;
+	g_flightFillRectCurrentY = g_flightFillRectTop;
+	if ((int16_t)(g_flightFillRectRight - g_flightFillRectLeft) <= 0) {
+		return;
+	}
+
+	if (borderThickness != 0) {
+		for (i = 0; i < borderThickness; ++i, --g_flightFillRectRemainingRows, ++g_flightFillRectCurrentY) {
+			rowBase = FlightSw_GetLineBufferAddr(g_flightFillRectCurrentY) + 2 * g_flightFillRectLeft;
+			dst = (uint16_t*)(rowBase + 2 * ((uintptr_t)g_flightSwFramebufferBase >> 1));
+			count = g_flightFillRectRight - g_flightFillRectLeft;
+			while (count-- != 0) {
+				*dst++ = g_flightTextPalette[g_flightTextBgColor];
+			}
+		}
+		while (g_flightFillRectRemainingRows > borderThickness) {
+			rowBase = FlightSw_GetLineBufferAddr(g_flightFillRectCurrentY) + 2 * g_flightFillRectLeft;
+			dst = (uint16_t*)(rowBase + 2 * ((uintptr_t)g_flightSwFramebufferBase >> 1));
+			gap = g_flightFillRectRight - g_flightFillRectLeft - 2 * borderThickness;
+			count = borderThickness;
+			while (count-- != 0) {
+				*dst++ = g_flightTextPalette[g_flightTextBgColor];
+			}
+			dst += gap;
+			count = borderThickness;
+			while (count-- != 0) {
+				*dst++ = g_flightTextPalette[g_flightTextBgColor];
+			}
+			--g_flightFillRectRemainingRows;
+			++g_flightFillRectCurrentY;
+		}
+		for (i = 0; i < borderThickness; ++i, --g_flightFillRectRemainingRows, ++g_flightFillRectCurrentY) {
+			rowBase = FlightSw_GetLineBufferAddr(g_flightFillRectCurrentY) + 2 * g_flightFillRectLeft;
+			dst = (uint16_t*)(rowBase + 2 * ((uintptr_t)g_flightSwFramebufferBase >> 1));
+			count = g_flightFillRectRight - g_flightFillRectLeft;
+			while (count-- != 0) {
+				*dst++ = g_flightTextPalette[g_flightTextBgColor];
+			}
+		}
+	} else {
+		while (g_flightFillRectRemainingRows > 0) {
+			rowBase = FlightSw_GetLineBufferAddr(g_flightFillRectCurrentY) + 2 * g_flightFillRectLeft;
+			dst = (uint16_t*)(rowBase + 2 * ((uintptr_t)g_flightSwFramebufferBase >> 1));
+			count = g_flightFillRectRight - g_flightFillRectLeft;
+			if (count <= 0) {
+				break;
+			}
+			while (count-- != 0) {
+				*dst++ = g_flightTextPalette[g_flightTextBgColor];
+			}
+			--g_flightFillRectRemainingRows;
+			++g_flightFillRectCurrentY;
+		}
+	}
 }
 
 // FUNCTION: XWA 0x4D33D0
-int16_t FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
-								 uint16_t borderThickness) {
+void FlightSw_FillRectClipped(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t borderThickness) {
 	g_flightFillRectLeft = x1;
 	g_flightFillRectTop = y1;
 	g_flightFillRectRight = x2;
