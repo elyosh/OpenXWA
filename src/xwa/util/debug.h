@@ -16,8 +16,8 @@ int DebugPrintf();
 
 // The retail binary dispatches channel debug output through a function-pointer
 // global (the call sites compile to `call dword ptr [g_debugPrintfChannel]`),
-// so it is modelled as a pointer here rather than a direct function. It
-// defaults to a no-op, matching the retail build's suppressed debug output.
+// so it is modelled as a pointer here rather than a direct function. WinMain
+// sets it to an empty function, Xwa_NoOp, unless "deusdbg" is on the command line.
 extern int (*DebugPrintfChannel)(int channelFlags, const char* format, ...);
 
 #ifdef __cplusplus

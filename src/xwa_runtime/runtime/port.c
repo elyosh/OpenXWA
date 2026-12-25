@@ -10,6 +10,7 @@
 #include "xwa/assets/opt_model.h"
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/assets/string_table.h"
+#include "xwa/audio/imuse/imhost.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
 #include "xwa/flight/flight.h"
@@ -24,6 +25,7 @@
 #include "xwa/frontend/net_transport.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/render/renderer.h"
+#include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/audio/sound_banks.h"
@@ -202,6 +204,8 @@ int XwaPort_Init(void) {
 	XwaWinmmJoystick_RegisterSource();
 	XwaRumble_RegisterProvider();
 	XwaTime_Reset();
+	/* Original _WinMain@16. The "deusdbg" debug output isn't in the port. */
+	DebugPrintfChannel = (int (*)(int, const char*, ...))Xwa_NoOp;
 	g_fileVfs = Aeron_GetVfs();
 	/* The game saves recorded films in the film folder and doesn't create it.
 	   The installer of the original game did. */

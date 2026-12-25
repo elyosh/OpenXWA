@@ -72,7 +72,7 @@ int Music_Init(void* directSound) {
 	g_imHostServices.freeHandle = ImHost_FreeHandle;
 	g_imHostServices.reallocHandle = ImHost_ReallocHandle;
 	g_imHostServices.lockHandle = ImHost_LockHandle;
-	g_imHostServices.unlockHandle = ImHost_UnlockHandle;
+	g_imHostServices.unlockHandle = (void (*)(void*))Xwa_NoOp;
 
 	result = ImInit(&g_imHostServices, &g_imApiTable);
 	if (result != 0) {

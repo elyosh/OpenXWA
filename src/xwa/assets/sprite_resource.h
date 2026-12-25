@@ -32,9 +32,7 @@ typedef struct XWA_SPRITE_PACKED_STRUCT Sprite {
 	uint16_t groupId;
 	uint16_t spriteId;
 	uint32_t pixelDataSize;
-#ifndef XWA_MODERN
-	uint8_t pixels[1];
-#endif
+	uint8_t pixels[1]; /* pixelDataSize bytes */
 } Sprite;
 
 typedef struct XWA_SPRITE_PACKED_STRUCT SpritePayload {
@@ -74,20 +72,18 @@ typedef struct SpriteGroup {
 } SpriteGroup;
 
 extern char g_resdataPath[256];
-extern int g_resourceFileCount;
-extern int g_unusedFlightSwRotSpriteInitWord;
+extern uint16_t g_resourceFileCount;
+extern uint16_t g_unusedFlightSwRotSpriteInitWord;
 extern SpriteCatalogEntry g_spriteCatalog[SPRITE_RESOURCE_MAX_CATALOG];
 extern SpriteGroup g_spriteGroups[SPRITE_RESOURCE_MAX_GROUPS];
 
-int SpriteResource_LoadCatalog(char* listFile);
+int16_t SpriteResource_LoadCatalog(char* listFile);
 void SpriteResource_FreeGroups(void);
 int16_t SpriteResource_LoadGroup(int16_t groupId);
 int16_t SpriteResource_UnloadGroup(int16_t groupId);
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId);
 void* SpriteResource_GetRowData(Sprite* sprite);
 uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId);
-const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite);
-unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite);
 
 #ifdef __cplusplus
 }

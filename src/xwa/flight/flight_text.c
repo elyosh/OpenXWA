@@ -377,8 +377,8 @@ static void FlightText_CopyGlyphsForMap(TexLevel* texLevels, const TexLevel* sou
 		return;
 	}
 
-	sourcePixels = SpriteResource_GetSpritePayload(sourceImage);
-	if (sourcePixels == NULL || sourceTexLevel->width == 0) {
+	sourcePixels = sourceImage->pixels;
+	if (sourceTexLevel->width == 0) {
 		return;
 	}
 
@@ -392,10 +392,10 @@ static void FlightText_CopyGlyphsForMap(TexLevel* texLevels, const TexLevel* sou
 
 		entry = &glyphMap[glyph];
 		dstLevel = &texLevels[entry->texturePage];
-		dstPixels = SpriteResource_GetMutableSpritePayload(dstLevel->image);
-		if (dstPixels == NULL || dstLevel->width == 0) {
+		if (dstLevel->image == NULL || dstLevel->width == 0) {
 			continue;
 		}
+		dstPixels = dstLevel->image->pixels;
 
 		sourceX = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) % 16);
 		sourceY = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) / 16);

@@ -246,6 +246,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/frontend/frontend_video.c
     src/xwa_runtime/frontend/room_anims.c
     src/xwa_runtime/frontend/side_panels.c
+    src/xwa_runtime/frontend/sprite_groups.c
     src/xwa_runtime/input/actions.c
     src/xwa_runtime/input/capture.c
     src/xwa_runtime/input/controller_options.c

@@ -142,7 +142,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 		}
 	} else {
 		if (sprite != NULL) {
-			uint8_t* sourcePayload = SpriteResource_GetMutableSpritePayload(sprite);
+			uint8_t* sourcePayload = sprite->pixels;
 			SpriteTexturePayloadHeader* sourceHeader = (SpriteTexturePayloadHeader*)sourcePayload;
 			uint32_t colorCount = sourceHeader->colorCount;
 			uint8_t* sourceRows = sourcePayload + sourceHeader->rowDataOffset;
@@ -170,7 +170,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 					convertedType7->pixelDataSize = totalSize;
 					convertedType7->type = 24;
 
-					convertedPayload = SpriteResource_GetMutableSpritePayload(convertedType7);
+					convertedPayload = convertedType7->pixels;
 					convertedPayloadHeader = (SpriteTexturePayloadHeader*)convertedPayload;
 					memcpy(convertedPayloadHeader, sourcePayload, sizeof(*convertedPayloadHeader));
 					convertedPayloadHeader->payloadSize = totalSize;
@@ -241,7 +241,7 @@ void SpriteTexture_ConvertSprite(Sprite* sprite, int format, TexLevel* texLevels
 			levelCursor->argbColor = -1;
 		}
 
-		imagePayload = SpriteResource_GetMutableSpritePayload(sprite);
+		imagePayload = sprite->pixels;
 		rows = imagePayload + ((SpriteTexturePayloadHeader*)imagePayload)->rowDataOffset;
 		colorTable24 = imagePayload + ((SpriteTexturePayloadHeader*)imagePayload)->colorTable24Offset;
 		colorCount = ((SpriteTexturePayloadHeader*)imagePayload)->colorCount;

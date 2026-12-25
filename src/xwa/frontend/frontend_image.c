@@ -2285,7 +2285,7 @@ int FrontImage_DrawAtlasSprite(int16_t groupId, int16_t index, int16_t x, int16_
 	g_atlasSpriteWidth = sprite->width;
 	g_atlasSpriteHeight = sprite->height;
 	g_atlasSpriteRows = SpriteResource_GetRowData(sprite);
-	payload = (const FrontImageSpritePayload*)SpriteResource_GetSpritePayload(sprite);
+	payload = (const FrontImageSpritePayload*)sprite->pixels;
 	g_atlasColorTable = (const unsigned char*)payload;
 	g_atlasColorTable = (const unsigned char*)payload + payload->palette16Offset;
 #ifdef XWA_MODERN
@@ -2565,11 +2565,7 @@ int FrontImage_GetAtlasSpriteBounds(FrontendRect* out, int groupId, uint16_t ind
 		return 0;
 	}
 
-#ifdef XWA_MODERN
-	payload = (SpritePayload*)SpriteResource_GetMutableSpritePayload(sprite);
-#else
 	payload = (SpritePayload*)sprite->pixels;
-#endif
 	out->left = 0;
 	out->top = 0;
 	out->right = sprite->width - 1;

@@ -199,9 +199,10 @@ int ImHost_AtEof(XwaFile* stream) {
 	return 0;
 }
 
-// The unlockHandle host callback. The original uses an empty function.
+/* An empty function. The original uses it as the iMUSE unlockHandle callback, as the debug output function
+ * when debugging is off, and for two entries of g_maneuverInitTable. */
 // FUNCTION: XWA 0x49AA30
-void ImHost_UnlockHandle(void* handle) { (void)handle; }
+void Xwa_NoOp(void) {}
 
 // FUNCTION: XWA 0x49A950
 int ImHost_GetFileSize(const char* path) {

@@ -1,3 +1,4 @@
+#include "xwa/audio/imuse/imhost.h"
 #include "xwa/flight/ai/ai_internal.h"
 #include "xwa/flight/death_star.h"
 #include "xwa/flight/hangar.h"
@@ -131,8 +132,6 @@ static char paiman_workonmaneuver(void);
 static char paiman_deathstarfollowmaneuver(void);
 static char paiman_followtargetmaneuver(void);
 
-static void paiman_initnullmaneuver(void) {}
-
 #define PAI_INIT(fn) ((PaiManeuverInitFunc)(fn))
 
 // GLOBAL: XWA 0x5B6F08
@@ -192,14 +191,14 @@ PaiManeuverInitFunc g_maneuverInitTable[41] = {
 	PAI_INIT(paiman_initheadtowardfullmaneuver),  /*  7: 0x4AC780 */
 	PAI_INIT(paiman_initrunawaymaneuver),         /*  8: 0x4AC7F0 */
 	PAI_INIT(paiman_initheadonattackmaneuver),    /*  9: 0x4AC900 */
-	paiman_initnullmaneuver,                      /* 10: 0x49AA30 */
+	Xwa_NoOp,                                     /* 10: 0x49AA30 */
 	PAI_INIT(paiman_initsetupattackmaneuver),     /* 11: 0x4ACDE0 */
 	PAI_INIT(paiman_initattackmaneuver),          /* 12: 0x4ACE60 */
 	PAI_INIT(paiman_initzoommaneuver),            /* 13: 0x4ADE90 */
 	PAI_INIT(paiman_initdivemaneuver),            /* 14: 0x4ADFA0 */
 	PAI_INIT(paiman_initsplitsdivemaneuver),      /* 15: 0x4AE040 */
 	PAI_INIT(paiman_initspeedawaymaneuver),       /* 16: 0x4AE0E0 */
-	paiman_initnullmaneuver,                      /* 17: 0x49AA30 */
+	Xwa_NoOp,                                     /* 17: 0x49AA30 */
 	PAI_INIT(paiman_initboardmaneuver),           /* 18: 0x4B0760 */
 	PAI_INIT(paiman_initawaitboardmaneuver),      /* 19: 0x4B2590 */
 	PAI_INIT(paiman_initheadtowardmaneuver),      /* 20: 0x4B2610 */

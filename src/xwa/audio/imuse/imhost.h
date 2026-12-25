@@ -32,7 +32,7 @@ int ImHost_FilePrintf(XwaFile* stream, const char* fmt, ...);
 void* ImHost_AllocHandle(unsigned int size);
 void ImHost_FreeHandle(void* handle);
 void* ImHost_ReallocHandle(void* handle, unsigned int size);
-void ImHost_UnlockHandle(void* handle);
+void Xwa_NoOp(void);
 
 #ifdef __cplusplus
 }

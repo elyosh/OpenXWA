@@ -3283,11 +3283,7 @@ void Hud_UpdateHUDMask(int hudMaskIndex, int enabled) {
 			g_curImageWidth = g_curImage->width;
 			g_curImageHeight = g_curImage->height;
 			g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-			payload = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
 			payload = g_curImage->pixels;
-#endif
 			g_curImagePalette = (uint16_t*)payload;
 			g_curImagePalette = (uint16_t*)(payload + ((SpritePayload*)payload)->palette16Offset);
 		}
@@ -11292,11 +11288,7 @@ extern __inline void Hud_SetupResourceData(int group, uint16_t index) {
 		g_curImageWidth = g_curImage->width;
 		g_curImageHeight = g_curImage->height;
 		g_curImageRLE = SpriteResource_GetRowData(g_curImage);
-#ifdef XWA_MODERN
-		palette = SpriteResource_GetMutableSpritePayload(g_curImage);
-#else
 		palette = g_curImage->pixels;
-#endif
 		g_curImagePalette = (uint16_t*)palette;
 		g_curImagePalette = (uint16_t*)(palette + ((SpritePayload*)palette)->palette16Offset);
 	}
