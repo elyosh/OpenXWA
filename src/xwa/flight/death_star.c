@@ -34,6 +34,7 @@
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/skins.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/timing/host_clock.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
@@ -197,64 +198,6 @@ int g_deathStarReactorDestructionTimer;
 int g_deathStarReactorReservedFilmState;
 // GLOBAL: XWA 0x631CE4
 int g_deathStarReactorCylinderAnimTimer;
-#ifdef XWA_MODERN
-static int g_modernDeathStarReactorRandomDriftX;
-static int g_modernDeathStarReactorRandomDriftY;
-static int g_modernDeathStarReactorRandomDriftZ;
-static int g_modernDeathStarReactorRandomDriftRemainderX;
-static int g_modernDeathStarReactorRandomDriftRemainderY;
-static int g_modernDeathStarReactorRandomDriftRemainderZ;
-static int g_modernDeathStarReactorCylinderYawRemainder;
-static int g_modernDeathStarReactorCoreDriftSpeedRemainder;
-static int g_modernDeathStarReactorCorePitchRemainder;
-static double g_modernDeathStarReactorCoreDirectedDriftRemainderX;
-static double g_modernDeathStarReactorCoreDirectedDriftRemainderY;
-static double g_modernDeathStarReactorCoreDirectedDriftRemainderZ;
-static uint16_t g_modernDeathStarShockwaveLightValue;
-
-void DeathStar_ModernSaveFlightState(DeathStarModernFlightState* state) {
-	memset(state, 0, sizeof *state);
-	state->reactorRandomDrift[0] = g_modernDeathStarReactorRandomDriftX;
-	state->reactorRandomDrift[1] = g_modernDeathStarReactorRandomDriftY;
-	state->reactorRandomDrift[2] = g_modernDeathStarReactorRandomDriftZ;
-	state->reactorRandomDriftRemainder[0] = g_modernDeathStarReactorRandomDriftRemainderX;
-	state->reactorRandomDriftRemainder[1] = g_modernDeathStarReactorRandomDriftRemainderY;
-	state->reactorRandomDriftRemainder[2] = g_modernDeathStarReactorRandomDriftRemainderZ;
-	state->reactorCylinderYawRemainder = g_modernDeathStarReactorCylinderYawRemainder;
-	state->reactorCoreDriftSpeedRemainder = g_modernDeathStarReactorCoreDriftSpeedRemainder;
-	state->reactorCorePitchRemainder = g_modernDeathStarReactorCorePitchRemainder;
-	state->reactorCoreDirectedDriftRemainder[0] = g_modernDeathStarReactorCoreDirectedDriftRemainderX;
-	state->reactorCoreDirectedDriftRemainder[1] = g_modernDeathStarReactorCoreDirectedDriftRemainderY;
-	state->reactorCoreDirectedDriftRemainder[2] = g_modernDeathStarReactorCoreDirectedDriftRemainderZ;
-	state->shockwaveLightValue = g_modernDeathStarShockwaveLightValue;
-}
-
-void DeathStar_ModernRestoreFlightState(const DeathStarModernFlightState* state) {
-	g_modernDeathStarReactorRandomDriftX = state->reactorRandomDrift[0];
-	g_modernDeathStarReactorRandomDriftY = state->reactorRandomDrift[1];
-	g_modernDeathStarReactorRandomDriftZ = state->reactorRandomDrift[2];
-	g_modernDeathStarReactorRandomDriftRemainderX = state->reactorRandomDriftRemainder[0];
-	g_modernDeathStarReactorRandomDriftRemainderY = state->reactorRandomDriftRemainder[1];
-	g_modernDeathStarReactorRandomDriftRemainderZ = state->reactorRandomDriftRemainder[2];
-	g_modernDeathStarReactorCylinderYawRemainder = state->reactorCylinderYawRemainder;
-	g_modernDeathStarReactorCoreDriftSpeedRemainder = state->reactorCoreDriftSpeedRemainder;
-	g_modernDeathStarReactorCorePitchRemainder = state->reactorCorePitchRemainder;
-	g_modernDeathStarReactorCoreDirectedDriftRemainderX = state->reactorCoreDirectedDriftRemainder[0];
-	g_modernDeathStarReactorCoreDirectedDriftRemainderY = state->reactorCoreDirectedDriftRemainder[1];
-	g_modernDeathStarReactorCoreDirectedDriftRemainderZ = state->reactorCoreDirectedDriftRemainder[2];
-	g_modernDeathStarShockwaveLightValue = state->shockwaveLightValue;
-}
-
-static int DeathStar_ModernScaleWithRemainder(int value, int elapsedTicks, int divisor, int* remainder) {
-	int numerator;
-	int scaled;
-
-	numerator = value * elapsedTicks + *remainder;
-	scaled = numerator / divisor;
-	*remainder = numerator % divisor;
-	return scaled;
-}
-#endif
 // GLOBAL: XWA 0x634300
 int g_deathStarReactorExplosionSpawnCount;
 // GLOBAL: XWA 0x634334
@@ -273,12 +216,6 @@ uint8_t g_deathStarLoopSfxActive[2];
 #define DEATH_STAR_SEGMENT_POINT_KIND_SPAWN 23
 #define DEATH_STAR_SEGMENT_POINT_KIND_ATTACH 24
 #define DEATH_STAR_SEGMENT_FLAG_REDIRECT_CHILDREN 0x200u
-
-#if defined(__GNUC__) || defined(__clang__)
-#define DEATH_STAR_ALIGN_POINTER_TABLE __attribute__((aligned(sizeof(void*))))
-#else
-#define DEATH_STAR_ALIGN_POINTER_TABLE
-#endif
 
 // GLOBAL: XWA 0x5B1668
 int g_deathStarLoopSfxSlotByChannel[2] = { 165, 164 };
@@ -302,20 +239,6 @@ const float g_deathStarSegmentDepthProjScale[28] = {
 	138.0f,  138.0f, 138.0f, 138.0f,  138.0f, 138.0f, 138.0f, 138.0f,
 };
 
-typedef struct DeathStarSegmentSetInit {
-	uint16_t count;
-	Q16Angle baseYaw;
-	Q16Angle basePitch;
-	ObjectTypeId fixedSegmentObjectType;
-	DeathStarSegmentRule* rules;
-} DeathStarSegmentSetInit;
-
-typedef struct DeathStarSegmentRuleCallbackInit {
-	uint8_t segmentSetIdx;
-	uint8_t ruleIdx;
-	DeathStarSegmentUpdateFn updateFn;
-} DeathStarSegmentRuleCallbackInit;
-
 #pragma pack(push, 1)
 typedef struct DeathStarScriptedObjectDef {
 	uint16_t scriptId;
@@ -336,24 +259,16 @@ typedef struct DeathStarScriptedObjectDef {
 
 typedef char death_star_scripted_object_def_size[(sizeof(DeathStarScriptedObjectDef) == 0x20) ? 1 : -1];
 
-void DeathStar_UpdateEntranceSegment(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
-void DeathStar_ClearAccelChamberContainersAtSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
-void DeathStar_UpdateAccelChamberSegment(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
 void DeathStar_PullObjectTowardAccelChamber(int chamberObjIdx, ObjectRecord* targetObj);
 void DeathStar_SteerObjectAnglesToward(Q16Angle targetYaw, Q16Angle targetPitch, ObjectRecord* object,
 									   int distance, int rangeScale);
-void DeathStar_EnableFollowOverrideAtSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
-void DeathStar_UpdateContainerCollisions(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
 void DeathStar_UpdateContainerCollision(int16_t activeSegmentSlotIdx, int containerObjIdx);
-void DeathStar_ActivateTripodGunsNearFocusChamber(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
-void DeathStar_UpdateReactorCylinderAndFollowMode(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
-void DeathStar_UpdateLaserChamberFiring(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
 void DeathStar_UpdateLaserEffectSegments(int extendBeam);
 void DeathStar_ProjectPlayerOntoLaserChamberAxis(int* outX, int* outY, int* outZ);
-void DeathStar_UpdateTunnelExitSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
 
-static DeathStarSegmentRule g_deathStarSegmentRules0[] DEATH_STAR_ALIGN_POINTER_TABLE = {
-	{ 0, 352, 0x0047u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
+// GLOBAL: XWA 0x5B1678
+static DeathStarSegmentRule g_deathStarSegmentSet0Rules[] = {
+	{ 0, 352, 0x0047u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_UpdateEntranceSegment },
 	{ 1, 366, 0x0003u, 0x0800u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ 2, 369, 0x0003u, 0x0000u, 0xf800u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ 3, 373, 0x0103u, 0xf800u, 0x0800u, 0, 0, 0, 7, 0, 0, 0, 0, NULL },
@@ -364,18 +279,21 @@ static DeathStarSegmentRule g_deathStarSegmentRules0[] DEATH_STAR_ALIGN_POINTER_
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules1[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B1798
+static DeathStarSegmentRule g_deathStarSegmentSet1Rules[] = {
 	{ 0, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, -6, 0, 0, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, -5, 0, 0, NULL },
 	{ 2, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, -4, 0, -4, NULL },
-	{ 3, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, -3, 0, 0, NULL },
+	{ 3, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, -3, 0, 0,
+	  DeathStar_ClearAccelChamberContainersAtSegment },
 	{ 4, 369, 0x0300u, 0x0000u, 0x0000u, 0, 0, 0, 9, 0, -2, 0, 0, NULL },
 	{ 5, 369, 0x0300u, 0x0000u, 0x0000u, 0, 0, 0, 7, 0, -1, 0, 0, NULL },
-	{ 6, 349, 0x0001u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ 7, 354, 0x0003u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ 8, 349, 0x008bu, 0x0000u, 0x0000u, 1, 7, 1, 0, 0, 0, 0, 0, NULL },
-	{ 9, 369, 0x018au, 0x0000u, 0x0000u, 0, 8, 0, 7, 0, 0, 0, 0, NULL },
-	{ 10, 369, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
+	{ 6, 349, 0x0001u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_UpdateAccelChamberSegment },
+	{ 7, 354, 0x0003u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_EnableFollowOverrideAtSegment },
+	{ 8, 349, 0x008bu, 0x0000u, 0x0000u, 1, 7, 1, 0, 0, 0, 0, 0, DeathStar_UpdateContainerCollisions },
+	{ 9, 369, 0x018au, 0x0000u, 0x0000u, 0, 8, 0, 7, 0, 0, 0, 0, DeathStar_EnableFollowOverrideAtSegment },
+	{ 10, 369, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0,
+	  DeathStar_ClearAccelChamberContainersAtSegment },
 	{ -9, 369, 0x0030u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -8, 369, 0x0030u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -7, 355, 0x0131u, 0x0000u, 0x0000u, 0, 0, 0, 9, 0, 0, 0, 0, NULL },
@@ -388,7 +306,8 @@ static DeathStarSegmentRule g_deathStarSegmentRules1[] DEATH_STAR_ALIGN_POINTER_
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules2[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B1A38
+static DeathStarSegmentRule g_deathStarSegmentSet2Rules[] = {
 	{ 0, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -7, 1, -7, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -4, 0, 0, NULL },
 	{ 2, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -3, 0, 0, NULL },
@@ -396,20 +315,22 @@ static DeathStarSegmentRule g_deathStarSegmentRules2[] DEATH_STAR_ALIGN_POINTER_
 	{ -4, 369, 0x0100u, 0x0000u, 0x0000u, 0, 0, 0, 7, 0, 0, 0, 0, NULL },
 	{ -3, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -2, 361, 0x0011u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ -1, 350, 0x0003u, 0x0000u, 0xc800u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
+	{ -1, 350, 0x0003u, 0x0000u, 0xc800u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_UpdateLaserChamberFiring },
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules3[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B1B58
+static DeathStarSegmentRule g_deathStarSegmentSet3Rules[] = {
 	{ 0, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -7, 1, -7, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -6, 0, 0, NULL },
 	{ 2, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 1, -5, 0, 0, NULL },
 	{ 3, 369, 0x0300u, 0x0000u, 0x0000u, 0, 0, 0, 7, 1, -2, 0, 0, NULL },
 	{ -15, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -14, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ -13, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ -12, 351, 0x0011u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ -11, 369, 0x0002u, 0x4000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
+	{ -13, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_EnableFollowOverrideAtSegment },
+	{ -12, 351, 0x0011u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0,
+	  DeathStar_ActivateTripodGunsNearFocusChamber },
+	{ -11, 369, 0x0002u, 0x4000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, DeathStar_EnableFollowOverrideAtSegment },
 	{ -10, 369, 0x0020u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -6, 369, 0x0100u, 0x0000u, 0x0000u, 0, 0, 0, 7, 0, 0, 0, 0, NULL },
 	{ -5, 369, 0x0110u, 0x0000u, 0x0000u, 0, 0, 0, 7, 0, 0, 0, 0, NULL },
@@ -420,7 +341,8 @@ static DeathStarSegmentRule g_deathStarSegmentRules3[] DEATH_STAR_ALIGN_POINTER_
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules4[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B1D78
+static DeathStarSegmentRule g_deathStarSegmentSet4Rules[] = {
 	{ 0, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 3, -5, 0, 0, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 3, -4, 0, 0, NULL },
 	{ 2, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 3, -3, 3, -3, NULL },
@@ -431,11 +353,13 @@ static DeathStarSegmentRule g_deathStarSegmentRules4[] DEATH_STAR_ALIGN_POINTER_
 	{ 7, 369, 0x0300u, 0x0000u, 0x0000u, 0, 0, 0, 9, 3, -1, 0, 0, NULL },
 	{ -3, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 	{ -2, 369, 0x0010u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-	{ -1, 353, 0x0011u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
+	{ -1, 353, 0x0011u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0,
+	  DeathStar_UpdateReactorCylinderAndFollowMode },
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules5[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B1EF8
+static DeathStarSegmentRule g_deathStarSegmentSet5Rules[] = {
 	{ 0, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 4, 7, 0, 0, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 4, 6, 0, 0, NULL },
 	{ 2, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 4, 3, 4, 3, NULL },
@@ -450,7 +374,8 @@ static DeathStarSegmentRule g_deathStarSegmentRules5[] DEATH_STAR_ALIGN_POINTER_
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules6[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B2078
+static DeathStarSegmentRule g_deathStarSegmentSet6Rules[] = {
 	{ 0, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 5, -6, 0, 0, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 5, -5, 0, 0, NULL },
 	{ 2, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 5, -4, 0, 0, NULL },
@@ -465,7 +390,8 @@ static DeathStarSegmentRule g_deathStarSegmentRules6[] DEATH_STAR_ALIGN_POINTER_
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
 };
 
-static DeathStarSegmentRule g_deathStarSegmentRules7[] DEATH_STAR_ALIGN_POINTER_TABLE = {
+// GLOBAL: XWA 0x5B21F8
+static DeathStarSegmentRule g_deathStarSegmentSet7Rules[] = {
 	{ 0, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 6, -5, 0, 0, NULL },
 	{ 1, 369, 0x0200u, 0x0000u, 0x0000u, 0, 0, 0, 0, 6, -4, 0, 0, NULL },
 	{ 2, 369, 0x0600u, 0x0000u, 0x0000u, 0, 0, 0, 0, 6, -3, 6, -3, NULL },
@@ -478,47 +404,8 @@ static DeathStarSegmentRule g_deathStarSegmentRules7[] DEATH_STAR_ALIGN_POINTER_
 	{ -4, 373, 0x0081u, 0xfa00u, 0x0600u, 1, -6, 0, 0, 0, 0, 0, 0, NULL },
 	{ -3, 369, 0x0081u, 0x0800u, 0xf800u, 1, -4, 0, 0, 0, 0, 0, 0, NULL },
 	{ -2, 366, 0x0081u, 0x0000u, 0x0800u, 1, -3, 0, 0, 0, 0, 0, 0, NULL },
-	{ -1, 352, 0x0081u, 0xf800u, 0x0000u, 1, -2, 0, 0, 0, 0, 0, 0, NULL },
+	{ -1, 352, 0x0081u, 0xf800u, 0x0000u, 1, -2, 0, 0, 0, 0, 0, 0, DeathStar_UpdateTunnelExitSegment },
 	{ 0, 0, 0x0000u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0, 0, NULL },
-};
-
-static const DeathStarSegmentSetInit g_deathStarSegmentSetInitializers[8] = {
-	{ 20, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules0 },
-	{ 25, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules1 },
-	{ 15, 0x0000u, 0x0000u, 360, g_deathStarSegmentRules2 },
-	{ 30, 0x0000u, 0x0000u, 363, g_deathStarSegmentRules3 },
-	{ 15, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules4 },
-	{ 17, 0x0000u, 0x0000u, 360, g_deathStarSegmentRules5 },
-	{ 17, 0x0000u, 0x0000u, 363, g_deathStarSegmentRules6 },
-	{ 17, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules7 },
-};
-
-// GLOBAL: XWA 0x5B25D8
-DeathStarSegmentSet g_deathStarSegmentSets[8] = {
-	{ NULL, 20, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules0 },
-	{ NULL, 25, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules1 },
-	{ NULL, 15, 0x0000u, 0x0000u, 360, g_deathStarSegmentRules2 },
-	{ NULL, 30, 0x0000u, 0x0000u, 363, g_deathStarSegmentRules3 },
-	{ NULL, 15, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules4 },
-	{ NULL, 17, 0x0000u, 0x0000u, 360, g_deathStarSegmentRules5 },
-	{ NULL, 17, 0x0000u, 0x0000u, 363, g_deathStarSegmentRules6 },
-	{ NULL, 17, 0x0000u, 0x0000u, 0, g_deathStarSegmentRules7 },
-};
-
-static const DeathStarSegmentRuleCallbackInit g_deathStarSegmentRuleCallbackInitializers[] = {
-	{ 0, 0, DeathStar_UpdateEntranceSegment },
-	{ 1, 3, DeathStar_ClearAccelChamberContainersAtSegment },
-	{ 1, 6, DeathStar_UpdateAccelChamberSegment },
-	{ 1, 7, DeathStar_EnableFollowOverrideAtSegment },
-	{ 1, 8, DeathStar_UpdateContainerCollisions },
-	{ 1, 9, DeathStar_EnableFollowOverrideAtSegment },
-	{ 1, 10, DeathStar_ClearAccelChamberContainersAtSegment },
-	{ 2, 7, DeathStar_UpdateLaserChamberFiring },
-	{ 3, 6, DeathStar_EnableFollowOverrideAtSegment },
-	{ 3, 7, DeathStar_ActivateTripodGunsNearFocusChamber },
-	{ 3, 8, DeathStar_EnableFollowOverrideAtSegment },
-	{ 4, 10, DeathStar_UpdateReactorCylinderAndFollowMode },
-	{ 7, 12, DeathStar_UpdateTunnelExitSegment },
 };
 
 // GLOBAL: XWA 0x5B23B8
@@ -542,114 +429,19 @@ static DeathStarScriptedObjectDef g_deathStarScriptedObjectDefs[] = {
 	{ 0, OBJ_None, 0u, 0x0000u, 0x0000u, 0, 0, 0, 0, 0, 0, 0u, { 0 } },
 };
 
-static void DeathStar_InstallSegmentRuleCallbacks(void) {
-	size_t i;
-
-	for (i = 0; i < sizeof(g_deathStarSegmentRuleCallbackInitializers) /
-						sizeof(g_deathStarSegmentRuleCallbackInitializers[0]);
-		 ++i) {
-		const DeathStarSegmentRuleCallbackInit* init;
-
-		init = &g_deathStarSegmentRuleCallbackInitializers[i];
-		g_deathStarSegmentSetInitializers[init->segmentSetIdx].rules[init->ruleIdx].updateFn = init->updateFn;
-	}
-}
-
-typedef enum DeathStarSegmentUpdateFnId {
-	DEATH_STAR_SEGMENT_UPDATE_NONE = 0,
-	DEATH_STAR_SEGMENT_UPDATE_ENTRANCE,
-	DEATH_STAR_SEGMENT_UPDATE_CLEAR_ACCEL_CONTAINERS,
-	DEATH_STAR_SEGMENT_UPDATE_ACCEL_CHAMBER,
-	DEATH_STAR_SEGMENT_UPDATE_ENABLE_FOLLOW_OVERRIDE,
-	DEATH_STAR_SEGMENT_UPDATE_CONTAINER_COLLISIONS,
-	DEATH_STAR_SEGMENT_UPDATE_ACTIVATE_TRIPOD_GUNS,
-	DEATH_STAR_SEGMENT_UPDATE_REACTOR_CYLINDER_AND_FOLLOW,
-	DEATH_STAR_SEGMENT_UPDATE_LASER_CHAMBER,
-	DEATH_STAR_SEGMENT_UPDATE_TUNNEL_EXIT,
-} DeathStarSegmentUpdateFnId;
-
-#pragma pack(push, 1)
-typedef struct DeathStarFilmSegmentSetState {
-	uint16_t count;
-	Q16Angle baseYaw;
-	Q16Angle basePitch;
-	ObjectTypeId fixedSegmentObjectType;
-} DeathStarFilmSegmentSetState;
-
-typedef struct DeathStarFilmSegmentDefState {
-	uint16_t objectType;
-	uint32_t flags;
-	int worldX;
-	int worldY;
-	int worldZ;
-	Q16Angle yaw;
-	Q16Angle pitch;
-	uint16_t nextSegmentSet;
-	int16_t nextSegmentIdx;
-	uint16_t activeSegmentCount;
-	uint16_t updateFnId;
-	DeathStarChildObjectRef childObjects[10];
-} DeathStarFilmSegmentDefState;
-#pragma pack(pop)
-
-static uint16_t DeathStar_GetSegmentUpdateFnId(DeathStarSegmentUpdateFn updateFn) {
-	if (updateFn == NULL) {
-		return DEATH_STAR_SEGMENT_UPDATE_NONE;
-	}
-	if (updateFn == DeathStar_UpdateEntranceSegment) {
-		return DEATH_STAR_SEGMENT_UPDATE_ENTRANCE;
-	}
-	if (updateFn == DeathStar_ClearAccelChamberContainersAtSegment) {
-		return DEATH_STAR_SEGMENT_UPDATE_CLEAR_ACCEL_CONTAINERS;
-	}
-	if (updateFn == DeathStar_UpdateAccelChamberSegment) {
-		return DEATH_STAR_SEGMENT_UPDATE_ACCEL_CHAMBER;
-	}
-	if (updateFn == DeathStar_EnableFollowOverrideAtSegment) {
-		return DEATH_STAR_SEGMENT_UPDATE_ENABLE_FOLLOW_OVERRIDE;
-	}
-	if (updateFn == DeathStar_UpdateContainerCollisions) {
-		return DEATH_STAR_SEGMENT_UPDATE_CONTAINER_COLLISIONS;
-	}
-	if (updateFn == DeathStar_ActivateTripodGunsNearFocusChamber) {
-		return DEATH_STAR_SEGMENT_UPDATE_ACTIVATE_TRIPOD_GUNS;
-	}
-	if (updateFn == DeathStar_UpdateReactorCylinderAndFollowMode) {
-		return DEATH_STAR_SEGMENT_UPDATE_REACTOR_CYLINDER_AND_FOLLOW;
-	}
-	if (updateFn == DeathStar_UpdateLaserChamberFiring) {
-		return DEATH_STAR_SEGMENT_UPDATE_LASER_CHAMBER;
-	}
-	if (updateFn == DeathStar_UpdateTunnelExitSegment) {
-		return DEATH_STAR_SEGMENT_UPDATE_TUNNEL_EXIT;
-	}
-	return DEATH_STAR_SEGMENT_UPDATE_NONE;
-}
-
-static DeathStarSegmentUpdateFn DeathStar_GetSegmentUpdateFnById(uint16_t updateFnId) {
-	switch (updateFnId) {
-		case DEATH_STAR_SEGMENT_UPDATE_ENTRANCE:
-			return DeathStar_UpdateEntranceSegment;
-		case DEATH_STAR_SEGMENT_UPDATE_CLEAR_ACCEL_CONTAINERS:
-			return DeathStar_ClearAccelChamberContainersAtSegment;
-		case DEATH_STAR_SEGMENT_UPDATE_ACCEL_CHAMBER:
-			return DeathStar_UpdateAccelChamberSegment;
-		case DEATH_STAR_SEGMENT_UPDATE_ENABLE_FOLLOW_OVERRIDE:
-			return DeathStar_EnableFollowOverrideAtSegment;
-		case DEATH_STAR_SEGMENT_UPDATE_CONTAINER_COLLISIONS:
-			return DeathStar_UpdateContainerCollisions;
-		case DEATH_STAR_SEGMENT_UPDATE_ACTIVATE_TRIPOD_GUNS:
-			return DeathStar_ActivateTripodGunsNearFocusChamber;
-		case DEATH_STAR_SEGMENT_UPDATE_REACTOR_CYLINDER_AND_FOLLOW:
-			return DeathStar_UpdateReactorCylinderAndFollowMode;
-		case DEATH_STAR_SEGMENT_UPDATE_LASER_CHAMBER:
-			return DeathStar_UpdateLaserChamberFiring;
-		case DEATH_STAR_SEGMENT_UPDATE_TUNNEL_EXIT:
-			return DeathStar_UpdateTunnelExitSegment;
-		default:
-			return NULL;
-	}
-}
+/* The ninth entry holds the scripted object table. */
+// GLOBAL: XWA 0x5B25D8
+DeathStarSegmentSet g_deathStarSegmentSets[9] = {
+	{ NULL, 20, 0x0000u, 0x0000u, 0, g_deathStarSegmentSet0Rules },
+	{ NULL, 25, 0x0000u, 0x0000u, 0, g_deathStarSegmentSet1Rules },
+	{ NULL, 15, 0x0000u, 0x0000u, 360, g_deathStarSegmentSet2Rules },
+	{ NULL, 30, 0x0000u, 0x0000u, 363, g_deathStarSegmentSet3Rules },
+	{ NULL, 15, 0x0000u, 0x0000u, 0, g_deathStarSegmentSet4Rules },
+	{ NULL, 17, 0x0000u, 0x0000u, 360, g_deathStarSegmentSet5Rules },
+	{ NULL, 17, 0x0000u, 0x0000u, 363, g_deathStarSegmentSet6Rules },
+	{ NULL, 17, 0x0000u, 0x0000u, 0, g_deathStarSegmentSet7Rules },
+	{ NULL, 0, 0x0000u, 0x0000u, 0, (DeathStarSegmentRule*)g_deathStarScriptedObjectDefs },
+};
 
 // FUNCTION: XWA 0x423730
 void DeathStar_Init(void) {
@@ -1486,168 +1278,10 @@ void DeathStar_UpdateFollowOverrideCraft(int objectIdx) {
 	}
 }
 
-static void DeathStar_WriteSegmentSetFilmState(void) {
-	int segmentSetIdx;
-	uint16_t segmentIdx;
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		const DeathStarSegmentSet* segmentSet;
-		DeathStarFilmSegmentSetState state;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		state.count = segmentSet->count;
-		state.baseYaw = segmentSet->baseYaw;
-		state.basePitch = segmentSet->basePitch;
-		state.fixedSegmentObjectType = segmentSet->fixedSegmentObjectType;
-		Film_WriteBytesBuffered(&state, sizeof(state));
-	}
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		const DeathStarSegmentSet* segmentSet;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		for (segmentIdx = 0; segmentIdx < segmentSet->count; ++segmentIdx) {
-			const DeathStarSegmentDef* segment;
-			DeathStarFilmSegmentDefState state;
-
-			segment = &segmentSet->segments[segmentIdx];
-			state.objectType = segment->objectType;
-			state.flags = segment->flags;
-			state.worldX = segment->worldX;
-			state.worldY = segment->worldY;
-			state.worldZ = segment->worldZ;
-			state.yaw = segment->yaw;
-			state.pitch = segment->pitch;
-			state.nextSegmentSet = segment->nextSegmentSet;
-			state.nextSegmentIdx = segment->nextSegmentIdx;
-			state.activeSegmentCount = segment->activeSegmentCount;
-			state.updateFnId = DeathStar_GetSegmentUpdateFnId(segment->updateFn);
-			memcpy(state.childObjects, segment->childObjects, sizeof(state.childObjects));
-			Film_WriteBytesBuffered(&state, sizeof(state));
-		}
-	}
-}
-
-static void DeathStar_ReadSegmentSetFilmState(void) {
-	DeathStarFilmSegmentSetState setStates[8];
-	int segmentSetIdx;
-	uint16_t segmentIdx;
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		Film_ReadBytes(&setStates[segmentSetIdx], sizeof(setStates[segmentSetIdx]));
-	}
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		DeathStarSegmentSet* segmentSet;
-		const DeathStarFilmSegmentSetState* state;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		state = &setStates[segmentSetIdx];
-		if (segmentSet->segments == NULL || segmentSet->count != state->count) {
-			if (segmentSet->segments != NULL) {
-				Memory_FreeTagged("DSSEGMENT", segmentSet->segments);
-			}
-			segmentSet->segments = NULL;
-			if (state->count != 0) {
-				segmentSet->segments = (DeathStarSegmentDef*)Memory_AllocTagged(
-					"DSSEGMENT", sizeof(DeathStarSegmentDef) * state->count);
-			}
-		}
-
-		segmentSet->count = state->count;
-		segmentSet->baseYaw = state->baseYaw;
-		segmentSet->basePitch = state->basePitch;
-		segmentSet->fixedSegmentObjectType = state->fixedSegmentObjectType;
-		segmentSet->rules = g_deathStarSegmentSetInitializers[segmentSetIdx].rules;
-	}
-	DeathStar_InstallSegmentRuleCallbacks();
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		DeathStarSegmentSet* segmentSet;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		for (segmentIdx = 0; segmentIdx < segmentSet->count; ++segmentIdx) {
-			DeathStarFilmSegmentDefState state;
-			DeathStarSegmentDef* segment;
-
-			Film_ReadBytes(&state, sizeof(state));
-			segment = &segmentSet->segments[segmentIdx];
-			segment->objectType = state.objectType;
-			segment->flags = state.flags;
-			segment->worldX = state.worldX;
-			segment->worldY = state.worldY;
-			segment->worldZ = state.worldZ;
-			segment->yaw = state.yaw;
-			segment->pitch = state.pitch;
-			segment->nextSegmentSet = state.nextSegmentSet;
-			segment->nextSegmentIdx = state.nextSegmentIdx;
-			segment->activeSegmentCount = state.activeSegmentCount;
-			segment->updateFn = DeathStar_GetSegmentUpdateFnById(state.updateFnId);
-			memcpy(segment->childObjects, state.childObjects, sizeof(segment->childObjects));
-		}
-	}
-}
-
-static void DeathStar_WriteMissionWaypointFilmState(void) {
-	int flightGroupIdx;
-
-	Film_WriteBytesBuffered(
-		&g_missionFlightGroups[g_deathStarBentTubeGrayFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
-		sizeof(XwaWaypoint));
-	Film_WriteBytesBuffered(
-		&g_missionFlightGroups[g_deathStarBentTubeBlueFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
-		sizeof(XwaWaypoint));
-
-	for (flightGroupIdx = 0; flightGroupIdx < (int16_t)g_missionHeader.numFlightGroups; ++flightGroupIdx) {
-		XwaFlightGroup* fg;
-
-		fg = &g_missionFlightGroups[flightGroupIdx].fg;
-		if (g_objectTypeTables.craftTypeToObjectType[fg->craftType] == OBJ_ZeroGStormtrooper) {
-			Film_WriteBytesBuffered(&fg->orders[0].waypoints[0], sizeof(XwaWaypoint));
-			Film_WriteBytesBuffered(&fg->orders[0].waypoints[1], sizeof(XwaWaypoint));
-		}
-	}
-
-	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[3].waypoints[0],
-							sizeof(XwaWaypoint));
-	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[0],
-							sizeof(XwaWaypoint) * 8u);
-	Film_WriteBytesBuffered(
-		&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.missionPoints[XWA_FG_POINT_HYPER],
-		sizeof(XwaWaypoint));
-}
-
-static void DeathStar_ReadMissionWaypointFilmState(void) {
-	int flightGroupIdx;
-
-	Film_ReadBytes(
-		&g_missionFlightGroups[g_deathStarBentTubeGrayFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
-		sizeof(XwaWaypoint));
-	Film_ReadBytes(
-		&g_missionFlightGroups[g_deathStarBentTubeBlueFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
-		sizeof(XwaWaypoint));
-
-	for (flightGroupIdx = 0; flightGroupIdx < (int16_t)g_missionHeader.numFlightGroups; ++flightGroupIdx) {
-		XwaFlightGroup* fg;
-
-		fg = &g_missionFlightGroups[flightGroupIdx].fg;
-		if (g_objectTypeTables.craftTypeToObjectType[fg->craftType] == OBJ_ZeroGStormtrooper) {
-			Film_ReadBytes(&fg->orders[0].waypoints[0], sizeof(XwaWaypoint));
-			Film_ReadBytes(&fg->orders[0].waypoints[1], sizeof(XwaWaypoint));
-		}
-	}
-
-	Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[3].waypoints[0],
-				   sizeof(XwaWaypoint));
-	Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[0],
-				   sizeof(XwaWaypoint) * 8u);
-	Film_ReadBytes(
-		&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.missionPoints[XWA_FG_POINT_HYPER],
-		sizeof(XwaWaypoint));
-}
-
 // FUNCTION: XWA 0x424C50
 void DeathStar_WriteFilmStateBlock(void) {
+	int i;
+
 #define DEATH_STAR_WRITE_FIELD(field) Film_WriteBytesBuffered(&(field), sizeof(field))
 #define DEATH_STAR_WRITE_ARRAY(array) Film_WriteBytesBuffered((array), sizeof(array))
 
@@ -1661,6 +1295,10 @@ void DeathStar_WriteFilmStateBlock(void) {
 	DEATH_STAR_WRITE_ARRAY(g_deathStarObjectPointTables);
 	DEATH_STAR_WRITE_FIELD(g_deathStarPlayerObjIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorAssaultCraftObjIdx);
+#ifndef XWA_MODERN
+	/* The films of the port don't have this table. */
+	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxSlotByChannel);
+#endif
 	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxActive);
 	DEATH_STAR_WRITE_ARRAY(g_deathStarLoopSfxVolume);
 	DEATH_STAR_WRITE_FIELD(g_deathStarReactorCoreRoomFgIdx);
@@ -1736,8 +1374,61 @@ void DeathStar_WriteFilmStateBlock(void) {
 	DEATH_STAR_WRITE_FIELD(g_deathStarLaserGlowExtent);
 	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberSegmentSetIdx);
 	DEATH_STAR_WRITE_FIELD(g_deathStarLaserChamberSegmentIdx);
-	DeathStar_WriteSegmentSetFilmState();
-	DeathStar_WriteMissionWaypointFilmState();
+#ifdef XWA_MODERN
+	XwaDeathStar_WriteFilmSegments();
+#else
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSets);
+	for (i = 0; i < 8; ++i) {
+		if (g_deathStarSegmentSets[i].count != 0) {
+			Film_WriteBytesBuffered(g_deathStarSegmentSets[i].segments,
+									sizeof(DeathStarSegmentDef) * g_deathStarSegmentSets[i].count);
+		}
+	}
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet0Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet1Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet2Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet3Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet4Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet5Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet6Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarSegmentSet7Rules);
+	DEATH_STAR_WRITE_ARRAY(g_deathStarScriptedObjectDefs);
+#endif
+
+	Film_WriteBytesBuffered(
+		&g_missionFlightGroups[g_deathStarBentTubeGrayFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
+		sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(
+		&g_missionFlightGroups[g_deathStarBentTubeBlueFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
+		sizeof(XwaWaypoint));
+	for (i = 0; i < (int16_t)g_missionHeader.numFlightGroups; ++i) {
+		if (g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[i].fg.craftType] ==
+			OBJ_ZeroGStormtrooper) {
+			Film_WriteBytesBuffered(&g_missionFlightGroups[i].fg.orders[0].waypoints[0], sizeof(XwaWaypoint));
+			Film_WriteBytesBuffered(&g_missionFlightGroups[i].fg.orders[0].waypoints[1], sizeof(XwaWaypoint));
+		}
+	}
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[3].waypoints[0],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[0],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[1],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[2],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[3],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[4],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[5],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[6],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[7],
+							sizeof(XwaWaypoint));
+	Film_WriteBytesBuffered(
+		&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.missionPoints[XWA_FG_POINT_HYPER],
+		sizeof(XwaWaypoint));
 
 #undef DEATH_STAR_WRITE_ARRAY
 #undef DEATH_STAR_WRITE_FIELD
@@ -1745,6 +1436,16 @@ void DeathStar_WriteFilmStateBlock(void) {
 
 // FUNCTION: XWA 0x425490
 void DeathStar_ReadFilmStateBlock(void) {
+	int i;
+#ifndef XWA_MODERN
+	int ruleIdx;
+	int16_t segmentIdx;
+	DeathStarSegmentRule* rule;
+	DeathStarSegmentRule* savedRules[8];
+	DeathStarSegmentDef* savedSegments[8];
+	DeathStarSegmentUpdateFn savedUpdateFns[8][50];
+#endif
+
 #define DEATH_STAR_READ_FIELD(field) Film_ReadBytes(&(field), sizeof(field))
 #define DEATH_STAR_READ_ARRAY(array) Film_ReadBytes((array), sizeof(array))
 
@@ -1758,6 +1459,10 @@ void DeathStar_ReadFilmStateBlock(void) {
 	DEATH_STAR_READ_ARRAY(g_deathStarObjectPointTables);
 	DEATH_STAR_READ_FIELD(g_deathStarPlayerObjIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorAssaultCraftObjIdx);
+#ifndef XWA_MODERN
+	/* The films of the port don't have this table. */
+	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxSlotByChannel);
+#endif
 	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxActive);
 	DEATH_STAR_READ_ARRAY(g_deathStarLoopSfxVolume);
 	DEATH_STAR_READ_FIELD(g_deathStarReactorCoreRoomFgIdx);
@@ -1833,8 +1538,96 @@ void DeathStar_ReadFilmStateBlock(void) {
 	DEATH_STAR_READ_FIELD(g_deathStarLaserGlowExtent);
 	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberSegmentSetIdx);
 	DEATH_STAR_READ_FIELD(g_deathStarLaserChamberSegmentIdx);
-	DeathStar_ReadSegmentSetFilmState();
-	DeathStar_ReadMissionWaypointFilmState();
+#ifdef XWA_MODERN
+	XwaDeathStar_ReadFilmSegments();
+#else
+	/* The film holds the addresses of the recording session. The tables keep
+	   their own ones. */
+	for (i = 0; i < 8; ++i) {
+		savedSegments[i] = g_deathStarSegmentSets[i].segments;
+		savedRules[i] = g_deathStarSegmentSets[i].rules;
+	}
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSets);
+	for (i = 0; i < 8; ++i) {
+		g_deathStarSegmentSets[i].segments = savedSegments[i];
+		g_deathStarSegmentSets[i].rules = savedRules[i];
+		if (g_deathStarSegmentSets[i].count != 0) {
+			Film_ReadBytes(g_deathStarSegmentSets[i].segments,
+						   sizeof(DeathStarSegmentDef) * g_deathStarSegmentSets[i].count);
+		}
+	}
+	for (i = 0; i < 8; ++i) {
+		rule = g_deathStarSegmentSets[i].rules;
+		for (ruleIdx = 0; ruleIdx < 50; ++ruleIdx, ++rule) {
+			if (rule->objectType == OBJ_None) {
+				break;
+			}
+			savedUpdateFns[i][ruleIdx] = rule->updateFn;
+		}
+	}
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet0Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet1Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet2Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet3Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet4Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet5Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet6Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarSegmentSet7Rules);
+	DEATH_STAR_READ_ARRAY(g_deathStarScriptedObjectDefs);
+	for (i = 0; i < 8; ++i) {
+		rule = g_deathStarSegmentSets[i].rules;
+		for (ruleIdx = 0; ruleIdx < 50; ++ruleIdx, ++rule) {
+			if (rule->objectType == OBJ_None) {
+				break;
+			}
+			if (savedUpdateFns[i][ruleIdx] != NULL) {
+				segmentIdx = rule->segmentIdx;
+				if (segmentIdx < 0) {
+					segmentIdx += g_deathStarSegmentSets[i].count;
+				}
+				g_deathStarSegmentSets[i].segments[segmentIdx].updateFn = savedUpdateFns[i][ruleIdx];
+				rule->updateFn = savedUpdateFns[i][ruleIdx];
+			}
+		}
+	}
+#endif
+
+	if ((uint16_t)g_filmVersion > 1u) {
+		Film_ReadBytes(
+			&g_missionFlightGroups[g_deathStarBentTubeGrayFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
+			sizeof(XwaWaypoint));
+		Film_ReadBytes(
+			&g_missionFlightGroups[g_deathStarBentTubeBlueFgIdx].fg.missionPoints[XWA_FG_POINT_START_1],
+			sizeof(XwaWaypoint));
+		for (i = 0; i < (int16_t)g_missionHeader.numFlightGroups; ++i) {
+			if (g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[i].fg.craftType] ==
+				OBJ_ZeroGStormtrooper) {
+				Film_ReadBytes(&g_missionFlightGroups[i].fg.orders[0].waypoints[0], sizeof(XwaWaypoint));
+				Film_ReadBytes(&g_missionFlightGroups[i].fg.orders[0].waypoints[1], sizeof(XwaWaypoint));
+			}
+		}
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[3].waypoints[0],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[0],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[1],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[2],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[3],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[4],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[5],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[6],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.orders[1].waypoints[7],
+					   sizeof(XwaWaypoint));
+		Film_ReadBytes(
+			&g_missionFlightGroups[g_deathStarReactorAssaultFgIdx].fg.missionPoints[XWA_FG_POINT_HYPER],
+			sizeof(XwaWaypoint));
+	}
 
 #undef DEATH_STAR_READ_ARRAY
 #undef DEATH_STAR_READ_FIELD
@@ -2116,9 +1909,6 @@ int DeathStar_BuildSegmentSets(void) {
 	int segmentSetIdx;
 	DeathStarSegmentSet* segmentSet;
 
-#ifdef XWA_MODERN
-	DeathStar_InstallSegmentRuleCallbacks();
-#endif
 	segmentSet = g_deathStarSegmentSets;
 	for (segmentSetIdx = 8; segmentSetIdx != 0; --segmentSetIdx, ++segmentSet) {
 		uint16_t segmentCount;
@@ -3310,19 +3100,7 @@ void DeathStar_InitReactorAssaultState(void) {
 	g_deathStarReactorCoreDriftDirY = 0.0f;
 	g_deathStarReactorCoreDriftDirX = 0.0f;
 #ifdef XWA_MODERN
-	g_modernDeathStarReactorRandomDriftX = 0;
-	g_modernDeathStarReactorRandomDriftY = 0;
-	g_modernDeathStarReactorRandomDriftZ = 0;
-	g_modernDeathStarReactorRandomDriftRemainderX = 0;
-	g_modernDeathStarReactorRandomDriftRemainderY = 0;
-	g_modernDeathStarReactorRandomDriftRemainderZ = 0;
-	g_modernDeathStarReactorCylinderYawRemainder = 0;
-	g_modernDeathStarReactorCoreDriftSpeedRemainder = 0;
-	g_modernDeathStarReactorCorePitchRemainder = 0;
-	g_modernDeathStarReactorCoreDirectedDriftRemainderX = 0.0;
-	g_modernDeathStarReactorCoreDirectedDriftRemainderY = 0.0;
-	g_modernDeathStarReactorCoreDirectedDriftRemainderZ = 0.0;
-	g_modernDeathStarShockwaveLightValue = 0;
+	memset(&g_xwaDeathStarReactor, 0, sizeof(g_xwaDeathStarReactor));
 #endif
 
 	if (coreObjIdx != 0xffffu) {
@@ -4120,9 +3898,9 @@ void DeathStar_UpdateReactorCylinderAndFollowMode(int16_t currentSegmentIdx, int
 				(Q16Angle)(g_objectTable[g_deathStarReactorCylinderObjIdx].yaw +
 #ifdef XWA_MODERN
 						   (int16_t)(XwaModernFlightTiming_IsHighRate()
-										 ? DeathStar_ModernScaleWithRemainder(
+										 ? XwaDeathStar_ScaleWithRemainder(
 											   1000, (uint16_t)g_elapsedTicks, 236,
-											   &g_modernDeathStarReactorCylinderYawRemainder)
+											   &g_xwaDeathStarReactor.reactorCylinderYawRemainder)
 										 : 1000 * (uint16_t)g_elapsedTicks / 236));
 #else
 						   (int16_t)(1000 * (uint16_t)g_elapsedTicks / 236));
@@ -4335,10 +4113,10 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 #else
 					if (XwaModernFlightTiming_IsHighRate()) {
 						if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
-							g_modernDeathStarShockwaveLightValue = (uint16_t)GameRand();
+							g_xwaDeathStarReactor.shockwaveLightValue = (uint16_t)GameRand();
 						}
 						g_objectTable[g_deathStarReactorShockwaveObjIdx[0]].typeSpecificWord =
-							(uint16_t)((g_modernDeathStarShockwaveLightValue & 0x7FF) + 3072);
+							(uint16_t)((g_xwaDeathStarReactor.shockwaveLightValue & 0x7FF) + 3072);
 					} else {
 						uint16_t lightValue;
 
@@ -4393,17 +4171,17 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 #ifdef XWA_MODERN
 		if (XwaModernFlightTiming_IsHighRate()) {
 			if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
-				g_modernDeathStarReactorRandomDriftX = (uint16_t)GameRand() % 1500 - 750;
-				g_modernDeathStarReactorRandomDriftY = (uint16_t)GameRand() % 1500 - 750;
-				g_modernDeathStarReactorRandomDriftZ = (uint16_t)GameRand() % 1500 - 750;
+				g_xwaDeathStarReactor.reactorRandomDrift[0] = (uint16_t)GameRand() % 1500 - 750;
+				g_xwaDeathStarReactor.reactorRandomDrift[1] = (uint16_t)GameRand() % 1500 - 750;
+				g_xwaDeathStarReactor.reactorRandomDrift[2] = (uint16_t)GameRand() % 1500 - 750;
 			}
 			ticks = (uint16_t)g_elapsedTicks;
-			driftX = DeathStar_ModernScaleWithRemainder(g_modernDeathStarReactorRandomDriftX, ticks, 236,
-														&g_modernDeathStarReactorRandomDriftRemainderX);
-			driftY = DeathStar_ModernScaleWithRemainder(g_modernDeathStarReactorRandomDriftY, ticks, 236,
-														&g_modernDeathStarReactorRandomDriftRemainderY);
-			driftZ = DeathStar_ModernScaleWithRemainder(g_modernDeathStarReactorRandomDriftZ, ticks, 236,
-														&g_modernDeathStarReactorRandomDriftRemainderZ);
+			driftX = XwaDeathStar_ScaleWithRemainder(g_xwaDeathStarReactor.reactorRandomDrift[0], ticks, 236,
+													 &g_xwaDeathStarReactor.reactorRandomDriftRemainder[0]);
+			driftY = XwaDeathStar_ScaleWithRemainder(g_xwaDeathStarReactor.reactorRandomDrift[1], ticks, 236,
+													 &g_xwaDeathStarReactor.reactorRandomDriftRemainder[1]);
+			driftZ = XwaDeathStar_ScaleWithRemainder(g_xwaDeathStarReactor.reactorRandomDrift[2], ticks, 236,
+													 &g_xwaDeathStarReactor.reactorRandomDriftRemainder[2]);
 		} else {
 #endif
 			driftX = ((uint16_t)GameRand() % 1500 - 750) * (uint16_t)g_elapsedTicks / 236;
@@ -4433,24 +4211,25 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 			ticks = (uint16_t)g_elapsedTicks;
 #ifdef XWA_MODERN
 			if (XwaModernFlightTiming_IsHighRate()) {
-				g_deathStarReactorCoreDriftSpeed += (int16_t)DeathStar_ModernScaleWithRemainder(
-					3000, (uint16_t)g_elapsedTicks, 236, &g_modernDeathStarReactorCoreDriftSpeedRemainder);
+				g_deathStarReactorCoreDriftSpeed += (int16_t)XwaDeathStar_ScaleWithRemainder(
+					3000, (uint16_t)g_elapsedTicks, 236,
+					&g_xwaDeathStarReactor.reactorCoreDriftSpeedRemainder);
 				driftDist = (float)(uint16_t)g_elapsedTicks * g_deathStarReactorCoreDriftSpeed / 236.0f;
 				{
 					double move;
 
 					move = driftDist * g_deathStarReactorCoreDriftDirX +
-						   g_modernDeathStarReactorCoreDirectedDriftRemainderX;
+						   g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[0];
 					driftX = (int)move;
-					g_modernDeathStarReactorCoreDirectedDriftRemainderX = move - driftX;
+					g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[0] = move - driftX;
 					move = driftDist * g_deathStarReactorCoreDriftDirY +
-						   g_modernDeathStarReactorCoreDirectedDriftRemainderY;
+						   g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[1];
 					driftY = (int)move;
-					g_modernDeathStarReactorCoreDirectedDriftRemainderY = move - driftY;
+					g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[1] = move - driftY;
 					move = driftDist * g_deathStarReactorCoreDriftDirZ +
-						   g_modernDeathStarReactorCoreDirectedDriftRemainderZ;
+						   g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[2];
 					driftZ = (int)move;
-					g_modernDeathStarReactorCoreDirectedDriftRemainderZ = move - driftZ;
+					g_xwaDeathStarReactor.reactorCoreDirectedDriftRemainder[2] = move - driftZ;
 				}
 			} else {
 				g_deathStarReactorCoreDriftSpeed += (int16_t)(3000 * (uint16_t)g_elapsedTicks / 236);
@@ -4473,8 +4252,8 @@ void DeathStarTunnel_UpdateReactorDestructionSequence(int16_t activeSegmentSlotI
 
 #ifdef XWA_MODERN
 			if (XwaModernFlightTiming_IsHighRate()) {
-				core->pitch += (Q16Angle)DeathStar_ModernScaleWithRemainder(
-					-640, ticks, 236, &g_modernDeathStarReactorCorePitchRemainder);
+				core->pitch += (Q16Angle)XwaDeathStar_ScaleWithRemainder(
+					-640, ticks, 236, &g_xwaDeathStarReactor.reactorCorePitchRemainder);
 			} else {
 				core->pitch += -640 * ticks / 236;
 			}

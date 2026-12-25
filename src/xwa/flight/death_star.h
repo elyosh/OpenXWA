@@ -12,6 +12,26 @@ extern "C" {
 
 typedef void (*DeathStarSegmentUpdateFn)(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
 
+/* Outside the packed block, because the rule tables hold function addresses,
+   which must be aligned in a 64-bit build. The fields have the same offsets in
+   the exe. */
+typedef struct DeathStarSegmentRule {
+	int16_t segmentIdx;
+	uint16_t objectType;
+	uint32_t flags;
+	Q16Angle yaw;
+	Q16Angle pitch;
+	uint16_t attachPointIdx;
+	int16_t parentSegmentIdx;
+	uint16_t parentPointKind;
+	uint16_t activeSegmentCount;
+	uint16_t redirectSegmentSet;
+	int16_t redirectSegmentIdx;
+	uint16_t nextSegmentSet;
+	int16_t nextSegmentIdx;
+	DeathStarSegmentUpdateFn updateFn;
+} DeathStarSegmentRule;
+
 #pragma pack(push, 1)
 typedef struct DeathStarChildObjectRef {
 	uint16_t objectType;
@@ -34,23 +54,6 @@ typedef struct DeathStarSegmentDef {
 	DeathStarSegmentUpdateFn updateFn;
 	DeathStarChildObjectRef childObjects[10];
 } DeathStarSegmentDef;
-
-typedef struct DeathStarSegmentRule {
-	int16_t segmentIdx;
-	uint16_t objectType;
-	uint32_t flags;
-	Q16Angle yaw;
-	Q16Angle pitch;
-	uint16_t attachPointIdx;
-	int16_t parentSegmentIdx;
-	uint16_t parentPointKind;
-	uint16_t activeSegmentCount;
-	uint16_t redirectSegmentSet;
-	int16_t redirectSegmentIdx;
-	uint16_t nextSegmentSet;
-	int16_t nextSegmentIdx;
-	DeathStarSegmentUpdateFn updateFn;
-} DeathStarSegmentRule;
 
 typedef struct DeathStarSegmentSet {
 	DeathStarSegmentDef* segments;
@@ -106,7 +109,7 @@ typedef struct DeathStarPathHistory {
 } DeathStarPathHistory;
 #pragma pack(pop)
 
-extern DeathStarSegmentSet g_deathStarSegmentSets[8];
+extern DeathStarSegmentSet g_deathStarSegmentSets[9];
 extern DeathStarObjectPointTable g_deathStarObjectPointTables[53];
 extern DeathStarFollowChainSlot g_deathStarFollowChainSlots[10];
 extern DeathStarPathHistory g_deathStarPathHistory;
@@ -243,24 +246,17 @@ void DeathStarTunnel_Update(void);
 int DeathStar_SpawnReactorDebrisGirders(void);
 void DeathStar_Shutdown(void);
 void DeathStar_UpdateLoopingObjectSfxVolume(int channelIdx, unsigned int sourceObjIdx, int useDirectVolume);
+void DeathStar_UpdateEntranceSegment(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
+void DeathStar_ClearAccelChamberContainersAtSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
+void DeathStar_UpdateAccelChamberSegment(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
+void DeathStar_EnableFollowOverrideAtSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
+void DeathStar_UpdateContainerCollisions(int16_t activeSegmentSlotIdx, int16_t currentSegmentSlotIdx);
+void DeathStar_ActivateTripodGunsNearFocusChamber(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
+void DeathStar_UpdateReactorCylinderAndFollowMode(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
+void DeathStar_UpdateLaserChamberFiring(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
+void DeathStar_UpdateTunnelExitSegment(int16_t currentSegmentIdx, int16_t triggerSegmentIdx);
 void DeathStar_WriteFilmStateBlock(void);
 void DeathStar_ReadFilmStateBlock(void);
-#ifdef XWA_MODERN
-/* The reactor values that the high-rate timing keeps between steps, for
-   films: the random drift and shockwave light drawn at the last legacy
-   cadence, and the fractions that the drift and turns carry over. */
-typedef struct DeathStarModernFlightState {
-	int32_t reactorRandomDrift[3];
-	int32_t reactorRandomDriftRemainder[3];
-	int32_t reactorCylinderYawRemainder;
-	int32_t reactorCoreDriftSpeedRemainder;
-	int32_t reactorCorePitchRemainder;
-	double reactorCoreDirectedDriftRemainder[3];
-	uint16_t shockwaveLightValue;
-} DeathStarModernFlightState;
-void DeathStar_ModernSaveFlightState(DeathStarModernFlightState* state);
-void DeathStar_ModernRestoreFlightState(const DeathStarModernFlightState* state);
-#endif
 
 #ifdef __cplusplus
 }

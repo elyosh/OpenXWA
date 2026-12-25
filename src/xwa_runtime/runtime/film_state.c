@@ -2,7 +2,6 @@
 
 #include "aeron/byte_order.h"
 #include "aeron/log.h"
-#include "xwa/flight/death_star.h"
 #include "xwa/flight/film.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/hangar.h"
@@ -18,6 +17,7 @@
 #include "xwa_runtime/models/object_limits.h"
 #include "xwa_runtime/models/shield_recharge.h"
 #include "xwa_runtime/models/warhead_pools.h"
+#include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <stdint.h>
@@ -548,7 +548,7 @@ void XwaFilmState_Write(void) {
 	int32_t lastTargets[XWA_PLAYER_COUNT];
 	XwaHangarsFlightState hangars;
 	XwaHangarSceneFlightState scene;
-	DeathStarModernFlightState deathStar;
+	XwaDeathStarReactorState deathStar;
 	static XwaCraftHyperspaceArrival arrivals[XWA_CRAFT_HYPERSPACE_ARRIVALS];
 	uint8_t arrivalCount = 0;
 	size_t length = strlen(s_modName);
@@ -560,7 +560,7 @@ void XwaFilmState_Write(void) {
 	XwaMissionSettings_SaveFlightState(lastTargets);
 	XwaHangars_SaveFlightState(&hangars);
 	XwaHangarScene_SaveFlightState(&scene);
-	DeathStar_ModernSaveFlightState(&deathStar);
+	deathStar = g_xwaDeathStarReactor;
 	XwaCraftHyperspace_SaveFlightState(arrivals);
 
 	FilmState_PutU16(&cursor, FILM_STATE_VERSION);
@@ -641,7 +641,7 @@ void XwaFilmState_Read(void) {
 	int32_t lastTargets[XWA_PLAYER_COUNT];
 	XwaHangarsFlightState hangars;
 	XwaHangarSceneFlightState scene;
-	DeathStarModernFlightState deathStar;
+	XwaDeathStarReactorState deathStar;
 	static XwaCraftHyperspaceArrival arrivals[XWA_CRAFT_HYPERSPACE_ARRIVALS];
 	char modName[FILM_STATE_MOD_NAME_MAX + 1];
 	uint16_t version;
@@ -783,7 +783,7 @@ void XwaFilmState_Read(void) {
 	XwaMissionSettings_RestoreFlightState(lastTargets);
 	XwaHangars_RestoreFlightState(&hangars);
 	XwaHangarScene_RestoreFlightState(&scene);
-	DeathStar_ModernRestoreFlightState(&deathStar);
+	g_xwaDeathStarReactor = deathStar;
 	XwaCraftHyperspace_RestoreFlightState(arrivals);
 	FilmState_RestoreEffects(&effects, version >= 3);
 	FilmState_FreeEffects(&effects);

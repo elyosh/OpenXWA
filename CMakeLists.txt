@@ -346,6 +346,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/flight_task.c
     src/xwa_runtime/runtime/frontend_launch.c
     src/xwa_runtime/runtime/frontend_task.c
+    src/xwa_runtime/runtime/death_star_state.c
     src/xwa_runtime/runtime/fatal_error.c
     src/xwa_runtime/runtime/film_benchmark.c
     src/xwa_runtime/runtime/film_state.c
