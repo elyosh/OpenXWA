@@ -2632,12 +2632,15 @@ void pai_RotateVectorByExplicitAnglesScratch(int localSide, int localUp, int loc
 	FVIEW_calcrotatemove((int16_t)pitch, (int16_t)yaw, NULL);
 	FVIEW_calcrotateorient(roll, angleD, NULL);
 
-	g_rotatedX = Math_MulQ15(g_fviewSideX_Q15, localSide) + Math_MulQ15(g_fviewUpX_Q15, localUp) +
-				 Math_MulQ15(g_fviewFwdX_Q15, localFwd);
-	g_rotatedY = Math_MulQ15(g_fviewSideY_Q15, localSide) + Math_MulQ15(g_fviewUpY_Q15, localUp) +
-				 Math_MulQ15(g_fviewFwdY_Q15, localFwd);
-	g_rotatedZ = Math_MulQ15(g_fviewSideZ_Q15, localSide) + Math_MulQ15(g_fviewUpZ_Q15, localUp) +
-				 Math_MulQ15(g_fviewFwdZ_Q15, localFwd);
+	g_rotatedX = Math_MulQ15(localSide, g_fviewSideX_Q15);
+	g_rotatedX += Math_MulQ15(localUp, g_fviewUpX_Q15);
+	g_rotatedX += Math_MulQ15(localFwd, g_fviewFwdX_Q15);
+	g_rotatedY = Math_MulQ15(localSide, g_fviewSideY_Q15);
+	g_rotatedY += Math_MulQ15(localUp, g_fviewUpY_Q15);
+	g_rotatedY += Math_MulQ15(localFwd, g_fviewFwdY_Q15);
+	g_rotatedZ = Math_MulQ15(localSide, g_fviewSideZ_Q15);
+	g_rotatedZ += Math_MulQ15(localUp, g_fviewUpZ_Q15);
+	g_rotatedZ += Math_MulQ15(localFwd, g_fviewFwdZ_Q15);
 }
 
 // FUNCTION: XWA 0x43F8E0
