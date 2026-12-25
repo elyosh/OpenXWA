@@ -9498,14 +9498,9 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					}
 				}
 				break;
-#ifndef XWA_MODERN
 			case KEY_ALT_F12:
 				/* The original stops in the debugger here. */
-				__asm {
-					int 3
-				}
 				break;
-#endif
 			case KEY_APOSTROPHE:
 			case KEY_SHIFT_F10:
 				if (!g_players[playerIdx].hasCheckpointFlag) {
