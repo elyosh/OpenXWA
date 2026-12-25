@@ -26,12 +26,13 @@ extern XwaDeathStarReactorState g_xwaDeathStarReactor;
  *remainder and added to the next call. */
 int XwaDeathStar_ScaleWithRemainder(int value, int elapsedTicks, int divisor, int* remainder);
 
-/* The segment sets and their segments in the port's films. The original
-   writes the tables as they are in memory, with their addresses. The port
-   writes numbers for the update functions instead, and leaves out the rule
-   tables and the scripted objects. */
-void XwaDeathStar_WriteFilmSegments(void);
-void XwaDeathStar_ReadFilmSegments(void);
+/* The segment sets, their segments and their rules in films. The original
+   writes them as they are in memory, with 32-bit addresses. The port writes
+   the same layout with zeros for the addresses. It doesn't use the addresses
+   of the film when it reads: it keeps its own tables, and sets the update
+   functions of the segments from the rules. */
+void XwaDeathStar_WriteFilmTables(void);
+void XwaDeathStar_ReadFilmTables(void);
 
 #ifdef __cplusplus
 }

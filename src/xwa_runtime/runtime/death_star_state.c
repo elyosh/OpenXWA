@@ -4,6 +4,7 @@
 #include "xwa/flight/film.h"
 #include "xwa/util/memory.h"
 
+#include <stddef.h>
 #include <string.h>
 
 XwaDeathStarReactorState g_xwaDeathStarReactor;
@@ -15,199 +16,112 @@ int XwaDeathStar_ScaleWithRemainder(int value, int elapsedTicks, int divisor, in
 	return numerator / divisor;
 }
 
-/* The numbers that films use for the update functions of the segments. */
-typedef enum XwaDeathStarUpdateFnId {
-	XWA_DEATH_STAR_UPDATE_NONE = 0,
-	XWA_DEATH_STAR_UPDATE_ENTRANCE,
-	XWA_DEATH_STAR_UPDATE_CLEAR_ACCEL_CONTAINERS,
-	XWA_DEATH_STAR_UPDATE_ACCEL_CHAMBER,
-	XWA_DEATH_STAR_UPDATE_ENABLE_FOLLOW_OVERRIDE,
-	XWA_DEATH_STAR_UPDATE_CONTAINER_COLLISIONS,
-	XWA_DEATH_STAR_UPDATE_ACTIVATE_TRIPOD_GUNS,
-	XWA_DEATH_STAR_UPDATE_REACTOR_CYLINDER_AND_FOLLOW,
-	XWA_DEATH_STAR_UPDATE_LASER_CHAMBER,
-	XWA_DEATH_STAR_UPDATE_TUNNEL_EXIT,
-} XwaDeathStarUpdateFnId;
+/* The records of the original's films. They are the structs of the exe, with
+   32-bit addresses. The fields before the addresses have the same offsets in
+   the port. */
+enum {
+	FILM_SETS = 8,
+	FILM_SET_SIZE = 0x10,
+	FILM_SET_FIELDS = 4,
+	FILM_SET_FIELDS_SIZE = 8,
+	FILM_SEGMENT_SIZE = 0x70,
+	FILM_SEGMENT_CHILDREN = 0x20,
+	FILM_RULE_SIZE = 0x20,
+	FILM_ADDRESS = 0x1C
+};
 
-#pragma pack(push, 1)
-typedef struct XwaDeathStarFilmSet {
-	uint16_t count;
-	Q16Angle baseYaw;
-	Q16Angle basePitch;
-	ObjectTypeId fixedSegmentObjectType;
-} XwaDeathStarFilmSet;
+_Static_assert(offsetof(DeathStarSegmentSet, rules) - offsetof(DeathStarSegmentSet, count) ==
+				   FILM_SET_FIELDS_SIZE,
+			   "the fields of a segment set must be contiguous");
+_Static_assert(offsetof(DeathStarSegmentDef, updateFn) == FILM_ADDRESS,
+			   "the fields of a segment must have the offsets of the exe");
+_Static_assert(sizeof(((DeathStarSegmentDef*)0)->childObjects) == FILM_SEGMENT_SIZE - FILM_SEGMENT_CHILDREN,
+			   "the child objects of a segment must have the size of the exe");
+_Static_assert(offsetof(DeathStarSegmentRule, nextSegmentIdx) + sizeof(int16_t) == FILM_ADDRESS,
+			   "the fields of a rule must have the offsets of the exe");
 
-typedef struct XwaDeathStarFilmSegment {
-	uint16_t objectType;
-	uint32_t flags;
-	int worldX;
-	int worldY;
-	int worldZ;
-	Q16Angle yaw;
-	Q16Angle pitch;
-	uint16_t nextSegmentSet;
-	int16_t nextSegmentIdx;
-	uint16_t activeSegmentCount;
-	uint16_t updateFnId;
-	DeathStarChildObjectRef childObjects[10];
-} XwaDeathStarFilmSegment;
-#pragma pack(pop)
+/* The entries of each rule table, with the empty last one. */
+static const uint8_t s_ruleCounts[FILM_SETS] = { 9, 21, 9, 17, 12, 12, 12, 14 };
 
-static uint16_t DeathStarState_UpdateFnId(DeathStarSegmentUpdateFn updateFn) {
-	if (updateFn == NULL) {
-		return XWA_DEATH_STAR_UPDATE_NONE;
-	}
-	if (updateFn == DeathStar_UpdateEntranceSegment) {
-		return XWA_DEATH_STAR_UPDATE_ENTRANCE;
-	}
-	if (updateFn == DeathStar_ClearAccelChamberContainersAtSegment) {
-		return XWA_DEATH_STAR_UPDATE_CLEAR_ACCEL_CONTAINERS;
-	}
-	if (updateFn == DeathStar_UpdateAccelChamberSegment) {
-		return XWA_DEATH_STAR_UPDATE_ACCEL_CHAMBER;
-	}
-	if (updateFn == DeathStar_EnableFollowOverrideAtSegment) {
-		return XWA_DEATH_STAR_UPDATE_ENABLE_FOLLOW_OVERRIDE;
-	}
-	if (updateFn == DeathStar_UpdateContainerCollisions) {
-		return XWA_DEATH_STAR_UPDATE_CONTAINER_COLLISIONS;
-	}
-	if (updateFn == DeathStar_ActivateTripodGunsNearFocusChamber) {
-		return XWA_DEATH_STAR_UPDATE_ACTIVATE_TRIPOD_GUNS;
-	}
-	if (updateFn == DeathStar_UpdateReactorCylinderAndFollowMode) {
-		return XWA_DEATH_STAR_UPDATE_REACTOR_CYLINDER_AND_FOLLOW;
-	}
-	if (updateFn == DeathStar_UpdateLaserChamberFiring) {
-		return XWA_DEATH_STAR_UPDATE_LASER_CHAMBER;
-	}
-	if (updateFn == DeathStar_UpdateTunnelExitSegment) {
-		return XWA_DEATH_STAR_UPDATE_TUNNEL_EXIT;
-	}
-	return XWA_DEATH_STAR_UPDATE_NONE;
-}
+void XwaDeathStar_WriteFilmTables(void) {
+	uint8_t bytes[FILM_SEGMENT_SIZE];
+	int i;
+	int j;
 
-static DeathStarSegmentUpdateFn DeathStarState_UpdateFnById(uint16_t updateFnId) {
-	switch (updateFnId) {
-		case XWA_DEATH_STAR_UPDATE_ENTRANCE:
-			return DeathStar_UpdateEntranceSegment;
-		case XWA_DEATH_STAR_UPDATE_CLEAR_ACCEL_CONTAINERS:
-			return DeathStar_ClearAccelChamberContainersAtSegment;
-		case XWA_DEATH_STAR_UPDATE_ACCEL_CHAMBER:
-			return DeathStar_UpdateAccelChamberSegment;
-		case XWA_DEATH_STAR_UPDATE_ENABLE_FOLLOW_OVERRIDE:
-			return DeathStar_EnableFollowOverrideAtSegment;
-		case XWA_DEATH_STAR_UPDATE_CONTAINER_COLLISIONS:
-			return DeathStar_UpdateContainerCollisions;
-		case XWA_DEATH_STAR_UPDATE_ACTIVATE_TRIPOD_GUNS:
-			return DeathStar_ActivateTripodGunsNearFocusChamber;
-		case XWA_DEATH_STAR_UPDATE_REACTOR_CYLINDER_AND_FOLLOW:
-			return DeathStar_UpdateReactorCylinderAndFollowMode;
-		case XWA_DEATH_STAR_UPDATE_LASER_CHAMBER:
-			return DeathStar_UpdateLaserChamberFiring;
-		case XWA_DEATH_STAR_UPDATE_TUNNEL_EXIT:
-			return DeathStar_UpdateTunnelExitSegment;
-		default:
-			return NULL;
+	for (i = 0; i < FILM_SETS + 1; ++i) {
+		memset(bytes, 0, FILM_SET_SIZE);
+		memcpy(bytes + FILM_SET_FIELDS, &g_deathStarSegmentSets[i].count, FILM_SET_FIELDS_SIZE);
+		Film_WriteBytesBuffered(bytes, FILM_SET_SIZE);
 	}
-}
+	for (i = 0; i < FILM_SETS; ++i) {
+		for (j = 0; j < g_deathStarSegmentSets[i].count; ++j) {
+			const DeathStarSegmentDef* segment = &g_deathStarSegmentSets[i].segments[j];
 
-void XwaDeathStar_WriteFilmSegments(void) {
-	int segmentSetIdx;
-	uint16_t segmentIdx;
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		const DeathStarSegmentSet* segmentSet;
-		XwaDeathStarFilmSet state;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		state.count = segmentSet->count;
-		state.baseYaw = segmentSet->baseYaw;
-		state.basePitch = segmentSet->basePitch;
-		state.fixedSegmentObjectType = segmentSet->fixedSegmentObjectType;
-		Film_WriteBytesBuffered(&state, sizeof(state));
+			memset(bytes, 0, FILM_SEGMENT_SIZE);
+			memcpy(bytes, segment, FILM_ADDRESS);
+			memcpy(bytes + FILM_SEGMENT_CHILDREN, segment->childObjects, sizeof segment->childObjects);
+			Film_WriteBytesBuffered(bytes, FILM_SEGMENT_SIZE);
+		}
 	}
-
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		const DeathStarSegmentSet* segmentSet;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		for (segmentIdx = 0; segmentIdx < segmentSet->count; ++segmentIdx) {
-			const DeathStarSegmentDef* segment;
-			XwaDeathStarFilmSegment state;
-
-			segment = &segmentSet->segments[segmentIdx];
-			state.objectType = segment->objectType;
-			state.flags = segment->flags;
-			state.worldX = segment->worldX;
-			state.worldY = segment->worldY;
-			state.worldZ = segment->worldZ;
-			state.yaw = segment->yaw;
-			state.pitch = segment->pitch;
-			state.nextSegmentSet = segment->nextSegmentSet;
-			state.nextSegmentIdx = segment->nextSegmentIdx;
-			state.activeSegmentCount = segment->activeSegmentCount;
-			state.updateFnId = DeathStarState_UpdateFnId(segment->updateFn);
-			memcpy(state.childObjects, segment->childObjects, sizeof(state.childObjects));
-			Film_WriteBytesBuffered(&state, sizeof(state));
+	for (i = 0; i < FILM_SETS; ++i) {
+		for (j = 0; j < s_ruleCounts[i]; ++j) {
+			memset(bytes, 0, FILM_RULE_SIZE);
+			memcpy(bytes, &g_deathStarSegmentSets[i].rules[j], FILM_ADDRESS);
+			Film_WriteBytesBuffered(bytes, FILM_RULE_SIZE);
 		}
 	}
 }
 
-void XwaDeathStar_ReadFilmSegments(void) {
-	XwaDeathStarFilmSet setStates[8];
-	int segmentSetIdx;
-	uint16_t segmentIdx;
+void XwaDeathStar_ReadFilmTables(void) {
+	uint8_t bytes[FILM_SEGMENT_SIZE];
+	int i;
+	int j;
 
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		Film_ReadBytes(&setStates[segmentSetIdx], sizeof(setStates[segmentSetIdx]));
-	}
+	for (i = 0; i < FILM_SETS + 1; ++i) {
+		DeathStarSegmentSet* set = &g_deathStarSegmentSets[i];
+		const uint16_t oldCount = set->count;
 
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		DeathStarSegmentSet* segmentSet;
-		const XwaDeathStarFilmSet* state;
-
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		state = &setStates[segmentSetIdx];
-		if (segmentSet->segments == NULL || segmentSet->count != state->count) {
-			if (segmentSet->segments != NULL) {
-				Memory_FreeTagged("DSSEGMENT", segmentSet->segments);
-			}
-			segmentSet->segments = NULL;
-			if (state->count != 0) {
-				segmentSet->segments = (DeathStarSegmentDef*)Memory_AllocTagged(
-					"DSSEGMENT", sizeof(DeathStarSegmentDef) * state->count);
-			}
+		if (!Film_ReadBytes(bytes, FILM_SET_SIZE)) {
+			return;
 		}
-
-		segmentSet->count = state->count;
-		segmentSet->baseYaw = state->baseYaw;
-		segmentSet->basePitch = state->basePitch;
-		segmentSet->fixedSegmentObjectType = state->fixedSegmentObjectType;
+		memcpy(&set->count, bytes + FILM_SET_FIELDS, FILM_SET_FIELDS_SIZE);
+		if (i < FILM_SETS && set->count != 0 && (set->segments == NULL || set->count != oldCount)) {
+			if (set->segments != NULL) {
+				Memory_FreeTagged("DSSEGMENT", set->segments);
+			}
+			set->segments = Memory_AllocTagged("DSSEGMENT", sizeof *set->segments * set->count);
+			memset(set->segments, 0, sizeof *set->segments * set->count);
+		}
 	}
+	for (i = 0; i < FILM_SETS; ++i) {
+		for (j = 0; j < g_deathStarSegmentSets[i].count; ++j) {
+			DeathStarSegmentDef* segment = &g_deathStarSegmentSets[i].segments[j];
 
-	for (segmentSetIdx = 0; segmentSetIdx < 8; ++segmentSetIdx) {
-		DeathStarSegmentSet* segmentSet;
+			if (!Film_ReadBytes(bytes, FILM_SEGMENT_SIZE)) {
+				return;
+			}
+			memcpy(segment, bytes, FILM_ADDRESS);
+			segment->updateFn = NULL;
+			memcpy(segment->childObjects, bytes + FILM_SEGMENT_CHILDREN, sizeof segment->childObjects);
+		}
+	}
+	for (i = 0; i < FILM_SETS; ++i) {
+		const DeathStarSegmentSet* set = &g_deathStarSegmentSets[i];
 
-		segmentSet = &g_deathStarSegmentSets[segmentSetIdx];
-		for (segmentIdx = 0; segmentIdx < segmentSet->count; ++segmentIdx) {
-			XwaDeathStarFilmSegment state;
-			DeathStarSegmentDef* segment;
+		for (j = 0; j < s_ruleCounts[i]; ++j) {
+			DeathStarSegmentRule* rule = &set->rules[j];
+			int segmentIdx;
 
-			Film_ReadBytes(&state, sizeof(state));
-			segment = &segmentSet->segments[segmentIdx];
-			segment->objectType = state.objectType;
-			segment->flags = state.flags;
-			segment->worldX = state.worldX;
-			segment->worldY = state.worldY;
-			segment->worldZ = state.worldZ;
-			segment->yaw = state.yaw;
-			segment->pitch = state.pitch;
-			segment->nextSegmentSet = state.nextSegmentSet;
-			segment->nextSegmentIdx = state.nextSegmentIdx;
-			segment->activeSegmentCount = state.activeSegmentCount;
-			segment->updateFn = DeathStarState_UpdateFnById(state.updateFnId);
-			memcpy(segment->childObjects, state.childObjects, sizeof(segment->childObjects));
+			if (!Film_ReadBytes(bytes, FILM_RULE_SIZE)) {
+				return;
+			}
+			/* The rule keeps its own update function, and gives it to its
+			   segment, as in DeathStar_BuildSegmentSets. */
+			memcpy(rule, bytes, FILM_ADDRESS);
+			segmentIdx = rule->segmentIdx < 0 ? rule->segmentIdx + set->count : rule->segmentIdx;
+			if (rule->updateFn != NULL && segmentIdx >= 0 && segmentIdx < set->count) {
+				set->segments[segmentIdx].updateFn = rule->updateFn;
+			}
 		}
 	}
 }

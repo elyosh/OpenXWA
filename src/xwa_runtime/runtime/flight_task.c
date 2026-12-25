@@ -499,7 +499,7 @@ static int XwaFlightTask_LoadFilmHeader(const char* filmFilePath) {
 		Film_ReadBytes(&g_filmHeaderCollisionsEnabled, sizeof(g_filmHeaderCollisionsEnabled));
 	}
 	/* Films save objects by slot index, so the object table must use the
-	   film's counts. Version 8 films store them in a layout block. Films
+	   film's counts. Films from version 8 on store them in a layout block. Films
 	   from the original game store them at the end of the world state. */
 	if ((uint16_t)g_filmVersion >= 8u) {
 		XwaFilmState_UseLayoutCounts();

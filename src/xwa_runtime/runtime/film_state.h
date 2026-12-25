@@ -21,7 +21,10 @@ extern "C" {
    only be restored into a table with the same layout.
 
    Version 8 writes the world state's records in the original's byte layout.
-   Versions 6 and 7 wrote them in another order and can't be played. */
+   Versions 6 and 7 wrote them in another order and can't be played.
+
+   Version 9 writes the Death Star state in the original's byte layout.
+   Version 8 films of the Death Star mission can't be played. */
 
 /* The name of the mod folder that the game uses. */
 void XwaFilmState_Configure(const char* modFolder);

@@ -6734,8 +6734,9 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 				   (XwaFilmState_Write). Version 7: the object table's layout
 				   comes before the world state (XwaFilmState_WriteLayout).
 				   Version 8: the world state's records have the original's
-				   byte layout; versions 6 and 7 wrote them in another order. */
-				headerValue = 8;
+				   byte layout; versions 6 and 7 wrote them in another order.
+				   Version 9: the Death Star state has the original's layout. */
+				headerValue = 9;
 #else
 				headerValue = 5;
 #endif
@@ -7003,6 +7004,12 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 							   "film: version %d was recorded by an older OpenXWA with another world state "
 							   "layout; record it again",
 							   (int)g_filmVersion);
+				g_filmPlaybackMode = 3;
+			} else if ((uint16_t)g_filmVersion == 8u &&
+					   g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+				Aeron_LogError("xwa.film",
+							   "film: version 8 was recorded by an older OpenXWA with another layout of "
+							   "the Death Star state; record it again");
 				g_filmPlaybackMode = 3;
 			} else if ((uint16_t)g_filmVersion >= 8u && !XwaFilmState_ReadLayout()) {
 				g_filmPlaybackMode = 3;
