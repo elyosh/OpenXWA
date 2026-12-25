@@ -186,648 +186,6 @@ int g_cachedCraftTechStatsCount;
 // GLOBAL: XWA 0x603168
 const char* g_campaignDirNames[6] = { "missions", "melee", "combat", "skirmish", "missions", "missions" };
 
-static __inline int MissionSetup_FindRosterIndexByPlayerId(int playerId) {
-	int rosterIdx;
-
-	for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
-		if (g_mpRoster[rosterIdx].playerId == playerId && playerId) {
-			break;
-		}
-	}
-
-	return rosterIdx;
-}
-
-static __inline int MissionSetup_IsCraftRoleValidForCategory(const int* category, uint8_t* craftRole) {
-	int isValid;
-
-	isValid = 1;
-	switch (*category) {
-		case 1:
-		case 2:
-			break;
-
-		case 3:
-			if (*craftRole && *craftRole != 6 && *craftRole != 5) {
-				isValid = 0;
-			}
-			break;
-
-		case 4:
-		case 10:
-			*craftRole = 0;
-			g_selectedCombatSimSlot.craftRole = 0;
-			break;
-
-		case 5:
-			if (*craftRole > 4) {
-				isValid = 0;
-			}
-			break;
-
-		case 6:
-			if (*craftRole > 3) {
-				isValid = 0;
-			}
-			break;
-
-		case 7:
-		case 8:
-		case 9:
-			if (*craftRole > 2) {
-				isValid = 0;
-			}
-			break;
-
-		default:
-			break;
-	}
-
-	return isValid;
-}
-
-static __inline void MissionSetup_ClampSelectedSlotForCraftCategory(CombatSimLoadoutOptions* loadoutOptions,
-																	CraftTechStats* stats) {
-	const int* category;
-
-	if (g_selectedCombatSimSlot.craftType != 0) {
-		memset(stats, 0, sizeof(*stats));
-		stats->craftType = g_selectedCombatSimSlot.craftType;
-		MissionSetup_GetCachedCraftTechStats(stats);
-		if (stats->warheadRating == 0) {
-			g_selectedCombatSimSlot.warhead = 0;
-			loadoutOptions->selectedWarheadOption = 0;
-		}
-	}
-
-	category = &g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category;
-	if (*category == 8) {
-		g_selectedCombatSimSlot.numberOfWaves = 0;
-	}
-
-	if (*category == 6 || *category == 7) {
-		g_selectedCombatSimSlot.numberOfCraft = 1;
-		g_selectedCombatSimSlot.numberOfWaves = 0;
-	}
-
-	if (*category != 1 && *category != 2) {
-		if (*category != 9 && *category != 8) {
-			g_selectedCombatSimSlot.primaryFg = 1;
-		}
-
-		g_selectedCombatSimSlot.beam = 0;
-		g_selectedCombatSimSlot.countermeasures = 0;
-		loadoutOptions->selectedBeamOption = 0;
-		loadoutOptions->selectedCountermeasureOption = 0;
-	}
-
-	switch (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category) {
-		case 1:
-		case 2:
-			break;
-
-		case 3:
-			if (g_selectedCombatSimSlot.craftRole && g_selectedCombatSimSlot.craftRole != 6 &&
-				g_selectedCombatSimSlot.craftRole != 5) {
-				g_selectedCombatSimSlot.craftRole = 0;
-			}
-			break;
-
-		case 4:
-		case 10:
-			g_selectedCombatSimSlot.craftRole = 0;
-			break;
-
-		case 5:
-		case 6:
-			if (g_selectedCombatSimSlot.craftRole > 4u) {
-				g_selectedCombatSimSlot.craftRole = 1;
-			}
-			break;
-
-		case 7:
-		case 8:
-		case 9:
-			if (g_selectedCombatSimSlot.craftRole > 2u) {
-				g_selectedCombatSimSlot.craftRole = 1;
-			}
-			break;
-
-		default:
-			break;
-	}
-}
-
-static __inline int MissionSetup_ComputeSelectedSlotPointTotalForCraft(int craftType) {
-	int pointTotal;
-
-	pointTotal = g_selectedCombatSimSlot.numberOfCraft *
-				 MissionSetup_ComputeCraftPointTotal(
-					 craftType, g_selectedCombatSimSlot.warhead, g_selectedCombatSimSlot.beam,
-					 g_selectedCombatSimSlot.countermeasures, g_selectedCombatSimSlot.groupAI,
-					 g_selectedCombatSimSlot.craftRole);
-	if (g_gameConfig.goalType == 1 && g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-		if (!g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].flyable) {
-			pointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
-		}
-	} else {
-		pointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
-	}
-
-	return pointTotal;
-}
-
-static __inline int MissionSetup_DrawSelectedSlotCraftList(int allFlyable,
-														   CombatSimLoadoutOptions* loadoutOptions,
-														   CraftTechStats* stats, FrontendRect* rect) {
-	int mouseX;
-	int mouseY;
-	int scanCount;
-	int shipIdx;
-	int selectable;
-	int buttonResult;
-
-	if (allFlyable) {
-		FrontImage_DrawSpriteTranslucent("leftframe", 70, 86);
-		FrontendText_Draw(10, FrontendString_Get(STR_GAME_ALL_FLYABLE), 70, 90, g_colorGreen);
-	}
-
-	FrontendCursor_GetPos(&mouseX, &mouseY);
-	(void)mouseX;
-	(void)mouseY;
-	if ((unsigned int)g_missionSetupFilteredCraftCount > 16u) {
-		FrontendDraw_RectAssign(rect, 551, 90, 570, 330);
-		g_missionSetupCraftListScrollOffset =
-			FrontendScrollbar_Draw(rect, g_missionSetupCraftListScrollOffset,
-								   g_missionSetupFilteredCraftCount - 15, 0, 5, g_colorNavy, 10);
-	}
-
-	FrontendDraw_RectAssign(rect, 280, 90, 550, 104);
-	scanCount = 0;
-	g_missionSetupDisplayedCraftOrdinal = 0;
-	for (shipIdx = 0; shipIdx < g_shipCount; ++shipIdx) {
-		selectable = 0;
-		if (g_selectedCombatSimSlot.ownerPlayerId || g_selectedCombatSimSlot.gunnerPlayerId) {
-			if (g_shipList[shipIdx].flyable && g_shipList[shipIdx].skirmish) {
-				selectable = 1;
-			}
-		} else if (g_shipList[shipIdx].category == g_missionSetupSelectedCraftCategory &&
-				   g_shipList[shipIdx].skirmish) {
-			selectable = 1;
-		}
-
-		if (!selectable) {
-			continue;
-		}
-
-		if (scanCount >= g_missionSetupCraftListScrollOffset) {
-			if (GetCraftTypeModelLongName(g_shipList[shipIdx].craftType) != NULL) {
-				sprintf(g_frontendScratchBuffer, "%s (%s)", g_shipList[shipIdx].name,
-						GetCraftTypeModelLongName(g_shipList[shipIdx].craftType));
-			} else {
-				sprintf(g_frontendScratchBuffer, "%s", g_shipList[shipIdx].name);
-			}
-
-			buttonResult =
-				FrontendButton_DrawMenuButton(rect->left, rect->top + 3, g_frontendScratchBuffer, 10,
-											  g_colorPaleBlue, shipIdx + 80, 0, "settingsound");
-			if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-				sprintf(g_frontendScratchBuffer, "%d",
-						MissionSetup_ComputeSelectedSlotPointTotalForCraft(g_shipList[shipIdx].craftType));
-				FrontendText_Draw(10, g_frontendScratchBuffer, rect->left + 230, rect->top + 3,
-								  g_colorLightBlue);
-			}
-
-			if (buttonResult) {
-				g_selectedCombatSimSlot.craftType = (uint16_t)g_shipList[shipIdx].craftType;
-				MissionSetup_ClampSelectedSlotForCraftCategory(loadoutOptions, stats);
-				g_missionSetupSubpanelMode = 0;
-				if (g_selectedCombatSimSlot.craftType) {
-					MissionSetup_LoadShipBmpForCraftType(g_selectedCombatSimSlot.craftType);
-				} else {
-					MissionSetup_UnloadShipBmp();
-				}
-
-				MissionSetup_DrawBackgroundAndPreview(0);
-			}
-
-			FrontendDraw_RectOffsetXY(rect, 0, 15);
-			++g_missionSetupDisplayedCraftOrdinal;
-			if ((unsigned int)g_missionSetupDisplayedCraftOrdinal >=
-					(unsigned int)g_missionSetupFilteredCraftCount ||
-				(unsigned int)g_missionSetupDisplayedCraftOrdinal >= 16u) {
-				break;
-			}
-		}
-
-		++scanCount;
-	}
-
-	return 1;
-}
-
-static __inline void MissionSetup_SelectMissionListEntryForMission(MissionListEntry* missionList) {
-	unsigned int missionListIdx;
-	int missionIdx;
-
-	missionListIdx = 0;
-	g_selectedMissionListIndex = 0;
-	if ((unsigned int)g_missionCount > 0) {
-		missionIdx = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-		do {
-			if (missionList[missionListIdx].missionIdx == missionIdx) {
-				break;
-			}
-
-			g_selectedMissionListIndex = (int)++missionListIdx;
-		} while (missionListIdx < (unsigned int)g_missionCount);
-	}
-}
-
-static __inline void MissionSetup_RefreshSelectedMissionListIndex(void) {
-	if (g_missionList == NULL) {
-		return;
-	}
-
-	MissionSetup_SelectMissionListEntryForMission(g_missionList);
-}
-
-static __inline int MissionSetup_DrawGameSettingsActionButton(FrontendRect* rect, FrontendRect* clippedRect,
-															  int x, const char* spriteUp,
-															  const char* spriteDown, UIString labelId,
-															  int buttonId, int mouseX, int mouseY) {
-	int color;
-	int result;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	color = g_colorPaleBlue;
-	FrontendDraw_RectCopy(clippedRect, rect);
-	FrontendDraw_RectClipToBounds(clippedRect);
-	if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-		color = g_colorYellow;
-	}
-
-	result = FrontendButton_DrawSpriteHitTest(rect, spriteUp, spriteDown, NULL, 10, g_colorLightBlue,
-											  buttonId, "settingsound");
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(labelId), rect, color);
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsTileByteValue(FrontendRect* rect, FrontendRect* clippedRect,
-															   int x, const char* spriteName,
-															   const char* disabledSpriteName,
-															   const uint8_t* value, UIString labelId,
-															   UIString valueBaseLabelId, int buttonId,
-															   int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-	const char* drawSpriteName;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		FrontImage_SetSpriteFrame(spriteName, *value);
-		result = FrontendButton_DrawSpriteHitTest(rect, spriteName, spriteName, NULL, 10, g_colorLightBlue,
-												  buttonId, "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		drawSpriteName = disabledSpriteName != NULL ? disabledSpriteName : spriteName;
-		FrontImage_SetSpriteFrame(drawSpriteName, *value);
-		FrontImage_DrawSprite(drawSpriteName, x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(labelId), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	FrontendText_DrawCentered(10, FrontendString_Get((UIString)(*value + valueBaseLabelId)), rect, color);
-
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsTileNumberValue(
-	FrontendRect* rect, FrontendRect* clippedRect, int x, const char* spriteName,
-	const char* disabledSpriteName, int spriteFrame, int useSpriteFrame, UIString labelId,
-	const uint8_t* value, int buttonId, int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-	const char* drawSpriteName;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		if (useSpriteFrame) {
-			FrontImage_SetSpriteFrame(spriteName, spriteFrame);
-		}
-		result = FrontendButton_DrawSpriteHitTest(rect, spriteName, spriteName, NULL, 10, g_colorLightBlue,
-												  buttonId, "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		drawSpriteName = disabledSpriteName != NULL ? disabledSpriteName : spriteName;
-		if (useSpriteFrame) {
-			FrontImage_SetSpriteFrame(drawSpriteName, spriteFrame);
-		}
-		FrontImage_DrawSprite(drawSpriteName, x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(labelId), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	sprintf(g_frontendScratchBuffer, "%d", *value);
-	FrontendText_DrawCentered(10, g_frontendScratchBuffer, rect, color);
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsLapsTile(FrontendRect* rect, FrontendRect* clippedRect,
-														  int x, int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		result = FrontendButton_DrawSpriteHitTest(rect, "laps", "laps", NULL, 10, g_colorLightBlue, 33,
-												  "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		FrontImage_DrawSprite("setting13", x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_LAPS), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	sprintf(g_frontendScratchBuffer, "%d", g_gameConfig.laps + 1);
-	FrontendText_DrawCentered(10, g_frontendScratchBuffer, rect, color);
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsInitialDistanceTile(FrontendRect* rect,
-																	 FrontendRect* clippedRect, int x,
-																	 int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		FrontImage_SetSpriteFrame("setting11", g_gameConfig.initialDistance);
-		result = FrontendButton_DrawSpriteHitTest(rect, "setting11", "setting11", NULL, 10, g_colorLightBlue,
-												  31, "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		FrontImage_SetSpriteFrame("setting11", g_gameConfig.initialDistance);
-		FrontImage_DrawSprite("setting11", x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_INITIAL_DISTANCE), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	sprintf(g_frontendScratchBuffer, "%d %s", g_gameConfig.initialDistance, FrontendString_Get(STR_KM));
-	FrontendText_DrawCentered(10, g_frontendScratchBuffer, rect, color);
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsMaxPointsTile(FrontendRect* rect, FrontendRect* clippedRect,
-															   int x, int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		FrontImage_SetSpriteFrame("setting10", g_gameConfig.maxPoints);
-		result = FrontendButton_DrawSpriteHitTest(rect, "setting10", "setting10", NULL, 10, g_colorLightBlue,
-												  29, "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		FrontImage_SetSpriteFrame("setting10", g_gameConfig.maxPoints);
-		FrontImage_DrawSprite("setting10", x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_MAX_POINTS), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	if (g_gameConfig.maxPoints == 21) {
-		strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_GAME_UNLIMITED));
-	} else {
-		sprintf(g_frontendScratchBuffer, "%d", 500 * g_gameConfig.maxPoints);
-	}
-	FrontendText_DrawCentered(10, g_frontendScratchBuffer, rect, color);
-	return result;
-}
-
-static __inline int MissionSetup_DrawGameSettingsLastTeamTimeLimitTile(FrontendRect* rect,
-																	   FrontendRect* clippedRect, int x,
-																	   int enabled, int mouseX, int mouseY) {
-	int color;
-	int result;
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 425);
-	result = 0;
-	if (enabled) {
-		color = g_colorPaleBlue;
-		FrontendDraw_RectCopy(clippedRect, rect);
-		FrontendDraw_RectClipToBounds(clippedRect);
-		if (FrontendDraw_PointInRect(clippedRect, mouseX, mouseY)) {
-			color = g_colorYellow;
-		}
-
-		FrontImage_SetSpriteFrame("setting4", g_gameConfig.lastTeamTimeLimit);
-		result = FrontendButton_DrawSpriteHitTest(rect, "setting4", "setting4", NULL, 10, g_colorLightBlue,
-												  23, "settingsound");
-	} else {
-		color = g_colorLightBlue;
-		FrontImage_SetSpriteFrame("setting4", g_gameConfig.lastTeamTimeLimit);
-		FrontImage_DrawSprite("setting4", x, 351);
-	}
-
-	FrontendDraw_RectAssign(rect, x, 351, x + 99, 363);
-	FrontendText_DrawCentered(10, FrontendString_Get(STR_MISSION_TIME_LIMIT), rect, color);
-	FrontendDraw_RectAssign(rect, x, 413, x + 99, 425);
-	if (g_gameConfig.lastTeamTimeLimit) {
-		sprintf(g_frontendScratchBuffer, "%d %s", g_gameConfig.lastTeamTimeLimit,
-				FrontendString_Get(STR_MIN));
-	} else {
-		strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_CNONE));
-	}
-	FrontendText_DrawCentered(10, g_frontendScratchBuffer, rect, color);
-	return result;
-}
-
-static __inline void MissionSetup_QueueCarouselSlide(int slideOffset) {
-	if (slideOffset > 0) {
-		if (g_missionSetupCarouselSlideOffset) {
-			if (g_missionSetupCarouselQueuedSlideOffset < 0) {
-				g_missionSetupCarouselQueuedSlideOffset = 100;
-			} else if (g_missionSetupCarouselQueuedSlideOffset < 200) {
-				g_missionSetupCarouselQueuedSlideOffset += 100;
-			}
-		} else {
-			g_missionSetupCarouselSlideOffset = 100;
-		}
-	} else if (g_missionSetupCarouselSlideOffset) {
-		if (g_missionSetupCarouselQueuedSlideOffset > 0) {
-			g_missionSetupCarouselQueuedSlideOffset = -100;
-		} else if (g_missionSetupCarouselQueuedSlideOffset > -200) {
-			g_missionSetupCarouselQueuedSlideOffset -= 100;
-		}
-	} else {
-		g_missionSetupCarouselSlideOffset = -100;
-	}
-}
-
-static __inline void MissionSetup_ClampCarouselSelectedOrdinal(int visibleCount) {
-	int selectedOrdinal;
-
-	selectedOrdinal = g_missionSetupBattleSelectedMissionOrdinal;
-	if (selectedOrdinal < 0) {
-		g_missionSetupBattleSelectedMissionOrdinal = visibleCount + selectedOrdinal;
-	} else if (selectedOrdinal >= visibleCount) {
-		g_missionSetupBattleSelectedMissionOrdinal = visibleCount - selectedOrdinal;
-	}
-}
-
-static __inline void MissionSetup_UpdateCarouselSlidePosition(int* left, int visibleCount) {
-	int slideOffset;
-	int queuedSlideOffset;
-	int selectedOrdinal;
-
-	slideOffset = g_missionSetupCarouselSlideOffset;
-	if (slideOffset < 0) {
-		if (slideOffset >= -6) {
-			slideOffset += 1;
-		} else if (slideOffset >= -12) {
-			slideOffset += 2;
-		} else {
-			slideOffset += 6;
-		}
-		g_missionSetupCarouselSlideOffset = slideOffset;
-		*left = *left + 100 * (slideOffset / 100) - slideOffset - 100;
-	} else if (slideOffset > 0) {
-		if (slideOffset <= 6) {
-			slideOffset -= 1;
-		} else if (slideOffset <= 12) {
-			slideOffset -= 2;
-		} else {
-			slideOffset -= 6;
-		}
-		g_missionSetupCarouselSlideOffset = slideOffset;
-		*left += 100 * (slideOffset / 100 + 1) - slideOffset;
-	}
-
-	if (slideOffset == 0) {
-		selectedOrdinal = (70 - *left) / 100;
-		g_missionSetupBattleSelectedMissionOrdinal = selectedOrdinal;
-		queuedSlideOffset = g_missionSetupCarouselQueuedSlideOffset;
-		if (queuedSlideOffset != 0) {
-			if (queuedSlideOffset < 0) {
-				g_missionSetupCarouselSlideOffset = -100;
-				g_missionSetupCarouselQueuedSlideOffset = queuedSlideOffset + 100;
-			} else {
-				g_missionSetupCarouselSlideOffset = 100;
-				g_missionSetupCarouselQueuedSlideOffset = queuedSlideOffset - 100;
-			}
-		}
-	}
-
-	MissionSetup_ClampCarouselSelectedOrdinal(visibleCount);
-}
-
-static __inline void MissionSetup_SetSkirmishTeamCount(int numberOfTeams) {
-	int flightGroupIdx;
-	int teamIdx;
-
-	g_gameConfig.numberOfTeams = (uint8_t)numberOfTeams;
-	for (flightGroupIdx = 0; flightGroupIdx < 16; ++flightGroupIdx) {
-		g_frontendMission->flightGroups[flightGroupIdx].team =
-			(uint8_t)(flightGroupIdx / (16 / numberOfTeams));
-	}
-
-	if (g_gameConfig.numberOfTeams > 2u) {
-		for (teamIdx = 0; teamIdx < 10; ++teamIdx) {
-			if (g_gameConfig.teamGoals[teamIdx] > 1u) {
-				g_gameConfig.teamGoals[teamIdx] = 0;
-			}
-		}
-	}
-
-	MissionSetup_CountActiveTeams();
-	if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
-		g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
-		g_frontendRightBarAnimState = 0;
-		g_frontendRightBarPanelIndex = 1;
-		FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
-	}
-}
-
-static __inline void MissionSetup_SelectFirstUnlockedIfCurrentLocked(void) {
-	int missionIdx;
-
-	if (g_missionList == NULL) {
-		return;
-	}
-
-	MissionSetup_SelectMissionListEntryForMission(g_missionList);
-	missionIdx = g_selectedMissionListIndex;
-	if (missionIdx >= g_missionCount || !g_missionList[missionIdx].lockedFlag) {
-		return;
-	}
-
-	missionIdx = 0;
-	if (g_missionCount > 0) {
-		while (g_missionList[missionIdx].lockedFlag) {
-			++missionIdx;
-			if (missionIdx >= g_missionCount) {
-				break;
-			}
-		}
-		if (missionIdx < g_missionCount) {
-			g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-				g_missionList[missionIdx].missionIdx;
-			g_selectedMissionListIndex = missionIdx;
-		}
-	}
-	FrontendMission_LoadCurrent();
-	MissionSetup_CountActiveTeams();
-	MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
-	MissionSetup_LoadMissionDescText(g_briefingText);
-}
-
 // FUNCTION: XWA 0x54CE80
 int MissionSetup_CountMissionListEntries(void* stream) {
 	int count;
@@ -2611,60 +1969,17 @@ int MissionSetup_BroadcastReadyPlayerRosterPacket(int toPlayerId) {
 								  (unsigned int)(4 * packetDwordCount));
 }
 
-static __inline void MissionSetup_InitSkirmishLoadoutDefaults(int includeCraftOptions) {
-	unsigned int slotIdx;
-	int warheadOptionCount;
-
-	for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
-		if (!includeCraftOptions) {
-			g_combatSimLoadoutOptions[slotIdx].optionalCraftCategory = 1;
-		}
-
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[0] = 0;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[1] = 3;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[2] = 4;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[3] = 2;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[4] = 1;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[5] = 5;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[6] = 6;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[7] = 7;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptions[8] = 8;
-		warheadOptionCount = 9;
-		g_combatSimLoadoutOptions[slotIdx].warheadOptionCount = warheadOptionCount;
-		g_combatSimLoadoutOptions[slotIdx].selectedWarheadOption = 0;
-
-		g_combatSimLoadoutOptions[slotIdx].beamOptions[0] = 0;
-		g_combatSimLoadoutOptions[slotIdx].beamOptions[1] = 1;
-		g_combatSimLoadoutOptions[slotIdx].beamOptions[2] = 2;
-		g_combatSimLoadoutOptions[slotIdx].beamOptions[3] = 3;
-		g_combatSimLoadoutOptions[slotIdx].beamOptionCount = 4;
-		g_combatSimLoadoutOptions[slotIdx].selectedBeamOption = 0;
-
-		g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[0] = 0;
-		g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[1] = 1;
-		g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[2] = 2;
-		g_combatSimLoadoutOptions[slotIdx].countermeasureOptionCount = 3;
-		g_combatSimLoadoutOptions[slotIdx].selectedCountermeasureOption = 0;
-
-		if (includeCraftOptions) {
-			g_combatSimLoadoutOptions[slotIdx].optionalCraftCategory = 1;
-			g_combatSimLoadoutOptions[slotIdx].selectedCraftOption = g_shipTypeToShipListIndex[1];
-			g_combatSimLoadoutOptions[slotIdx].craftOptionCount = 255;
-		}
-	}
-}
-
 // FUNCTION: XWA 0x552370
 int MissionSetup_LoadSkirmishFile(const char* fileName, int updateCurrentName) {
 	uint32_t value;
 	uint32_t fileVersion;
+	unsigned int slotIdx;
 	XwaFile* stream;
 	char path[256];
 
 	sprintf(path, "%s\\%s", g_campaignDirNames[MISSION_DIRECTORY_SKIRMISH], fileName);
 	stream = File_Open(AERON_VFS_ROOT_ASSET, path, "rb");
 	if (stream != NULL) {
-
 		File_ReadCount(stream, g_frontendScratchBuffer, 0x40u);
 		File_ReadDword(stream, &value);
 		if (value > 6) {
@@ -2683,9 +1998,65 @@ int MissionSetup_LoadSkirmishFile(const char* fileName, int updateCurrentName) {
 		File_ReadCount(stream, g_combatSimSlots, sizeof(g_combatSimSlots));
 		if (fileVersion >= 4) {
 			File_ReadCount(stream, g_combatSimLoadoutOptions, sizeof(g_combatSimLoadoutOptions));
-			MissionSetup_InitSkirmishLoadoutDefaults(0);
+			for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
+				g_combatSimLoadoutOptions[slotIdx].optionalCraftCategory = 1;
+
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[1] = 3;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[2] = 4;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[3] = 2;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[4] = 1;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[5] = 5;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[6] = 6;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[7] = 7;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[8] = 8;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptionCount = 9;
+				g_combatSimLoadoutOptions[slotIdx].selectedWarheadOption = 0;
+
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[1] = 1;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[2] = 2;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[3] = 3;
+				g_combatSimLoadoutOptions[slotIdx].beamOptionCount = 4;
+				g_combatSimLoadoutOptions[slotIdx].selectedBeamOption = 0;
+
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[1] = 1;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[2] = 2;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptionCount = 3;
+				g_combatSimLoadoutOptions[slotIdx].selectedCountermeasureOption = 0;
+			}
 		} else {
-			MissionSetup_InitSkirmishLoadoutDefaults(1);
+			for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[1] = 3;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[2] = 4;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[3] = 2;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[4] = 1;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[5] = 5;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[6] = 6;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[7] = 7;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptions[8] = 8;
+				g_combatSimLoadoutOptions[slotIdx].warheadOptionCount = 9;
+				g_combatSimLoadoutOptions[slotIdx].selectedWarheadOption = 0;
+
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[1] = 1;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[2] = 2;
+				g_combatSimLoadoutOptions[slotIdx].beamOptions[3] = 3;
+				g_combatSimLoadoutOptions[slotIdx].beamOptionCount = 4;
+				g_combatSimLoadoutOptions[slotIdx].selectedBeamOption = 0;
+
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[0] = 0;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[1] = 1;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptions[2] = 2;
+				g_combatSimLoadoutOptions[slotIdx].countermeasureOptionCount = 3;
+				g_combatSimLoadoutOptions[slotIdx].selectedCountermeasureOption = 0;
+
+				g_combatSimLoadoutOptions[slotIdx].optionalCraftCategory = 1;
+				g_combatSimLoadoutOptions[slotIdx].selectedCraftOption = g_shipTypeToShipListIndex[1];
+				g_combatSimLoadoutOptions[slotIdx].craftOptionCount = 255;
+			}
 		}
 
 		File_ReadDword(stream, &value);
@@ -3463,7 +2834,7 @@ int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter) {
 
 // FUNCTION: XWA 0x54FD00
 int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
-	int top;
+	int y;
 	int left;
 	int xRight;
 	int valueLeft;
@@ -3484,10 +2855,15 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 	int buttonResult;
 	int rosterIdx;
 	int textX;
-	int y;
 	int labelWidth;
 	int warheadCount;
 	const char* modelLongName;
+	int categoryIdx;
+	int categoryY;
+	int shipIdx;
+	int scanCount;
+	int selectable;
+	int isValid;
 	const char* text;
 	CombatSimLoadoutOptions* loadoutOptions;
 	FrontendRect rect;
@@ -3496,7 +2872,7 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 	char buffer[128];
 
 	FrontendDraw_RectAssign(&rect, 74, 93, 570, 348);
-	top = rect.top;
+	y = rect.top;
 	left = rect.left;
 	xRight = rect.left + 140;
 	FrontendCursor_GetPos(&mouseX, &mouseY);
@@ -3504,14 +2880,14 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 	flightGroupIdx = (int16_t)g_selectedCombatSimSlot.fgIndex;
 	team = g_frontendMission->flightGroups[flightGroupIdx].team;
 	canSelectCraft = MissionSetup_CanSelectSlotCraft(&g_selectedCombatSimSlot);
-	canEditSlotName = g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH && canSelectCraft;
+	/* DEVIATION: the original leaves canEditSlotName unset for the other mission types. */
+	canEditSlotName = 0;
+	if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+		canEditSlotName = canSelectCraft;
+	}
 
 	if (g_missionSetupSubpanelMode && canSelectCraft) {
 		if (g_missionSetupSubpanelMode == 1) {
-			int categoryIdx;
-			int categoryY;
-			unsigned int shipIdx;
-
 			categoryY = 90;
 			for (categoryIdx = 0; categoryIdx < 12; ++categoryIdx) {
 				if (g_missionSetupSelectedCraftCategory == categoryIdx) {
@@ -3535,10 +2911,11 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 
 					g_missionSetupCraftListScrollOffset = 0;
 					g_missionSetupFilteredCraftCount = 0;
-					g_missionSetupDisplayedCraftOrdinal = 0;
-					for (shipIdx = 0; shipIdx < (unsigned int)g_shipCount;
-						 g_missionSetupDisplayedCraftOrdinal = ++shipIdx) {
-						if (g_shipList[shipIdx].category == g_missionSetupSelectedCraftCategory) {
+					for (g_missionSetupDisplayedCraftOrdinal = 0;
+						 (unsigned int)g_missionSetupDisplayedCraftOrdinal < (unsigned int)g_shipCount;
+						 ++g_missionSetupDisplayedCraftOrdinal) {
+						if (g_shipList[g_missionSetupDisplayedCraftOrdinal].category ==
+							g_missionSetupSelectedCraftCategory) {
 							++g_missionSetupFilteredCraftCount;
 						}
 					}
@@ -3548,39 +2925,325 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 			}
 
 			if (g_missionSetupSelectedCraftCategory) {
-				MissionSetup_DrawSelectedSlotCraftList(0, loadoutOptions, &stats, &rect);
-			}
-		} else if (g_missionSetupSubpanelMode == 2) {
-			MissionSetup_DrawSelectedSlotCraftList(1, loadoutOptions, &stats, &rect);
-		} else if (g_missionSetupSubpanelMode == 3) {
-			unsigned int shipIdx;
-
-			if (g_selectedCombatSimSlot.ownerPlayerId || g_selectedCombatSimSlot.gunnerPlayerId) {
-				g_missionSetupCraftListScrollOffset = 0;
-				g_missionSetupFilteredCraftCount = 0;
+				FrontendCursor_GetPos(&mouseX, &mouseY);
+				if ((unsigned int)g_missionSetupFilteredCraftCount > 16u) {
+					FrontendDraw_RectAssign(&rect, 551, 90, 570, 330);
+					g_missionSetupCraftListScrollOffset =
+						FrontendScrollbar_Draw(&rect, g_missionSetupCraftListScrollOffset,
+											   g_missionSetupFilteredCraftCount - 15, 0, 5, g_colorNavy, 10);
+				}
+				FrontendDraw_RectAssign(&rect, 280, 90, 550, 104);
+				scanCount = 0;
 				g_missionSetupDisplayedCraftOrdinal = 0;
-				for (shipIdx = 0; shipIdx < (unsigned int)g_shipCount;
-					 g_missionSetupDisplayedCraftOrdinal = (int)++shipIdx) {
-					if (g_shipList[shipIdx].flyable && g_shipList[shipIdx].skirmish) {
-						++g_missionSetupFilteredCraftCount;
+				for (shipIdx = 0; shipIdx < g_shipCount; ++shipIdx) {
+					selectable = 0;
+					if (!g_selectedCombatSimSlot.ownerPlayerId && !g_selectedCombatSimSlot.gunnerPlayerId) {
+						if (g_shipList[shipIdx].category == g_missionSetupSelectedCraftCategory &&
+							g_shipList[shipIdx].skirmish) {
+							selectable = 1;
+						}
+					} else {
+						if (g_shipList[shipIdx].flyable && g_shipList[shipIdx].skirmish) {
+							selectable = 1;
+						}
+					}
+					if (selectable) {
+						if (scanCount >= g_missionSetupCraftListScrollOffset) {
+							if (GetCraftTypeModelLongName(g_shipList[shipIdx].craftType) != NULL) {
+								sprintf(g_frontendScratchBuffer, "%s (%s)", g_shipList[shipIdx].name,
+										GetCraftTypeModelLongName(g_shipList[shipIdx].craftType));
+							} else {
+								sprintf(g_frontendScratchBuffer, "%s", g_shipList[shipIdx].name);
+							}
+							buttonResult = FrontendButton_DrawMenuButton(
+								rect.left, rect.top + 3, g_frontendScratchBuffer, 10, g_colorPaleBlue,
+								shipIdx + 80, 0, "settingsound");
+							if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+								selectedPointTotal =
+									MissionSetup_ComputeCraftPointTotal(
+										g_shipList[shipIdx].craftType, g_selectedCombatSimSlot.warhead,
+										g_selectedCombatSimSlot.beam, g_selectedCombatSimSlot.countermeasures,
+										g_selectedCombatSimSlot.groupAI, g_selectedCombatSimSlot.craftRole) *
+									g_selectedCombatSimSlot.numberOfCraft;
+								if (g_gameConfig.goalType == 1 &&
+									g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+									if (!g_shipList
+											 [g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+												 .flyable) {
+										selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+									}
+								} else {
+									selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+								}
+								sprintf(g_frontendScratchBuffer, "%d", selectedPointTotal);
+								FrontendText_Draw(10, g_frontendScratchBuffer, rect.left + 230, rect.top + 3,
+												  g_colorLightBlue);
+							}
+							if (buttonResult) {
+								g_selectedCombatSimSlot.craftType = (uint16_t)g_shipList[shipIdx].craftType;
+								if (g_selectedCombatSimSlot.craftType) {
+									memset(&stats, 0, sizeof(stats));
+									stats.craftType = g_selectedCombatSimSlot.craftType;
+									MissionSetup_GetCachedCraftTechStats(&stats);
+									if (stats.warheadRating == 0) {
+										g_selectedCombatSimSlot.warhead = 0;
+										loadoutOptions->selectedWarheadOption = 0;
+									}
+								}
+								if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category == 8) {
+									g_selectedCombatSimSlot.numberOfWaves = 0;
+								}
+								if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category == 6 ||
+									g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category == 7) {
+									g_selectedCombatSimSlot.numberOfCraft = 1;
+									g_selectedCombatSimSlot.numberOfWaves = 0;
+								}
+								if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category != 1 &&
+									g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category != 2) {
+									if (g_shipList
+												[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+													.category != 9 &&
+										g_shipList
+												[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+													.category != 8) {
+										g_selectedCombatSimSlot.primaryFg = 1;
+									}
+									g_selectedCombatSimSlot.beam = 0;
+									g_selectedCombatSimSlot.countermeasures = 0;
+									loadoutOptions->selectedBeamOption = 0;
+									loadoutOptions->selectedCountermeasureOption = 0;
+								}
+								switch (
+									g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category) {
+									case 1:
+									case 2:
+										break;
+									case 3:
+										if (g_selectedCombatSimSlot.craftRole &&
+											g_selectedCombatSimSlot.craftRole != 6 &&
+											g_selectedCombatSimSlot.craftRole != 5) {
+											g_selectedCombatSimSlot.craftRole = 0;
+										}
+										break;
+									case 4:
+									case 10:
+										g_selectedCombatSimSlot.craftRole = 0;
+										break;
+									case 5:
+									case 6:
+										if (g_selectedCombatSimSlot.craftRole > 4u) {
+											g_selectedCombatSimSlot.craftRole = 1;
+										}
+										break;
+									case 7:
+									case 8:
+									case 9:
+										if (g_selectedCombatSimSlot.craftRole > 2u) {
+											g_selectedCombatSimSlot.craftRole = 1;
+										}
+										break;
+									default:
+										break;
+								}
+								g_missionSetupSubpanelMode = 0;
+								if (g_selectedCombatSimSlot.craftType) {
+									MissionSetup_LoadShipBmpForCraftType(g_selectedCombatSimSlot.craftType);
+								} else {
+									MissionSetup_UnloadShipBmp();
+								}
+								MissionSetup_DrawBackgroundAndPreview(0);
+							}
+							FrontendDraw_RectOffsetXY(&rect, 0, 15);
+							++g_missionSetupDisplayedCraftOrdinal;
+							if ((unsigned int)g_missionSetupDisplayedCraftOrdinal >=
+									(unsigned int)g_missionSetupFilteredCraftCount ||
+								(unsigned int)g_missionSetupDisplayedCraftOrdinal >= 16u) {
+								break;
+							}
+						}
+						++scanCount;
 					}
 				}
-				g_missionSetupSubpanelMode = 2;
-				MissionSetup_DrawBackgroundAndPreview(0);
-			} else {
+			}
+		} else if (g_missionSetupSubpanelMode == 2) {
+			FrontImage_DrawSpriteTranslucent("leftframe", 70, 86);
+			FrontendText_Draw(10, FrontendString_Get(STR_GAME_ALL_FLYABLE), 70, 90, g_colorGreen);
+			FrontendCursor_GetPos(&mouseX, &mouseY);
+			if ((unsigned int)g_missionSetupFilteredCraftCount > 16u) {
+				FrontendDraw_RectAssign(&rect, 551, 90, 570, 330);
+				g_missionSetupCraftListScrollOffset =
+					FrontendScrollbar_Draw(&rect, g_missionSetupCraftListScrollOffset,
+										   g_missionSetupFilteredCraftCount - 15, 0, 5, g_colorNavy, 10);
+			}
+			FrontendDraw_RectAssign(&rect, 280, 90, 550, 104);
+			scanCount = 0;
+			g_missionSetupDisplayedCraftOrdinal = 0;
+			for (shipIdx = 0; shipIdx < g_shipCount; ++shipIdx) {
+				selectable = 0;
+				if (!g_selectedCombatSimSlot.ownerPlayerId && !g_selectedCombatSimSlot.gunnerPlayerId) {
+					if (g_shipList[shipIdx].category == g_missionSetupSelectedCraftCategory &&
+						g_shipList[shipIdx].skirmish) {
+						selectable = 1;
+					}
+				} else {
+					if (g_shipList[shipIdx].flyable && g_shipList[shipIdx].skirmish) {
+						selectable = 1;
+					}
+				}
+				if (selectable) {
+					if (scanCount >= g_missionSetupCraftListScrollOffset) {
+						if (GetCraftTypeModelLongName(g_shipList[shipIdx].craftType) != NULL) {
+							sprintf(g_frontendScratchBuffer, "%s (%s)", g_shipList[shipIdx].name,
+									GetCraftTypeModelLongName(g_shipList[shipIdx].craftType));
+						} else {
+							sprintf(g_frontendScratchBuffer, "%s", g_shipList[shipIdx].name);
+						}
+						buttonResult = FrontendButton_DrawMenuButton(
+							rect.left, rect.top + 3, g_frontendScratchBuffer, 10, g_colorPaleBlue,
+							shipIdx + 80, 0, "settingsound");
+						if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+							selectedPointTotal =
+								MissionSetup_ComputeCraftPointTotal(
+									g_shipList[shipIdx].craftType, g_selectedCombatSimSlot.warhead,
+									g_selectedCombatSimSlot.beam, g_selectedCombatSimSlot.countermeasures,
+									g_selectedCombatSimSlot.groupAI, g_selectedCombatSimSlot.craftRole) *
+								g_selectedCombatSimSlot.numberOfCraft;
+							if (g_gameConfig.goalType == 1 &&
+								g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+								if (!g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										 .flyable) {
+									selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+								}
+							} else {
+								selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+							}
+							sprintf(g_frontendScratchBuffer, "%d", selectedPointTotal);
+							FrontendText_Draw(10, g_frontendScratchBuffer, rect.left + 230, rect.top + 3,
+											  g_colorLightBlue);
+						}
+						if (buttonResult) {
+							g_selectedCombatSimSlot.craftType = (uint16_t)g_shipList[shipIdx].craftType;
+							if (g_selectedCombatSimSlot.craftType) {
+								memset(&stats, 0, sizeof(stats));
+								stats.craftType = g_selectedCombatSimSlot.craftType;
+								MissionSetup_GetCachedCraftTechStats(&stats);
+								if (stats.warheadRating == 0) {
+									g_selectedCombatSimSlot.warhead = 0;
+									loadoutOptions->selectedWarheadOption = 0;
+								}
+							}
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+									.category == 8) {
+								g_selectedCombatSimSlot.numberOfWaves = 0;
+							}
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category == 6 ||
+								g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category == 7) {
+								g_selectedCombatSimSlot.numberOfCraft = 1;
+								g_selectedCombatSimSlot.numberOfWaves = 0;
+							}
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category != 1 &&
+								g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category != 2) {
+								if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category != 9 &&
+									g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+											.category != 8) {
+									g_selectedCombatSimSlot.primaryFg = 1;
+								}
+								g_selectedCombatSimSlot.beam = 0;
+								g_selectedCombatSimSlot.countermeasures = 0;
+								loadoutOptions->selectedBeamOption = 0;
+								loadoutOptions->selectedCountermeasureOption = 0;
+							}
+							switch (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category) {
+								case 1:
+								case 2:
+									break;
+								case 3:
+									if (g_selectedCombatSimSlot.craftRole &&
+										g_selectedCombatSimSlot.craftRole != 6 &&
+										g_selectedCombatSimSlot.craftRole != 5) {
+										g_selectedCombatSimSlot.craftRole = 0;
+									}
+									break;
+								case 4:
+								case 10:
+									g_selectedCombatSimSlot.craftRole = 0;
+									break;
+								case 5:
+								case 6:
+									if (g_selectedCombatSimSlot.craftRole > 4u) {
+										g_selectedCombatSimSlot.craftRole = 1;
+									}
+									break;
+								case 7:
+								case 8:
+								case 9:
+									if (g_selectedCombatSimSlot.craftRole > 2u) {
+										g_selectedCombatSimSlot.craftRole = 1;
+									}
+									break;
+								default:
+									break;
+							}
+							g_missionSetupSubpanelMode = 0;
+							if (g_selectedCombatSimSlot.craftType) {
+								MissionSetup_LoadShipBmpForCraftType(g_selectedCombatSimSlot.craftType);
+							} else {
+								MissionSetup_UnloadShipBmp();
+							}
+							MissionSetup_DrawBackgroundAndPreview(0);
+						}
+						FrontendDraw_RectOffsetXY(&rect, 0, 15);
+						++g_missionSetupDisplayedCraftOrdinal;
+						if ((unsigned int)g_missionSetupDisplayedCraftOrdinal >=
+								(unsigned int)g_missionSetupFilteredCraftCount ||
+							(unsigned int)g_missionSetupDisplayedCraftOrdinal >= 16u) {
+							break;
+						}
+					}
+					++scanCount;
+				}
+			}
+		} else if (g_missionSetupSubpanelMode == 3) {
+			if (!g_selectedCombatSimSlot.ownerPlayerId && !g_selectedCombatSimSlot.gunnerPlayerId) {
 				g_missionSetupSelectedCraftCategory =
 					g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category;
 				g_missionSetupCraftListScrollOffset = 0;
 				g_missionSetupFilteredCraftCount = 0;
-				g_missionSetupDisplayedCraftOrdinal = 0;
-				for (shipIdx = 0; shipIdx < (unsigned int)g_shipCount;
-					 g_missionSetupDisplayedCraftOrdinal = (int)++shipIdx) {
-					if (g_shipList[shipIdx].category == g_missionSetupSelectedCraftCategory &&
-						g_shipList[shipIdx].skirmish) {
+				for (g_missionSetupDisplayedCraftOrdinal = 0;
+					 (unsigned int)g_missionSetupDisplayedCraftOrdinal < (unsigned int)g_shipCount;
+					 ++g_missionSetupDisplayedCraftOrdinal) {
+					if (g_shipList[g_missionSetupDisplayedCraftOrdinal].category ==
+							g_missionSetupSelectedCraftCategory &&
+						g_shipList[g_missionSetupDisplayedCraftOrdinal].skirmish) {
 						++g_missionSetupFilteredCraftCount;
 					}
 				}
 				g_missionSetupSubpanelMode = 1;
+				MissionSetup_DrawBackgroundAndPreview(0);
+			} else {
+				g_missionSetupCraftListScrollOffset = 0;
+				g_missionSetupFilteredCraftCount = 0;
+				for (g_missionSetupDisplayedCraftOrdinal = 0;
+					 (unsigned int)g_missionSetupDisplayedCraftOrdinal < (unsigned int)g_shipCount;
+					 ++g_missionSetupDisplayedCraftOrdinal) {
+					if (g_shipList[g_missionSetupDisplayedCraftOrdinal].flyable &&
+						g_shipList[g_missionSetupDisplayedCraftOrdinal].skirmish) {
+						++g_missionSetupFilteredCraftCount;
+					}
+				}
+				g_missionSetupSubpanelMode = 2;
 				MissionSetup_DrawBackgroundAndPreview(0);
 			}
 		}
@@ -3620,9 +3283,7 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 						   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
 					Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 0x1Cu);
 				}
-			}
-
-			if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+			} else {
 				memcpy(&g_combatSimSlots[g_selectedCombatSimSlotIdx], &g_selectedCombatSimSlot,
 					   sizeof(g_selectedCombatSimSlot));
 				if (g_selectedCombatSimSlotNameEditBuffer[0]) {
@@ -3646,27 +3307,27 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 
 		text = FrontendString_Get(STR_GAME_GROUP);
 		labelWidth = FrontendText_MeasureWidth(text, 10);
-		FrontendText_Draw(10, FrontendString_Get(STR_GAME_GROUP), left, top, g_colorLightBlue);
+		FrontendText_Draw(10, FrontendString_Get(STR_GAME_GROUP), left, y, g_colorLightBlue);
 		if (canEditSlotName) {
-			FrontendDraw_RectAssign(&rect, labelWidth + left + 7, top - 3, xRight - 10, top + 12);
+			FrontendDraw_RectAssign(&rect, labelWidth + left + 7, y - 3, xRight - 10, y + 12);
 			if (FrontendText_DrawEditableField(&rect, g_selectedCombatSimSlotNameEditBuffer, 10, 1, 10,
 											   "\\*$~|:<>?/\t\"")) {
 				g_activeTextFieldId = 0;
 			}
 		} else {
-			FrontendText_Draw(10, g_selectedCombatSimSlotNameEditBuffer, labelWidth + left + 10, top,
+			FrontendText_Draw(10, g_selectedCombatSimSlotNameEditBuffer, labelWidth + left + 10, y,
 							  g_colorLightBlue);
 		}
 
 		text = FrontendString_Get(STR_GAME_TEAM);
 		labelWidth = FrontendText_MeasureWidth(text, 10);
 		valueLeft = xRight + 10;
-		FrontendText_Draw(10, FrontendString_Get(STR_GAME_TEAM), valueLeft, top, g_colorLightBlue);
-		FrontendText_Draw(10, g_frontendMission->teams[team].name, xRight + labelWidth + 20, top,
+		FrontendText_Draw(10, FrontendString_Get(STR_GAME_TEAM), valueLeft, y, g_colorLightBlue);
+		FrontendText_Draw(10, g_frontendMission->teams[team].name, xRight + labelWidth + 20, y,
 						  g_colorLightBlue);
 
 		if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-			top += 15;
+			y += 15;
 			teamPointTotal = 0;
 			for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
 				if (slotIdx != g_selectedCombatSimSlotIdx && g_combatSimSlots[slotIdx].craftType != 0 &&
@@ -3688,35 +3349,77 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 				}
 			}
 
-			selectedPointTotal =
-				MissionSetup_ComputeSelectedSlotPointTotalForCraft(g_selectedCombatSimSlot.craftType);
+			selectedPointTotal = MissionSetup_ComputeCraftPointTotal(
+									 g_selectedCombatSimSlot.craftType, g_selectedCombatSimSlot.warhead,
+									 g_selectedCombatSimSlot.beam, g_selectedCombatSimSlot.countermeasures,
+									 g_selectedCombatSimSlot.groupAI, g_selectedCombatSimSlot.craftRole) *
+								 g_selectedCombatSimSlot.numberOfCraft;
+			if (g_gameConfig.goalType == 1 && g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+				if (!g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].flyable) {
+					selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+				}
+			} else {
+				selectedPointTotal *= g_selectedCombatSimSlot.numberOfWaves + 1;
+			}
 			teamPointTotal += selectedPointTotal;
 			sprintf(g_frontendScratchBuffer, "%s %d", FrontendString_Get(STR_GAME_POINT_VALUE),
 					selectedPointTotal);
-			FrontendText_Draw(10, g_frontendScratchBuffer, left, top, g_colorLightBlue);
+			FrontendText_Draw(10, g_frontendScratchBuffer, left, y, g_colorLightBlue);
 			if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER ||
 				g_gameConfig.maxPoints == 21) {
 				sprintf(g_frontendScratchBuffer, "%s %d", FrontendString_Get(STR_GAME_TEAM_POINTS),
 						teamPointTotal);
-				FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, top, g_colorLightBlue);
+				FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, y, g_colorLightBlue);
 			} else {
 				sprintf(g_frontendScratchBuffer, "%s %d  (%s: %d)", FrontendString_Get(STR_GAME_TEAM_POINTS),
 						teamPointTotal, FrontendString_Get(STR_GAME_MAX), 500 * g_gameConfig.maxPoints);
-				if (teamPointTotal <= 500 * g_gameConfig.maxPoints) {
-					FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, top, g_colorLightBlue);
+				if (teamPointTotal > 500 * g_gameConfig.maxPoints) {
+					FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, y, g_colorRed);
 				} else {
-					FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, top, g_colorRed);
+					FrontendText_Draw(10, g_frontendScratchBuffer, left + 150, y, g_colorLightBlue);
 				}
 			}
 		}
 
-		y = top + 30;
-		if (g_selectedCombatSimSlot.ownerPlayerId || g_selectedCombatSimSlot.gunnerPlayerId) {
+		y += 30;
+		if (!g_selectedCombatSimSlot.ownerPlayerId && !g_selectedCombatSimSlot.gunnerPlayerId) {
+			FrontendText_DrawRightAligned(10, FrontendString_Get(STR_GAME_PILOTED_BY), xRight, y,
+										  g_colorLightBlue);
+			if (g_selectedCombatSimSlot.craftType) {
+				strcpy(g_frontendScratchBuffer,
+					   FrontendString_Get((UIString)(g_selectedCombatSimSlot.groupAI + STR_SKIRMISH_NOVICE)));
+				if (canSelectCraft) {
+					buttonResult = FrontendButton_DrawMenuButton(valueLeft, y, g_frontendScratchBuffer, 10,
+																 g_colorPaleBlue, 50, 0, "settingsound");
+					if (buttonResult == 1) {
+						++g_selectedCombatSimSlot.groupAI;
+						if (g_selectedCombatSimSlot.groupAI > 5u) {
+							g_selectedCombatSimSlot.groupAI = 0;
+						}
+					} else if (buttonResult == 2) {
+						if (!g_selectedCombatSimSlot.groupAI) {
+							g_selectedCombatSimSlot.groupAI = 5;
+						} else {
+							--g_selectedCombatSimSlot.groupAI;
+						}
+					}
+				} else {
+					FrontendText_Draw(10, g_frontendScratchBuffer, valueLeft, y, g_colorLightBlue);
+				}
+			} else {
+				FrontendText_Draw(10, FrontendString_Get(STR_GAME_NOBODY), valueLeft, y, g_colorLightBlue);
+			}
+		} else {
 			text = FrontendString_Get(STR_GAME_PILOTED_BY);
 			labelWidth = FrontendText_MeasureWidth(text, 10);
 			FrontendText_Draw(10, FrontendString_Get(STR_GAME_PILOTED_BY), left, y, g_colorLightBlue);
 			textX = left + labelWidth + 10;
-			rosterIdx = MissionSetup_FindRosterIndexByPlayerId(g_selectedCombatSimSlot.ownerPlayerId);
+			for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
+				if (g_mpRoster[rosterIdx].playerId == g_selectedCombatSimSlot.ownerPlayerId &&
+					g_selectedCombatSimSlot.ownerPlayerId) {
+					break;
+				}
+			}
 			if (rosterIdx < 8) {
 				if (g_mpRoster[rosterIdx].rating || g_mpRoster[rosterIdx].name[0]) {
 					sprintf(g_frontendScratchBuffer, "%c%s %c%s", 6,
@@ -3743,7 +3446,11 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 			}
 
 			if (g_selectedCombatSimSlot.gunnerPlayerId) {
-				rosterIdx = MissionSetup_FindRosterIndexByPlayerId(g_selectedCombatSimSlot.gunnerPlayerId);
+				for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
+					if (g_mpRoster[rosterIdx].playerId == g_selectedCombatSimSlot.gunnerPlayerId) {
+						break;
+					}
+				}
 				if (g_frontendScratchBuffer[0]) {
 					textX += FrontendText_MeasureWidth(g_frontendScratchBuffer, 10) + 20;
 				}
@@ -3778,54 +3485,44 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 										  g_colorLightBlue);
 			strcpy(g_frontendScratchBuffer,
 				   FrontendString_Get((UIString)(g_selectedCombatSimSlot.groupAI + STR_SKIRMISH_NOVICE)));
-			if (!canSelectCraft) {
-				FrontendText_Draw(10, g_frontendScratchBuffer, valueLeft, y, g_colorLightBlue);
-				goto draw_species;
-			}
-		} else {
-			FrontendText_DrawRightAligned(10, FrontendString_Get(STR_GAME_PILOTED_BY), xRight, y,
-										  g_colorLightBlue);
-			if (g_selectedCombatSimSlot.craftType) {
-				strcpy(g_frontendScratchBuffer,
-					   FrontendString_Get((UIString)(g_selectedCombatSimSlot.groupAI + STR_SKIRMISH_NOVICE)));
-				if (!canSelectCraft) {
-					FrontendText_Draw(10, g_frontendScratchBuffer, valueLeft, y, g_colorLightBlue);
-					goto draw_species;
+			if (canSelectCraft) {
+				buttonResult = FrontendButton_DrawMenuButton(valueLeft, y, g_frontendScratchBuffer, 10,
+															 g_colorPaleBlue, 50, 0, "settingsound");
+				if (buttonResult == 1) {
+					++g_selectedCombatSimSlot.groupAI;
+					if (g_selectedCombatSimSlot.groupAI > 5u) {
+						g_selectedCombatSimSlot.groupAI = 0;
+					}
+				} else if (buttonResult == 2) {
+					if (!g_selectedCombatSimSlot.groupAI) {
+						g_selectedCombatSimSlot.groupAI = 5;
+					} else {
+						--g_selectedCombatSimSlot.groupAI;
+					}
 				}
 			} else {
-				FrontendText_Draw(10, FrontendString_Get(STR_GAME_NOBODY), valueLeft, y, g_colorLightBlue);
-				goto draw_species;
+				FrontendText_Draw(10, g_frontendScratchBuffer, valueLeft, y, g_colorLightBlue);
 			}
 		}
 
-		buttonResult = FrontendButton_DrawMenuButton(valueLeft, y, g_frontendScratchBuffer, 10,
-													 g_colorPaleBlue, 50, 0, "settingsound");
-		if (buttonResult == 1) {
-			if (++g_selectedCombatSimSlot.groupAI > 5u) {
-				g_selectedCombatSimSlot.groupAI = 0;
-			}
-		} else if (buttonResult == 2) {
-			if (!g_selectedCombatSimSlot.groupAI) {
-				g_selectedCombatSimSlot.groupAI = 5;
-			} else {
-				--g_selectedCombatSimSlot.groupAI;
-			}
-		}
-
-	draw_species:
 		memset(&stats, 0, sizeof(stats));
 		y += 15;
 		stats.craftType = g_selectedCombatSimSlot.craftType;
 		MissionSetup_GetCachedCraftTechStats(&stats);
 		FrontendText_DrawRightAligned(10, FrontendString_Get(STR_GAME_SPECIES), xRight, y, g_colorLightBlue);
-		if (g_selectedCombatSimSlot.craftType <= 0 ||
-			(modelLongName = GetCraftTypeModelLongName(g_selectedCombatSimSlot.craftType)) == NULL) {
+		if (g_selectedCombatSimSlot.craftType > 0) {
+			modelLongName = GetCraftTypeModelLongName(g_selectedCombatSimSlot.craftType);
+			if (modelLongName != NULL) {
+				sprintf(g_frontendScratchBuffer, "%s (%s)",
+						g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].name,
+						modelLongName);
+			} else {
+				sprintf(g_frontendScratchBuffer, "%s",
+						g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].name);
+			}
+		} else {
 			sprintf(g_frontendScratchBuffer, "%s",
 					g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].name);
-		} else {
-			sprintf(g_frontendScratchBuffer, "%s (%s)",
-					g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].name,
-					modelLongName);
 		}
 
 		if (canSelectCraft) {
@@ -4117,35 +3814,92 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 			buttonResult = FrontendButton_DrawMenuButton(textX, y, g_frontendScratchBuffer, 10,
 														 g_colorPaleBlue, 58, 0, "settingsound");
 			if (buttonResult == 1) {
-				const int* craftCategory;
-				uint8_t nextRole;
-
-				craftCategory =
-					&g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category;
-				nextRole = g_selectedCombatSimSlot.craftRole;
 				do {
-					g_selectedCombatSimSlot.craftRole = (uint8_t)++nextRole;
-					if (nextRole >= 7u) {
-						nextRole = 0;
+					isValid = 1;
+					++g_selectedCombatSimSlot.craftRole;
+					if (g_selectedCombatSimSlot.craftRole >= 7u) {
 						g_selectedCombatSimSlot.craftRole = 0;
 					}
-				} while (!MissionSetup_IsCraftRoleValidForCategory(craftCategory, &nextRole));
-			} else if (buttonResult == 2) {
-				const int* craftCategory;
-				uint8_t nextRole;
-
-				craftCategory =
-					&g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category;
-				nextRole = g_selectedCombatSimSlot.craftRole;
-				do {
-					if (!nextRole) {
-						nextRole = 6;
-					} else {
-						--nextRole;
+					switch (
+						g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category) {
+						case 1:
+						case 2:
+							break;
+						case 3:
+							if (g_selectedCombatSimSlot.craftRole && g_selectedCombatSimSlot.craftRole != 6 &&
+								g_selectedCombatSimSlot.craftRole != 5) {
+								isValid = 0;
+							}
+							break;
+						case 4:
+						case 10:
+							g_selectedCombatSimSlot.craftRole = 0;
+							break;
+						case 5:
+							if (g_selectedCombatSimSlot.craftRole > 4u) {
+								isValid = 0;
+							}
+							break;
+						case 6:
+							if (g_selectedCombatSimSlot.craftRole > 3u) {
+								isValid = 0;
+							}
+							break;
+						case 7:
+						case 8:
+						case 9:
+							if (g_selectedCombatSimSlot.craftRole > 2u) {
+								isValid = 0;
+							}
+							break;
+						default:
+							break;
 					}
-
-					g_selectedCombatSimSlot.craftRole = (uint8_t)nextRole;
-				} while (!MissionSetup_IsCraftRoleValidForCategory(craftCategory, &nextRole));
+				} while (!isValid);
+			} else if (buttonResult == 2) {
+				do {
+					isValid = 1;
+					if (!g_selectedCombatSimSlot.craftRole) {
+						g_selectedCombatSimSlot.craftRole = 6;
+					} else {
+						--g_selectedCombatSimSlot.craftRole;
+					}
+					switch (
+						g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category) {
+						case 1:
+						case 2:
+							break;
+						case 3:
+							if (g_selectedCombatSimSlot.craftRole && g_selectedCombatSimSlot.craftRole != 6 &&
+								g_selectedCombatSimSlot.craftRole != 5) {
+								isValid = 0;
+							}
+							break;
+						case 4:
+						case 10:
+							g_selectedCombatSimSlot.craftRole = 0;
+							break;
+						case 5:
+							if (g_selectedCombatSimSlot.craftRole > 4u) {
+								isValid = 0;
+							}
+							break;
+						case 6:
+							if (g_selectedCombatSimSlot.craftRole > 3u) {
+								isValid = 0;
+							}
+							break;
+						case 7:
+						case 8:
+						case 9:
+							if (g_selectedCombatSimSlot.craftRole > 2u) {
+								isValid = 0;
+							}
+							break;
+						default:
+							break;
+					}
+				} while (!isValid);
 			}
 		} else {
 			FrontendText_Draw(10, g_frontendScratchBuffer, textX, y, g_colorLightBlue);
@@ -5502,7 +5256,6 @@ int MissionSetup_DrawMissionListPanel(int frameCounter) {
 	int mouseX;
 	int mouseY;
 	int row;
-	int scrollOffset;
 	int missionIdx;
 	uint16_t color;
 	FrontendRect rect;
@@ -5522,59 +5275,91 @@ int MissionSetup_DrawMissionListPanel(int frameCounter) {
 	FrontendCursor_GetPos(&mouseX, &mouseY);
 	FrontendDraw_RectAssign(&rect, 110, 90, 550, 104);
 	row = 0;
-	missionIdx = 0;
-	if ((unsigned int)missionIdx < (unsigned int)g_missionCount) {
-		scrollOffset = g_missionSetupMissionListScrollOffset;
-		do {
-			if (g_missionList[missionIdx].lockedFlag) {
-				continue;
-			}
-
+	for (missionIdx = 0; (unsigned int)missionIdx < (unsigned int)g_missionCount; ++missionIdx) {
+		if (!g_missionList[missionIdx].lockedFlag) {
 			if (strcmp(g_missionList[missionIdx].sectionName, currentSectionName) != 0) {
-				if (row >= scrollOffset && row - scrollOffset < 19) {
+				if (row >= g_missionSetupMissionListScrollOffset &&
+					row - g_missionSetupMissionListScrollOffset < 19) {
 					rect.left -= 37;
 					FrontendText_DrawAlignedInRect(12, g_missionList[missionIdx].sectionName, &rect, 0, 1,
 												   g_colorOrangeRed);
 					rect.left += 37;
 					FrontendDraw_RectOffsetXY(&rect, 0, 15);
-					scrollOffset = g_missionSetupMissionListScrollOffset;
 				}
 
 				strcpy(currentSectionName, g_missionList[missionIdx].sectionName);
 				++row;
 			}
 
-			if (row - scrollOffset >= 18) {
+			if (row - g_missionSetupMissionListScrollOffset >= 18) {
 				break;
 			}
 
-			if (row < scrollOffset || row - scrollOffset >= 17) {
-				++row;
-				if (row - scrollOffset >= 17) {
-					break;
-				}
-				continue;
-			}
+			if (row >= g_missionSetupMissionListScrollOffset &&
+				row - g_missionSetupMissionListScrollOffset < 17) {
+				color = g_colorPaleBlue;
+				if (FrontendDraw_PointInRect(&rect, mouseX, mouseY)) {
+					color = g_colorYellow;
+					if (FrontendMouse_GetLeftDblClick() || FrontendMouse_GetRightDblClick()) {
+						if (g_gameConfig.sfxDatapadEnabled) {
+							FrontendSound_PlayUISound((char*)"jewelsound", 1, 0, 255,
+													  12 * g_gameConfig.sfxDatapadVolume, 63);
+						}
 
-			color = g_colorPaleBlue;
-			if (FrontendDraw_PointInRect(&rect, mouseX, mouseY)) {
-				color = g_colorYellow;
-				if (FrontendMouse_GetLeftDblClick() || FrontendMouse_GetRightDblClick()) {
-					int enabled;
+						if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+							if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+								if (g_missionList[missionIdx].missionIdx) {
+									MissionSetup_LoadSkirmishFile(g_missionList[missionIdx].fileName, 1);
+									g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+								} else {
+									memset(g_combatSimSlots, 0, sizeof(g_combatSimSlots));
+									FrontendMission_LoadCurrent();
+									MissionSetup_CountActiveTeams();
+									MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
+									MissionSetup_LoadMissionDescText(g_briefingText);
+								}
 
-					enabled = 1;
-					if (g_gameConfig.sfxDatapadEnabled) {
-						FrontendSound_PlayUISound((char*)"jewelsound", enabled, 0, 255,
-												  12 * g_gameConfig.sfxDatapadVolume, 63);
-					}
-
-					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-						if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-							if (g_missionList[missionIdx].missionIdx) {
-								MissionSetup_LoadSkirmishFile(g_missionList[missionIdx].fileName, enabled);
-								g_missionSetupActivePanel = enabled;
+								g_frontendFirstVisibleLine = 0;
+								MissionSetup_BroadcastStatePacket(0);
+								MissionSetup_BroadcastSkirmishMetadata();
+								g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+								g_frontendRightBarAnimState = 0;
+								g_activeTextFieldId = 0;
+								FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+														  12 * g_gameConfig.sfxDatapadVolume, 63);
+							} else if (g_missionList[missionIdx].fileName[0] != '1') {
+								g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
+									g_missionList[missionIdx].missionIdx;
+								for (g_selectedMissionListIndex = 0;
+									 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+									 ++g_selectedMissionListIndex) {
+									if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+										g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+										break;
+									}
+								}
+								FrontendMission_LoadCurrent();
+								MissionSetup_CountActiveTeams();
+								MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
+								MissionSetup_LoadMissionDescText(g_briefingText);
+								g_frontendFirstVisibleLine = 0;
+								MissionSetup_BroadcastStatePacket(0);
+								g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+								g_frontendRightBarAnimState = 0;
+								g_activeTextFieldId = 0;
+								FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+														  12 * g_gameConfig.sfxDatapadVolume, 63);
 							} else {
-								memset(g_combatSimSlots, 0, sizeof(g_combatSimSlots));
+								g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+								g_frontendRightBarAnimState = 0;
+								g_activeTextFieldId = 0;
+								FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+														  12 * g_gameConfig.sfxDatapadVolume, 63);
+							}
+						} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+							if (g_missionList[missionIdx].missionIdx) {
+								MissionSetup_LoadSkirmishFile(g_missionList[missionIdx].fileName, 1);
+							} else {
 								FrontendMission_LoadCurrent();
 								MissionSetup_CountActiveTeams();
 								MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
@@ -5582,88 +5367,55 @@ int MissionSetup_DrawMissionListPanel(int frameCounter) {
 							}
 
 							g_frontendFirstVisibleLine = 0;
-							MissionSetup_BroadcastStatePacket(0);
-							MissionSetup_BroadcastSkirmishMetadata();
-							g_missionSetupActivePanel = enabled;
+							g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
 							g_frontendRightBarAnimState = 0;
 							g_activeTextFieldId = 0;
-							FrontendSound_PlayUISound((char*)"panelarm", enabled, 0, 255,
+							FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
-						} else if (g_missionList[missionIdx].fileName[0] != '1') {
+						} else {
 							g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
 								g_missionList[missionIdx].missionIdx;
-							MissionSetup_SelectMissionListEntryForMission(g_missionList);
+							for (g_selectedMissionListIndex = 0;
+								 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+								 ++g_selectedMissionListIndex) {
+								if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+									g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+									break;
+								}
+							}
 							FrontendMission_LoadCurrent();
 							MissionSetup_CountActiveTeams();
 							MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
 							MissionSetup_LoadMissionDescText(g_briefingText);
 							g_frontendFirstVisibleLine = 0;
-							MissionSetup_BroadcastStatePacket(0);
-							g_missionSetupActivePanel = enabled;
+							g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
 							g_frontendRightBarAnimState = 0;
 							g_activeTextFieldId = 0;
-							FrontendSound_PlayUISound((char*)"panelarm", enabled, 0, 255,
-													  12 * g_gameConfig.sfxDatapadVolume, 63);
-						} else {
-							g_missionSetupActivePanel = enabled;
-							g_frontendRightBarAnimState = 0;
-							g_activeTextFieldId = 0;
-							FrontendSound_PlayUISound((char*)"panelarm", enabled, 0, 255,
+							FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
-					} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-						if (g_missionList[missionIdx].missionIdx) {
-							MissionSetup_LoadSkirmishFile(g_missionList[missionIdx].fileName, enabled);
-						} else {
-							FrontendMission_LoadCurrent();
-							MissionSetup_CountActiveTeams();
-							MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
-							MissionSetup_LoadMissionDescText(g_briefingText);
-						}
-
-						g_frontendFirstVisibleLine = 0;
-						g_missionSetupActivePanel = enabled;
-						g_frontendRightBarAnimState = 0;
-						g_activeTextFieldId = 0;
-						FrontendSound_PlayUISound((char*)"panelarm", enabled, 0, 255,
-												  12 * g_gameConfig.sfxDatapadVolume, 63);
-					} else {
-						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-							g_missionList[missionIdx].missionIdx;
-						MissionSetup_SelectMissionListEntryForMission(g_missionList);
-						FrontendMission_LoadCurrent();
-						MissionSetup_CountActiveTeams();
-						MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
-						MissionSetup_LoadMissionDescText(g_briefingText);
-						g_frontendFirstVisibleLine = 0;
-						g_missionSetupActivePanel = enabled;
-						g_frontendRightBarAnimState = 0;
-						g_activeTextFieldId = 0;
-						FrontendSound_PlayUISound((char*)"panelarm", enabled, 0, 255,
-												  12 * g_gameConfig.sfxDatapadVolume, 63);
+					} else if (FrontendMouse_GetLeftDown() || FrontendMouse_GetRightDown()) {
+						g_missionSetupSelectedMissionListIndex = missionIdx;
 					}
-				} else if (FrontendMouse_GetLeftDown() || FrontendMouse_GetRightDown()) {
-					g_missionSetupSelectedMissionListIndex = missionIdx;
 				}
-			}
 
-			if (g_missionSetupSelectedMissionListIndex == missionIdx) {
-				color = g_colorGreen2;
-			}
+				if (g_missionSetupSelectedMissionListIndex == missionIdx) {
+					color = g_colorGreen2;
+				}
 
-			if (g_missionList[missionIdx].fileName[0] == '1' &&
-				g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-				color = g_colorGray;
-			}
+				if (g_missionList[missionIdx].fileName[0] == '1' &&
+					g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+					color = g_colorGray;
+				}
 
-			FrontendText_DrawAlignedInRect(12, g_missionList[missionIdx].description, &rect, 0, 1, color);
-			FrontendDraw_RectOffsetXY(&rect, 0, 15);
-			scrollOffset = g_missionSetupMissionListScrollOffset;
+				FrontendText_DrawAlignedInRect(12, g_missionList[missionIdx].description, &rect, 0, 1, color);
+				FrontendDraw_RectOffsetXY(&rect, 0, 15);
+			}
 			++row;
-			if (row - scrollOffset >= 17) {
+			if (row - g_missionSetupMissionListScrollOffset >= 17) {
 				break;
 			}
-		} while ((unsigned int)++missionIdx < (unsigned int)g_missionCount);
+		}
 	}
 
 	memset(currentSectionName, 0, sizeof(currentSectionName));
@@ -5723,7 +5475,6 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 	int mouseX;
 	int mouseY;
 	int settingCount;
-	int remainingSettings;
 	int x;
 	int canEdit;
 	int changed;
@@ -5738,9 +5489,10 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 	int actionX;
 	int ownerPlayerId;
 	int gunnerPlayerId;
-	uint16_t fgIndex;
-	int category;
-	int nextValue;
+	int fgIndex;
+	int color;
+	int flightGroupIdx;
+	int teamIdx;
 	FrontendRect rect;
 	FrontendRect clippedRect;
 	CraftTechStats stats;
@@ -5758,10 +5510,46 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 
 		changed = 0;
 		if (settingCount > 5) {
-			if (g_missionSetupCarouselSlideOffset) {
-				MissionSetup_UpdateCarouselSlidePosition(&x, settingCount);
-			} else {
-				MissionSetup_ClampCarouselSelectedOrdinal(settingCount);
+			if (g_missionSetupCarouselSlideOffset != 0) {
+				if (g_missionSetupCarouselSlideOffset < 0) {
+					if (g_missionSetupCarouselSlideOffset < -6 && g_missionSetupCarouselSlideOffset >= -12) {
+						g_missionSetupCarouselSlideOffset += 2;
+					} else if (g_missionSetupCarouselSlideOffset >= -6) {
+						++g_missionSetupCarouselSlideOffset;
+					} else {
+						g_missionSetupCarouselSlideOffset += 6;
+					}
+					x += 100 * (g_missionSetupCarouselSlideOffset / 100) - g_missionSetupCarouselSlideOffset -
+						 100;
+				} else {
+					if (g_missionSetupCarouselSlideOffset > 6 && g_missionSetupCarouselSlideOffset <= 12) {
+						g_missionSetupCarouselSlideOffset -= 2;
+					} else if (g_missionSetupCarouselSlideOffset <= 6) {
+						--g_missionSetupCarouselSlideOffset;
+					} else {
+						g_missionSetupCarouselSlideOffset -= 6;
+					}
+					x += 100 * (g_missionSetupCarouselSlideOffset / 100 + 1) -
+						 g_missionSetupCarouselSlideOffset;
+				}
+				if (g_missionSetupCarouselSlideOffset == 0) {
+					g_missionSetupBattleSelectedMissionOrdinal = (70 - x) / 100;
+					if (g_missionSetupCarouselQueuedSlideOffset != 0) {
+						if (g_missionSetupCarouselQueuedSlideOffset < 0) {
+							g_missionSetupCarouselSlideOffset = -100;
+							g_missionSetupCarouselQueuedSlideOffset += 100;
+						} else {
+							g_missionSetupCarouselSlideOffset = 100;
+							g_missionSetupCarouselQueuedSlideOffset -= 100;
+						}
+					}
+				}
+			}
+			if (g_missionSetupBattleSelectedMissionOrdinal < 0) {
+				g_missionSetupBattleSelectedMissionOrdinal += settingCount;
+			} else if (g_missionSetupBattleSelectedMissionOrdinal >= settingCount) {
+				g_missionSetupBattleSelectedMissionOrdinal =
+					settingCount - g_missionSetupBattleSelectedMissionOrdinal;
 			}
 
 			FrontImage_GetResourceRect("settingleftup", &rect);
@@ -5771,7 +5559,15 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			if (FrontendButton_DrawSpriteHitTest(&clippedRect, "settingleftup", "settingleftdown",
 												 FrontendString_Get(STR_GAME_PREVIOUS_MISSION), 10,
 												 g_colorLightBlue, 35, "settingsound")) {
-				MissionSetup_QueueCarouselSlide(100);
+				if (g_missionSetupCarouselSlideOffset) {
+					if (g_missionSetupCarouselQueuedSlideOffset < 0) {
+						g_missionSetupCarouselQueuedSlideOffset = 100;
+					} else if (g_missionSetupCarouselQueuedSlideOffset < 200) {
+						g_missionSetupCarouselQueuedSlideOffset += 100;
+					}
+				} else {
+					g_missionSetupCarouselSlideOffset = 100;
+				}
 			}
 
 			FrontImage_GetResourceRect("settingrightup", &rect);
@@ -5780,7 +5576,15 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			if (FrontendButton_DrawSpriteHitTest(&clippedRect, "settingrightup", "settingrightdown",
 												 FrontendString_Get(STR_GAME_NEXT_MISSION), 10,
 												 g_colorLightBlue, 36, "settingsound")) {
-				MissionSetup_QueueCarouselSlide(-100);
+				if (g_missionSetupCarouselSlideOffset) {
+					if (g_missionSetupCarouselQueuedSlideOffset > 0) {
+						g_missionSetupCarouselQueuedSlideOffset = -100;
+					} else if (g_missionSetupCarouselQueuedSlideOffset > -200) {
+						g_missionSetupCarouselQueuedSlideOffset -= 100;
+					}
+				} else {
+					g_missionSetupCarouselSlideOffset = -100;
+				}
 			}
 		}
 
@@ -5797,8 +5601,6 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		buttonId = settingCount + 20;
 		for (;;) {
 			if (right >= 69) {
-				int color;
-
 				FrontendDraw_RectAssign(&rect, x, 351, right, 425);
 				color = g_colorPaleBlue;
 				FrontendDraw_RectCopy(&clippedRect, &rect);
@@ -5854,7 +5656,16 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 				MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
 				MissionSetup_LoadMissionDescText(g_briefingText);
 				g_frontendFirstVisibleLine = 0;
-				MissionSetup_RefreshSelectedMissionListIndex();
+				if (g_missionList != NULL) {
+					for (g_selectedMissionListIndex = 0;
+						 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+						 ++g_selectedMissionListIndex) {
+						if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+							g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+							break;
+						}
+					}
+				}
 			}
 			g_missionSetupBattleSelectedMissionOrdinal = 0;
 			g_missionSetupCarouselQueuedSlideOffset = 0;
@@ -5875,212 +5686,261 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		FrontendDisplay_SetScreenClipRect640x480(&rect);
 		if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
 			if (!g_missionSetupSubpanelMode) {
-				do {
-					canSelectSlot = MissionSetup_CanSelectSlotCraft(&g_selectedCombatSimSlot);
+				canSelectSlot = MissionSetup_CanSelectSlotCraft(&g_selectedCombatSimSlot);
+				/* DEVIATION: the original leaves canChangeName unset for the other mission types. */
+				canChangeName = 0;
+				if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 					canChangeName = canSelectSlot;
-					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-						if (g_gameConfig.craftSelection == 2 &&
-							g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT) {
-							actionX = 220;
-						} else {
-							if (!canSelectSlot || !g_missionSetupSlotEditBackupValid) {
-								actionX = 220;
-							} else {
-								actionX = 170;
-							}
-							if (canSelectSlot) {
-								actionX -= 50;
-							}
-						}
-					} else {
-						actionX = 270;
-					}
-
-					if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, actionX, "donesetting",
-																  "donesetting", STR_DONE, 20, mouseX,
-																  mouseY)) {
-						g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
-						g_activeTextFieldId = 0;
-						g_frontendRightBarAnimState = 0;
-						FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
-												  12 * g_gameConfig.sfxDatapadVolume, 63);
-						if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-							if (canSelectSlot && MissionSetup_SelectedSlotHasChanges()) {
-								g_frontendNetPacketScratch.packetType = 76;
-								*(uint32_t*)g_frontendNetPacketScratch.payload =
-									(uint32_t)g_selectedCombatSimSlotIdx;
-								memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
-									   sizeof(g_selectedCombatSimSlot));
-								Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch,
-													   0x1Cu);
-							}
-							if (canChangeName && g_selectedCombatSimSlotNameEditBuffer[0] &&
-								strcmp(g_selectedCombatSimSlotNameEditBuffer,
-									   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
-								g_frontendNetPacketScratch.packetType = 72;
-								*(uint32_t*)g_frontendNetPacketScratch.payload =
-									(uint32_t)g_selectedCombatSimSlotIdx;
-								memcpy(&g_frontendNetPacketScratch.payload[4],
-									   g_selectedCombatSimSlotNameEditBuffer,
-									   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
-								Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch,
-													   0x1Cu);
-							}
-						} else {
-							memcpy(&g_combatSimSlots[g_selectedCombatSimSlotIdx], &g_selectedCombatSimSlot,
-								   sizeof(g_selectedCombatSimSlot));
-							if (g_selectedCombatSimSlotNameEditBuffer[0]) {
-								memcpy(g_combatSimSlotNames[g_selectedCombatSimSlotIdx],
-									   g_selectedCombatSimSlotNameEditBuffer,
-									   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
-							}
-						}
-						if (MissionSetup_IsSkirmishSetupValid()) {
-							if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-								g_frontendRightBarPanelIndex =
-									g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR ? 4 : 2;
-							} else {
-								g_frontendRightBarPanelIndex = 2;
-							}
-						} else {
-							g_frontendRightBarPanelIndex = 1;
-						}
-					}
-
-					actionX += 100;
-					if (g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH) {
-						break;
-					}
-
-					if (canSelectSlot) {
-						if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, actionX, "clearfg",
-																	  "clearfg", STR_GAME_CLEAR_FG, 23,
-																	  mouseX, mouseY)) {
-							loadoutOptions = &g_combatSimLoadoutOptions[g_selectedCombatSimSlotIdx];
-							loadoutOptions->selectedWarheadOption = 0;
-							loadoutOptions->selectedBeamOption = 0;
-							g_selectedCombatSimSlot.craftType = 0;
-							g_selectedCombatSimSlot.numberOfWaves = 0;
-							g_selectedCombatSimSlot.numberOfCraft = 1;
-							g_selectedCombatSimSlot.groupAI = 2;
-							g_selectedCombatSimSlot.craftRole = 1;
-							g_selectedCombatSimSlot.warhead = 0;
-							g_selectedCombatSimSlot.countermeasures = 0;
-							g_selectedCombatSimSlot.beam = 0;
-							g_selectedCombatSimSlot.primaryFg = 0;
-							loadoutOptions->selectedCountermeasureOption = 0;
-							FrontendDisplay_ResetScreenClipRect();
-							MissionSetup_DrawBackgroundAndPreview(0);
-						}
-						actionX += 100;
-					}
-
+				}
+				if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 					if (g_gameConfig.craftSelection == 2 &&
 						g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT) {
-						break;
+						actionX = 220;
+					} else {
+						if (!canSelectSlot || !g_missionSetupSlotEditBackupValid) {
+							actionX = 220;
+						} else {
+							actionX = 170;
+						}
+						if (canSelectSlot) {
+							actionX -= 50;
+						}
 					}
+				} else {
+					actionX = 270;
+				}
 
-					if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, actionX, "copysetting",
-																  "copysetting", STR_GAME_COPY, 21, mouseX,
-																  mouseY)) {
+				FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "donesetting", "donesetting", NULL, 10,
+																g_colorLightBlue, 20, "settingsound");
+				FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_DONE), &rect, color);
+				if (buttonResult) {
+					g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+					g_activeTextFieldId = 0;
+					g_frontendRightBarAnimState = 0;
+					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+											  12 * g_gameConfig.sfxDatapadVolume, 63);
+					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+						if (canSelectSlot && MissionSetup_SelectedSlotHasChanges()) {
+							g_frontendNetPacketScratch.packetType = 76;
+							*(uint32_t*)g_frontendNetPacketScratch.payload =
+								(uint32_t)g_selectedCombatSimSlotIdx;
+							memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
+								   sizeof(g_selectedCombatSimSlot));
+							Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 0x1Cu);
+						}
+						if (canChangeName && g_selectedCombatSimSlotNameEditBuffer[0] &&
+							strcmp(g_selectedCombatSimSlotNameEditBuffer,
+								   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
+							g_frontendNetPacketScratch.packetType = 72;
+							*(uint32_t*)g_frontendNetPacketScratch.payload =
+								(uint32_t)g_selectedCombatSimSlotIdx;
+							memcpy(&g_frontendNetPacketScratch.payload[4],
+								   g_selectedCombatSimSlotNameEditBuffer,
+								   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
+							Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 0x1Cu);
+						}
+					} else {
+						memcpy(&g_combatSimSlots[g_selectedCombatSimSlotIdx], &g_selectedCombatSimSlot,
+							   sizeof(g_selectedCombatSimSlot));
+						if (g_selectedCombatSimSlotNameEditBuffer[0]) {
+							memcpy(g_combatSimSlotNames[g_selectedCombatSimSlotIdx],
+								   g_selectedCombatSimSlotNameEditBuffer,
+								   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
+						}
+					}
+					if (MissionSetup_IsSkirmishSetupValid()) {
+						if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+							g_frontendRightBarPanelIndex =
+								g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR ? 4 : 2;
+						} else {
+							g_frontendRightBarPanelIndex = 2;
+						}
+					} else {
+						g_frontendRightBarPanelIndex = 1;
+					}
+				}
+
+				actionX += 100;
+				if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH && canSelectSlot) {
+					FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 425);
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "clearfg", "clearfg", NULL, 10,
+																	g_colorLightBlue, 23, "settingsound");
+					FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 363);
+					FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_CLEAR_FG), &rect, color);
+					if (buttonResult) {
+						loadoutOptions = &g_combatSimLoadoutOptions[g_selectedCombatSimSlotIdx];
+						loadoutOptions->selectedWarheadOption = 0;
+						loadoutOptions->selectedBeamOption = 0;
+						g_selectedCombatSimSlot.craftType = 0;
+						g_selectedCombatSimSlot.numberOfWaves = 0;
+						g_selectedCombatSimSlot.numberOfCraft = 1;
+						g_selectedCombatSimSlot.groupAI = 2;
+						g_selectedCombatSimSlot.craftRole = 1;
+						g_selectedCombatSimSlot.warhead = 0;
+						g_selectedCombatSimSlot.countermeasures = 0;
+						g_selectedCombatSimSlot.beam = 0;
+						g_selectedCombatSimSlot.primaryFg = 0;
+						loadoutOptions->selectedCountermeasureOption = 0;
+						FrontendDisplay_ResetScreenClipRect();
+						MissionSetup_DrawBackgroundAndPreview(0);
+					}
+					actionX += 100;
+				}
+
+				if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH &&
+					(g_gameConfig.craftSelection != 2 ||
+					 g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_NET_CLIENT)) {
+					FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 425);
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "copysetting", "copysetting", NULL,
+																	10, g_colorLightBlue, 21, "settingsound");
+					FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 363);
+					FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_COPY), &rect, color);
+					if (buttonResult) {
 						memcpy(&g_missionSetupSlotEditBackup, &g_selectedCombatSimSlot,
 							   sizeof(g_missionSetupSlotEditBackup));
 						g_missionSetupSlotEditBackupValid = 1;
 					}
 					actionX += 100;
-					if (!canSelectSlot || !g_missionSetupSlotEditBackupValid) {
-						break;
-					}
+					if (canSelectSlot && g_missionSetupSlotEditBackupValid) {
+						FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 425);
+						color = g_colorPaleBlue;
+						FrontendDraw_RectCopy(&clippedRect, &rect);
+						FrontendDraw_RectClipToBounds(&clippedRect);
+						if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+							color = g_colorYellow;
+						}
+						buttonResult =
+							FrontendButton_DrawSpriteHitTest(&rect, "pastesetting", "pastesetting", NULL, 10,
+															 g_colorLightBlue, 22, "settingsound");
+						FrontendDraw_RectAssign(&rect, actionX, 351, actionX + 99, 363);
+						FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_PASTE), &rect, color);
+						if (buttonResult) {
+							ownerPlayerId = g_selectedCombatSimSlot.ownerPlayerId;
+							gunnerPlayerId = g_selectedCombatSimSlot.gunnerPlayerId;
+							fgIndex = g_selectedCombatSimSlot.fgIndex;
+							memcpy(&g_selectedCombatSimSlot, &g_missionSetupSlotEditBackup,
+								   sizeof(g_selectedCombatSimSlot));
+							g_selectedCombatSimSlot.ownerPlayerId = ownerPlayerId;
+							g_selectedCombatSimSlot.gunnerPlayerId = gunnerPlayerId;
+							g_selectedCombatSimSlot.fgIndex = fgIndex;
+							if (g_selectedCombatSimSlot.craftType) {
+								memset(&stats, 0, sizeof(stats));
+								stats.craftType = g_selectedCombatSimSlot.craftType;
+								MissionSetup_GetCachedCraftTechStats(&stats);
+								if (stats.warheadRating == 0) {
+									g_selectedCombatSimSlot.warhead = 0;
+								}
+							}
+							if ((ownerPlayerId || gunnerPlayerId) &&
+								!g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+									 .flyable) {
+								g_selectedCombatSimSlot.craftType = 0;
+							}
 
-					if (!MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, actionX,
-																   "pastesetting", "pastesetting",
-																   STR_GAME_PASTE, 22, mouseX, mouseY)) {
-						break;
-					}
-
-					ownerPlayerId = g_selectedCombatSimSlot.ownerPlayerId;
-					gunnerPlayerId = g_selectedCombatSimSlot.gunnerPlayerId;
-					fgIndex = g_selectedCombatSimSlot.fgIndex;
-					memcpy(&g_selectedCombatSimSlot, &g_missionSetupSlotEditBackup,
-						   sizeof(g_selectedCombatSimSlot));
-					g_selectedCombatSimSlot.ownerPlayerId = ownerPlayerId;
-					g_selectedCombatSimSlot.gunnerPlayerId = gunnerPlayerId;
-					g_selectedCombatSimSlot.fgIndex = fgIndex;
-					if (g_selectedCombatSimSlot.craftType) {
-						memset(&stats, 0, sizeof(stats));
-						stats.craftType = g_selectedCombatSimSlot.craftType;
-						MissionSetup_GetCachedCraftTechStats(&stats);
-						if (stats.warheadRating == 0) {
-							g_selectedCombatSimSlot.warhead = 0;
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category == 6 ||
+								g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category == 7) {
+								g_selectedCombatSimSlot.numberOfCraft = 1;
+								g_selectedCombatSimSlot.numberOfWaves = 0;
+							}
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+									.category == 4) {
+								g_selectedCombatSimSlot.numberOfWaves = 0;
+							}
+							if (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category != 1 &&
+								g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category != 2) {
+								g_selectedCombatSimSlot.beam = 0;
+								g_selectedCombatSimSlot.countermeasures = 0;
+							}
+							switch (g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]]
+										.category) {
+								case 1:
+								case 2:
+									break;
+								case 3:
+									if (g_selectedCombatSimSlot.craftRole &&
+										g_selectedCombatSimSlot.craftRole != 6 &&
+										g_selectedCombatSimSlot.craftRole != 5) {
+										g_selectedCombatSimSlot.craftRole = 0;
+									}
+									break;
+								case 4:
+								case 10:
+									g_selectedCombatSimSlot.craftRole = 0;
+									break;
+								case 5:
+									if (g_selectedCombatSimSlot.craftRole > 4u) {
+										g_selectedCombatSimSlot.craftRole = 1;
+									}
+									/* fall through */
+								case 6:
+									if (g_selectedCombatSimSlot.craftRole > 3u) {
+										g_selectedCombatSimSlot.craftRole = 1;
+									}
+									break;
+								case 7:
+								case 8:
+								case 9:
+									if (g_selectedCombatSimSlot.craftRole > 2u) {
+										g_selectedCombatSimSlot.craftRole = 1;
+									}
+									break;
+								default:
+									break;
+							}
+							if (g_selectedCombatSimSlot.craftType) {
+								MissionSetup_LoadShipBmpForCraftType(g_selectedCombatSimSlot.craftType);
+							} else {
+								MissionSetup_UnloadShipBmp();
+							}
+							FrontendDisplay_ResetScreenClipRect();
+							MissionSetup_DrawBackgroundAndPreview(0);
+							loadoutOptions = &g_combatSimLoadoutOptions[g_selectedCombatSimSlotIdx];
+							loadoutOptions->selectedWarheadOption = g_selectedCombatSimSlot.warhead;
+							loadoutOptions->selectedBeamOption = g_selectedCombatSimSlot.beam;
+							loadoutOptions->selectedCountermeasureOption =
+								g_selectedCombatSimSlot.countermeasures;
+							FrontendDisplay_ResetScreenClipRect();
+							return 1;
 						}
 					}
-					if ((ownerPlayerId || gunnerPlayerId) &&
-						!g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].flyable) {
-						g_selectedCombatSimSlot.craftType = 0;
-					}
-
-					category =
-						g_shipList[g_shipTypeToShipListIndex[g_selectedCombatSimSlot.craftType]].category;
-					if (category == 6 || category == 7) {
-						g_selectedCombatSimSlot.numberOfCraft = 1;
-						g_selectedCombatSimSlot.numberOfWaves = 0;
-					}
-					if (category == 4) {
-						g_selectedCombatSimSlot.numberOfWaves = 0;
-					}
-					if (category != 1 && category != 2) {
-						g_selectedCombatSimSlot.beam = 0;
-						g_selectedCombatSimSlot.countermeasures = 0;
-					}
-					switch (category) {
-						case 3:
-							if (g_selectedCombatSimSlot.craftRole && g_selectedCombatSimSlot.craftRole != 6 &&
-								g_selectedCombatSimSlot.craftRole != 5) {
-								g_selectedCombatSimSlot.craftRole = 0;
-							}
-							break;
-						case 4:
-						case 10:
-							g_selectedCombatSimSlot.craftRole = 0;
-							break;
-						case 5:
-							if (g_selectedCombatSimSlot.craftRole > 4u) {
-								g_selectedCombatSimSlot.craftRole = 1;
-							}
-							/* fall through */
-						case 6:
-							if (g_selectedCombatSimSlot.craftRole > 3u) {
-								g_selectedCombatSimSlot.craftRole = 1;
-							}
-							break;
-						case 7:
-						case 8:
-						case 9:
-							if (g_selectedCombatSimSlot.craftRole > 2u) {
-								g_selectedCombatSimSlot.craftRole = 1;
-							}
-							break;
-						default:
-							break;
-					}
-					if (g_selectedCombatSimSlot.craftType) {
-						MissionSetup_LoadShipBmpForCraftType(g_selectedCombatSimSlot.craftType);
-					} else {
-						MissionSetup_UnloadShipBmp();
-					}
-					FrontendDisplay_ResetScreenClipRect();
-					MissionSetup_DrawBackgroundAndPreview(0);
-					loadoutOptions = &g_combatSimLoadoutOptions[g_selectedCombatSimSlotIdx];
-					loadoutOptions->selectedWarheadOption = g_selectedCombatSimSlot.warhead;
-					loadoutOptions->selectedBeamOption = g_selectedCombatSimSlot.beam;
-					loadoutOptions->selectedCountermeasureOption = g_selectedCombatSimSlot.countermeasures;
-					FrontendDisplay_ResetScreenClipRect();
-					return 1;
-				} while (0);
+				}
 			} else {
-				if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 270, "cancelsetting",
-															  "cancelsetting", STR_CANCEL, 21, mouseX,
-															  mouseY)) {
+				FrontendDraw_RectAssign(&rect, 270, 351, 369, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "cancelsetting", "cancelsetting", NULL,
+																10, g_colorLightBlue, 21, "settingsound");
+				FrontendDraw_RectAssign(&rect, 270, 351, 369, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_CANCEL), &rect, color);
+				if (buttonResult) {
 					g_missionSetupSubpanelMode = 0;
 					FrontendDisplay_ResetScreenClipRect();
 					MissionSetup_DrawBackgroundAndPreview(0);
@@ -6089,27 +5949,19 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 				return 1;
 			}
 		} else if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SAVE_SKIRMISH) {
-			if (g_missionSetupSubpanelMode) {
-				if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 220, "yessetting",
-															  "yessetting", STR_YES, 20, mouseX, mouseY)) {
-					MissionSetup_SaveSkirmishFile(g_missionSetupSaveNameBuffer, 1);
-					strcpy(g_combatSimSkirmishFileName, g_missionSetupSaveNameBuffer);
-					g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
-					g_frontendRightBarAnimState = 0;
-					g_activeTextFieldId = 0;
-					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
-											  12 * g_gameConfig.sfxDatapadVolume, 63);
+			if (g_missionSetupSubpanelMode == 0) {
+				FrontendDraw_RectAssign(&rect, 220, 351, 319, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
 				}
-				if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 320, "nosetting",
-															  "nosetting", STR_NO, 21, mouseX, mouseY)) {
-					g_missionSetupSubpanelMode = 0;
-					FrontendDisplay_ResetScreenClipRect();
-					return 1;
-				}
-			} else {
-				if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 220, "savesetting",
-															  "savesetting", STR_GAME_SAVE, 20, mouseX,
-															  mouseY)) {
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "savesetting", "savesetting", NULL, 10,
+																g_colorLightBlue, 20, "settingsound");
+				FrontendDraw_RectAssign(&rect, 220, 351, 319, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_SAVE), &rect, color);
+				if (buttonResult) {
 					MissionSetup_SaveSkirmishFile(g_missionSetupSaveNameBuffer, 1);
 					if (!g_missionSetupSubpanelMode) {
 						strcpy(g_combatSimSkirmishFileName, g_missionSetupSaveNameBuffer);
@@ -6120,9 +5972,18 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 												  12 * g_gameConfig.sfxDatapadVolume, 63);
 					}
 				}
-				if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 320, "cancelsetting",
-															  "cancelsetting", STR_CANCEL, 21, mouseX,
-															  mouseY)) {
+				FrontendDraw_RectAssign(&rect, 320, 351, 419, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "cancelsetting", "cancelsetting", NULL,
+																10, g_colorLightBlue, 21, "settingsound");
+				FrontendDraw_RectAssign(&rect, 320, 351, 419, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_CANCEL), &rect, color);
+				if (buttonResult) {
 					g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
 					g_frontendRightBarAnimState = 0;
 					g_activeTextFieldId = 0;
@@ -6131,10 +5992,57 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 					FrontendDisplay_ResetScreenClipRect();
 					return 1;
 				}
+			} else {
+				FrontendDraw_RectAssign(&rect, 220, 351, 319, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "yessetting", "yessetting", NULL, 10,
+																g_colorLightBlue, 20, "settingsound");
+				FrontendDraw_RectAssign(&rect, 220, 351, 319, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_YES), &rect, color);
+				if (buttonResult) {
+					MissionSetup_SaveSkirmishFile(g_missionSetupSaveNameBuffer, 1);
+					strcpy(g_combatSimSkirmishFileName, g_missionSetupSaveNameBuffer);
+					g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+					g_frontendRightBarAnimState = 0;
+					g_activeTextFieldId = 0;
+					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+											  12 * g_gameConfig.sfxDatapadVolume, 63);
+				}
+				FrontendDraw_RectAssign(&rect, 320, 351, 419, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "nosetting", "nosetting", NULL, 10,
+																g_colorLightBlue, 21, "settingsound");
+				FrontendDraw_RectAssign(&rect, 320, 351, 419, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_NO), &rect, color);
+				if (buttonResult) {
+					g_missionSetupSubpanelMode = 0;
+					FrontendDisplay_ResetScreenClipRect();
+					return 1;
+				}
 			}
 		} else if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_MISSION_LIST) {
-			if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 170, "loadsetting",
-														  "loadsetting", STR_GAME_LOAD, 20, mouseX, mouseY)) {
+			FrontendDraw_RectAssign(&rect, 170, 351, 269, 425);
+			color = g_colorPaleBlue;
+			FrontendDraw_RectCopy(&clippedRect, &rect);
+			FrontendDraw_RectClipToBounds(&clippedRect);
+			if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+				color = g_colorYellow;
+			}
+			buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "loadsetting", "loadsetting", NULL, 10,
+															g_colorLightBlue, 20, "settingsound");
+			FrontendDraw_RectAssign(&rect, 170, 351, 269, 363);
+			FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_LOAD), &rect, color);
+			if (buttonResult) {
 				if (g_missionList[g_missionSetupSelectedMissionListIndex].missionIdx) {
 					MissionSetup_LoadSkirmishFile(
 						g_missionList[g_missionSetupSelectedMissionListIndex].fileName, 1);
@@ -6155,18 +6063,36 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 				FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume,
 										  63);
 			}
-			if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 270, "cancelsetting",
-														  "cancelsetting", STR_CANCEL, 21, mouseX, mouseY)) {
+			FrontendDraw_RectAssign(&rect, 270, 351, 369, 425);
+			color = g_colorPaleBlue;
+			FrontendDraw_RectCopy(&clippedRect, &rect);
+			FrontendDraw_RectClipToBounds(&clippedRect);
+			if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+				color = g_colorYellow;
+			}
+			buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "cancelsetting", "cancelsetting", NULL, 10,
+															g_colorLightBlue, 21, "settingsound");
+			FrontendDraw_RectAssign(&rect, 270, 351, 369, 363);
+			FrontendText_DrawCentered(10, FrontendString_Get(STR_CANCEL), &rect, color);
+			if (buttonResult) {
 				g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
 				g_frontendRightBarAnimState = 0;
 				g_activeTextFieldId = 0;
 				FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume,
 										  63);
 			}
-			if (MissionSetup_DrawGameSettingsActionButton(&rect, &clippedRect, 370, "deletesetting",
-														  "deletesettingd", STR_GAME_DELETE, 22, mouseX,
-														  mouseY) &&
-				g_missionSetupSelectedMissionListIndex != 0) {
+			FrontendDraw_RectAssign(&rect, 370, 351, 469, 425);
+			color = g_colorPaleBlue;
+			FrontendDraw_RectCopy(&clippedRect, &rect);
+			FrontendDraw_RectClipToBounds(&clippedRect);
+			if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+				color = g_colorYellow;
+			}
+			buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "deletesetting", "deletesettingd", NULL,
+															10, g_colorLightBlue, 22, "settingsound");
+			FrontendDraw_RectAssign(&rect, 370, 351, 469, 363);
+			FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_DELETE), &rect, color);
+			if (buttonResult && g_missionSetupSelectedMissionListIndex != 0) {
 				sprintf(g_frontendScratchBuffer, "%s\\%s", g_campaignDirNames[MISSION_DIRECTORY_SKIRMISH],
 						g_missionList[g_missionSetupSelectedMissionListIndex].fileName);
 				File_Remove(AERON_VFS_ROOT_ASSET, g_frontendScratchBuffer);
@@ -6185,7 +6111,10 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
 			settingCount = 4;
 		} else if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
-			settingCount = g_gameConfig.goalType ? 6 : 4;
+			settingCount = 6;
+			if (!g_gameConfig.goalType) {
+				settingCount = 4;
+			}
 		} else {
 			settingCount = 4;
 		}
@@ -6195,13 +6124,71 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		settingCount = (Net_IsHost() != 0) + 5;
 	}
 
-	remainingSettings = settingCount;
 	if (settingCount > 5) {
 		x = 70 - 100 * g_missionSetupBattleSelectedMissionOrdinal;
-		if (g_missionSetupCarouselSlideOffset) {
-			MissionSetup_UpdateCarouselSlidePosition(&x, settingCount);
-		} else {
-			MissionSetup_ClampCarouselSelectedOrdinal(settingCount);
+	} else {
+		g_missionSetupBattleSelectedMissionOrdinal = 0;
+		x = 320 - 50 * settingCount;
+	}
+
+	changed = 0;
+	canEdit = 0;
+	if (Net_IsHost() || g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+		canEdit = 1;
+	}
+
+	if (settingCount > 5) {
+		if (g_missionSetupCarouselSlideOffset != 0) {
+			if (g_missionSetupCarouselSlideOffset < 0) {
+				if (g_missionSetupCarouselSlideOffset < -6 && g_missionSetupCarouselSlideOffset >= -12) {
+					g_missionSetupCarouselSlideOffset += 2;
+				} else if (g_missionSetupCarouselSlideOffset >= -6) {
+					++g_missionSetupCarouselSlideOffset;
+				} else {
+					g_missionSetupCarouselSlideOffset += 6;
+				}
+				x +=
+					100 * (g_missionSetupCarouselSlideOffset / 100) - g_missionSetupCarouselSlideOffset - 100;
+				if (g_missionSetupCarouselSlideOffset == 0) {
+					g_missionSetupBattleSelectedMissionOrdinal = (70 - x) / 100;
+					if (g_missionSetupCarouselQueuedSlideOffset != 0) {
+						if (g_missionSetupCarouselQueuedSlideOffset < 0) {
+							g_missionSetupCarouselSlideOffset = -100;
+							g_missionSetupCarouselQueuedSlideOffset += 100;
+						} else {
+							g_missionSetupCarouselSlideOffset = 100;
+							g_missionSetupCarouselQueuedSlideOffset -= 100;
+						}
+					}
+				}
+			} else {
+				if (g_missionSetupCarouselSlideOffset > 6 && g_missionSetupCarouselSlideOffset <= 12) {
+					g_missionSetupCarouselSlideOffset -= 2;
+				} else if (g_missionSetupCarouselSlideOffset <= 6) {
+					--g_missionSetupCarouselSlideOffset;
+				} else {
+					g_missionSetupCarouselSlideOffset -= 6;
+				}
+				x += 100 * (g_missionSetupCarouselSlideOffset / 100 + 1) - g_missionSetupCarouselSlideOffset;
+				if (g_missionSetupCarouselSlideOffset == 0) {
+					g_missionSetupBattleSelectedMissionOrdinal = (70 - x) / 100;
+					if (g_missionSetupCarouselQueuedSlideOffset != 0) {
+						if (g_missionSetupCarouselQueuedSlideOffset < 0) {
+							g_missionSetupCarouselSlideOffset = -100;
+							g_missionSetupCarouselQueuedSlideOffset += 100;
+						} else {
+							g_missionSetupCarouselSlideOffset = 100;
+							g_missionSetupCarouselQueuedSlideOffset -= 100;
+						}
+					}
+				}
+			}
+		}
+		if (g_missionSetupBattleSelectedMissionOrdinal < 0) {
+			g_missionSetupBattleSelectedMissionOrdinal += settingCount;
+		} else if (g_missionSetupBattleSelectedMissionOrdinal >= settingCount) {
+			g_missionSetupBattleSelectedMissionOrdinal =
+				settingCount - g_missionSetupBattleSelectedMissionOrdinal;
 		}
 		FrontImage_GetResourceRect("settingleftup", &rect);
 		FrontendDraw_RectCopy(&clippedRect, &rect);
@@ -6210,7 +6197,15 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		if (FrontendButton_DrawSpriteHitTest(&clippedRect, "settingleftup", "settingleftdown",
 											 FrontendString_Get(STR_GAME_PREVIOUS_SETTING), 10,
 											 g_colorLightBlue, 35, "settingsound")) {
-			MissionSetup_QueueCarouselSlide(100);
+			if (g_missionSetupCarouselSlideOffset) {
+				if (g_missionSetupCarouselQueuedSlideOffset < 0) {
+					g_missionSetupCarouselQueuedSlideOffset = 100;
+				} else if (g_missionSetupCarouselQueuedSlideOffset < 200) {
+					g_missionSetupCarouselQueuedSlideOffset += 100;
+				}
+			} else {
+				g_missionSetupCarouselSlideOffset = 100;
+			}
 		}
 		FrontImage_GetResourceRect("settingrightup", &rect);
 		FrontendDraw_RectCopy(&clippedRect, &rect);
@@ -6218,15 +6213,18 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		if (FrontendButton_DrawSpriteHitTest(&clippedRect, "settingrightup", "settingrightdown",
 											 FrontendString_Get(STR_GAME_NEXT_SETTING), 10, g_colorLightBlue,
 											 36, "settingsound")) {
-			MissionSetup_QueueCarouselSlide(-100);
+			if (g_missionSetupCarouselSlideOffset) {
+				if (g_missionSetupCarouselQueuedSlideOffset > 0) {
+					g_missionSetupCarouselQueuedSlideOffset = -100;
+				} else if (g_missionSetupCarouselQueuedSlideOffset > -200) {
+					g_missionSetupCarouselQueuedSlideOffset -= 100;
+				}
+			} else {
+				g_missionSetupCarouselSlideOffset = -100;
+			}
 		}
-	} else {
-		g_missionSetupBattleSelectedMissionOrdinal = 0;
-		x = 320 - 50 * settingCount;
 	}
 
-	changed = 0;
-	canEdit = Net_IsHost() || g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 	FrontendDraw_RectAssign(&rect, 70, 350, 570, 425);
 	FrontendDisplay_SetScreenClipRect640x480(&rect);
 	if (settingCount > 5) {
@@ -6236,19 +6234,41 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 	do {
 		if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
 			if (x >= -30) {
-				buttonResult =
-					MissionSetup_DrawGameSettingsLapsTile(&rect, &clippedRect, x, canEdit, mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "laps", "laps", NULL, 10,
+																	g_colorLightBlue, 33, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_DrawSprite("setting13", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_LAPS), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				sprintf(g_frontendScratchBuffer, "%d", g_gameConfig.laps + 1);
+				FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
 				if (canEdit) {
 					if (buttonResult == 1) {
 						changed = 1;
 						++g_gameConfig.laps;
-						if (g_gameConfig.laps > 9u) {
+						if (g_gameConfig.laps > 9) {
 							g_gameConfig.laps = 0;
 						}
 					} else if (buttonResult == 2) {
 						changed = 1;
-						g_gameConfig.laps = g_gameConfig.laps ? (uint8_t)(g_gameConfig.laps - 1) : 9;
+						if (g_gameConfig.laps == 0) {
+							g_gameConfig.laps = 9;
+						} else {
+							--g_gameConfig.laps;
+						}
 					}
 				}
 			}
@@ -6262,26 +6282,48 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			 g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH || g_gameConfig.goalType) &&
 			g_pilotData.missionDirectoryId != MISSION_DIRECTORY_TOUR) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-					&rect, &clippedRect, x, "setting5", NULL, &g_gameConfig.craftSelection,
-					STR_CCRAFT_SELECTION, STR_CRAFT_OFF, 24, canEdit, mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					FrontImage_SetSpriteFrame("setting5", g_gameConfig.craftSelection);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting5", "setting5", NULL, 10,
+																	g_colorLightBlue, 24, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting5", g_gameConfig.craftSelection);
+					FrontImage_DrawSprite("setting5", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_CCRAFT_SELECTION), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.craftSelection + STR_CRAFT_OFF)), &rect,
+					color);
 				if (canEdit) {
 					if (buttonResult == 1) {
 						changed = 1;
-						nextValue = g_gameConfig.craftSelection + 1;
 						++g_gameConfig.craftSelection;
-						if ((unsigned int)nextValue > 2u) {
-							nextValue = 0;
+						if (g_gameConfig.craftSelection > 2) {
 							g_gameConfig.craftSelection = 0;
 						}
-						if (nextValue == 0 && g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
+						if (g_gameConfig.craftSelection == 0 &&
+							g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 							g_gameConfig.craftSelection = 1;
 						}
 					} else if (buttonResult == 2) {
 						changed = 1;
-						g_gameConfig.craftSelection =
-							g_gameConfig.craftSelection ? (uint8_t)(g_gameConfig.craftSelection - 1) : 2;
+						if (g_gameConfig.craftSelection == 0) {
+							g_gameConfig.craftSelection = 2;
+						} else {
+							--g_gameConfig.craftSelection;
+						}
 						if (g_gameConfig.craftSelection == 0 &&
 							g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 							g_gameConfig.craftSelection = 2;
@@ -6295,97 +6337,81 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			}
 		}
 
-		if (g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH) {
-			goto non_skirmish_settings;
-		}
-
-		if (x >= -30) {
-			buttonResult = MissionSetup_DrawGameSettingsTileNumberValue(
-				&rect, &clippedRect, x, "setting8", NULL, g_gameConfig.numberOfTeams >> 1, 1,
-				STR_GAME_NUMBER_OF_TEAMS, &g_gameConfig.numberOfTeams, 27, canEdit, mouseX, mouseY);
-			--remainingSettings;
-			if (canEdit) {
-				if (buttonResult == 1) {
-					changed = 1;
-					nextValue = 2 * g_gameConfig.numberOfTeams;
-					if (nextValue > 8) {
-						nextValue = 2;
-					}
-					MissionSetup_SetSkirmishTeamCount(nextValue);
-				} else if (buttonResult == 2) {
-					changed = 1;
-					nextValue = g_gameConfig.numberOfTeams >> 1;
-					if (nextValue < 2) {
-						nextValue = 8;
-					}
-					MissionSetup_SetSkirmishTeamCount(nextValue);
-				}
-			}
-		}
-		x += 100;
-		if (x >= 670) {
-			break;
-		}
-
-		if (x >= -30) {
-			buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-				&rect, &clippedRect, x, "setting9", NULL, &g_gameConfig.environment, STR_GAME_ENVIRONMENT,
-				STR_GAME_DEEP_SPACE, 28, canEdit, mouseX, mouseY);
-			--remainingSettings;
-			if (canEdit) {
-				if (buttonResult == 1) {
-					changed = 1;
-					++g_gameConfig.environment;
-					if (g_gameConfig.environment > 2u) {
-						g_gameConfig.environment = 0;
-					}
-				} else if (buttonResult == 2) {
-					changed = 1;
-					g_gameConfig.environment =
-						g_gameConfig.environment ? (uint8_t)(g_gameConfig.environment - 1) : 2;
-				}
-			}
-		}
-		x += 100;
-		if (x >= 670) {
-			break;
-		}
-
-		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+		if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsMaxPointsTile(&rect, &clippedRect, x, canEdit,
-																		  mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					FrontImage_SetSpriteFrame("setting8", g_gameConfig.numberOfTeams / 2);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting8", "setting8", NULL, 10,
+																	g_colorLightBlue, 27, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting8", g_gameConfig.numberOfTeams / 2);
+					FrontImage_DrawSprite("setting8", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_NUMBER_OF_TEAMS), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				sprintf(g_frontendScratchBuffer, "%d", g_gameConfig.numberOfTeams);
+				FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
 				if (canEdit) {
 					if (buttonResult == 1) {
 						changed = 1;
-						++g_gameConfig.maxPoints;
-						if (g_gameConfig.maxPoints > 21u) {
-							g_gameConfig.maxPoints = 1;
+						g_gameConfig.numberOfTeams *= 2;
+						if (g_gameConfig.numberOfTeams > 8) {
+							g_gameConfig.numberOfTeams = 2;
 						}
-						if (g_missionSetupActivePanel <= MISSION_SETUP_PANEL_TEAM_ASSIGNMENT) {
-							if (!MissionSetup_IsSkirmishSetupValid()) {
-								if (g_frontendRightBarPanelIndex != 1) {
-									g_frontendRightBarAnimState = 5;
+						for (flightGroupIdx = 0; flightGroupIdx < 16; ++flightGroupIdx) {
+							g_frontendMission->flightGroups[flightGroupIdx].team =
+								flightGroupIdx / (16 / g_gameConfig.numberOfTeams);
+						}
+						if (g_gameConfig.numberOfTeams > 2) {
+							for (teamIdx = 0; teamIdx < 10; ++teamIdx) {
+								if (g_gameConfig.teamGoals[teamIdx] > 1) {
+									g_gameConfig.teamGoals[teamIdx] = 0;
 								}
-							} else if (g_frontendRightBarPanelIndex != 2) {
-								g_frontendRightBarAnimState = 4;
 							}
+						}
+						MissionSetup_CountActiveTeams();
+						if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
+							g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+							g_frontendRightBarAnimState = 0;
+							g_frontendRightBarPanelIndex = 1;
+							FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
 					} else if (buttonResult == 2) {
 						changed = 1;
-						g_gameConfig.maxPoints =
-							g_gameConfig.maxPoints == 1 ? 21 : (uint8_t)(g_gameConfig.maxPoints - 1);
-						if (!MissionSetup_IsSkirmishSetupValid()) {
-							if (g_frontendRightBarPanelIndex != 1) {
-								g_frontendRightBarAnimState = 5;
+						g_gameConfig.numberOfTeams /= 2;
+						if (g_gameConfig.numberOfTeams < 2) {
+							g_gameConfig.numberOfTeams = 8;
+						}
+						for (flightGroupIdx = 0; flightGroupIdx < 16; ++flightGroupIdx) {
+							g_frontendMission->flightGroups[flightGroupIdx].team =
+								flightGroupIdx / (16 / g_gameConfig.numberOfTeams);
+						}
+						if (g_gameConfig.numberOfTeams > 2) {
+							for (teamIdx = 0; teamIdx < 10; ++teamIdx) {
+								if (g_gameConfig.teamGoals[teamIdx] > 1) {
+									g_gameConfig.teamGoals[teamIdx] = 0;
+								}
 							}
-						} else if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-							if (g_frontendRightBarPanelIndex != 2) {
-								g_frontendRightBarAnimState = 4;
-							}
-						} else if (g_frontendRightBarPanelIndex != 3) {
-							g_frontendRightBarAnimState = 6;
+						}
+						MissionSetup_CountActiveTeams();
+						if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
+							g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
+							g_frontendRightBarAnimState = 0;
+							g_frontendRightBarPanelIndex = 1;
+							FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
+													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
 					}
 				}
@@ -6394,24 +6420,46 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			if (x >= 670) {
 				break;
 			}
-		}
 
-		if (g_gameConfig.goalType) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileNumberValue(
-					&rect, &clippedRect, x, "setting4", NULL, 0, 0, STR_GAME_TIME_LIMIT,
-					&g_gameConfig.timeLimit, 37, canEdit, mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					FrontImage_SetSpriteFrame("setting9", g_gameConfig.environment);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting9", "setting9", NULL, 10,
+																	g_colorLightBlue, 28, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting9", g_gameConfig.environment);
+					FrontImage_DrawSprite("setting9", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_ENVIRONMENT), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.environment + STR_GAME_DEEP_SPACE)), &rect,
+					color);
 				if (canEdit) {
 					if (buttonResult == 1) {
 						changed = 1;
-						if (++g_gameConfig.timeLimit > 20u) {
-							g_gameConfig.timeLimit = 1;
+						++g_gameConfig.environment;
+						if (g_gameConfig.environment > 2) {
+							g_gameConfig.environment = 0;
 						}
 					} else if (buttonResult == 2) {
 						changed = 1;
-						g_gameConfig.timeLimit =
-							g_gameConfig.timeLimit == 1 ? 20 : (uint8_t)(g_gameConfig.timeLimit - 1);
+						if (g_gameConfig.environment == 0) {
+							g_gameConfig.environment = 2;
+						} else {
+							--g_gameConfig.environment;
+						}
 					}
 				}
 			}
@@ -6419,52 +6467,83 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			if (x >= 670) {
 				break;
 			}
-		}
 
-		if (g_gameConfig.environment < 3u) {
-			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsInitialDistanceTile(&rect, &clippedRect, x,
-																				canEdit, mouseX, mouseY);
-				--remainingSettings;
-				if (canEdit) {
-					if (buttonResult == 1) {
-						changed = 1;
-						if (++g_gameConfig.initialDistance > 9u) {
-							g_gameConfig.initialDistance = 1;
-						}
-					} else if (buttonResult == 2) {
-						changed = 1;
-						g_gameConfig.initialDistance = g_gameConfig.initialDistance == 1
-														   ? 9
-														   : (uint8_t)(g_gameConfig.initialDistance - 1);
-					}
-				}
-			}
-			x += 100;
-			if (x >= 670) {
-				break;
-			}
-		}
-
-	non_skirmish_settings:
-		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-			if (g_gameConfig.goalType != 1 || g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH) {
+			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 				if (x >= -30) {
-					buttonResult = MissionSetup_DrawGameSettingsLastTeamTimeLimitTile(
-						&rect, &clippedRect, x, canEdit, mouseX, mouseY);
-					--remainingSettings;
+					--settingCount;
+					buttonResult = 0;
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+					if (canEdit) {
+						color = g_colorPaleBlue;
+						FrontendDraw_RectCopy(&clippedRect, &rect);
+						FrontendDraw_RectClipToBounds(&clippedRect);
+						if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+							color = g_colorYellow;
+						}
+						FrontImage_SetSpriteFrame("setting10", g_gameConfig.maxPoints);
+						buttonResult = FrontendButton_DrawSpriteHitTest(
+							&rect, "setting10", "setting10", NULL, 10, g_colorLightBlue, 29, "settingsound");
+					} else {
+						color = g_colorLightBlue;
+						FrontImage_SetSpriteFrame("setting10", g_gameConfig.maxPoints);
+						FrontImage_DrawSprite("setting10", x, 351);
+					}
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+					FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_MAX_POINTS), &rect, color);
+					FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+					if (g_gameConfig.maxPoints == 21) {
+						strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_GAME_UNLIMITED));
+					} else {
+						sprintf(g_frontendScratchBuffer, "%d", 500 * g_gameConfig.maxPoints);
+					}
+					FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
 					if (canEdit) {
 						if (buttonResult == 1) {
 							changed = 1;
-							++g_gameConfig.lastTeamTimeLimit;
-							if (g_gameConfig.lastTeamTimeLimit > 10u) {
-								g_gameConfig.lastTeamTimeLimit = 0;
+							++g_gameConfig.maxPoints;
+							if (g_gameConfig.maxPoints > 21) {
+								g_gameConfig.maxPoints = 1;
+							}
+							if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_DEFAULT ||
+								g_missionSetupActivePanel == MISSION_SETUP_PANEL_TEAM_ASSIGNMENT) {
+								if (MissionSetup_IsSkirmishSetupValid()) {
+									if (g_frontendRightBarPanelIndex != 2) {
+										g_frontendRightBarAnimState = 4;
+									}
+								} else {
+									if (g_frontendRightBarPanelIndex != 1) {
+										g_frontendRightBarAnimState = 5;
+									}
+								}
 							}
 						} else if (buttonResult == 2) {
 							changed = 1;
-							g_gameConfig.lastTeamTimeLimit =
-								g_gameConfig.lastTeamTimeLimit ? (uint8_t)(g_gameConfig.lastTeamTimeLimit - 1)
-															   : 10;
+							if (g_gameConfig.maxPoints == 1) {
+								g_gameConfig.maxPoints = 21;
+							} else {
+								--g_gameConfig.maxPoints;
+							}
+							if (MissionSetup_IsSkirmishSetupValid()) {
+								if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+									if (g_frontendRightBarPanelIndex != 3) {
+										g_frontendRightBarAnimState = 6;
+									}
+								} else {
+									if (g_frontendRightBarPanelIndex != 2) {
+										g_frontendRightBarAnimState = 4;
+									}
+								}
+							} else {
+								if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+									if (g_frontendRightBarPanelIndex != 1) {
+										g_frontendRightBarAnimState = 5;
+									}
+								} else {
+									if (g_frontendRightBarPanelIndex != 1) {
+										g_frontendRightBarAnimState = 5;
+									}
+								}
+							}
 						}
 					}
 				}
@@ -6474,15 +6553,149 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 				}
 			}
 
+			if (g_gameConfig.goalType) {
+				if (x >= -30) {
+					--settingCount;
+					buttonResult = 0;
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+					if (canEdit) {
+						color = g_colorPaleBlue;
+						FrontendDraw_RectCopy(&clippedRect, &rect);
+						FrontendDraw_RectClipToBounds(&clippedRect);
+						if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+							color = g_colorYellow;
+						}
+						buttonResult = FrontendButton_DrawSpriteHitTest(
+							&rect, "setting4", "setting4", NULL, 10, g_colorLightBlue, 37, "settingsound");
+					} else {
+						color = g_colorLightBlue;
+						FrontImage_DrawSprite("setting4", x, 351);
+					}
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+					FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_TIME_LIMIT), &rect, color);
+					FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+					sprintf(g_frontendScratchBuffer, "%d", g_gameConfig.timeLimit);
+					FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
+					if (canEdit) {
+						if (buttonResult == 1) {
+							changed = 1;
+							++g_gameConfig.timeLimit;
+							if (g_gameConfig.timeLimit > 20) {
+								g_gameConfig.timeLimit = 1;
+							}
+						} else if (buttonResult == 2) {
+							changed = 1;
+							if (g_gameConfig.timeLimit == 1) {
+								g_gameConfig.timeLimit = 20;
+							} else {
+								--g_gameConfig.timeLimit;
+							}
+						}
+					}
+				}
+				x += 100;
+				if (x >= 670) {
+					break;
+				}
+			}
+
+			if (g_gameConfig.environment < 3) {
+				if (x >= -30) {
+					--settingCount;
+					buttonResult = 0;
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+					if (canEdit) {
+						color = g_colorPaleBlue;
+						FrontendDraw_RectCopy(&clippedRect, &rect);
+						FrontendDraw_RectClipToBounds(&clippedRect);
+						if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+							color = g_colorYellow;
+						}
+						FrontImage_SetSpriteFrame("setting11", g_gameConfig.initialDistance);
+						buttonResult = FrontendButton_DrawSpriteHitTest(
+							&rect, "setting11", "setting11", NULL, 10, g_colorLightBlue, 31, "settingsound");
+					} else {
+						color = g_colorLightBlue;
+						FrontImage_SetSpriteFrame("setting11", g_gameConfig.initialDistance);
+						FrontImage_DrawSprite("setting11", x, 351);
+					}
+					FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+					FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_INITIAL_DISTANCE), &rect,
+											  color);
+					FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+					sprintf(g_frontendScratchBuffer, "%d %s", g_gameConfig.initialDistance,
+							FrontendString_Get(STR_KM));
+					FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
+					if (canEdit) {
+						if (buttonResult == 1) {
+							changed = 1;
+							++g_gameConfig.initialDistance;
+							if (g_gameConfig.initialDistance > 9) {
+								g_gameConfig.initialDistance = 1;
+							}
+						} else if (buttonResult == 2) {
+							changed = 1;
+							if (g_gameConfig.initialDistance == 1) {
+								g_gameConfig.initialDistance = 9;
+							} else {
+								--g_gameConfig.initialDistance;
+							}
+						}
+					}
+				}
+				x += 100;
+				if (x >= 670) {
+					break;
+				}
+			}
+		}
+
+		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
+			(g_gameConfig.goalType != 1 || g_pilotData.missionDirectoryId != MISSION_DIRECTORY_SKIRMISH)) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-					&rect, &clippedRect, x, "setting6", NULL, &g_gameConfig.locatePlayers, STR_LOCATE_PLAYERS,
-					STR_POFF, 25, canEdit, mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
 				if (canEdit) {
-					if (buttonResult) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					FrontImage_SetSpriteFrame("setting4", g_gameConfig.lastTeamTimeLimit);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting4", "setting4", NULL, 10,
+																	g_colorLightBlue, 23, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting4", g_gameConfig.lastTeamTimeLimit);
+					FrontImage_DrawSprite("setting4", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_MISSION_TIME_LIMIT), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				if (g_gameConfig.lastTeamTimeLimit == 0) {
+					strcpy(g_frontendScratchBuffer, FrontendString_Get(STR_CNONE));
+				} else {
+					sprintf(g_frontendScratchBuffer, "%d %s", g_gameConfig.lastTeamTimeLimit,
+							FrontendString_Get(STR_MIN));
+				}
+				FrontendText_DrawCentered(10, g_frontendScratchBuffer, &rect, color);
+				if (canEdit) {
+					if (buttonResult == 1) {
 						changed = 1;
-						g_gameConfig.locatePlayers ^= 1u;
+						++g_gameConfig.lastTeamTimeLimit;
+						if (g_gameConfig.lastTeamTimeLimit > 10) {
+							g_gameConfig.lastTeamTimeLimit = 0;
+						}
+					}
+					if (buttonResult == 2) {
+						changed = 1;
+						if (g_gameConfig.lastTeamTimeLimit == 0) {
+							g_gameConfig.lastTeamTimeLimit = 10;
+						} else {
+							--g_gameConfig.lastTeamTimeLimit;
+						}
 					}
 				}
 			}
@@ -6490,42 +6703,113 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 			if (x >= 670) {
 				break;
 			}
+		}
 
-			if (canEdit) {
-				if (x >= -30) {
-					buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-						&rect, &clippedRect, x, "setting1", NULL, &g_gameConfig.requirePassword,
-						STR_JOINING_GAME, STR_JOPEN, 20, 1, mouseX, mouseY);
-					--remainingSettings;
-					if (buttonResult) {
-						changed = 1;
-						g_gameConfig.requirePassword ^= 1u;
+		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+			if (x >= -30) {
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
 					}
+					FrontImage_SetSpriteFrame("setting6", g_gameConfig.locatePlayers);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting6", "setting6", NULL, 10,
+																	g_colorLightBlue, 25, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting6", g_gameConfig.locatePlayers);
+					FrontImage_DrawSprite("setting6", x, 351);
 				}
-				x += 100;
-				if (x >= 670) {
-					break;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_LOCATE_PLAYERS), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.locatePlayers + STR_POFF)), &rect, color);
+				if (canEdit && buttonResult) {
+					changed = 1;
+					g_gameConfig.locatePlayers ^= 1;
 				}
+			}
+			x += 100;
+			if (x >= 670) {
+				break;
+			}
+		}
+
+		if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER && canEdit) {
+			if (x >= -30) {
+				--settingCount;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
+				}
+				FrontImage_SetSpriteFrame("setting1", g_gameConfig.requirePassword);
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting1", "setting1", NULL, 10,
+																g_colorLightBlue, 20, "settingsound");
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_JOINING_GAME), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.requirePassword + STR_JOPEN)), &rect,
+					color);
+				if (buttonResult) {
+					changed = 1;
+					g_gameConfig.requirePassword ^= 1;
+				}
+			}
+			x += 100;
+			if (x >= 670) {
+				break;
 			}
 		}
 
 		if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-					&rect, &clippedRect, x, "setting2", NULL, &g_gameConfig.difficulty, STR_DIFFICULTY,
-					STR_EASY, 21, canEdit, mouseX, mouseY);
-				--remainingSettings;
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
+				if (canEdit) {
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
+					}
+					FrontImage_SetSpriteFrame("setting2", g_gameConfig.difficulty);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting2", "setting2", NULL, 10,
+																	g_colorLightBlue, 21, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting2", g_gameConfig.difficulty);
+					FrontImage_DrawSprite("setting2", x, 351);
+				}
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_DIFFICULTY), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.difficulty + STR_EASY)), &rect, color);
 				if (canEdit) {
 					if (buttonResult == 1) {
 						changed = 1;
 						++g_gameConfig.difficulty;
-						if (g_gameConfig.difficulty > 2u) {
+						if (g_gameConfig.difficulty > 2) {
 							g_gameConfig.difficulty = 0;
 						}
 					} else if (buttonResult == 2) {
 						changed = 1;
-						g_gameConfig.difficulty =
-							g_gameConfig.difficulty ? (uint8_t)(g_gameConfig.difficulty - 1) : 2;
+						if (g_gameConfig.difficulty == 0) {
+							g_gameConfig.difficulty = 2;
+						} else {
+							--g_gameConfig.difficulty;
+						}
 					}
 				}
 			}
@@ -6536,16 +6820,33 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		}
 
 		if (x >= -30) {
-			buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-				&rect, &clippedRect, x, "setting3", NULL, &g_gameConfig.collisions, STR_COLLISIONS, STR_OFF,
-				22, canEdit, mouseX, mouseY);
+			--settingCount;
+			buttonResult = 0;
+			FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
 			if (canEdit) {
-				if (buttonResult) {
-					changed = 1;
-					g_gameConfig.collisions ^= 1u;
+				color = g_colorPaleBlue;
+				FrontendDraw_RectCopy(&clippedRect, &rect);
+				FrontendDraw_RectClipToBounds(&clippedRect);
+				if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+					color = g_colorYellow;
 				}
+				FrontImage_SetSpriteFrame("setting3", g_gameConfig.collisions);
+				buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting3", "setting3", NULL, 10,
+																g_colorLightBlue, 22, "settingsound");
+			} else {
+				color = g_colorLightBlue;
+				FrontImage_SetSpriteFrame("setting3", g_gameConfig.collisions);
+				FrontImage_DrawSprite("setting3", x, 351);
 			}
-			--remainingSettings;
+			FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+			FrontendText_DrawCentered(10, FrontendString_Get(STR_COLLISIONS), &rect, color);
+			FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+			FrontendText_DrawCentered(10, FrontendString_Get((UIString)(g_gameConfig.collisions + STR_OFF)),
+									  &rect, color);
+			if (canEdit && buttonResult) {
+				changed = 1;
+				g_gameConfig.collisions ^= 1;
+			}
 		}
 		x += 100;
 		if (x >= 670) {
@@ -6555,39 +6856,74 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
 			g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-					&rect, &clippedRect, x, "setting13", NULL, &g_gameConfig.invulnerable,
-					STR_GAME_INVULNERABLE, STR_OFF, 33, canEdit, mouseX, mouseY);
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
 				if (canEdit) {
-					if (buttonResult) {
-						changed = 1;
-						g_gameConfig.invulnerable ^= 1u;
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
 					}
+					FrontImage_SetSpriteFrame("setting13", g_gameConfig.invulnerable);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting13", "setting13", NULL, 10,
+																	g_colorLightBlue, 33, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting13", g_gameConfig.invulnerable);
+					FrontImage_DrawSprite("setting13", x, 351);
 				}
-				--remainingSettings;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_INVULNERABLE), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.invulnerable + STR_OFF)), &rect, color);
+				if (canEdit && buttonResult) {
+					changed = 1;
+					g_gameConfig.invulnerable ^= 1;
+				}
 			}
 			x += 100;
 			if (x >= 670) {
 				break;
 			}
+
 			if (x >= -30) {
-				buttonResult = MissionSetup_DrawGameSettingsTileByteValue(
-					&rect, &clippedRect, x, "setting14", NULL, &g_gameConfig.unlimitedAmmo,
-					STR_GAME_UNLIMITED_AMMO, STR_OFF, 34, canEdit, mouseX, mouseY);
+				--settingCount;
+				buttonResult = 0;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 425);
 				if (canEdit) {
-					if (buttonResult) {
-						changed = 1;
-						g_gameConfig.unlimitedAmmo ^= 1u;
+					color = g_colorPaleBlue;
+					FrontendDraw_RectCopy(&clippedRect, &rect);
+					FrontendDraw_RectClipToBounds(&clippedRect);
+					if (FrontendDraw_PointInRect(&clippedRect, mouseX, mouseY)) {
+						color = g_colorYellow;
 					}
+					FrontImage_SetSpriteFrame("setting14", g_gameConfig.unlimitedAmmo);
+					buttonResult = FrontendButton_DrawSpriteHitTest(&rect, "setting14", "setting14", NULL, 10,
+																	g_colorLightBlue, 34, "settingsound");
+				} else {
+					color = g_colorLightBlue;
+					FrontImage_SetSpriteFrame("setting14", g_gameConfig.unlimitedAmmo);
+					FrontImage_DrawSprite("setting14", x, 351);
 				}
-				--remainingSettings;
+				FrontendDraw_RectAssign(&rect, x, 351, x + 99, 363);
+				FrontendText_DrawCentered(10, FrontendString_Get(STR_GAME_UNLIMITED_AMMO), &rect, color);
+				FrontendDraw_RectAssign(&rect, x, 413, x + 99, 425);
+				FrontendText_DrawCentered(
+					10, FrontendString_Get((UIString)(g_gameConfig.unlimitedAmmo + STR_OFF)), &rect, color);
+				if (canEdit && buttonResult) {
+					changed = 1;
+					g_gameConfig.unlimitedAmmo ^= 1;
+				}
 			}
 			x += 100;
 			if (x >= 670) {
 				break;
 			}
 		}
-	} while (remainingSettings > 0);
+	} while (settingCount > 0);
 
 	if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER && changed == 1) {
 		MissionSetup_BroadcastStatePacket(0);
@@ -6598,15 +6934,15 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 
 // FUNCTION: XWA 0x545E70
 int MissionSetup_DrawMissionTypeControls(void) {
-	int result;
 	int mouseX;
 	int mouseY;
 	int isHost;
 	int missionTypeChanged;
 	int clearSkirmishRequested;
-	int rowCount;
 	int scanIdx;
 	int firstPlayerIff;
+	int flightGroupIdx;
+	int battleNumber;
 	char rightBarName[32] = "rightbar3";
 	char leftBarName[32] = "leftbar3";
 	char currentSectionName[128];
@@ -6690,10 +7026,8 @@ int MissionSetup_DrawMissionTypeControls(void) {
 	} else if (g_frontendLeftBarAnimState == 2) {
 		FrontImage_DrawSprite(leftBarName, 0, leftBarRect.top - leftBarRect.bottom + 479);
 		FrontImage_AdvanceSpriteFrame(leftBarName, 1);
-		result = FrontImage_GetSpriteFrame(leftBarName);
-		if (!result) {
+		if (!FrontImage_GetSpriteFrame(leftBarName)) {
 			g_frontendLeftBarAnimState = 3;
-			return result;
 		}
 		return 0;
 	} else if (g_frontendLeftBarAnimState == 4) {
@@ -6712,7 +7046,7 @@ int MissionSetup_DrawMissionTypeControls(void) {
 			FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 			g_frontendLeftBarAnimState = 0;
 			g_frontendLeftBarPanelIndex =
-				(((g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_NET_CLIENT) - 1) & -3) + 5;
+				g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT ? 2 : 5;
 			FrontImage_SetSpriteFrame("leftbar4", 0);
 		}
 	} else {
@@ -6739,26 +7073,21 @@ int MissionSetup_DrawMissionTypeControls(void) {
 			g_missionSetupSelectedMissionListIndex = 0;
 			g_missionSetupMissionListRowCount = g_missionCount;
 			memset(currentSectionName, 0, sizeof(currentSectionName));
-			rowCount = g_missionCount;
-			if (g_missionCount > 0) {
-				scanIdx = 0;
-				do {
-					if (g_missionList[scanIdx].lockedFlag) {
-						g_missionSetupMissionListRowCount = --rowCount;
-					} else {
-						if (g_missionList[scanIdx].missionIdx ==
-							g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
-							g_missionSetupMissionListScrollOffset = scanIdx;
-						}
-						if (strcmp(g_missionList[scanIdx].sectionName, currentSectionName) != 0) {
-							g_missionSetupMissionListRowCount = ++rowCount;
-							strcpy(currentSectionName, g_missionList[scanIdx].sectionName);
-						}
+			for (scanIdx = 0; scanIdx < g_missionCount; ++scanIdx) {
+				if (g_missionList[scanIdx].lockedFlag) {
+					--g_missionSetupMissionListRowCount;
+				} else {
+					if (g_missionList[scanIdx].missionIdx ==
+						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+						g_missionSetupMissionListScrollOffset = scanIdx;
 					}
-					result = ++scanIdx;
-				} while (result < g_missionCount);
+					if (strcmp(g_missionList[scanIdx].sectionName, currentSectionName) != 0) {
+						++g_missionSetupMissionListRowCount;
+						strcpy(currentSectionName, g_missionList[scanIdx].sectionName);
+					}
+				}
 			}
-			if (rowCount < 18) {
+			if (g_missionSetupMissionListRowCount < 18) {
 				g_missionSetupMissionListScrollOffset = 0;
 			}
 			if (g_frontendRightBarAnimState != 3) {
@@ -6833,16 +7162,13 @@ int MissionSetup_DrawMissionTypeControls(void) {
 					}
 				}
 				if (g_missionList != NULL) {
-					scanIdx = 0;
-					g_selectedMissionListIndex = 0;
-					if (g_missionCount != 0) {
-						result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-						do {
-							if (g_missionList[scanIdx].missionIdx == result) {
-								break;
-							}
-							g_selectedMissionListIndex = ++scanIdx;
-						} while (scanIdx < g_missionCount);
+					for (g_selectedMissionListIndex = 0;
+						 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+						 ++g_selectedMissionListIndex) {
+						if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+							g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+							break;
+						}
 					}
 				}
 			}
@@ -6886,35 +7212,27 @@ int MissionSetup_DrawMissionTypeControls(void) {
 					MissionSetup_LoadMissionDescText(g_briefingText);
 					g_frontendFirstVisibleLine = 0;
 					if (g_missionList != NULL) {
-						scanIdx = 0;
-						g_selectedMissionListIndex = 0;
-						if (g_missionCount != 0) {
-							result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-							while (g_missionList[scanIdx].missionIdx != result) {
-								g_selectedMissionListIndex = ++scanIdx;
-								if (scanIdx >= g_missionCount) {
-									break;
-								}
-							}
-							if (scanIdx < g_missionCount && g_missionList[scanIdx].lockedFlag) {
-								result = 0;
-								if (g_missionCount > 0) {
-									while (g_missionList[result].lockedFlag) {
-										++result;
-										if (result >= g_missionCount) {
+						for (g_selectedMissionListIndex = 0;
+							 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+							 ++g_selectedMissionListIndex) {
+							if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+								g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+								if (g_missionList[g_selectedMissionListIndex].lockedFlag) {
+									for (scanIdx = 0; scanIdx < g_missionCount; ++scanIdx) {
+										if (!g_missionList[scanIdx].lockedFlag) {
+											g_pilotData
+												.missionDescriptionIds[g_pilotData.missionDirectoryId] =
+												g_missionList[scanIdx].missionIdx;
+											g_selectedMissionListIndex = scanIdx;
 											break;
 										}
 									}
-									if (result < g_missionCount) {
-										g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-											g_missionList[result].missionIdx;
-										g_selectedMissionListIndex = result;
-									}
+									FrontendMission_LoadCurrent();
+									MissionSetup_CountActiveTeams();
+									MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
+									MissionSetup_LoadMissionDescText(g_briefingText);
 								}
-								FrontendMission_LoadCurrent();
-								MissionSetup_CountActiveTeams();
-								MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
-								MissionSetup_LoadMissionDescText(g_briefingText);
+								break;
 							}
 						}
 					}
@@ -6933,17 +7251,15 @@ int MissionSetup_DrawMissionTypeControls(void) {
 							FrontendSound_PlayUISound((char*)"jewelsound", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
-						result = g_selectedMissionListIndex;
 						do {
-							if (result) {
-								--result;
+							if (g_selectedMissionListIndex == 0) {
+								g_selectedMissionListIndex = g_missionCount - 1;
 							} else {
-								result = g_missionCount - 1;
+								--g_selectedMissionListIndex;
 							}
-							g_selectedMissionListIndex = result;
-						} while (g_missionList[result].lockedFlag);
+						} while (g_missionList[g_selectedMissionListIndex].lockedFlag);
 						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-							g_missionList[result].missionIdx;
+							g_missionList[g_selectedMissionListIndex].missionIdx;
 						if (g_frontendRightBarAnimState != 1) {
 							g_frontendRightBarAnimState = 0;
 							g_frontendRightBarPanelIndex = 1;
@@ -6956,16 +7272,13 @@ int MissionSetup_DrawMissionTypeControls(void) {
 						MissionSetup_LoadMissionDescText(g_briefingText);
 						g_frontendFirstVisibleLine = 0;
 						if (g_missionList != NULL) {
-							scanIdx = 0;
-							g_selectedMissionListIndex = 0;
-							if (g_missionCount != 0) {
-								result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-								do {
-									if (g_missionList[scanIdx].missionIdx == result) {
-										break;
-									}
-									g_selectedMissionListIndex = ++scanIdx;
-								} while (scanIdx < g_missionCount);
+							for (g_selectedMissionListIndex = 0;
+								 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+								 ++g_selectedMissionListIndex) {
+								if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+									g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+									break;
+								}
 							}
 						}
 					}
@@ -6975,17 +7288,15 @@ int MissionSetup_DrawMissionTypeControls(void) {
 							FrontendSound_PlayUISound((char*)"jewelsound", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
-						result = g_selectedMissionListIndex;
 						do {
-							if (result == g_missionCount - 1) {
-								result = 0;
+							if (g_selectedMissionListIndex == g_missionCount - 1) {
+								g_selectedMissionListIndex = 0;
 							} else {
-								++result;
+								++g_selectedMissionListIndex;
 							}
-							g_selectedMissionListIndex = result;
-						} while (g_missionList[result].lockedFlag);
+						} while (g_missionList[g_selectedMissionListIndex].lockedFlag);
 						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-							g_missionList[result].missionIdx;
+							g_missionList[g_selectedMissionListIndex].missionIdx;
 						if (g_frontendRightBarAnimState != 1) {
 							g_frontendRightBarAnimState = 0;
 							g_frontendRightBarPanelIndex = 1;
@@ -6998,16 +7309,13 @@ int MissionSetup_DrawMissionTypeControls(void) {
 						MissionSetup_LoadMissionDescText(g_briefingText);
 						g_frontendFirstVisibleLine = 0;
 						if (g_missionList != NULL) {
-							scanIdx = 0;
-							g_selectedMissionListIndex = 0;
-							if (g_missionCount != 0) {
-								result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-								do {
-									if (g_missionList[scanIdx].missionIdx == result) {
-										break;
-									}
-									g_selectedMissionListIndex = ++scanIdx;
-								} while (scanIdx < g_missionCount);
+							for (g_selectedMissionListIndex = 0;
+								 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+								 ++g_selectedMissionListIndex) {
+								if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+									g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+									break;
+								}
 							}
 						}
 					}
@@ -7048,61 +7356,86 @@ int MissionSetup_DrawMissionTypeControls(void) {
 					MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
 					MissionSetup_LoadMissionDescText(g_briefingText);
 					g_frontendFirstVisibleLine = 0;
-					MissionSetup_SelectFirstUnlockedIfCurrentLocked();
-					{
-						int battleNumber;
-						MissionListEntry* entry;
-
-						scanIdx = g_selectedMissionListIndex;
-						entry = &g_missionList[scanIdx];
-						g_missionSetupBattleSelectedMissionOrdinal = 0;
-						g_missionSetupCarouselSlideOffset = 0;
-						g_missionSetupCarouselQueuedSlideOffset = 0;
-						if (!g_pilotData.tourOfDutyMissions[entry->missionIdx].completedCount) {
-							g_selectedMissionListIndex = scanIdx - 1;
-							entry = &g_missionList[scanIdx - 1];
-							g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-								entry->missionIdx;
-						}
-
-						strcpy(g_missionSetupCurrentBattleSectionName, entry->sectionName);
-						sscanf(entry->fileName, "%db%d", &battleNumber, &frame);
-						scanIdx = 0;
-						while (scanIdx < g_selectedMissionListIndex &&
-							   strcmp(g_missionList[scanIdx].sectionName,
-									  g_missionSetupCurrentBattleSectionName) != 0) {
-							++scanIdx;
-						}
-						g_missionSetupBattleFirstMissionIdx = scanIdx;
-
-						while (scanIdx < g_missionCount &&
-							   strcmp(g_missionList[scanIdx].sectionName,
-									  g_missionSetupCurrentBattleSectionName) == 0 &&
-							   g_pilotData.tourOfDutyMissions[g_missionList[scanIdx].missionIdx]
-								   .completedCount) {
-							++scanIdx;
-						}
-						g_missionSetupBattleLastMissionIdx = scanIdx - 1;
-
-						if (g_selectedMissionListIndex < g_missionSetupBattleFirstMissionIdx ||
-							g_selectedMissionListIndex > g_missionSetupBattleLastMissionIdx) {
-							g_missionSetupBattleSelectedMissionOrdinal = 0;
-						} else {
-							g_missionSetupBattleSelectedMissionOrdinal =
-								g_selectedMissionListIndex - g_missionSetupBattleFirstMissionIdx;
-						}
-
-						g_missionSetupBattleSelectableMissionCount = 0;
-						scanIdx = g_missionSetupBattleFirstMissionIdx;
-						if (scanIdx <= g_missionSetupBattleLastMissionIdx) {
-							do {
-								if (!g_missionList[scanIdx].lockedFlag &&
-									g_pilotData.tourOfDutyMissions[g_missionList[scanIdx].missionIdx]
-										.completedCount) {
-									++g_missionSetupBattleSelectableMissionCount;
+					if (g_missionList != NULL) {
+						for (g_selectedMissionListIndex = 0;
+							 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+							 ++g_selectedMissionListIndex) {
+							if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+								g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+								if (g_missionList[g_selectedMissionListIndex].lockedFlag) {
+									for (scanIdx = 0; scanIdx < g_missionCount; ++scanIdx) {
+										if (!g_missionList[scanIdx].lockedFlag) {
+											g_pilotData
+												.missionDescriptionIds[g_pilotData.missionDirectoryId] =
+												g_missionList[scanIdx].missionIdx;
+											g_selectedMissionListIndex = scanIdx;
+											break;
+										}
+									}
+									FrontendMission_LoadCurrent();
+									MissionSetup_CountActiveTeams();
+									MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
+									MissionSetup_LoadMissionDescText(g_briefingText);
 								}
-								result = ++scanIdx;
-							} while (result <= g_missionSetupBattleLastMissionIdx);
+								break;
+							}
+						}
+					}
+					g_missionSetupBattleSelectedMissionOrdinal = 0;
+					g_missionSetupCarouselSlideOffset = 0;
+					g_missionSetupCarouselQueuedSlideOffset = 0;
+					if (!g_pilotData.tourOfDutyMissions[g_missionList[g_selectedMissionListIndex].missionIdx]
+							 .completedCount) {
+						--g_selectedMissionListIndex;
+						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
+							g_missionList[g_selectedMissionListIndex].missionIdx;
+					}
+
+					strcpy(g_missionSetupCurrentBattleSectionName,
+						   g_missionList[g_selectedMissionListIndex].sectionName);
+					sscanf(g_missionList[g_selectedMissionListIndex].fileName, "%db%d", &battleNumber,
+						   &frame);
+					for (scanIdx = 0; scanIdx < g_selectedMissionListIndex; ++scanIdx) {
+						if (strcmp(g_missionList[scanIdx].sectionName,
+								   g_missionSetupCurrentBattleSectionName) == 0) {
+							g_missionSetupBattleFirstMissionIdx = scanIdx;
+							break;
+						}
+					}
+					if (scanIdx >= g_selectedMissionListIndex) {
+						g_missionSetupBattleFirstMissionIdx = scanIdx;
+					}
+
+					for (; scanIdx < g_missionCount; ++scanIdx) {
+						if (strcmp(g_missionList[scanIdx].sectionName,
+								   g_missionSetupCurrentBattleSectionName) != 0 ||
+							!g_pilotData.tourOfDutyMissions[g_missionList[scanIdx].missionIdx]
+								 .completedCount) {
+							g_missionSetupBattleLastMissionIdx = scanIdx - 1;
+							break;
+						}
+					}
+					if (scanIdx == g_missionCount) {
+						g_missionSetupBattleLastMissionIdx = scanIdx - 1;
+					}
+
+					if ((unsigned int)g_selectedMissionListIndex >=
+							(unsigned int)g_missionSetupBattleFirstMissionIdx &&
+						(unsigned int)g_selectedMissionListIndex <=
+							(unsigned int)g_missionSetupBattleLastMissionIdx) {
+						g_missionSetupBattleSelectedMissionOrdinal =
+							g_selectedMissionListIndex - g_missionSetupBattleFirstMissionIdx;
+					} else {
+						g_missionSetupBattleSelectedMissionOrdinal = 0;
+					}
+
+					g_missionSetupBattleSelectableMissionCount = 0;
+					for (scanIdx = g_missionSetupBattleFirstMissionIdx;
+						 scanIdx <= g_missionSetupBattleLastMissionIdx; ++scanIdx) {
+						if (!g_missionList[scanIdx].lockedFlag &&
+							g_pilotData.tourOfDutyMissions[g_missionList[scanIdx].missionIdx]
+								.completedCount) {
+							++g_missionSetupBattleSelectableMissionCount;
 						}
 					}
 				}
@@ -7120,22 +7453,21 @@ int MissionSetup_DrawMissionTypeControls(void) {
 							FrontendSound_PlayUISound((char*)"jewelsound", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
-						result = g_selectedMissionListIndex;
 						do {
-							if (result) {
-								--result;
+							if (g_selectedMissionListIndex == 0) {
+								g_selectedMissionListIndex = g_missionCount - 1;
 							} else {
-								result = g_missionCount - 1;
+								--g_selectedMissionListIndex;
 							}
-							g_selectedMissionListIndex = result;
-						} while (g_missionList[result].lockedFlag ||
-								 (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR &&
-								  !g_pilotData.tourOfDutyMissions[g_missionList[result].missionIdx]
-									   .completedCount));
+						} while (
+							g_missionList[g_selectedMissionListIndex].lockedFlag ||
+							(g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR &&
+							 !g_pilotData
+								  .tourOfDutyMissions[g_missionList[g_selectedMissionListIndex].missionIdx]
+								  .completedCount));
 						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-							g_missionList[result].missionIdx;
-						rowCount = (int16_t)g_frontendMission->flightGroupCount;
-						for (scanIdx = 0; scanIdx < rowCount; ++scanIdx) {
+							g_missionList[g_selectedMissionListIndex].missionIdx;
+						for (scanIdx = 0; scanIdx < (int16_t)g_frontendMission->flightGroupCount; ++scanIdx) {
 							if (g_frontendMission->flightGroups[scanIdx].playerNumber) {
 								break;
 							}
@@ -7149,13 +7481,14 @@ int MissionSetup_DrawMissionTypeControls(void) {
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
 						FrontendMission_LoadCurrent();
-						rowCount = (int16_t)g_frontendMission->flightGroupCount;
-						for (scanIdx = 0; scanIdx < rowCount; ++scanIdx) {
-							if (g_frontendMission->flightGroups[scanIdx].playerNumber) {
+						for (flightGroupIdx = 0;
+							 flightGroupIdx < (int16_t)g_frontendMission->flightGroupCount;
+							 ++flightGroupIdx) {
+							if (g_frontendMission->flightGroups[flightGroupIdx].playerNumber) {
 								break;
 							}
 						}
-						if (firstPlayerIff != g_frontendMission->flightGroups[scanIdx].iff) {
+						if (firstPlayerIff != g_frontendMission->flightGroups[flightGroupIdx].iff) {
 							missionTypeChanged = 1;
 						}
 						MissionSetup_CountActiveTeams();
@@ -7163,16 +7496,13 @@ int MissionSetup_DrawMissionTypeControls(void) {
 						MissionSetup_LoadMissionDescText(g_briefingText);
 						g_frontendFirstVisibleLine = 0;
 						if (g_missionList != NULL) {
-							scanIdx = 0;
-							g_selectedMissionListIndex = 0;
-							if (g_missionCount != 0) {
-								result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-								do {
-									if (g_missionList[scanIdx].missionIdx == result) {
-										break;
-									}
-									g_selectedMissionListIndex = ++scanIdx;
-								} while (scanIdx < g_missionCount);
+							for (g_selectedMissionListIndex = 0;
+								 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+								 ++g_selectedMissionListIndex) {
+								if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+									g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+									break;
+								}
 							}
 						}
 					}
@@ -7186,22 +7516,21 @@ int MissionSetup_DrawMissionTypeControls(void) {
 							FrontendSound_PlayUISound((char*)"jewelsound", 1, 0, 255,
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
-						result = g_selectedMissionListIndex;
 						do {
-							if (result == g_missionCount - 1) {
-								result = 0;
+							if (g_selectedMissionListIndex == g_missionCount - 1) {
+								g_selectedMissionListIndex = 0;
 							} else {
-								++result;
+								++g_selectedMissionListIndex;
 							}
-							g_selectedMissionListIndex = result;
-						} while (g_missionList[result].lockedFlag ||
-								 (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR &&
-								  !g_pilotData.tourOfDutyMissions[g_missionList[result].missionIdx]
-									   .completedCount));
+						} while (
+							g_missionList[g_selectedMissionListIndex].lockedFlag ||
+							(g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR &&
+							 !g_pilotData
+								  .tourOfDutyMissions[g_missionList[g_selectedMissionListIndex].missionIdx]
+								  .completedCount));
 						g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] =
-							g_missionList[result].missionIdx;
-						rowCount = (int16_t)g_frontendMission->flightGroupCount;
-						for (scanIdx = 0; scanIdx < rowCount; ++scanIdx) {
+							g_missionList[g_selectedMissionListIndex].missionIdx;
+						for (scanIdx = 0; scanIdx < (int16_t)g_frontendMission->flightGroupCount; ++scanIdx) {
 							if (g_frontendMission->flightGroups[scanIdx].playerNumber) {
 								break;
 							}
@@ -7215,13 +7544,14 @@ int MissionSetup_DrawMissionTypeControls(void) {
 													  12 * g_gameConfig.sfxDatapadVolume, 63);
 						}
 						FrontendMission_LoadCurrent();
-						rowCount = (int16_t)g_frontendMission->flightGroupCount;
-						for (scanIdx = 0; scanIdx < rowCount; ++scanIdx) {
-							if (g_frontendMission->flightGroups[scanIdx].playerNumber) {
+						for (flightGroupIdx = 0;
+							 flightGroupIdx < (int16_t)g_frontendMission->flightGroupCount;
+							 ++flightGroupIdx) {
+							if (g_frontendMission->flightGroups[flightGroupIdx].playerNumber) {
 								break;
 							}
 						}
-						if (firstPlayerIff != g_frontendMission->flightGroups[scanIdx].iff) {
+						if (firstPlayerIff != g_frontendMission->flightGroups[flightGroupIdx].iff) {
 							missionTypeChanged = 1;
 						}
 						MissionSetup_CountActiveTeams();
@@ -7229,16 +7559,13 @@ int MissionSetup_DrawMissionTypeControls(void) {
 						MissionSetup_LoadMissionDescText(g_briefingText);
 						g_frontendFirstVisibleLine = 0;
 						if (g_missionList != NULL) {
-							scanIdx = 0;
-							g_selectedMissionListIndex = 0;
-							if (g_missionCount != 0) {
-								result = g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId];
-								do {
-									if (g_missionList[scanIdx].missionIdx == result) {
-										break;
-									}
-									g_selectedMissionListIndex = ++scanIdx;
-								} while (scanIdx < g_missionCount);
+							for (g_selectedMissionListIndex = 0;
+								 (unsigned int)g_selectedMissionListIndex < (unsigned int)g_missionCount;
+								 ++g_selectedMissionListIndex) {
+								if (g_missionList[g_selectedMissionListIndex].missionIdx ==
+									g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId]) {
+									break;
+								}
 							}
 						}
 					}
