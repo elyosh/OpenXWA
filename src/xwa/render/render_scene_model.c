@@ -562,8 +562,8 @@ void GlowMark_ProcessPendingRequests(uint16_t objectIndex) {
 #else
 												GlowMark_CollectModelFaces(glowMarkTail, model, node);
 #endif
-												DebugPrintf((const char*)(uintptr_t)(uint16_t)obj->objectType,
-															g_glowMarkMeshOrdinal - 1);
+												ModelMesh_ReleaseObjectTypeMeshDescriptor(
+													obj->objectType, g_glowMarkMeshOrdinal - 1);
 											}
 										}
 									}

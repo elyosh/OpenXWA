@@ -213,6 +213,7 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/xwa_options.c
     src/xwa/util/color.c
     src/xwa/util/debug.c
+    src/xwa/util/folded.c
     src/xwa/util/memory.c
     src/xwa/util/random.c
     src/xwa/util/string.c

@@ -2354,8 +2354,8 @@ int collide_CheckLocalSweepAgainstObjectModel(unsigned int sourceObjIdx, unsigne
 									bound = (int)descriptor->boxMax.z;
 									if (g_collideSweepWalkerEnd.z <= (float)bound ||
 										g_collideSweepWalkerStart.z <= (float)bound) {
-										DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-													meshOrdinal - 1);
+										ModelMesh_ReleaseObjectTypeMeshDescriptor(targetObj->objectType,
+																				  meshOrdinal - 1);
 										if (useExactFaceHit) {
 											collide_TestSweepAgainstOptNode(model, rootNode);
 										} else {
@@ -2703,8 +2703,8 @@ void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int
 					 g_collideSweepWalkerStart.z <= descriptor->boxMax.z)) {
 					MobileObject* sourceMobj;
 
-					DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-								g_collideSweepCurrentMeshOrdinal - 1);
+					ModelMesh_ReleaseObjectTypeMeshDescriptor(targetObj->objectType,
+															  g_collideSweepCurrentMeshOrdinal - 1);
 					sourceMobj = g_objectTable[sourceObjIdx].mobj;
 					if (g_collideUpdateCollisionObjLink) {
 						if (sourceMobj != NULL && sourceObjIdx != targetObjIdx &&
@@ -2728,8 +2728,8 @@ void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int
 					g_collideSweepWalkerStart = g_collideSweepLocalStart;
 					g_collideSweepWalkerEnd = g_collideSweepLocalEnd;
 				} else {
-					DebugPrintf((const char*)(uintptr_t)(uint16_t)targetObj->objectType,
-								g_collideSweepCurrentMeshOrdinal - 1);
+					ModelMesh_ReleaseObjectTypeMeshDescriptor(targetObj->objectType,
+															  g_collideSweepCurrentMeshOrdinal - 1);
 					g_collideSweepWalkerStart = g_collideSweepLocalStart;
 					g_collideSweepWalkerEnd = g_collideSweepLocalEnd;
 				}
@@ -6165,7 +6165,7 @@ void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
 		if (!desc)
 			continue;
 		if (desc->meshType != MESH_Engine) {
-			DebugPrintf((const char*)(uintptr_t)sourceObj->objectType, meshIndex);
+			ModelMesh_ReleaseObjectTypeMeshDescriptor(sourceObj->objectType, meshIndex);
 			continue;
 		}
 
@@ -6176,12 +6176,12 @@ void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
 		xExtent = (int)(desc->boxMax.x - desc->boxMin.x);
 		zExtent = (int)(desc->boxMax.z - desc->boxMin.z);
 		if (objType == OBJ_SuperStarDestroyer && (float)localUp > desc->boxMax.z) {
-			DebugPrintf((const char*)(uintptr_t)0x8C, meshIndex);
+			ModelMesh_ReleaseObjectTypeMeshDescriptor(objType, meshIndex);
 			continue;
 		}
 		if (objType == OBJ_CalamariCruiserNew && desc->center.z < g_collideZeroFloat &&
 			(float)localUp > desc->boxMax.z) {
-			DebugPrintf((const char*)(uintptr_t)0x87, meshIndex);
+			ModelMesh_ReleaseObjectTypeMeshDescriptor(objType, meshIndex);
 			continue;
 		}
 
@@ -6198,7 +6198,7 @@ void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
 			depthIntoWash = localForward - (int)desc->boxMin.y;
 		}
 		if (depthIntoWash <= 0 || depthIntoWash > washLength) {
-			DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
+			ModelMesh_ReleaseObjectTypeMeshDescriptor(objType, meshIndex);
 			continue;
 		}
 
@@ -6217,11 +6217,11 @@ void collide_ApplyEngineWashDamage(int victimObjIdx, int sourceObjIdx) {
 			if (offUp < 0)
 				offUp = -offUp;
 			if (offSide > xExtent || offUp > zExtent) {
-				DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
+				ModelMesh_ReleaseObjectTypeMeshDescriptor(objType, meshIndex);
 				continue;
 			}
 
-			DebugPrintf((const char*)(uintptr_t)(uint16_t)objType, meshIndex);
+			ModelMesh_ReleaseObjectTypeMeshDescriptor(objType, meshIndex);
 			modelIdx = GetModelDefIndexFromType(sourceObj->objectType);
 			intensity = g_engineWashFullIntensity;
 			if (modelIdx != (ModelDefIndex)0xFFFF) {

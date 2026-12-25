@@ -283,7 +283,7 @@ int16_t Hangar_LoadCraftModelByType(uint16_t objectType) {
 		g_objectTypeMeshCache[objectType].meshTypes[meshIndex] = ModelMesh_GetType(objectType, meshIndex);
 		g_objectTypeMeshCache[objectType].meshDescriptors[meshIndex] =
 			ModelMesh_GetDescriptor(objectType, meshIndex);
-		DebugPrintf((const char*)(uintptr_t)objectType, meshIndex);
+		ModelMesh_ReleaseObjectTypeMeshDescriptor(objectType, meshIndex);
 	}
 
 	g_loadingModel = 0;
