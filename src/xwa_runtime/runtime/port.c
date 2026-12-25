@@ -90,6 +90,7 @@
 #include "xwa_runtime/runtime/original_film.h"
 #include "xwa_runtime/runtime/presentation.h"
 #include "xwa_runtime/snapshot/snapshot.h"
+#include "xwa_runtime/text/game_strings.h"
 #include "xwa_runtime/text/text_overrides.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -259,7 +260,7 @@ int XwaPort_Init(void) {
 		XwaPort_FreeStartupAssets();
 		return 0;
 	}
-	if (StringTable_LoadGameStrings() != 0) {
+	if (XwaGameStrings_Load() != 0) {
 		Aeron_LogError("xwa.assets", "Failed to load game string table 'strings.txt'");
 		XwaPort_FreeStartupAssets();
 		return 0;

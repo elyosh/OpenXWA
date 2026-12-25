@@ -4,7 +4,6 @@
 #include "xwa_runtime/frontend/family_missions.h"
 #endif
 
-#include "xwa/assets/string_table.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/concourse.h"
 #include "xwa/frontend/film_room.h"
@@ -21,6 +20,7 @@
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 

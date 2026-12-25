@@ -6,7 +6,6 @@
 #include "xwa_runtime/input/vr_keyboard.h"
 #endif
 
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/frontend_button.h"
@@ -17,6 +16,7 @@
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"

@@ -148,6 +148,7 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/frontend/frontend_scrollbar.c
     src/xwa/frontend/frontend_sound.c
     src/xwa/frontend/frontend_state.c
+    src/xwa/frontend/frontend_string.c
     src/xwa/frontend/frontend_text.c
     src/xwa/frontend/frontend_wave_stream.c
     src/xwa/frontend/film_room.c
@@ -351,6 +352,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/snapshot/snapshot_export.c
     src/xwa_runtime/snapshot/snapshot_flight_map.c
     src/xwa_runtime/snapshot/snapshot_hud.c
+    src/xwa_runtime/text/game_strings.c
     src/xwa_runtime/text/text_overrides.c
     src/xwa_runtime/timing/ai_lead.c
     src/xwa_runtime/timing/host_clock.c

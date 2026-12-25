@@ -4,7 +4,6 @@
 
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/linez.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/frontend/family_transport_room.h"
@@ -19,6 +18,7 @@
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/memory.h"

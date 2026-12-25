@@ -4,7 +4,6 @@
 
 #include "xwa/assets/file_io.h"
 #include "xwa/assets/ship_list.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/mission/mission.h"
@@ -13,6 +12,7 @@
 #include "xwa/frontend/frontend_file_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_scratch.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"

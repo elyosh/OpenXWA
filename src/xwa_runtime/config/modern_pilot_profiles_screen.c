@@ -2,7 +2,6 @@
 
 #include "aeron/log.h"
 #include "xwa/assets/file_io.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
 #include "xwa/frontend/frontend_color.h"
@@ -11,6 +10,7 @@
 #include "xwa/frontend/frontend_file_list.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_scrollbar.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/memory.h"

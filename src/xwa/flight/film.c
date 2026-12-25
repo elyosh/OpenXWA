@@ -2,7 +2,6 @@
 #include "xwa/flight/fediskio.h"
 
 #include "xwa/assets/file_io.h"
-#include "xwa/assets/string_table.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/flight/flight.h"
 #include "xwa/frontend/frontend_button.h"
@@ -17,6 +16,7 @@
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/frontend_sound.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"

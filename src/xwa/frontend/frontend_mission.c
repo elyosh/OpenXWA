@@ -16,6 +16,7 @@
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_briefing.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"

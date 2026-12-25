@@ -34,7 +34,7 @@ extern "C" {
    craft record names and the list rows. */
 void XwaCraftDefinitions_Apply(void);
 /* Writes the names of the craft records. Runs after
-   StringTable_LoadGameStrings, which sets the stock names. */
+   XwaGameStrings_Load, which sets the stock names. */
 void XwaCraftDefinitions_ApplyNames(void);
 
 /* The object type whose engine and launch sounds `objectType` uses. */
