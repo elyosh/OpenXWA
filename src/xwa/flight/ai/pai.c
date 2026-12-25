@@ -6,11 +6,8 @@
 PaiContext g_paiContext;
 
 // ---- AI trace (debug instrumentation) -------------------------------------
-// Runtime tracing of one flight group's complete AI state machine: plan
-// activations, order-driven plan transitions, and per-tick maneuver/phase/
-// distance. Gated by flight-group NAME so the craft is followed through every
-// plan/maneuver it runs -- including incorrect ones (a wrong plan would still
-// be logged).
+// Logs every plan change that comes from the orders of one flight group. The
+// flight group is chosen by name.
 //
 // OFF by default. To use: set g_paiTrace = 1 (e.g. from a debugger or a
 // temporary edit) and point g_paiTraceFgName at the craft under investigation,
@@ -30,75 +27,6 @@ static int pai_TraceThisCraft(void) {
 				  g_paiTraceFgName) == 0;
 }
 
-// Manhattan magnitude; used only to compare distance/offset orders of magnitude
-// in the trace, not for game logic.
-static int pai_TraceAbsSum(int dx, int dy, int dz) {
-	return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + (dz < 0 ? -dz : dz);
-}
-
-void pai_TraceManeuverTick(char maneuverResult) {
-	static uint32_t lastObjIdx = 0xffffffffu;
-	static uint8_t lastPlan = 0xffu;
-	static uint8_t lastMode = 0xffu;
-	static int lastPhase = -1;
-	static int lastDistBucket = -1;
-	AiController* controller;
-	int distBucket;
-
-	if (!pai_TraceThisCraft()) {
-		return;
-	}
-	controller = g_paiContext.aiController;
-
-	// Collapse runs of identical state to one line per change. Distance is
-	// bucketed (~2048 units) so a steady approach still emits periodic progress.
-	distBucket = (int)((uint32_t)trig2_polardistance >> 11);
-	if (g_paiContext.aiObjIdx == lastObjIdx && controller->pendingPlanId == lastPlan &&
-		controller->maneuverMode == lastMode && controller->maneuverPhase == lastPhase &&
-		distBucket == lastDistBucket) {
-		return;
-	}
-	lastObjIdx = g_paiContext.aiObjIdx;
-	lastPlan = controller->pendingPlanId;
-	lastMode = controller->maneuverMode;
-	lastPhase = controller->maneuverPhase;
-	lastDistBucket = distBucket;
-
-	{
-		ObjectRecord* self = &g_objectTable[g_paiContext.aiObjIdx];
-		uint16_t tgtIdx = controller->targetObjIdx;
-		uint16_t yawErr = (uint16_t)(controller->targetXYAngle - self->yaw);
-		int tgtDist = -1; // ship -> real target object
-		int aimOff = -1;  // aim point -> real target object (offset applied by maneuver)
-
-		if (tgtIdx < 0x8000u && g_objectTable[tgtIdx].objectType != OBJ_None) {
-			ObjectRecord* tgt = &g_objectTable[tgtIdx];
-			tgtDist = pai_TraceAbsSum(tgt->world_x - self->world_x, tgt->world_y - self->world_y,
-									  tgt->world_z - self->world_z);
-			aimOff =
-				pai_TraceAbsSum(controller->aimPointX - tgt->world_x, controller->aimPointY - tgt->world_y,
-								controller->aimPointZ - tgt->world_z);
-		}
-
-		Aeron_LogTrace("xwa.ai.trace",
-					   "TICK fg=%u(%s) obj=%u plan='%s' mode=%u phase=%d distAim=%d tgtDist=%d aimOff=%d "
-					   "yaw=0x%04x tgtYaw=0x%04x yawErr=0x%04x throttle=%u speed=%u mScale=0x%04x "
-					   "turnRate=%d turnStep=0x%04x turnAccel=0x%04x turnState=%d ret=%d",
-					   (unsigned)g_paiContext.curOrderCoord.flightGroupIdx,
-					   g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.name,
-					   (unsigned)g_paiContext.aiObjIdx, g_planTable[controller->pendingPlanId].name,
-					   (unsigned)controller->maneuverMode, (int)controller->maneuverPhase,
-					   (int)trig2_polardistance, tgtDist, aimOff, (unsigned)self->yaw,
-					   (unsigned)controller->targetXYAngle, (unsigned)yawErr,
-					   (unsigned)g_curCraft->throttleSpeed, (unsigned)(self->mobj ? self->mobj->speed : 0),
-					   (unsigned)(uint16_t)g_curCraft->aiFlight.motionScale,
-					   (int)g_curCraft->aiFlight.turnRate, (unsigned)(uint16_t)g_curCraft->aiFlight.turnStep,
-					   (unsigned)(uint16_t)g_curCraft->aiFlight.turnAccel,
-					   (int)g_curCraft->aiFlight.turnState, (int)maneuverResult);
-	}
-}
-#else
-void pai_TraceManeuverTick(char maneuverResult) { (void)maneuverResult; }
 #endif
 
 // GLOBAL: XWA 0x7B4BF8
@@ -117,8 +45,6 @@ const uint16_t g_aiSkillValueQ16ByLevel[8] = { 0, 0x4000, 0x8000, 0xc000, 0xffff
 const uint16_t g_aiThinkIntervalByGroupAI[8] = { 708, 472, 236, 118, 59, 29, 0, 0 };
 
 void pai_SetFlightGroupFormation(int flightGroupIdx, int formationType, int separation);
-int16_t pai_FindMothershipObjectAnyRegion(int16_t mothershipFlightGroupIdx);
-bool pai_IsStaticBoardingPlanId(uint16_t planId);
 
 // FUNCTION: XWA 0x4A2C50
 void pai_SetFlightGroupFormation(int flightGroupIdx, int formationType, int separation) {
@@ -784,52 +710,6 @@ int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx) {
 	return (int16_t)(objIdx | 0xffffu);
 }
 
-int16_t pai_FindMothershipObjectAnyRegion(int16_t mothershipFlightGroupIdx) {
-	uint32_t regionIdx;
-	uint32_t regionSlotBase;
-	uint32_t craftSlotsPerRegion;
-	uint32_t regionSlotsPerRegion;
-
-	if (g_activeMissionRegionCount == 0) {
-		return -1;
-	}
-
-	regionSlotBase = 0;
-	craftSlotsPerRegion = g_craftObjectSlotsTotal / (uint32_t)g_missionRegionCount;
-	regionSlotsPerRegion = g_regionObjectSlotEnd / (uint32_t)g_missionRegionCount;
-
-	for (regionIdx = 0; regionIdx < (uint32_t)g_activeMissionRegionCount; ++regionIdx) {
-		uint32_t objIdx;
-		uint32_t regionCraftEnd;
-		ObjectRecord* obj;
-
-		objIdx = regionSlotBase;
-		regionCraftEnd = regionSlotBase + craftSlotsPerRegion;
-		obj = &g_objectTable[objIdx];
-		while (objIdx < regionCraftEnd) {
-			if (obj->objectType != 0) {
-				CraftData* craft;
-				uint8_t craftState;
-
-				craft = obj->mobj->pCraft;
-				craftState = craft->craftState;
-				if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
-					(uint16_t)obj->flightGroupIdx == (uint16_t)mothershipFlightGroupIdx &&
-					craft->leader_obj_idx == -1) {
-					return (int16_t)objIdx;
-				}
-			}
-
-			++objIdx;
-			++obj;
-		}
-
-		regionSlotBase += regionSlotsPerRegion;
-	}
-
-	return -1;
-}
-
 // The order address is derived from g_paiContext, which the calls below may
 // mutate, so the original re-reads it for each target rather than caching a
 // pointer. Target pairs are combined bitwise (the matcher returns 0/1), and the
@@ -901,16 +781,6 @@ int pai_OrderSlotMatchingObjectHasOrderClass(int sourceObjIdx, int orderClass, u
 	}
 
 	return 0;
-}
-
-bool pai_IsStaticBoardingPlanId(uint16_t planId) {
-	const char* planName;
-
-	planName = g_planTable[planId].name;
-	return strcmp(planName, "boardtogivepln") == 0 || strcmp(planName, "boardtotakepln") == 0 ||
-		   strcmp(planName, "boardtoexchangepln") == 0 || strcmp(planName, "boardtocapturepln") == 0 ||
-		   strcmp(planName, "boardtodestroypln") == 0 || strcmp(planName, "boardtocontactpln") == 0 ||
-		   strcmp(planName, "boardtorepairpln") == 0;
 }
 
 // FUNCTION: XWA 0x4A36B0

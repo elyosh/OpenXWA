@@ -459,46 +459,10 @@ static void SpriteResource_ResetGroup(SpriteGroup* group) {
 	group->dataBase = NULL;
 }
 
-uint16_t SpriteResource_GetSpriteType(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_TYPE_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteWidth(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_WIDTH_OFFSET);
-}
-
 uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite) {
 	return sprite == NULL ? 0
 						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
 											SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteColorKey(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_COLOR_KEY_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteGroupId(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_GROUP_ID_OFFSET);
-}
-
-uint16_t SpriteResource_GetSpriteId(const Sprite* sprite) {
-	return sprite == NULL
-			   ? 0
-			   : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_ID_OFFSET);
-}
-
-uint32_t SpriteResource_GetSpritePixelDataSize(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU32Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_PIXEL_DATA_SIZE_OFFSET);
 }
 
 const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite) {
@@ -509,43 +473,6 @@ unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite) {
 	return sprite == NULL ? NULL
 						  : SpriteResource_GetMutableSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_HEADER_SIZE;
 }
-
-const unsigned char* SpriteResource_GetSpritePalette16(const Sprite* sprite) {
-	const unsigned char* payload;
-	uint32_t paletteOffset;
-
-	if (sprite == NULL) {
-		return NULL;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	paletteOffset = Aeron_ReadU32Le(payload + SPRITE_RESOURCE_PAYLOAD_PALETTE16_OFFSET_OFFSET);
-	return payload + paletteOffset;
-}
-
-int16_t SpriteResource_GetSpriteAnchorX(const Sprite* sprite) {
-	const unsigned char* payload;
-
-	if (sprite == NULL) {
-		return 0;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_X_OFFSET);
-}
-
-int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite) {
-	const unsigned char* payload;
-
-	if (sprite == NULL) {
-		return 0;
-	}
-
-	payload = SpriteResource_GetSpritePayload(sprite);
-	return (int16_t)Aeron_ReadU16Le(payload + SPRITE_RESOURCE_PAYLOAD_ANCHOR_Y_OFFSET);
-}
-
-void SpriteResource_SetPixelFormat555(int enabled) { g_spriteResourceUsePixelFormat555 = enabled != 0; }
 
 // FUNCTION: XWA 0x4CD390
 int SpriteResource_LoadCatalog(char* listFile) {
@@ -1388,42 +1315,4 @@ uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId) {
 	}
 
 	return spriteCount;
-}
-
-/* Port-side helper (not in the original binary): enumerate the actual
- * sprite ids of a group's index. Ids are NOT dense — frontend atlas
- * resources use structured base offsets (4002, 5002, ...) — so tools
- * must walk the index rather than assume 0..count-1. Loads the group
- * when needed; returns the id count written (capped at max_ids). */
-int SpriteResource_GetGroupSpriteIds(int16_t groupId, uint16_t* out_ids, int max_ids) {
-	int i;
-	SpriteGroup* group = NULL;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == groupId) {
-			group = &g_spriteGroups[i];
-			break;
-		}
-	}
-	if (group == NULL) {
-		int16_t loaded = SpriteResource_LoadGroup(groupId);
-		if (loaded < 0 || loaded >= SPRITE_RESOURCE_MAX_GROUPS) {
-			return 0;
-		}
-		group = &g_spriteGroups[loaded];
-	}
-
-	if (out_ids == NULL || max_ids <= 0) {
-		return 0;
-	}
-	{
-		int count = group->spriteCount;
-		if (count > max_ids) {
-			count = max_ids;
-		}
-		for (i = 0; i < count; ++i) {
-			out_ids[i] = SpriteResource_GetIndexSpriteId(group, i);
-		}
-		return count;
-	}
 }

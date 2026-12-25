@@ -825,38 +825,6 @@ MeshClipFlags RenderScene_ComputeMeshDescriptorClipFlags(SceneMesh* mesh) {
 	return (MeshClipFlags)g_meshClipCornerOutcodes[0];
 }
 
-void RenderScene_SetMeshGapInt(SceneMesh* mesh, int offset, intptr_t value) {
-	mesh->nodeFlags[offset / (int)sizeof(mesh->nodeFlags[0])] = (int)value;
-}
-
-void RenderScene_ApplyRotationScale(SceneMesh* mesh, Vec3f* pivot, Vec3f* axis, float angle) {
-	Matrix3x3 rotMatrix;
-	float axisAngle[4];
-
-	mesh->pos.x -= pivot->x;
-	mesh->pos.y -= pivot->y;
-	mesh->pos.z -= pivot->z;
-	mesh->viewPos.x += Math3D_RotateVec3X(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.y += Math3D_RotateVec3Y(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.z += Math3D_RotateVec3Z(pivot, (Matrix3x3*)mesh->viewOrient);
-
-	axisAngle[0] = axis->x * 0.000030517578f;
-	axisAngle[1] = axis->y * 0.000030517578f;
-	axisAngle[2] = axis->z * 0.000030517578f;
-	axisAngle[3] = angle;
-	Math3D_BuildAxisAngleMatrix(&rotMatrix, axisAngle);
-	Math3D_MulMatrix3x3((Matrix3x3*)mesh->orient, &rotMatrix);
-	Math3D_RotateVec3(&mesh->pos, &rotMatrix);
-	Math3D_MulMatrix3x3T((Matrix3x3*)mesh->viewOrient, &rotMatrix);
-
-	mesh->pos.x += pivot->x;
-	mesh->pos.y += pivot->y;
-	mesh->pos.z += pivot->z;
-	mesh->viewPos.x -= Math3D_RotateVec3X(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.y -= Math3D_RotateVec3Y(pivot, (Matrix3x3*)mesh->viewOrient);
-	mesh->viewPos.z -= Math3D_RotateVec3Z(pivot, (Matrix3x3*)mesh->viewOrient);
-}
-
 // FUNCTION: XWA 0x482000
 void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneMesh* mesh) {
 	OptimizedPolyObject* curModel;

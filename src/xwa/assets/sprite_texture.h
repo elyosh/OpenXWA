@@ -55,8 +55,6 @@ void SpriteTexture_BuildPalette16FromRGB24(const uint8_t* colorTable24, unsigned
 void SpriteTexture_DownsampleMip24(const uint8_t* rows, uint16_t width, uint16_t height,
 								   const uint8_t* colorTable24, uint16_t shift, uint32_t* outRGBA);
 
-void SpriteTexture_FreeTexLevelImages(TexLevel* texLevels, uint16_t levelCount);
-
 #ifdef __cplusplus
 }
 #endif

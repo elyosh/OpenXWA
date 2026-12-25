@@ -40,12 +40,9 @@ extern const uint8_t g_aiUnderAttackSideRearManeuverChoices[8];
 
 uint8_t* pai_getplandataptrbyname(const char* planName);
 void pai_SetFlightGroupFormation(int flightGroupIdx, int formationType, int separation);
-int16_t pai_FindMothershipObjectAnyRegion(int16_t mothershipFlightGroupIdx);
-bool pai_IsStaticBoardingPlanId(uint16_t planId);
 
 // AI trace (debug instrumentation; see pai.c). Retained, OFF by default; set
 // g_paiTrace = 1 to enable runtime tracing of a flight group's AI state machine.
 extern int g_paiTrace;
-void pai_TraceManeuverTick(char maneuverResult);
 
 #endif

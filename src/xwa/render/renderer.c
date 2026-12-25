@@ -1161,22 +1161,6 @@ char std3D_SetMipmapFilter(char filterType) {
 #pragma optimize("", on)
 #endif
 
-void Renderer_InitHardwareMaxQualitySettings(void) {
-	/* Port replacement for the config-to-render-global setup in Flight_Main @
-	   0x50AC9A..0x50AEFF, fixed to the highest-quality hardware profile. */
-	g_useHardware3D = 1;
-	g_bilinearEnabled = 1;
-	g_hwMipmapFilter = std3D_SetMipmapFilter(2);
-	g_lodDistanceScale = 0.4f;
-	g_mipLodScale = 0.94736844f;
-	g_keepFullResTextures = 2;
-	g_localLightsLevel = 2;
-	g_specularEnabled = 1;
-	g_dirLightingEnabled = 1;
-	g_forcedLodLevel = 0;
-	Renderer_InitD3DRenderStatePresets();
-}
-
 void Renderer_InitFrontendHardwareSettings(void) {
 	/* Original frontend render globals before Flight_Main applies flight graphics config. */
 	g_useHardware3D = 1;

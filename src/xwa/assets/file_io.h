@@ -50,7 +50,6 @@ int File_Close(XwaFile* stream);
 int File_Seek(XwaFile* stream, int offset, int16_t origin);
 int File_Tell(XwaFile* stream);
 int File_GetSize(XwaFile* stream);
-int File_Flush(XwaFile* stream);
 int File_Glob(AeronVfsRoot root, const char* wildcard, uint32_t flags, FileGlobCallback callback,
 			  void* userdata);
 int File_Remove(AeronVfsRoot root, const char* fileName);

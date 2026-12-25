@@ -155,8 +155,6 @@ extern const uint8_t g_flightCharToColorLut[32];
 
 void RenderScene_EnsureMeshBatches(void);
 int RenderScene_AppendMeshFacesNoCull(SceneMesh* mesh);
-void RenderScene_SetMeshGapInt(SceneMesh* mesh, int offset, intptr_t value);
-void RenderScene_ApplyRotationScale(SceneMesh* mesh, Vec3f* pivot, Vec3f* axis, float angle);
 int sw3d_ProjectPreviewVisibleFaceVertices(SceneMesh* mesh);
 
 void LensFlare_InitQueue(void);

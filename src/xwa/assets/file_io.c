@@ -178,8 +178,6 @@ int File_Tell(XwaFile* stream) {
 // FUNCTION: XWA 0x52AE20
 int File_GetSize(XwaFile* stream) { return (int)AeronVfs_GetSize(stream); }
 
-int File_Flush(XwaFile* stream) { return AeronVfs_Flush(stream) ? 0 : -1; }
-
 int File_Glob(AeronVfsRoot root, const char* wildcard, uint32_t flags, FileGlobCallback callback,
 			  void* userdata) {
 	char directory[512];

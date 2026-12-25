@@ -1213,16 +1213,3 @@ void SpriteTexture_DownsampleMip24(const uint8_t* rows, uint16_t width, uint16_t
 
 	Memory_FreeTagged(SPRITE_TEXTURE_MIP_SCRATCH_TAG, scratch);
 }
-
-void SpriteTexture_FreeTexLevelImages(TexLevel* texLevels, uint16_t levelCount) {
-	uint16_t i;
-
-	if (texLevels == NULL) {
-		return;
-	}
-
-	for (i = 0; i < levelCount; ++i) {
-		free(texLevels[i].image);
-		texLevels[i].image = NULL;
-	}
-}

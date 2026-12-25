@@ -86,24 +86,9 @@ int16_t SpriteResource_UnloadGroup(int16_t groupId);
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId);
 void* SpriteResource_GetRowData(Sprite* sprite);
 uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId);
-/* Port-side helper: the group's actual sprite ids (NOT dense; frontend
- * atlas bases like 4002 appear). Loads the group when needed. */
-int SpriteResource_GetGroupSpriteIds(int16_t groupId, uint16_t* out_ids, int max_ids);
-
-uint16_t SpriteResource_GetSpriteType(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteWidth(const Sprite* sprite);
 uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteColorKey(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteGroupId(const Sprite* sprite);
-uint16_t SpriteResource_GetSpriteId(const Sprite* sprite);
-uint32_t SpriteResource_GetSpritePixelDataSize(const Sprite* sprite);
 const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite);
 unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite);
-const unsigned char* SpriteResource_GetSpritePalette16(const Sprite* sprite);
-int16_t SpriteResource_GetSpriteAnchorX(const Sprite* sprite);
-int16_t SpriteResource_GetSpriteAnchorY(const Sprite* sprite);
-
-void SpriteResource_SetPixelFormat555(int enabled);
 
 #ifdef __cplusplus
 }
