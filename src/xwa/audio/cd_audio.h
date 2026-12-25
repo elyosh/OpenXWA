@@ -21,6 +21,7 @@ typedef enum CDAudioSuspendState {
 int CDAudio_PlayTrackFromTime(unsigned int trackNumber, unsigned int startMinute, unsigned int startSecond);
 #endif
 int CDAudio_CloseDevice(void);
+int CDAudio_EnableLoopCurrentTrack(void);
 int CDAudio_SuspendPlayback(void);
 int CDAudio_RequestResumePlayback(void);
 

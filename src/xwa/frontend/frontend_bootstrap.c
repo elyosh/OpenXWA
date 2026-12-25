@@ -1,5 +1,6 @@
 #include "xwa/frontend/frontend_bootstrap.h"
 
+#include "xwa/audio/cd_audio.h"
 #include "xwa/frontend/concourse.h"
 #include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_display.h"
@@ -75,6 +76,7 @@ int FrontendBootstrap_LoadResources(int frameCounter) {
 
 	FrontendText_ResetGlyphScratch();
 	Frontend_LoadResources();
+	CDAudio_EnableLoopCurrentTrack();
 	return 0;
 }
 
