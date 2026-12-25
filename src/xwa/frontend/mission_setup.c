@@ -1443,7 +1443,7 @@ int MissionSetup_RebuildCombatSimSlotsFromFrontendMission(void) {
 		int fgIdx;
 
 		for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
-			g_combatSimSlots[slotIdx].fgIndex = UINT16_MAX;
+			g_combatSimSlots[slotIdx].fgIndex = -1;
 		}
 
 		fgIdx = 0;
@@ -3309,7 +3309,7 @@ int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter) {
 	spacingBudget = rect.bottom - rect.top - 7;
 	totalSlotTextHeight = 0;
 	for (slotIdx = 0; slotIdx < 16; ++slotIdx) {
-		if (g_combatSimSlots[slotIdx].fgIndex != 0xffff) {
+		if (g_combatSimSlots[slotIdx].fgIndex != -1) {
 			totalSlotTextHeight += 14;
 		}
 	}
@@ -4373,7 +4373,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 	panelContentHeight = panelRect.bottom - panelRect.top - 7;
 	totalSlotTextHeight = 0;
 	for (index = 0; index < 16; ++index) {
-		if (g_combatSimSlots[index].fgIndex != 0xffff) {
+		if (g_combatSimSlots[index].fgIndex != -1) {
 			totalSlotTextHeight += 14;
 		}
 	}
@@ -5418,7 +5418,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 				} else {
 					scanIdx = 15;
 				}
-			} while (g_combatSimSlots[scanIdx].fgIndex == 0xffff);
+			} while (g_combatSimSlots[scanIdx].fgIndex == -1);
 
 			g_selectedCombatSimSlotIdx = scanIdx;
 			MissionSetup_SyncSlotLoadoutSelection(scanIdx);
@@ -5473,7 +5473,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 				if (++scanIdx >= 16) {
 					scanIdx = 0;
 				}
-			} while (g_combatSimSlots[scanIdx].fgIndex == 0xffff);
+			} while (g_combatSimSlots[scanIdx].fgIndex == -1);
 
 			g_selectedCombatSimSlotIdx = scanIdx;
 			MissionSetup_SyncSlotLoadoutSelection(scanIdx);
