@@ -17,6 +17,7 @@
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/briefing_room.h"
 #include "xwa/frontend/combat_sim_menu.h"
 #include "xwa/frontend/family_transport_room.h"

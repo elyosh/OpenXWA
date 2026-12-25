@@ -3,6 +3,7 @@
 
 #include "xwa/assets/object_type.h"
 #include "xwa/config/game_config.h"
+#include "xwa/flight/ai/pai.h"
 #include "xwa/flight/object/object.h"
 
 #include <stdint.h>
@@ -11,6 +12,8 @@
 extern "C" {
 #endif
 
+extern int g_filmFeatureEnabled;
+extern const uint16_t g_planReportMessageIdByPlanId[PAI_PLAN_REPORT_MESSAGE_COUNT];
 extern uint16_t g_targetAngleScore;
 
 void Flight_UpdateEntity(unsigned int playerIdx);

@@ -5,6 +5,7 @@
 #endif
 
 #include "xwa/config/game_config.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/concourse.h"
 #include "xwa/frontend/film_room.h"
 #include "xwa/frontend/frontend_color.h"

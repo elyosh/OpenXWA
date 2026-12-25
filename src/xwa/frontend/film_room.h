@@ -13,7 +13,6 @@ typedef enum FilmRoomPendingAction {
 	FILM_ROOM_ACTION_PLAY_SELECTED_FILM = 2,
 } FilmRoomPendingAction;
 
-extern int g_filmFeatureEnabled;
 extern int g_filmRoomListScrollOffset;
 extern FilmRoomPendingAction g_filmRoomPendingAction;
 extern int g_filmRoomSelectedFilmIndex;
