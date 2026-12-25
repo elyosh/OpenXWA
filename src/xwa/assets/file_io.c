@@ -25,7 +25,7 @@ XwaFile* g_stream = NULL;
 // GLOBAL: XWA 0x7B7000
 int16_t g_fileReadAbortFlag = 0;
 
-static AeronVfs* g_fileVfs;
+AeronVfs* g_fileVfs;
 int g_fileFatalErrorPending;
 int g_fileFatalExitCode;
 AeronVfsRoot g_lastOpenedFileRoot;
@@ -92,8 +92,6 @@ static int File_SplitWildcard(const char* wildcard, char* directory, size_t dire
 	*pattern = lastSlash + 1;
 	return **pattern != '\0';
 }
-
-void File_SetVfs(AeronVfs* vfs) { g_fileVfs = vfs; }
 
 #ifdef XWA_MODERN
 // FUNCTION: XWA 0x52AD30
@@ -199,18 +197,6 @@ int File_Remove(AeronVfsRoot root, const char* fileName) {
 	return AeronVfs_Remove(g_fileVfs, root, fileName) ? 0 : -1;
 }
 
-int File_Rename(AeronVfsRoot root, const char* oldFileName, const char* newFileName) {
-	if (g_fileVfs == NULL || oldFileName == NULL || newFileName == NULL) {
-		return -1;
-	}
-
-	return AeronVfs_Rename(g_fileVfs, root, oldFileName, newFileName) ? 0 : -1;
-}
-
-int File_HasFatalError(void) { return g_fileFatalErrorPending; }
-
-int File_GetFatalExitCode(void) { return g_fileFatalExitCode; }
-
 // FUNCTION: XWA 0x52B100
 char File_GetCdDriveLetter(void) { return g_frontState.cdDriveLetter; }
 
@@ -300,14 +286,6 @@ int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count) {
 	writeFailed = fwrite(buffer, 1, count, stream) != count;
 	return writeFailed == 0;
 #endif
-}
-
-size_t File_WritePartial(XwaFile* stream, const void* buffer, size_t count) {
-	size_t bytesWritten;
-
-	bytesWritten = 0;
-	AeronVfs_Write(stream, buffer, count, &bytesWritten);
-	return bytesWritten;
 }
 
 // FUNCTION: XWA 0x52AFE0

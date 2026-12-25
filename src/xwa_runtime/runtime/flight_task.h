@@ -37,6 +37,11 @@ int XwaFlightTask_IsComplete(void);
  * the minimum loading-screen time. The task runs no frames during this time,
  * and presentation keeps showing the last loading image. */
 int XwaFlightTask_IsHoldingLoadingScreen(void);
+int XwaFlightTask_AreFrontendSurfacesAttached(void);
+/* Called by Hangar_EnterCraft where the original runs its ready loop. The task runs the loop instead, one
+ * frame per tick. */
+void XwaFlightTask_RequestHangarReadyLoop(void);
+void XwaFlightTask_FreeSurfaces(void);
 int XwaFlightTask_GetResult(void);
 uint64_t XwaFlightTask_NextWakeDelayUs(void);
 /* The number of flight frames that the task ran in this session. */

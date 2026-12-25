@@ -106,10 +106,7 @@ void Hangar_RenderScene(void);
 void Hangar_RenderFourStepCameraTransition(void);
 void Hangar_LaunchPlayerCraft(void);
 int Hangar_UpdateLaunch(int dtMs);
-int Hangar_BeginEnterCraft(uint16_t fromObjIdx);
 #ifdef XWA_MODERN
-/* Consume a request to resume the original ready loop from the host task. */
-int Hangar_TakeReadyLoopRequest(void);
 /* Complete a pending nonblocking options modal before hangar timing resumes. */
 int Hangar_ContinueOptionsModal(void);
 /* Starts the hangar's high-rate cadence again, and reads the crane's and

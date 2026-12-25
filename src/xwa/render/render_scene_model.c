@@ -632,9 +632,6 @@ void RenderScene_DrawMesh(SceneMesh* mesh) {
 			if (queuedMesh->alphaFlag) {
 				int vertexCount;
 
-#ifdef XWA_MODERN
-				RenderScene_EnsureMeshBatches();
-#endif
 				vertexCount = g_meshDeferredBatch->vertexCount;
 				if (vertexCount != 0) {
 					int visFaceCount;

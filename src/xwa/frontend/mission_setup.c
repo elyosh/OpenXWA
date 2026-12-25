@@ -186,48 +186,6 @@ int g_cachedCraftTechStatsCount;
 // GLOBAL: XWA 0x603168
 const char* g_campaignDirNames[6] = { "missions", "melee", "combat", "skirmish", "missions", "missions" };
 
-static void MissionSetup_TrimTrailingLineBreak(char* text) {
-	size_t length;
-
-	length = strlen(text);
-	if (length != 0 && text[length - 1] == '\n') {
-		text[length - 1] = '\0';
-	}
-}
-
-static void MissionSetup_CopyResolvedLine(char* dst, const char* src) {
-	strcpy(dst, Linez_ResolveString((char*)src));
-	MissionSetup_TrimTrailingLineBreak(dst);
-}
-
-static void MissionSetup_ConvertBracketControlCodes(char* text) {
-	int pos;
-	int closePos;
-
-	pos = 1;
-	do {
-		if (text[pos - 1] == '[') {
-			text[pos - 1] = 6;
-			closePos = pos;
-			if (pos < MISSION_TEXT_BUFFER_SIZE) {
-				while (text[closePos] != ']') {
-					if (++closePos >= MISSION_TEXT_BUFFER_SIZE) {
-						goto next_char;
-					}
-				}
-
-				text[closePos] = closePos + 1 < MISSION_TEXT_BUFFER_SIZE ? text[closePos + 1] : '\0';
-				if (closePos + 1 < MISSION_TEXT_BUFFER_SIZE) {
-					text[closePos + 1] = 1;
-				}
-			}
-		}
-
-	next_char:
-		++pos;
-	} while (pos - 1 < MISSION_TEXT_BUFFER_SIZE);
-}
-
 static __inline int MissionSetup_FindRosterIndexByPlayerId(int playerId) {
 	int rosterIdx;
 
@@ -893,11 +851,7 @@ int MissionSetup_CountMissionListEntries(void* stream) {
 		}
 #endif
 		if (buffer[0] != '/' || buffer[1] != '/') {
-#ifdef XWA_MODERN
-			MissionSetup_CopyResolvedLine(g_frontendScratchBuffer, buffer);
-#else
 			strcpy(g_frontendScratchBuffer, Linez_ResolveString(buffer));
-#endif
 			if (g_frontendScratchBuffer[0] == '[') {
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 				strcpy(currentSectionName, &g_frontendScratchBuffer[1]);
@@ -1074,14 +1028,10 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 					}
 				} while (buffer[0] == '/' && buffer[1] == '/');
 
-#ifdef XWA_MODERN
-				MissionSetup_CopyResolvedLine(g_frontendScratchBuffer, buffer);
-#else
 				strcpy(g_frontendScratchBuffer, Linez_ResolveString(buffer));
 				if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
 					g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 				}
-#endif
 				if (g_frontendScratchBuffer[0] != '[') {
 					break;
 				}
@@ -1104,14 +1054,10 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 				return;
 			}
 
-#ifdef XWA_MODERN
-			MissionSetup_CopyResolvedLine(g_frontendScratchBuffer, buffer);
-#else
 			strcpy(g_frontendScratchBuffer, Linez_ResolveString(buffer));
 			if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 			}
-#endif
 			{
 				unsigned int lowercaseIdx;
 
@@ -1149,14 +1095,10 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 				return;
 			}
 
-#ifdef XWA_MODERN
-			MissionSetup_CopyResolvedLine(g_frontendScratchBuffer, buffer);
-#else
 			strcpy(g_frontendScratchBuffer, Linez_ResolveString(buffer));
 			if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 			}
-#endif
 			strcpy(g_missionList[entryIdx].description, g_frontendScratchBuffer);
 
 			++entryIdx;
@@ -7355,14 +7297,10 @@ void MissionSetup_BuildBriefingText(char* outText) {
 	int segmentPos;
 	int segmentIdx;
 	int copyIdx;
-#ifndef XWA_MODERN
 	int controlPos;
 	int closePos;
-#endif
 	char ch;
-#ifndef XWA_MODERN
 	char replacementChar;
-#endif
 	char missionBaseName[128];
 	char textTailBuffer[MISSION_TEXT_BUFFER_SIZE];
 	char segmentSource[MISSION_TEXT_BUFFER_SIZE];
@@ -7477,9 +7415,6 @@ void MissionSetup_BuildBriefingText(char* outText) {
 		}
 	}
 
-#ifdef XWA_MODERN
-	MissionSetup_ConvertBracketControlCodes(outText);
-#else
 	controlPos = 1;
 	do {
 		if (outText[controlPos - 1] == '[') {
@@ -7501,7 +7436,6 @@ void MissionSetup_BuildBriefingText(char* outText) {
 
 		++controlPos;
 	} while (controlPos - 1 < MISSION_TEXT_BUFFER_SIZE);
-#endif
 	File_Close(missionFile);
 }
 

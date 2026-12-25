@@ -93,47 +93,6 @@ void ImWriteBE32(unsigned char* p, int value) {
 	*p++ = (unsigned char)(value & 0xff);
 }
 
-static __inline unsigned int ImReadLE16(const char* p) {
-#ifndef XWA_MODERN
-	return *(const unsigned short*)p;
-#else
-	const unsigned char* u;
-
-	u = (const unsigned char*)p;
-	return (unsigned int)u[0] | ((unsigned int)u[1] << 8);
-#endif
-}
-
-static __inline unsigned int ImReadLE32(const char* p) {
-#ifndef XWA_MODERN
-	return *(const unsigned int*)p;
-#else
-	const unsigned char* u;
-
-	u = (const unsigned char*)p;
-	return (unsigned int)u[0] | ((unsigned int)u[1] << 8) | ((unsigned int)u[2] << 16) |
-		   ((unsigned int)u[3] << 24);
-#endif
-}
-
-static __inline unsigned int ImReadHeaderBE16(const char* p) {
-#ifndef XWA_MODERN
-	return (((int)*(const unsigned short*)p & 0xff) << 8) | ((int)*(const unsigned short*)p >> 8);
-#else
-	return ((unsigned int)(unsigned char)p[0] << 8) | (unsigned int)(unsigned char)p[1];
-#endif
-}
-
-static __inline int ImReadHeaderBE32(const char* p) {
-#ifndef XWA_MODERN
-	return (int)((*(const unsigned int*)p >> 24) | ((*(const unsigned int*)p >> 8) & 0xff00u) |
-				 ((*(const unsigned int*)p & 0xff00u) << 8) | (*(const unsigned int*)p << 24));
-#else
-	return (int)(((unsigned int)(unsigned char)p[0] << 24) | ((unsigned int)(unsigned char)p[1] << 16) |
-				 ((unsigned int)(unsigned char)p[2] << 8) | (unsigned int)(unsigned char)p[3]);
-#endif
-}
-
 #if defined(_MSC_VER)
 #pragma pack(push, 1)
 #define IM_SOUND_PACKED
@@ -246,19 +205,11 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 	if (memcmp(src, "MCMP", 4u) == 0) {
 		int mcmpSize;
 
-#ifndef XWA_MODERN
 		mcmpSize = (((int)((const ImMcmpHeader*)src)->blockCount & 0xff) << 8) |
 				   ((int)((const ImMcmpHeader*)src)->blockCount >> 8);
-#else
-		mcmpSize = (int)ImReadHeaderBE16(src + 4);
-#endif
 		src += 9 * mcmpSize + 6;
-#ifndef XWA_MODERN
 		mcmpSize = (((int)((const unsigned short*)src)[0] & 0xff) << 8) |
 				   ((int)((const unsigned short*)src)[0] >> 8);
-#else
-		mcmpSize = (int)ImReadHeaderBE16(src);
-#endif
 		src += mcmpSize + 2;
 		insideMcmp = 1;
 	}
@@ -271,46 +222,22 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 			*pFormat = 6;
 		}
 		if (pSampleRate) {
-#ifndef XWA_MODERN
 			*pSampleRate = ((const ImIndySoundHeader*)src)->sampleRate;
-#else
-			*pSampleRate = (int)ImReadLE32(src + 6);
-#endif
 		}
 		if (pBitsPerSample) {
-#ifndef XWA_MODERN
 			*pBitsPerSample = ((const ImIndySoundHeader*)src)->bitsPerSample;
-#else
-			*pBitsPerSample = (int)ImReadLE32(src + 10);
-#endif
 		}
 		if (pChannels) {
-#ifndef XWA_MODERN
 			*pChannels = ((const ImIndySoundHeader*)src)->channels;
-#else
-			*pChannels = (int)ImReadLE32(src + 14);
-#endif
 		}
 		if (pField6) {
-#ifndef XWA_MODERN
 			*pField6 = ((const ImIndySoundHeader*)src)->dataSize;
-#else
-			*pField6 = (int)ImReadLE32(src + 18);
-#endif
 		}
 		if (pDataSize) {
-#ifndef XWA_MODERN
 			*pDataSize = ((const ImIndySoundHeader*)src)->dataSize;
-#else
-			*pDataSize = (int)ImReadLE32(src + 18);
-#endif
 		}
 		if (pSyncData && pSyncSize) {
-#ifndef XWA_MODERN
 			syncSize = ((const ImIndySoundHeader*)src)->syncSize;
-#else
-			syncSize = (int)ImReadLE32(src + 22);
-#endif
 			*pSyncSize = syncSize;
 			if (*pSyncSize) {
 				*pSyncData = src + 26;
@@ -322,19 +249,11 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 	} else if (memcmp(src, "RIFF", 4u) == 0) {
 		char* riffEnd;
 
-#ifndef XWA_MODERN
 		riffEnd = src + ((const ImLittleEndianChunk*)src)->size + 8;
-#else
-		riffEnd = src + ImReadLE32(src + 4) + 8;
-#endif
 		if (memcmp(src + 8, "WAVEfmt ", 8u) != 0) {
 			return NULL;
 		}
-#ifndef XWA_MODERN
 		if (((const ImWaveFormatChunk*)(src + 16))->formatTag != 1) {
-#else
-		if (ImReadLE16(src + 20) != 1) {
-#endif
 			return NULL;
 		}
 		{
@@ -348,31 +267,15 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 				}
 			}
 			src += 16;
-#ifndef XWA_MODERN
 			chunkSize = ((const ImWaveFormatChunk*)src)->size;
-#else
-			chunkSize = (int)ImReadLE32(src);
-#endif
 			if (pSampleRate) {
-#ifndef XWA_MODERN
 				*pSampleRate = ((const ImWaveFormatChunk*)src)->sampleRate;
-#else
-				*pSampleRate = (int)ImReadLE32(src + 8);
-#endif
 			}
 			if (pBitsPerSample) {
-#ifndef XWA_MODERN
 				*pBitsPerSample = ((const ImWaveFormatChunk*)src)->bitsPerSample;
-#else
-				*pBitsPerSample = (short)ImReadLE16(src + 18);
-#endif
 			}
 			if (pChannels) {
-#ifndef XWA_MODERN
 				*pChannels = ((const ImWaveFormatChunk*)src)->channels;
-#else
-				*pChannels = (short)ImReadLE16(src + 6);
-#endif
 			}
 			if (pField6) {
 				*pField6 = 1;
@@ -380,11 +283,7 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 
 			do {
 				src += chunkSize + 8;
-#ifndef XWA_MODERN
 				chunkSize = ((const ImLittleEndianChunk*)(src - 4))->size;
-#else
-				chunkSize = (int)ImReadLE32(src);
-#endif
 				if (memcmp(src - 4, "sync", 4u) == 0 && pSyncData && pSyncSize) {
 					*pSyncData = src + 4;
 					*pSyncSize = chunkSize;
@@ -402,14 +301,10 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 	} else if (memcmp(src, "iMUS", 4u) == 0) {
 		int formatLength;
 
-#ifndef XWA_MODERN
 		formatLength = (int)((((const ImImusHeader*)src)->formatLength >> 24) |
 							 ((((const ImImusHeader*)src)->formatLength >> 8) & 0xff00u) |
 							 ((((const ImImusHeader*)src)->formatLength & 0xff00u) << 8) |
 							 (((const ImImusHeader*)src)->formatLength << 24));
-#else
-		formatLength = ImReadHeaderBE32(src + 12);
-#endif
 		if (memcmp(src + 16, "FRMT", 4u) != 0) {
 			return NULL;
 		}
@@ -423,48 +318,32 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 		}
 		src += 32;
 		if (pBitsPerSample) {
-#ifndef XWA_MODERN
 			*pBitsPerSample = (int)((((const ImImusFormat*)src)->bitsPerSample >> 24) |
 									((((const ImImusFormat*)src)->bitsPerSample >> 8) & 0xff00u) |
 									((((const ImImusFormat*)src)->bitsPerSample & 0xff00u) << 8) |
 									(((const ImImusFormat*)src)->bitsPerSample << 24));
-#else
-			*pBitsPerSample = ImReadHeaderBE32(src);
-#endif
 		}
 		if (pSampleRate) {
-#ifndef XWA_MODERN
 			*pSampleRate = (int)((((const ImImusFormat*)src)->sampleRate >> 24) |
 								 ((((const ImImusFormat*)src)->sampleRate >> 8) & 0xff00u) |
 								 ((((const ImImusFormat*)src)->sampleRate & 0xff00u) << 8) |
 								 (((const ImImusFormat*)src)->sampleRate << 24));
-#else
-			*pSampleRate = ImReadHeaderBE32(src + 4);
-#endif
 		}
 		if (pChannels) {
-#ifndef XWA_MODERN
 			*pChannels = (int)((((const ImImusFormat*)src)->channels >> 24) |
 							   ((((const ImImusFormat*)src)->channels >> 8) & 0xff00u) |
 							   ((((const ImImusFormat*)src)->channels & 0xff00u) << 8) |
 							   (((const ImImusFormat*)src)->channels << 24));
-#else
-			*pChannels = ImReadHeaderBE32(src + 8);
-#endif
 		}
 		if (pField6) {
 			*pField6 = 1;
 		}
 		if (pDataSize) {
-#ifndef XWA_MODERN
 			*pDataSize =
 				(int)(((const ImBigEndianValue*)(src + formatLength - 12))->value >> 24 |
 					  ((((const ImBigEndianValue*)(src + formatLength - 12))->value >> 8) & 0xff00u) |
 					  ((((const ImBigEndianValue*)(src + formatLength - 12))->value & 0xff00u) << 8) |
 					  (((const ImBigEndianValue*)(src + formatLength - 12))->value << 24));
-#else
-			*pDataSize = ImReadHeaderBE32(src + formatLength - 12);
-#endif
 		}
 		return src + formatLength - 8;
 	} else if (insideMcmp) {
@@ -472,16 +351,12 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 	} else if (memcmp(src, "FORM", 4u) == 0) {
 		char* formEnd;
 
-#ifndef XWA_MODERN
 		formEnd = src +
 				  (int)((((const ImBigEndianChunk*)src)->size >> 24) |
 						((((const ImBigEndianChunk*)src)->size >> 8) & 0xff00u) |
 						((((const ImBigEndianChunk*)src)->size & 0xff00u) << 8) |
 						(((const ImBigEndianChunk*)src)->size << 24)) +
 				  8;
-#else
-		formEnd = src + ImReadHeaderBE32(src + 4) + 8;
-#endif
 		if (memcmp(src + 8, "AIFFCOMM", 8u) != 0) {
 			return NULL;
 		}
@@ -492,14 +367,10 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 				*pFormat = 5;
 			}
 			src += 16;
-#ifndef XWA_MODERN
 			aiffChunkSize = (int)((((const ImAiffCommonChunk*)src)->size >> 24) |
 								  ((((const ImAiffCommonChunk*)src)->size >> 8) & 0xff00u) |
 								  ((((const ImAiffCommonChunk*)src)->size & 0xff00u) << 8) |
 								  (((const ImAiffCommonChunk*)src)->size << 24));
-#else
-			aiffChunkSize = ImReadHeaderBE32(src);
-#endif
 			if (pSampleRate) {
 				int sampleRate;
 
@@ -522,14 +393,10 @@ char* ImParseSoundHeader(char* src, int* pFormat, int* pSampleRate, int* pBitsPe
 
 			do {
 				src += aiffChunkSize + 8;
-#ifndef XWA_MODERN
 				aiffChunkSize = (int)((((const ImBigEndianValue*)src)->value >> 24) |
 									  ((((const ImBigEndianValue*)src)->value >> 8) & 0xff00u) |
 									  ((((const ImBigEndianValue*)src)->value & 0xff00u) << 8) |
 									  (((const ImBigEndianValue*)src)->value << 24));
-#else
-				aiffChunkSize = ImReadHeaderBE32(src);
-#endif
 			} while (src < formEnd && memcmp(src - 4, "SSND", 4u) != 0);
 
 			if (src < formEnd) {

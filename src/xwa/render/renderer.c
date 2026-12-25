@@ -1161,19 +1161,6 @@ char std3D_SetMipmapFilter(char filterType) {
 #pragma optimize("", on)
 #endif
 
-void Renderer_InitFrontendHardwareSettings(void) {
-	/* Original frontend render globals before Flight_Main applies flight graphics config. */
-	g_useHardware3D = 1;
-	g_bilinearEnabled = 1;
-	g_hwMipmapFilter = std3D_SetMipmapFilter(2);
-	g_keepFullResTextures = 1;
-	g_localLightsLevel = 1;
-	g_specularEnabled = 1;
-	g_dirLightingEnabled = 1;
-	g_forcedLodLevel = 0;
-	Renderer_InitD3DRenderStatePresets();
-}
-
 // FUNCTION: XWA 0x4531D0
 int16_t Renderer_CanUseBilinearFiltering(void) {
 	if (g_useHardware3D && g_pStd3DCurDevice) {

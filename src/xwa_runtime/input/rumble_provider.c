@@ -3,6 +3,8 @@
 #include "xwa_runtime/input/rumble_provider.h"
 
 #include "aeron/compat/host.h"
+#include "xwa/config/game_config.h"
+#include "xwa/input/forcefeedback.h"
 #include "xwa_runtime/input/controller_mapping.h"
 
 static int XwaRumble_HasRumble(void* user) {
@@ -27,4 +29,16 @@ void XwaRumble_RegisterProvider(void) {
 	provider.controller_instance_id = XwaRumble_ControllerInstanceId;
 	provider.rumble = XwaRumble_Rumble;
 	AeronCompat_SetRumbleProvider(&provider);
+}
+
+void XwaRumble_ReconfigureForceFeedback(void) {
+	const int was_initialized = g_directInputInterface != NULL || g_forceFeedbackDevice != NULL;
+
+	if (!was_initialized) {
+		return;
+	}
+	ForceFeedback_ShutdownDevice();
+	if (g_gameConfig.ffEnabled) {
+		ForceFeedback_Init();
+	}
 }

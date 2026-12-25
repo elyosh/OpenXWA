@@ -5,7 +5,6 @@
 #include "aeron/debug.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_cursor.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_state.h"
@@ -14,6 +13,7 @@
 #include "xwa_runtime/input/controller_mapping.h"
 #include "xwa_runtime/input/flight_controls.h"
 #include "xwa_runtime/input/keyboard_mapping.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/movie_task.h"
@@ -42,8 +42,8 @@ XwaKeyboardRoute XwaInput_ReconcileKeyboard(void) {
 	if (g_keyboardSuppressed || !input || !input->has_focus || XwaInput_IsCaptured() ||
 		Aeron_DebugUiVisible()) {
 		route = XWA_KEYBOARD_BLOCKED;
-	} else if (XwaFlightTask_IsActive() && !FlightLoading_AreFrontendSurfacesAttached() &&
-			   !XwaFlightTask_IsHoldingLoadingScreen() && !FlightDisplay_IsFrontendModalActive() &&
+	} else if (XwaFlightTask_IsActive() && !XwaFlightTask_AreFrontendSurfacesAttached() &&
+			   !XwaFlightTask_IsHoldingLoadingScreen() && !XwaFlightModal_IsActive() &&
 			   !XwaMovieTask_IsActive() && !XwaFlightPauseTask_IsActive() && (unsigned)g_localPlayer < 8 &&
 			   g_players[g_localPlayer].msgTypeId == 0 && !g_filmPlaybackMode) {
 		route = XWA_KEYBOARD_GAMEPLAY;

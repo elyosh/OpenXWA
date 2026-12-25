@@ -86,7 +86,6 @@ int16_t SpriteResource_UnloadGroup(int16_t groupId);
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId);
 void* SpriteResource_GetRowData(Sprite* sprite);
 uint16_t SpriteResource_GetGroupSpriteCount(int16_t groupId);
-uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite);
 const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite);
 unsigned char* SpriteResource_GetMutableSpritePayload(Sprite* sprite);
 

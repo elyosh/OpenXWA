@@ -1,16 +1,20 @@
 #ifndef XWA_INPUT_FORCEFEEDBACK_H
 #define XWA_INPUT_FORCEFEEDBACK_H
 
+#include "aeron/compat/dinput.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+extern IDirectInputA* g_directInputInterface;
+extern IDirectInputDevice2A* g_forceFeedbackDevice;
+
 uint8_t ForceFeedback_CheckDevice(void);
 int ForceFeedback_Init(void);
 void ForceFeedback_ShutdownDevice(void);
-void ForceFeedback_Reconfigure(void);
 unsigned int ForceFeedback_GetStrength(void);
 unsigned int ForceFeedback_GetCenteringStrength(void);
 uint8_t ForceFeedback_SetStrength(unsigned int strength);

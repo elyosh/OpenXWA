@@ -305,6 +305,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/warhead_lock.c
     src/xwa_runtime/models/ai_attack.c
     src/xwa_runtime/compat/bounded_text.c
+    src/xwa_runtime/compat/file_vfs.c
     src/xwa_runtime/compat/projectile_tables.c
     src/xwa_runtime/compat/rank_tables.c
     src/xwa_runtime/models/flight_config.c
@@ -331,7 +332,9 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/mission_art.c
     src/xwa_runtime/render/hud_target_marker.c
     src/xwa_runtime/runtime/flight_pause_task.c
+    src/xwa_runtime/runtime/flight_modal.c
     src/xwa_runtime/runtime/flight_task.c
+    src/xwa_runtime/runtime/frontend_launch.c
     src/xwa_runtime/runtime/frontend_task.c
     src/xwa_runtime/runtime/film_benchmark.c
     src/xwa_runtime/runtime/film_state.c

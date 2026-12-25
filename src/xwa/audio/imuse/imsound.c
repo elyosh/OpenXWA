@@ -149,62 +149,6 @@ int16_t g_imOutputStage[4096];
 // GLOBAL: XWA 0x7B0EF8
 uint32_t g_imDSLockBytes1;
 
-static void** ImComVtable(void* object) {
-	if (!object) {
-		return NULL;
-	}
-	return *(void***)object;
-}
-
-static int ImCallRelease(void* object) {
-	void** vtbl = ImComVtable(object);
-	if (!vtbl || !vtbl[2]) {
-		return 0;
-	}
-	return ((ImDSReleaseFn)vtbl[2])(object);
-}
-
-static int ImCallCreateSoundBuffer(void* directSound, const ImDSBufferDescCompat* desc, void** buffer) {
-	void** vtbl = ImComVtable(directSound);
-	if (!vtbl || !vtbl[3]) {
-		return -1;
-	}
-	return ((ImDSCreateSoundBufferFn)vtbl[3])(directSound, desc, buffer, NULL);
-}
-
-static int ImCallSetVolume(void* buffer, int volume) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[15]) {
-		return -1;
-	}
-	return ((ImDSSetVolumeFn)vtbl[15])(buffer, volume);
-}
-
-static int ImCallLock(void* buffer, ImDSDword offset, ImDSDword bytes, void** ptr1, ImDSDword* bytes1,
-					  void** ptr2, ImDSDword* bytes2, ImDSDword flags) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[11]) {
-		return -1;
-	}
-	return ((ImDSLockFn)vtbl[11])(buffer, offset, bytes, ptr1, bytes1, ptr2, bytes2, flags);
-}
-
-static int ImCallUnlock(void* buffer, void* ptr1, ImDSDword bytes1, void* ptr2, ImDSDword bytes2) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[19]) {
-		return -1;
-	}
-	return ((ImDSUnlockFn)vtbl[19])(buffer, ptr1, bytes1, ptr2, bytes2);
-}
-
-static int ImCallStop(void* buffer) {
-	void** vtbl = ImComVtable(buffer);
-	if (!vtbl || !vtbl[18]) {
-		return -1;
-	}
-	return ((ImDSStopFn)vtbl[18])(buffer);
-}
-
 #ifndef XWA_MODERN
 typedef void(IM_STDCALL* ImCriticalSectionFn)(ImCriticalSection* critSec);
 typedef int(IM_STDCALL* ImCloseHandleFn)(void* handle);
@@ -1488,11 +1432,7 @@ int ImWaveTerminate(void) {
 		hObject = NULL;
 	}
 	if (g_imDSoundBuffer) {
-#ifndef XWA_MODERN
 		((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->release(g_imDSoundBuffer);
-#else
-		ImCallRelease(g_imDSoundBuffer);
-#endif
 		g_imDSoundBuffer = NULL;
 	}
 	return 0;
@@ -1500,9 +1440,11 @@ int ImWaveTerminate(void) {
 
 // FUNCTION: XWA 0x592EA9
 void ImWaveOutStop(void) {
-	if (g_imDSoundBuffer) {
-		ImCallStop(g_imDSoundBuffer);
-	}
+#ifdef XWA_MODERN
+	/* ImWaveInit calls this when no sound buffer could be created. The original has no check and crashes. */
+	if (g_imDSoundBuffer)
+#endif
+		((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->stop(g_imDSoundBuffer);
 #ifdef XWA_MODERN
 	/* DEVIATION: killed outside g_imWaveCritSec, unlike the original. ImTimeKillEvent
 	   waits for an in-flight callback, which takes that same section. */
@@ -1529,11 +1471,7 @@ void ImCreateSoundBuffer(int blockCount) {
 		int result;
 
 		if (g_imDSoundBuffer) {
-#ifdef XWA_MODERN
-			result = ImCallRelease(g_imDSoundBuffer);
-#else
 			result = ((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->release(g_imDSoundBuffer);
-#endif
 		}
 		g_imDSoundBuffer = NULL;
 
@@ -1552,12 +1490,8 @@ void ImCreateSoundBuffer(int blockCount) {
 		desc.dwReserved = 0;
 		desc.lpwfxFormat = &g_imOutputWaveFormat;
 
-#ifdef XWA_MODERN
-		result = ImCallCreateSoundBuffer(g_imDirectSound, &desc, &g_imDSoundBuffer);
-#else
 		result = ((ImDirectSoundCompat*)g_imDirectSound)
 					 ->vtable->createSoundBuffer(g_imDirectSound, &desc, &g_imDSoundBuffer, NULL);
-#endif
 		if (!result) {
 			ImDSDword lockBytes1;
 			void* lockPtr1;
@@ -1571,27 +1505,17 @@ void ImCreateSoundBuffer(int blockCount) {
 			lockBytes2 = 0;
 #endif
 
-#ifdef XWA_MODERN
-			ImCallSetVolume(g_imDSoundBuffer, 0);
-			result = ImCallLock(g_imDSoundBuffer, 0, (uint32_t)g_imDSBlockCount << 13, &lockPtr2, &lockBytes2,
-								&lockPtr1, &lockBytes1, 0);
-#else
 			((ImDSBufferCompat*)g_imDSoundBuffer)->vtable->setVolume(g_imDSoundBuffer, 0);
 			result = ((ImDSBufferCompat*)g_imDSoundBuffer)
 						 ->vtable->lock(g_imDSoundBuffer, 0, (uint32_t)g_imDSBlockCount << 13, &lockPtr2,
 										&lockBytes2, &lockPtr1, &lockBytes1, 0);
-#endif
 			if (!result) {
 				memset(lockPtr2, 0, lockBytes2);
 				if (lockPtr1) {
 					memset(lockPtr1, 0, lockBytes1);
 				}
-#ifdef XWA_MODERN
-				result = ImCallUnlock(g_imDSoundBuffer, lockPtr2, lockBytes2, lockPtr1, lockBytes1);
-#else
 				result = ((ImDSBufferCompat*)g_imDSoundBuffer)
 							 ->vtable->unlock(g_imDSoundBuffer, lockPtr2, lockBytes2, lockPtr1, lockBytes1);
-#endif
 			}
 		}
 	}

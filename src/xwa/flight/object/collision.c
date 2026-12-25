@@ -258,10 +258,6 @@ typedef struct CollisionTargetRangeScratch {
 
 static __inline int collide_MulWrap32(int a, int b) { return (int)((uint32_t)a * (uint32_t)b); }
 
-static __inline int collide_ScaleBy1000Wrap32(int value) { return (int)((uint32_t)value * 1000u); }
-
-static __inline int collide_DivideWrap32(int numerator, int denominator) { return numerator / denominator; }
-
 static __inline int16_t collide_AddMoveComponentNoSignOverflow(int16_t base, int delta) {
 	int sum;
 
@@ -7072,8 +7068,8 @@ static __inline void collide_ApplyCraftCraftBump(unsigned int srcObjIdx, unsigne
 		impY = 100;
 	} else {
 #ifdef XWA_MODERN
-		dx = collide_ScaleBy1000Wrap32(collide_MulWrap32(dx, signedRelSpeed));
-		dy = collide_ScaleBy1000Wrap32(collide_MulWrap32(dy, signedRelSpeed));
+		dx = collide_MulWrap32(dx, 1000 * signedRelSpeed);
+		dy = collide_MulWrap32(dy, 1000 * signedRelSpeed);
 #else
 		dx *= 1000 * signedRelSpeed;
 		dy = 1000 * signedRelSpeed * dy;
@@ -7127,8 +7123,8 @@ static __inline void collide_ApplyCraftCraftBump(unsigned int srcObjIdx, unsigne
 		impY = 100;
 	} else {
 #ifdef XWA_MODERN
-		impX = collide_DivideWrap32(collide_ScaleBy1000Wrap32(collide_MulWrap32(dx, signedRelSpeed)), distSq);
-		impY = collide_DivideWrap32(collide_ScaleBy1000Wrap32(collide_MulWrap32(dy, signedRelSpeed)), distSq);
+		impX = collide_MulWrap32(dx, 1000 * signedRelSpeed) / distSq;
+		impY = collide_MulWrap32(dy, 1000 * signedRelSpeed) / distSq;
 #else
 		impX = dx * (1000 * signedRelSpeed) / distSq;
 		impY = dy * (1000 * signedRelSpeed) / distSq;

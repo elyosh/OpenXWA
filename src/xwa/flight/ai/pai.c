@@ -15,7 +15,7 @@ PaiContext g_paiContext;
 // counterpart in the original binary.
 int g_paiTrace = 0;
 
-#if !defined(NDEBUG)
+#if defined(XWA_MODERN) && !defined(NDEBUG)
 // Flight group to trace, by name (only consulted when g_paiTrace != 0).
 static const char* g_paiTraceFgName = "Selu";
 

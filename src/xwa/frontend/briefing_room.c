@@ -698,9 +698,6 @@ int BriefingRoom_Update(int frameCounter) {
 		if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
 			FrontImage_RegisterResourceDefault("frontres\\family\\markostart.bmp", "briefstart");
 			g_briefingRoomState = BRIEFING_ROOM_PLAY_ROOM_MOVIE;
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1210);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1210;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1210);
@@ -708,7 +705,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 		} else {
 			FrontImage_RegisterResourceDefault("frontres\\combat\\briefoff.bmp", "briefstart");
 		}
@@ -1039,9 +1035,6 @@ int BriefingRoom_Update(int frameCounter) {
 			FrontendWaveStream_PlayWaveFile(g_briefingNarrationWav, 0, 0);
 			g_briefingRoomState = BRIEFING_ROOM_WAIT_NARRATION_OR_SKIP;
 			g_briefingRoomStateFrameCounter = 0;
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1230);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1230;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1230);
@@ -1049,7 +1042,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 			break;
 
 		case BRIEFING_ROOM_START_RANK_ANNOUNCEMENT:
@@ -1064,9 +1056,6 @@ int BriefingRoom_Update(int frameCounter) {
 			}
 			sprintf(g_frontendScratchBuffer, "wave\\frontend\\%s", rankBuffer);
 			FrontendWaveStream_PlayWaveFile(g_frontendScratchBuffer, 0, 0);
-#ifdef XWA_MODERN
-			Music_SetDatapadState(MUSIC_STATE_FRONTEND_1230);
-#else
 			musicState = MUSIC_STATE_FRONTEND_1230;
 			if (g_gameConfig.datapadMusicEnabled) {
 				Music_SetState(MUSIC_STATE_FRONTEND_1230);
@@ -1074,7 +1063,6 @@ int BriefingRoom_Update(int frameCounter) {
 			} else {
 				Music_Stop();
 			}
-#endif
 			g_briefingRoomState = BRIEFING_ROOM_WAIT_RANK_ANNOUNCEMENT;
 			g_pilotData.emkayAnnounceNewRank = g_pilotData.tacOfficerAnnounceNewRank;
 			g_pilotData.tacOfficerAnnounceNewRank = 0;

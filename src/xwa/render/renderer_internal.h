@@ -153,7 +153,6 @@ extern int16_t g_flightClipRight;
 extern uint8_t g_flightColorEscapeBypassChar;
 extern const uint8_t g_flightCharToColorLut[32];
 
-void RenderScene_EnsureMeshBatches(void);
 int RenderScene_AppendMeshFacesNoCull(SceneMesh* mesh);
 int sw3d_ProjectPreviewVisibleFaceVertices(SceneMesh* mesh);
 

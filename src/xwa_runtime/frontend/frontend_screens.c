@@ -22,6 +22,7 @@
 #include "xwa_runtime/frontend/family_missions.h"
 #include "xwa_runtime/frontend/frontend_config.h"
 #include "xwa_runtime/frontend/frontend_geometry.h"
+#include "xwa_runtime/runtime/flight_task.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -333,7 +334,7 @@ XwaFrontendLayout XwaFrontendScreens_Layout(void) {
 	screens_load();
 	/* The flight task draws the loading screen before the tick sets the scene
 	   kind, so the attached surfaces also mean it is shown. */
-	if (XwaSnapshot_SceneKind() == XWA_SCENE_LOADING || FlightLoading_AreFrontendSurfacesAttached()) {
+	if (XwaSnapshot_SceneKind() == XWA_SCENE_LOADING || XwaFlightTask_AreFrontendSurfacesAttached()) {
 		shown = SCREEN_LOADING;
 		layout = screens_listed_layout(SCREEN_LOADING);
 		if (layout < 0) {

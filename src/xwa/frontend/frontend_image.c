@@ -113,19 +113,6 @@ const unsigned char* g_atlasColorTable = NULL;
 // GLOBAL: XWA 0x7838BC
 int g_atlasRunRemaining = 0;
 
-static int FrontImage_StrCaseEqual(const char* lhs, const char* rhs) {
-	while (*lhs != '\0' && *rhs != '\0') {
-		if (tolower((unsigned char)*lhs) != tolower((unsigned char)*rhs)) {
-			return 0;
-		}
-
-		++lhs;
-		++rhs;
-	}
-
-	return *lhs == *rhs;
-}
-
 #ifdef XWA_MODERN
 static void FrontImage_NoteSnapshotResourceBinding(const char* fileName, const char* name) {
 	const int index = FrontImage_FindResourceByName(name);
@@ -134,23 +121,6 @@ static void FrontImage_NoteSnapshotResourceBinding(const char* fileName, const c
 	}
 }
 #endif
-
-static int FrontImage_HasExtension(const char* fileName, const char* extension) {
-	size_t fileNameLength;
-	size_t extensionLength;
-
-	if (fileName == NULL || extension == NULL) {
-		return 0;
-	}
-
-	fileNameLength = strlen(fileName);
-	extensionLength = strlen(extension);
-	if (fileNameLength < extensionLength) {
-		return 0;
-	}
-
-	return FrontImage_StrCaseEqual(fileName + fileNameLength - extensionLength, extension);
-}
 
 static void FrontImage_CopyUppercasePath(char* dest, size_t destSize, const char* src) {
 	size_t i;
@@ -4639,13 +4609,7 @@ int FrontImage_RegisterResource(const char* fileName, const char* name, int flag
 		return 1;
 	}
 
-	if (
-#ifdef XWA_MODERN
-		FrontImage_HasExtension(fileName, ".flc")
-#else
-		Xwa_CrtStricmp(fileName + strlen(fileName) - 4, ".flc") == 0
-#endif
-	) {
+	if (Xwa_CrtStricmp(fileName + strlen(fileName) - 4, ".flc") == 0) {
 		int result = FrontImage_RegisterFlicResource((char*)fileName, (char*)name, flags, id);
 #ifdef XWA_MODERN
 		if (!result) {
@@ -4752,13 +4716,7 @@ int FrontImage_RegisterResourceDefault(const char* fileName, const char* name) {
 		return 1;
 	}
 
-	if (
-#ifdef XWA_MODERN
-		FrontImage_HasExtension(fileName, ".flc")
-#else
-		Xwa_CrtStricmp(fileName + strlen(fileName) - 4, ".flc") == 0
-#endif
-	) {
+	if (Xwa_CrtStricmp(fileName + strlen(fileName) - 4, ".flc") == 0) {
 		int result = FrontImage_RegisterFlicResource((char*)fileName, (char*)name, 1, 1);
 #ifdef XWA_MODERN
 		if (!result) {

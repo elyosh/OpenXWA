@@ -182,39 +182,6 @@ int g_textFieldColor;
 // GLOBAL: XWA 0x7833EC
 int g_textFieldColorInitialized;
 
-static void FrontendText_DecodeFontHeader(BitmapFont* font, const unsigned char* diskHeader) {
-	int i;
-
-	for (i = 0; i < 256; ++i) {
-		font->glyphBitOffset[i] = Aeron_ReadU32Le(&diskHeader[4 + i * 4]);
-	}
-
-	memcpy(font->glyphHeight, &diskHeader[0x404], sizeof(font->glyphHeight));
-	memcpy(font->glyphWidth, &diskHeader[0x504], sizeof(font->glyphWidth));
-	font->pointSize = Aeron_ReadU32Le(&diskHeader[0x604]);
-	font->inUse = diskHeader[0x608];
-	font->charSpacing = diskHeader[0x609];
-	font->field_60A = diskHeader[0x60a];
-}
-
-static void FrontendText_EncodeFontHeader(unsigned char* diskHeader, const BitmapFont* font,
-										  size_t glyphBlobSize) {
-	int i;
-
-	memset(diskHeader, 0, BITMAP_FONT_DISK_SIZE);
-	Aeron_WriteU32Le(&diskHeader[0], (uint32_t)glyphBlobSize);
-	for (i = 0; i < 256; ++i) {
-		Aeron_WriteU32Le(&diskHeader[4 + i * 4], font->glyphBitOffset[i]);
-	}
-
-	memcpy(&diskHeader[0x404], font->glyphHeight, sizeof(font->glyphHeight));
-	memcpy(&diskHeader[0x504], font->glyphWidth, sizeof(font->glyphWidth));
-	Aeron_WriteU32Le(&diskHeader[0x604], font->pointSize);
-	diskHeader[0x608] = font->inUse;
-	diskHeader[0x609] = font->charSpacing;
-	diskHeader[0x60a] = font->field_60A;
-}
-
 static int FrontendText_IsEditableTextChar(unsigned char ch) {
 	return isalpha(ch) || isdigit(ch) || ispunct(ch);
 }
@@ -266,9 +233,6 @@ int FrontendText_PopGlyphGradientBg(void) {
 
 // FUNCTION: XWA 0x558000
 int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
-#ifdef XWA_MODERN
-	unsigned char diskHeader[BITMAP_FONT_DISK_SIZE];
-#endif
 	BitmapFont* font;
 	XwaFile* stream;
 	size_t glyphBlobSize;
@@ -284,9 +248,7 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 	}
 
 #ifdef XWA_MODERN
-	File_ReadCount(stream, diskHeader, sizeof(diskHeader));
-	glyphBlobSize = Aeron_ReadU32Le(&diskHeader[0]);
-	FrontendText_DecodeFontHeader(font, diskHeader);
+	glyphBlobSize = XwaFrontendFonts_ReadBitmapFontHeader(stream, font);
 #else
 	File_ReadCount(stream, font, BITMAP_FONT_DISK_SIZE);
 	glyphBlobSize = (size_t)font->pGlyphBits;
@@ -311,22 +273,25 @@ int FrontendText_LoadFontAtlasFile(const char* fileName, int slotIndex) {
 
 // FUNCTION: XWA 0x557F80
 void FrontendText_SaveFontAtlasFile(const char* fileName, BitmapFont* font, size_t glyphBlobSize) {
-	unsigned char diskHeader[BITMAP_FONT_DISK_SIZE];
 	XwaFile* stream;
+#ifndef XWA_MODERN
+	BitmapFont header;
+#endif
 
-	if (font == NULL) {
-		return;
+	if (font != NULL) {
+		stream = File_Open(AERON_VFS_ROOT_USER, (char*)fileName, "wb");
+		if (stream != NULL) {
+#ifdef XWA_MODERN
+			XwaFrontendFonts_WriteBitmapFontHeader(stream, font, glyphBlobSize);
+#else
+			header = *font;
+			header.pGlyphBits = (void*)glyphBlobSize;
+			File_WriteCount(stream, &header, BITMAP_FONT_DISK_SIZE);
+#endif
+			File_WriteCount(stream, font->pGlyphBits, glyphBlobSize);
+			File_Close(stream);
+		}
 	}
-
-	stream = File_Open(AERON_VFS_ROOT_USER, (char*)fileName, "wb");
-	if (stream == NULL) {
-		return;
-	}
-
-	FrontendText_EncodeFontHeader(diskHeader, font, glyphBlobSize);
-	File_WriteCount(stream, diskHeader, sizeof(diskHeader));
-	File_WriteCount(stream, font->pGlyphBits, glyphBlobSize);
-	File_Close(stream);
 }
 
 // FUNCTION: XWA 0x557150

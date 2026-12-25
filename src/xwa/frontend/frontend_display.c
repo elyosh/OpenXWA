@@ -21,6 +21,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/runtime/frontend_task.h"
 #include "xwa_runtime/runtime/presentation.h"
 #endif
 
@@ -97,13 +98,10 @@ static unsigned char FrontendDisplay_Init3DDeviceForSurface(IDirectDrawSurface* 
 		g_pixelFormatCode = 565 + pixelFormatAdjustment;
 	}
 
-	/* Frontend render-quality defaults + render-state presets. In the original
-	 * these globals are configured before Frontend3D_InitDeviceForSurface and the
-	 * presets are the tail of Renderer_InitD3DDevice; the port factors both into
-	 * Renderer_InitFrontendHardwareSettings, so it must run before the device is
-	 * created for the presets to pick up g_bilinearEnabled. */
 #ifdef XWA_MODERN
-	Renderer_InitFrontendHardwareSettings();
+	/* The flight graphics settings may still be set here. Restore the frontend settings before the device
+	 * is created, because the render state presets use them. */
+	XwaFrontendTask_InitRenderSettings();
 #endif
 
 	/* Create the std3D device on the frontend render surface. std3D QIs the shim
@@ -132,18 +130,6 @@ int Frontend3D_ShutdownDevice(void) {
 		g_frontendD3DInitialized = 0;
 	}
 	return 1;
-}
-
-AeronPixelFormat FrontendDisplay_GetPixelFormat(void) {
-	if (g_frontState.displayBpp == 8) {
-		return AERON_PIXEL_FORMAT_INDEX8;
-	}
-
-	if (g_frontState.displayBpp == 16) {
-		return g_frontState.pixelFormat555 ? AERON_PIXEL_FORMAT_RGB555 : AERON_PIXEL_FORMAT_RGB565;
-	}
-
-	return AERON_PIXEL_FORMAT_UNKNOWN;
 }
 
 // FUNCTION: XWA 0x57E7C0
@@ -325,42 +311,6 @@ int FrontendDisplay_InitSurfaces(void) {
 	FrontendDisplay_ClearOffscreenSurface();
 	FrontendDisplay_PresentFrame();
 	return 1;
-}
-
-void FrontendDisplay_FreeSurfaces(void) {
-	if (g_frontState.backBufferLocked) {
-		FrontendDisplay_UnlockBackBuffer();
-	}
-	Frontend3D_ShutdownDevice();
-	if (g_frontState.offscreenSurface) {
-		g_frontState.offscreenSurface->lpVtbl->Release(g_frontState.offscreenSurface);
-	}
-	if (g_frontState.backBufferSurface) {
-		g_frontState.backBufferSurface->lpVtbl->Release(g_frontState.backBufferSurface);
-	}
-	if (g_frontState.frontSurface) {
-		g_frontState.frontSurface->lpVtbl->Release(g_frontState.frontSurface);
-	}
-	if (g_frontState.primarySurface) {
-		g_frontState.primarySurface->lpVtbl->Release(g_frontState.primarySurface);
-	}
-	if (g_frontState.ddPalette) {
-		g_frontState.ddPalette->lpVtbl->Release(g_frontState.ddPalette);
-	}
-	Mem_Free(g_frontState.offscreenBackupBuffer);
-	g_frontState.offscreenSurface = 0;
-	g_frontState.backBufferSurface = 0;
-	g_frontState.frontSurface = 0;
-	g_frontState.primarySurface = 0;
-	g_frontState.ddPalette = 0;
-	g_frontState.offscreenBackupBuffer = 0;
-	g_drawSurfacePtr = 0;
-	g_frontState.drawSurfacePitch = 0;
-	g_savedDrawSurfacePitch = 0;
-	g_frontState.backBufferPitch = 0;
-	g_frontState.offscreenSurfacePitch = 0;
-	g_frontState.frontSurfacePitch = 0;
-	g_frontState.backBufferLocked = 0;
 }
 
 // FUNCTION: XWA 0x53F800
@@ -1373,10 +1323,6 @@ int FrontendDisplay_SetFrameRate(int fps) {
 	g_frontState.frameIntervalMs = 1000 / fps;
 	return g_frontState.frameIntervalMs;
 }
-
-/* Portable replacement for the WM_ACTIVATEAPP focus-gained write in
-   FrontendDisplay_MainWndProc @ 0x53E340. */
-void FrontendDisplay_SetReactivatedFlag(int value) { g_frontState.frontendDisplayReactivated = value; }
 
 /* Matches the clears in FrontendDisplay_RunMainLoop @ 0x53E760 and
    FrontendDisplay_RunFrame @ 0x53FD00 after the active screen update runs. */

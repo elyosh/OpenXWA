@@ -1369,30 +1369,6 @@ void FeDiskIo_UploadTexLevelToStd3D(TexLevel* level) {
 	}
 }
 
-static void FlightResources_LoadFileIntoBuffer(const char* fileName, uint8_t* dst) {
-	XwaFile* stream;
-	uint8_t buffer[512];
-	size_t bytesRead;
-
-	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
-	g_stream = stream;
-	if (stream == NULL) {
-		FeDiskIo_FatalError(1);
-		return;
-	}
-
-	do {
-		bytesRead = File_ReadPartial(stream, buffer, sizeof(buffer));
-		if (bytesRead != 0) {
-			memcpy(dst, buffer, bytesRead);
-			dst += bytesRead;
-		}
-	} while (bytesRead == sizeof(buffer));
-
-	File_Close(stream);
-	g_stream = NULL;
-}
-
 #ifndef XWA_MODERN
 // FUNCTION: XWA 0x433B40
 int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFail, int locationMode) {
@@ -1437,13 +1413,62 @@ int File_OpenGlobalStream(const char* fileName, const char* mode, int promptOnFa
 }
 #endif
 
+// FUNCTION: XWA 0x430910
+extern __inline uint16_t FeDiskIo_ReadAllBytesOrFatal(const char* fileName, void* dst) {
+#ifdef XWA_MODERN
+	XwaFile* stream;
+#else
+	FILE* stream;
+#endif
+	uint8_t* cursor;
+	uint8_t buffer[512];
+	uint32_t totalRead;
+	size_t bytesRead;
+
+#ifdef XWA_MODERN
+	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
+	g_stream = stream;
+#else
+	File_OpenGlobalStream(fileName, "rb", 1, 0);
+	stream = (FILE*)g_stream;
+#endif
+	if (stream == NULL) {
+		FeDiskIo_FatalError(1);
+#ifdef XWA_MODERN
+		return 0;
+#endif
+	}
+
+	cursor = (uint8_t*)dst;
+	totalRead = 0;
+	bytesRead = sizeof(buffer);
+	do {
+#ifdef XWA_MODERN
+		bytesRead = File_ReadPartial(stream, buffer, (uint16_t)bytesRead);
+#else
+		bytesRead = fread(buffer, 1, (uint16_t)bytesRead, stream);
+#endif
+		if ((uint16_t)bytesRead > 0) {
+			memcpy(cursor, buffer, (uint16_t)bytesRead);
+			cursor += (uint16_t)bytesRead;
+		}
+		totalRead += (uint32_t)bytesRead;
+	} while ((uint16_t)bytesRead == sizeof(buffer));
+
+#ifdef XWA_MODERN
+	File_Close(stream);
+	g_stream = NULL;
+#else
+	if (!ferror((FILE*)g_stream)) {
+		fclose((FILE*)g_stream);
+	}
+#endif
+	return (uint16_t)totalRead;
+}
+
 // FUNCTION: XWA 0x4309E0
 void FeDiskIo_InitGlobalBuffers(void) {
 	int16_t allocFailed;
-#ifndef XWA_MODERN
-	FILE* savedStream;
-	uint8_t buffer[512];
-#endif
 
 	allocFailed = 0;
 	g_unusedFlightResourceInitZero = 0;
@@ -1492,59 +1517,8 @@ void FeDiskIo_InitGlobalBuffers(void) {
 	}
 
 	if (!g_useHardware3D) {
-#ifdef XWA_MODERN
-		FlightResources_LoadFileIntoBuffer("MICRO48.FNT", g_flightFontSmallSw);
-		FlightResources_LoadFileIntoBuffer("MICRO64.FNT", g_flightFontMediumSw);
-#else
-		uint8_t* dst;
-		FILE* stream;
-		size_t bytesRead;
-		int totalRead;
-
-		dst = g_flightFontSmallSw;
-		File_OpenGlobalStream("MICRO48.FNT", "rb", 1, 0);
-		stream = (FILE*)g_stream;
-		savedStream = stream;
-		if (stream == NULL) {
-			FeDiskIo_FatalError(1);
-		}
-		totalRead = 0;
-		bytesRead = 0x200;
-		do {
-			bytesRead = fread(buffer, 1u, (uint16_t)bytesRead, stream);
-			if ((uint16_t)bytesRead > 0) {
-				memcpy(dst, buffer, (uint16_t)bytesRead);
-				dst += (uint16_t)bytesRead;
-				stream = savedStream;
-			}
-			totalRead += bytesRead;
-		} while ((uint16_t)bytesRead == 0x200);
-		if ((((FILE*)g_stream)->_flag & 0x20) == 0) {
-			fclose((FILE*)g_stream);
-		}
-
-		dst = g_flightFontMediumSw;
-		File_OpenGlobalStream("MICRO64.FNT", "rb", 1, 0);
-		stream = (FILE*)g_stream;
-		savedStream = stream;
-		if (stream == NULL) {
-			FeDiskIo_FatalError(1);
-		}
-		totalRead = 0;
-		bytesRead = 0x200;
-		do {
-			bytesRead = fread(buffer, 1u, (uint16_t)bytesRead, stream);
-			if ((uint16_t)bytesRead > 0) {
-				memcpy(dst, buffer, (uint16_t)bytesRead);
-				dst += (uint16_t)bytesRead;
-				stream = savedStream;
-			}
-			totalRead += bytesRead;
-		} while ((uint16_t)bytesRead == 0x200);
-		if ((((FILE*)g_stream)->_flag & 0x20) == 0) {
-			fclose((FILE*)g_stream);
-		}
-#endif
+		FeDiskIo_ReadAllBytesOrFatal("MICRO48.FNT", g_flightFontSmallSw);
+		FeDiskIo_ReadAllBytesOrFatal("MICRO64.FNT", g_flightFontMediumSw);
 	}
 
 	if (allocFailed) {
@@ -1553,13 +1527,13 @@ void FeDiskIo_InitGlobalBuffers(void) {
 
 	if (!g_useHardware3D) {
 		g_flightLog1BufferHandle = Memory_AllocHandle(
-			"LOG1BUFFER", (size_t)(g_flight16bppBytesPerPixel * g_screenHeight * g_screenWidth));
+			"LOG1BUFFER", (size_t)(g_flight16bppBytesPerPixel * g_screenWidth * g_screenHeight));
 		if (g_flightLog1BufferHandle == 0) {
 			allocFailed = 1;
 		} else {
 			g_flightRetryPromptSaveBuffer = Memory_LockHandle(g_flightLog1BufferHandle);
 			memset(g_flightRetryPromptSaveBuffer, 0x40,
-				   (size_t)(g_flight16bppBytesPerPixel * g_screenHeight * g_screenWidth));
+				   (size_t)(g_flight16bppBytesPerPixel * g_screenWidth * g_screenHeight));
 			FlightSw_SetRotatedSpriteDestBuffer(g_flightRetryPromptSaveBuffer);
 		}
 	}
@@ -3007,59 +2981,6 @@ int16_t FeDiskIo_CloseGlobalStream(int16_t removeFileOnError) {
 #endif
 
 	return closeError;
-}
-
-// FUNCTION: XWA 0x430910
-uint16_t FeDiskIo_ReadAllBytesOrFatal(const char* fileName, void* dst) {
-#ifdef XWA_MODERN
-	XwaFile* stream;
-#else
-	FILE* stream;
-#endif
-	uint8_t* cursor;
-	uint8_t buffer[512];
-	uint32_t totalRead;
-	size_t bytesRead;
-
-#ifdef XWA_MODERN
-	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
-	g_stream = stream;
-#else
-	File_OpenGlobalStream(fileName, "rb", 1, 0);
-	stream = (FILE*)g_stream;
-#endif
-	if (stream == NULL) {
-		FeDiskIo_FatalError(1);
-#ifdef XWA_MODERN
-		return 0;
-#endif
-	}
-
-	cursor = (uint8_t*)dst;
-	totalRead = 0;
-	bytesRead = sizeof(buffer);
-	do {
-#ifdef XWA_MODERN
-		bytesRead = File_ReadPartial(stream, buffer, (uint16_t)bytesRead);
-#else
-		bytesRead = fread(buffer, 1, (uint16_t)bytesRead, stream);
-#endif
-		if ((uint16_t)bytesRead > 0) {
-			memcpy(cursor, buffer, (uint16_t)bytesRead);
-			cursor += (uint16_t)bytesRead;
-		}
-		totalRead += (uint32_t)bytesRead;
-	} while ((uint16_t)bytesRead == sizeof(buffer));
-
-#ifdef XWA_MODERN
-	File_Close(stream);
-	g_stream = NULL;
-#else
-	if (!ferror((FILE*)g_stream)) {
-		fclose((FILE*)g_stream);
-	}
-#endif
-	return (uint16_t)totalRead;
 }
 
 // FUNCTION: XWA 0x433850

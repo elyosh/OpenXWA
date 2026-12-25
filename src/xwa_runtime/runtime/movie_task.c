@@ -348,6 +348,18 @@ static int XwaMovieTask_LocalSkipRequested(void) {
 	return 0;
 }
 
+static AeronPixelFormat XwaMovieTask_GetPixelFormat(void) {
+	if (g_frontState.displayBpp == 8) {
+		return AERON_PIXEL_FORMAT_INDEX8;
+	}
+
+	if (g_frontState.displayBpp == 16) {
+		return g_frontState.pixelFormat555 ? AERON_PIXEL_FORMAT_RGB555 : AERON_PIXEL_FORMAT_RGB565;
+	}
+
+	return AERON_PIXEL_FORMAT_UNKNOWN;
+}
+
 static void XwaMovieTask_SubmitSubtitles(void) {
 	AeronPixelLayerDesc layer;
 	unsigned char* saved_draw_surface;
@@ -377,7 +389,7 @@ static void XwaMovieTask_SubmitSubtitles(void) {
 	layer.frame.width = XWA_MOVIE_OVERLAY_WIDTH;
 	layer.frame.height = XWA_MOVIE_OVERLAY_HEIGHT;
 	layer.frame.pitch = XWA_MOVIE_OVERLAY_PITCH;
-	layer.frame.format = FrontendDisplay_GetPixelFormat();
+	layer.frame.format = XwaMovieTask_GetPixelFormat();
 	layer.frame.color_space = AERON_COLOR_SPACE_SRGB;
 	layer.frame.generation = ++g_xwaMovieTask.subtitle_generation;
 	layer.logical_rect = (AeronRectI) { safe.x, safe.y, safe.width, safe.height };

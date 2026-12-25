@@ -14,7 +14,6 @@
 #include "xwa/config/pilot.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
-#include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_flight.h"
 #include "xwa/frontend/frontend_input.h"
@@ -79,8 +78,10 @@
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
+#include "xwa_runtime/runtime/frontend_launch.h"
 #include "xwa_runtime/runtime/frontend_task.h"
 #include "xwa_runtime/runtime/game_files.h"
 #include "xwa_runtime/runtime/movie_task.h"
@@ -90,7 +91,9 @@
 #include "xwa_runtime/text/text_overrides.h"
 #include "xwa_runtime/timing/host_clock.h"
 
+#include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 static int g_xwaPortInitialized;
 static int g_xwaPortShouldQuit;
@@ -147,9 +150,9 @@ static void XwaPort_ApplyClassicFlightRenderingPolicy(void) {
 	/* While the loading screen is held, keep its last classic image on screen.
 	 * This hides the black flip of the detach, and anything presented after it,
 	 * until the hold ends. */
-	const int suppress = (XwaFlightTask_IsActive() && !FlightDisplay_IsFrontendModalActive() &&
-						  !g_xwaPortClassicFlightRenderingEnabled) ||
-						 XwaFlightTask_IsHoldingLoadingScreen();
+	const int suppress =
+		(XwaFlightTask_IsActive() && !XwaFlightModal_IsActive() && !g_xwaPortClassicFlightRenderingEnabled) ||
+		XwaFlightTask_IsHoldingLoadingScreen();
 	AeronDx5_SetClassicFlightRenderingSuppressed(suppress);
 }
 
@@ -174,6 +177,23 @@ void XwaPort_SetCommandLine(const char* commandLine) {
 	g_cmdLine = g_xwaPortCommandLine;
 }
 
+/* Reimplements the command-line switch parsing prefix of GameMain @ 0x53DED0. */
+static void XwaPort_ParseCommandLine(const char* commandLine) {
+	if (commandLine == 0) {
+		commandLine = "";
+	}
+
+	g_optWkey = strstr(commandLine, "wkey") != 0;
+	g_optMultiRegion = strstr(commandLine, "multiregion") != 0;
+	g_bmpSaveEnabled = 1;
+	g_optGenerate = strstr(commandLine, "generate") != 0;
+	g_noPageFlip = 1;
+	g_optNoFullscreen = strstr(commandLine, "nopageflip") != 0 || strstr(commandLine, "nofullscreen") != 0;
+	g_optSkipIntro = strstr(commandLine, "skipintro") != 0;
+	g_optIsHost = strstr(commandLine, "ishost") != 0;
+	g_optIsClient = strstr(commandLine, "isclient") != 0;
+}
+
 int XwaPort_Init(void) {
 	AeronDx5_Configure(&(AeronDx5Config) {
 		.presentation_rect = XwaPort_Dx5PresentationRect,
@@ -182,7 +202,7 @@ int XwaPort_Init(void) {
 	XwaWinmmJoystick_RegisterSource();
 	XwaRumble_RegisterProvider();
 	XwaTime_Reset();
-	File_SetVfs(Aeron_GetVfs());
+	g_fileVfs = Aeron_GetVfs();
 	/* The game saves recorded films in the film folder and doesn't create it.
 	   The installer of the original game did. */
 	if (!AeronVfs_CreateDirectory(Aeron_GetVfs(), AERON_VFS_ROOT_USER, "film")) {
@@ -245,11 +265,11 @@ int XwaPort_Init(void) {
 	   D3D texture pool, then enable the frontend model-render path. */
 	sw3d_InitSceneBuffers();
 	D3DInfo_InitPool();
-	Renderer_InitFrontendHardwareSettings();
+	XwaFrontendTask_InitRenderSettings();
 	g_flightRenderToFrontend = 1;
 	/* TODO: Reimplement remaining original WinMain @ 0x50A4A0 early init:
 	   deusdbg command-line setup, nopilots/console flags. */
-	XwaOptions_ParseCommandLine(g_cmdLine);
+	XwaPort_ParseCommandLine(g_cmdLine);
 	if (!XwaFrontendTask_Init()) {
 		return 0;
 	}
@@ -273,7 +293,7 @@ static void XwaPort_SetHostCursorVisible(int visible) {
 }
 
 int XwaPort_QueueMouseLookToggle(void) {
-	if (!XwaFlightTask_IsActive() || FlightDisplay_IsFrontendModalActive()) {
+	if (!XwaFlightTask_IsActive() || XwaFlightModal_IsActive()) {
 		return 0;
 	}
 
@@ -378,6 +398,18 @@ void XwaPort_SetShortcutsCaptured(int captured) { g_xwaPortShortcutsCaptured = c
 
 int XwaPort_ShortcutsCaptured(void) { return g_xwaPortShortcutsCaptured; }
 
+static void XwaPort_ReinitializeJoysticks(void) {
+	memset((unsigned char*)&g_frontState + offsetof(FrontendGlobalState, joyDeviceIds), 0,
+		   offsetof(FrontendGlobalState, keyState) - offsetof(FrontendGlobalState, joyDeviceIds));
+	memset(g_joyCalibrated, 0, sizeof(g_joyCalibrated));
+	memset(g_joyDeviceId, 0, sizeof(g_joyDeviceId));
+	g_joystickDetectionCached = 0;
+	g_joystickDetectionProbeInProgress = 0;
+	g_joystickActive = 0;
+	g_joyDeviceIndex = 0;
+	Joystick_InitDevices();
+}
+
 static void XwaPort_TickBody(int32_t delta_us) {
 	const AeronInputSnapshot* input;
 	int flightResult;
@@ -388,7 +420,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 	/* The recovered joystick state only follows whether a saved controller is
 	 * connected, not each device change. */
 	if (XwaControllerMapping_ConsumePresenceChange()) {
-		Joystick_ReinitializeDevices();
+		XwaPort_ReinitializeJoysticks();
 		if (XwaFlightTask_IsActive()) {
 			/* Flight normally detects a joystick only during initialization. */
 			const uint16_t joystickActive = (uint16_t)Input_DetectActiveJoystick();
@@ -397,7 +429,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 		}
 	}
 	if (XwaControllerMapping_ConsumeRumbleChange()) {
-		ForceFeedback_Reconfigure();
+		XwaRumble_ReconfigureForceFeedback();
 	}
 	XwaPort_ApplyClassicFlightRenderingPolicy();
 
@@ -434,7 +466,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 		/* Run this frame's keys through the bindings, and drain the raw
 		 * DirectInput buffer while they are used. */
 		XwaInput_UpdateFlight(0);
-		if (FlightDisplay_IsFrontendModalActive()) {
+		if (XwaFlightModal_IsActive()) {
 			Aeron_SetRelativeMouseMode(0);
 			/* The modal draws the frontend software cursor; keep the OS one hidden
 			 * even if the capture was released by hotkey before it opened. It
@@ -443,7 +475,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 			XwaInputBridge_UpdateFrontend(input);
 			XwaTime_AdvanceHostClock(delta_us);
 			XwaFrontendTask_ServiceFrameSystems();
-			if (!FlightDisplay_PumpFrontendModal()) {
+			if (!XwaFlightModal_Pump()) {
 				XwaSnapshot_SetSceneKind(XWA_SCENE_FRONTEND_MODAL);
 				FrontendDisplay_ClearPresentFrameReady();
 				XwaSnapshot_Commit();
@@ -492,19 +524,19 @@ static void XwaPort_TickBody(int32_t delta_us) {
 			/* Shutdown ends the flight-only suppression scope. Frontend surface
 			   initialization below must populate its GPU flip chain normally. */
 			XwaPort_ApplyClassicFlightRenderingPolicy();
-			FrontendFlight_CompleteLaunchSession(flightResult);
+			XwaFrontendLaunch_Complete(flightResult);
 			/* The original launch callback returns 1 after flight result 2,
 			   terminating the frontend main loop. */
 			if (flightResult == 2) {
 				g_xwaPortShouldQuit = 1;
 			}
-		} else if (FlightDisplay_IsFrontendModalActive()) {
+		} else if (XwaFlightModal_IsActive()) {
 			/* In-flight frontend modals emit the same fixed 640x480 draw stream
 			   as the normal frontend. Route it through the HD frontend
 			   reconstruction instead of presenting a flight-resolution surface. */
 			XwaSnapshot_SetSceneKind(XWA_SCENE_FRONTEND_MODAL);
 			FrontendDisplay_ClearPresentFrameReady();
-		} else if (FlightLoading_AreFrontendSurfacesAttached()) {
+		} else if (XwaFlightTask_AreFrontendSurfacesAttached()) {
 			/* The loading screen is frontend 2D rendered into surfaces temporarily
 			   attached to flight. Its snapshot already contains the sprite/glyph/PRESENT
 			   records, so route this tick to the frontend reconstruction and do not expose
@@ -550,14 +582,14 @@ static void XwaPort_TickBody(int32_t delta_us) {
 	}
 
 	if (!g_xwaPortHadFocus) {
-		FrontendDisplay_SetReactivatedFlag(1);
+		g_frontState.frontendDisplayReactivated = 1;
 	}
 	g_xwaPortHadFocus = 1;
 	XwaTime_AdvanceHostClock(delta_us);
 	XwaSnapshot_SetSceneKind(XWA_SCENE_FRONTEND);
 	XwaFrontendTask_Tick();
-	if (FrontendFlight_HasPendingLaunch()) {
-		FrontendFlight_BeginPendingLaunch();
+	if (XwaFrontendLaunch_IsPending()) {
+		XwaFrontendLaunch_Begin();
 	}
 	XwaSnapshot_Commit();
 }
@@ -628,8 +660,8 @@ void XwaPort_Shutdown(void) {
 	XwaRoomAnims_Shutdown();
 	XwaFrontendVideo_Shutdown();
 	XwaFrontendFonts_Shutdown();
-	FlightDisplay_FreeSurfaces();
-	FrontendDisplay_FreeSurfaces();
+	XwaFlightTask_FreeSurfaces();
+	XwaFrontendTask_FreeSurfaces();
 	AeronDx5_Shutdown();
 	XwaPort_FreeStartupAssets();
 	XwaKeyboardMapping_Suspend();
@@ -643,13 +675,13 @@ void XwaPort_Shutdown(void) {
 }
 
 int XwaPort_ShouldQuit(void) {
-	return g_xwaPortShouldQuit || File_HasFatalError() || XwaFrontendTask_ShouldQuit() ||
+	return g_xwaPortShouldQuit || g_fileFatalErrorPending || XwaFrontendTask_ShouldQuit() ||
 		   XwaFilmBenchmark_ShouldQuit();
 }
 
 int XwaPort_GetExitCode(void) {
-	if (File_HasFatalError()) {
-		return File_GetFatalExitCode();
+	if (g_fileFatalErrorPending) {
+		return g_fileFatalExitCode;
 	}
 
 	return XwaFilmBenchmark_ExitCode();
@@ -660,13 +692,13 @@ uint64_t XwaPort_NextWakeDelayUs(void) {
 		return XwaMovieTask_NextWakeDelayUs();
 	}
 	if (XwaFlightTask_IsActive()) {
-		if (FlightDisplay_IsFrontendModalActive()) {
-			return FlightDisplay_GetFrontendModalWakeDelayUs();
+		if (XwaFlightModal_IsActive()) {
+			return XwaFlightModal_NextWakeDelayUs();
 		}
 		return XwaFlightTask_NextWakeDelayUs();
 	}
 
-	if (FrontendFlight_HasPendingLaunch()) {
+	if (XwaFrontendLaunch_IsPending()) {
 		return 0;
 	}
 

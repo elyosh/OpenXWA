@@ -17,6 +17,7 @@ extern "C" {
 extern IDirectDraw* g_flightDirectDraw;
 extern IDirectDrawSurface* g_flightPrimarySurface;
 extern IDirectDrawSurface* g_flightBackBufferSurface;
+extern IDirectDrawSurface* g_flightOffscreenSurface;
 /* Shared in-flight frontend-overlay temp surfaces (0x773350 / 0x773354). Created
  * and released by both the loading/ready screens (flight_loading.c) and the
  * in-flight modals (flight_display.c). */
@@ -42,12 +43,6 @@ extern int* g_flightLinePitchPtr;
 extern int* g_flightLineBufferTable;
 
 char FlightDisplay_Init(void);
-void FlightDisplay_FreeSurfaces(void);
-int FlightDisplay_IsFrontendModalActive(void);
-int FlightDisplay_PumpFrontendModal(void);
-#ifdef XWA_MODERN
-uint64_t FlightDisplay_GetFrontendModalWakeDelayUs(void);
-#endif
 int FlightDisplay_RunRestrictedOptionsModal(void);
 char* FlightFilm_RunNamePrompt(void);
 int FlightFilm_SaveTempRecordingWithPrompt(void);

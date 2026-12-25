@@ -47,6 +47,7 @@
 #include "xwa_runtime/config/modern_video_options.h"
 #include "xwa_runtime/config/option_section.h"
 #include "xwa_runtime/config/pilot_folder.h"
+#include "xwa_runtime/input/rumble_provider.h"
 #include "xwa_runtime/runtime/port.h"
 #endif
 
@@ -5404,7 +5405,7 @@ void Config_ApplyModernInputOptions(const XwaModernInputOptions* options) {
 	previousRumbleStrength = options->rumble_strength;
 	configured = 1;
 	if (reconfigureRumble) {
-		ForceFeedback_Reconfigure();
+		XwaRumble_ReconfigureForceFeedback();
 	}
 }
 #endif

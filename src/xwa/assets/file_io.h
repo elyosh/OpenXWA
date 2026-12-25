@@ -36,7 +36,7 @@ extern int g_fileFatalErrorPending;
 extern int g_fileFatalExitCode;
 extern AeronVfsRoot g_lastOpenedFileRoot;
 
-void File_SetVfs(AeronVfs* vfs);
+extern AeronVfs* g_fileVfs;
 
 #ifdef XWA_MODERN
 XwaFile* File_Open(AeronVfsRoot root, const char* fileName, const char* mode);
@@ -53,10 +53,7 @@ int File_GetSize(XwaFile* stream);
 int File_Glob(AeronVfsRoot root, const char* wildcard, uint32_t flags, FileGlobCallback callback,
 			  void* userdata);
 int File_Remove(AeronVfsRoot root, const char* fileName);
-int File_Rename(AeronVfsRoot root, const char* oldFileName, const char* newFileName);
 void File_PrintFatalMessageAndExit(char* message, int exitCode);
-int File_HasFatalError(void);
-int File_GetFatalExitCode(void);
 char File_GetCdDriveLetter(void);
 char File_GetInstallDriveLetter(void);
 int File_CheckGameCdPresent(int diskNum);
@@ -73,7 +70,6 @@ bool File_WriteByte(XwaFile* stream, int value);
 bool File_WriteWord(XwaFile* stream, int value);
 bool File_WriteDword(XwaFile* stream, int value);
 int16_t File_WriteCount(XwaFile* stream, const void* buffer, size_t count);
-size_t File_WritePartial(XwaFile* stream, const void* buffer, size_t count);
 
 #ifdef __cplusplus
 }

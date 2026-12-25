@@ -10,8 +10,6 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/time.h"
 
-static int Music_NoOp(void) { return 0; }
-
 // GLOBAL: XWA 0xAE2A44
 int musicState;
 // GLOBAL: XWA 0x694068
@@ -23,11 +21,7 @@ int g_currentMusicState;
 // GLOBAL: XWA 0x69406C
 char g_musicCombatSeen;
 // GLOBAL: XWA 0x693840
-ImApiTable g_imApiTable = {
-	0,          0, 0, 0, 0, 0, /* init, reserved, startup, shutdown, saveGame, restoreGame */
-	Music_NoOp,                /* pause */
-	Music_NoOp,                /* resume */
-};
+ImApiTable g_imApiTable;
 // GLOBAL: XWA 0x694060
 int g_lastMusicSeq;
 // GLOBAL: XWA 0x694064
@@ -164,18 +158,6 @@ int Music_SetState(int state) {
 		default:
 			DebugPrintfChannel(256, "Invalid music state: %d.\n", state);
 			return 0;
-	}
-}
-
-void Music_SetDatapadState(int state) {
-	musicState = state;
-	Aeron_LogDebug("xwa.music", "SetDatapadState(%d) enabled=%d vol=%d", state,
-				   g_gameConfig.datapadMusicEnabled, g_gameConfig.datapadMusicVolume);
-	if (g_gameConfig.datapadMusicEnabled) {
-		Music_SetState(state);
-		Music_SetVolume(127 * g_gameConfig.datapadMusicVolume / 10);
-	} else {
-		Music_Stop();
 	}
 }
 

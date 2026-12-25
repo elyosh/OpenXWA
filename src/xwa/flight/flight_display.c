@@ -21,7 +21,8 @@
 #include "xwa/util/time.h"
 
 #ifdef XWA_MODERN
-#include "xwa_runtime/timing/host_clock.h"
+#include "xwa_runtime/compat/file_vfs.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #endif
 
 #include <stdint.h>
@@ -171,11 +172,6 @@ uint32_t g_flightFlickerLastSyncTimeMs;
 int g_flightFlickerRefreshRateScale;
 // GLOBAL: XWA 0x5FFE00
 int g_flightFlickerPhaseWindow;
-static uint8_t g_flightFrontendModalSavedSound3DEnabled;
-static int g_flightFrontendModalActive;
-#ifdef XWA_MODERN
-static uint64_t g_flightFrontendModalNextFrameElapsedUs;
-#endif
 
 enum { DISPLAY_MEMORY_SYSTEM = 1, DISPLAY_MEMORY_VIDEO = 2 };
 
@@ -216,198 +212,6 @@ const uint16_t g_engineGlowByGraphicsDetail[4] = { 0, 0, 1, 1 };
 const uint16_t g_lensFlareByGraphicsDetail[4] = { 0, 0, 1, 1 };
 // GLOBAL: XWA 0x5FFD30
 const uint16_t g_yardLodByGraphicsDetail[4] = { 3, 8, 12, 16 };
-
-static void FlightDisplay_ClearSurfaceToBlack(IDirectDrawSurface* surface);
-
-/* Open the in-flight frontend modal surface set. Mirrors the surface handling of
- * the original blocking modals (RunRestrictedOptionsModal @0x50C740,
- * FlightFilm_RunNamePrompt @0x50CA90): create two temp offscreen surfaces at the
- * flight resolution, COLORFILL-clear the flight primary/back buffer and both temp
- * surfaces, then hand the real flight primary/back buffer plus the two temp
- * surfaces to the frontend as its external surface set. The original then drove a
- * blocking modal loop; the port keeps the surfaces attached and pumps the modal
- * non-blocking across ticks (see FlightDisplay_PumpFrontendModal), detaching in
- * FlightDisplay_DetachFrontendModalSurfaces. */
-static int FlightDisplay_AttachFrontendModalSurfaces(void) {
-	DDSURFACEDESC desc;
-
-	if (g_surfaceWidth <= 0 || g_surfaceHeight <= 0) {
-		return 0;
-	}
-
-	memset(&desc, 0, sizeof(desc));
-	desc.dwSize = 108;
-	desc.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
-	desc.ddsCaps.dwCaps =
-		g_useHardware3D ? (DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY) : DDSCAPS_OFFSCREENPLAIN;
-	desc.dwHeight = g_surfaceHeight;
-	desc.dwWidth = g_surfaceWidth;
-	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc, &g_flightOverlayOffscreenSurface,
-												  NULL)) {
-		return 0;
-	}
-	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc,
-												  &g_flightOverlayBackBufferSurface, NULL)) {
-		if (g_flightOverlayOffscreenSurface) {
-			g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
-			g_flightOverlayOffscreenSurface = NULL;
-		}
-		return 0;
-	}
-
-	FlightDisplay_ClearSurfaceToBlack(g_flightPrimarySurface);
-	FlightDisplay_ClearSurfaceToBlack(g_flightBackBufferSurface);
-	FlightDisplay_ClearSurfaceToBlack(g_flightOverlayBackBufferSurface);
-	FlightDisplay_ClearSurfaceToBlack(g_flightOverlayOffscreenSurface);
-	FrontendDisplay_AttachExternalSurfaces(g_flightPrimarySurface, g_flightBackBufferSurface,
-										   g_flightOverlayBackBufferSurface, g_flightOverlayOffscreenSurface,
-										   g_surfaceWidth, g_surfaceHeight);
-
-	g_flightFrontendModalSavedSound3DEnabled = g_sound3DEnabled;
-	g_sound3DEnabled = 0;
-	g_flightFrontendModalActive = 1;
-	return 1;
-}
-
-static void FlightDisplay_DetachFrontendModalSurfaces(void) {
-	if (!g_flightFrontendModalActive) {
-		return;
-	}
-
-	g_sound3DEnabled = g_flightFrontendModalSavedSound3DEnabled;
-	FrontendDisplay_DetachExternalSurfaces();
-	FlightDisplay_ClearSurfaceToBlack(g_flightPrimarySurface);
-	FlightDisplay_ClearSurfaceToBlack(g_flightBackBufferSurface);
-	if (g_flightOverlayBackBufferSurface) {
-		FlightDisplay_ClearSurfaceToBlack(g_flightOverlayBackBufferSurface);
-		g_flightOverlayBackBufferSurface->lpVtbl->Release(g_flightOverlayBackBufferSurface);
-		g_flightOverlayBackBufferSurface = NULL;
-	}
-	if (g_flightOverlayOffscreenSurface) {
-		g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
-		g_flightOverlayOffscreenSurface = NULL;
-	}
-	g_flightFrontendModalActive = 0;
-#ifdef XWA_MODERN
-	g_flightFrontendModalNextFrameElapsedUs = 0;
-#endif
-	DInput_DrainKeyboardEvents();
-}
-
-#ifdef XWA_MODERN
-static void FlightDisplay_ArmFrontendModalClock(void) {
-	g_flightFrontendModalNextFrameElapsedUs =
-		XwaTime_GetElapsedUs() + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
-}
-#endif
-
-static FrontendScreenModalStatus FlightDisplay_PumpFrontendModalFrame(void) {
-	FrontendScreenModalStatus modalStatus;
-#ifdef XWA_MODERN
-	uint64_t nowUs;
-#endif
-
-	/* Draw-then-present: tick the modal (which renders into the frontend back
-	   buffer), then PresentFrame composites and submits it via the shim. The
-	   flight sim is paused while the modal is up, so it submits nothing and no
-	   render-submission clearing is needed. */
-	modalStatus = FrontendScreen_GetModalStatus();
-	if (modalStatus == FRONTEND_SCREEN_MODAL_RUNNING) {
-#ifdef XWA_MODERN
-		nowUs = XwaTime_GetElapsedUs();
-		if (nowUs < g_flightFrontendModalNextFrameElapsedUs) {
-			return modalStatus;
-		}
-		g_flightFrontendModalNextFrameElapsedUs =
-			nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
-#endif
-		modalStatus = FrontendScreen_TickModal();
-	}
-	FrontendDisplay_PresentFrame();
-	return modalStatus;
-}
-
-int FlightDisplay_PumpFrontendModal(void) {
-	FrontendScreenModalStatus modalStatus;
-
-	if (!g_flightFrontendModalActive) {
-		return 1;
-	}
-
-	modalStatus = FlightDisplay_PumpFrontendModalFrame();
-	return modalStatus == FRONTEND_SCREEN_MODAL_DONE || modalStatus == FRONTEND_SCREEN_MODAL_QUIT ||
-		   modalStatus == FRONTEND_SCREEN_MODAL_FAILED || modalStatus == FRONTEND_SCREEN_MODAL_INACTIVE;
-}
-
-static int FlightDisplay_TickFrontendModal(void) {
-	FrontendScreenModalStatus modalStatus;
-
-	modalStatus = FlightDisplay_PumpFrontendModalFrame();
-	if (modalStatus == FRONTEND_SCREEN_MODAL_DONE || modalStatus == FRONTEND_SCREEN_MODAL_QUIT ||
-		modalStatus == FRONTEND_SCREEN_MODAL_FAILED) {
-		FrontendScreen_EndModal();
-		/* A completed nested dialog resumes the outer flight options modal. */
-		return !FrontendScreen_IsModalActive();
-	}
-
-	return modalStatus == FRONTEND_SCREEN_MODAL_INACTIVE;
-}
-
-int FlightDisplay_IsFrontendModalActive(void) { return g_flightFrontendModalActive; }
-
-#ifdef XWA_MODERN
-uint64_t FlightDisplay_GetFrontendModalWakeDelayUs(void) {
-	uint64_t nowUs;
-
-	if (!g_flightFrontendModalActive || g_flightFrontendModalNextFrameElapsedUs == 0) {
-		return 0;
-	}
-	nowUs = XwaTime_GetElapsedUs();
-	return g_flightFrontendModalNextFrameElapsedUs > nowUs ? g_flightFrontendModalNextFrameElapsedUs - nowUs
-														   : 0;
-}
-#endif
-
-/* Port glue (no original counterpart). The original releases the flight
- * surfaces inline in the teardown tail of Flight_Main @0x50A7E0 (0x50B451-
- * 0x50B493); the port's task shell has no Flight_Main, so it needs a standalone
- * teardown entry point. Releases the flight shim COM surfaces in the original's
- * order (offscreen, back buffer, primary). Eliminated once Flight_Main is
- * reverted and the teardown moves inline there. */
-void FlightDisplay_FreeSurfaces(void) {
-	if (g_flightFrontendModalActive) {
-		FlightDisplay_DetachFrontendModalSurfaces();
-	}
-
-	if ((int)(intptr_t)g_flightOffscreenSurface) {
-		g_flightOffscreenSurface->lpVtbl->Release(g_flightOffscreenSurface);
-		g_flightOffscreenSurface = 0;
-	}
-	if (g_flightBackBufferSurface) {
-		g_flightBackBufferSurface->lpVtbl->Release(g_flightBackBufferSurface);
-		g_flightBackBufferSurface = 0;
-	}
-	if (g_flightPrimarySurface) {
-		g_flightPrimarySurface->lpVtbl->Release(g_flightPrimarySurface);
-		g_flightPrimarySurface = 0;
-	}
-}
-
-/* Clear a flight surface to black via DDBLT_COLORFILL, restoring the primary on
- * DDERR_SURFACELOST and retrying on DDERR_WASSTILLDRAWING. */
-static void FlightDisplay_ClearSurfaceToBlack(IDirectDrawSurface* surface) {
-	DDBLTFX fx;
-	HRESULT hr;
-
-	fx.dwSize = 100;
-	fx.dwFillColor = 0;
-	do {
-		hr = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &fx);
-	} while (
-		hr &&
-		(hr != DX_DDERR_SURFACELOST || !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
-		hr == DX_DDERR_WASSTILLDRAWING);
-}
 
 static __inline char FlightDisplay_ReportInitFailure(int errorCode) {
 #ifndef XWA_MODERN
@@ -753,62 +557,256 @@ char FlightDisplay_Init(void) {
 
 // FUNCTION: XWA 0x50C740
 int FlightDisplay_RunRestrictedOptionsModal(void) {
-	int finished;
+#ifdef XWA_MODERN
+	return XwaFlightModal_RunRestrictedOptions();
+#else
+	DDSURFACEDESC desc;
+	DDBLTFX clearFx;
+	IDirectDrawSurface* surface;
+	HRESULT blitResult;
+	uint8_t savedSound3DEnabled;
 	int result;
 
-	if (!g_flightFrontendModalActive) {
-		DInput_DrainKeyboardEvents();
-		if (!FlightDisplay_AttachFrontendModalSurfaces()) {
-			return 0;
-		}
-		result = Config_RunRestrictedOptionsModal();
-		if (FrontendScreen_GetModalStatus() == FRONTEND_SCREEN_MODAL_FAILED) {
-			FlightDisplay_DetachFrontendModalSurfaces();
-			return result;
-		}
-#ifdef XWA_MODERN
-		FlightDisplay_ArmFrontendModalClock();
-#endif
+	DInput_DrainKeyboardEvents();
+	memset(&desc, 0, sizeof(desc));
+	desc.dwSize = 108;
+	desc.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
+	desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+	if (g_useHardware3D) {
+		desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
 	}
-
-	finished = FlightDisplay_TickFrontendModal();
-	result = Config_RunRestrictedOptionsModal();
-	if (!finished && FrontendScreen_GetModalStatus() != FRONTEND_SCREEN_MODAL_INACTIVE) {
+	desc.dwWidth = g_surfaceWidth;
+	desc.dwHeight = g_surfaceHeight;
+	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc, &g_flightOverlayOffscreenSurface,
+												  NULL)) {
+		return 0;
+	}
+	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc,
+												  &g_flightOverlayBackBufferSurface, NULL)) {
+		if (g_flightOverlayOffscreenSurface) {
+			g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
+			g_flightOverlayOffscreenSurface = NULL;
+		}
 		return 0;
 	}
 
-	FlightDisplay_DetachFrontendModalSurfaces();
+	surface = g_flightPrimarySurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayOffscreenSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	FrontendDisplay_AttachExternalSurfaces(g_flightPrimarySurface, g_flightBackBufferSurface,
+										   g_flightOverlayBackBufferSurface, g_flightOverlayOffscreenSurface,
+										   g_surfaceWidth, g_surfaceHeight);
+	savedSound3DEnabled = g_sound3DEnabled;
+	g_sound3DEnabled = 0;
+	result = Config_RunRestrictedOptionsModal();
+	g_sound3DEnabled = savedSound3DEnabled;
+	FrontendDisplay_DetachExternalSurfaces();
+
+	surface = g_flightPrimarySurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	if (g_flightOverlayBackBufferSurface) {
+		g_flightOverlayBackBufferSurface->lpVtbl->Release(g_flightOverlayBackBufferSurface);
+		g_flightOverlayBackBufferSurface = NULL;
+	}
+	if (g_flightOverlayOffscreenSurface) {
+		g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
+		g_flightOverlayOffscreenSurface = NULL;
+	}
+	DInput_DrainKeyboardEvents();
 	return result;
+#endif
 }
 
 // FUNCTION: XWA 0x50CA90
 char* FlightFilm_RunNamePrompt(void) {
-	int finished;
+#ifdef XWA_MODERN
+	return XwaFlightModal_RunFilmNamePrompt();
+#else
+	DDSURFACEDESC desc;
+	DDBLTFX clearFx;
+	IDirectDrawSurface* surface;
+	HRESULT blitResult;
+	uint8_t savedSound3DEnabled;
 	char* filmName;
 
-	if (!g_flightFrontendModalActive) {
-		DInput_DrainKeyboardEvents();
-		if (!FlightDisplay_AttachFrontendModalSurfaces()) {
-			return NULL;
-		}
-		filmName = FilmNamePrompt_Run();
-		if (FrontendScreen_GetModalStatus() == FRONTEND_SCREEN_MODAL_FAILED) {
-			FlightDisplay_DetachFrontendModalSurfaces();
-			return filmName;
-		}
-#ifdef XWA_MODERN
-		FlightDisplay_ArmFrontendModalClock();
-#endif
+	DInput_DrainKeyboardEvents();
+	memset(&desc, 0, sizeof(desc));
+	desc.dwSize = 108;
+	desc.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
+	desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+	if (g_useHardware3D) {
+		desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
 	}
-
-	finished = FlightDisplay_TickFrontendModal();
-	filmName = FilmNamePrompt_Run();
-	if (!finished && FrontendScreen_GetModalStatus() != FRONTEND_SCREEN_MODAL_INACTIVE) {
+	desc.dwWidth = g_surfaceWidth;
+	desc.dwHeight = g_surfaceHeight;
+	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc, &g_flightOverlayOffscreenSurface,
+												  NULL)) {
+		return NULL;
+	}
+	if (g_flightDirectDraw->lpVtbl->CreateSurface(g_flightDirectDraw, &desc,
+												  &g_flightOverlayBackBufferSurface, NULL)) {
+		if (g_flightOverlayOffscreenSurface) {
+			g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
+			g_flightOverlayOffscreenSurface = NULL;
+		}
 		return NULL;
 	}
 
-	FlightDisplay_DetachFrontendModalSurfaces();
+	surface = g_flightPrimarySurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayOffscreenSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	FrontendDisplay_AttachExternalSurfaces(g_flightPrimarySurface, g_flightBackBufferSurface,
+										   g_flightOverlayBackBufferSurface, g_flightOverlayOffscreenSurface,
+										   g_surfaceWidth, g_surfaceHeight);
+	savedSound3DEnabled = g_sound3DEnabled;
+	g_sound3DEnabled = 0;
+	filmName = FilmNamePrompt_Run();
+	g_sound3DEnabled = savedSound3DEnabled;
+	FrontendDisplay_DetachExternalSurfaces();
+
+	surface = g_flightPrimarySurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	surface = g_flightOverlayBackBufferSurface;
+	clearFx.dwSize = 100;
+	clearFx.dwFillColor = 0;
+	do {
+		blitResult = surface->lpVtbl->Blt(surface, NULL, NULL, NULL, DDBLT_COLORFILL, &clearFx);
+	} while (blitResult &&
+			 (blitResult != DX_DDERR_SURFACELOST ||
+			  !g_flightPrimarySurface->lpVtbl->Restore(g_flightPrimarySurface)) &&
+			 blitResult == DX_DDERR_WASSTILLDRAWING);
+
+	if (g_flightOverlayBackBufferSurface) {
+		g_flightOverlayBackBufferSurface->lpVtbl->Release(g_flightOverlayBackBufferSurface);
+		g_flightOverlayBackBufferSurface = NULL;
+	}
+	if (g_flightOverlayOffscreenSurface) {
+		g_flightOverlayOffscreenSurface->lpVtbl->Release(g_flightOverlayOffscreenSurface);
+		g_flightOverlayOffscreenSurface = NULL;
+	}
+	DInput_DrainKeyboardEvents();
 	return filmName;
+#endif
 }
 
 // FUNCTION: XWA 0x50A420

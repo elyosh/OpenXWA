@@ -6,7 +6,6 @@
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/frontend/flight_loading.h"
 #include "xwa/render/renderer.h"
 #include "xwa_runtime/input/capture.h"
 #include "xwa_runtime/input/controller_mapping.h"
@@ -14,6 +13,7 @@
 #include "xwa_runtime/input/keyboard_mapping.h"
 #include "xwa_runtime/input/mouse_flight.h"
 #include "xwa_runtime/input/vr_stick.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/movie_task.h"
@@ -58,10 +58,9 @@ static bool XwaFlightControls_LocalThrottleEligible(void) {
 	const AeronInputSnapshot* input = Aeron_InputSnapshot();
 	return input && input->has_focus && !XwaInput_IsCaptured() && !Aeron_DebugUiVisible() &&
 		   XwaInput_ReconcileKeyboard() != XWA_KEYBOARD_BLOCKED && XwaFlightTask_IsActive() &&
-		   !FlightLoading_AreFrontendSurfacesAttached() && !XwaFlightTask_IsHoldingLoadingScreen() &&
-		   !XwaFlightPauseTask_IsActive() && !FlightDisplay_IsFrontendModalActive() &&
-		   !XwaMovieTask_IsActive() && !g_filmPlaybackMode &&
-		   XwaFlightControls_ThrottleEligible((unsigned int)g_localPlayer);
+		   !XwaFlightTask_AreFrontendSurfacesAttached() && !XwaFlightTask_IsHoldingLoadingScreen() &&
+		   !XwaFlightPauseTask_IsActive() && !XwaFlightModal_IsActive() && !XwaMovieTask_IsActive() &&
+		   !g_filmPlaybackMode && XwaFlightControls_ThrottleEligible((unsigned int)g_localPlayer);
 }
 
 void XwaFlightControls_UpdateThrottleContext(void) {

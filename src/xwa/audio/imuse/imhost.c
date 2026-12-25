@@ -4,6 +4,9 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/compat/file_vfs.h"
+#endif
 
 #include <stdarg.h>
 #include <stdio.h>

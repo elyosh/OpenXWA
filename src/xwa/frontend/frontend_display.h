@@ -37,8 +37,8 @@ extern const unsigned int g_colorDistLUT[256];
  * frontend surface set, distinct from the flight surfaces). */
 extern FrontendDisplaySetCursorPosFunc g_SetCursorPos;
 
+int Frontend3D_ShutdownDevice(void);
 int FrontendDisplay_InitSurfaces(void);
-void FrontendDisplay_FreeSurfaces(void);
 void FrontendDisplay_DisableEscapeClose(void);
 void FrontendDisplay_ClearPresentFrameReady(void);
 int FrontendDisplay_SetSurfaceClearColor(int color);
@@ -85,10 +85,8 @@ void FrontendDisplay_SetScreenClipRect640x480(const FrontendRect* src);
 int FrontendDisplay_GetReactivatedFlag(void);
 int FrontendDisplay_SetDirtyRectBlitEnabled(unsigned char enabled);
 int FrontendDisplay_SetFrameRate(int fps);
-void FrontendDisplay_SetReactivatedFlag(int value);
 void FrontendDisplay_ClearReactivatedFlag(void);
 int FrontendDisplay_GetFrameCounter(void);
-AeronPixelFormat FrontendDisplay_GetPixelFormat(void);
 int FrontendDisplay_GetPixelFormat555(void);
 int Display_IsPixelFormat555(void);
 int FrontendDisplay_GetDrawSurfacePitch(void);

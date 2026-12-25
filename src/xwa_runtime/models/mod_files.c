@@ -12,7 +12,7 @@
    it, so that one broken file that several modules read shows one
    message. */
 static void ModFiles_Fatal(char* message) {
-	if (File_HasFatalError()) {
+	if (g_fileFatalErrorPending) {
 		Aeron_LogError("xwa.models", "%s", message);
 		return;
 	}

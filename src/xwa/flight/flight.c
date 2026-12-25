@@ -72,6 +72,7 @@
 #include "xwa_runtime/models/weapon_stats.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/original_film.h"
@@ -7892,7 +7893,7 @@ int Flight_ContinueFilmSave(void) {
 	}
 
 	FlightFilm_SaveTempRecordingWithPrompt();
-	if (FlightDisplay_IsFrontendModalActive()) {
+	if (XwaFlightModal_IsActive()) {
 		return 1;
 	}
 
@@ -8022,11 +8023,7 @@ int Flight_CheckMissionEndAndExitRequest(void) {
 				g_flightExitRequest = 2;
 				return (uint8_t)g_flightMissionEndPending;
 			}
-#ifdef XWA_MODERN
-			Hangar_BeginEnterCraft(0xFFFFu);
-#else
 			Hangar_EnterCraft(0xFFFFu);
-#endif
 			return (uint8_t)g_flightMissionEndPending;
 		}
 
@@ -10067,11 +10064,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 									g_filmOverlayActive = 0;
 									Hud_SyncLocalSoftwareHudMasks(1);
 								}
-#ifdef XWA_MODERN
-								Hangar_BeginEnterCraft((uint16_t)g_players[playerIdx].pendingActionParam);
-#else
 								Hangar_EnterCraft((uint16_t)g_players[playerIdx].pendingActionParam);
-#endif
 							}
 						}
 					}
@@ -11803,7 +11796,7 @@ static int Flight_ModernOpenOptions(unsigned int playerIdx) {
 	}
 
 	exitToFrontend = FlightDisplay_RunRestrictedOptionsModal();
-	if (FlightDisplay_IsFrontendModalActive()) {
+	if (XwaFlightModal_IsActive()) {
 		g_actionKey = KEY_NONE;
 		return 1;
 	}
@@ -11987,7 +11980,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 	if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed) {
 #ifdef XWA_MODERN
-		if (g_flightOptionsModalPending || FlightDisplay_IsFrontendModalActive()) {
+		if (g_flightOptionsModalPending || XwaFlightModal_IsActive()) {
 			if (Flight_ModernOpenOptions(playerIdx)) {
 				return;
 			}

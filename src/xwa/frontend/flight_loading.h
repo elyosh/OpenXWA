@@ -17,7 +17,6 @@ int FlightLoading_GetReadyScreen(int frameCounter);
 int FlightLoading_FreeReadyScreenResources(void);
 int FlightLoading_AttachFrontendSurfaces(void);
 int FlightLoading_DetachFrontendSurfaces(void);
-int FlightLoading_AreFrontendSurfacesAttached(void);
 
 #ifdef __cplusplus
 }

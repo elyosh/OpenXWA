@@ -2,6 +2,7 @@
 #include "xwa/flight/hangar.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
+#include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/original_film.h"
 #include "xwa_runtime/runtime/port.h"
@@ -126,6 +127,7 @@ static int g_xwaFlightTaskFilmSaveRestartMission;
 static int g_xwaFlightTaskFilmSaveDirectWorldCleanup;
 static XwaFlightTaskHangarContinuation g_xwaFlightTaskHangarContinuation;
 static int g_xwaFlightTaskPendingHangarTicks;
+static int g_xwaHangarReadyLoopRequested;
 
 // GLOBAL: XWA 0x78287C
 int g_flightTimestampScaleOverride;
@@ -748,7 +750,7 @@ static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* tim
 	int loopTicks;
 	int updateTicks;
 
-	if (FlightDisplay_IsFrontendModalActive()) {
+	if (XwaFlightModal_IsActive()) {
 		return;
 	}
 
@@ -822,9 +824,10 @@ static void XwaFlightTask_EnterHangarReady(XwaFlightTaskHangarContinuation conti
 }
 
 static int XwaFlightTask_EnterRequestedHangarReady(XwaFlightTaskHangarContinuation continuation) {
-	if (!Hangar_TakeReadyLoopRequest()) {
+	if (!g_xwaHangarReadyLoopRequested) {
 		return 0;
 	}
+	g_xwaHangarReadyLoopRequested = 0;
 
 	XwaFlightTask_EnterHangarReady(continuation);
 	return 1;
@@ -938,7 +941,7 @@ static void XwaFlightTask_RunHangarReadyFrame(void) {
 	Hud_UpdateFlightMessagePanes();
 	Flight_UpdateDynamicMusicState();
 	Hangar_UpdateLaunch(elapsed);
-	if (FlightDisplay_IsFrontendModalActive()) {
+	if (XwaFlightModal_IsActive()) {
 		return;
 	}
 	g_gameTime = g_inputTimestamp;
@@ -1301,6 +1304,24 @@ static int XwaFlightTask_RunMultiplayerFrame(void) {
 	return 1;
 }
 
+/* Releases the flight surfaces, like the end of Flight_Main @ 0x50A7E0. */
+void XwaFlightTask_FreeSurfaces(void) {
+	XwaFlightModal_DetachSurfaces();
+
+	if (g_flightOffscreenSurface) {
+		g_flightOffscreenSurface->lpVtbl->Release(g_flightOffscreenSurface);
+		g_flightOffscreenSurface = 0;
+	}
+	if (g_flightBackBufferSurface) {
+		g_flightBackBufferSurface->lpVtbl->Release(g_flightBackBufferSurface);
+		g_flightBackBufferSurface = 0;
+	}
+	if (g_flightPrimarySurface) {
+		g_flightPrimarySurface->lpVtbl->Release(g_flightPrimarySurface);
+		g_flightPrimarySurface = 0;
+	}
+}
+
 int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 	int numHumanPlayers;
 	int localId;
@@ -1329,7 +1350,7 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 	g_xwaFlightTaskFilmSavePending = 0;
 	g_xwaFlightTaskHangarContinuation = XWA_FLIGHT_TASK_HANGAR_CONTINUE_MISSION_START;
 	g_xwaFlightTaskPendingHangarTicks = 0;
-	(void)Hangar_TakeReadyLoopRequest();
+	g_xwaHangarReadyLoopRequested = 0;
 
 	DebugPrintf("Entering Flight_Main:");
 	g_flightRenderToFrontend = 0;
@@ -1710,7 +1731,7 @@ static void XwaFlightTask_TickPhases(int now) {
 						Yard_InitChallengeScene();
 					}
 				} else {
-					if (Hangar_BeginEnterCraft(0xffffu)) {
+					if (Hangar_EnterCraft(0xffffu)) {
 						g_flightDisplaySurfacesActive = 0;
 						Sound_FlushQueuedEffects();
 						Sound_StopAllInstances();
@@ -1718,7 +1739,7 @@ static void XwaFlightTask_TickPhases(int now) {
 						XwaFlightTask_ReturnFromMissionEntryFailure(1);
 						return;
 					}
-					(void)Hangar_TakeReadyLoopRequest();
+					g_xwaHangarReadyLoopRequested = 0;
 					XwaFlightTask_EnterHangarReady(XWA_FLIGHT_TASK_HANGAR_CONTINUE_MISSION_START);
 					XwaFlightTask_Log("enter-hangar-ready");
 					return;
@@ -1852,7 +1873,7 @@ static void XwaFlightTask_TickPhases(int now) {
 					/* The film name prompt runs over several ticks. The cleanup
 					   goes on once it closes. */
 					FlightFilm_SaveTempRecordingWithPrompt();
-					if (FlightDisplay_IsFrontendModalActive()) {
+					if (XwaFlightModal_IsActive()) {
 						return;
 					}
 					g_xwaFlightTaskFilmSavePending = 0;
@@ -2006,10 +2027,10 @@ int XwaFlightTask_Shutdown(void) {
 
 	/* The original in-flight modals block until they close, but the port runs
 	 * them over several ticks, so quitting the game can end the session while
-	 * one is open. FlightDisplay_FreeSurfaces then closes it, and closing it
+	 * one is open. XwaFlightTask_FreeSurfaces then closes it, and closing it
 	 * reads the keyboard. In that case keep DirectInput until the surfaces are
 	 * freed. */
-	frontendModalActive = FlightDisplay_IsFrontendModalActive();
+	frontendModalActive = XwaFlightModal_IsActive();
 	g_sw3dSkipOddScanlines = 0;
 	Sound_Shutdown_Sound_Engine();
 	if (g_flightConfDirectInput && !frontendModalActive) {
@@ -2024,10 +2045,10 @@ int XwaFlightTask_Shutdown(void) {
 	/* A session that ends during loading (a fatal asset error) still lends
 	 * the flight surfaces to the frontend; take them back before releasing
 	 * them, or the frontend releases them again at shutdown. */
-	if (FlightLoading_AreFrontendSurfacesAttached()) {
+	if (XwaFlightTask_AreFrontendSurfacesAttached()) {
 		FlightLoading_DetachFrontendSurfaces();
 	}
-	FlightDisplay_FreeSurfaces();
+	XwaFlightTask_FreeSurfaces();
 	if (g_flightConfDirectInput && frontendModalActive) {
 		DInput_Shutdown();
 	}
@@ -2072,6 +2093,14 @@ int XwaFlightTask_IsHoldingLoadingScreen(void) {
 	return g_xwaFlightTaskActive && !g_xwaFlightTaskComplete && g_xwaFlightTaskLoadingHold;
 }
 
+void XwaFlightTask_RequestHangarReadyLoop(void) { g_xwaHangarReadyLoopRequested = 1; }
+
+/* Port task-shell glue (no original counterpart): the tick shell queries
+ * whether the in-flight frontend overlay surfaces are currently attached. */
+int XwaFlightTask_AreFrontendSurfacesAttached(void) {
+	return g_flightOverlayBackBufferSurface != 0 || g_flightOverlayOffscreenSurface != 0;
+}
+
 int XwaFlightTask_GetResult(void) { return g_xwaFlightTaskResult; }
 
 void XwaFlightTask_Tick(void) { XwaFlightTask_TickPhases(0); }
@@ -2082,7 +2111,7 @@ int XwaFlightTask_RunFrameNow(void) {
 	if (!g_xwaFlightTaskActive || g_xwaFlightTaskComplete ||
 		g_xwaFlightTaskPhase != XWA_FLIGHT_TASK_PHASE_FRAME || g_flightPlayerCount != 1 ||
 		g_filmPlaybackMode != 2 || g_flightMissionEndPending || XwaFlightPauseTask_IsActive() ||
-		FlightDisplay_IsFrontendModalActive()) {
+		XwaFlightModal_IsActive()) {
 		return 0;
 	}
 	XwaFlightTask_TickPhases(1);

@@ -57,6 +57,8 @@
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/flight_modal.h"
+#include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
@@ -102,10 +104,6 @@
 #else
 #define HANGAR_HUD_PANE_PUSH(id_, x_, y_, w_, h_) ((void)0)
 #define HANGAR_HUD_PANE_POP() ((void)0)
-#endif
-
-#ifdef XWA_MODERN
-static int g_hangarReadyLoopRequested;
 #endif
 
 #ifndef XWA_MODERN
@@ -641,7 +639,14 @@ static void Hangar_UpdateReadyAutoCamera(PlayerData* player) {
 							(int16_t)player->viewState.hudAimY, NULL, -1);
 }
 
-static int Hangar_EnterCraftInternal(uint16_t fromObjIdx, int runReadyLoop) {
+// FUNCTION: XWA 0x457C20
+// Enter the pre-launch hangar / ready scene for the local player. fromObjIdx is the
+// optional source/mothership object (0xFFFF if none). Resets light pulses and player
+// targeting, saves the current craft state, creates and positions the hangar player
+// object, builds the menu, sets the launch-sequence phase, and then either runs the ready
+// loop (Hangar_UpdateLaunch + Hangar_RenderReadyScreen) until launch/exit, or plays a
+// single mission-status voice line. Returns g_flightExitRequest / a result code.
+int Hangar_EnterCraft(uint16_t fromObjIdx) {
 	int result = 0;
 	int missionWasEnding = 0; // v56
 	int i;
@@ -1038,12 +1043,10 @@ static int Hangar_EnterCraftInternal(uint16_t fromObjIdx, int runReadyLoop) {
 		while (!fsfx_IsVoiceQueueEmpty()) {
 			fsfx_RemoveVoiceQueueEntryChain(0);
 		}
-		if (!runReadyLoop) {
 #ifdef XWA_MODERN
-			g_hangarReadyLoopRequested = 1;
-#endif
-			return result;
-		}
+		/* The flight task runs this loop, one frame per tick. */
+		XwaFlightTask_RequestHangarReadyLoop();
+#else
 		while (1) {
 			int startGameTime;
 			int elapsed;
@@ -1091,23 +1094,10 @@ static int Hangar_EnterCraftInternal(uint16_t fromObjIdx, int runReadyLoop) {
 				}
 				if (crewTimer == 0) {
 					g_flightGlobalCountdownTimers[2] = 15;
-#ifdef XWA_MODERN
-					/* In the hangar, every object whose model sets
-					   crew.always_animate animates its crew, in any view. The stock
-					   game animates only the player's crew, and only in an
-					   external view. */
-					if (g_flightPlayerCount == 1 && g_players[g_localPlayer].viewState.externalCameraActive &&
-						!XwaArticulation_CrewAlwaysAnimates(g_players[g_localPlayer].objectIndex)) {
-						FlightObject_AnimateCrewMeshRotations((uint16_t)g_players[g_localPlayer].objectIndex,
-															  0);
-					}
-					XwaArticulation_StepHangarCrew();
-#else
 					if (g_flightPlayerCount == 1 && g_players[g_localPlayer].viewState.externalCameraActive) {
 						FlightObject_AnimateCrewMeshRotations((uint16_t)g_players[g_localPlayer].objectIndex,
 															  0);
 					}
-#endif
 				}
 			}
 
@@ -1123,548 +1113,7 @@ static int Hangar_EnterCraftInternal(uint16_t fromObjIdx, int runReadyLoop) {
 			Hangar_RenderReadyScreen();
 			g_gameTime = g_inputTimestamp;
 		}
-	} else {
-		uint8_t primary;
-
-		fsfx_UpdateMissileThreatWarning();
-		if (g_provingGroundsModeActive) {
-			return 0;
-		}
-		primary = g_missionFlightRuntimeState
-					  .teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_PRIMARY];
-		if (primary == 1) {
-			if (fsfx_IsVoiceQueueEmpty()) {
-				switch ((uint16_t)GameRand2() % 4) {
-					case 0:
-						fsfx_PlaySound(2623, 0xFFFFu, g_localPlayer);
-						break;
-					case 2:
-						fsfx_PlaySound(2625, 0xFFFFu, g_localPlayer);
-						break;
-					case 3:
-						fsfx_PlaySound(2626, 0xFFFFu, g_localPlayer);
-						break;
-					default:
-						break;
-				}
-			}
-			return 0;
-		}
-		if (primary) {
-			return 0;
-		}
-		{
-			ObjectRecord* pl = &g_objectTable[g_hangarPlayerObjIdx];
-			ObjectTypeId ot = pl->objectType;
-			CraftData* plc;
-
-			if (ot == OBJ_None) {
-				return 0;
-			}
-			plc = pl->mobj->pCraft;
-			if ((unsigned)(4 * plc->hullDamage) > (unsigned)plc->hullMax || plc->subsystemDamage) {
-				if (fsfx_IsVoiceQueueEmpty()) {
-					if ((uint16_t)GameRand2() % 2) {
-						fsfx_PlaySound(2620, 0xFFFFu, g_localPlayer);
-					} else {
-						fsfx_PlaySound(2619, 0xFFFFu, g_localPlayer);
-					}
-				}
-				return 0;
-			}
-			if (ot != OBJ_MilleniumFalcon2 && ot != OBJ_FamilyTransport && ot != OBJ_CorellianTransport2) {
-				if (fsfx_IsVoiceQueueEmpty()) {
-					switch ((uint16_t)GameRand2() % 3) {
-						case 0:
-							fsfx_PlaySound(2618, 0xFFFFu, g_localPlayer);
-							break;
-						case 1:
-							fsfx_PlaySound(2621, 0xFFFFu, g_localPlayer);
-							break;
-						case 2:
-							fsfx_PlaySound(2622, 0xFFFFu, g_localPlayer);
-							break;
-						default:
-							break;
-					}
-				}
-				return 0;
-			}
-			if (!fsfx_IsVoiceQueueEmpty()) {
-				return 0;
-			}
-			switch ((uint16_t)GameRand2() % 4) {
-				case 0:
-					fsfx_PlaySound(2618, 0xFFFFu, g_localPlayer);
-					return 0;
-				case 1:
-					fsfx_PlaySound(2621, 0xFFFFu, g_localPlayer);
-					return 0;
-				case 2:
-					fsfx_PlaySound(2622, 0xFFFFu, g_localPlayer);
-					return 0;
-				case 3:
-					fsfx_PlaySound(2644, 0xFFFFu, g_localPlayer);
-					result = 0;
-					break;
-				default:
-					return 0;
-			}
-		}
-	}
-	return result;
-	return result;
-}
-
-int Hangar_BeginEnterCraft(uint16_t fromObjIdx) { return Hangar_EnterCraftInternal(fromObjIdx, 0); }
-
-#ifdef XWA_MODERN
-int Hangar_TakeReadyLoopRequest(void) {
-	int requested;
-
-	requested = g_hangarReadyLoopRequested;
-	g_hangarReadyLoopRequested = 0;
-	return requested;
-}
 #endif
-
-// FUNCTION: XWA 0x457C20
-// Enter the pre-launch hangar / ready scene for the local player. fromObjIdx is the
-// optional source/mothership object (0xFFFF if none). Resets light pulses and player
-// targeting, saves the current craft state, creates and positions the hangar player
-// object, builds the menu, sets the launch-sequence phase, and then either runs the ready
-// loop (Hangar_UpdateLaunch + Hangar_RenderReadyScreen) until launch/exit, or plays a
-// single mission-status voice line. Returns g_flightExitRequest / a result code.
-int Hangar_EnterCraft(uint16_t fromObjIdx) {
-	int result = 0;
-	int missionWasEnding = 0; // v56
-	int i;
-
-	g_cockpitLights[COCKPIT_LIGHT_HULL_CRITICAL].enabled = 0;
-	g_cockpitLights[COCKPIT_LIGHT_WARHEAD_LOCK].enabled = 0;
-	g_cockpitLights[COCKPIT_LIGHT_BEAM_WARNING].enabled = 0;
-	g_cockpitLights[COCKPIT_LIGHT_HYPERSPACE_JUMP].enabled = 0;
-	g_cockpitLights[COCKPIT_LIGHT_HYPERSPACE_TRANSFER].enabled = 0;
-	g_cockpitLights[COCKPIT_LIGHT_HYPERSPACE_ARRIVAL].enabled = 0;
-	if (g_useHardware3D) {
-		Particle_FreeAllEffects();
-	}
-	g_hangarTipStep = 0;
-	if (g_players[g_localPlayer].currentSeatIdx) {
-		Player_CycleGunnerSeat(g_localPlayer, (void*)1);
-	}
-	g_players[g_localPlayer].selectedTargetComponent = 0;
-	g_players[g_localPlayer].pendingActionTimer = 0;
-	g_players[g_localPlayer].pendingActionId = 0;
-	g_players[g_localPlayer].currentTargetObjectIdx = 0xFFFF;
-	if (fromObjIdx != 0xFFFF) {
-		g_hangarSourceObjIdx = fromObjIdx;
-	}
-	RenderScene_SetDepthProjectionScale(512.0);
-	Math_SetFpuSinglePrecisionMode();
-	g_currentMusicState = MUSIC_STATE_HANGAR_READY;
-	g_selectedMusicState = MUSIC_STATE_HANGAR_READY;
-	if (g_gameConfig.musicEnabled) {
-		Music_SetState(MUSIC_STATE_HANGAR_READY);
-	}
-
-	if (g_players[g_localPlayer].mapCameraState) {
-		if (g_players[g_localPlayer].connectedFlag != 2) {
-			int mapCameraState;
-
-			Mission_ProcessFlightGroupWaveCompletion(g_players[g_localPlayer].boundFlightGroupIdx);
-			mapCameraState = g_players[g_localPlayer].mapCameraState;
-			g_players[g_localPlayer].mapCameraState = 0;
-			if (!Player_BindToAvailableCraft(g_localPlayer, 0xFFFFu,
-											 g_players[g_localPlayer].boundObjectSignature, 0)) {
-				Hud_RestorePlayerHudState(g_localPlayer);
-				g_players[g_localPlayer].mapCameraState = 0;
-			} else {
-				g_players[g_localPlayer].mapCameraState = mapCameraState;
-			}
-		}
-		g_players[g_localPlayer].mapCameraState = 0;
-	} else {
-		if (g_filmPlaybackMode && g_filmOverlayActive == 1) {
-			Hud_SetHudViewState(g_players[g_localPlayer].viewState.hudStateLive, g_localPlayer);
-			g_filmOverlayActive = 0;
-			Hud_SyncLocalSoftwareHudMasks(1);
-		}
-		if (g_players[g_localPlayer].viewState.externalCameraActive) {
-			Player_StepExtView(g_localPlayer);
-		}
-	}
-
-	{
-		int objectIndex = g_players[g_localPlayer].objectIndex;
-		g_players[g_localPlayer].engineWashSourceObjIdx = -1;
-		srcObjIdx = objectIndex;
-		if (g_flightMissionEndPending) {
-			g_flightMissionEndPending = 0;
-			missionWasEnding = 1;
-		}
-
-		if (objectIndex == 0xFFFF || g_objectTable[objectIndex].objectType == OBJ_None ||
-			!g_objectTable[objectIndex].mobj->pCraft) {
-			// No valid player craft: stage the hangar shuttle object (launch phase 9).
-			int shuttleIdx;
-			ObjectRecord* pl;
-			CraftData* plc;
-			int meshCount;
-			int v39;
-
-			if (g_hangarSourceObjIdx != 0xFFFF) {
-				CraftData* srcCraft = g_objectTable[g_hangarSourceObjIdx].mobj->pCraft;
-				if (srcCraft && (unsigned)srcCraft->hullDamage >= (unsigned)srcCraft->hullMax &&
-					missionWasEnding) {
-					g_flightMissionEndPending = 1;
-					return g_flightExitRequest;
-				}
-			}
-			Hud_ResetFlightMessagePanes(1);
-			shuttleIdx = g_hangarShuttleState.objectIdx;
-			g_launchSeqPhase = 9;
-			g_players[g_localPlayer].regionSessionId = 0;
-			g_players[g_localPlayer].objectIndex = shuttleIdx;
-			g_players[g_localPlayer].viewState.cameraFocusObjIdx = 0xFFFF;
-			g_players[g_localPlayer].viewState.cameraDistance = 1024;
-			g_inHangarReady = 1;
-			g_launchAnimDone = 0;
-			g_flightExitRequest = 0;
-			g_launchTriggered = 0;
-			g_hangarMissionResolved = 0;
-			g_unusedHangarEnterCraftReadyLatch = 1;
-			g_hangarAutoCam = 0;
-			g_hangarPlayerObjIdx = shuttleIdx;
-			g_players[g_localPlayer].currentSeatIdx = 0;
-			g_loadingModel = 1;
-			FeDiskIo_LoadCockpitModel();
-			FeDiskIo_LoadExteriorModel();
-			g_loadingModel = 0;
-			Math_SetFpuSinglePrecisionMode();
-			g_players[g_localPlayer].regionIndex = (uint8_t)g_hangarSceneRegionIdx;
-			Mission_SetActiveRegionObjectRanges((uint8_t)g_hangarSceneRegionIdx);
-			g_players[g_localPlayer].cockpitVisible = 1;
-			g_players[g_localPlayer].lookYawOffset = 0;
-			g_players[g_localPlayer].lookPitchOffset = 0;
-			Player_SetTarget(g_hangarPlayerObjIdx, g_localPlayer);
-			if (fromObjIdx != 0xFFFF || g_hangarMissionResolved || missionWasEnding) {
-				g_hangarLastRandomCameraTime4x = 0;
-				g_hangarEntryTime4x = 0;
-			} else {
-				g_hangarLastRandomCameraTime4x = g_gameTime;
-				g_hangarEntryTime4x = g_gameTime;
-			}
-			FlightLight_ClearDirectionalLights();
-			FlightLight_AddDirectionalLight(0, 0, 0xFFFF, 0.75, 1.0, 1.0, 1.0);
-			g_objectTable[g_hangarPlayerObjIdx].world_x = g_objectTable[g_launchRefObjIdx].world_x + 1127;
-			g_objectTable[g_hangarPlayerObjIdx].world_y = g_objectTable[g_launchRefObjIdx].world_y + 9000;
-			g_objectTable[g_hangarPlayerObjIdx].world_z = g_launchBaseZ + 353;
-			g_objectTable[g_hangarPlayerObjIdx].yaw = 0x8000;
-			g_objectTable[g_hangarPlayerObjIdx].pitch = 0x4000;
-			g_objectTable[g_hangarPlayerObjIdx].roll = 0;
-			g_hangarShuttleState.moveSpeed = 40.0f;
-			g_hangarShuttleState.moveState = 10;
-			pl = &g_objectTable[g_hangarPlayerObjIdx];
-			plc = pl->mobj->pCraft;
-			meshCount = ModelMesh_GetObjectTypeMeshCount(pl->objectType);
-			for (i = 0; i < meshCount; ++i) {
-				if (ModelMesh_GetObjectTypeMeshType((uint16_t)g_objectTable[g_hangarPlayerObjIdx].objectType,
-													i) == MESH_RotaryWing) {
-					plc->meshRotation[i] = 0;
-				}
-			}
-			FVIEW_calcrotatemove(g_objectTable[g_hangarPlayerObjIdx].pitch,
-								 g_objectTable[g_hangarPlayerObjIdx].yaw,
-								 &g_objectTable[g_hangarPlayerObjIdx]);
-			FVIEW_calcrotateorient(g_objectTable[g_hangarPlayerObjIdx].roll,
-								   g_objectTable[g_hangarPlayerObjIdx].angleD,
-								   &g_objectTable[g_hangarPlayerObjIdx]);
-			Hangar_BuildMenu(1);
-			fsfx_UpdateMissileThreatWarning();
-			for (i = 4; i < 2871; ++i) {
-				if (Sound_CountPlayingInstances(g_sfxIds[i])) {
-					Sound_StopOldestInstance(g_sfxIds[i]);
-				}
-			}
-			v39 = (uint16_t)GameRand() % 10;
-			++v39;
-			if (v39 == 9 || v39 == 0) {
-				v39 = 10;
-			}
-			Hangar_SetCameraShot(v39);
-		} else {
-			// Save the current player craft and build the hangar player object from it.
-			ObjectRecord* cur = &g_objectTable[objectIndex];
-			CraftData* curc;
-			CraftData* newc;
-
-			if (!g_hangarMissionResolved) {
-				g_hangarSavedMissionRegionIdx = g_players[g_localPlayer].regionIndex;
-			}
-			g_hangarSavedPlayerWorldX = cur->world_x;
-			g_hangarSavedPlayerWorldY = cur->world_y;
-			g_hangarSavedPlayerWorldZ = cur->world_z;
-			g_hangarSavedPlayerPitch = cur->pitch;
-			g_hangarSavedPlayerRoll = cur->roll;
-			g_hangarSavedPlayerAngleD = cur->angleD;
-			curc = cur->mobj->pCraft;
-			g_hangarSavedThrottleSpeed = curc->throttleSpeed;
-			g_hangarSavedBeamLevel = curc->beamLevel;
-			g_hangarSavedShieldRedirect = curc->shieldRedirect;
-			g_hangarSavedLaserRedirect = curc->laserRedirect;
-			{
-				int savedYaw;
-
-				if (fromObjIdx != 0xFFFF) {
-					savedYaw = cur->yaw + 0x8000;
-				} else {
-					savedYaw = cur->yaw;
-				}
-				g_hangarSavedPlayerYaw = savedYaw;
-			}
-			g_inHangarReady = 1;
-			g_hangarAutoCam = 0;
-			g_launchAnimDone = 0;
-			g_flightExitRequest = 0;
-			g_launchTriggered = 0;
-			g_unusedHangarEnterCraftReadyLatch = 1;
-			if (fromObjIdx != 0xFFFF) {
-				ObjectTypeId mt = g_objectTable[fromObjIdx].objectType;
-				if (mt == OBJ_CalamariCruiserNew) {
-					g_hangarBackdropObjectType = 308;
-				} else {
-					g_hangarBackdropObjectType = 179;
-					if (mt == OBJ_CalamariWinged) {
-						g_hangarBackdropObjectType = 308;
-					}
-				}
-			}
-			if (g_hangarInitialReadyEntryPending) {
-				g_yardFinishPlacementMessagePending = 0;
-				g_yardFinishPlacementResultCode = 0;
-				g_hangarInitialReadyEntryPending = 0;
-				g_hangarTipDelayMs = 0;
-				g_hangarTipStep = 0;
-				if (g_provingGroundsModeActive) {
-					g_yardSelectedCraftType = 0;
-					++g_pilotData.combatChamberMissions[66].numberTimesFlown;
-				}
-				g_hangarReturnToFlightAvailable = 1;
-			} else {
-				g_hangarTipStep = 6;
-				g_hangarReturnToFlightAvailable = 0;
-			}
-			g_players[g_localPlayer].cockpitVisible = 1;
-			g_players[g_localPlayer].hudEnabled = 1;
-			g_players[g_localPlayer].lookYawOffset = 0;
-			g_hangarEvacuateWarningPlayed = 0;
-			g_hangarHullDamageWarningPlayed = 0;
-			g_hangarReservedFilmState0 = 0;
-			g_players[g_localPlayer].lookPitchOffset = 0;
-			FlightView_UpdatePlayerCamera(g_localPlayer);
-			if (fromObjIdx != 0xFFFF || g_hangarMissionResolved || missionWasEnding) {
-				g_hangarLastRandomCameraTime4x = 0;
-				g_hangarEntryTime4x = 0;
-			} else {
-				g_hangarLastRandomCameraTime4x = g_gameTime;
-				g_hangarEntryTime4x = g_gameTime;
-			}
-			g_players[g_localPlayer].regionIndex = (uint8_t)g_hangarSceneRegionIdx;
-			Mission_SetActiveRegionObjectRanges((uint8_t)g_hangarSceneRegionIdx);
-			{
-				int genus = g_objectTable[srcObjIdx].genusId;
-				g_hangarPlayerObjIdx = Object_AllocSlotForGenus(genus);
-			}
-			Object_CopyStatePreservingStorage(g_hangarPlayerObjIdx, srcObjIdx);
-			g_players[g_localPlayer].objectIndex = g_hangarPlayerObjIdx;
-			g_players[g_localPlayer].viewState.cameraFocusObjIdx = g_hangarPlayerObjIdx;
-			newc = g_objectTable[g_players[g_localPlayer].objectIndex].mobj->pCraft;
-			g_objectTable[g_hangarPlayerObjIdx].regionIdx = (uint8_t)g_players[g_localPlayer].regionIndex;
-			g_objectTable[srcObjIdx].objectType = OBJ_None;
-			Player_SetTarget((uint16_t)srcObjIdx, g_localPlayer);
-			g_hangarReadyElapsedMs = 0;
-			g_hangarMenuLevel = 0;
-			Hud_ForceHudRefresh(g_localPlayer, 1);
-			g_hangarMenuCursor[0] = 0;
-			g_hangarMenuCursor[1] = 0;
-			Hangar_BuildMenu(1);
-			if (fromObjIdx != 0xFFFF || g_hangarMissionResolved || missionWasEnding) {
-				if (g_hangarBackdropObjectType == 308) {
-					g_objectTable[g_hangarPlayerObjIdx].world_x = g_objectTable[g_launchRefObjIdx].world_x;
-					g_objectTable[g_hangarPlayerObjIdx].world_y =
-						g_objectTable[g_launchRefObjIdx].world_y + 3000;
-				} else {
-					g_objectTable[g_hangarPlayerObjIdx].world_x =
-						g_objectTable[g_launchRefObjIdx].world_x + 142;
-					g_objectTable[g_hangarPlayerObjIdx].world_y =
-						g_objectTable[g_launchRefObjIdx].world_y - 400;
-				}
-				g_objectTable[g_hangarPlayerObjIdx].world_z = g_launchBaseZ + 547;
-				g_objectTable[g_hangarPlayerObjIdx].yaw = 0x8000;
-				g_objectTable[g_hangarPlayerObjIdx].pitch = 14336;
-				g_objectTable[g_hangarPlayerObjIdx].roll = 0;
-				g_objectTable[g_hangarPlayerObjIdx].angleD = 0;
-				g_hangarLaunchMoveSpeed = 32.0f - (float)((uint16_t)GameRand() % 20) * -0.1f;
-				newc->throttleSpeed = 0;
-				newc->beamLevel = 0;
-				newc->shieldRedirect = 0;
-				newc->laserRedirect = 0;
-				if (g_useHardware3D && g_hangarBackdropObjectType != 179) {
-					Renderer_FlushTextureCacheAndReturnTrue();
-					Hangar_RenderFourStepCameraTransition();
-					Math_SetFpuSinglePrecisionMode();
-				}
-				Time_GetFrameDelta();
-				switch (g_objectTable[g_hangarPlayerObjIdx].objectType) {
-					case OBJ_MilleniumFalcon2:
-						g_hangarLaunchPitchRate = -18.0f;
-						break;
-					case OBJ_CorellianTransport2:
-					case OBJ_FamilyTransport:
-						g_hangarLaunchPitchRate = -10.0f;
-						break;
-					case OBJ_AWing:
-						g_hangarLaunchPitchRate = -30.0f;
-						break;
-					case OBJ_XWing:
-					case OBJ_YWing:
-					case OBJ_BWing:
-						g_hangarLaunchPitchRate = -20.0f;
-						break;
-					default:
-						g_hangarLaunchPitchRate = -25.0f;
-						break;
-				}
-				g_launchSeqPhase = 5;
-				Hangar_SetCameraShot((uint16_t)GameRand() % 10);
-			} else {
-				g_objectTable[g_hangarPlayerObjIdx].yaw = 0;
-				g_objectTable[g_hangarPlayerObjIdx].pitch = 0x4000;
-				g_objectTable[g_hangarPlayerObjIdx].roll = 0;
-				g_objectTable[g_hangarPlayerObjIdx].angleD = 0;
-				Hangar_SetCameraShot(0);
-				g_launchSeqPhase = 0;
-				g_hangarLaunchMoveSpeed = 0.0f;
-				newc->throttleSpeed = 0;
-				newc->beamLevel = 0;
-				newc->shieldRedirect = 0;
-				newc->laserRedirect = 0;
-				Time_GetFrameDelta();
-				g_inputTimestamp = 0;
-				g_lastLocalReplayInputTimestamp = 0;
-				g_flightSfxSideEffectGate = 0;
-				g_gameTime = 0;
-			}
-			if (g_useHardware3D && g_hangarBackdropObjectType != 179) {
-				Renderer_FlushTextureCacheAndReturnTrue();
-				Hangar_RenderFourStepCameraTransition();
-				Math_SetFpuSinglePrecisionMode();
-			}
-			Time_GetFrameDelta();
-			FVIEW_calcrotatemove(g_objectTable[g_hangarPlayerObjIdx].pitch,
-								 g_objectTable[g_hangarPlayerObjIdx].yaw,
-								 &g_objectTable[g_hangarPlayerObjIdx]);
-			FVIEW_calcrotateorient(g_objectTable[g_hangarPlayerObjIdx].roll,
-								   g_objectTable[g_hangarPlayerObjIdx].angleD,
-								   &g_objectTable[g_hangarPlayerObjIdx]);
-			FlightObject_InitMeshAnimationDefaults(g_hangarPlayerObjIdx);
-			FlightLight_ClearDirectionalLights();
-			FlightLight_AddDirectionalLight(0, 0, 0xFFFF, 0.75, 1.0, 1.0, 1.0);
-			if (!g_useHardware3D) {
-				Hud_SetupCraftEntryHudMasks();
-				Math_SetFpuSinglePrecisionMode();
-			}
-		}
-	}
-
-	DInput_DrainKeyboardEvents();
-	DInput_PollMouseState();
-
-	if (g_hangarSourceObjIdx == 0xFFFF || g_hangarShuttleState.objectIdx == g_hangarPlayerObjIdx ||
-		missionWasEnding) {
-		while (!fsfx_IsVoiceQueueEmpty()) {
-			fsfx_RemoveVoiceQueueEntryChain(0);
-		}
-		while (1) {
-			int startGameTime;
-			int elapsed;
-			int off, p;
-
-			g_inputTimestamp += Time_GetFrameDelta();
-			for (startGameTime = g_gameTime; g_inputTimestamp - g_gameTime < 8; startGameTime = g_gameTime) {
-				g_inputTimestamp += Time_GetFrameDelta();
-			}
-			elapsed = g_inputTimestamp - startGameTime;
-			g_elapsedTicks = (uint16_t)elapsed;
-
-			for (off = 0; off < (int)sizeof(PlayerFlightTransientTimers); off += 2) {
-				for (p = 0; p < XWA_PLAYER_COUNT; ++p) {
-					if (g_players[p].connectedFlag) {
-						uint16_t* t = (uint16_t*)((char*)&g_playerFlightTransientTimers[p] + off);
-						if (*t) {
-							int16_t nv = (int16_t)(*t - elapsed);
-							*t = (uint16_t)nv;
-							if (nv < 0) {
-								*t = 0;
-							}
-						}
-					}
-				}
-			}
-
-			g_missionElapsedClock.subsecondTicks = (int16_t)(g_missionElapsedClock.subsecondTicks - elapsed);
-			if (g_missionElapsedClock.subsecondTicks <= 0) {
-				g_missionElapsedClock.subsecondTicks += 236;
-				Hud_AdvanceFlightMessagePaneTimers();
-			}
-
-			{
-				int16_t crewTimer;
-
-				crewTimer = (int16_t)g_flightGlobalCountdownTimers[2];
-				if (crewTimer) {
-					crewTimer = (int16_t)(crewTimer - elapsed);
-					g_flightGlobalCountdownTimers[2] = (uint16_t)crewTimer;
-					if (crewTimer < 0) {
-						crewTimer = 0;
-						g_flightGlobalCountdownTimers[2] = 0;
-					}
-				}
-				if (crewTimer == 0) {
-					g_flightGlobalCountdownTimers[2] = 15;
-#ifdef XWA_MODERN
-					/* In the hangar, every object whose model sets
-					   crew.always_animate animates its crew, in any view. The stock
-					   game animates only the player's crew, and only in an
-					   external view. */
-					if (g_flightPlayerCount == 1 && g_players[g_localPlayer].viewState.externalCameraActive &&
-						!XwaArticulation_CrewAlwaysAnimates(g_players[g_localPlayer].objectIndex)) {
-						FlightObject_AnimateCrewMeshRotations((uint16_t)g_players[g_localPlayer].objectIndex,
-															  0);
-					}
-					XwaArticulation_StepHangarCrew();
-#else
-					if (g_flightPlayerCount == 1 && g_players[g_localPlayer].viewState.externalCameraActive) {
-						FlightObject_AnimateCrewMeshRotations((uint16_t)g_players[g_localPlayer].objectIndex,
-															  0);
-					}
-#endif
-				}
-			}
-
-			Hud_UpdateFlightMessagePanes();
-			Flight_UpdateDynamicMusicState();
-			Hangar_UpdateLaunch(elapsed);
-			g_gameTime = g_inputTimestamp;
-			Sound_FlushQueuedEffects();
-			result = g_flightExitRequest;
-			if (g_launchAnimDone || g_flightExitRequest) {
-				break;
-			}
-			Hangar_RenderReadyScreen();
-			g_gameTime = g_inputTimestamp;
-		}
 	} else {
 		uint8_t primary;
 
@@ -4102,7 +3551,7 @@ static int Hangar_RunOptionsModal(void) {
 	}
 
 	exitToFrontend = FlightDisplay_RunRestrictedOptionsModal();
-	if (FlightDisplay_IsFrontendModalActive()) {
+	if (XwaFlightModal_IsActive()) {
 		return 1;
 	}
 
@@ -4163,7 +3612,7 @@ void Hangar_HandleInput(void) {
 #endif
 
 #ifdef XWA_MODERN
-	if (g_hangarOptionsModalPending || FlightDisplay_IsFrontendModalActive()) {
+	if (g_hangarOptionsModalPending || XwaFlightModal_IsActive()) {
 		if (Hangar_RunOptionsModal()) {
 			return;
 		}

@@ -55,7 +55,6 @@ extern int g_setMusicState;
 int Music_Init(void* directSound);
 void Music_Shutdown(void);
 int Music_SetState(int state);
-void Music_SetDatapadState(int state);
 int Music_TriggerSequence(int seqId, int playerSlot, char flags);
 int Music_TriggerOutOfHyperspaceSequenceForObject(int objectIdx);
 void Music_SetVolume(int volume);

@@ -5,7 +5,6 @@
 #include "aeron/time.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/player/player.h"
-#include "xwa/frontend/flight_loading.h"
 #include "xwa_runtime/input/capture.h"
 #include "xwa_runtime/input/vr_stick.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
@@ -83,7 +82,7 @@ static void XwaControllerMapping_QueueKey(uint16_t key) {
  * player types a message they are dropped: the typing code would add their
  * key codes to the message. */
 static bool XwaControllerMapping_CommandsAllowed(void) {
-	return XwaFlightTask_IsActive() && !FlightLoading_AreFrontendSurfacesAttached() &&
+	return XwaFlightTask_IsActive() && !XwaFlightTask_AreFrontendSurfacesAttached() &&
 		   !XwaFlightTask_IsHoldingLoadingScreen() && (unsigned)g_localPlayer < 8 &&
 		   g_players[g_localPlayer].msgTypeId == 0;
 }

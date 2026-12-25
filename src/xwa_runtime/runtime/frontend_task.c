@@ -15,6 +15,9 @@
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/net_transport.h"
+#include "xwa/render/renderer.h"
+#include "xwa/render/renderer_internal.h"
+#include "xwa/render/std3d_device.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
@@ -73,6 +76,55 @@ static int XwaFrontendTask_InitState(void) {
 	memset(driver->supports8bpp, 1, sizeof(driver->supports8bpp));
 	g_frontState.displayDriverCount = 1;
 	return 1;
+}
+
+void XwaFrontendTask_InitRenderSettings(void) {
+	/* Original frontend render globals before Flight_Main applies flight graphics config. */
+	g_useHardware3D = 1;
+	g_bilinearEnabled = 1;
+	g_hwMipmapFilter = std3D_SetMipmapFilter(2);
+	g_keepFullResTextures = 1;
+	g_localLightsLevel = 1;
+	g_specularEnabled = 1;
+	g_dirLightingEnabled = 1;
+	g_forcedLodLevel = 0;
+	Renderer_InitD3DRenderStatePresets();
+}
+
+void XwaFrontendTask_FreeSurfaces(void) {
+	if (g_frontState.backBufferLocked) {
+		FrontendDisplay_UnlockBackBuffer();
+	}
+	Frontend3D_ShutdownDevice();
+	if (g_frontState.offscreenSurface) {
+		g_frontState.offscreenSurface->lpVtbl->Release(g_frontState.offscreenSurface);
+	}
+	if (g_frontState.backBufferSurface) {
+		g_frontState.backBufferSurface->lpVtbl->Release(g_frontState.backBufferSurface);
+	}
+	if (g_frontState.frontSurface) {
+		g_frontState.frontSurface->lpVtbl->Release(g_frontState.frontSurface);
+	}
+	if (g_frontState.primarySurface) {
+		g_frontState.primarySurface->lpVtbl->Release(g_frontState.primarySurface);
+	}
+	if (g_frontState.ddPalette) {
+		g_frontState.ddPalette->lpVtbl->Release(g_frontState.ddPalette);
+	}
+	Mem_Free(g_frontState.offscreenBackupBuffer);
+	g_frontState.offscreenSurface = 0;
+	g_frontState.backBufferSurface = 0;
+	g_frontState.frontSurface = 0;
+	g_frontState.primarySurface = 0;
+	g_frontState.ddPalette = 0;
+	g_frontState.offscreenBackupBuffer = 0;
+	g_drawSurfacePtr = 0;
+	g_frontState.drawSurfacePitch = 0;
+	g_savedDrawSurfacePitch = 0;
+	g_frontState.backBufferPitch = 0;
+	g_frontState.offscreenSurfacePitch = 0;
+	g_frontState.frontSurfacePitch = 0;
+	g_frontState.backBufferLocked = 0;
 }
 
 /* Tick-model replacement for the non-returning original FrontendDisplay_Init @ 0x53ED60
@@ -139,7 +191,7 @@ int XwaFrontendTask_Init(void) {
 		return 0;
 	}
 	if (FrontendText_LoadFont(20) != 1) {
-		FrontendDisplay_FreeSurfaces();
+		XwaFrontendTask_FreeSurfaces();
 		XwaFrontendTask_Shutdown();
 		return 0;
 	}
@@ -148,7 +200,7 @@ int XwaFrontendTask_Init(void) {
 
 	XwaFrontendTask_SetInitialCallbacks(updateFn, exitFn);
 	if (modeInitFn != 0 && modeInitFn()) {
-		FrontendDisplay_FreeSurfaces();
+		XwaFrontendTask_FreeSurfaces();
 		XwaFrontendTask_Shutdown();
 		return 0;
 	}

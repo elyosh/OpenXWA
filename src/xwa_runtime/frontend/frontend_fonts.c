@@ -1,6 +1,7 @@
 #include "xwa_runtime/frontend/frontend_fonts.h"
 
 #include "aeron/aeron.h"
+#include "aeron/byte_order.h"
 #include "aeron/config_file.h"
 #include "aeron/log.h"
 #include "xwa/frontend/frontend_text.h"
@@ -427,4 +428,43 @@ void XwaFrontendFonts_Shutdown(void) {
 		fonts_free(&g_fontSets[i]);
 		g_fontSets[i].loaded = 0;
 	}
+}
+
+enum { XWA_BITMAP_FONT_DISK_SIZE = 0x60b };
+
+size_t XwaFrontendFonts_ReadBitmapFontHeader(XwaFile* stream, BitmapFont* font) {
+	unsigned char diskHeader[XWA_BITMAP_FONT_DISK_SIZE];
+	int i;
+
+	File_ReadCount(stream, diskHeader, sizeof(diskHeader));
+	for (i = 0; i < 256; ++i) {
+		font->glyphBitOffset[i] = Aeron_ReadU32Le(&diskHeader[4 + i * 4]);
+	}
+
+	memcpy(font->glyphHeight, &diskHeader[0x404], sizeof(font->glyphHeight));
+	memcpy(font->glyphWidth, &diskHeader[0x504], sizeof(font->glyphWidth));
+	font->pointSize = Aeron_ReadU32Le(&diskHeader[0x604]);
+	font->inUse = diskHeader[0x608];
+	font->charSpacing = diskHeader[0x609];
+	font->field_60A = diskHeader[0x60a];
+	return Aeron_ReadU32Le(&diskHeader[0]);
+}
+
+void XwaFrontendFonts_WriteBitmapFontHeader(XwaFile* stream, const BitmapFont* font, size_t glyphBlobSize) {
+	unsigned char diskHeader[XWA_BITMAP_FONT_DISK_SIZE];
+	int i;
+
+	memset(diskHeader, 0, sizeof(diskHeader));
+	Aeron_WriteU32Le(&diskHeader[0], (uint32_t)glyphBlobSize);
+	for (i = 0; i < 256; ++i) {
+		Aeron_WriteU32Le(&diskHeader[4 + i * 4], font->glyphBitOffset[i]);
+	}
+
+	memcpy(&diskHeader[0x404], font->glyphHeight, sizeof(font->glyphHeight));
+	memcpy(&diskHeader[0x504], font->glyphWidth, sizeof(font->glyphWidth));
+	Aeron_WriteU32Le(&diskHeader[0x604], font->pointSize);
+	diskHeader[0x608] = font->inUse;
+	diskHeader[0x609] = font->charSpacing;
+	diskHeader[0x60a] = font->field_60A;
+	File_WriteCount(stream, diskHeader, sizeof(diskHeader));
 }

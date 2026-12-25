@@ -459,12 +459,6 @@ static void SpriteResource_ResetGroup(SpriteGroup* group) {
 	group->dataBase = NULL;
 }
 
-uint16_t SpriteResource_GetSpriteHeight(const Sprite* sprite) {
-	return sprite == NULL ? 0
-						  : Aeron_ReadU16Le(SpriteResource_GetSpriteBytes(sprite) +
-											SPRITE_RESOURCE_SPRITE_HEIGHT_OFFSET);
-}
-
 const unsigned char* SpriteResource_GetSpritePayload(const Sprite* sprite) {
 	return sprite == NULL ? NULL : SpriteResource_GetSpriteBytes(sprite) + SPRITE_RESOURCE_SPRITE_HEADER_SIZE;
 }

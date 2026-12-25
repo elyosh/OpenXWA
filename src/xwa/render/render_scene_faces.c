@@ -469,18 +469,6 @@ int RenderScene_ClipAndEmitFace(SceneMesh* mesh) {
 	}
 }
 
-void RenderScene_EnsureMeshBatches(void) {
-	if (g_meshDeferredBatch == NULL) {
-		g_meshDeferredBatch = RenderBatch_Alloc();
-	}
-	if (g_meshPass2Batch == NULL) {
-		g_meshPass2Batch = RenderBatch_Alloc();
-	}
-	if (g_meshMultiTexBatch == NULL) {
-		g_meshMultiTexBatch = RenderBatch_Alloc();
-	}
-}
-
 // FUNCTION: XWA 0x4483C0
 RenderBatch* RenderScene_FlushDeferredMeshBatches(void) {
 	RenderBatch* nextBatch;
