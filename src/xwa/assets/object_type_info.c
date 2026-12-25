@@ -1066,9 +1066,9 @@ ObjectTypeInfo g_objectTypes[OBJ_Count] = {
 
 // FUNCTION: XWA 0x4DCE30
 ModelDefIndex GetModelDefIndexFromType(uint16_t objectType) {
-	if ((uint16_t)objectType >= OBJ_Count) {
-		return -1;
+	if (objectType < OBJ_Count) {
+		return g_objectTypes[objectType].modelDefIndex;
 	}
 
-	return g_objectTypes[(uint16_t)objectType].modelDefIndex;
+	return -1;
 }
