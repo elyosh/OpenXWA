@@ -60,7 +60,7 @@ void XwaFilmBenchmark_Shutdown(void);
 /* Call at the end of each simulation step. Counts the steps of each host
    frame for the frame records. With --state-hash-out, while the film plays,
    hashes the world state that multiplayer games send to resync
-   (Flight_SerializeWorldState): the objects with their mobile objects and
+   (XwaWorldState_Serialize): the objects with their mobile objects and
    craft, the mission state, the random seed and the players. Two builds
    that simulate the same way give the same hashes for the same film. */
 void XwaFilmBenchmark_NoteSimStep(void);

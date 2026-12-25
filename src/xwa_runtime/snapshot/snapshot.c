@@ -54,6 +54,7 @@
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/camera/camera_shadow.h"
 #include "xwa_runtime/models/gunner_seats.h"
 
 #include <math.h>
@@ -1651,7 +1652,7 @@ void XwaSnapshot_CaptureFlight(void) {
 	c->world_pos[1] = vs->savedTargetY;
 	c->world_pos[2] = vs->savedTargetZ;
 	XwaSnapshotCamera_PositionFraction(c->world_pos, c->world_pos_fraction);
-	FVIEW_CopyRenderCameraRows(c->rows);
+	XwaCameraShadow_CopyRows(c->rows);
 	c->view_pitch = vs->viewPitch;
 	c->view_yaw = vs->viewYaw;
 	c->view_roll = vs->viewRoll;

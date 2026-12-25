@@ -106,14 +106,6 @@ void Hangar_RenderScene(void);
 void Hangar_RenderFourStepCameraTransition(void);
 void Hangar_LaunchPlayerCraft(void);
 int Hangar_UpdateLaunch(int dtMs);
-#ifdef XWA_MODERN
-/* Complete a pending nonblocking options modal before hangar timing resumes. */
-int Hangar_ContinueOptionsModal(void);
-/* Starts the hangar's high-rate cadence again, and reads the crane's and
-   droids' directions from their mesh rotations. Film recording and playback
-   call it at the film's first step. */
-void Hangar_ModernRestartCadence(void);
-#endif
 int Hangar_EnterCraft(uint16_t fromObjIdx);
 void Hangar_HandleInput(void);
 void Hangar_SetCameraShot(int shotIndex);

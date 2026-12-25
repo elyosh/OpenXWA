@@ -18,6 +18,7 @@
 #ifdef XWA_MODERN
 #include "aeron/log.h"
 #include "xwa_runtime/camera/camera_motion.h"
+#include "xwa_runtime/camera/camera_shadow.h"
 #include "xwa_runtime/hooks/orientation_hook.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/runtime/port.h"
@@ -57,227 +58,6 @@ const float flt_5A9ABC = 0.000047936861f;
 
 // GLOBAL: XWA 0x5A9AC0
 const float flt_5A9AC0 = 0.000030518509f;
-
-#ifdef XWA_MODERN
-/* A double-precision copy (the shadow) of the camera basis. Every frame, the
-   game builds the Q15 camera matrix from a chain of rotations that each
-   truncate. The result is off in its last few bits, and the error changes with
-   each pan step. The renderer rotates an object about its model origin and
-   applies the view translation in a separate step, so this camera error moves
-   each vertex by the error times its distance from the model origin. On huge
-   models (the Azzameen platform, capital ships) whole surfaces jump by many
-   pixels while the camera pans. The shadow builds the same rotation chain in
-   double precision from the same angles, which gives a smooth camera matrix for
-   rendering. The Q15 matrix doesn't change. Each shadow keeps a copy of the
-   exact Q15 matrix that was published with it, and code uses the shadow only
-   while that copy still matches g_camMat. Temporary viewport cameras save and
-   restore the whole shadow state, and also the legacy float view matrix, which
-   other code can write directly. */
-static double g_camShadow[9];
-static int g_camShadowSource[9];
-static int g_camShadowValid;
-static double g_savedViewportCamShadow[9];
-static int g_savedViewportCamShadowSource[9];
-static int g_savedViewportCamShadowValid;
-static float g_savedViewportViewMtx[9];
-
-/* Mirror of FVIEW_calcrotatemove's basis construction. */
-static void FVIEW_ShadowRotMove(double m[9], int16_t angleA, int16_t angleB) {
-	static const double angleScale = 6.283185307179586 / 65536.0;
-	double angC;
-	double angB;
-	double cosNegB;
-	double sinNegB;
-	double cosC;
-	double sinC;
-
-	angC = (double)(uint16_t)(0xc000 - angleA) * angleScale;
-	angB = (double)(uint16_t)(int16_t)-angleB * angleScale;
-	cosNegB = cos(angB);
-	sinNegB = sin(angB);
-	cosC = cos(angC);
-	sinC = sin(angC);
-
-	m[0] = cosNegB;
-	m[1] = sinNegB;
-	m[2] = 0.0;
-	m[3] = -sinNegB * sinC;
-	m[4] = cosNegB * sinC;
-	m[5] = -cosC;
-	m[6] = -sinNegB * cosC;
-	m[7] = cosNegB * cosC;
-	m[8] = sinC;
-}
-
-/* Mirror of FVIEW_transformaxes: rotate the basis rows about a unit axis. */
-static void FVIEW_ShadowRotateAxes(double m[9], double ax, double ay, double az, int16_t angleQ16) {
-	static const double angleScale = 6.283185307179586 / 65536.0;
-	double c;
-	double s;
-	double omc;
-	double r00, r01, r02, r10, r11, r12, r20, r21, r22;
-	int i;
-
-	if (angleQ16 == 0) {
-		return;
-	}
-
-	c = cos((double)(uint16_t)angleQ16 * angleScale);
-	s = sin((double)(uint16_t)angleQ16 * angleScale);
-	omc = 1.0 - c;
-
-	r00 = c + omc * ax * ax;
-	r01 = az * s + omc * ay * ax;
-	r02 = -ay * s + omc * az * ax;
-	r10 = -az * s + omc * ay * ax;
-	r11 = c + omc * ay * ay;
-	r12 = ax * s + omc * az * ay;
-	r20 = ay * s + omc * az * ax;
-	r21 = -ax * s + omc * az * ay;
-	r22 = c + omc * az * az;
-
-	for (i = 0; i < 9; i += 3) {
-		double ox = m[i];
-		double oy = m[i + 1];
-		double oz = m[i + 2];
-
-		m[i] = r20 * oz + r10 * oy + r00 * ox;
-		m[i + 1] = r21 * oz + r11 * oy + r01 * ox;
-		m[i + 2] = r22 * oz + r12 * oy + r02 * ox;
-	}
-}
-
-/* Mirror of the calcrotateorient rotations applied by the camera builders. */
-static void FVIEW_ShadowRotOrient(double m[9], Q16Angle angleC, Q16Angle angleD, ObjectRecord* objRecord) {
-	FVIEW_ShadowRotateAxes(m, m[3], m[4], m[5], (int16_t)angleD);
-	FVIEW_ShadowRotateAxes(m, m[6], m[7], m[8], (int16_t)angleC);
-	if (objRecord != NULL && objRecord->mobj != NULL && objRecord->mobj->spinAngleQ16 != 0) {
-		FVIEW_ShadowRotateAxes(m, objRecord->mobj->spinAxisX, objRecord->mobj->spinAxisY,
-							   objRecord->mobj->spinAxisZ, objRecord->mobj->spinAngleQ16);
-	}
-}
-
-static void FVIEW_CopyCamMatInts(int rows[9]) {
-	rows[0] = g_camMatR0_X;
-	rows[1] = g_camMatR0_Y;
-	rows[2] = g_camMatR0_Z;
-	rows[3] = g_camMatR1_X;
-	rows[4] = g_camMatR1_Y;
-	rows[5] = g_camMatR1_Z;
-	rows[6] = g_camMatR2_X;
-	rows[7] = g_camMatR2_Y;
-	rows[8] = g_camMatR2_Z;
-}
-
-/* The shadow belongs to the current camera only when the Q15 matrices match
-   exactly. The target inset and padlock cameras can be very close to the main
-   camera, so a match within a tolerance could use the shadow of the wrong
-   camera. */
-static int FVIEW_CamShadowMatchesInts(void) {
-	return g_camShadowValid && g_camShadowSource[0] == g_camMatR0_X && g_camShadowSource[1] == g_camMatR0_Y &&
-		   g_camShadowSource[2] == g_camMatR0_Z && g_camShadowSource[3] == g_camMatR1_X &&
-		   g_camShadowSource[4] == g_camMatR1_Y && g_camShadowSource[5] == g_camMatR1_Z &&
-		   g_camShadowSource[6] == g_camMatR2_X && g_camShadowSource[7] == g_camMatR2_Y &&
-		   g_camShadowSource[8] == g_camMatR2_Z;
-}
-
-static void FVIEW_CopyShadowToViewMtx(void) {
-	g_viewMtx00 = (float)g_camShadow[0];
-	g_viewMtx01 = (float)g_camShadow[1];
-	g_viewMtx02 = (float)g_camShadow[2];
-	g_viewMtx10 = (float)g_camShadow[3];
-	g_viewMtx11 = (float)g_camShadow[4];
-	g_viewMtx12 = (float)g_camShadow[5];
-	g_viewMtx20 = (float)g_camShadow[6];
-	g_viewMtx21 = (float)g_camShadow[7];
-	g_viewMtx22 = (float)g_camShadow[8];
-}
-
-static void FVIEW_CopyViewMtx(float rows[9]) {
-	rows[0] = g_viewMtx00;
-	rows[1] = g_viewMtx01;
-	rows[2] = g_viewMtx02;
-	rows[3] = g_viewMtx10;
-	rows[4] = g_viewMtx11;
-	rows[5] = g_viewMtx12;
-	rows[6] = g_viewMtx20;
-	rows[7] = g_viewMtx21;
-	rows[8] = g_viewMtx22;
-}
-
-static void FVIEW_RestoreViewMtx(const float rows[9]) {
-	g_viewMtx00 = rows[0];
-	g_viewMtx01 = rows[1];
-	g_viewMtx02 = rows[2];
-	g_viewMtx10 = rows[3];
-	g_viewMtx11 = rows[4];
-	g_viewMtx12 = rows[5];
-	g_viewMtx20 = rows[6];
-	g_viewMtx21 = rows[7];
-	g_viewMtx22 = rows[8];
-}
-
-void FVIEW_SaveRenderCameraStateForViewport(void) {
-	int i;
-
-	for (i = 0; i < 9; ++i) {
-		g_savedViewportCamShadow[i] = g_camShadow[i];
-		g_savedViewportCamShadowSource[i] = g_camShadowSource[i];
-	}
-	g_savedViewportCamShadowValid = g_camShadowValid;
-	FVIEW_CopyViewMtx(g_savedViewportViewMtx);
-}
-
-void FVIEW_RestoreRenderCameraStateForViewport(void) {
-	int i;
-
-	for (i = 0; i < 9; ++i) {
-		g_camShadow[i] = g_savedViewportCamShadow[i];
-		g_camShadowSource[i] = g_savedViewportCamShadowSource[i];
-	}
-	g_camShadowValid = g_savedViewportCamShadowValid;
-	if (!FVIEW_CamShadowMatchesInts()) {
-		g_camShadowValid = 0;
-	}
-	/* Other code can write g_viewMtx directly. Restore the saved floats as they
-	   were, so that a camera without a shadow isn't rounded again through
-	   Q15. */
-	FVIEW_RestoreViewMtx(g_savedViewportViewMtx);
-}
-
-void FVIEW_CopyRenderCameraRows(float rows[9]) {
-	int i;
-
-	if (FVIEW_CamShadowMatchesInts()) {
-		for (i = 0; i < 9; ++i) {
-			rows[i] = (float)g_camShadow[i];
-		}
-		return;
-	}
-
-	rows[0] = (float)g_camMatR0_X * (1.0f / 32768.0f);
-	rows[1] = (float)g_camMatR0_Y * (1.0f / 32768.0f);
-	rows[2] = (float)g_camMatR0_Z * (1.0f / 32768.0f);
-	rows[3] = (float)g_camMatR1_X * (1.0f / 32768.0f);
-	rows[4] = (float)g_camMatR1_Y * (1.0f / 32768.0f);
-	rows[5] = (float)g_camMatR1_Z * (1.0f / 32768.0f);
-	rows[6] = (float)g_camMatR2_X * (1.0f / 32768.0f);
-	rows[7] = (float)g_camMatR2_Y * (1.0f / 32768.0f);
-	rows[8] = (float)g_camMatR2_Z * (1.0f / 32768.0f);
-}
-
-/* Publish the shadow and derive g_viewMtx from it. */
-static void FVIEW_StoreCamShadow(const double m[9]) {
-	int i;
-
-	for (i = 0; i < 9; ++i) {
-		g_camShadow[i] = m[i];
-	}
-	FVIEW_CopyCamMatInts(g_camShadowSource);
-	g_camShadowValid = 1;
-	FVIEW_CopyShadowToViewMtx();
-}
-#endif
 
 // FUNCTION: XWA 0x497610
 int FlightView_ComputeSeatEyeOffset(int playerIdx) {
@@ -2996,17 +2776,11 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 	float viewMtx10;
 	float viewMtx11;
 	float viewMtx12;
-#ifdef XWA_MODERN
-	double camShadow[9];
-	double shadowSavedAxis[3];
-	double shadowCamAxis[3];
-#endif
 
 	FVIEW_calcrotatemove(pitchQ16, yawQ16, objRecord);
 	FVIEW_calcrotateorient((Q16Angle)rollQ16, (Q16Angle)angle25Q16, objRecord);
 #ifdef XWA_MODERN
-	FVIEW_ShadowRotMove(camShadow, pitchQ16, yawQ16);
-	FVIEW_ShadowRotOrient(camShadow, (Q16Angle)rollQ16, (Q16Angle)angle25Q16, objRecord);
+	XwaCameraShadow_Begin(rollQ16, pitchQ16, yawQ16, angle25Q16, objRecord);
 #endif
 
 	g_curMatR2_X = -g_curMatR2_X;
@@ -3015,14 +2789,6 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 	g_curMatR1_X = -g_curMatR1_X;
 	g_curMatR1_Y = -g_curMatR1_Y;
 	g_curMatR1_Z = -g_curMatR1_Z;
-#ifdef XWA_MODERN
-	camShadow[3] = -camShadow[3];
-	camShadow[4] = -camShadow[4];
-	camShadow[5] = -camShadow[5];
-	camShadow[6] = -camShadow[6];
-	camShadow[7] = -camShadow[7];
-	camShadow[8] = -camShadow[8];
-#endif
 
 	if (playerIdx >= 0 && g_players[playerIdx].currentSeatIdx != 0 &&
 		g_players[playerIdx].mapCameraState == 0) {
@@ -3050,12 +2816,7 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 			mountAngleA = g_modelDefs[modelIndex].turretMountAngleA[g_players[playerIdx].currentSeatIdx - 1];
 #endif
 #ifdef XWA_MODERN
-			shadowSavedAxis[0] = camShadow[3];
-			shadowSavedAxis[1] = camShadow[4];
-			shadowSavedAxis[2] = camShadow[5];
-			FVIEW_ShadowRotateAxes(camShadow, camShadow[0], camShadow[1], camShadow[2], mountAngleA);
-			FVIEW_ShadowRotateAxes(camShadow, shadowSavedAxis[0], shadowSavedAxis[1], shadowSavedAxis[2],
-								   mountAngleB);
+			XwaCameraShadow_Turn(mountAngleA, mountAngleB);
 #endif
 			FVIEW_transformaxes(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, mountAngleA);
 			FVIEW_transformaxes(savedAxisX, savedAxisY, savedAxisZ, mountAngleB);
@@ -3065,17 +2826,10 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 			savedAxisX = g_curMatR1_X;
 			savedAxisY = g_curMatR1_Y;
 			savedAxisZ = g_curMatR1_Z;
-#ifdef XWA_MODERN
-			shadowSavedAxis[0] = camShadow[3];
-			shadowSavedAxis[1] = camShadow[4];
-			shadowSavedAxis[2] = camShadow[5];
-			FVIEW_ShadowRotateAxes(camShadow, camShadow[0], camShadow[1], camShadow[2], aimAngleA);
-#endif
 			FVIEW_transformaxes(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, aimAngleA);
 			aimAngleB = craft->turretAim.aimAngleB[seatIdx - 1];
 #ifdef XWA_MODERN
-			FVIEW_ShadowRotateAxes(camShadow, shadowSavedAxis[0], shadowSavedAxis[1], shadowSavedAxis[2],
-								   aimAngleB);
+			XwaCameraShadow_Turn(aimAngleA, aimAngleB);
 #endif
 			FVIEW_transformaxes(savedAxisX, savedAxisY, savedAxisZ, aimAngleB);
 
@@ -3103,11 +2857,7 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 	cameraAxisY = g_curMatR1_Y;
 	cameraAxisZ = g_curMatR1_Z;
 #ifdef XWA_MODERN
-	shadowCamAxis[0] = camShadow[3];
-	shadowCamAxis[1] = camShadow[4];
-	shadowCamAxis[2] = camShadow[5];
-	FVIEW_ShadowRotateAxes(camShadow, camShadow[0], camShadow[1], camShadow[2], extraPitchQ16);
-	FVIEW_ShadowRotateAxes(camShadow, shadowCamAxis[0], shadowCamAxis[1], shadowCamAxis[2], extraYawQ16);
+	XwaCameraShadow_Turn(extraPitchQ16, extraYawQ16);
 #endif
 	FVIEW_transformaxes(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, extraPitchQ16);
 	FVIEW_transformaxes(cameraAxisX, cameraAxisY, cameraAxisZ, extraYawQ16);
@@ -3138,7 +2888,7 @@ int FVIEW_BuildCameraOrient(int16_t rollQ16, int16_t pitchQ16, int16_t yawQ16, i
 	g_camMatR2_Y = g_curMatR2_Y;
 	g_camMatR2_Z = g_curMatR2_Z;
 #ifdef XWA_MODERN
-	FVIEW_StoreCamShadow(camShadow);
+	XwaCameraShadow_Store();
 #endif
 	return g_curMatR2_Z;
 }
@@ -3156,28 +2906,13 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 	float viewMtx10;
 	float viewMtx11;
 	float viewMtx12;
-#ifdef XWA_MODERN
-	double camShadow[9];
-	double shadowCamAxis[3];
-#endif
 
 	(void)playerIdx;
 	FVIEW_calcrotatemove(pitchQ16, yawQ16, objRecord);
 	FVIEW_calcrotateorient((Q16Angle)rollQ16, (Q16Angle)angle25Q16, objRecord);
 #ifdef XWA_MODERN
-	FVIEW_ShadowRotMove(camShadow, pitchQ16, yawQ16);
-	FVIEW_ShadowRotOrient(camShadow, (Q16Angle)rollQ16, (Q16Angle)angle25Q16, objRecord);
-	camShadow[3] = -camShadow[3];
-	camShadow[4] = -camShadow[4];
-	camShadow[5] = -camShadow[5];
-	camShadow[6] = -camShadow[6];
-	camShadow[7] = -camShadow[7];
-	camShadow[8] = -camShadow[8];
-	shadowCamAxis[0] = camShadow[3];
-	shadowCamAxis[1] = camShadow[4];
-	shadowCamAxis[2] = camShadow[5];
-	FVIEW_ShadowRotateAxes(camShadow, camShadow[0], camShadow[1], camShadow[2], extraPitchQ16);
-	FVIEW_ShadowRotateAxes(camShadow, shadowCamAxis[0], shadowCamAxis[1], shadowCamAxis[2], extraYawQ16);
+	XwaCameraShadow_Begin(rollQ16, pitchQ16, yawQ16, angle25Q16, objRecord);
+	XwaCameraShadow_Turn(extraPitchQ16, extraYawQ16);
 #endif
 
 	g_curMatR2_X = -g_curMatR2_X;
@@ -3220,7 +2955,7 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 	g_viewMtx21 = (float)g_curMatR2_Y * g_viewMatrixQ15ToFloatScale;
 	g_viewMtx22 = (float)g_curMatR2_Z * g_viewMatrixQ15ToFloatScale;
 #ifdef XWA_MODERN
-	FVIEW_StoreCamShadow(camShadow);
+	XwaCameraShadow_Store();
 #endif
 }
 
@@ -3277,51 +3012,7 @@ int FVIEW_ComputeObjectViewMatrix(void) {
 	g_objViewMat_R2_Z = value;
 
 #ifdef XWA_MODERN
-	/* Fix for wobbling geometry: while the double-precision camera shadow still
-	   matches g_camMat exactly, build the float matrix from the shadow instead
-	   of the truncated Q15 product. The camera's rounding error, which changes
-	   every frame, then can't move models that are far from their origin. The
-	   rows are in the same (R0, R2, R1) order as the integer matrix above. When
-	   another camera wrote g_camMat, the match fails and the floats computed
-	   from the integers above stay. */
-	if (FVIEW_CamShadowMatchesInts()) {
-		g_objViewMatF_R0_X =
-			(float)(((double)g_curMatR0_X * g_camShadow[0] + (double)g_curMatR0_Y * g_camShadow[1] +
-					 (double)g_curMatR0_Z * g_camShadow[2]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R0_Y =
-			(float)(((double)g_curMatR0_X * g_camShadow[3] + (double)g_curMatR0_Y * g_camShadow[4] +
-					 (double)g_curMatR0_Z * g_camShadow[5]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R0_Z =
-			(float)(((double)g_curMatR0_X * g_camShadow[6] + (double)g_curMatR0_Y * g_camShadow[7] +
-					 (double)g_curMatR0_Z * g_camShadow[8]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R1_X =
-			(float)(((double)g_curMatR2_X * g_camShadow[0] + (double)g_curMatR2_Y * g_camShadow[1] +
-					 (double)g_curMatR2_Z * g_camShadow[2]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R1_Y =
-			(float)(((double)g_curMatR2_X * g_camShadow[3] + (double)g_curMatR2_Y * g_camShadow[4] +
-					 (double)g_curMatR2_Z * g_camShadow[5]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R1_Z =
-			(float)(((double)g_curMatR2_X * g_camShadow[6] + (double)g_curMatR2_Y * g_camShadow[7] +
-					 (double)g_curMatR2_Z * g_camShadow[8]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R2_X =
-			(float)(((double)g_curMatR1_X * g_camShadow[0] + (double)g_curMatR1_Y * g_camShadow[1] +
-					 (double)g_curMatR1_Z * g_camShadow[2]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R2_Y =
-			(float)(((double)g_curMatR1_X * g_camShadow[3] + (double)g_curMatR1_Y * g_camShadow[4] +
-					 (double)g_curMatR1_Z * g_camShadow[5]) *
-					(1.0 / 32768.0));
-		g_objViewMatF_R2_Z =
-			(float)(((double)g_curMatR1_X * g_camShadow[6] + (double)g_curMatR1_Y * g_camShadow[7] +
-					 (double)g_curMatR1_Z * g_camShadow[8]) *
-					(1.0 / 32768.0));
-	}
+	XwaCameraShadow_ComputeObjectViewMatrix();
 #endif
 	return value;
 }

@@ -18,6 +18,9 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/random.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/camera/camera_shadow.h"
+#endif
 
 #include <math.h>
 #include <string.h>
@@ -228,7 +231,7 @@ unsigned int PushFlightViewport(unsigned int width, unsigned int height, int unu
 	g_savedFlightViewport.camMatR1_Z = g_camMatR1_Z;
 	g_savedFlightViewport.camMatR2_Z = g_camMatR2_Z;
 #ifdef XWA_MODERN
-	FVIEW_SaveRenderCameraStateForViewport();
+	XwaCameraShadow_SaveForViewport();
 #endif
 
 	g_flightVpWidth = width;
@@ -260,7 +263,7 @@ int PopFlightViewport(void) {
 	g_camMatR1_Z = g_savedFlightViewport.camMatR1_Z;
 	g_camMatR2_Z = g_savedFlightViewport.camMatR2_Z;
 #ifdef XWA_MODERN
-	FVIEW_RestoreRenderCameraStateForViewport();
+	XwaCameraShadow_RestoreForViewport();
 #endif
 
 	g_flightVpWidth = g_savedFlightViewport.width;

@@ -364,65 +364,9 @@ static uint16_t FlightText_FillGeneratedGlyphMap(uint8_t texturePage, FlightText
 	return firstGlyph;
 }
 
-#ifdef XWA_MODERN
-static void FlightText_CopyGlyphsForMap(TexLevel* texLevels, const TexLevel* sourceTexLevel,
-										const FlightTextGlyphBitmapHw* glyphMap, int glyphSize,
-										unsigned int bytesPerPixel) {
-	const Sprite* sourceImage;
-	const uint8_t* sourcePixels;
-	int glyph;
-
-	sourceImage = sourceTexLevel->image;
-	if (sourceImage == NULL) {
-		return;
-	}
-
-	sourcePixels = sourceImage->pixels;
-	if (sourceTexLevel->width == 0) {
-		return;
-	}
-
-	for (glyph = FLIGHT_TEXT_HW_FONT_FIRST_GLYPH; glyph < FLIGHT_TEXT_HW_FONT_GLYPH_COUNT; ++glyph) {
-		const FlightTextGlyphBitmapHw* entry;
-		TexLevel* dstLevel;
-		uint8_t* dstPixels;
-		int sourceX;
-		int sourceY;
-		int row;
-
-		entry = &glyphMap[glyph];
-		dstLevel = &texLevels[entry->texturePage];
-		if (dstLevel->image == NULL || dstLevel->width == 0) {
-			continue;
-		}
-		dstPixels = dstLevel->image->pixels;
-
-		sourceX = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) % 16);
-		sourceY = glyphSize * ((glyph - FLIGHT_TEXT_HW_FONT_FIRST_GLYPH) / 16);
-		for (row = 0; row < glyphSize; ++row) {
-			const uint8_t* src;
-			uint8_t* dst;
-
-			src = sourcePixels + bytesPerPixel * (sourceX + sourceTexLevel->width * (sourceY + row));
-			dst = dstPixels + bytesPerPixel * (entry->x + dstLevel->width * (entry->y + row));
-			memcpy(dst, src, (size_t)glyphSize * bytesPerPixel);
-		}
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x450EC0
 static void FlightText_CopyGlyphsToGeneratedTextures(TexLevel* texLevels, TexLevel* sourceTexBlocks,
 													 int bytesPerPixel) {
-#ifdef XWA_MODERN
-	if (bytesPerPixel != 2 && bytesPerPixel != 4) {
-		return;
-	}
-
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[0], g_font0BitmapHw, 12, bytesPerPixel);
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[1], g_font1BitmapHw, 16, bytesPerPixel);
-	FlightText_CopyGlyphsForMap(texLevels, &sourceTexBlocks[2], g_font2BitmapHw, 10, bytesPerPixel);
-#else
 	uint8_t* sourcePixels;
 	Sprite* sourceImage;
 
@@ -558,7 +502,6 @@ static void FlightText_CopyGlyphsToGeneratedTextures(TexLevel* texLevels, TexLev
 			++glyph;
 		} while (--remainingGlyphs != 0);
 	}
-#endif
 }
 
 // FUNCTION: XWA 0x450B20

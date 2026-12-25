@@ -2325,7 +2325,7 @@ void fsfx_UpdateBeamEffectLoops(void) {
 		if (Sound_CountPlayingInstances(g_sfxIds[91]) == 0 &&
 			Sound_CountPlayingInstances(g_sfxIds[92]) == 0 &&
 #ifdef XWA_MODERN
-			(!XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue()) &&
+			XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 			(uint16_t)GameRand2() < 0x1000u) {
 			Sound_QueueEffect(g_sfxIds[90 + (GameRand2() & 1u)], 1, 1, 125, volume, 64, -1, 0xffffu);

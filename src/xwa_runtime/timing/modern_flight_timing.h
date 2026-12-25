@@ -45,6 +45,8 @@ void XwaModernFlightTiming_BeginAdvance(uint16_t elapsed_ticks);
    step. Film recording and playback call it at the same step, so that the
    cadences run on the same steps in both. */
 void XwaModernFlightTiming_RestartCadence(uint16_t elapsed_ticks);
+/* Whether this step is one of the 8-tick steps of the original. Always 1 in
+   compatibility timing. */
 int XwaModernFlightTiming_IsLegacyCadenceDue(void);
 XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks);
 /* Number of AI steps started by XwaModernFlightTiming_BeginAiAdvance since

@@ -2831,16 +2831,7 @@ void collide_ConvertObjectToExplosion(unsigned int objIdx, ObjectTypeId explosio
 				worldVelocity[2] =
 					(float)Math_MulQ15(g_objectTable[objIdx].mobj->moveZ, g_objectTable[objIdx].mobj->speed);
 				if (g_objRenderState[objIdx].drawnThisFrame) {
-#ifdef XWA_MODERN
-					ParticleEffect* effect =
-						Particle_CreateWorldEffect(6, (const Vec3f*)worldPos, (const Vec3f*)worldVelocity);
-					const int32_t preciseWorld[3] = { g_objectTable[objIdx].world_x,
-													  g_objectTable[objIdx].world_y,
-													  g_objectTable[objIdx].world_z };
-					Particle_SetWorldEffectPreciseOrigin(effect, preciseWorld);
-#else
 					Particle_CreateWorldEffect(6, (const Vec3f*)worldPos, (const Vec3f*)worldVelocity);
-#endif
 				}
 				break;
 
@@ -5990,33 +5981,6 @@ int collide_ApplyDefaultProximityDamage(unsigned int sourceObjIdx, unsigned int 
 	return collide_ApplyProximityDamageFalloff(sourceObjIdx, maxDamage, radius, excludedObjIdx);
 }
 
-#ifdef XWA_MODERN
-/* The record of the explosion of a hit on a static object, which the hit may have destroyed: the static's
-   type and the projectile's are taken before the hit. */
-static void collide_ModernRecordStaticHit(XwaExplosionRecord* record, unsigned int staticObjIdx,
-										  uint16_t staticType, uint16_t weaponType) {
-	if (record == NULL) {
-		return;
-	}
-	XwaEffectRecords_SetSource(record, staticObjIdx);
-	record->source_type = staticType;
-	record->source_length = g_objectTypes[staticType].maxBoundsExtent;
-	record->weapon_type = weaponType;
-	XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
-									   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
-									   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
-}
-
-static int collide_ModernStaticHitCause(unsigned int staticObjIdx, uint16_t staticType, uint16_t genusId) {
-	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
-
-	if (genusId == GENUS_DeathStarTunnelSegment) {
-		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
-	}
-	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
-}
-#endif
-
 // FUNCTION: XWA 0x4E4480
 // Apply a projectile/object hit to a static or special object slot (XWA equivalent of
 // TIE's static_laserhitstatic): update mission flight-group outcome stats, handle mine
@@ -6097,8 +6061,8 @@ void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 				XwaExplosionRecord unplaced;
 
 				XwaEffectRecords_InitRecord(
-					&unplaced, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId));
-				collide_ModernRecordStaticHit(&unplaced, staticObjIdx, modernStaticType, modernWeaponType);
+					&unplaced, XwaEffectRecords_StaticHitCause(staticObjIdx, modernStaticType, genusId));
+				XwaEffectRecords_SetStaticHit(&unplaced, staticObjIdx, modernStaticType, modernWeaponType);
 				XwaEffectRecords_AddUnplaced(&unplaced, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
 											 g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
 											 g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
@@ -6132,9 +6096,9 @@ void static_laserhitstatic(unsigned int sourceObjIdx, unsigned int staticObjIdx,
 			(uint16_t)effectType <= OBJ_ExplosionTextureGroup2005)
 			*(unsigned int*)&g_objectTable[sourceObjIdx].mobj->instanceExtent >>= 2;
 #ifdef XWA_MODERN
-		collide_ModernRecordStaticHit(
+		XwaEffectRecords_SetStaticHit(
 			XwaEffectRecords_StartExplosion(
-				sourceObjIdx, collide_ModernStaticHitCause(staticObjIdx, modernStaticType, genusId)),
+				sourceObjIdx, XwaEffectRecords_StaticHitCause(staticObjIdx, modernStaticType, genusId)),
 			staticObjIdx, modernStaticType, modernWeaponType);
 #endif
 

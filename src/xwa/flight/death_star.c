@@ -3513,24 +3513,8 @@ void DeathStar_UpdateLoopingObjectSfxVolume(int channelIdx, unsigned int sourceO
 	}
 }
 
-#ifdef XWA_MODERN
-/* Returns how far apart two Q16 angles are, from 0 to 0x8000. */
-static Q16Angle DeathStar_AngleDistance(Q16Angle a, Q16Angle b) {
-	Q16Angle delta = (Q16Angle)(a - b);
-
-	return delta > 0x8000u ? (Q16Angle)-delta : delta;
-}
-#endif
-
 // FUNCTION: XWA 0x428A50
 void DeathStar_PullObjectTowardAccelChamber(int chamberObjIdx, ObjectRecord* targetObj) {
-#ifdef XWA_MODERN
-	enum {
-		/* This is twice the smallest step that DeathStar_SteerObjectAnglesToward
-		   turns an object by. */
-		DEATH_STAR_ACCEL_CHAMBER_LAUNCH_ANGLE_TOLERANCE = 0x400,
-	};
-#endif
 	ObjectRecord* chamberObj;
 	MobileObject* targetMobj;
 	CraftData* targetCraft;
@@ -3560,21 +3544,7 @@ void DeathStar_PullObjectTowardAccelChamber(int chamberObjIdx, ObjectRecord* tar
 	}
 
 #ifdef XWA_MODERN
-	/* The original launches the object only when its yaw and pitch are exactly
-	   the chamber's. The steer at the end of this function makes them equal,
-	   but pitch or yaw input turns the player's craft a little before the next
-	   frame's test. A stick that isn't exactly at rest then keeps the craft
-	   stuck in the chamber. So the object is launched when both angles are
-	   close to the chamber's, and it takes the chamber's angles. */
-	if (distance < 700u &&
-		DeathStar_AngleDistance(targetObj->yaw, chamberObj->yaw) <=
-			DEATH_STAR_ACCEL_CHAMBER_LAUNCH_ANGLE_TOLERANCE &&
-		DeathStar_AngleDistance(targetObj->pitch, chamberObj->pitch) <=
-			DEATH_STAR_ACCEL_CHAMBER_LAUNCH_ANGLE_TOLERANCE) {
-		targetObj->yaw = chamberObj->yaw;
-		targetObj->pitch = chamberObj->pitch;
-		targetMobj->orientMatrixDirty = 1;
-		targetMobj->moveVectorDirty = 1;
+	if (distance < 700u && XwaDeathStar_TakeChamberAngles(targetObj, chamberObj)) {
 #else
 	if (targetObj->yaw == chamberObj->yaw && targetObj->pitch == chamberObj->pitch && distance < 700u) {
 #endif
@@ -3877,7 +3847,7 @@ void DeathStar_UpdateReactorCylinderAndFollowMode(int16_t currentSegmentIdx, int
 		cylinderObjectTable = g_objectTable;
 		if (OBJ_DSReactorCylinder == (cylinderObjectTable + g_deathStarReactorCylinderObjIdx)->objectType) {
 #ifdef XWA_MODERN
-			if (!XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue()) {
+			if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 				g_objectTable[g_deathStarReactorCylinderObjIdx].typeSpecificWord =
 					(uint16_t)(((uint16_t)GameRand() & 0xffu) + 0x2000u);

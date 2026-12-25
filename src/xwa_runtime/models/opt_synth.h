@@ -99,6 +99,10 @@ int OptSynth_MeshCollides(const OptimizedPolyObject* model, int mesh);
    that doesn't list component `mesh` (0-based), so that the player can't
    target it, else 1. */
 int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh);
+/* Returns 0 when component `mesh` of object `objIdx` can't be the aim point of
+   a new target: it isn't drawn (destroyed, or hidden by an object profile), or
+   the model's `targetable` set doesn't list it. Else 1. */
+int OptSynth_ObjectMeshTargetable(unsigned int objIdx, unsigned int mesh);
 /* The vertical field of view, in radians, of the camera on the Cockpit
    hardpoint of the model that `objectType` loaded, or 0 when it has none. */
 float OptSynth_TypeCockpitVerticalFov(unsigned int objectType);

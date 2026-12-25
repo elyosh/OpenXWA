@@ -57,9 +57,11 @@
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/flight_dialogs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
+#include "xwa_runtime/timing/hangar_motion.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
 #include "xwa/render/effects.h"
@@ -77,26 +79,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* Component roles of the animated hangar props. XWA_MODEL_ROLE is the stock
- * component outside XWA_MODERN; a GLB replacement names its component with a
- * role tag instead. */
-#define HANGARCRANE_ARM                                                                                      \
-	XWA_MODEL_ROLE(g_objectTable[g_hangarCraneObjIdx].objectType, XWA_ROLE_HANGARCRANE_ARM, 0)
-#define HANGARDROID_NOD(objectIdx)                                                                           \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID_NOD, 3)
-#define HANGARDROID2_SWING(objectIdx)                                                                        \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID2_SWING, 1)
-#define HANGARDROID2_SPIN(objectIdx)                                                                         \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_HANGARDROID2_SPIN, 2)
-#define WORKDROID1_SPIN(objectIdx)                                                                           \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_SPIN, 0)
-#define WORKDROID1_TURN(objectIdx)                                                                           \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_TURN, 3)
-#define WORKDROID1_NOD_1(objectIdx)                                                                          \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_NOD_1, 4)
-#define WORKDROID1_NOD_2(objectIdx)                                                                          \
-	XWA_MODEL_ROLE(g_objectTable[objectIdx].objectType, XWA_ROLE_WORKDROID1_NOD_2, 6)
 
 #ifdef XWA_MODERN
 #define HANGAR_HUD_PANE_PUSH(id_, x_, y_, w_, h_) XwaSnapshotHud_PushPane((id_), (x_), (y_), (w_), (h_))
@@ -306,28 +288,6 @@ int16_t g_hangarCountermeasureTypeList[HANGAR_COUNTERMEASURE_LIST_COUNT];
 int g_hangarInitialReadyEntryPending;
 // GLOBAL: XWA 0x9C6FB4
 int g_hangarHullDamageWarningPlayed;
-#ifdef XWA_MODERN
-static GameConfig g_hangarOptionsModalOldConfig;
-static int g_hangarOptionsModalPending;
-#endif
-#ifdef XWA_MODERN
-typedef struct ModernHangarPackedRotationState {
-	int decreasing;
-	int scaledStateActive;
-} ModernHangarPackedRotationState;
-
-static int g_modernHangarLegacyCadenceTicks;
-static int g_modernHangarLegacyCadenceDue;
-static int g_modernHangarCraneRotationActive;
-static int g_modernHangarCraneScaledStateActive;
-static ModernHangarPackedRotationState g_modernHangarPrimaryDroidRotation;
-static ModernHangarPackedRotationState g_modernFamilyDroidRotations[10][2];
-/* For hangar_droid_parts_from_model: the nod state of the parts of the two
-   hangar droids, by slot and component. */
-static ModernHangarPackedRotationState g_modernDroidPartRotations[2][XWA_CRAFT_MESH_SLOT_COUNT];
-
-static void Hangar_ModernBeginLegacyCadence(int dtTicks);
-#endif
 
 // FUNCTION: XWA 0x462BD0
 void Hangar_ClearSceneObjectCount(void) { g_hangarSceneObjectCount = 0; }
@@ -1219,7 +1179,7 @@ int Hangar_UpdateLaunch(int dtMs) {
 		dtMsa = 236;
 	}
 #ifdef XWA_MODERN
-	Hangar_ModernBeginLegacyCadence(dtMsa);
+	XwaHangarMotion_BeginCadence(dtMsa);
 #endif
 
 	switch (g_launchSeqPhase) {
@@ -1600,7 +1560,7 @@ int Hangar_UpdateLaunch(int dtMs) {
 
 	// Occasional random camera shot.
 #ifdef XWA_MODERN
-	if ((!XwaModernFlightTiming_IsHighRate() || g_modernHangarLegacyCadenceDue) &&
+	if (XwaHangarMotion_IsCadenceDue() &&
 #else
 	if (
 #endif
@@ -3226,7 +3186,7 @@ void Hangar_UpdateShuttleTrafficCycle(int dtTicks) {
 			targetX = g_objectTable[g_launchRefObjIdx].world_x + 1127;
 #endif
 #ifdef XWA_MODERN
-			if (!XwaModernFlightTiming_IsHighRate() || g_modernHangarLegacyCadenceDue) {
+			if (XwaHangarMotion_IsCadenceDue()) {
 #endif
 				if (g_objectTable[objectIdx].world_x > targetX) {
 					--g_objectTable[objectIdx].world_x;
@@ -3516,66 +3476,6 @@ void Hangar_UpdateShuttleTrafficCycle(int dtTicks) {
 	}
 }
 
-#ifdef XWA_MODERN
-static int Hangar_RunOptionsModal(void) {
-	int exitToFrontend;
-
-	if (!g_hangarOptionsModalPending) {
-		g_inputTimestamp += Time_GetFrameDelta();
-		Sound_StopAllInstances();
-		Music_PauseIfInitialized();
-		g_hangarOptionsModalOldConfig = g_gameConfig;
-		g_hangarOptionsModalPending = 1;
-	}
-
-	exitToFrontend = FlightDisplay_RunRestrictedOptionsModal();
-	if (XwaFlightModal_IsActive()) {
-		return 1;
-	}
-
-	g_hangarOptionsModalPending = 0;
-	Flight_ApplyConfigToRuntime(&g_hangarOptionsModalOldConfig, &g_gameConfig);
-	Music_ResumeIfInitialized();
-	Time_GetFrameDelta();
-	sub_4D4640();
-	if (exitToFrontend) {
-		g_flightReturnToFrontendRequested = 1;
-		g_flightExitRequest = 1;
-		Player_EndFlightParticipation(g_localPlayer);
-		if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START &&
-			g_pilotData.numHumanPlayersLastMission == 1) {
-			int playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-			if (g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] != 1) {
-				g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][playerIff] -= 2000;
-			}
-		}
-	}
-	if (!g_useHardware3D) {
-		Hud_RedrawSoftwareHudFrame();
-	}
-	if (g_filmRecording == 2) {
-		Film_WriteBytesBuffered(&g_flightCollisionsEnabled, 4);
-		if (g_pilotData.missionDirectoryId != 3) {
-			Film_WriteBytesBuffered(
-				&g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1, 1);
-			Film_WriteBytesBuffered(
-				&g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1, 1);
-		}
-		Film_WriteBytesBuffered(&g_debrisDensityLevel, 4);
-	}
-	return 0;
-}
-
-int Hangar_ContinueOptionsModal(void) {
-	if (!g_hangarOptionsModalPending) {
-		return 0;
-	}
-
-	(void)Hangar_RunOptionsModal();
-	return 1;
-}
-#endif
-
 // FUNCTION: XWA 0x45C680
 // Per-frame hangar input handler. Reads/records one key, drives
 // launch/exit/camera-shot shortcuts, navigates and commits the hangar loadout
@@ -3590,8 +3490,8 @@ void Hangar_HandleInput(void) {
 #endif
 
 #ifdef XWA_MODERN
-	if (g_hangarOptionsModalPending || XwaFlightModal_IsActive()) {
-		if (Hangar_RunOptionsModal()) {
+	if (XwaFlightDialogs_IsHangarOptionsPending() || XwaFlightModal_IsActive()) {
+		if (XwaFlightDialogs_RunHangarOptions()) {
 			return;
 		}
 		goto end;
@@ -3935,7 +3835,7 @@ after_key:
 				}
 			} else {
 #ifdef XWA_MODERN
-				if (Hangar_RunOptionsModal()) {
+				if (XwaFlightDialogs_RunHangarOptions()) {
 					return;
 				}
 #else
@@ -4454,323 +4354,6 @@ shot_placed:
 		Hud_SetHudEnabled(g_localPlayer, 1);
 	}
 }
-
-#ifdef XWA_MODERN
-static int Hangar_ModernHasCraft(int objectIdx) {
-	return objectIdx >= 0 && (uint32_t)objectIdx < g_regionObjectSlotEnd &&
-		   g_objectTable[objectIdx].objectType != OBJ_None && g_objectTable[objectIdx].mobj != NULL &&
-		   g_objectTable[objectIdx].mobj->pCraft != NULL;
-}
-
-/* A hangar laid out by the mod's hangar settings can have no crane arm.
-   g_hangarCraneObjIdx is then -1, and the crane code is skipped. */
-static int Hangar_ModernHasCraneArm(void) { return g_hangarCraneObjIdx >= 0; }
-
-static void Hangar_ModernResetCadenceSensitiveState(void) {
-	CraftData* craft;
-	int sceneIdx;
-
-	g_modernHangarLegacyCadenceTicks = 0;
-	g_modernHangarLegacyCadenceDue = 0;
-	g_modernHangarCraneRotationActive = 0;
-	if (Hangar_ModernHasCraneArm()) {
-		craft = g_objectTable[g_hangarCraneObjIdx].mobj->pCraft;
-		g_modernHangarCraneRotationActive = (craft->meshRotation[HANGARCRANE_ARM] & 1u) != 0;
-	}
-	g_modernHangarCraneScaledStateActive = 0;
-
-	g_modernHangarPrimaryDroidRotation.decreasing = 0;
-	g_modernHangarPrimaryDroidRotation.scaledStateActive = 0;
-	memset(g_modernFamilyDroidRotations, 0, sizeof(g_modernFamilyDroidRotations));
-	/* The droid parts take their direction from the low bit of meshRotation
-	   on their first high-rate step. */
-	memset(g_modernDroidPartRotations, 0, sizeof(g_modernDroidPartRotations));
-	for (sceneIdx = 0; sceneIdx < g_hangarSceneObjectCount && sceneIdx < 10; ++sceneIdx) {
-		const int objectIdx = g_hangarSceneObjects[sceneIdx].objectIdx;
-		const uint16_t objectType = (uint16_t)g_objectTable[objectIdx].objectType;
-
-		/* Each flag is read only for its own droid type, so read each role
-		 * only on the type that carries it. */
-		craft = g_objectTable[objectIdx].mobj->pCraft;
-		if (sceneIdx == 0 && objectType == OBJ_HangarDroid) {
-			g_modernHangarPrimaryDroidRotation.decreasing =
-				(craft->meshRotation[HANGARDROID_NOD(objectIdx)] & 1u) != 0;
-		}
-		if (objectType == OBJ_WorkDroid1) {
-			g_modernFamilyDroidRotations[sceneIdx][0].decreasing =
-				(craft->meshRotation[WORKDROID1_NOD_1(objectIdx)] & 1u) != 0;
-			g_modernFamilyDroidRotations[sceneIdx][1].decreasing =
-				(craft->meshRotation[WORKDROID1_NOD_2(objectIdx)] & 1u) != 0;
-		}
-	}
-}
-
-void Hangar_ModernRestartCadence(void) {
-	int sceneIdx;
-
-	/* Without the scene (it is cleared or not built yet), the state is read
-	   again when the scene is set up. */
-	if (Hangar_ModernHasCraneArm() && !Hangar_ModernHasCraft(g_hangarCraneObjIdx)) {
-		return;
-	}
-	for (sceneIdx = 0; sceneIdx < g_hangarSceneObjectCount && sceneIdx < 10; ++sceneIdx) {
-		if (!Hangar_ModernHasCraft(g_hangarSceneObjects[sceneIdx].objectIdx)) {
-			return;
-		}
-	}
-	Hangar_ModernResetCadenceSensitiveState();
-}
-
-static void Hangar_ModernBeginLegacyCadence(int dtTicks) {
-	if (!XwaModernFlightTiming_IsHighRate()) {
-		g_modernHangarLegacyCadenceTicks = 0;
-		g_modernHangarLegacyCadenceDue = 1;
-		return;
-	}
-
-	g_modernHangarLegacyCadenceTicks += dtTicks;
-	if (g_modernHangarLegacyCadenceTicks >= 2) {
-		g_modernHangarLegacyCadenceTicks -= 2;
-		g_modernHangarLegacyCadenceDue = 1;
-	} else {
-		g_modernHangarLegacyCadenceDue = 0;
-	}
-}
-
-static void Hangar_ModernUpdateCraneRotation(int dtTicks, uint16_t stopThreshold) {
-	CraftData* craft;
-	uint8_t rotation;
-
-	craft = g_objectTable[g_hangarCraneObjIdx].mobj->pCraft;
-	g_curCraft = craft;
-	rotation = craft->meshRotation[HANGARCRANE_ARM];
-	if (g_modernHangarCraneRotationActive) {
-		if ((g_hangarSceneObjects[0].routeNodeIdx & 1) != 0) {
-			rotation = (uint8_t)(rotation - dtTicks);
-		} else {
-			rotation = (uint8_t)(rotation + dtTicks);
-		}
-	}
-
-	if (g_modernHangarLegacyCadenceDue) {
-		if (g_modernHangarCraneRotationActive) {
-			if ((uint16_t)GameRand() < stopThreshold) {
-				rotation ^= 1u;
-				g_modernHangarCraneRotationActive = 0;
-			}
-		} else if ((uint16_t)GameRand() < 0x200u) {
-			rotation ^= 1u;
-			g_modernHangarCraneRotationActive = 1;
-		}
-	}
-	craft->meshRotation[HANGARCRANE_ARM] = rotation;
-	g_modernHangarCraneScaledStateActive = 1;
-}
-
-static void Hangar_ModernPrepareOriginalCraneRotation(void) {
-	CraftData* craft;
-	uint8_t rotation;
-
-	if (!g_modernHangarCraneScaledStateActive) {
-		return;
-	}
-	craft = g_objectTable[g_hangarCraneObjIdx].mobj->pCraft;
-	rotation = craft->meshRotation[HANGARCRANE_ARM];
-	if (((rotation & 1u) != 0) != g_modernHangarCraneRotationActive) {
-		craft->meshRotation[HANGARCRANE_ARM] = rotation ^ 1u;
-	}
-	g_modernHangarCraneScaledStateActive = 0;
-}
-
-static void Hangar_ModernUpdatePackedRotation(CraftData* craft, int meshIdx, int dtTicks, int threshold,
-											  ModernHangarPackedRotationState* state) {
-	uint8_t rotation;
-
-	rotation = craft->meshRotation[meshIdx];
-	if (state->decreasing) {
-		rotation = (uint8_t)(rotation - dtTicks);
-		if (g_modernHangarLegacyCadenceDue && rotation == 0xf7u && (GameRand() & 0xffff) > threshold) {
-			rotation = (uint8_t)(rotation + 2u);
-		}
-		if (rotation == 0xe1u) {
-			rotation = (uint8_t)-32;
-			state->decreasing = 0;
-		}
-	} else {
-		rotation = (uint8_t)(rotation + dtTicks);
-		if (g_modernHangarLegacyCadenceDue && rotation == 4u && (GameRand() & 0xffff) > threshold) {
-			rotation = (uint8_t)(rotation - 2u);
-		}
-		if (rotation == 32u) {
-			rotation = 33u;
-			state->decreasing = 1;
-		}
-	}
-	craft->meshRotation[meshIdx] = rotation;
-	state->scaledStateActive = 1;
-}
-
-static void Hangar_ModernPrepareOriginalPackedRotation(CraftData* craft, int meshIdx,
-													   ModernHangarPackedRotationState* state) {
-	uint8_t rotation;
-
-	if (!state->scaledStateActive) {
-		return;
-	}
-	rotation = craft->meshRotation[meshIdx];
-	if (((rotation & 1u) != 0) != state->decreasing) {
-		craft->meshRotation[meshIdx] = rotation ^ 1u;
-	}
-	state->scaledStateActive = 0;
-}
-
-static void Hangar_ModernUpdateHangarDroidMesh(int sceneIdx, int objectIdx, int dtTicks) {
-	if (sceneIdx == 1) {
-		int meshDir;
-
-		g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-		if (g_modernHangarLegacyCadenceDue && (GameRand() & 0xffff) % 100 < 4) {
-			meshDir = abs(abs(GameRand() & 0xffff) & 1) - 1;
-			g_hangarSceneObjects[1].meshRotationDir = meshDir;
-		} else {
-			meshDir = g_hangarSceneObjects[1].meshRotationDir;
-		}
-		g_curCraft->meshRotation[HANGARDROID2_SWING(objectIdx)] =
-			(uint8_t)(g_curCraft->meshRotation[HANGARDROID2_SWING(objectIdx)] + 2 * dtTicks * meshDir);
-		if (g_hangarSceneObjects[1].moveState == 0) {
-			if (g_modernHangarLegacyCadenceDue) {
-				++g_curCraft->meshRotation[HANGARDROID2_SPIN(objectIdx)];
-			}
-		} else {
-			g_curCraft->meshRotation[HANGARDROID2_SPIN(objectIdx)] =
-				(uint8_t)(g_curCraft->meshRotation[HANGARDROID2_SPIN(objectIdx)] + 2 * dtTicks);
-		}
-	} else if (sceneIdx == 0) {
-		g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-		Hangar_ModernUpdatePackedRotation(g_curCraft, HANGARDROID_NOD(objectIdx), dtTicks, 0x200,
-										  &g_modernHangarPrimaryDroidRotation);
-	}
-}
-
-static void Hangar_ModernUpdateFamilyDroidMesh(int sceneIdx, int objectIdx, int dtTicks) {
-	int threshold;
-
-	g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-	if (g_modernHangarLegacyCadenceDue && (GameRand() & 0xffff) % 100 < 4) {
-		g_hangarSceneObjects[sceneIdx].meshRotationDir = abs(abs(GameRand() & 0xffff) & 1) - 1;
-	}
-	g_curCraft->meshRotation[WORKDROID1_TURN(objectIdx)] =
-		(uint8_t)(g_curCraft->meshRotation[WORKDROID1_TURN(objectIdx)] +
-				  2 * dtTicks * (int8_t)g_hangarSceneObjects[sceneIdx].meshRotationDir);
-	if (g_hangarSceneObjects[sceneIdx].moveState == 0) {
-		if (g_modernHangarLegacyCadenceDue) {
-			++g_curCraft->meshRotation[WORKDROID1_SPIN(objectIdx)];
-		}
-	} else {
-		g_curCraft->meshRotation[WORKDROID1_SPIN(objectIdx)] =
-			(uint8_t)(g_curCraft->meshRotation[WORKDROID1_SPIN(objectIdx)] + 2 * dtTicks);
-	}
-
-	threshold = g_hangarSceneObjects[sceneIdx].moveState != 0 ? 0x200 : 0xa000;
-	Hangar_ModernUpdatePackedRotation(g_curCraft, WORKDROID1_NOD_1(objectIdx), dtTicks, threshold,
-									  &g_modernFamilyDroidRotations[sceneIdx][0]);
-	Hangar_ModernUpdatePackedRotation(g_curCraft, WORKDROID1_NOD_2(objectIdx), dtTicks, threshold,
-									  &g_modernFamilyDroidRotations[sceneIdx][1]);
-}
-
-/* hangar_droid_parts_from_model: moves the hangar droid in slot `sceneIdx`
-   (0 or 1) in place of the slot's own motion. The droid moves the parts that
-   its model lists (XwaArticulation_HangarDroidParts), whatever its slot, and
-   no others.
-
-   The second droid first draws a new direction, as the stock code does. The
-   swing and the spin of both droids use the second droid's direction and
-   move state.
-
-   The nod is the stock nod without its turn back: once the part reaches 33,
-   it keeps turning down, all the way round. Mods made for this rule expect
-   it.
-
-   In the high-rate mode, the steps scale with dtTicks as in
-   Hangar_ModernUpdateHangarDroidMesh, and the random draws come on the
-   legacy cadence. */
-static void Hangar_ModernUpdateDroidParts(int sceneIdx, int objectIdx, int dtTicks) {
-	XwaHangarDroidPart parts[XWA_CRAFT_MESH_SLOT_COUNT];
-	const int highRate = XwaModernFlightTiming_IsHighRate();
-	CraftData* craft;
-	int count;
-	int index;
-
-	craft = g_objectTable[objectIdx].mobj->pCraft;
-	g_curCraft = craft;
-	if (sceneIdx == 1 && (!highRate || g_modernHangarLegacyCadenceDue) && (GameRand() & 0xffff) % 100 < 4) {
-		g_hangarSceneObjects[1].meshRotationDir = (GameRand() & 1) - 1;
-	}
-	count = XwaArticulation_HangarDroidParts((unsigned int)objectIdx, parts, XWA_CRAFT_MESH_SLOT_COUNT);
-	for (index = 0; index < count; ++index) {
-		const int component = parts[index].component;
-		ModernHangarPackedRotationState* state = &g_modernDroidPartRotations[sceneIdx][component];
-		uint8_t rotation = craft->meshRotation[component];
-
-		switch (parts[index].motion) {
-			case XWA_HANGAR_DROID_NOD:
-				if (highRate) {
-					if (!state->scaledStateActive) {
-						state->decreasing = (rotation & 1u) != 0;
-						state->scaledStateActive = 1;
-					}
-					if (state->decreasing) {
-						rotation = (uint8_t)(rotation - dtTicks);
-					} else {
-						rotation = (uint8_t)(rotation + dtTicks);
-						if (g_modernHangarLegacyCadenceDue && rotation == 4u &&
-							(GameRand() & 0xffff) > 0x200) {
-							rotation = (uint8_t)(rotation - 2u);
-						}
-						if (rotation == 32u) {
-							rotation = 33u;
-							state->decreasing = 1;
-						}
-					}
-					break;
-				}
-				/* The low bit holds the direction again. */
-				if (state->scaledStateActive) {
-					if (((rotation & 1u) != 0) != state->decreasing) {
-						rotation ^= 1u;
-					}
-					state->scaledStateActive = 0;
-				}
-				if ((rotation & 1u) != 0) {
-					rotation = (uint8_t)(rotation - 2u);
-				} else {
-					rotation = (uint8_t)(rotation + 2u);
-					if (rotation == 4u && (uint16_t)GameRand() > 0x200u) {
-						rotation = (uint8_t)(rotation - 2u);
-					}
-					if (rotation == 32u) {
-						rotation = 33u;
-					}
-				}
-				break;
-			case XWA_HANGAR_DROID_SWING:
-				rotation = (uint8_t)(rotation + (highRate ? 2 * dtTicks : 4) *
-													(int)g_hangarSceneObjects[1].meshRotationDir);
-				break;
-			case XWA_HANGAR_DROID_SPIN:
-				if (g_hangarSceneObjects[1].moveState != 0) {
-					rotation = (uint8_t)(rotation + (highRate ? 2 * dtTicks : 4));
-				} else if (!highRate || g_modernHangarLegacyCadenceDue) {
-					++rotation;
-				}
-				break;
-			default:
-				break;
-		}
-		craft->meshRotation[component] = rotation;
-	}
-}
-#endif
 
 // FUNCTION: XWA 0x4554F0
 // Initialize the pre-launch hangar/ready scene for the local player. Clears launch
@@ -5399,7 +4982,7 @@ lbl58:
 	}
 
 #ifdef XWA_MODERN
-	Hangar_ModernResetCadenceSensitiveState();
+	XwaHangarMotion_Reset();
 #endif
 	Mission_SetActiveRegionObjectRanges(g_players[g_localPlayer].regionIndex);
 }
@@ -5902,16 +5485,14 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 		   instead. */
 		if (XwaMissionSettings_HangarDroidPartsFromModel()) {
 			if (sceneIdx <= 1) {
-				Hangar_ModernUpdateDroidParts(sceneIdx, objectIdx, dtTicks);
+				XwaHangarMotion_UpdateDroidParts(sceneIdx, objectIdx, dtTicks);
 			}
 		} else if (XwaArticulation_CrewAlwaysAnimates(objectIdx)) {
 		} else if (XwaModernFlightTiming_IsHighRate()) {
-			Hangar_ModernUpdateHangarDroidMesh(sceneIdx, objectIdx, dtTicks);
+			XwaHangarMotion_UpdateHangarDroid(sceneIdx, objectIdx, dtTicks);
 		} else {
 			if (sceneIdx == 0) {
-				g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-				Hangar_ModernPrepareOriginalPackedRotation(g_curCraft, HANGARDROID_NOD(objectIdx),
-														   &g_modernHangarPrimaryDroidRotation);
+				XwaHangarMotion_PrepareOriginalHangarDroid(objectIdx);
 			}
 #endif
 			switch (sceneIdx) {
@@ -5971,13 +5552,13 @@ void Hangar_UpdateHangarDroidTraffic(int dtTicks) {
 	}
 
 #ifdef XWA_MODERN
-	if (!Hangar_ModernHasCraneArm()) {
+	if (!XwaHangarMotion_HasCraneArm()) {
 		return;
 	}
 	if (XwaModernFlightTiming_IsHighRate()) {
-		Hangar_ModernUpdateCraneRotation(dtTicks, 0x300u);
+		XwaHangarMotion_UpdateCrane(dtTicks, 0x300u);
 	} else {
-		Hangar_ModernPrepareOriginalCraneRotation();
+		XwaHangarMotion_PrepareOriginalCrane();
 #endif
 		g_curCraft = g_objectTable[g_hangarCraneObjIdx].mobj->pCraft;
 		if ((g_curCraft->meshRotation[HANGARCRANE_ARM] & 1u) != 0) {
@@ -6197,14 +5778,9 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 
 #ifdef XWA_MODERN
 		if (XwaModernFlightTiming_IsHighRate()) {
-			Hangar_ModernUpdateFamilyDroidMesh(sceneIdx, objectIdx, dtTicks);
+			XwaHangarMotion_UpdateFamilyDroid(sceneIdx, objectIdx, dtTicks);
 		} else {
-
-			g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
-			Hangar_ModernPrepareOriginalPackedRotation(g_curCraft, WORKDROID1_NOD_1(objectIdx),
-													   &g_modernFamilyDroidRotations[sceneIdx][0]);
-			Hangar_ModernPrepareOriginalPackedRotation(g_curCraft, WORKDROID1_NOD_2(objectIdx),
-													   &g_modernFamilyDroidRotations[sceneIdx][1]);
+			XwaHangarMotion_PrepareOriginalFamilyDroid(sceneIdx, objectIdx);
 #endif
 			g_curCraft = g_objectTable[objectIdx].mobj->pCraft;
 			if ((GameRand() & 0xffff) % 100 < 4) {
@@ -6300,13 +5876,13 @@ void Hangar_UpdateFamilyBaseDroidTraffic(int dtTicks) {
 	}
 
 #ifdef XWA_MODERN
-	if (!Hangar_ModernHasCraneArm()) {
+	if (!XwaHangarMotion_HasCraneArm()) {
 		return;
 	}
 	if (XwaModernFlightTiming_IsHighRate()) {
-		Hangar_ModernUpdateCraneRotation(dtTicks, 0x390u);
+		XwaHangarMotion_UpdateCrane(dtTicks, 0x390u);
 	} else {
-		Hangar_ModernPrepareOriginalCraneRotation();
+		XwaHangarMotion_PrepareOriginalCrane();
 #endif
 		g_curCraft = g_objectTable[g_hangarCraneObjIdx].mobj->pCraft;
 		if ((g_curCraft->meshRotation[HANGARCRANE_ARM] & 1u) != 0) {

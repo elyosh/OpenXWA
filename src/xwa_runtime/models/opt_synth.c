@@ -4,6 +4,7 @@
 #include "aeron/log.h"
 #include "aeron/vfs.h"
 #include "xwa/assets/model_mesh.h"
+#include "xwa/flight/object/object.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/model_source.h"
@@ -852,6 +853,15 @@ int OptSynth_TypeMeshTargetable(unsigned int objectType, int mesh) {
 	synth = OptSynth_GetModelData(model);
 	Memory_UnlockHandle(handle);
 	return synth == NULL || synth->targetable == NULL || OptSynth_SetHasComponent(synth->targetable, mesh);
+}
+
+int OptSynth_ObjectMeshTargetable(unsigned int objIdx, unsigned int mesh) {
+	const MobileObject* mobj = g_objectTable[objIdx].mobj;
+
+	if (mobj != NULL && mobj->pCraft != NULL && mobj->pCraft->componentState[mesh] != 0) {
+		return 0;
+	}
+	return OptSynth_TypeMeshTargetable((unsigned int)g_objectTable[objIdx].objectType, (int)mesh);
 }
 
 float OptSynth_TypeCockpitVerticalFov(unsigned int objectType) {

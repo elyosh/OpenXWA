@@ -90,11 +90,6 @@ int g_yardDontStayLongHintShown;
 int g_yardChallengeEventTimer;
 // GLOBAL: XWA 0x78291C
 int g_yardR2D2BumpSfxTimer;
-#ifdef XWA_MODERN
-static __inline int Yard_ModernIsLegacyCadenceDue(void) {
-	return !XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue();
-}
-#endif
 // GLOBAL: XWA 0x782928
 int g_yardShuttleObjIdx;
 // GLOBAL: XWA 0x7828F0
@@ -1825,7 +1820,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 			switch (g_yardContext.centrifugeContainerStates[stateIdx].state) {
 				case 1:
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						++g_objectTable[objectIdx].mobj->velocityOverrideSpeed;
 						if (g_objectTable[objectIdx].mobj->velocityOverrideSpeed > 10u) {
@@ -1864,7 +1859,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 					ModelDefIndex centrifugeModelIdx;
 
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						++g_objectTable[objectIdx].mobj->velocityOverrideSpeed;
 						if (g_objectTable[objectIdx].mobj->velocityOverrideSpeed > 40u) {
@@ -1956,7 +1951,7 @@ void Yard_UpdateCentrifugeContainerStates(int deltaTicks) {
 					ModelDefIndex containerModelIdx;
 
 #ifdef XWA_MODERN
-					if (Yard_ModernIsLegacyCadenceDue()) {
+					if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 						g_objectTable[objectIdx].mobj->velocityOverrideSpeed =
 							(uint16_t)(g_objectTable[objectIdx].mobj->velocityOverrideSpeed * 2u);
@@ -4612,7 +4607,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						g_yardContext.playerChallengeStates[playerIdx].currentCourseSide = 1;
 						if (!g_yardCompactorHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && !g_flightSimSideEffectsSuppressed &&
 							playerIdx == g_localPlayer && g_yardChallengeMode >= 4 &&
@@ -4658,7 +4653,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 						if (!g_yardWatchLasersHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && !g_flightSimSideEffectsSuppressed &&
 							playerIdx == g_localPlayer && g_yardChallengeMode >= 4) {
@@ -4694,7 +4689,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						}
 						if (!g_flightSimSideEffectsSuppressed && !g_yardDontStayLongHintShown &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							(uint16_t)GameRand2() % 10 == 1 && playerIdx == g_localPlayer &&
 							g_yardChallengeMode >= 4) {
@@ -4988,7 +4983,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						g_localPlayer == playerIdx && g_yardChallengeMode == 6) {
 						if (g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5251,7 +5246,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						if (!g_yardAlmostDoneHintShown &&
 							g_yardContext.playerChallengeStates[g_localPlayer].ringCheckpointHit != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5267,7 +5262,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 							g_yardContext.playerChallengeStates[g_localPlayer].ringCheckpointHit &&
 							g_yardContext.playerChallengeStates[g_localPlayer].carriedObjectPickedUp != 0 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 20) == 0) {
 							g_pendingHudMessageVoiceSfxId = 207;
@@ -5286,7 +5281,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 						 g_yardChallengeMode == 7)) {
 						if (g_yardChallengeEventTimer > 1888 &&
 #ifdef XWA_MODERN
-							Yard_ModernIsLegacyCadenceDue() &&
+							XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 							((uint16_t)GameRand2() % 80) == 0 &&
 							!g_yardContext.playerChallengeStates[playerIdx].carriedObjectPickedUp) {
@@ -5425,7 +5420,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 					if (g_yardChallengeEventTimer > 1888 &&
 						g_yardContext.playerChallengeStates[playerIdx].carriedObjectPickedUp &&
 #ifdef XWA_MODERN
-						Yard_ModernIsLegacyCadenceDue() &&
+						XwaModernFlightTiming_IsLegacyCadenceDue() &&
 #endif
 						((uint16_t)GameRand2() % 120) == 0) {
 						switch (g_yardContext.playerChallengeStates[playerIdx].courseState) {

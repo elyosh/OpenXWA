@@ -4,6 +4,7 @@
 
 #include "xwa/assets/model_mesh.h"
 #include "xwa/assets/object_type_info.h"
+#include "xwa/flight/flight.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
@@ -332,6 +333,26 @@ int XwaEffectRecords_EndsByLifetime(uint32_t slot) {
 int XwaEffectRecords_LifetimeCounting(uint32_t slot) {
 	return slot < XWA_MAX_OBJECTS && s_pickPending[slot] == PICK_NONE &&
 		   s_explosions[slot].lifetime_ticks != 0;
+}
+
+void XwaEffectRecords_CountTransientLifetimes(void) {
+	uint32_t slot;
+
+	for (slot = g_localTransientSlotStart; slot < g_localTransientSlotEnd; ++slot) {
+		ObjectRecord* object = &g_objectTable[slot];
+
+		if (object->mobj == NULL || object->objectType == OBJ_None || object->genusId != GENUS_Explosion ||
+			object->mobj->lifetimeTimer == 0 || !XwaEffectRecords_LifetimeCounting(slot)) {
+			continue;
+		}
+		if (object->mobj->lifetimeTimer > (uint16_t)g_elapsedTicks) {
+			object->mobj->lifetimeTimer -= (uint16_t)g_elapsedTicks;
+		} else {
+			object->mobj->lifetimeTimer = 0;
+			object->typeSpecificByte[0] = 0;
+			object->objectType = OBJ_None;
+		}
+	}
 }
 
 /* Fills the record of the explosion in `slot` when it has none, as when a film from before the records starts
@@ -710,4 +731,27 @@ uint32_t XwaEffectRecords_TakePending(void) {
 
 	EffectRecords_ClearPending();
 	return dropped;
+}
+
+void XwaEffectRecords_SetStaticHit(XwaExplosionRecord* record, unsigned int staticObjIdx, uint16_t staticType,
+								   uint16_t weaponType) {
+	if (record == NULL) {
+		return;
+	}
+	XwaEffectRecords_SetSource(record, staticObjIdx);
+	record->source_type = staticType;
+	record->source_length = g_objectTypes[staticType].maxBoundsExtent;
+	record->weapon_type = weaponType;
+	XwaEffectRecords_SetPointFromWorld(record, g_collisionSegmentStartWorldX + g_collisionHitOffsetX,
+									   g_collisionSegmentStartWorldY + g_collisionHitOffsetY,
+									   g_collisionSegmentStartWorldZ + g_collisionHitOffsetZ);
+}
+
+int XwaEffectRecords_StaticHitCause(unsigned int staticObjIdx, uint16_t staticType, uint16_t genusId) {
+	const int destroyed = staticType != OBJ_None && g_objectTable[staticObjIdx].objectType == OBJ_None;
+
+	if (genusId == GENUS_DeathStarTunnelSegment) {
+		return destroyed ? XWA_EFFECT_CAUSE_DEATH_STAR_NODE : XWA_EFFECT_CAUSE_STATIC_HIT;
+	}
+	return destroyed ? XWA_EFFECT_CAUSE_STATIC_DESTROYED : XWA_EFFECT_CAUSE_STATIC_HIT;
 }

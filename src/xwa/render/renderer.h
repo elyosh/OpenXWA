@@ -1066,11 +1066,6 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 									 int16_t extraPitchQ16, int16_t extraYawQ16, ObjectRecord* objRecord,
 									 int playerIdx);
 int FVIEW_ComputeObjectViewMatrix(void);
-#ifdef XWA_MODERN
-void FVIEW_CopyRenderCameraRows(float rows[9]);
-void FVIEW_SaveRenderCameraStateForViewport(void);
-void FVIEW_RestoreRenderCameraStateForViewport(void);
-#endif
 int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDuration);
 void FlightView_ComputeObjectViewPosition(uint16_t objectIdx);
 void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjIdx);

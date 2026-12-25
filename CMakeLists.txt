@@ -221,6 +221,7 @@ set(XWA_RECOVERED_SOURCES
 
 set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/camera/camera_motion.c
+    src/xwa_runtime/camera/camera_shadow.c
     src/xwa_runtime/camera/exterior_hud.c
     src/xwa_runtime/config/modern_camera_options.c
     src/xwa_runtime/config/modern_camera_shake_options.c
@@ -264,6 +265,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/input/rumble_provider.c
     src/xwa_runtime/input/winmm_joystick_provider.c
     src/xwa_runtime/input/mouse_flight.c
+    src/xwa_runtime/input/throttle_steps.c
     src/xwa_runtime/input/vr_stick.c
     src/xwa_runtime/input/vr_keyboard.c
     src/xwa_runtime/models/cockpit_eye.c
@@ -345,6 +347,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
     src/xwa_runtime/runtime/flight_pause_task.c
+    src/xwa_runtime/runtime/flight_dialogs.c
     src/xwa_runtime/runtime/flight_modal.c
     src/xwa_runtime/runtime/flight_task.c
     src/xwa_runtime/runtime/frontend_launch.c
@@ -358,7 +361,9 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/movie_task.c
     src/xwa_runtime/runtime/port.c
     src/xwa_runtime/runtime/presentation.c
+    src/xwa_runtime/runtime/proximity_targets.c
     src/xwa_runtime/runtime/test_craft.c
+    src/xwa_runtime/runtime/world_state.c
     src/xwa_runtime/snapshot/snapshot.c
     src/xwa_runtime/snapshot/snapshot_camera.c
     src/xwa_runtime/snapshot/snapshot_export.c
@@ -367,8 +372,12 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/text/game_strings.c
     src/xwa_runtime/text/text_overrides.c
     src/xwa_runtime/timing/ai_lead.c
+    src/xwa_runtime/timing/ai_turns.c
+    src/xwa_runtime/timing/hangar_motion.c
+    src/xwa_runtime/timing/high_rate_motion.c
     src/xwa_runtime/timing/host_clock.c
     src/xwa_runtime/timing/modern_flight_timing.c
+    src/xwa_runtime/timing/particle_emission.c
     src/xwa_runtime/timing/object_movement.c
 )
 

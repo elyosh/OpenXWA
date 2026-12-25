@@ -474,31 +474,6 @@ int Flight_ApplyWorldStateObjectPresenceMap(const uint8_t* presenceMap);
 int Flight_SaveWorldState(void);
 int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks);
 void Flight_RestoreWorldState(void);
-#ifdef XWA_MODERN
-/* Write the world state's extension block. original_film.c uses them to
-   convert films from the original game. EncodeExtensionRecord writes the
-   record for `craft` in `objectSlot`. EncodeExtensionBlock writes the block
-   header, `count` records and an empty articulation list, and returns the
-   number of bytes written. */
-size_t FlightWorldState_ExtensionRecordSize(void);
-void FlightWorldState_EncodeExtensionRecord(uint8_t* dst, uint16_t objectSlot, const CraftData* craft);
-size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* records, uint16_t count);
-
-/* Where each part of a serialized world state ends, in bytes from its
-   start. The extension block runs from playersEnd to the end. */
-typedef struct FlightWorldStateSections {
-	size_t objectsEnd; /* the objects, with their mobile objects, craft and warheads */
-	size_t missionEnd; /* the flight groups, mission state, timers, plans and random seed */
-	size_t playersEnd; /* the players */
-} FlightWorldStateSections;
-
-/* Writes the world state to `buffer`, as Flight_SaveWorldState writes it to
-   the world-state buffer, and returns its size. Like snprintf, it writes
-   only what fits in `capacity` bytes: when the size is larger, the buffer
-   doesn't hold the whole state. Changes no game state. `sections` can be
-   NULL. */
-size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldStateSections* sections);
-#endif
 int Flight_CheckMissionEndAndExitRequest(void);
 int Flight_ApplyConfigToRuntime(GameConfig* oldConfig, GameConfig* newConfig);
 void Flight_UpdateDynamicMusicState(void);
@@ -509,20 +484,6 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx);
 void Flight_UpdateEntity(unsigned int playerIdx);
 void Flight_AdvanceOneStep(int targetTimestamp);
 void Flight_StepSimToTime(int targetTimestamp);
-#ifdef XWA_MODERN
-void Flight_ModernResetHighRateIntegration(void);
-/* Drops the AI turns that high-rate mode still has to apply. */
-void Flight_ModernResetAiTurns(void);
-/* While the options menu is open, runs one more step of it and returns 1.
-   Returns 0 when it isn't open. Flight timing resumes only after the menu
-   closes. */
-int Flight_ContinueOptionsModal(void);
-/* While the film name prompt of a stopped recording is open, runs one more
-   step of it and returns 1. It also returns 1 on the tick it closes. Returns
-   0 when no film is being saved. */
-int Flight_ContinueFilmSave(void);
-int Flight_IsFilmSavePending(void);
-#endif
 int Flight_PumpWindowMessages(void);
 int Pause_ProcessInput(void);
 int sub_4D4640(void);

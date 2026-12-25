@@ -8,6 +8,7 @@
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/timing/modern_flight_timing.h"
+#include "xwa_runtime/timing/particle_emission.h"
 #endif
 
 /*
@@ -21,18 +22,6 @@
  *
  * Particles use static pre-allocated record/effect pools (BSS arrays).
  */
-
-enum {
-	PARTICLE_POOL100_BLOCK_COUNT = 50,
-	PARTICLE_POOL100_RECORDS_PER_BLOCK = 100,
-	PARTICLE_POOL50_BLOCK_COUNT = 15,
-	PARTICLE_POOL50_RECORDS_PER_BLOCK = 50,
-	PARTICLE_POOL25_BLOCK_COUNT = 30,
-	PARTICLE_POOL25_RECORDS_PER_BLOCK = 25,
-	PARTICLE_EFFECT_POOL_COUNT = 36,
-	PARTICLE_EFFECT_TEMPLATE_COUNT = 13,
-	PARTICLE_LEGACY_UPDATE_TICKS = 8,
-};
 
 enum {
 	RENDER_BATCH_BLOCK_CAPACITY = 3,
@@ -64,28 +53,6 @@ static ParticleRecord g_particleRecordPool100[PARTICLE_POOL100_BLOCK_COUNT]
 static ParticleRecord g_particleRecordPool50[PARTICLE_POOL50_BLOCK_COUNT][PARTICLE_POOL50_RECORDS_PER_BLOCK];
 // GLOBAL: XWA 0x973C40
 static ParticleRecord g_particleRecordPool25[PARTICLE_POOL25_BLOCK_COUNT][PARTICLE_POOL25_RECORDS_PER_BLOCK];
-#ifdef XWA_MODERN
-typedef struct ParticleModernPoint {
-	int32_t base[3];
-	float offset[3];
-	uint8_t valid;
-} ParticleModernPoint;
-
-typedef struct ParticleModernState {
-	uint32_t snapshotId;
-	ParticleModernPoint point;
-	uint16_t pendingEmissionTicks;
-} ParticleModernState;
-
-#define PARTICLE_MODERN_POINT_REBASE 1024.0f
-
-static ParticleModernState g_particleRecordModern100[PARTICLE_POOL100_BLOCK_COUNT]
-													[PARTICLE_POOL100_RECORDS_PER_BLOCK];
-static ParticleModernState g_particleRecordModern50[PARTICLE_POOL50_BLOCK_COUNT]
-												   [PARTICLE_POOL50_RECORDS_PER_BLOCK];
-static ParticleModernState g_particleRecordModern25[PARTICLE_POOL25_BLOCK_COUNT]
-												   [PARTICLE_POOL25_RECORDS_PER_BLOCK];
-#endif
 // GLOBAL: XWA 0x9AECC0
 static ParticleAuxBlockRef g_particleAuxBlockPool100[PARTICLE_POOL100_BLOCK_COUNT];
 // GLOBAL: XWA 0x973BC0
@@ -94,124 +61,6 @@ static ParticleAuxBlockRef g_particleAuxBlockPool50[PARTICLE_POOL50_BLOCK_COUNT]
 static ParticleAuxBlockRef g_particleAuxBlockPool25[PARTICLE_POOL25_BLOCK_COUNT];
 // GLOBAL: XWA 0x74A290
 static ParticleEffect g_particleEffectPool[PARTICLE_EFFECT_POOL_COUNT];
-#ifdef XWA_MODERN
-static ParticleModernState g_particleEffectModern[PARTICLE_EFFECT_POOL_COUNT];
-static uint32_t g_particleSnapshotNextId;
-
-static uint32_t Particle_NextSnapshotId(void) {
-	if (++g_particleSnapshotNextId == 0) {
-		++g_particleSnapshotNextId;
-	}
-	return g_particleSnapshotNextId;
-}
-
-static ParticleModernState* Particle_ModernRecordState(const ParticleRecord* particle) {
-	const uintptr_t address = (uintptr_t)particle;
-	const uintptr_t base100 = (uintptr_t)&g_particleRecordPool100[0][0];
-	const uintptr_t base50 = (uintptr_t)&g_particleRecordPool50[0][0];
-	const uintptr_t base25 = (uintptr_t)&g_particleRecordPool25[0][0];
-	if (address >= base100 && address < base100 + sizeof g_particleRecordPool100) {
-		const uintptr_t offset = address - base100;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern100[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	if (address >= base50 && address < base50 + sizeof g_particleRecordPool50) {
-		const uintptr_t offset = address - base50;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern50[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	if (address >= base25 && address < base25 + sizeof g_particleRecordPool25) {
-		const uintptr_t offset = address - base25;
-		return offset % sizeof(ParticleRecord) == 0
-				   ? &g_particleRecordModern25[0][0] + offset / sizeof(ParticleRecord)
-				   : NULL;
-	}
-	return NULL;
-}
-
-static ParticleModernState* Particle_ModernEffectState(const ParticleEffect* effect) {
-	const uintptr_t address = (uintptr_t)effect;
-	const uintptr_t base = (uintptr_t)g_particleEffectPool;
-	if (address < base || address >= base + sizeof g_particleEffectPool ||
-		(address - base) % sizeof(ParticleEffect) != 0) {
-		return NULL;
-	}
-	return &g_particleEffectModern[(address - base) / sizeof(ParticleEffect)];
-}
-
-static void Particle_ModernNormalizePoint(ParticleModernPoint* point) {
-	for (int i = 0; i < 3; i++) {
-		if (point->offset[i] > PARTICLE_MODERN_POINT_REBASE ||
-			point->offset[i] < -PARTICLE_MODERN_POINT_REBASE) {
-			const int64_t shift = (int64_t)point->offset[i];
-			const int64_t base = (int64_t)point->base[i] + shift;
-			if (base >= INT32_MIN && base <= INT32_MAX) {
-				point->base[i] = (int32_t)base;
-				point->offset[i] -= (float)shift;
-			}
-		}
-	}
-}
-
-static void Particle_ModernSetPoint(ParticleModernPoint* point, const int32_t base[3],
-									const float offset[3]) {
-	for (int i = 0; i < 3; i++) {
-		point->base[i] = base[i];
-		point->offset[i] = offset[i];
-	}
-	point->valid = 1;
-	Particle_ModernNormalizePoint(point);
-}
-
-static void Particle_ModernSetFloatPoint(ParticleModernPoint* point, float x, float y, float z) {
-	const float values[3] = { x, y, z };
-	for (int i = 0; i < 3; i++) {
-		const double value = (double)values[i];
-		if (value >= (double)INT32_MIN && value <= (double)INT32_MAX) {
-			const int64_t whole = (int64_t)value;
-			point->base[i] = (int32_t)whole;
-			point->offset[i] = (float)(value - (double)whole);
-		} else {
-			point->base[i] = 0;
-			point->offset[i] = values[i];
-		}
-	}
-	point->valid = 1;
-}
-
-static void Particle_ModernAddPoint(ParticleModernPoint* point, const float delta[3]) {
-	if (!point->valid)
-		return;
-	for (int i = 0; i < 3; i++)
-		point->offset[i] += delta[i];
-	Particle_ModernNormalizePoint(point);
-}
-
-static void Particle_ModernAdvanceRecord(ParticleRecord* particle, float scale) {
-	ParticleModernState* state = Particle_ModernRecordState(particle);
-	if (!state || !state->point.valid)
-		return;
-	const float delta[3] = { scale * particle->vel.x, scale * particle->vel.y, scale * particle->vel.z };
-	Particle_ModernAddPoint(&state->point, delta);
-}
-
-static void Particle_ModernSetSpawnPoint(ParticleRecord* particle, const ParticleEffect* effect,
-										 const float spawnOffset[3]) {
-	ParticleModernState* particleState = Particle_ModernRecordState(particle);
-	ParticleModernState* effectState = Particle_ModernEffectState(effect);
-	if (!particleState)
-		return;
-	if (effectState && effectState->point.valid) {
-		Particle_ModernSetPoint(&particleState->point, effectState->point.base, effectState->point.offset);
-		Particle_ModernAddPoint(&particleState->point, spawnOffset);
-	} else {
-		Particle_ModernSetFloatPoint(&particleState->point, particle->world.x, particle->world.y,
-									 particle->world.z);
-	}
-}
-#endif
 // GLOBAL: XWA 0x749B30
 ParticleEffectTemplate g_particleEffectTemplates[PARTICLE_EFFECT_TEMPLATE_COUNT];
 // GLOBAL: XWA 0x74A288
@@ -1561,11 +1410,6 @@ ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos
 		effect->velocity = *worldVelocity;
 		effect->lastUpdateTime = g_gameTime;
 		g_worldParticleEffects = effect;
-#ifdef XWA_MODERN
-		ParticleModernState* state = Particle_ModernEffectState(effect);
-		if (state)
-			Particle_ModernSetFloatPoint(&state->point, worldPos->x, worldPos->y, worldPos->z);
-#endif
 	}
 
 	return effect;
@@ -1600,9 +1444,6 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 			int ageTicks;
 
 			ageTicks = (int)particle->ageTicks;
-#ifdef XWA_MODERN
-			Particle_ModernAdvanceRecord(particle, g_particleDeltaScale);
-#endif
 			particle->world.x += g_particleDeltaScale * particle->vel.x;
 			particle->world.y += g_particleDeltaScale * particle->vel.y;
 			particle->world.z += g_particleDeltaScale * particle->vel.z;
@@ -1637,8 +1478,8 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 				   smoothly and has the same value every eight ticks. */
 				elapsed = (float)(uint16_t)g_elapsedTicks;
 				growthAge = elapsed *
-							((float)(2 * oldAgeTicks) + elapsed + (float)PARTICLE_LEGACY_UPDATE_TICKS) *
-							(1.0f / (2.0f * (float)PARTICLE_LEGACY_UPDATE_TICKS));
+							((float)(2 * oldAgeTicks) + elapsed + (float)XWA_PARTICLE_LEGACY_UPDATE_TICKS) *
+							(1.0f / (2.0f * (float)XWA_PARTICLE_LEGACY_UPDATE_TICKS));
 				particle->size += def->particleSizeGrowth * growthAge;
 			} else
 #endif
@@ -1758,37 +1599,8 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 #ifdef XWA_MODERN
 	if (modernHighRate) {
-		ParticleModernState* modernState;
-		uint16_t pendingBefore;
-		uint32_t pendingTotal;
-		int elapsedTicks;
-		int firstBoundaryAge;
-		int duePeriods;
-
-		/* Particle templates give spawnBatchCount per legacy update (eight
-		   ticks), not per tick. Keep a phase for each effect, so that the
-		   particles still move on every high-rate frame, while emission and its
-		   random numbers and callbacks happen once per original eight-tick
-		   period. */
-		modernState = Particle_ModernEffectState(effect);
-		pendingBefore = modernState ? modernState->pendingEmissionTicks : 0;
-		elapsedTicks = (int)(uint16_t)g_elapsedTicks;
-		pendingTotal = (uint32_t)pendingBefore + (uint32_t)elapsedTicks;
-		duePeriods = (int)(pendingTotal / PARTICLE_LEGACY_UPDATE_TICKS);
-		if (modernState) {
-			modernState->pendingEmissionTicks = (uint16_t)(pendingTotal % PARTICLE_LEGACY_UPDATE_TICKS);
-		}
-
-		modernEmissionBatchPeriods = 0;
-		firstBoundaryAge =
-			effect->ageTicks - elapsedTicks + (PARTICLE_LEGACY_UPDATE_TICKS - (int)pendingBefore);
-		for (int period = 0; period < duePeriods; ++period) {
-			int boundaryAge = firstBoundaryAge + period * PARTICLE_LEGACY_UPDATE_TICKS;
-			if (effect->emitUntilTicks != -1 && boundaryAge >= effect->emitUntilTicks) {
-				break;
-			}
-			++modernEmissionBatchPeriods;
-		}
+		modernEmissionBatchPeriods =
+			XwaParticleEmission_DuePeriods(effect, (int)(effect - g_particleEffectPool));
 	}
 
 	if ((!modernHighRate && (effect->ageTicks < effect->emitUntilTicks || effect->emitUntilTicks == -1)) ||
@@ -1804,7 +1616,7 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 		float spawnDeltaScale;
 		uint16_t spawnElapsedTicks;
 
-		spawnElapsedTicks = modernHighRate ? PARTICLE_LEGACY_UPDATE_TICKS : (uint16_t)g_elapsedTicks;
+		spawnElapsedTicks = modernHighRate ? XWA_PARTICLE_LEGACY_UPDATE_TICKS : (uint16_t)g_elapsedTicks;
 		spawnDeltaScale = (float)spawnElapsedTicks * 0.0042372881f;
 #endif
 
@@ -1823,17 +1635,6 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 				sourceVelocity.z = parent->vel.z * g_particleDeltaScale * effect->sourceVelocityScale;
 #endif
 				effect->world = parent->world;
-#ifdef XWA_MODERN
-				ParticleModernState* effectState = Particle_ModernEffectState(effect);
-				ParticleModernState* parentState = Particle_ModernRecordState(parent);
-				if (effectState) {
-					if (parentState && parentState->point.valid)
-						effectState->point = parentState->point;
-					else
-						Particle_ModernSetFloatPoint(&effectState->point, effect->world.x, effect->world.y,
-													 effect->world.z);
-				}
-#endif
 			} else if (effect->objectIdx == UINT16_MAX) {
 				sourceVelocity.x = effect->velocity.x * effect->sourceVelocityScale;
 				sourceVelocity.y = effect->velocity.y * effect->sourceVelocityScale;
@@ -1856,16 +1657,6 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 				effect->world = effect->localOffset;
 				Math3D_RotateVec3(&effect->world, &mat);
-#ifdef XWA_MODERN
-				ParticleModernState* effectState = Particle_ModernEffectState(effect);
-				if (effectState) {
-					const int32_t base[3] = { g_objectTable[effect->objectIdx].world_x,
-											  g_objectTable[effect->objectIdx].world_y,
-											  g_objectTable[effect->objectIdx].world_z };
-					const float offset[3] = { effect->world.x, effect->world.y, effect->world.z };
-					Particle_ModernSetPoint(&effectState->point, base, offset);
-				}
-#endif
 				effect->world.x += (float)g_objectTable[effect->objectIdx].world_x;
 				effect->world.y += (float)g_objectTable[effect->objectIdx].world_y;
 				effect->world.z += (float)g_objectTable[effect->objectIdx].world_z;
@@ -1959,19 +1750,11 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 
 					phaseSpawnCount = (unsigned int)spawnCount;
 					phase = (float)phaseSpawnCount * spawnStep;
-#ifdef XWA_MODERN
-					float preciseSpawnOffset[3];
-					preciseSpawnOffset[2] = newParticle->vel.z - phase * sourceVelocity.z;
-#endif
 					if (!effect->randomDiscEnabled) {
 						newParticle->world.x =
 							newParticle->vel.x + effect->world.x - phase * sourceVelocity.x;
 						newParticle->world.y =
 							effect->world.y + newParticle->vel.y - phase * sourceVelocity.y;
-#ifdef XWA_MODERN
-						preciseSpawnOffset[0] = newParticle->vel.x - phase * sourceVelocity.x;
-						preciseSpawnOffset[1] = newParticle->vel.y - phase * sourceVelocity.y;
-#endif
 					} else {
 						float angle;
 
@@ -1985,16 +1768,8 @@ void Particle_UpdateEffect(ParticleEffect* effect) {
 						newParticle->world.y = effect->world.y + newParticle->vel.y -
 											   phase * sourceVelocity.y + newParticle->world.y;
 						newParticle->world.z *= effect->randomDiscRadius;
-#ifdef XWA_MODERN
-						preciseSpawnOffset[0] = newParticle->world.x - effect->world.x;
-						preciseSpawnOffset[1] = newParticle->world.y - effect->world.y;
-#endif
 					}
 					newParticle->world.z = effect->world.z + newParticle->vel.z - phase * sourceVelocity.z;
-#ifdef XWA_MODERN
-					if (effect->useAttachedTransform)
-						Particle_ModernSetSpawnPoint(newParticle, effect, preciseSpawnOffset);
-#endif
 
 					newParticle->vel.x = newParticle->vel.x * 30.0f;
 					newParticle->vel.y = newParticle->vel.y * 30.0f;
@@ -2432,10 +2207,7 @@ ParticleEffect* Particle_AllocEffect(int effectType) {
 	effect = g_particleEffectFreeList;
 	if (effect) {
 #ifdef XWA_MODERN
-		ParticleModernState* modernState = &g_particleEffectModern[effect - g_particleEffectPool];
-		modernState->snapshotId = Particle_NextSnapshotId();
-		modernState->point.valid = 0;
-		modernState->pendingEmissionTicks = 0;
+		XwaParticleEmission_Reset((int)(effect - g_particleEffectPool));
 #endif
 		g_particleEffectFreeList = effect->next;
 		effect->next = NULL;
@@ -2704,13 +2476,6 @@ ParticleRecord* Particle_AllocRecord(ParticleEffect* effect) {
 			ParticleRecord* oldParticleHead;
 
 			particle = freeParticle;
-#ifdef XWA_MODERN
-			ParticleModernState* modernState = Particle_ModernRecordState(particle);
-			if (modernState) {
-				modernState->snapshotId = Particle_NextSnapshotId();
-				modernState->point.valid = 0;
-			}
-#endif
 			nextFreeParticle = particle->next;
 			effect->freeParticles = nextFreeParticle;
 			oldParticleHead = effect->particles;
@@ -2723,44 +2488,6 @@ ParticleRecord* Particle_AllocRecord(ParticleEffect* effect) {
 
 	return particle;
 }
-
-#ifdef XWA_MODERN
-uint32_t Particle_SnapshotEffectId(const ParticleEffect* effect) {
-	const ParticleModernState* state = Particle_ModernEffectState(effect);
-	return state ? state->snapshotId : 0;
-}
-
-uint32_t Particle_SnapshotRecordId(const ParticleRecord* particle) {
-	const ParticleModernState* state = Particle_ModernRecordState(particle);
-	return state ? state->snapshotId : 0;
-}
-
-static int Particle_SnapshotPoint(const ParticleModernState* state, int32_t base[3], float offset[3]) {
-	if (!state || !state->point.valid)
-		return 0;
-	for (int i = 0; i < 3; i++) {
-		base[i] = state->point.base[i];
-		offset[i] = state->point.offset[i];
-	}
-	return 1;
-}
-
-int Particle_SnapshotEffectPoint(const ParticleEffect* effect, int32_t base[3], float offset[3]) {
-	return Particle_SnapshotPoint(Particle_ModernEffectState(effect), base, offset);
-}
-
-int Particle_SnapshotRecordPoint(const ParticleRecord* particle, int32_t base[3], float offset[3]) {
-	return Particle_SnapshotPoint(Particle_ModernRecordState(particle), base, offset);
-}
-
-void Particle_SetWorldEffectPreciseOrigin(ParticleEffect* effect, const int32_t world[3]) {
-	ParticleModernState* state = Particle_ModernEffectState(effect);
-	if (!state || !world)
-		return;
-	const float offset[3] = { 0.0f, 0.0f, 0.0f };
-	Particle_ModernSetPoint(&state->point, world, offset);
-}
-#endif
 
 // FUNCTION: XWA 0x4CC720
 ObjectTrailPoint* ObjectTrail_AllocPoint(void) {

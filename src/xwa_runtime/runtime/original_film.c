@@ -11,6 +11,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa_runtime/models/flight_config.h"
 #include "xwa_runtime/models/object_limits.h"
+#include "xwa_runtime/runtime/world_state.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -209,7 +210,7 @@ static int OriginalFilm_ConvertCraft(const uint8_t* record, uint16_t slot, uint8
 	uint8_t animFrame;
 	uint32_t i;
 
-	/* The spawn values of the arrays (FlightWorldState_RestoreExtension). */
+	/* The spawn values of the arrays (XwaWorldState_RestoreExtension). */
 	memset(craft.componentState, 0, sizeof craft.componentState);
 	memset(craft.meshRotation, 0, sizeof craft.meshRotation);
 	memset(craft.componentHp, 0xFF, sizeof craft.componentHp);
@@ -249,7 +250,7 @@ static int OriginalFilm_ConvertCraft(const uint8_t* record, uint16_t slot, uint8
 							   (XWA_CRAFT_WEAPON_SLOT_COUNT - XWA_STOCK_WEAPON_SLOT_COUNT) * RACK_SIZE, 0)) {
 		return 0;
 	}
-	FlightWorldState_EncodeExtensionRecord(extension, slot, &craft);
+	XwaWorldState_EncodeExtensionRecord(extension, slot, &craft);
 	return 1;
 }
 
@@ -320,7 +321,7 @@ static int OriginalFilm_Walk(const uint8_t* ws, uint32_t size, uint32_t* objects
 int XwaOriginalFilm_ConvertWorldState(uint8_t* ws, int* sizeInOut) {
 	const uint32_t craftSize = s_layout.craftRecordSize;
 	const uint32_t size = (uint32_t)*sizeInOut;
-	const size_t recordSize = FlightWorldState_ExtensionRecordSize();
+	const size_t recordSize = XwaWorldState_ExtensionRecordSize();
 	uint32_t objectsEnd, crafts;
 	uint32_t in = 0, out = 0;
 	uint32_t slot;
@@ -405,7 +406,7 @@ int XwaOriginalFilm_ConvertWorldState(uint8_t* ws, int* sizeInOut) {
 	memmove(ws + out, ws + in, size - in);
 	out += size - in;
 	if (recordCount != 0) {
-		out += (uint32_t)FlightWorldState_EncodeExtensionBlock(ws + out, records, recordCount);
+		out += (uint32_t)XwaWorldState_EncodeExtensionBlock(ws + out, records, recordCount);
 	}
 	free(records);
 	if (droppedRacks != 0) {

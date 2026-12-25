@@ -1094,7 +1094,7 @@ void ForceFeedback_UpdateActiveEffects(int elapsedTicks) {
 	}
 
 #ifdef XWA_MODERN
-	if (!XwaModernFlightTiming_IsHighRate() || XwaModernFlightTiming_IsLegacyCadenceDue()) {
+	if (XwaModernFlightTiming_IsLegacyCadenceDue()) {
 #endif
 		if (g_forceFeedbackSuppressEffect7RestartOnce) {
 			g_forceFeedbackSuppressEffect7RestartOnce = 0;

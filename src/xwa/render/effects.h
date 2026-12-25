@@ -22,6 +22,17 @@ extern "C" {
 
 /* Particle subsystem: effect/record types, pools, and the effect API. */
 
+enum {
+	PARTICLE_POOL100_BLOCK_COUNT = 50,
+	PARTICLE_POOL100_RECORDS_PER_BLOCK = 100,
+	PARTICLE_POOL50_BLOCK_COUNT = 15,
+	PARTICLE_POOL50_RECORDS_PER_BLOCK = 50,
+	PARTICLE_POOL25_BLOCK_COUNT = 30,
+	PARTICLE_POOL25_RECORDS_PER_BLOCK = 25,
+	PARTICLE_EFFECT_POOL_COUNT = 36,
+	PARTICLE_EFFECT_TEMPLATE_COUNT = 13,
+};
+
 typedef struct ParticleRecord ParticleRecord;
 /* ParticleEffect is forward-declared in renderer.h (included above); its full
  * definition lives below. Re-typedef'ing it here would trip
@@ -219,19 +230,6 @@ ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos
 ParticleRecord* Particle_AllocRecord(ParticleEffect* effect);
 float Particle_RandUnitFloat(void);
 float Particle_RandSignedUnitFloat(void);
-
-#ifdef XWA_MODERN
-/* IDs for the snapshot, made from allocation generations. An ID stays the same
- * while its effect or record is allocated. The simulation and the renderer
- * never branch on them, and they don't expose pointers. */
-uint32_t Particle_SnapshotEffectId(const ParticleEffect* effect);
-uint32_t Particle_SnapshotRecordId(const ParticleRecord* particle);
-/* Precise positions, for rendering only. They are kept outside the recovered
- * particle structs and never feed back into the simulation. */
-int Particle_SnapshotEffectPoint(const ParticleEffect* effect, int32_t base[3], float offset[3]);
-int Particle_SnapshotRecordPoint(const ParticleRecord* particle, int32_t base[3], float offset[3]);
-void Particle_SetWorldEffectPreciseOrigin(ParticleEffect* effect, const int32_t world[3]);
-#endif
 
 /* Object-trail API. */
 ObjectTrailPoint* ObjectTrail_AllocPoint(void);

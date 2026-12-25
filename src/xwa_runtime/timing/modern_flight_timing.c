@@ -136,7 +136,9 @@ void XwaModernFlightTiming_RestartCadence(uint16_t elapsed_ticks) {
 	XwaModernFlightTiming_BeginAdvance(elapsed_ticks);
 }
 
-int XwaModernFlightTiming_IsLegacyCadenceDue(void) { return g_legacyCadenceDue; }
+int XwaModernFlightTiming_IsLegacyCadenceDue(void) {
+	return !XwaModernFlightTiming_IsHighRate() || g_legacyCadenceDue;
+}
 
 XwaModernAiCadence XwaModernFlightTiming_BeginAiAdvance(uint16_t elapsed_ticks) {
 	XwaModernAiCadence cadence;

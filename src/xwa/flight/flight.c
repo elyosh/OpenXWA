@@ -56,10 +56,11 @@
 #include "xwa/util/time.h"
 #include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/models/craft_hyperspace.h"
-#include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
+#include "xwa_runtime/runtime/world_state.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/input/flight_controls.h"
+#include "xwa_runtime/input/throttle_steps.h"
 #include "xwa_runtime/models/articulation.h"
 #include "xwa_runtime/models/craft_sounds.h"
 #include "xwa_runtime/models/effect_records.h"
@@ -71,14 +72,18 @@
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
+#include "xwa_runtime/runtime/flight_dialogs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/runtime/original_film.h"
 #include "xwa_runtime/runtime/port.h"
-#include "xwa_runtime/timing/ai_lead.h"
+#include "xwa_runtime/timing/ai_turns.h"
+#include "xwa_runtime/timing/hangar_motion.h"
+#include "xwa_runtime/timing/high_rate_motion.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #endif
 
@@ -87,31 +92,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef XWA_MODERN
-typedef struct ModernTurretAngleRemainder {
-	uint16_t objectIdx;
-	uint16_t objectSignature;
-	uint8_t initialized;
-	double axisA;
-	double axisB;
-} ModernTurretAngleRemainder;
-
-typedef struct ModernMapCameraStepRemainder {
-	int numerator;
-	int direction;
-} ModernMapCameraStepRemainder;
-
-static ModernTurretAngleRemainder g_modernTurretAngleRemainders[XWA_PLAYER_COUNT][2];
-static ModernMapCameraStepRemainder g_modernMapCameraStepRemainders[XWA_PLAYER_COUNT];
-
-void Flight_ModernResetHighRateIntegration(void) {
-	memset(g_modernTurretAngleRemainders, 0, sizeof(g_modernTurretAngleRemainders));
-	memset(g_modernMapCameraStepRemainders, 0, sizeof(g_modernMapCameraStepRemainders));
-	Flight_ModernResetAiTurns();
-	XwaAiLead_Reset();
-}
-#endif
 
 // GLOBAL: XWA 0x7827F4
 int g_asyncFlag;
@@ -518,10 +498,6 @@ uint8_t* g_worldStateDupBuffer;
 int worldStateSize;
 // GLOBAL: XWA 0x91AE78
 int g_worldStateSize;
-#ifdef XWA_MODERN
-/* The size of g_worldStateBuffer, for reading a film's world state. */
-static size_t g_worldStateBufferCapacity;
-#endif
 
 // GLOBAL: XWA 0x770E60
 int g_lastFrameTime;
@@ -1576,31 +1552,6 @@ void FlightObject_InitMeshAnimationDefaults(int objIdx) {
 	}
 }
 
-#ifdef XWA_MODERN
-/* The explosions of the local transient slots that their effect gives a lifetime (effect_records.h). The game
-   doesn't count the timers of these slots, so this counts it on every step, and ends the explosion when it's
-   up. */
-static void FlightObject_CountTransientLifetimes(void) {
-	uint32_t slot;
-
-	for (slot = g_localTransientSlotStart; slot < g_localTransientSlotEnd; ++slot) {
-		ObjectRecord* object = &g_objectTable[slot];
-
-		if (object->mobj == NULL || object->objectType == OBJ_None || object->genusId != GENUS_Explosion ||
-			object->mobj->lifetimeTimer == 0 || !XwaEffectRecords_LifetimeCounting(slot)) {
-			continue;
-		}
-		if (object->mobj->lifetimeTimer > (uint16_t)g_elapsedTicks) {
-			object->mobj->lifetimeTimer -= (uint16_t)g_elapsedTicks;
-		} else {
-			object->mobj->lifetimeTimer = 0;
-			object->typeSpecificByte[0] = 0;
-			object->objectType = OBJ_None;
-		}
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x402D20
 void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	if (g_debrisEnabled && !g_provingGroundsModeActive &&
@@ -1705,7 +1656,7 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	}
 
 #ifdef XWA_MODERN
-	FlightObject_CountTransientLifetimes();
+	XwaEffectRecords_CountTransientLifetimes();
 	if (XwaModernFlightTiming_AdvanceTransientAnimation((uint16_t)g_elapsedTicks)) {
 #else
 	{
@@ -1739,7 +1690,7 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 #ifdef XWA_MODERN
 							else if (g_objectTable[currentObjIdx].genusId == GENUS_Explosion &&
 									 XwaEffectRecords_EndsByLifetime(currentObjIdx)) {
-								/* its effect's lifetime ends it (FlightObject_CountTransientLifetimes) */
+								/* its effect's lifetime ends it (XwaEffectRecords_CountTransientLifetimes) */
 								g_flightObjectAnimFrameScratch = modelInfo->frameCount;
 							}
 #endif
@@ -2636,943 +2587,6 @@ uint16_t FlightInput_Read(int playerIdxOrSentinel) {
 	}
 }
 
-/* The world state's records, in the original's byte layout. The original
- * copies ObjectRecord, MobileObject and the mission globals with memcpy, so
- * these structs follow the field order of the original's memory (the IDB
- * types), not of the port's structs. Films recorded by the original game
- * use this layout. */
-#pragma pack(push, 1)
-typedef struct FlightSerializedObjectRecord {
-	uint16_t objectSignature;
-	uint16_t objectType;
-	uint8_t genusId;
-	uint8_t flightGroupIdx;
-	uint8_t regionIdx;
-	int32_t world_x;
-	int32_t world_y;
-	int32_t world_z;
-	uint16_t yaw;
-	uint16_t pitch;
-	uint16_t roll;
-	uint16_t angleD;
-	uint16_t typeSpecificWord;
-	uint8_t typeSpecificByte0;
-	uint8_t typeSpecificByte1;
-	int32_t playerOwnerIdx;
-	uint32_t mobj;
-} FlightSerializedObjectRecord;
-
-typedef struct FlightSerializedMobileObject {
-	uint8_t state;
-	uint8_t motionFlags;
-	int32_t instanceExtent;
-	int32_t simStateTimestamp;
-	int32_t prevWorldX;
-	int32_t prevWorldY;
-	int32_t prevWorldZ;
-	uint8_t proximityList[101];
-	int16_t rollImpulseRate;
-	int16_t spinRate;
-	uint16_t spinRateFrac;
-	uint16_t spinDecelRate;
-	int16_t spinAngleQ16;
-	uint16_t speed;
-	uint16_t speedRemainder;
-	int32_t damageAmount;
-	int32_t lifetimeTimer;
-	uint16_t framesAlive;
-	int16_t sourceObjIdx;
-	uint16_t sourceObjectType;
-	int8_t iff;
-	uint8_t team;
-	uint8_t nodeSwitchIndex;
-	uint16_t ejectionSpawnCount;
-	int32_t collisionObjIdx;
-	uint8_t velocityOverrideActive;
-	uint16_t velocityOverrideSpeed;
-	uint16_t velocityOverrideElapsed;
-	uint16_t velocityOverrideDuration;
-	int16_t velocityOverrideDirX;
-	int16_t velocityOverrideDirY;
-	int16_t velocityOverrideDirZ;
-	int16_t renderOffsetX;
-	int16_t renderOffsetY;
-	int16_t renderOffsetZ;
-	float spinAxisX;
-	float spinAxisY;
-	float spinAxisZ;
-	char moveVectorDirty;
-	int16_t moveX;
-	int16_t moveY;
-	int16_t moveZ;
-	uint8_t orientMatrixDirty;
-	int16_t cachedFwdX;
-	int16_t cachedFwdY;
-	int16_t cachedFwdZ;
-	int16_t cachedSideX;
-	int16_t cachedSideY;
-	int16_t cachedSideZ;
-	int16_t cachedUpX;
-	int16_t cachedUpY;
-	int16_t cachedUpZ;
-	uint32_t pWarheadGuidance;
-	uint32_t pCraft;
-	uint32_t pCharData;
-} FlightSerializedMobileObject;
-
-typedef struct FlightSerializedCraftData {
-	uint8_t bytes[1017];
-} FlightSerializedCraftData;
-
-typedef struct FlightSerializedWarheadGuidanceState {
-	uint8_t bytes[10];
-} FlightSerializedWarheadGuidanceState;
-
-typedef struct FlightSerializedMobileObjectCharData {
-	uint8_t bytes[114];
-} FlightSerializedMobileObjectCharData;
-
-typedef struct FlightSerializedProximityList {
-	uint8_t count;
-	int32_t score[16];
-	uint16_t objIdx[16];
-	int32_t overflowScore;
-} FlightSerializedProximityList;
-
-/* The 0x2D32 bytes of globals from g_missionFormatVersion (XWA 0x8053E0) to
- * g_stringDataHandle (0x808112), in address order. The middle part is
- * g_missionFlightRuntimeState (0x80541E), whose port struct isn't packed. */
-typedef struct FlightSerializedMissionStateBlock {
-	int32_t missionFormatVersion;
-	uint8_t flightMissionEndPending;
-	uint8_t provingGroundsModeActive;
-	uint8_t missionStateByte8053E6;
-	uint8_t yardChallengeMode;
-	uint16_t unusedMissionInitStateWord[6];
-	MissionClock missionElapsedClock;
-	MissionClock missionCountdownClock;
-	uint16_t nextObjectSignature;
-	uint32_t unusedMissionInitStateDword805406;
-	uint8_t flightDifficulty;
-	uint8_t flightCollisionsEnabled;
-	uint8_t flightCraftJumpingEnabled;
-	uint8_t missionRandomVariationEnabled;
-	uint8_t unusedMissionOptionByte80540E;
-	uint8_t flightLocatePlayersEnabled;
-	uint8_t aiOpponentsEnabled;
-	uint8_t playerFlightGroupWaveMode;
-	uint8_t missionTimeLimitActive;
-	uint8_t teamVictoryTimeLimitMinutes;
-	uint8_t teamVictoryTimeLimitStarted;
-	uint8_t craftImpactBounceEnabled;
-	int32_t connectedPlayerCount;
-	int32_t maxConnectedPlayerCountThisMission;
-	int32_t teamScores[TEAM_SCORE_KIND_COUNT][10];
-	uint16_t teamKillStats[TEAM_KILL_STAT_COUNT][10];
-	uint16_t teamFgCounters[TEAM_FG_COUNTER_COUNT][10][192];
-	uint8_t teamFgDesignationCode[10][192];
-	uint8_t globalPrimaryGoalStatus;
-	uint16_t globalGoalStatusUnused;
-	uint8_t globalBonusGoalStatus;
-	uint8_t teamGlobalGoalState[10][TEAM_GOAL_KIND_COUNT];
-	uint8_t teamGoalStatus[10][TEAM_GOAL_KIND_COUNT];
-	uint16_t globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_COUNT][10][3][4];
-	int32_t teamMissionCompletionTimeSeconds[10];
-	uint8_t teamHasCountableCraft[10];
-	uint8_t teamActiveGoalSequence[10];
-	uint8_t teamReinforcementCalled[10];
-	uint8_t missionMessageTriggered[64];
-	int32_t missionMessageDelayCountdown[64];
-	int32_t missionGlobalUnitCraftCount[40];
-	int32_t activeMissionRegionCount;
-	MissionRegionHyperPointTables missionRegionHyperPoints;
-} FlightSerializedMissionStateBlock;
-#pragma pack(pop)
-
-typedef char xwa_flight_serialized_object_record_size[(sizeof(FlightSerializedObjectRecord) == 39) ? 1 : -1];
-typedef char xwa_flight_serialized_mobile_object_size[(sizeof(FlightSerializedMobileObject) == 229) ? 1 : -1];
-typedef char xwa_flight_serialized_craft_data_size[(sizeof(FlightSerializedCraftData) == 1017) ? 1 : -1];
-typedef char xwa_flight_serialized_warhead_guidance_state_size
-	[(sizeof(FlightSerializedWarheadGuidanceState) == 10) ? 1 : -1];
-typedef char xwa_flight_serialized_mobile_object_char_data_size
-	[(sizeof(FlightSerializedMobileObjectCharData) == 114) ? 1 : -1];
-typedef char
-	xwa_flight_serialized_proximity_list_size[(sizeof(FlightSerializedProximityList) == 101) ? 1 : -1];
-typedef char xwa_flight_serialized_mission_state_block_size
-	[(sizeof(FlightSerializedMissionStateBlock) == 0x2D32) ? 1 : -1];
-
-/* Offsets from the IDB types ObjectRecord, MobileObject,
-   MobileObjectProximityList and MissionFlightRuntimeState, and from the
-   addresses of the mission globals. */
-#define XWA_FLIGHT_SERIALIZED_OFFSET(type, field, offset)                                                    \
-	typedef char xwa_flight_serialized_offset_##type##_##field[(offsetof(type, field) == (offset)) ? 1 : -1]
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedObjectRecord, objectType, 0x02);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedObjectRecord, world_x, 0x07);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedObjectRecord, yaw, 0x13);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedObjectRecord, playerOwnerIdx, 0x1F);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedObjectRecord, mobj, 0x23);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, proximityList, 0x16);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, rollImpulseRate, 0x7B);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, speed, 0x85);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, damageAmount, 0x89);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, collisionObjIdx, 0x9C);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, velocityOverrideActive, 0xA0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, spinAxisX, 0xB3);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, moveX, 0xC0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, orientMatrixDirty, 0xC6);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, cachedUpZ, 0xD7);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, pWarheadGuidance, 0xD9);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, pCraft, 0xDD);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMobileObject, pCharData, 0xE1);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedProximityList, score, 0x01);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedProximityList, objIdx, 0x41);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedProximityList, overflowScore, 0x61);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionElapsedClock, 0x8053F4 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, nextObjectSignature, 0x805404 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, flightDifficulty, 0x80540A - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, craftImpactBounceEnabled,
-							 0x805415 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, connectedPlayerCount, 0x805416 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, teamScores, 0x80541E - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, globalGoalStatusUnused,
-							 0x80541E + 0x2621 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, globalGoalTriggerCounts,
-							 0x80541E + 0x2660 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, teamReinforcementCalled,
-							 0x80541E + 0x287C - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionMessageTriggered, 0x807CA4 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionMessageDelayCountdown,
-							 0x807CE4 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionGlobalUnitCraftCount,
-							 0x807DE4 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, activeMissionRegionCount,
-							 0x807E84 - 0x8053E0);
-XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionRegionHyperPoints,
-							 0x807E88 - 0x8053E0);
-#undef XWA_FLIGHT_SERIALIZED_OFFSET
-
-#ifdef XWA_MODERN
-static FlightSerializedMissionStateBlock g_flightSerializedMissionStateBlock;
-static uint8_t g_flightSerializedYardContextBlock[sizeof(YardContext)];
-
-/* The world state stores each pointer into a pool as a byte offset plus 1,
- * or 0 for NULL. The offsets use the original's record sizes, which are
- * smaller than the port's (ObjectRecord 39 bytes, MobileObject 229, CraftData
- * 1017, WarheadGuidanceState 10, MobileObjectCharData 114). So an offset is
- * the entry index times the original record size, not a port byte offset. */
-enum {
-	FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE = 39,
-	FLIGHT_ORIGINAL_MOBILE_OBJECT_SIZE = 229,
-	FLIGHT_ORIGINAL_CRAFT_DATA_SIZE = 1017,
-	FLIGHT_ORIGINAL_WARHEAD_GUIDANCE_SIZE = 10,
-	FLIGHT_ORIGINAL_CHAR_DATA_SIZE = 114,
-};
-
-static uint32_t FlightWorldState_EncodeEntry(const void* ptr, const void* base, size_t entrySize,
-											 uint32_t originalSize) {
-	if (ptr == NULL) {
-		return 0;
-	}
-
-	return (uint32_t)((size_t)((const uint8_t*)ptr - (const uint8_t*)base) / entrySize * originalSize + 1u);
-}
-
-/* Returns NULL and logs an error when the offset doesn't point to one of the
-   pool's `count` entries. Only a damaged film, or one recorded with another
-   layout, does that. */
-static void* FlightWorldState_DecodeEntry(uint32_t encoded, void* base, size_t entrySize,
-										  uint32_t originalSize, size_t count, const char* pool) {
-	uint32_t index;
-
-	if (encoded == 0) {
-		return NULL;
-	}
-	index = (encoded - 1u) / originalSize;
-	if ((encoded - 1u) % originalSize != 0 || index >= count) {
-		Aeron_LogError("xwa.film",
-					   "world state: offset %u doesn't point to an entry of the %s pool (%u "
-					   "entries); using a null pointer",
-					   encoded - 1u, pool, (unsigned)count);
-		return NULL;
-	}
-	return (uint8_t*)base + (size_t)index * entrySize;
-}
-
-#define FLIGHT_ENCODE_ENTRY(ptr, base, originalSize)                                                         \
-	FlightWorldState_EncodeEntry((ptr), (base), sizeof(*(base)), (originalSize))
-#define FLIGHT_DECODE_ENTRY(encoded, base, originalSize, count, pool)                                        \
-	FlightWorldState_DecodeEntry((encoded), (base), sizeof(*(base)), (originalSize), (count), (pool))
-
-/* The number of entries in the mobile object pool, as Mission_Init allocates it. */
-static size_t FlightWorldState_MobileObjectCount(void) {
-	return (size_t)g_localDebrisObjectSlotsTotal + g_localEffectObjectSlotsTotal +
-		   g_regionMainObjectSlotsTotal;
-}
-
-static void FlightWorldState_WriteBlock(uint8_t** cursor, const void* src, size_t size) {
-	memcpy(*cursor, src, size);
-	*cursor += size;
-}
-
-/* Where Flight_SerializeWorldState writes. It counts every byte but copies
-   only those that fit in `capacity`, so `size` ends as the size of the whole
-   state, even when the buffer is too small for it. */
-typedef struct FlightWorldStateWriter {
-	uint8_t* buffer;
-	size_t capacity;
-	size_t size;
-} FlightWorldStateWriter;
-
-static void FlightWorldState_Write(FlightWorldStateWriter* writer, const void* src, size_t size) {
-	if (size != 0 && writer->size <= writer->capacity && size <= writer->capacity - writer->size) {
-		memcpy(writer->buffer + writer->size, src, size);
-	}
-	writer->size += size;
-}
-
-static void FlightWorldState_SerializeObjectRecord(FlightSerializedObjectRecord* dst,
-												   const ObjectRecord* src) {
-	dst->objectSignature = src->objectSignature;
-	dst->objectType = (uint16_t)src->objectType;
-	dst->genusId = (uint8_t)src->genusId;
-	dst->flightGroupIdx = src->flightGroupIdx;
-	dst->regionIdx = src->regionIdx;
-	dst->world_x = src->world_x;
-	dst->world_y = src->world_y;
-	dst->world_z = src->world_z;
-	dst->yaw = src->yaw;
-	dst->pitch = src->pitch;
-	dst->roll = src->roll;
-	dst->angleD = src->angleD;
-	dst->typeSpecificWord = src->typeSpecificWord;
-	dst->typeSpecificByte0 = src->typeSpecificByte[0];
-	dst->typeSpecificByte1 = src->typeSpecificByte[1];
-	dst->playerOwnerIdx = src->playerOwnerIdx;
-	dst->mobj = FLIGHT_ENCODE_ENTRY(src->mobj, g_mobileObjectPoolBase, FLIGHT_ORIGINAL_MOBILE_OBJECT_SIZE);
-}
-
-static void FlightWorldState_SerializeProximityList(uint8_t dstBytes[101],
-													const MobileObjectProximityList* src) {
-	FlightSerializedProximityList* dst;
-
-	dst = (FlightSerializedProximityList*)dstBytes;
-	dst->count = src->count;
-	memcpy(dst->score, src->score, sizeof(dst->score));
-	memcpy(dst->objIdx, src->objIdx, sizeof(dst->objIdx));
-	dst->overflowScore = src->overflowScore;
-}
-
-static void FlightWorldState_SerializeMobileObject(FlightSerializedMobileObject* dst,
-												   const MobileObject* src) {
-	dst->state = src->state;
-	dst->motionFlags = src->motionFlags;
-	dst->instanceExtent = src->instanceExtent;
-	dst->simStateTimestamp = src->simStateTimestamp;
-	dst->prevWorldX = src->prevWorldX;
-	dst->prevWorldY = src->prevWorldY;
-	dst->prevWorldZ = src->prevWorldZ;
-	FlightWorldState_SerializeProximityList(dst->proximityList, &src->proximityList);
-	dst->rollImpulseRate = src->rollImpulseRate;
-	dst->spinRate = src->spinRate;
-	dst->spinRateFrac = src->spinRateFrac;
-	dst->spinDecelRate = src->spinDecelRate;
-	dst->spinAngleQ16 = src->spinAngleQ16;
-	dst->speed = src->speed;
-	dst->speedRemainder = src->speedRemainder;
-	dst->damageAmount = src->damageAmount;
-	dst->lifetimeTimer = src->lifetimeTimer;
-	dst->framesAlive = src->framesAlive;
-	dst->sourceObjIdx = src->sourceObjIdx;
-	dst->sourceObjectType = src->sourceObjectType;
-	dst->iff = src->iff;
-	dst->team = src->team;
-	dst->nodeSwitchIndex = src->nodeSwitchIndex;
-	dst->ejectionSpawnCount = src->ejectionSpawnCount;
-	dst->collisionObjIdx = src->collisionObjIdx;
-	dst->velocityOverrideActive = src->velocityOverrideActive;
-	dst->velocityOverrideSpeed = src->velocityOverrideSpeed;
-	dst->velocityOverrideElapsed = src->velocityOverrideElapsed;
-	dst->velocityOverrideDuration = src->velocityOverrideDuration;
-	dst->velocityOverrideDirX = src->velocityOverrideDirX;
-	dst->velocityOverrideDirY = src->velocityOverrideDirY;
-	dst->velocityOverrideDirZ = src->velocityOverrideDirZ;
-	dst->renderOffsetX = src->renderOffsetX;
-	dst->renderOffsetY = src->renderOffsetY;
-	dst->renderOffsetZ = src->renderOffsetZ;
-	dst->spinAxisX = src->spinAxisX;
-	dst->spinAxisY = src->spinAxisY;
-	dst->spinAxisZ = src->spinAxisZ;
-	dst->moveVectorDirty = src->moveVectorDirty;
-	dst->moveX = src->moveX;
-	dst->moveY = src->moveY;
-	dst->moveZ = src->moveZ;
-	dst->orientMatrixDirty = src->orientMatrixDirty;
-	dst->cachedFwdX = src->cachedFwdX;
-	dst->cachedFwdY = src->cachedFwdY;
-	dst->cachedFwdZ = src->cachedFwdZ;
-	dst->cachedSideX = src->cachedSideX;
-	dst->cachedSideY = src->cachedSideY;
-	dst->cachedSideZ = src->cachedSideZ;
-	dst->cachedUpX = src->cachedUpX;
-	dst->cachedUpY = src->cachedUpY;
-	dst->cachedUpZ = src->cachedUpZ;
-	dst->pWarheadGuidance = FLIGHT_ENCODE_ENTRY(src->pWarheadGuidance, g_warheadGuidancePoolBase,
-												FLIGHT_ORIGINAL_WARHEAD_GUIDANCE_SIZE);
-	dst->pCraft = FLIGHT_ENCODE_ENTRY(src->pCraft, g_craftDataPoolBase, FLIGHT_ORIGINAL_CRAFT_DATA_SIZE);
-	dst->pCharData =
-		FLIGHT_ENCODE_ENTRY(src->pCharData, g_mobileObjectCharDataPool, FLIGHT_ORIGINAL_CHAR_DATA_SIZE);
-}
-
-/* The 1017-byte CraftData record keeps the original layout. The modern
- * CraftData grows its per-mesh, engine-emitter and rack arrays in place and
- * moves the componentState[49] byte to its own field, so each stock range is
- * copied to its original offset; the grown ranges travel in the world-state
- * extension block (FlightWorldState_WriteExtension). */
-typedef struct FlightCraftWireRange {
-	uint16_t wireOffset;
-	uint16_t fieldOffset;
-	uint16_t size;
-} FlightCraftWireRange;
-
-static const FlightCraftWireRange g_flightCraftWireRanges[] = {
-	{ 0x000, 0, 0x22E },                                /* prefix */
-	{ 0x22E, offsetof(CraftData, componentState), 49 }, /* 0x25F: anim frame */
-	{ 0x260, offsetof(CraftData, meshRotation), XWA_STOCK_MESH_SLOT_COUNT },
-	{ 0x292, offsetof(CraftData, componentHp), XWA_STOCK_MESH_SLOT_COUNT },
-	{ 0x2C4, offsetof(CraftData, playerCommandAvoidTargetObjIdx), 0x2CF - 0x2C4 },
-	{ 0x2CF, offsetof(CraftData, engineEmitterHealth), XWA_STOCK_ENGINE_EMITTER_COUNT },
-	{ 0x2DF, offsetof(CraftData, warheadData), XWA_STOCK_WEAPON_SLOT_COUNT * sizeof(WarheadInventoryEntry) },
-	{ 0x3BF, offsetof(CraftData, turretAim), 0x3F5 - 0x3BF },
-};
-
-typedef char xwa_flight_craft_wire_component_state[(offsetof(CraftData, componentState) == 0x22E) ? 1 : -1];
-typedef char xwa_flight_craft_wire_between[(offsetof(CraftData, engineEmitterHealth) -
-												offsetof(CraftData, playerCommandAvoidTargetObjIdx) ==
-											0x2CF - 0x2C4)
-											   ? 1
-											   : -1];
-typedef char
-	xwa_flight_craft_wire_tail[(offsetof(CraftData, reserved3ED) + sizeof(((CraftData*)0)->reserved3ED) -
-									offsetof(CraftData, turretAim) ==
-								0x3F5 - 0x3BF)
-								   ? 1
-								   : -1];
-
-enum {
-	FLIGHT_SERIALIZED_CRAFT_ANIM_FRAME_OFFSET = 0x25F,
-	FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET = 0x3F5
-};
-
-static void FlightWorldState_SerializeCraftData(FlightSerializedCraftData* dst, const CraftData* src) {
-	uint32_t encodedLink;
-	size_t range;
-
-	memset(dst, 0, sizeof(*dst));
-	for (range = 0; range < sizeof g_flightCraftWireRanges / sizeof g_flightCraftWireRanges[0]; ++range) {
-		const FlightCraftWireRange* wire = &g_flightCraftWireRanges[range];
-		memcpy(&dst->bytes[wire->wireOffset], (const uint8_t*)src + wire->fieldOffset, wire->size);
-	}
-	dst->bytes[FLIGHT_SERIALIZED_CRAFT_ANIM_FRAME_OFFSET] = XWA_CRAFT_ANIM_FRAME(src);
-	encodedLink =
-		FLIGHT_ENCODE_ENTRY(src->effectiveAiObjectLink, g_objectTable, FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE);
-	Aeron_WriteU32Le(&dst->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET], encodedLink);
-}
-
-static void FlightWorldState_SerializeWarheadGuidance(FlightSerializedWarheadGuidanceState* dst,
-													  const WarheadGuidanceState* src) {
-	memcpy(&dst->bytes[0], &src->sourcePlayerIdx, 4);
-	memcpy(&dst->bytes[4], &src->targetObjIdx, 4);
-	memcpy(&dst->bytes[8], &src->minSpeed, 2);
-}
-
-static void FlightWorldState_BuildMissionStateBlock(FlightSerializedMissionStateBlock* block) {
-	const MissionFlightRuntimeState* state = &g_missionFlightRuntimeState;
-
-	memset(block, 0, sizeof(*block));
-	block->missionFormatVersion = g_missionFormatVersion;
-	block->flightMissionEndPending = g_flightMissionEndPending;
-	block->provingGroundsModeActive = g_provingGroundsModeActive;
-	block->missionStateByte8053E6 = g_missionStateByte8053E6;
-	block->yardChallengeMode = g_yardChallengeMode;
-	block->unusedMissionInitStateWord[0] = g_unusedMissionInitStateWord0;
-	block->unusedMissionInitStateWord[1] = g_unusedMissionInitStateWord1;
-	block->unusedMissionInitStateWord[2] = g_unusedMissionInitStateWord2;
-	block->unusedMissionInitStateWord[3] = g_unusedMissionInitStateWord3;
-	block->unusedMissionInitStateWord[4] = g_unusedMissionInitStateWord4;
-	block->unusedMissionInitStateWord[5] = g_unusedMissionInitStateWord5;
-	block->missionElapsedClock = g_missionElapsedClock;
-	block->missionCountdownClock = g_missionCountdownClock;
-	block->nextObjectSignature = g_nextObjectSignature;
-	block->unusedMissionInitStateDword805406 = (uint32_t)g_unusedMissionInitStateDword805406;
-	block->flightDifficulty = g_flightDifficulty;
-	block->flightCollisionsEnabled = g_flightCollisionsEnabled;
-	block->flightCraftJumpingEnabled = g_flightCraftJumpingEnabled;
-	block->missionRandomVariationEnabled = g_missionRandomVariationEnabled;
-	block->flightLocatePlayersEnabled = g_flightLocatePlayersEnabled;
-	block->aiOpponentsEnabled = g_aiOpponentsEnabled;
-	block->playerFlightGroupWaveMode = g_playerFlightGroupWaveMode;
-	block->missionTimeLimitActive = g_missionTimeLimitActive;
-	block->teamVictoryTimeLimitMinutes = g_teamVictoryTimeLimitMinutes;
-	block->teamVictoryTimeLimitStarted = g_teamVictoryTimeLimitStarted;
-	block->craftImpactBounceEnabled = g_craftImpactBounceEnabled;
-	block->connectedPlayerCount = g_connectedPlayerCount;
-	block->maxConnectedPlayerCountThisMission = g_maxConnectedPlayerCountThisMission;
-	memcpy(block->teamScores, state->teamScores, sizeof(block->teamScores));
-	memcpy(block->teamKillStats, state->teamKillStats, sizeof(block->teamKillStats));
-	memcpy(block->teamFgCounters, state->teamFgCounters, sizeof(block->teamFgCounters));
-	memcpy(block->teamFgDesignationCode, state->teamFgDesignationCode, sizeof(block->teamFgDesignationCode));
-	block->globalPrimaryGoalStatus = state->globalPrimaryGoalStatus;
-	block->globalGoalStatusUnused = state->globalGoalStatusUnused;
-	block->globalBonusGoalStatus = state->globalBonusGoalStatus;
-	memcpy(block->teamGlobalGoalState, state->teamGlobalGoalState, sizeof(block->teamGlobalGoalState));
-	memcpy(block->teamGoalStatus, state->teamGoalStatus, sizeof(block->teamGoalStatus));
-	memcpy(block->globalGoalTriggerCounts, state->globalGoalTriggerCounts,
-		   sizeof(block->globalGoalTriggerCounts));
-	memcpy(block->teamMissionCompletionTimeSeconds, state->teamMissionCompletionTimeSeconds,
-		   sizeof(block->teamMissionCompletionTimeSeconds));
-	memcpy(block->teamHasCountableCraft, state->teamHasCountableCraft, sizeof(block->teamHasCountableCraft));
-	memcpy(block->teamActiveGoalSequence, state->teamActiveGoalSequence,
-		   sizeof(block->teamActiveGoalSequence));
-	memcpy(block->teamReinforcementCalled, state->teamReinforcementCalled,
-		   sizeof(block->teamReinforcementCalled));
-	memcpy(block->missionMessageTriggered, g_missionMessageTriggered, sizeof(block->missionMessageTriggered));
-	memcpy(block->missionMessageDelayCountdown, g_missionMessageDelayCountdown,
-		   sizeof(block->missionMessageDelayCountdown));
-	memcpy(block->missionGlobalUnitCraftCount, g_missionGlobalUnitCraftCount,
-		   sizeof(block->missionGlobalUnitCraftCount));
-	block->activeMissionRegionCount = g_activeMissionRegionCount;
-	memcpy(&block->missionRegionHyperPoints, &g_missionRegionHyperPoints, sizeof(g_missionRegionHyperPoints));
-}
-
-static void FlightWorldState_RestoreObjectRecord(ObjectRecord* dst, const FlightSerializedObjectRecord* src) {
-	dst->objectSignature = src->objectSignature;
-	dst->objectType = (ObjectTypeId)src->objectType;
-	dst->genusId = src->genusId;
-	dst->flightGroupIdx = src->flightGroupIdx;
-	dst->regionIdx = src->regionIdx;
-	dst->world_x = src->world_x;
-	dst->world_y = src->world_y;
-	dst->world_z = src->world_z;
-	dst->yaw = src->yaw;
-	dst->pitch = src->pitch;
-	dst->roll = src->roll;
-	dst->angleD = src->angleD;
-	dst->typeSpecificWord = src->typeSpecificWord;
-	dst->typeSpecificByte[0] = src->typeSpecificByte0;
-	dst->typeSpecificByte[1] = src->typeSpecificByte1;
-	dst->playerOwnerIdx = src->playerOwnerIdx;
-	dst->mobj = (MobileObject*)FLIGHT_DECODE_ENTRY(src->mobj, g_mobileObjectPoolBase,
-												   FLIGHT_ORIGINAL_MOBILE_OBJECT_SIZE,
-												   FlightWorldState_MobileObjectCount(), "mobile object");
-}
-
-static void FlightWorldState_RestoreProximityList(MobileObjectProximityList* dst,
-												  const uint8_t srcBytes[101]) {
-	const FlightSerializedProximityList* src;
-
-	src = (const FlightSerializedProximityList*)srcBytes;
-	dst->count = src->count;
-	memcpy(dst->score, src->score, sizeof(dst->score));
-	memcpy(dst->objIdx, src->objIdx, sizeof(dst->objIdx));
-	dst->overflowScore = src->overflowScore;
-}
-
-static void FlightWorldState_RestoreMobileObject(MobileObject* dst, const FlightSerializedMobileObject* src) {
-	dst->state = src->state;
-	dst->motionFlags = src->motionFlags;
-	dst->instanceExtent = src->instanceExtent;
-	dst->simStateTimestamp = src->simStateTimestamp;
-	dst->prevWorldX = src->prevWorldX;
-	dst->prevWorldY = src->prevWorldY;
-	dst->prevWorldZ = src->prevWorldZ;
-	FlightWorldState_RestoreProximityList(&dst->proximityList, src->proximityList);
-	dst->rollImpulseRate = src->rollImpulseRate;
-	dst->spinRate = src->spinRate;
-	dst->spinRateFrac = src->spinRateFrac;
-	dst->spinDecelRate = src->spinDecelRate;
-	dst->spinAngleQ16 = src->spinAngleQ16;
-	dst->speed = src->speed;
-	dst->speedRemainder = src->speedRemainder;
-	dst->damageAmount = src->damageAmount;
-	dst->lifetimeTimer = src->lifetimeTimer;
-	dst->framesAlive = src->framesAlive;
-	dst->sourceObjIdx = src->sourceObjIdx;
-	dst->sourceObjectType = src->sourceObjectType;
-	dst->iff = src->iff;
-	dst->team = src->team;
-	dst->nodeSwitchIndex = src->nodeSwitchIndex;
-	dst->ejectionSpawnCount = src->ejectionSpawnCount;
-	dst->collisionObjIdx = src->collisionObjIdx;
-	dst->velocityOverrideActive = src->velocityOverrideActive;
-	dst->velocityOverrideSpeed = src->velocityOverrideSpeed;
-	dst->velocityOverrideElapsed = src->velocityOverrideElapsed;
-	dst->velocityOverrideDuration = src->velocityOverrideDuration;
-	dst->velocityOverrideDirX = src->velocityOverrideDirX;
-	dst->velocityOverrideDirY = src->velocityOverrideDirY;
-	dst->velocityOverrideDirZ = src->velocityOverrideDirZ;
-	dst->renderOffsetX = src->renderOffsetX;
-	dst->renderOffsetY = src->renderOffsetY;
-	dst->renderOffsetZ = src->renderOffsetZ;
-	dst->spinAxisX = src->spinAxisX;
-	dst->spinAxisY = src->spinAxisY;
-	dst->spinAxisZ = src->spinAxisZ;
-	dst->moveVectorDirty = src->moveVectorDirty;
-	dst->moveX = src->moveX;
-	dst->moveY = src->moveY;
-	dst->moveZ = src->moveZ;
-	dst->orientMatrixDirty = src->orientMatrixDirty;
-	dst->cachedFwdX = src->cachedFwdX;
-	dst->cachedFwdY = src->cachedFwdY;
-	dst->cachedFwdZ = src->cachedFwdZ;
-	dst->cachedSideX = src->cachedSideX;
-	dst->cachedSideY = src->cachedSideY;
-	dst->cachedSideZ = src->cachedSideZ;
-	dst->cachedUpX = src->cachedUpX;
-	dst->cachedUpY = src->cachedUpY;
-	dst->cachedUpZ = src->cachedUpZ;
-	dst->pWarheadGuidance = (WarheadGuidanceState*)FLIGHT_DECODE_ENTRY(
-		src->pWarheadGuidance, g_warheadGuidancePoolBase, FLIGHT_ORIGINAL_WARHEAD_GUIDANCE_SIZE,
-		(size_t)g_projectileObjectSlotsTotal + 1, "warhead guidance");
-	dst->pCraft = (CraftData*)FLIGHT_DECODE_ENTRY(
-		src->pCraft, g_craftDataPoolBase, FLIGHT_ORIGINAL_CRAFT_DATA_SIZE, g_craftObjectSlotsTotal, "craft");
-	dst->pCharData = (MobileObjectCharData*)FLIGHT_DECODE_ENTRY(
-		src->pCharData, g_mobileObjectCharDataPool, FLIGHT_ORIGINAL_CHAR_DATA_SIZE,
-		g_mobileObjectCharDataCount, "character data");
-}
-
-static void FlightWorldState_RestoreCraftData(CraftData* dst, const FlightSerializedCraftData* src) {
-	uint32_t encodedLink;
-	size_t range;
-
-	for (range = 0; range < sizeof g_flightCraftWireRanges / sizeof g_flightCraftWireRanges[0]; ++range) {
-		const FlightCraftWireRange* wire = &g_flightCraftWireRanges[range];
-		memcpy((uint8_t*)dst + wire->fieldOffset, &src->bytes[wire->wireOffset], wire->size);
-	}
-	XWA_CRAFT_ANIM_FRAME(dst) = src->bytes[FLIGHT_SERIALIZED_CRAFT_ANIM_FRAME_OFFSET];
-	encodedLink = Aeron_ReadU32Le(&src->bytes[FLIGHT_SERIALIZED_CRAFT_EFFECTIVE_LINK_OFFSET]);
-	dst->effectiveAiObjectLink = (ObjectRecord*)FLIGHT_DECODE_ENTRY(
-		encodedLink, g_objectTable, FLIGHT_ORIGINAL_OBJECT_RECORD_SIZE, g_objectTableSlotCount, "object");
-}
-
-/* World-state extension block (modern port; no original counterpart). It
- * carries the CraftData fields that the original doesn't have, after the last
- * original item (g_players):
- *   u8 magic[4] 'XWEX', u8 version 2, u16 record count, then per record, for
- *   craft whose model is a GLB replacement: u16 object slot,
- *   componentState[49..254], meshRotation[50..254], componentHp[50..254],
- *   engineEmitterHealth[16..254], warheadData[16..119];
- *   then u16 articulation record count, then per record, for craft whose
- *   articulation state isn't 0 (its value at spawn): u16 object slot,
- *   articulationTicks[6], articulationMotion, articulationAngles[255].
- * Version 1 has no articulation records. Without such craft no block is
- * written, so the state matches the original's byte for byte. */
-static const uint8_t g_flightWorldExtensionMagic[4] = { 'X', 'W', 'E', 'X' };
-enum {
-	FLIGHT_WORLD_EXTENSION_VERSION = 2,
-	FLIGHT_WORLD_EXTENSION_HEADER_SIZE = 7,
-	FLIGHT_WORLD_EXTENSION_RECORD_SIZE =
-		2 + (XWA_CRAFT_MESH_SLOT_COUNT - 49) + 2 * (XWA_CRAFT_MESH_SLOT_COUNT - XWA_STOCK_MESH_SLOT_COUNT) +
-		(XWA_CRAFT_ENGINE_EMITTER_COUNT - XWA_STOCK_ENGINE_EMITTER_COUNT) +
-		(XWA_CRAFT_WEAPON_SLOT_COUNT - XWA_STOCK_WEAPON_SLOT_COUNT) * (int)sizeof(WarheadInventoryEntry),
-	FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE = 2 + (int)sizeof(((CraftData*)0)->articulationTicks) +
-													  1 + (int)sizeof(((CraftData*)0)->articulationAngles),
-};
-typedef char xwa_flight_world_extension_record_size[(FLIGHT_WORLD_EXTENSION_RECORD_SIZE == 2313) ? 1 : -1];
-typedef char xwa_flight_world_extension_articulation_record_size
-	[(FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE == 525) ? 1 : -1];
-
-/* The largest extension block, for the world-state buffer. */
-static size_t FlightWorldState_ExtensionCapacity(void) {
-	const size_t extension =
-		FLIGHT_WORLD_EXTENSION_HEADER_SIZE + 2 +
-		(size_t)(FLIGHT_WORLD_EXTENSION_RECORD_SIZE + FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE) *
-			g_craftObjectSlotsTotal;
-	/* A film from the original game is read into this buffer before its craft
-	   records are converted, and those records can be larger (see
-	   original_film.h). */
-	const size_t originalFilm =
-		(size_t)(XwaOriginalFilm_CraftRecordSize() - FLIGHT_ORIGINAL_CRAFT_DATA_SIZE) *
-		g_craftObjectSlotsTotal;
-
-	return extension > originalFilm ? extension : originalFilm;
-}
-
-typedef struct FlightWorldExtensionRange {
-	uint16_t fieldOffset;
-	uint16_t size;
-} FlightWorldExtensionRange;
-
-static const FlightWorldExtensionRange g_flightWorldExtensionRanges[] = {
-	{ offsetof(CraftData, componentState) + 49, XWA_CRAFT_MESH_SLOT_COUNT - 49 },
-	{ offsetof(CraftData, meshRotation) + XWA_STOCK_MESH_SLOT_COUNT,
-	  XWA_CRAFT_MESH_SLOT_COUNT - XWA_STOCK_MESH_SLOT_COUNT },
-	{ offsetof(CraftData, componentHp) + XWA_STOCK_MESH_SLOT_COUNT,
-	  XWA_CRAFT_MESH_SLOT_COUNT - XWA_STOCK_MESH_SLOT_COUNT },
-	{ offsetof(CraftData, engineEmitterHealth) + XWA_STOCK_ENGINE_EMITTER_COUNT,
-	  XWA_CRAFT_ENGINE_EMITTER_COUNT - XWA_STOCK_ENGINE_EMITTER_COUNT },
-	{ offsetof(CraftData, warheadData) + XWA_STOCK_WEAPON_SLOT_COUNT * sizeof(WarheadInventoryEntry),
-	  (XWA_CRAFT_WEAPON_SLOT_COUNT - XWA_STOCK_WEAPON_SLOT_COUNT) * sizeof(WarheadInventoryEntry) },
-};
-
-/* Returns the craft in `slot` if the world state saves its CraftData, or
-   NULL. */
-static CraftData* FlightWorldState_SerializedCraft(uint32_t slot) {
-	const ObjectRecord* obj = &g_objectTable[slot];
-
-	if (obj->objectType == OBJ_None || obj->mobj == NULL || obj->mobj->pCraft == NULL ||
-		(g_objectTypes[(uint16_t)obj->objectType].recordFlags & 4u) != 0) {
-		return NULL;
-	}
-	return obj->mobj->pCraft;
-}
-
-static int FlightWorldState_HasArticulation(const CraftData* craft) {
-	size_t i;
-
-	if (craft->articulationMotion != 0) {
-		return 1;
-	}
-	for (i = 0; i < sizeof craft->articulationTicks / sizeof craft->articulationTicks[0]; ++i) {
-		if (craft->articulationTicks[i] != 0) {
-			return 1;
-		}
-	}
-	for (i = 0; i < sizeof craft->articulationAngles / sizeof craft->articulationAngles[0]; ++i) {
-		if (craft->articulationAngles[i] != 0) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-/* One record of the extension block: the slot, then the craft's extension
-   ranges. */
-static void FlightWorldState_WriteExtensionRecord(FlightWorldStateWriter* writer, uint16_t objectSlot,
-												  const CraftData* craft) {
-	size_t range;
-
-	FlightWorldState_Write(writer, &objectSlot, sizeof objectSlot);
-	for (range = 0; range < sizeof g_flightWorldExtensionRanges / sizeof g_flightWorldExtensionRanges[0];
-		 ++range) {
-		FlightWorldState_Write(writer,
-							   (const uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset,
-							   g_flightWorldExtensionRanges[range].size);
-	}
-}
-
-size_t FlightWorldState_ExtensionRecordSize(void) { return FLIGHT_WORLD_EXTENSION_RECORD_SIZE; }
-
-void FlightWorldState_EncodeExtensionRecord(uint8_t* dst, uint16_t objectSlot, const CraftData* craft) {
-	FlightWorldStateWriter writer;
-
-	writer.buffer = dst;
-	writer.capacity = FLIGHT_WORLD_EXTENSION_RECORD_SIZE;
-	writer.size = 0;
-	FlightWorldState_WriteExtensionRecord(&writer, objectSlot, craft);
-}
-
-size_t FlightWorldState_EncodeExtensionBlock(uint8_t* dst, const uint8_t* records, uint16_t count) {
-	uint8_t* cursor = dst;
-	const uint16_t articulationCount = 0;
-
-	FlightWorldState_WriteBlock(&cursor, g_flightWorldExtensionMagic, sizeof g_flightWorldExtensionMagic);
-	*cursor++ = FLIGHT_WORLD_EXTENSION_VERSION;
-	FlightWorldState_WriteBlock(&cursor, &count, sizeof count);
-	FlightWorldState_WriteBlock(&cursor, records, (size_t)count * FLIGHT_WORLD_EXTENSION_RECORD_SIZE);
-	FlightWorldState_WriteBlock(&cursor, &articulationCount, sizeof articulationCount);
-	return (size_t)(cursor - dst);
-}
-
-static void FlightWorldState_WriteExtension(FlightWorldStateWriter* writer) {
-	uint32_t slot;
-	uint16_t count = 0;
-	uint16_t articulationCount = 0;
-	const uint8_t version = FLIGHT_WORLD_EXTENSION_VERSION;
-
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
-
-		if (craft == NULL) {
-			continue;
-		}
-		if (XwaModelRole_IsReplacement((unsigned short)g_objectTable[slot].objectType)) {
-			++count;
-		}
-		if (FlightWorldState_HasArticulation(craft)) {
-			++articulationCount;
-		}
-	}
-	if (count == 0 && articulationCount == 0) {
-		return;
-	}
-	FlightWorldState_Write(writer, g_flightWorldExtensionMagic, sizeof g_flightWorldExtensionMagic);
-	FlightWorldState_Write(writer, &version, sizeof version);
-	FlightWorldState_Write(writer, &count, sizeof count);
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
-
-		if (craft == NULL || !XwaModelRole_IsReplacement((unsigned short)g_objectTable[slot].objectType)) {
-			continue;
-		}
-		FlightWorldState_WriteExtensionRecord(writer, (uint16_t)slot, craft);
-	}
-	FlightWorldState_Write(writer, &articulationCount, sizeof articulationCount);
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		const CraftData* craft = FlightWorldState_SerializedCraft(slot);
-		const uint16_t objectSlot = (uint16_t)slot;
-
-		if (craft == NULL || !FlightWorldState_HasArticulation(craft)) {
-			continue;
-		}
-		FlightWorldState_Write(writer, &objectSlot, sizeof objectSlot);
-		FlightWorldState_Write(writer, craft->articulationTicks, sizeof craft->articulationTicks);
-		FlightWorldState_Write(writer, &craft->articulationMotion, sizeof craft->articulationMotion);
-		FlightWorldState_Write(writer, craft->articulationAngles, sizeof craft->articulationAngles);
-	}
-}
-
-/* Resets the extension ranges of every saved craft to their spawn values, then
-   applies the extension block at `cursor` if the world state contains one. */
-static void FlightWorldState_RestoreExtension(const uint8_t* cursor) {
-	const uint8_t* end = g_worldStateBuffer + g_worldStateSize;
-	uint32_t slot;
-	uint16_t count;
-	uint16_t record;
-	uint8_t version;
-
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		CraftData* craft = FlightWorldState_SerializedCraft(slot);
-
-		if (craft == NULL) {
-			continue;
-		}
-		memset(&craft->componentState[49], 0, XWA_CRAFT_MESH_SLOT_COUNT - 49);
-		memset(&craft->meshRotation[XWA_STOCK_MESH_SLOT_COUNT], 0,
-			   XWA_CRAFT_MESH_SLOT_COUNT - XWA_STOCK_MESH_SLOT_COUNT);
-		memset(&craft->componentHp[XWA_STOCK_MESH_SLOT_COUNT], 0xFF,
-			   XWA_CRAFT_MESH_SLOT_COUNT - XWA_STOCK_MESH_SLOT_COUNT);
-		memset(&craft->engineEmitterHealth[XWA_STOCK_ENGINE_EMITTER_COUNT], 0,
-			   XWA_CRAFT_ENGINE_EMITTER_COUNT - XWA_STOCK_ENGINE_EMITTER_COUNT);
-		memset(&craft->warheadData[XWA_STOCK_WEAPON_SLOT_COUNT], 0,
-			   (XWA_CRAFT_WEAPON_SLOT_COUNT - XWA_STOCK_WEAPON_SLOT_COUNT) * sizeof(WarheadInventoryEntry));
-		memset(craft->articulationTicks, 0, sizeof craft->articulationTicks);
-		craft->articulationMotion = 0;
-		memset(craft->articulationAngles, 0, sizeof craft->articulationAngles);
-	}
-	if (cursor < g_worldStateBuffer || end - cursor < FLIGHT_WORLD_EXTENSION_HEADER_SIZE ||
-		memcmp(cursor, g_flightWorldExtensionMagic, sizeof g_flightWorldExtensionMagic) != 0 ||
-		(cursor[4] != 1 && cursor[4] != FLIGHT_WORLD_EXTENSION_VERSION)) {
-		return;
-	}
-	version = cursor[4];
-	memcpy(&count, cursor + 5, sizeof count);
-	cursor += FLIGHT_WORLD_EXTENSION_HEADER_SIZE;
-	for (record = 0; record < count && end - cursor >= FLIGHT_WORLD_EXTENSION_RECORD_SIZE; ++record) {
-		uint16_t objectSlot;
-		CraftData* craft;
-		size_t range;
-
-		memcpy(&objectSlot, cursor, sizeof objectSlot);
-		craft = objectSlot < g_regionObjectSlotEnd ? FlightWorldState_SerializedCraft(objectSlot) : NULL;
-		cursor += sizeof objectSlot;
-		for (range = 0; range < sizeof g_flightWorldExtensionRanges / sizeof g_flightWorldExtensionRanges[0];
-			 ++range) {
-			if (craft != NULL) {
-				memcpy((uint8_t*)craft + g_flightWorldExtensionRanges[range].fieldOffset, cursor,
-					   g_flightWorldExtensionRanges[range].size);
-			}
-			cursor += g_flightWorldExtensionRanges[range].size;
-		}
-	}
-	if (version < 2 || end - cursor < (ptrdiff_t)sizeof count) {
-		return;
-	}
-	memcpy(&count, cursor, sizeof count);
-	cursor += sizeof count;
-	for (record = 0; record < count && end - cursor >= FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE;
-		 ++record) {
-		uint16_t objectSlot;
-		CraftData* craft;
-
-		memcpy(&objectSlot, cursor, sizeof objectSlot);
-		craft = objectSlot < g_regionObjectSlotEnd ? FlightWorldState_SerializedCraft(objectSlot) : NULL;
-		cursor += sizeof objectSlot;
-		if (craft != NULL) {
-			memcpy(craft->articulationTicks, cursor, sizeof craft->articulationTicks);
-			craft->articulationMotion = cursor[sizeof craft->articulationTicks];
-			memcpy(craft->articulationAngles, cursor + sizeof craft->articulationTicks + 1,
-				   sizeof craft->articulationAngles);
-		}
-		cursor += FLIGHT_WORLD_EXTENSION_ARTICULATION_RECORD_SIZE - sizeof objectSlot;
-	}
-}
-
-static void FlightWorldState_RestoreWarheadGuidance(WarheadGuidanceState* dst,
-													const FlightSerializedWarheadGuidanceState* src) {
-	memcpy(&dst->sourcePlayerIdx, &src->bytes[0], 4);
-	memcpy(&dst->targetObjIdx, &src->bytes[4], 4);
-	memcpy(&dst->minSpeed, &src->bytes[8], 2);
-}
-
-static void FlightWorldState_ApplyMissionStateBlock(const FlightSerializedMissionStateBlock* block) {
-	MissionFlightRuntimeState* state = &g_missionFlightRuntimeState;
-
-	g_missionFormatVersion = block->missionFormatVersion;
-	g_flightMissionEndPending = block->flightMissionEndPending;
-	g_provingGroundsModeActive = block->provingGroundsModeActive;
-	g_missionStateByte8053E6 = block->missionStateByte8053E6;
-	g_yardChallengeMode = block->yardChallengeMode;
-	g_unusedMissionInitStateWord0 = block->unusedMissionInitStateWord[0];
-	g_unusedMissionInitStateWord1 = block->unusedMissionInitStateWord[1];
-	g_unusedMissionInitStateWord2 = block->unusedMissionInitStateWord[2];
-	g_unusedMissionInitStateWord3 = block->unusedMissionInitStateWord[3];
-	g_unusedMissionInitStateWord4 = block->unusedMissionInitStateWord[4];
-	g_unusedMissionInitStateWord5 = block->unusedMissionInitStateWord[5];
-	g_missionElapsedClock = block->missionElapsedClock;
-	g_missionCountdownClock = block->missionCountdownClock;
-	g_nextObjectSignature = block->nextObjectSignature;
-	g_unusedMissionInitStateDword805406 = (int)block->unusedMissionInitStateDword805406;
-	g_flightDifficulty = block->flightDifficulty;
-	g_flightCollisionsEnabled = block->flightCollisionsEnabled;
-	g_flightCraftJumpingEnabled = block->flightCraftJumpingEnabled;
-	g_missionRandomVariationEnabled = block->missionRandomVariationEnabled;
-	g_flightLocatePlayersEnabled = block->flightLocatePlayersEnabled;
-	g_aiOpponentsEnabled = block->aiOpponentsEnabled;
-	g_playerFlightGroupWaveMode = block->playerFlightGroupWaveMode;
-	g_missionTimeLimitActive = block->missionTimeLimitActive;
-	g_teamVictoryTimeLimitMinutes = block->teamVictoryTimeLimitMinutes;
-	g_teamVictoryTimeLimitStarted = block->teamVictoryTimeLimitStarted;
-	g_craftImpactBounceEnabled = block->craftImpactBounceEnabled;
-	g_connectedPlayerCount = block->connectedPlayerCount;
-	g_maxConnectedPlayerCountThisMission = block->maxConnectedPlayerCountThisMission;
-	memcpy(state->teamScores, block->teamScores, sizeof(block->teamScores));
-	memcpy(state->teamKillStats, block->teamKillStats, sizeof(block->teamKillStats));
-	memcpy(state->teamFgCounters, block->teamFgCounters, sizeof(block->teamFgCounters));
-	memcpy(state->teamFgDesignationCode, block->teamFgDesignationCode, sizeof(block->teamFgDesignationCode));
-	state->globalPrimaryGoalStatus = block->globalPrimaryGoalStatus;
-	state->globalGoalStatusUnused = block->globalGoalStatusUnused;
-	state->globalBonusGoalStatus = block->globalBonusGoalStatus;
-	memcpy(state->teamGlobalGoalState, block->teamGlobalGoalState, sizeof(block->teamGlobalGoalState));
-	memcpy(state->teamGoalStatus, block->teamGoalStatus, sizeof(block->teamGoalStatus));
-	memcpy(state->globalGoalTriggerCounts, block->globalGoalTriggerCounts,
-		   sizeof(block->globalGoalTriggerCounts));
-	memcpy(state->teamMissionCompletionTimeSeconds, block->teamMissionCompletionTimeSeconds,
-		   sizeof(block->teamMissionCompletionTimeSeconds));
-	memcpy(state->teamHasCountableCraft, block->teamHasCountableCraft, sizeof(block->teamHasCountableCraft));
-	memcpy(state->teamActiveGoalSequence, block->teamActiveGoalSequence,
-		   sizeof(block->teamActiveGoalSequence));
-	memcpy(state->teamReinforcementCalled, block->teamReinforcementCalled,
-		   sizeof(block->teamReinforcementCalled));
-	memcpy(g_missionMessageTriggered, block->missionMessageTriggered, sizeof(block->missionMessageTriggered));
-	memcpy(g_missionMessageDelayCountdown, block->missionMessageDelayCountdown,
-		   sizeof(block->missionMessageDelayCountdown));
-	memcpy(g_missionGlobalUnitCraftCount, block->missionGlobalUnitCraftCount,
-		   sizeof(block->missionGlobalUnitCraftCount));
-	g_activeMissionRegionCount = block->activeMissionRegionCount;
-	memcpy(&g_missionRegionHyperPoints, &block->missionRegionHyperPoints, sizeof(g_missionRegionHyperPoints));
-}
-#endif
-
 // FUNCTION: XWA 0x4F53A0
 void Flight_FreeWorldStateBuffers(void) {
 	Memory_FreeHandle("WORLDSTATEDATA", g_worldStateHandle);
@@ -3603,12 +2617,12 @@ void Flight_AllocWorldStateBuffers(void) {
 	GameRand_GetPrimarySeed();
 	bufferSize += 3023u * (uint32_t)g_flightPlayerCount + 22086u;
 #ifdef XWA_MODERN
-	bufferSize += FlightWorldState_ExtensionCapacity();
+	bufferSize += XwaWorldState_ExtensionCapacity();
 #endif
 
 	g_worldStateHandle = Memory_AllocHandle("WORLDSTATEDATA", bufferSize);
 #ifdef XWA_MODERN
-	g_worldStateBufferCapacity = bufferSize;
+	g_xwaWorldStateBufferCapacity = bufferSize;
 #endif
 	if (g_worldStateHandle == 0) {
 		FeDiskIo_FatalError(0);
@@ -4110,126 +3124,9 @@ int Flight_SaveWorldState(void) {
 		return *serializedSize;
 	}
 #else
-	size_t size;
-
-	size = Flight_SerializeWorldState(g_worldStateBuffer, g_worldStateBufferCapacity, NULL);
-	if (size > g_worldStateBufferCapacity) {
-		Aeron_LogError("xwa.flight", "world state: %zu bytes don't fit in the %zu-byte buffer", size,
-					   g_worldStateBufferCapacity);
-		size = g_worldStateBufferCapacity;
-	}
-	g_worldStateSize = (int)size;
-	worldStateSize = g_worldStateSize;
-	return g_worldStateSize;
+	return XwaWorldState_Save();
 #endif
 }
-
-#ifdef XWA_MODERN
-/* The modern body of Flight_SaveWorldState. */
-size_t Flight_SerializeWorldState(uint8_t* buffer, size_t capacity, FlightWorldStateSections* sections) {
-	FlightWorldStateWriter writer;
-	uint32_t slot;
-	uint16_t randSeed;
-
-	writer.buffer = buffer;
-	writer.capacity = capacity;
-	writer.size = 0;
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		const ObjectRecord* obj;
-		uint16_t objectType;
-
-		obj = &g_objectTable[slot];
-		objectType = (uint16_t)obj->objectType;
-		FlightWorldState_Write(&writer, &objectType, sizeof(objectType));
-
-		if (objectType != OBJ_None) {
-			FlightSerializedObjectRecord serializedObj;
-			uint8_t recordFlags;
-			const MobileObject* mobj;
-
-			FlightWorldState_SerializeObjectRecord(&serializedObj, obj);
-			FlightWorldState_Write(&writer, &serializedObj, sizeof(serializedObj));
-
-			recordFlags = g_objectTypes[objectType].recordFlags;
-			mobj = obj->mobj;
-			if (mobj != NULL) {
-				FlightSerializedMobileObject serializedMobj;
-
-				FlightWorldState_SerializeMobileObject(&serializedMobj, mobj);
-				FlightWorldState_Write(&writer, &serializedMobj, sizeof(serializedMobj));
-
-				if ((recordFlags & 4u) == 0 && mobj->pCraft != NULL) {
-					FlightSerializedCraftData serializedCraft;
-
-					FlightWorldState_SerializeCraftData(&serializedCraft, mobj->pCraft);
-					FlightWorldState_Write(&writer, &serializedCraft, sizeof(serializedCraft));
-				}
-
-				if (mobj->pWarheadGuidance != NULL) {
-					FlightSerializedWarheadGuidanceState serializedGuidance;
-
-					FlightWorldState_SerializeWarheadGuidance(&serializedGuidance, mobj->pWarheadGuidance);
-					FlightWorldState_Write(&writer, &serializedGuidance, sizeof(serializedGuidance));
-				}
-
-				if (mobj->pCharData != NULL) {
-					FlightWorldState_Write(&writer, mobj->pCharData,
-										   sizeof(FlightSerializedMobileObjectCharData));
-				}
-			}
-		}
-	}
-
-	if (sections != NULL) {
-		sections->objectsEnd = writer.size;
-	}
-
-	FlightWorldState_Write(&writer, g_missionFgStats,
-						   sizeof(g_missionFgStats[0]) * (uint32_t)(int16_t)g_missionHeader.numFlightGroups);
-
-	FlightWorldState_BuildMissionStateBlock(&g_flightSerializedMissionStateBlock);
-	FlightWorldState_Write(&writer, &g_flightSerializedMissionStateBlock,
-						   sizeof(FlightSerializedMissionStateBlock));
-
-	if (g_provingGroundsModeActive != 0) {
-		memset(g_flightSerializedYardContextBlock, 0, sizeof(g_flightSerializedYardContextBlock));
-		memcpy(g_flightSerializedYardContextBlock, &g_yardContext, sizeof(g_yardContext));
-		FlightWorldState_Write(&writer, g_flightSerializedYardContextBlock,
-							   sizeof(g_flightSerializedYardContextBlock));
-	}
-
-	FlightWorldState_Write(&writer, g_flightGlobalCountdownTimers, sizeof(g_flightGlobalCountdownTimers));
-
-	FlightWorldState_Write(&writer, &g_flightPlayerCount, sizeof(g_flightPlayerCount));
-	FlightWorldState_Write(&writer, &g_craftObjectSlotsTotal, sizeof(g_craftObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_mobileObjectCharDataCount, sizeof(g_mobileObjectCharDataCount));
-	FlightWorldState_Write(&writer, &g_projectileObjectSlotsTotal, sizeof(g_projectileObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_debrisObjectSlotsTotal, sizeof(g_debrisObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_explosionObjectSlotsTotal, sizeof(g_explosionObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_localDebrisObjectSlotsTotal, sizeof(g_localDebrisObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_regionMainObjectSlotsTotal, sizeof(g_regionMainObjectSlotsTotal));
-	FlightWorldState_Write(&writer, &g_regionStaticObjectSlotsTotal, sizeof(g_regionStaticObjectSlotsTotal));
-
-	FlightWorldState_Write(&writer, g_planTable, sizeof(g_planTable));
-	FlightWorldState_Write(&writer, &g_planCount, sizeof(g_planCount));
-	FlightWorldState_Write(&writer, &g_unusedWorldStateSerializedDword,
-						   sizeof(g_unusedWorldStateSerializedDword));
-	FlightWorldState_Write(&writer, g_builtinPlanIdByNameIndex, PAI_BUILTIN_PLAN_ID_CACHE_COUNT);
-
-	randSeed = GameRand_GetPrimarySeed();
-	FlightWorldState_Write(&writer, &randSeed, sizeof(randSeed));
-	if (sections != NULL) {
-		sections->missionEnd = writer.size;
-	}
-	FlightWorldState_Write(&writer, g_players, sizeof(g_players[0]) * (uint32_t)g_flightPlayerCount);
-	if (sections != NULL) {
-		sections->playersEnd = writer.size;
-	}
-	FlightWorldState_WriteExtension(&writer);
-
-	return writer.size;
-}
-#endif
 
 // FUNCTION: XWA 0x4F5C10
 int Flight_ChecksumWorldState(int expectedChecksum, int serverTicks) {
@@ -4660,115 +3557,7 @@ void Flight_RestoreWorldState(void) {
 	Math_SeedRandom(randSeed);
 	memcpy(g_players, cursor, 3023u * (uint32_t)g_flightPlayerCount);
 #else
-	uint8_t* cursor;
-	uint32_t slot;
-	uint32_t fgStatsSize;
-	uint16_t randSeed;
-
-	cursor = g_worldStateBuffer;
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		ObjectRecord* obj;
-		uint16_t objectType;
-
-		obj = &g_objectTable[slot];
-		memcpy(&objectType, cursor, sizeof(objectType));
-		cursor += sizeof(objectType);
-		obj->objectType = (ObjectTypeId)objectType;
-
-		if (objectType != OBJ_None) {
-			const FlightSerializedObjectRecord* serializedObj;
-			uint8_t recordFlags;
-
-			serializedObj = (const FlightSerializedObjectRecord*)cursor;
-			cursor += sizeof(*serializedObj);
-			recordFlags = g_objectTypes[objectType].recordFlags;
-			FlightWorldState_RestoreObjectRecord(obj, serializedObj);
-
-			if (obj->mobj != NULL) {
-				const FlightSerializedMobileObject* serializedMobj;
-
-				serializedMobj = (const FlightSerializedMobileObject*)cursor;
-				cursor += sizeof(*serializedMobj);
-				FlightWorldState_RestoreMobileObject(obj->mobj, serializedMobj);
-
-				if ((recordFlags & 4u) == 0 && obj->mobj->pCraft != NULL) {
-					const FlightSerializedCraftData* serializedCraft;
-
-					serializedCraft = (const FlightSerializedCraftData*)cursor;
-					cursor += sizeof(*serializedCraft);
-					FlightWorldState_RestoreCraftData(obj->mobj->pCraft, serializedCraft);
-				}
-
-				if (obj->mobj->pWarheadGuidance != NULL) {
-					const FlightSerializedWarheadGuidanceState* serializedGuidance;
-
-					serializedGuidance = (const FlightSerializedWarheadGuidanceState*)cursor;
-					cursor += sizeof(*serializedGuidance);
-					FlightWorldState_RestoreWarheadGuidance(obj->mobj->pWarheadGuidance, serializedGuidance);
-				}
-
-				if (obj->mobj->pCharData != NULL) {
-					memcpy(obj->mobj->pCharData, cursor, sizeof(FlightSerializedMobileObjectCharData));
-					cursor += sizeof(FlightSerializedMobileObjectCharData);
-				}
-			}
-		} else if (obj->objectSignature != 0) {
-			Object_ClearSlotState((uint16_t)slot);
-			obj->objectSignature = 0;
-		}
-	}
-
-	fgStatsSize = 370u * (uint32_t)(int16_t)g_missionHeader.numFlightGroups;
-	memcpy(g_missionFgStats, cursor, fgStatsSize);
-	cursor += fgStatsSize;
-
-	memcpy(&g_flightSerializedMissionStateBlock, cursor, sizeof(FlightSerializedMissionStateBlock));
-	cursor += sizeof(FlightSerializedMissionStateBlock);
-	FlightWorldState_ApplyMissionStateBlock(&g_flightSerializedMissionStateBlock);
-
-	if (g_provingGroundsModeActive != 0) {
-		memcpy(g_flightSerializedYardContextBlock, cursor, sizeof(g_flightSerializedYardContextBlock));
-		memcpy(&g_yardContext, cursor, sizeof(g_yardContext));
-		cursor += sizeof(g_yardContext);
-	}
-
-	memcpy(g_flightGlobalCountdownTimers, cursor, sizeof(g_flightGlobalCountdownTimers));
-	cursor += sizeof(g_flightGlobalCountdownTimers);
-
-	memcpy(&g_flightPlayerCount, cursor, sizeof(g_flightPlayerCount));
-	cursor += sizeof(g_flightPlayerCount);
-	memcpy(&g_craftObjectSlotsTotal, cursor, sizeof(g_craftObjectSlotsTotal));
-	cursor += sizeof(g_craftObjectSlotsTotal);
-	memcpy(&g_mobileObjectCharDataCount, cursor, sizeof(g_mobileObjectCharDataCount));
-	cursor += sizeof(g_mobileObjectCharDataCount);
-	memcpy(&g_projectileObjectSlotsTotal, cursor, sizeof(g_projectileObjectSlotsTotal));
-	cursor += sizeof(g_projectileObjectSlotsTotal);
-	memcpy(&g_debrisObjectSlotsTotal, cursor, sizeof(g_debrisObjectSlotsTotal));
-	cursor += sizeof(g_debrisObjectSlotsTotal);
-	memcpy(&g_explosionObjectSlotsTotal, cursor, sizeof(g_explosionObjectSlotsTotal));
-	cursor += sizeof(g_explosionObjectSlotsTotal);
-	memcpy(&g_localDebrisObjectSlotsTotal, cursor, sizeof(g_localDebrisObjectSlotsTotal));
-	cursor += sizeof(g_localDebrisObjectSlotsTotal);
-	memcpy(&g_regionMainObjectSlotsTotal, cursor, sizeof(g_regionMainObjectSlotsTotal));
-	cursor += sizeof(g_regionMainObjectSlotsTotal);
-	memcpy(&g_regionStaticObjectSlotsTotal, cursor, sizeof(g_regionStaticObjectSlotsTotal));
-	cursor += sizeof(g_regionStaticObjectSlotsTotal);
-
-	memcpy(g_planTable, cursor, sizeof(g_planTable));
-	cursor += sizeof(g_planTable);
-	memcpy(&g_planCount, cursor, sizeof(g_planCount));
-	cursor += sizeof(g_planCount);
-	memcpy(&g_unusedWorldStateSerializedDword, cursor, sizeof(g_unusedWorldStateSerializedDword));
-	cursor += sizeof(g_unusedWorldStateSerializedDword);
-	memcpy(g_builtinPlanIdByNameIndex, cursor, PAI_BUILTIN_PLAN_ID_CACHE_COUNT);
-	cursor += PAI_BUILTIN_PLAN_ID_CACHE_COUNT;
-
-	memcpy(&randSeed, cursor, sizeof(randSeed));
-	cursor += sizeof(randSeed);
-	Math_SeedRandom(randSeed);
-	memcpy(g_players, cursor, 3023u * (uint32_t)g_flightPlayerCount);
-	cursor += 3023u * (uint32_t)g_flightPlayerCount;
-	FlightWorldState_RestoreExtension(cursor);
+	XwaWorldState_Restore();
 #endif
 }
 
@@ -5439,177 +4228,6 @@ void Flight_RecomputeCraftSpeedFromPowerSettings(int objectIdx) {
 	}
 }
 
-#ifdef XWA_MODERN
-/* Spreading AI turns in high-rate mode.
- *
- * In high-rate mode the AI runs every 8 ticks, with 8 ticks of elapsed time,
- * but craft move on every step. Some maneuvers, such as
- * paiman_followtargetmaneuver, turn the craft inside the AI step. So the
- * craft turned once every 8 ticks and kept moving in between. From a turret
- * on that craft, the world jumped one way at each AI step and slid back the
- * other way on the steps in between.
- *
- * To fix this, Flight_ModernUpdateAllCraftAI undoes each turn the AI makes.
- * Flight_ModernApplyAiTurn then applies it a little on each step after the
- * AI step, together with any part of the last turn not applied yet. The turn
- * is added to the current angles, so it combines with other code that turns
- * the craft between AI steps, such as the roll after a hit.
- *
- * The AI steps are not always 8 ticks apart in the craft's own time. A sim
- * step can last several ticks (a whole frame in unlocked mode), and the AI
- * runs at most once per step. The player's craft also moves one input frame
- * at a time, and its frame can end after the AI step. With steps of up to
- * L ticks, the gap between two AI steps is between 8 - (L - 1) and
- * 8 + (L - 1) ticks. So each turn is spread over 8 + (L - 1) ticks, where L
- * is the craft's longest recent step. The next turn then always arrives
- * before the craft stops turning, and the turn rate follows the real time
- * between AI steps. With 1-tick steps, a turn is spread over exactly 8
- * ticks.
- *
- * The AI itself runs the same way as before. It just sees the craft slightly
- * behind, by the part of the turn not applied yet. */
-
-/* If an angle changes by more than this in one step, it was set, not
- * turned. A normal AI turn is a few hundred at most over 8 ticks. When a
- * pitch passes straight up or down, the AI flips the yaw and roll by 0x8000.
- * An AI change this large is applied at once. If other code makes a change
- * this large between AI steps, the rest of the AI turn is dropped. */
-#define FLIGHT_AI_TURN_JUMP 0x2000
-
-/* The AI turn of one object slot. The angles are in yaw, pitch, roll order.
- * This isn't stored in MobileObject: films save each object's mobile object
- * as an offset in the pool, so MobileObject must keep its size. */
-typedef struct ModernAiTurn {
-	int16_t turn[3];     /* the whole turn */
-	int16_t applied[3];  /* the part of the turn already applied */
-	int startTime;       /* the craft's game time at the AI step */
-	int lastTime;        /* the craft's game time after its last step */
-	uint16_t ticks;      /* the ticks to spread the turn over */
-	uint16_t elapsed;    /* the ticks of the turn already applied */
-	uint8_t active;      /* 0 when there is no turn */
-	uint8_t stepMax;     /* the craft's longest step since the last AI step */
-	uint8_t lastStepMax; /* its longest step between the two AI steps before */
-	uint16_t objectType; /* with `signature`, shows when a new craft takes the slot */
-	uint16_t signature;
-	Q16Angle expected[3]; /* the angles after the last step */
-} ModernAiTurn;
-
-static ModernAiTurn* g_modernAiTurns;
-static uint32_t g_modernAiTurnCount;
-
-void Flight_ModernResetAiTurns(void) {
-	if (g_modernAiTurns != NULL) {
-		memset(g_modernAiTurns, 0, sizeof(*g_modernAiTurns) * g_modernAiTurnCount);
-	}
-}
-
-/* Makes the turn table as large as the object table. Returns 0 if the table
- * can't be allocated. */
-static int Flight_ModernReserveAiTurns(void) {
-	ModernAiTurn* turns;
-
-	if (g_modernAiTurnCount >= g_objectTableSlotCount) {
-		return g_modernAiTurns != NULL;
-	}
-	turns = (ModernAiTurn*)realloc(g_modernAiTurns, sizeof(*turns) * g_objectTableSlotCount);
-	if (turns == NULL) {
-		return 0;
-	}
-	memset(turns + g_modernAiTurnCount, 0, sizeof(*turns) * (g_objectTableSlotCount - g_modernAiTurnCount));
-	g_modernAiTurns = turns;
-	g_modernAiTurnCount = g_objectTableSlotCount;
-	return 1;
-}
-
-static Q16Angle* Flight_ModernAiTurnAngle(ObjectRecord* object, int axis) {
-	return axis == 0 ? &object->yaw : axis == 1 ? &object->pitch : &object->roll;
-}
-
-/* Returns the turn record of craft `slot`, or NULL if the table is too
- * small. If a new craft has taken the slot, the record is cleared first. */
-static ModernAiTurn* Flight_ModernAiTurnRecord(uint16_t slot) {
-	ObjectRecord* object;
-	ModernAiTurn* turn;
-
-	if (slot >= g_modernAiTurnCount) {
-		return NULL;
-	}
-	object = &g_objectTable[slot];
-	turn = &g_modernAiTurns[slot];
-	if (turn->objectType != object->objectType || turn->signature != object->objectSignature) {
-		memset(turn, 0, sizeof(*turn));
-		turn->objectType = object->objectType;
-		turn->signature = object->objectSignature;
-	}
-	return turn;
-}
-
-/* Drops the turn if an angle changed by more than FLIGHT_AI_TURN_JUMP since
- * the last step, which means that other code set it. */
-static void Flight_ModernCheckAiTurnJump(ObjectRecord* object, ModernAiTurn* turn) {
-	int axis;
-
-	for (axis = 0; axis < 3; ++axis) {
-		if (abs((int16_t)(*Flight_ModernAiTurnAngle(object, axis) - turn->expected[axis])) >
-			FLIGHT_AI_TURN_JUMP) {
-			turn->active = 0;
-			return;
-		}
-	}
-}
-
-/* Called when craft `slot` has moved to game time `time`. Records the length
- * of the step, and applies the part of the AI turn that is due at that time.
- * The part due depends only on the time, so it works however the craft is
- * stepped. */
-static void Flight_ModernApplyAiTurn(uint16_t slot, int time) {
-	ObjectRecord* object;
-	ModernAiTurn* turn;
-	int step;
-	int elapsed;
-	int axis;
-
-	turn = Flight_ModernAiTurnRecord(slot);
-	if (turn == NULL) {
-		return;
-	}
-	object = &g_objectTable[slot];
-	step = time - turn->lastTime;
-	if (turn->lastTime != 0 && step > turn->stepMax && step <= UINT8_MAX) {
-		turn->stepMax = (uint8_t)step;
-	}
-	turn->lastTime = time;
-	if (!turn->active) {
-		return;
-	}
-	Flight_ModernCheckAiTurnJump(object, turn);
-	if (!turn->active) {
-		return;
-	}
-	/* Never undo part of the turn, even if a step goes back in time. */
-	elapsed = time - turn->startTime;
-	if (elapsed < turn->elapsed) {
-		elapsed = turn->elapsed;
-	} else if (elapsed > turn->ticks) {
-		elapsed = turn->ticks;
-	}
-	turn->elapsed = (uint16_t)elapsed;
-	for (axis = 0; axis < 3; ++axis) {
-		Q16Angle* angle;
-		int16_t due;
-
-		angle = Flight_ModernAiTurnAngle(object, axis);
-		due = (int16_t)(turn->turn[axis] * elapsed / turn->ticks);
-		*angle = (Q16Angle)(*angle + (int16_t)(due - turn->applied[axis]));
-		turn->applied[axis] = due;
-		turn->expected[axis] = *angle;
-	}
-	if (elapsed == turn->ticks) {
-		turn->active = 0;
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x42BEA0
 void Flight_UpdateCraftSteeringAndSpeed(void) {
 	int savedSimStepScale;
@@ -5678,7 +4296,7 @@ void Flight_UpdateCraftSteeringAndSpeed(void) {
 		/* Apply the AI turn after the old angles are saved, so that the
 		   check below sees the change and marks the orientation and move
 		   vector as dirty. */
-		Flight_ModernApplyAiTurn(slot, g_gameTime + (uint16_t)savedElapsedTicks);
+		XwaAiTurns_Apply(slot, g_gameTime + (uint16_t)savedElapsedTicks);
 #endif
 		g_curCraftModelIndex = g_curCraft->modelDefIndex;
 		playerOwnerIdx = g_objectTable[slot].playerOwnerIdx;
@@ -6148,110 +4766,6 @@ void Flight_UpdateDivePulloutPitchTarget(int objectIdx) {
 	}
 }
 
-#ifdef XWA_MODERN
-/* Runs the AI for `elapsedTicks` ticks, and spreads the turns it makes over
- * the next steps. See "Spreading AI turns in high-rate mode" above. */
-static void Flight_ModernUpdateAllCraftAI(uint16_t elapsedTicks) {
-	uint16_t savedElapsedTicks;
-	uint16_t savedSimStepScale;
-	uint32_t slot;
-	int spread;
-	int axis;
-
-	spread = Flight_ModernReserveAiTurns();
-	if (spread) {
-		for (slot = g_activeRegionObjectSlotStart; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
-			ObjectRecord* object;
-			ModernAiTurn* turn;
-
-			object = &g_objectTable[slot];
-			if (object->objectType == OBJ_None || object->mobj == NULL) {
-				continue;
-			}
-			turn = Flight_ModernAiTurnRecord((uint16_t)slot);
-			if (turn->active) {
-				Flight_ModernCheckAiTurnJump(object, turn);
-			}
-			/* Keep the part of the last turn not applied yet. It is added to
-			   the next turn. */
-			for (axis = 0; axis < 3; ++axis) {
-				turn->turn[axis] = turn->active ? (int16_t)(turn->turn[axis] - turn->applied[axis]) : 0;
-				turn->applied[axis] = 0;
-				turn->expected[axis] = *Flight_ModernAiTurnAngle(object, axis);
-			}
-		}
-	}
-
-	XwaAiLead_BeginAiStep(elapsedTicks);
-
-	savedElapsedTicks = g_elapsedTicks;
-	savedSimStepScale = g_simStepScale;
-	g_elapsedTicks = elapsedTicks;
-	g_simStepScale = elapsedTicks != 0 ? (uint16_t)(236u / elapsedTicks) : 236u;
-	if (g_simStepScale == 0) {
-		g_simStepScale = 1;
-	}
-	pai_UpdateAllCraftAI();
-	g_elapsedTicks = savedElapsedTicks;
-	g_simStepScale = savedSimStepScale;
-
-	if (!spread) {
-		return;
-	}
-	for (slot = g_activeRegionObjectSlotStart; slot < g_activeRegionCraftObjectSlotEnd; ++slot) {
-		ObjectRecord* object;
-		ModernAiTurn* turn;
-		int16_t turned[3];
-		int stepMax;
-		int ticks;
-		int any;
-
-		object = &g_objectTable[slot];
-		if (object->objectType == OBJ_None || object->mobj == NULL) {
-			continue;
-		}
-		/* The AI step can remove a craft or put a new one in the slot, so
-		   look up the record again. */
-		turn = Flight_ModernAiTurnRecord((uint16_t)slot);
-		stepMax = turn->stepMax > turn->lastStepMax ? turn->stepMax : turn->lastStepMax;
-		turn->lastStepMax = turn->stepMax;
-		turn->stepMax = 0;
-		any = 0;
-		for (axis = 0; axis < 3; ++axis) {
-			turned[axis] = (int16_t)(*Flight_ModernAiTurnAngle(object, axis) - turn->expected[axis]);
-			if (abs(turned[axis]) > FLIGHT_AI_TURN_JUMP) {
-				break;
-			}
-			any |= turned[axis] != 0 || turn->turn[axis] != 0;
-		}
-		if (axis < 3 || !any) {
-			/* No turn, or a jump that is applied at once. The AI's angles
-			   stay as they are, and the rest of the last turn is dropped. */
-			turn->active = 0;
-			continue;
-		}
-		/* Put the craft back to its angles before the AI step.
-		   Flight_UpdateCraftSteeringAndSpeed then turns it a little on each
-		   step, starting with this one. */
-		for (axis = 0; axis < 3; ++axis) {
-			*Flight_ModernAiTurnAngle(object, axis) = turn->expected[axis];
-			turn->turn[axis] = (int16_t)(turn->turn[axis] + turned[axis]);
-		}
-		ticks = elapsedTicks + (stepMax > 1 ? stepMax - 1 : 0);
-		if (ticks > 2 * elapsedTicks) {
-			ticks = 2 * elapsedTicks;
-		}
-		/* The player's craft is moved one input frame at a time, and has
-		   already reached its simStateTimestamp, which can be later than
-		   the AI step. Its turn starts from there. */
-		turn->startTime = object->mobj->simStateTimestamp != 0 ? object->mobj->simStateTimestamp : g_gameTime;
-		turn->ticks = (uint16_t)ticks;
-		turn->elapsed = 0;
-		turn->active = 1;
-	}
-}
-#endif
-
 // FUNCTION: XWA 0x4F6510
 void Flight_StepSimToTime(int targetTimestamp) {
 	int currentGameTime;
@@ -6420,7 +4934,7 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				if (!XwaModernFlightTiming_IsHighRate()) {
 					pai_UpdateAllCraftAI();
 				} else if (modernAi.due) {
-					Flight_ModernUpdateAllCraftAI(modernAi.elapsed_ticks);
+					XwaAiTurns_UpdateAllCraftAI(modernAi.elapsed_ticks);
 				}
 #else
 				pai_UpdateAllCraftAI();
@@ -6605,93 +5119,6 @@ void Flight_StepSimToTime(int targetTimestamp) {
 	Music_Update();
 }
 
-#ifdef XWA_MODERN
-/* The original writes the superlaser state of each region to the film as its
-   raw 114 bytes. The port's struct has 64-bit pointers and padding, so these
-   functions write and read the original layout field by field. The two
-   pointers are written as 0. On reading, the struct keeps the pointers that
-   the mission load set: the film plays the same mission, and the addresses
-   of the recording session mean nothing here. */
-enum { FLIGHT_FILM_SUPERLASER_SIZE = 0x72 };
-
-static void Flight_FilmWriteSuperlaserState(const DeathStarSuperlaserRegionState* laser) {
-	uint8_t bytes[FLIGHT_FILM_SUPERLASER_SIZE];
-	uint32_t remainingDistance;
-	int i;
-
-	memset(bytes, 0, sizeof(bytes));
-	Aeron_WriteU16Le(&bytes[0x00], (uint16_t)laser->enabled);
-	Aeron_WriteU16Le(&bytes[0x02], (uint16_t)laser->shotActive);
-	Aeron_WriteU16Le(&bytes[0x04], (uint16_t)laser->alternateDelayPhase);
-	Aeron_WriteU16Le(&bytes[0x06], (uint16_t)laser->beamLightActive);
-	Aeron_WriteU32Le(&bytes[0x08], (uint32_t)laser->warmupTicks);
-	Aeron_WriteU32Le(&bytes[0x0C], (uint32_t)laser->holdTicks);
-	Aeron_WriteU32Le(&bytes[0x10], (uint32_t)laser->travelTicks);
-	Aeron_WriteU32Le(&bytes[0x14], (uint32_t)laser->shotStartGameTime);
-	Aeron_WriteU32Le(&bytes[0x18], (uint32_t)laser->targetObjIdx);
-	Aeron_WriteU32Le(&bytes[0x1C], (uint32_t)laser->laserObjIdx);
-	Aeron_WriteU32Le(&bytes[0x20], (uint32_t)laser->firstShotDelayTicks);
-	Aeron_WriteU32Le(&bytes[0x24], (uint32_t)laser->repeatShotDelayTicks);
-	Aeron_WriteU16Le(&bytes[0x30], (uint16_t)laser->gap30);
-	Aeron_WriteU32Le(&bytes[0x32], (uint32_t)laser->emitterOffsetX);
-	Aeron_WriteU32Le(&bytes[0x36], (uint32_t)laser->emitterOffsetY);
-	Aeron_WriteU32Le(&bytes[0x3A], (uint32_t)laser->emitterOffsetZ);
-	for (i = 0; i < 4; ++i) {
-		Aeron_WriteU32Le(&bytes[0x3E + 4 * i], (uint32_t)laser->targetFlightGroupIds[i]);
-	}
-	Aeron_WriteU32Le(&bytes[0x4E], (uint32_t)laser->targetFlightGroupCount);
-	Aeron_WriteU32Le(&bytes[0x52], (uint32_t)laser->nextTargetFlightGroupIndex);
-	Aeron_WriteU32Le(&bytes[0x56], (uint32_t)laser->beamStartX);
-	Aeron_WriteU32Le(&bytes[0x5A], (uint32_t)laser->beamStartY);
-	Aeron_WriteU32Le(&bytes[0x5E], (uint32_t)laser->beamStartZ);
-	Aeron_WriteU32Le(&bytes[0x62], (uint32_t)laser->pointLightX);
-	Aeron_WriteU32Le(&bytes[0x66], (uint32_t)laser->pointLightY);
-	Aeron_WriteU32Le(&bytes[0x6A], (uint32_t)laser->pointLightZ);
-	memcpy(&remainingDistance, &laser->remainingDistance, sizeof(remainingDistance));
-	Aeron_WriteU32Le(&bytes[0x6E], remainingDistance);
-	Film_WriteBytesBuffered(bytes, sizeof(bytes));
-}
-
-static void Flight_FilmReadSuperlaserState(DeathStarSuperlaserRegionState* laser) {
-	uint8_t bytes[FLIGHT_FILM_SUPERLASER_SIZE];
-	uint32_t remainingDistance;
-	int i;
-
-	if (!Film_ReadBytes(bytes, sizeof(bytes))) {
-		return;
-	}
-	laser->enabled = (int16_t)Aeron_ReadU16Le(&bytes[0x00]);
-	laser->shotActive = (int16_t)Aeron_ReadU16Le(&bytes[0x02]);
-	laser->alternateDelayPhase = (int16_t)Aeron_ReadU16Le(&bytes[0x04]);
-	laser->beamLightActive = (int16_t)Aeron_ReadU16Le(&bytes[0x06]);
-	laser->warmupTicks = Aeron_ReadI32Le(&bytes[0x08]);
-	laser->holdTicks = Aeron_ReadI32Le(&bytes[0x0C]);
-	laser->travelTicks = Aeron_ReadI32Le(&bytes[0x10]);
-	laser->shotStartGameTime = Aeron_ReadI32Le(&bytes[0x14]);
-	laser->targetObjIdx = Aeron_ReadI32Le(&bytes[0x18]);
-	laser->laserObjIdx = Aeron_ReadI32Le(&bytes[0x1C]);
-	laser->firstShotDelayTicks = Aeron_ReadI32Le(&bytes[0x20]);
-	laser->repeatShotDelayTicks = Aeron_ReadI32Le(&bytes[0x24]);
-	laser->gap30 = (int16_t)Aeron_ReadU16Le(&bytes[0x30]);
-	laser->emitterOffsetX = Aeron_ReadI32Le(&bytes[0x32]);
-	laser->emitterOffsetY = Aeron_ReadI32Le(&bytes[0x36]);
-	laser->emitterOffsetZ = Aeron_ReadI32Le(&bytes[0x3A]);
-	for (i = 0; i < 4; ++i) {
-		laser->targetFlightGroupIds[i] = Aeron_ReadI32Le(&bytes[0x3E + 4 * i]);
-	}
-	laser->targetFlightGroupCount = Aeron_ReadI32Le(&bytes[0x4E]);
-	laser->nextTargetFlightGroupIndex = Aeron_ReadI32Le(&bytes[0x52]);
-	laser->beamStartX = Aeron_ReadI32Le(&bytes[0x56]);
-	laser->beamStartY = Aeron_ReadI32Le(&bytes[0x5A]);
-	laser->beamStartZ = Aeron_ReadI32Le(&bytes[0x5E]);
-	laser->pointLightX = Aeron_ReadI32Le(&bytes[0x62]);
-	laser->pointLightY = Aeron_ReadI32Le(&bytes[0x66]);
-	laser->pointLightZ = Aeron_ReadI32Le(&bytes[0x6A]);
-	remainingDistance = Aeron_ReadU32Le(&bytes[0x6E]);
-	memcpy(&laser->remainingDistance, &remainingDistance, sizeof(laser->remainingDistance));
-}
-#endif
-
 // FUNCTION: XWA 0x4F6B70
 void Flight_AdvanceOneStep(int targetTimestamp) {
 	uint32_t loopIdx;
@@ -6827,12 +5254,12 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 						GameRand_GetPrimarySeed();
 						bufferSize += 3023u * (uint32_t)g_flightPlayerCount + 22086u;
 #ifdef XWA_MODERN
-						bufferSize += FlightWorldState_ExtensionCapacity();
+						bufferSize += XwaWorldState_ExtensionCapacity();
 #endif
 
 						g_worldStateHandle = Memory_AllocHandle("WORLDSTATEDATA", bufferSize);
 #ifdef XWA_MODERN
-						g_worldStateBufferCapacity = bufferSize;
+						g_xwaWorldStateBufferCapacity = bufferSize;
 #endif
 						if (g_worldStateHandle == 0) {
 							FeDiskIo_FatalError(0);
@@ -6869,7 +5296,7 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 					for (loopIdx = 0; (int)loopIdx < (int)g_activeMissionRegionCount; ++loopIdx) {
 						if (g_deathStarSuperlaserRegions[loopIdx].enabled) {
 #ifdef XWA_MODERN
-							Flight_FilmWriteSuperlaserState(&g_deathStarSuperlaserRegions[loopIdx]);
+							XwaDeathStar_WriteFilmSuperlaser(&g_deathStarSuperlaserRegions[loopIdx]);
 #else
 							Film_WriteBytesBuffered(&g_deathStarSuperlaserRegions[loopIdx],
 													sizeof(g_deathStarSuperlaserRegions[loopIdx]));
@@ -6944,8 +5371,8 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 					   film, so recording and playback both start them again
 					   from 0 at this step. */
 					XwaModernFlightTiming_RestartCadence((uint16_t)g_elapsedTicks);
-					Flight_ModernResetHighRateIntegration();
-					Hangar_ModernRestartCadence();
+					XwaHighRateMotion_Reset();
+					XwaHangarMotion_RestartCadence();
 #endif
 				}
 				Time_GetFrameDelta();
@@ -6973,12 +5400,12 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 				GameRand_GetPrimarySeed();
 				bufferSize += 3023u * (uint32_t)g_flightPlayerCount + 22086u;
 #ifdef XWA_MODERN
-				bufferSize += FlightWorldState_ExtensionCapacity();
+				bufferSize += XwaWorldState_ExtensionCapacity();
 #endif
 
 				g_worldStateHandle = Memory_AllocHandle("WORLDSTATEDATA", bufferSize);
 #ifdef XWA_MODERN
-				g_worldStateBufferCapacity = bufferSize;
+				g_xwaWorldStateBufferCapacity = bufferSize;
 #endif
 				if (g_worldStateHandle == 0) {
 					FeDiskIo_FatalError(0);
@@ -7014,10 +5441,10 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 			}
 			if (g_filmPlaybackMode != 3) {
 				Film_ReadBytes(&loopIdx, sizeof(loopIdx));
-				if (loopIdx > g_worldStateBufferCapacity) {
+				if (loopIdx > g_xwaWorldStateBufferCapacity) {
 					Aeron_LogError("xwa.film",
 								   "film: its world state of %u bytes doesn't fit the buffer of %u bytes",
-								   loopIdx, (unsigned)g_worldStateBufferCapacity);
+								   loopIdx, (unsigned)g_xwaWorldStateBufferCapacity);
 					g_filmPlaybackMode = 3;
 				}
 			}
@@ -7063,7 +5490,7 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 			for (loopIdx = 0; (int)loopIdx < (int)g_activeMissionRegionCount; ++loopIdx) {
 				if (g_deathStarSuperlaserRegions[loopIdx].enabled) {
 #ifdef XWA_MODERN
-					Flight_FilmReadSuperlaserState(&g_deathStarSuperlaserRegions[loopIdx]);
+					XwaDeathStar_ReadFilmSuperlaser(&g_deathStarSuperlaserRegions[loopIdx]);
 #else
 					Film_ReadBytes(&g_deathStarSuperlaserRegions[loopIdx],
 								   sizeof(g_deathStarSuperlaserRegions[loopIdx]));
@@ -7161,8 +5588,8 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 #ifdef XWA_MODERN
 			/* As at the start of the recording. */
 			XwaModernFlightTiming_RestartCadence((uint16_t)g_elapsedTicks);
-			Flight_ModernResetHighRateIntegration();
-			Hangar_ModernRestartCadence();
+			XwaHighRateMotion_Reset();
+			XwaHangarMotion_RestartCadence();
 #endif
 			Time_GetFrameDelta();
 		}
@@ -7864,45 +6291,6 @@ process_film_overlay_input:
 	return 1;
 }
 
-#ifdef XWA_MODERN
-/* The film name prompt runs over several ticks (FlightFilm_RunNamePrompt),
-   so the code that saves a film waits for it to close. */
-typedef enum FlightFilmSave {
-	FLIGHT_FILM_SAVE_NONE = 0,
-	FLIGHT_FILM_SAVE_STOP_KEY,
-	FLIGHT_FILM_SAVE_MISSION_END,
-} FlightFilmSave;
-
-static FlightFilmSave g_flightFilmSavePending;
-
-int Flight_ContinueFilmSave(void) {
-	if (g_flightFilmSavePending == FLIGHT_FILM_SAVE_NONE) {
-		return 0;
-	}
-
-	FlightFilm_SaveTempRecordingWithPrompt();
-	if (XwaFlightModal_IsActive()) {
-		return 1;
-	}
-
-	Music_ResumeIfInitialized();
-	Time_GetFrameDelta();
-	if (g_flightFilmSavePending == FLIGHT_FILM_SAVE_STOP_KEY) {
-		g_actionKey = KEY_NONE;
-		sub_4D4640();
-	}
-	g_flightFilmSavePending = FLIGHT_FILM_SAVE_NONE;
-	return 1;
-}
-
-int Flight_IsFilmSavePending(void) { return g_flightFilmSavePending != FLIGHT_FILM_SAVE_NONE; }
-
-static void Flight_BeginFilmSave(FlightFilmSave save) {
-	g_flightFilmSavePending = save;
-	(void)Flight_ContinueFilmSave();
-}
-#endif
-
 // FUNCTION: XWA 0x5117F0
 // Decide whether the flight loop should continue, return to the hangar, restart/debrief,
 // or save a recorded film, based on film playback/record state, end-of-mission flags, and
@@ -7996,8 +6384,8 @@ int Flight_CheckMissionEndAndExitRequest(void) {
 				Sound_StopAllInstances();
 				Music_PauseIfInitialized();
 #ifdef XWA_MODERN
-				Flight_BeginFilmSave(FLIGHT_FILM_SAVE_MISSION_END);
-				if (Flight_IsFilmSavePending()) {
+				XwaFlightDialogs_BeginFilmSave(XWA_FLIGHT_FILM_SAVE_MISSION_END);
+				if (XwaFlightDialogs_IsFilmSavePending()) {
 					return 0;
 				}
 #else
@@ -8380,56 +6768,6 @@ void Flight_UpdateTimers(void) {
 	}
 }
 
-#ifdef XWA_MODERN
-/* A throttle flick moves a third of the range, silently, or snaps to the
- * game's own presets, optionally showing their message. The input side picks
- * which key to send, so replays and multiplayer stay deterministic. */
-static __inline void FlightAction_MoveThrottleThird(unsigned int playerIdx, CraftData* craft, int up) {
-	uint16_t oldSpeed = craft->throttleSpeed;
-
-	craft->throttleSpeed = (uint16_t)(craft->throttleSpeed + (up ? 21845 : -21845));
-	if (up ? craft->throttleSpeed < oldSpeed : craft->throttleSpeed > oldSpeed) {
-		craft->throttleSpeed = up ? 0xffffu : 0;
-	}
-	fsfx_PlaySound(68, 0xffffu, playerIdx);
-}
-
-static __inline void FlightAction_SnapThrottlePreset(unsigned int playerIdx, CraftData* craft, int up,
-													 int showMessage) {
-	static const uint16_t presets[] = { 0, 21845, 43690, 0xffffu };
-	int i;
-
-	if (up) {
-		for (i = 0; i < 4 && craft->throttleSpeed >= presets[i]; ++i)
-			;
-		if (i < 4)
-			craft->throttleSpeed = presets[i];
-	} else {
-		for (i = 3; i >= 0 && craft->throttleSpeed <= presets[i]; --i)
-			;
-		if (i >= 0)
-			craft->throttleSpeed = presets[i];
-	}
-	fsfx_PlaySound(68, 0xffffu, playerIdx);
-	if (!showMessage)
-		return;
-	switch (craft->throttleSpeed) {
-		case 0:
-			msg_emitInFlightMessage(MSG_ENGINE_NO, (int)playerIdx);
-			break;
-		case 21845:
-			msg_emitInFlightMessage(MSG_ENGINE_13, (int)playerIdx);
-			break;
-		case 43690:
-			msg_emitInFlightMessage(MSG_ENGINE_23, (int)playerIdx);
-			break;
-		default:
-			msg_emitInFlightMessage(MSG_ENGINE_FULL, (int)playerIdx);
-			break;
-	}
-}
-#endif
-
 /* A craft that uses its decoy beam (type 3) can't be targeted. */
 #define PLAYER_CRAFT_IS_DECOYED(objIdx)                                                                      \
 	((objIdx) != 0xffffu && (objIdx) < g_activeRegionCraftObjectSlotEnd &&                                   \
@@ -8763,27 +7101,27 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 			case KEY_THROTTLE_STEP_UP:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_MoveThrottleThird(playerIdx, craft, 1);
+					XwaThrottleSteps_MoveThird(playerIdx, craft, 1);
 				break;
 			case KEY_THROTTLE_STEP_DOWN:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_MoveThrottleThird(playerIdx, craft, 0);
+					XwaThrottleSteps_MoveThird(playerIdx, craft, 0);
 				break;
 			case KEY_THROTTLE_PRESET_UP:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(playerIdx, craft, 1, 1);
+					XwaThrottleSteps_SnapPreset(playerIdx, craft, 1, 1);
 				break;
 			case KEY_THROTTLE_PRESET_DOWN:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(playerIdx, craft, 0, 1);
+					XwaThrottleSteps_SnapPreset(playerIdx, craft, 0, 1);
 				break;
 			case KEY_THROTTLE_PRESET_SILENT_UP:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(playerIdx, craft, 1, 0);
+					XwaThrottleSteps_SnapPreset(playerIdx, craft, 1, 0);
 				break;
 			case KEY_THROTTLE_PRESET_SILENT_DOWN:
 				if (!g_players[playerIdx].hasCheckpointFlag)
-					FlightAction_SnapThrottlePreset(playerIdx, craft, 0, 0);
+					XwaThrottleSteps_SnapPreset(playerIdx, craft, 0, 0);
 				break;
 #endif
 			case KEY_SHIFT_F11:
@@ -11665,7 +10003,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						Sound_StopAllInstances();
 						Music_PauseIfInitialized();
 #ifdef XWA_MODERN
-						Flight_BeginFilmSave(FLIGHT_FILM_SAVE_STOP_KEY);
+						XwaFlightDialogs_BeginFilmSave(XWA_FLIGHT_FILM_SAVE_STOP_KEY);
 #else
 						filmName = FlightFilm_RunNamePrompt();
 						if (filmName != NULL && filmName[0] != '\0') {
@@ -11750,116 +10088,6 @@ void FlightInput_ApplyDeadzone(void) {
 
 #ifndef XWA_MODERN
 int Console_HandleKey(uint16_t key, unsigned int playerIdx);
-#endif
-
-#ifdef XWA_MODERN
-/* The options dialog stays open over several frames in the modern build. These
-   functions open it, and finish its work once the player closes it. */
-static GameConfig g_flightOptionsModalOldConfig;
-static unsigned int g_flightOptionsModalPlayerIdx;
-static int g_flightOptionsModalPending;
-
-static int Flight_ModernOpenOptions(unsigned int playerIdx) {
-	int exitToFrontend;
-
-	if (!g_flightOptionsModalPending) {
-		if (g_flightPlayerCount != 1) {
-			return 0;
-		}
-		if (g_filmPlaybackMode || g_filmRecording) {
-			g_actionKey = KEY_NONE;
-			if (g_filmPlaybackMode != 2 && g_filmRecording) {
-				msg_emitInFlightMessage(MSG_FILM_NO_OPTIONS, (int)playerIdx);
-				fsfx_PlaySound(63, 0xffffu, playerIdx);
-			}
-			return 0;
-		}
-
-		g_inputTimestamp += Time_GetFrameDelta();
-		Sound_StopAllInstances();
-		g_flightOptionsModalOldConfig = g_gameConfig;
-		g_flightOptionsModalPlayerIdx = playerIdx;
-		g_flightOptionsModalPending = 1;
-		g_actionKey = KEY_NONE;
-	}
-
-	exitToFrontend = FlightDisplay_RunRestrictedOptionsModal();
-	if (XwaFlightModal_IsActive()) {
-		g_actionKey = KEY_NONE;
-		return 1;
-	}
-
-	g_flightOptionsModalPending = 0;
-	Flight_ApplyConfigToRuntime(&g_flightOptionsModalOldConfig, &g_gameConfig);
-	Time_GetFrameDelta();
-	if (!exitToFrontend) {
-		msg_emitInFlightMessage(MSG_MISSION_RESUMED, (int)g_flightOptionsModalPlayerIdx);
-	}
-	g_actionKey = KEY_NONE;
-	sub_4D4640();
-
-	if (exitToFrontend) {
-		g_flightReturnToFrontendRequested = 1;
-		Player_EndFlightParticipation((int)g_flightOptionsModalPlayerIdx);
-		if (g_flightOptionsModalPlayerIdx != (unsigned int)g_localPlayer) {
-			msg_addMessagePtr(0, NetSession_GetPlayerName((int)g_flightOptionsModalPlayerIdx));
-			msg_emitInFlightMessage(MSG_PLAYER_QUIT, g_localPlayer);
-		}
-		if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START &&
-			g_pilotData.numHumanPlayersLastMission == 1) {
-			int playerIff = (uint16_t)g_players[g_flightOptionsModalPlayerIdx].playerIff;
-			if (g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] != 1) {
-				g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][playerIff] -= 2000;
-			}
-		}
-	} else if (!g_useHardware3D) {
-		Hud_RedrawSoftwareHudFrame();
-	}
-
-	return 0;
-}
-
-int Flight_ContinueOptionsModal(void) {
-	if (!g_flightOptionsModalPending) {
-		return 0;
-	}
-
-	(void)Flight_ModernOpenOptions(g_flightOptionsModalPlayerIdx);
-	return 1;
-}
-
-static __inline int Flight_ModernScaleLegacyPerAdvanceValue(int value) {
-	if (!XwaModernFlightTiming_IsHighRate()) {
-		return value;
-	}
-	return value * (uint16_t)g_elapsedTicks / 8;
-}
-
-static __inline int Flight_ModernScaleMapCameraStep(int value, unsigned int playerIdx, int direction) {
-	ModernMapCameraStepRemainder* state;
-	int numerator;
-	int scaled;
-
-	if (!XwaModernFlightTiming_IsHighRate()) {
-		g_modernMapCameraStepRemainders[playerIdx].numerator = 0;
-		g_modernMapCameraStepRemainders[playerIdx].direction = 0;
-		return value;
-	}
-	state = &g_modernMapCameraStepRemainders[playerIdx];
-	if (state->direction != direction) {
-		state->numerator = 0;
-		state->direction = direction;
-	}
-	numerator = value * (uint16_t)g_elapsedTicks + state->numerator;
-	scaled = numerator / 8;
-	state->numerator = numerator % 8;
-	return scaled;
-}
-
-static __inline void Flight_ModernResetMapCameraStep(unsigned int playerIdx) {
-	g_modernMapCameraStepRemainders[playerIdx].numerator = 0;
-	g_modernMapCameraStepRemainders[playerIdx].direction = 0;
-}
 #endif
 
 // FUNCTION: XWA 0x4F9320
@@ -11968,8 +10196,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 
 	if (playerIdx == (unsigned int)g_localPlayer && !g_flightSimSideEffectsSuppressed) {
 #ifdef XWA_MODERN
-		if (g_flightOptionsModalPending || XwaFlightModal_IsActive()) {
-			if (Flight_ModernOpenOptions(playerIdx)) {
+		if (XwaFlightDialogs_IsFlightOptionsPending() || XwaFlightModal_IsActive()) {
+			if (XwaFlightDialogs_RunFlightOptions(playerIdx)) {
 				return;
 			}
 		} else
@@ -11977,7 +10205,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			switch (g_currentActionKey) {
 				case KEY_ESCAPE:
 #ifdef XWA_MODERN
-					if (Flight_ModernOpenOptions(playerIdx)) {
+					if (XwaFlightDialogs_RunFlightOptions(playerIdx)) {
 						return;
 					}
 #else
@@ -12162,30 +10390,28 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			g_players[playerIdx].cockpitLookAvailable && g_flightPlayerCount == 1) {
 			if (FLIGHT_LOOK_HELD(0x4b, XWA_INPUT_LOOK_LEFT) || g_currentActionKey == KEY_PAD_4) {
 #ifdef XWA_MODERN
-				g_players[playerIdx].lookYawOffset -= (int16_t)Flight_ModernScaleLegacyPerAdvanceValue(1200);
+				g_players[playerIdx].lookYawOffset -= (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
 #else
 				g_players[playerIdx].lookYawOffset -= 1200;
 #endif
 			}
 			if (FLIGHT_LOOK_HELD(0x4d, XWA_INPUT_LOOK_RIGHT) || g_currentActionKey == KEY_PAD_6) {
 #ifdef XWA_MODERN
-				g_players[playerIdx].lookYawOffset += (int16_t)Flight_ModernScaleLegacyPerAdvanceValue(1200);
+				g_players[playerIdx].lookYawOffset += (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
 #else
 				g_players[playerIdx].lookYawOffset += 1200;
 #endif
 			}
 			if (FLIGHT_LOOK_HELD(0x48, XWA_INPUT_LOOK_UP) || g_currentActionKey == KEY_PAD_8) {
 #ifdef XWA_MODERN
-				g_players[playerIdx].lookPitchOffset +=
-					(int16_t)Flight_ModernScaleLegacyPerAdvanceValue(1200);
+				g_players[playerIdx].lookPitchOffset += (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
 #else
 				g_players[playerIdx].lookPitchOffset += 1200;
 #endif
 			}
 			if (FLIGHT_LOOK_HELD(0x50, XWA_INPUT_LOOK_DOWN) || g_currentActionKey == KEY_PAD_2) {
 #ifdef XWA_MODERN
-				g_players[playerIdx].lookPitchOffset -=
-					(int16_t)Flight_ModernScaleLegacyPerAdvanceValue(1200);
+				g_players[playerIdx].lookPitchOffset -= (int16_t)XwaHighRateMotion_ScaleAdvanceValue(1200);
 #else
 				g_players[playerIdx].lookPitchOffset -= 1200;
 #endif
@@ -12654,7 +10880,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 					g_players[playerIdx].viewState.cameraDistanceStep =
 						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep -
-								   Flight_ModernScaleMapCameraStep(
+								   XwaHighRateMotion_ScaleMapCameraStep(
 									   (g_players[playerIdx].viewState.cameraDistanceStep >> 3) + 32,
 									   playerIdx, -1));
 #else
@@ -12665,13 +10891,13 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				} else {
 					g_players[playerIdx].viewState.cameraDistanceStep = 32;
 #ifdef XWA_MODERN
-					Flight_ModernResetMapCameraStep(playerIdx);
+					XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 				}
 			} else {
 				if (g_players[playerIdx].mapCameraState > 1u) {
 #ifdef XWA_MODERN
-					Flight_ModernResetMapCameraStep(playerIdx);
+					XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 					if ((g_players[playerIdx].viewState.savedTargetZ & ~1) > 57344) {
 						g_players[playerIdx].viewState.cameraDistanceStep = 28672;
@@ -12685,7 +10911,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				} else if (g_players[playerIdx].mapCameraState == 1) {
 					if (g_players[playerIdx].viewState.cameraFocusObjIdx != 0xffff) {
 #ifdef XWA_MODERN
-						Flight_ModernResetMapCameraStep(playerIdx);
+						XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 						if ((g_players[playerIdx].viewState.cameraDistance & ~1) > 57344) {
 							g_players[playerIdx].viewState.cameraDistanceStep = 28672;
@@ -12698,7 +10924,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						}
 					} else if (g_players[playerIdx].viewState.aimTargetIdx != 0xffff) {
 #ifdef XWA_MODERN
-						Flight_ModernResetMapCameraStep(playerIdx);
+						XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 						int dist = collide_roughdistance3d(
 							g_objectTable[g_players[playerIdx].viewState.aimTargetIdx].world_x -
@@ -12719,7 +10945,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 						g_players[playerIdx].viewState.cameraDistanceStep =
 							(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
-									   Flight_ModernScaleMapCameraStep(
+									   XwaHighRateMotion_ScaleMapCameraStep(
 										   ((uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
 													   32) >>
 											3) +
@@ -12734,7 +10960,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 						if (g_players[playerIdx].viewState.cameraDistanceStep > 0x4000u) {
 							g_players[playerIdx].viewState.cameraDistanceStep = 0x4000;
 #ifdef XWA_MODERN
-							Flight_ModernResetMapCameraStep(playerIdx);
+							XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 						}
 					}
@@ -12742,7 +10968,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 					g_players[playerIdx].viewState.cameraDistanceStep =
 						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep +
-								   Flight_ModernScaleMapCameraStep(32, playerIdx, 1));
+								   XwaHighRateMotion_ScaleMapCameraStep(32, playerIdx, 1));
 #else
 					g_players[playerIdx].viewState.cameraDistanceStep =
 						(uint16_t)(g_players[playerIdx].viewState.cameraDistanceStep + 32);
@@ -12750,7 +10976,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 					if (g_players[playerIdx].viewState.cameraDistanceStep > 0x400u) {
 						g_players[playerIdx].viewState.cameraDistanceStep = 0x400;
 #ifdef XWA_MODERN
-						Flight_ModernResetMapCameraStep(playerIdx);
+						XwaHighRateMotion_ResetMapCameraStep(playerIdx);
 #endif
 					}
 				}
@@ -13194,68 +11420,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				int16_t limitA;
 				int16_t limitB;
 #ifdef XWA_MODERN
-				double accumA;
-				double accumB;
-				double integrationScale;
-				ModernTurretAngleRemainder* angleRemainder;
-
-				if (XwaModernFlightTiming_IsHighRate()) {
-					integrationScale = (double)(uint16_t)g_elapsedTicks / 8.0;
-					accumA = craft->turretAim.aimAccumA[seatIdx] +
-							 ((double)g_players[playerIdx].smoothedInputPitch * 0.1 -
-							  craft->turretAim.aimAccumA[seatIdx] * 0.25) *
-								 integrationScale;
-					accumB = craft->turretAim.aimAccumB[seatIdx] +
-							 ((double)g_players[playerIdx].smoothedInputYaw * 0.1 -
-							  craft->turretAim.aimAccumB[seatIdx] * 0.25) *
-								 integrationScale;
-				} else {
-					integrationScale = 1.0;
-					accumA = (double)g_players[playerIdx].smoothedInputPitch * 0.1 -
-							 craft->turretAim.aimAccumA[seatIdx] * 0.25 + craft->turretAim.aimAccumA[seatIdx];
-					accumB = (double)g_players[playerIdx].smoothedInputYaw * 0.1 -
-							 craft->turretAim.aimAccumB[seatIdx] * 0.25 + craft->turretAim.aimAccumB[seatIdx];
-				}
-				angleRemainder = &g_modernTurretAngleRemainders[playerIdx][seatIdx];
-				if (!angleRemainder->initialized ||
-					angleRemainder->objectIdx != g_players[playerIdx].objectIndex ||
-					angleRemainder->objectSignature !=
-						g_objectTable[g_players[playerIdx].objectIndex].objectSignature) {
-					angleRemainder->objectIdx = (uint16_t)g_players[playerIdx].objectIndex;
-					angleRemainder->objectSignature =
-						g_objectTable[g_players[playerIdx].objectIndex].objectSignature;
-					angleRemainder->initialized = 1;
-					angleRemainder->axisA = 0.0;
-					angleRemainder->axisB = 0.0;
-				}
-				craft->turretAim.aimAccumA[seatIdx] = (float)accumA;
-				{
-					double angleStep = accumA * integrationScale;
-					int angleDelta;
-					if (XwaModernFlightTiming_IsHighRate()) {
-						angleStep += angleRemainder->axisA;
-					} else {
-						angleRemainder->axisA = 0.0;
-					}
-					angleDelta = (int)angleStep;
-					angleRemainder->axisA = angleStep - angleDelta;
-					craft->turretAim.aimAngleA[seatIdx] =
-						(Q16Angle)(craft->turretAim.aimAngleA[seatIdx] + angleDelta);
-				}
-				craft->turretAim.aimAccumB[seatIdx] = (float)accumB;
-				{
-					double angleStep = accumB * integrationScale;
-					int angleDelta;
-					if (XwaModernFlightTiming_IsHighRate()) {
-						angleStep += angleRemainder->axisB;
-					} else {
-						angleRemainder->axisB = 0.0;
-					}
-					angleDelta = (int)angleStep;
-					angleRemainder->axisB = angleStep - angleDelta;
-					craft->turretAim.aimAngleB[seatIdx] =
-						(Q16Angle)(craft->turretAim.aimAngleB[seatIdx] + angleDelta);
-				}
+				XwaHighRateMotion_UpdateTurretAim(playerIdx, seatIdx, craft);
 #else
 				{
 					double accum = g_players[playerIdx].smoothedInputPitch * 0.1f -
@@ -13281,33 +11446,22 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 				limitB = (int16_t)XwaGunnerSeats_Value(
 					g_objectTable[g_players[playerIdx].objectIndex].objectType, seatIdx,
 					XWA_GUNNER_SEAT_AIM_LIMIT_B, g_modelDefs[(uint16_t)modelIndex].turretAimLimitB[seatIdx]);
+				XwaHighRateMotion_LimitTurretAim(playerIdx, seatIdx, craft, limitA, limitB);
 #else
 				limitA = g_modelDefs[(uint16_t)modelIndex].turretAimLimitA[seatIdx];
 				limitB = g_modelDefs[(uint16_t)modelIndex].turretAimLimitB[seatIdx];
 #endif
 				if ((int16_t)craft->turretAim.aimAngleA[seatIdx] > limitA) {
 					craft->turretAim.aimAngleA[seatIdx] = (uint16_t)limitA;
-#ifdef XWA_MODERN
-					angleRemainder->axisA = 0.0;
-#endif
 				}
 				if ((int16_t)craft->turretAim.aimAngleA[seatIdx] < -limitA) {
 					craft->turretAim.aimAngleA[seatIdx] = (uint16_t)-limitA;
-#ifdef XWA_MODERN
-					angleRemainder->axisA = 0.0;
-#endif
 				}
 				if ((int16_t)craft->turretAim.aimAngleB[seatIdx] > limitB) {
 					craft->turretAim.aimAngleB[seatIdx] = (uint16_t)limitB;
-#ifdef XWA_MODERN
-					angleRemainder->axisB = 0.0;
-#endif
 				}
 				if ((int16_t)craft->turretAim.aimAngleB[seatIdx] < -limitB) {
 					craft->turretAim.aimAngleB[seatIdx] = (uint16_t)-limitB;
-#ifdef XWA_MODERN
-					angleRemainder->axisB = 0.0;
-#endif
 				}
 				g_players[playerIdx].smoothedInputYaw = 0;
 				g_players[playerIdx].smoothedInputPitch = 0;

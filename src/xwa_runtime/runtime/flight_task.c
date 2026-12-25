@@ -59,6 +59,8 @@
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/object_limits.h"
 #include "xwa_runtime/render/render_state_presets.h"
+#include "xwa_runtime/runtime/flight_dialogs.h"
+#include "xwa_runtime/timing/high_rate_motion.h"
 #include "xwa_runtime/timing/host_clock.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
@@ -1019,7 +1021,7 @@ static int XwaFlightTask_RunSinglePlayerFrame(void) {
 	missionEndPending = Flight_CheckMissionEndAndExitRequest();
 	/* The mission ended during a recording, and the film name prompt is open.
 	   The check runs again once it closes. */
-	if (Flight_IsFilmSavePending()) {
+	if (XwaFlightDialogs_IsFilmSavePending()) {
 		return 1;
 	}
 	if (XwaFlightTask_EnterRequestedHangarReady(XWA_FLIGHT_TASK_HANGAR_CONTINUE_FLIGHT)) {
@@ -1469,7 +1471,8 @@ static void XwaFlightTask_TickPhases(int now) {
 		return;
 	}
 	/* Modal continuations discard their elapsed host time; do not simulate on the completion frame. */
-	if (Flight_ContinueOptionsModal() || Hangar_ContinueOptionsModal() || Flight_ContinueFilmSave()) {
+	if (XwaFlightDialogs_ContinueFlightOptions() || XwaFlightDialogs_ContinueHangarOptions() ||
+		XwaFlightDialogs_ContinueFilmSave()) {
 		g_xwaFlightTaskNextWakeElapsedUs = nowUs + XWA_FLIGHT_FRAME_US;
 		return;
 	}
@@ -1710,7 +1713,7 @@ static void XwaFlightTask_TickPhases(int now) {
 					}
 				}
 				XwaModernFlightTiming_BeginSession(g_flightPlayerCount);
-				Flight_ModernResetHighRateIntegration();
+				XwaHighRateMotion_Reset();
 				/* Original flight starts from a zeroed mission clock before
 				   hangar entry captures its camera delay timestamps. */
 				g_gameTime = 0;
