@@ -3159,429 +3159,6 @@ enum {
 	MISSION_GLOBAL_TRIGGER_COUNT = 4,
 };
 
-static __inline uint8_t Mission_EvaluateGlobalGoalState(uint16_t teamIdx, uint16_t goalKind,
-														uint8_t triggerResults[MISSION_GLOBAL_TRIGGER_COUNT],
-														int16_t* hasRealTrigger) {
-	XwaGlobalGoal* goal;
-	uint8_t condition2;
-	uint8_t condition4;
-	uint16_t teamForPair12;
-	uint16_t teamForPair34;
-	int r0;
-	int r1;
-	int r2;
-	int r3;
-	uint8_t state12;
-	int state34;
-
-	goal = &g_missionGlobalGoals[teamIdx][goalKind];
-	condition2 = goal->triggerPairs[0].triggers[1].condition;
-	condition4 = goal->triggerPairs[1].triggers[1].condition;
-	{
-		uint16_t* currentCount;
-		uint16_t* totalCount;
-		uint8_t* triggerResult;
-		int triggersRemaining;
-
-		currentCount = g_missionFlightRuntimeState
-						   .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind];
-		totalCount = g_missionFlightRuntimeState
-						 .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind];
-		triggerResult = triggerResults;
-		triggersRemaining = MISSION_GLOBAL_TRIGGER_COUNT;
-		do {
-			*currentCount++ = 0;
-			*totalCount++ = 0;
-			if (goalKind == 0) {
-				*triggerResult = 0;
-			}
-			++triggerResult;
-		} while (--triggersRemaining != 0);
-	}
-
-	if ((goal->triggerPairs[0].triggers[0].condition == 10 ||
-		 goal->triggerPairs[0].triggers[0].condition == 0) &&
-		(condition2 == 10 || condition2 == 0) &&
-		(goal->triggerPairs[1].triggers[0].condition == 10 ||
-		 goal->triggerPairs[1].triggers[0].condition == 0) &&
-		(condition4 == 10 || condition4 == 0)) {
-		return 0;
-	}
-	*hasRealTrigger = 1;
-
-	teamForPair12 = teamIdx;
-	if (condition2 == 39 && goal->triggerPairs[0].triggers[1].variableType == TRIGVAR_TEAM) {
-		teamForPair12 = goal->triggerPairs[0].triggers[1].variable;
-	}
-	r0 = Mission_EvaluateCondition(&goal->triggerPairs[0].triggers[0], 0, (uint16_t)teamForPair12);
-	g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][0] =
-		g_missionConditionCurrentCount;
-	g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][0] =
-		g_missionConditionTotalCount;
-	if (goalKind == 0) {
-		triggerResults[0] = (uint8_t)r0;
-	}
-
-	if (condition2 != 39) {
-		r1 = Mission_EvaluateCondition(&goal->triggerPairs[0].triggers[1], 0, (uint16_t)teamForPair12);
-		g_missionFlightRuntimeState
-			.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][1] =
-			g_missionConditionCurrentCount;
-		g_missionFlightRuntimeState
-			.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][1] =
-			g_missionConditionTotalCount;
-	} else {
-		r1 = 0;
-	}
-	if (goalKind == 0) {
-		triggerResults[1] = (uint8_t)r1;
-	}
-
-	if (condition2 == 39) {
-		if ((r0 & 1) != 0) {
-			state12 = 1;
-		} else {
-			state12 = (r0 & 2) != 0 ? 2 : 4;
-		}
-	} else if (goal->triggerPairs[0].t1OrT2 == 1) {
-		if (((r0 | r1) & 1) != 0) {
-			state12 = 1;
-		} else {
-			state12 = ((r0 & r1) & 2) != 0 ? 2 : 4;
-		}
-	} else if (((r0 & r1) & 1) != 0) {
-		state12 = 1;
-	} else {
-		state12 = ((r0 | r1) & 2) != 0 ? 2 : 4;
-	}
-
-	teamForPair34 = teamIdx;
-	if (condition4 == 39 && goal->triggerPairs[1].triggers[1].variableType == TRIGVAR_TEAM) {
-		teamForPair34 = goal->triggerPairs[1].triggers[1].variable;
-	}
-	r2 = Mission_EvaluateCondition(&goal->triggerPairs[1].triggers[0], 0, (uint16_t)teamForPair34);
-	g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][2] =
-		g_missionConditionCurrentCount;
-	g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][2] =
-		g_missionConditionTotalCount;
-	if (goalKind == 0) {
-		triggerResults[2] = (uint8_t)r2;
-	}
-
-	if (condition4 != 39) {
-		r3 = Mission_EvaluateCondition(&goal->triggerPairs[1].triggers[1], 0, (uint16_t)teamForPair34);
-		g_missionFlightRuntimeState
-			.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][3] =
-			g_missionConditionCurrentCount;
-		g_missionFlightRuntimeState
-			.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][3] =
-			g_missionConditionTotalCount;
-	} else {
-		r3 = 0;
-	}
-	if (goalKind == 0) {
-		triggerResults[3] = (uint8_t)r3;
-	}
-
-	if (condition4 == 39) {
-		if ((r2 & 1) != 0) {
-			state34 = 1;
-		} else {
-			state34 = (r2 & 2) != 0 ? 2 : 4;
-		}
-	} else if (goal->triggerPairs[1].t1OrT2 == 1) {
-		if (((r2 | r3) & 1) != 0) {
-			state34 = 1;
-		} else {
-			state34 = ((r2 & r3) & 2) != 0 ? 2 : 4;
-		}
-	} else if (((r2 & r3) & 1) != 0) {
-		state34 = 1;
-	} else {
-		state34 = ((r2 | r3) & 2) != 0 ? 2 : 4;
-	}
-
-	if (goal->t12AndOrT34 == 1) {
-		if (((state12 | state34) & 1u) != 0) {
-			return 1;
-		}
-		return ((state12 & state34) & 2u) != 0 ? 2 : 4;
-	}
-
-	if (((state12 & state34) & 1u) != 0) {
-		return 1;
-	}
-	return ((state12 | state34) & 2u) != 0 ? 2 : 4;
-}
-
-static __inline int Mission_FindLastConnectedPlayerOnTeam(int teamIdx) {
-	int playerIdx;
-	int foundPlayer;
-
-	foundPlayer = -1;
-	for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-		if (g_players[playerIdx].connectedFlag && g_players[playerIdx].playerIff == teamIdx) {
-			foundPlayer = playerIdx;
-		}
-	}
-	return foundPlayer;
-}
-
-static __inline void Mission_HandlePrimaryGoalStatusChanged(int teamIdx, uint8_t newStatus,
-															int completedTeamCount,
-															int missionElapsedSeconds) {
-	if (newStatus == 1) {
-		int playerIdx;
-		int lastWinningPlayer;
-
-		g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[teamIdx] = missionElapsedSeconds;
-		if (g_flightPlayerCount == 1 && g_players[g_localPlayer].playerIff == teamIdx) {
-			g_players[g_localPlayer].missionStats.missionScore += 250;
-		}
-		g_missionFlightRuntimeState.globalPrimaryGoalStatus = 1;
-
-		lastWinningPlayer = Mission_FindLastConnectedPlayerOnTeam(teamIdx);
-		for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-			if (!g_players[playerIdx].connectedFlag) {
-				continue;
-			}
-
-			if (g_players[playerIdx].playerIff == teamIdx) {
-				int emitComplete;
-
-				g_players[playerIdx].missionStats.field18 = completedTeamCount;
-				g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
-				emitComplete = 1;
-				if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) {
-					emitComplete =
-						g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_SECONDARY] != 1;
-				}
-
-				if (emitComplete) {
-					msg_emitInFlightMessage(MSG_MISSION_COMPLETE, playerIdx);
-					if ((g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
-						 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) &&
-						g_flightPlayerCount > 1) {
-						g_msgArgTable[0] = (uint16_t)(completedTeamCount + 386);
-						msg_emitInFlightMessage(MSG_GENERAL_WIN, playerIdx);
-					}
-					if (playerIdx == g_localPlayer) {
-						uint16_t lineIdx;
-
-						for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
-							const char* message;
-
-							message = g_missionTeams[teamIdx].endOfMissionMessages[lineIdx];
-							if (message[0] != '\0') {
-								msg_addMessagePtr(0, message);
-								g_pendingHudMessageVoiceSfxId = (uint16_t)(260 + lineIdx);
-								if ((uint8_t)message[0] >= '1' && (uint8_t)message[0] <= '6') {
-									msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
-								} else {
-									msg_emitInFlightMessage(MSG_BLANK, playerIdx);
-								}
-								g_pendingHudMessageVoiceSfxId = 0;
-							}
-						}
-						g_playerFlightTransientTimers[g_localPlayer].missionSuccessMusicTimer = 2478;
-					}
-				} else if (teamIdx != 0) {
-					msg_emitInFlightMessage(MSG_REBEL_DRAWS, playerIdx);
-				} else {
-					msg_emitInFlightMessage(MSG_EMPIRE_DRAWS, playerIdx);
-				}
-			} else {
-				g_msgArgTable[1] = (uint16_t)(completedTeamCount + 386);
-				if ((g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
-					 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH ||
-					 g_missionHeader.body.missionType == XWA_MISSION_TYPE_SIMULATOR_1) &&
-					lastWinningPlayer != -1) {
-					msg_addMessagePtr(0, NetSession_GetPlayerName(lastWinningPlayer));
-					msg_emitInFlightMessage(MSG_OTHER_PLAYER_WIN, playerIdx);
-				}
-			}
-		}
-	} else {
-		unsigned int playerIdx;
-
-		for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-			if (g_players[playerIdx].connectedFlag && g_players[playerIdx].playerIff == teamIdx &&
-				g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_SECONDARY] != 1 &&
-				playerIdx == (unsigned int)g_localPlayer) {
-				g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
-				fsfx_PlaySound(61, 0xffffu, (unsigned int)playerIdx);
-				msg_emitInFlightMessage(MSG_MISSION_LOST, playerIdx);
-				msg_emitInFlightMessage(MSG_MISSION_IMPOSSIBLE, playerIdx);
-				{
-					uint16_t lineIdx;
-
-					for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
-						const char* message;
-
-						message = g_missionTeams[teamIdx].endOfMissionMessages[2 + lineIdx];
-						if (message[0] != '\0') {
-							msg_addMessagePtr(0, message);
-							g_pendingHudMessageVoiceSfxId = (uint16_t)(262 + lineIdx);
-							if ((uint8_t)message[0] >= '1' && (uint8_t)message[0] <= '6') {
-								msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
-							} else {
-								msg_emitInFlightMessage(MSG_BLANK, playerIdx);
-							}
-							g_pendingHudMessageVoiceSfxId = 0;
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-static __inline void Mission_HandleSecondaryGoalComplete(int teamIdx) {
-	unsigned int playerIdx;
-
-	for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-		if (!g_players[playerIdx].connectedFlag || g_players[playerIdx].playerIff != teamIdx ||
-			g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] == 2 ||
-			playerIdx != (unsigned int)g_localPlayer) {
-			continue;
-		}
-
-		{
-			int emitLoss;
-
-			emitLoss = 1;
-			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) {
-				emitLoss = g_missionFlightRuntimeState.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] != 1;
-			}
-			if (emitLoss) {
-				g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
-				fsfx_PlaySound(61, 0xffffu, (unsigned int)playerIdx);
-				msg_emitInFlightMessage(MSG_MISSION_LOST, playerIdx);
-				msg_emitInFlightMessage(MSG_MISSION_IMPOSSIBLE, playerIdx);
-				{
-					uint16_t lineIdx;
-
-					for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
-						const char* message;
-
-						message = g_missionTeams[teamIdx].endOfMissionMessages[2 + lineIdx];
-						if (message[0] != '\0') {
-							msg_addMessagePtr(0, message);
-							g_pendingHudMessageVoiceSfxId = (uint16_t)(262 + lineIdx);
-							if ((uint8_t)message[0] >= '1' && (uint8_t)message[0] <= '6') {
-								msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
-							} else {
-								msg_emitInFlightMessage(MSG_BLANK, playerIdx);
-							}
-							g_pendingHudMessageVoiceSfxId = 0;
-						}
-					}
-				}
-			} else if (teamIdx != 0) {
-				msg_emitInFlightMessage(MSG_REBEL_LOST_WIN, playerIdx);
-			} else {
-				msg_emitInFlightMessage(MSG_EMPIRE_LOST_WIN, playerIdx);
-			}
-			g_playerFlightTransientTimers[g_localPlayer].missionLossMusicTimer = 2478;
-		}
-	}
-}
-
-static __inline void Mission_HandleBonusGoalComplete(int teamIdx) {
-	int playerIdx;
-
-	for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-		if (g_players[playerIdx].connectedFlag && g_players[playerIdx].playerIff == teamIdx &&
-			playerIdx == g_localPlayer) {
-			g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
-			{
-				uint16_t lineIdx;
-
-				for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
-					const char* message;
-
-					message = g_missionTeams[teamIdx].endOfMissionMessages[4 + lineIdx];
-					if (message[0] != '\0') {
-						msg_addMessagePtr(0, message);
-						g_pendingHudMessageVoiceSfxId = (uint16_t)(264 + lineIdx);
-						if ((uint8_t)message[0] >= '1' && (uint8_t)message[0] <= '6') {
-							msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
-						} else {
-							msg_emitInFlightMessage(MSG_BLANK, playerIdx);
-						}
-						g_pendingHudMessageVoiceSfxId = 0;
-					}
-				}
-			}
-		}
-	}
-}
-
-static __inline uint8_t Mission_ComputeTeamActiveGoalSequence(uint16_t teamIdx,
-															  const uint8_t primaryTriggerResults[4]) {
-	uint8_t sequence;
-	char sequenceOpen;
-
-	sequence = 1;
-	sequenceOpen = 1;
-	while (sequence < 7u) {
-		int16_t sequenceHasSuccess;
-		uint16_t triggerIdx;
-		int fgIdx;
-		uint8_t globalActiveSequence;
-
-		sequenceHasSuccess = 0;
-		globalActiveSequence = g_missionGlobalGoals[teamIdx][0].activeSequence;
-		if (globalActiveSequence == sequence) {
-			for (triggerIdx = 0; triggerIdx < 4; ++triggerIdx) {
-				uint8_t result;
-
-				result = primaryTriggerResults[triggerIdx];
-				if (result == 1) {
-					sequenceHasSuccess = 1;
-				} else if (result != 0) {
-					sequenceOpen = 0;
-					break;
-				}
-			}
-		}
-
-		if (sequenceOpen) {
-			for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
-				uint16_t goalIdx;
-
-				for (goalIdx = 0; goalIdx < MISSION_FG_GOAL_COUNT; ++goalIdx) {
-					XwaFlightGroupGoalPayload* goal;
-					uint8_t state;
-
-					goal = &g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload;
-					if (goal->enabledForTeam[teamIdx] == 0 || goal->argument != 0 ||
-						goal->activeSequence != sequence) {
-						continue;
-					}
-
-					state = g_missionFgStats[fgIdx].goalState[8 * teamIdx + goalIdx];
-					if (state == 1) {
-						sequenceHasSuccess = 1;
-					} else if (state != 0) {
-						sequenceOpen = 0;
-					}
-				}
-			}
-		}
-
-		if (!sequenceHasSuccess) {
-			sequenceOpen = 0;
-		}
-		if (!sequenceOpen) {
-			break;
-		}
-		++sequence;
-	}
-
-	return sequence;
-}
-
 // FUNCTION: XWA 0x4D4760
 void Mission_UpdateLogic(void) {
 	uint16_t messageIdx;
@@ -3730,80 +3307,223 @@ void Mission_UpdateLogic(void) {
 			uint16_t goalKind;
 
 			for (teamIdx = 0; teamIdx < MISSION_TEAM_COUNT; ++teamIdx) {
+				uint8_t sequence;
+				char sequenceOpen;
+
 				for (goalKind = 0; goalKind < MISSION_GLOBAL_GOAL_KIND_COUNT; ++goalKind) {
 					int16_t globalState;
 					int16_t aggregateState;
 					int16_t sawSuccess;
 
-					sawSuccess = 0;
-					globalState = Mission_EvaluateGlobalGoalState((uint16_t)teamIdx, (uint16_t)goalKind,
-																  primaryTriggerResults, &sawSuccess);
-					aggregateState = goalKind != 1;
+					XwaGlobalGoal* goal;
+					uint8_t condition2;
+					uint8_t condition4;
+					int triggerIdx;
+					uint16_t fgIdx;
+					int goalIdx;
+					uint8_t oldStatus;
 
-					if (goalKind == 1) {
+					aggregateState = goalKind != 1;
+					sawSuccess = 0;
+					goal = &g_missionGlobalGoals[teamIdx][goalKind];
+					condition2 = goal->triggerPairs[0].triggers[1].condition;
+					condition4 = goal->triggerPairs[1].triggers[1].condition;
+					for (triggerIdx = 0; triggerIdx < MISSION_GLOBAL_TRIGGER_COUNT; ++triggerIdx) {
+						g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT]
+																		   [teamIdx][goalKind][triggerIdx] =
+							0;
+						g_missionFlightRuntimeState.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
+																		   [teamIdx][goalKind][triggerIdx] =
+							0;
+						if (goalKind == 0) {
+							primaryTriggerResults[triggerIdx] = 0;
+						}
+					}
+
+					if ((goal->triggerPairs[0].triggers[0].condition == 10 ||
+						 goal->triggerPairs[0].triggers[0].condition == 0) &&
+						(condition2 == 10 || condition2 == 0) &&
+						(goal->triggerPairs[1].triggers[0].condition == 10 ||
+						 goal->triggerPairs[1].triggers[0].condition == 0) &&
+						(condition4 == 10 || condition4 == 0)) {
+						globalState = 0;
+					} else {
+						int teamOrVar12;
+						int teamOrVar34;
+						int result1;
+						int result2;
+						int result3;
+						int result4;
+						uint8_t state12;
+						uint8_t state34;
+
+						sawSuccess = 1;
+						teamOrVar12 = teamIdx;
+						if (condition2 == 39 &&
+							goal->triggerPairs[0].triggers[1].variableType == TRIGVAR_TEAM) {
+							teamOrVar12 = goal->triggerPairs[0].triggers[1].variable;
+						}
+						result1 = Mission_EvaluateCondition(&goal->triggerPairs[0].triggers[0], 0,
+															(uint16_t)teamOrVar12);
+						if (goalKind == 0) {
+							primaryTriggerResults[0] = result1;
+						}
+						g_missionFlightRuntimeState
+							.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][0] =
+							g_missionConditionCurrentCount;
+						g_missionFlightRuntimeState
+							.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][0] =
+							g_missionConditionTotalCount;
+						if (condition2 != 39) {
+							result2 = Mission_EvaluateCondition(&goal->triggerPairs[0].triggers[1], 0,
+																(uint16_t)teamOrVar12);
+							g_missionFlightRuntimeState
+								.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][1] =
+								g_missionConditionCurrentCount;
+							g_missionFlightRuntimeState
+								.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][1] =
+								g_missionConditionTotalCount;
+						} else {
+							result2 = 0;
+						}
+						if (goalKind == 0) {
+							primaryTriggerResults[1] = result2;
+						}
+
+						if (condition2 == 39) {
+							if ((result1 & 1) != 0) {
+								state12 = 1;
+							} else {
+								state12 = (result1 & 2) != 0 ? 2 : 4;
+							}
+						} else if (goal->triggerPairs[0].t1OrT2 == 1) {
+							if (((result2 | result1) & 1) != 0) {
+								state12 = 1;
+							} else {
+								state12 = ((result2 & result1) & 2) != 0 ? 2 : 4;
+							}
+						} else {
+							if (((result2 & result1) & 1) != 0) {
+								state12 = 1;
+							} else {
+								state12 = ((result2 | result1) & 2) != 0 ? 2 : 4;
+							}
+						}
+
+						teamOrVar34 = teamIdx;
+						if (condition4 == 39 &&
+							goal->triggerPairs[1].triggers[1].variableType == TRIGVAR_TEAM) {
+							teamOrVar34 = goal->triggerPairs[1].triggers[1].variable;
+						}
+						result3 = Mission_EvaluateCondition(&goal->triggerPairs[1].triggers[0], 0,
+															(uint16_t)teamOrVar34);
+						if (goalKind == 0) {
+							primaryTriggerResults[2] = result3;
+						}
+						g_missionFlightRuntimeState
+							.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][2] =
+							g_missionConditionCurrentCount;
+						g_missionFlightRuntimeState
+							.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][2] =
+							g_missionConditionTotalCount;
+						if (condition4 != 39) {
+							result4 = Mission_EvaluateCondition(&goal->triggerPairs[1].triggers[1], 0,
+																(uint16_t)teamOrVar34);
+							g_missionFlightRuntimeState
+								.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][teamIdx][goalKind][3] =
+								g_missionConditionCurrentCount;
+							g_missionFlightRuntimeState
+								.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][teamIdx][goalKind][3] =
+								g_missionConditionTotalCount;
+						} else {
+							result4 = 0;
+						}
+						if (goalKind == 0) {
+							primaryTriggerResults[3] = result4;
+						}
+
+						/* DEVIATION: here the original writes the result to state12 and leaves
+						   state34 unset. No mission of the game has condition 39 in
+						   trigger 4 of a global goal. */
+						if (condition4 == 39) {
+							if ((result3 & 1) != 0) {
+								state34 = 1;
+							} else {
+								state34 = (result3 & 2) != 0 ? 2 : 4;
+							}
+						} else if (goal->triggerPairs[1].t1OrT2 == 1) {
+							if (((result4 | result3) & 1) != 0) {
+								state34 = 1;
+							} else {
+								state34 = ((result4 & result3) & 2) != 0 ? 2 : 4;
+							}
+						} else {
+							if (((result4 & result3) & 1) != 0) {
+								state34 = 1;
+							} else {
+								state34 = ((result4 | result3) & 2) != 0 ? 2 : 4;
+							}
+						}
+
+						if (goal->t12AndOrT34 == 1) {
+							if (((state34 | state12) & 1) != 0) {
+								globalState = 1;
+							} else {
+								globalState = ((state34 & state12) & 2) != 0 ? 2 : 4;
+							}
+						} else {
+							if (((state34 & state12) & 1) != 0) {
+								globalState = 1;
+							} else {
+								globalState = ((state34 | state12) & 2) != 0 ? 2 : 4;
+							}
+						}
+					}
+
+					if (goalKind != 1) {
 						if (globalState == 1) {
-							aggregateState = 1;
 							sawSuccess = 1;
 							if (g_missionFlightRuntimeState.teamGlobalGoalState[teamIdx][goalKind] != 1) {
 								g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][teamIdx] +=
 									250 * (int)g_missionGlobalGoals[teamIdx][goalKind].rawPoints;
 							}
+						} else if (globalState == 2) {
+							aggregateState = 2;
+						} else if (globalState == 4) {
+							aggregateState = 0;
 						}
-					} else {
-						switch (globalState) {
-							case 1:
-								sawSuccess = 1;
-								if (g_missionFlightRuntimeState.teamGlobalGoalState[teamIdx][goalKind] != 1) {
-									g_missionFlightRuntimeState
-										.teamScores[TEAM_SCORE_BONUS_TENTHS][teamIdx] +=
-										250 * (int)g_missionGlobalGoals[teamIdx][goalKind].rawPoints;
-								}
-								break;
-							case 2:
-								aggregateState = 2;
-								break;
-							case 4:
-								aggregateState = 0;
-								break;
+					} else if (globalState == 1) {
+						aggregateState = 1;
+						sawSuccess = 1;
+						if (g_missionFlightRuntimeState.teamGlobalGoalState[teamIdx][goalKind] != 1) {
+							g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][teamIdx] +=
+								250 * (int)g_missionGlobalGoals[teamIdx][goalKind].rawPoints;
 						}
 					}
-
 					g_missionFlightRuntimeState.teamGlobalGoalState[teamIdx][goalKind] = globalState;
 
-					{
-						int aggregateFgIdx;
-						int aggregateGoalIdx;
-						XwaGoalFG* fgGoal;
-
-						for (aggregateFgIdx = 0; aggregateFgIdx < (int16_t)g_missionHeader.numFlightGroups;
-							 ++aggregateFgIdx) {
-							fgGoal = g_missionFlightGroups[aggregateFgIdx].fg.fgGoals;
-							for (aggregateGoalIdx = 0; aggregateGoalIdx < MISSION_FG_GOAL_COUNT;
-								 ++aggregateGoalIdx) {
-								XwaFlightGroupGoalPayload* goal;
+					for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
+						for (goalIdx = 0; goalIdx < MISSION_FG_GOAL_COUNT; ++goalIdx) {
+							if (g_missionFlightGroups[fgIdx]
+										.fg.fgGoals[goalIdx]
+										.payload.enabledForTeam[teamIdx] != 0 &&
+								g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument ==
+									goalKind) {
 								uint8_t state;
 
-								goal = &fgGoal->payload;
-								if (goal->enabledForTeam[teamIdx] == 0 || goal->argument != goalKind) {
-									++fgGoal;
-									continue;
-								}
-
-								state = g_missionFgStats[aggregateFgIdx]
-											.goalState[8 * teamIdx + aggregateGoalIdx];
-								if (goalKind == 1) {
+								state = g_missionFgStats[fgIdx].goalState[8 * teamIdx + goalIdx];
+								if (goalKind != 1) {
 									if (state == 1) {
-										aggregateState = 1;
 										sawSuccess = 1;
+									} else if (state == 2) {
+										aggregateState = 2;
+									} else if (state == 4 && aggregateState != 2) {
+										aggregateState = 0;
 									}
 								} else if (state == 1) {
+									aggregateState = 1;
 									sawSuccess = 1;
-								} else if (state == 2) {
-									aggregateState = 2;
-								} else if (state == 4 && aggregateState != 2) {
-									aggregateState = 0;
 								}
-								++fgGoal;
 							}
 						}
 					}
@@ -3828,50 +3548,273 @@ void Mission_UpdateLogic(void) {
 						aggregateState = 0;
 					}
 
-					{
-						uint8_t* statusBytes;
-						uint8_t oldStatus;
+					oldStatus = g_missionFlightRuntimeState.teamGoalStatus[teamIdx][goalKind];
+					if (oldStatus != aggregateState && aggregateState != 0 && oldStatus != 1 &&
+						!g_missionHeader.body.goalsUnimportant) {
+						int playerIdx;
 
-						statusBytes = g_missionFlightRuntimeState.teamGoalStatus[teamIdx];
-						oldStatus = statusBytes[goalKind];
-						if (oldStatus != aggregateState && aggregateState != 0 && oldStatus != 1 &&
-							!g_missionHeader.body.goalsUnimportant) {
+						g_missionFlightRuntimeState.teamGoalStatus[teamIdx][goalKind] = aggregateState;
+						if (aggregateState == 1) {
 							int completedTeamCount;
 							int completedTeamIdx;
 
-							statusBytes[goalKind] = aggregateState;
 							completedTeamCount = 0;
-							if (aggregateState == 1) {
-								for (completedTeamIdx = 0; completedTeamIdx < MISSION_TEAM_COUNT;
-									 ++completedTeamIdx) {
-									const uint8_t* teamStatusBytes;
-
-									teamStatusBytes =
-										g_missionFlightRuntimeState.teamGoalStatus[completedTeamIdx];
-									if (teamStatusBytes[goalKind] == 1) {
-										++completedTeamCount;
-									}
+							for (completedTeamIdx = 0; completedTeamIdx < MISSION_TEAM_COUNT;
+								 ++completedTeamIdx) {
+								if (g_missionFlightRuntimeState.teamGoalStatus[completedTeamIdx][goalKind] ==
+									1) {
+									++completedTeamCount;
 								}
 							}
 							if (goalKind == 0) {
-								Mission_HandlePrimaryGoalStatusChanged(
-									teamIdx, aggregateState, completedTeamCount, missionElapsedSeconds);
-							} else if (aggregateState == 1) {
-								if (goalKind == 2) {
-									g_missionFlightRuntimeState.globalBonusGoalStatus = 1;
+								g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[teamIdx] =
+									missionElapsedSeconds;
+								if (g_flightPlayerCount == 1 &&
+									g_players[g_localPlayer].playerIff == teamIdx) {
+									g_players[g_localPlayer].missionStats.missionScore += 250;
 								}
-								if (goalKind == 1) {
-									Mission_HandleSecondaryGoalComplete(teamIdx);
-								} else {
-									Mission_HandleBonusGoalComplete(teamIdx);
+								g_missionFlightRuntimeState.globalPrimaryGoalStatus = 1;
+							} else if (goalKind == 2) {
+								g_missionFlightRuntimeState.globalBonusGoalStatus = 1;
+							}
+
+							if (goalKind == 0) {
+								int lastWinningPlayer;
+
+								lastWinningPlayer = -1;
+								for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+									if (g_players[playerIdx].connectedFlag &&
+										g_players[playerIdx].playerIff == teamIdx) {
+										lastWinningPlayer = playerIdx;
+									}
+								}
+								for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+									if (g_players[playerIdx].connectedFlag) {
+										if (g_players[playerIdx].playerIff == teamIdx) {
+											char emitComplete;
+
+											g_players[playerIdx].missionStats.field18 = completedTeamCount;
+											g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
+											emitComplete = 1;
+											if (g_missionHeader.body.missionType ==
+													XWA_MISSION_TYPE_SKIRMISH &&
+												g_missionFlightRuntimeState
+														.teamGoalStatus[teamIdx][TEAM_GOAL_SECONDARY] == 1) {
+												emitComplete = 0;
+											}
+											if (emitComplete) {
+												msg_emitInFlightMessage(MSG_MISSION_COMPLETE, playerIdx);
+												if ((g_missionHeader.body.missionType ==
+														 XWA_MISSION_TYPE_QUICK_START ||
+													 g_missionHeader.body.missionType ==
+														 XWA_MISSION_TYPE_SKIRMISH) &&
+													g_flightPlayerCount > 1) {
+													g_msgArgTable[0] = (uint16_t)(completedTeamCount + 386);
+													msg_emitInFlightMessage(MSG_GENERAL_WIN, playerIdx);
+												}
+												if (playerIdx == g_localPlayer) {
+													uint16_t lineIdx;
+
+													for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
+														const char* message;
+
+														message = g_missionTeams[teamIdx]
+																	  .endOfMissionMessages[lineIdx];
+														if (message[0] != '\0') {
+															msg_addMessagePtr(0, message);
+															g_pendingHudMessageVoiceSfxId =
+																(uint16_t)(lineIdx + 260);
+															if (message[0] >= '1' && message[0] <= '6') {
+																msg_emitInFlightMessage(MSG_RADIO_BLANK,
+																						playerIdx);
+															} else {
+																msg_emitInFlightMessage(MSG_BLANK, playerIdx);
+															}
+															g_pendingHudMessageVoiceSfxId = 0;
+														}
+													}
+													g_playerFlightTransientTimers[g_localPlayer]
+														.missionSuccessMusicTimer = 2478;
+												}
+											} else if (teamIdx == 0) {
+												msg_emitInFlightMessage(MSG_EMPIRE_DRAWS, playerIdx);
+											} else {
+												msg_emitInFlightMessage(MSG_REBEL_DRAWS, playerIdx);
+											}
+										} else {
+											g_msgArgTable[1] = (uint16_t)(completedTeamCount + 386);
+											if ((g_missionHeader.body.missionType ==
+													 XWA_MISSION_TYPE_QUICK_START ||
+												 g_missionHeader.body.missionType ==
+													 XWA_MISSION_TYPE_SKIRMISH ||
+												 g_missionHeader.body.missionType ==
+													 XWA_MISSION_TYPE_SIMULATOR_1) &&
+												lastWinningPlayer != -1) {
+												msg_addMessagePtr(
+													0, NetSession_GetPlayerName(lastWinningPlayer));
+												msg_emitInFlightMessage(MSG_OTHER_PLAYER_WIN, playerIdx);
+											}
+										}
+									}
+								}
+							} else if (goalKind == 1) {
+								for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+									if (g_players[playerIdx].connectedFlag &&
+										g_players[playerIdx].playerIff == teamIdx &&
+										g_missionFlightRuntimeState
+												.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] != 2 &&
+										playerIdx == g_localPlayer) {
+										char emitLoss;
+
+										emitLoss = 1;
+										if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH &&
+											g_missionFlightRuntimeState
+													.teamGoalStatus[teamIdx][TEAM_GOAL_PRIMARY] == 1) {
+											emitLoss = 0;
+										}
+										if (emitLoss) {
+											uint16_t lineIdx;
+
+											g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
+											fsfx_PlaySound(61, 0xffffu, (unsigned int)playerIdx);
+											msg_emitInFlightMessage(MSG_MISSION_LOST, playerIdx);
+											msg_emitInFlightMessage(MSG_MISSION_IMPOSSIBLE, playerIdx);
+											for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
+												const char* message;
+
+												message =
+													g_missionTeams[teamIdx].endOfMissionMessages[2 + lineIdx];
+												if (message[0] != '\0') {
+													msg_addMessagePtr(0, message);
+													g_pendingHudMessageVoiceSfxId = (uint16_t)(lineIdx + 262);
+													if (message[0] >= '1' && message[0] <= '6') {
+														msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
+													} else {
+														msg_emitInFlightMessage(MSG_BLANK, playerIdx);
+													}
+													g_pendingHudMessageVoiceSfxId = 0;
+												}
+											}
+										} else if (teamIdx == 0) {
+											msg_emitInFlightMessage(MSG_EMPIRE_LOST_WIN, playerIdx);
+										} else {
+											msg_emitInFlightMessage(MSG_REBEL_LOST_WIN, playerIdx);
+										}
+										g_playerFlightTransientTimers[g_localPlayer].missionLossMusicTimer =
+											2478;
+									}
+								}
+							} else {
+								for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+									if (g_players[playerIdx].connectedFlag &&
+										g_players[playerIdx].playerIff == teamIdx &&
+										playerIdx == g_localPlayer) {
+										uint16_t lineIdx;
+
+										for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
+											const char* message;
+
+											message =
+												g_missionTeams[teamIdx].endOfMissionMessages[4 + lineIdx];
+											if (message[0] != '\0') {
+												msg_addMessagePtr(0, message);
+												g_pendingHudMessageVoiceSfxId = (uint16_t)(lineIdx + 264);
+												g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
+												if (message[0] >= '1' && message[0] <= '6') {
+													msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
+												} else {
+													msg_emitInFlightMessage(MSG_BLANK, playerIdx);
+												}
+												g_pendingHudMessageVoiceSfxId = 0;
+											}
+										}
+									}
+								}
+							}
+						} else if (aggregateState == 2 && goalKind == 0) {
+							for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+								if (g_players[playerIdx].connectedFlag &&
+									g_players[playerIdx].playerIff == teamIdx &&
+									g_missionFlightRuntimeState
+											.teamGoalStatus[teamIdx][TEAM_GOAL_SECONDARY] != 1 &&
+									playerIdx == g_localPlayer) {
+									uint16_t lineIdx;
+
+									g_msgSenderIff = (uint16_t)g_players[playerIdx].iff;
+									fsfx_PlaySound(61, 0xffffu, (unsigned int)playerIdx);
+									msg_emitInFlightMessage(MSG_MISSION_LOST, playerIdx);
+									msg_emitInFlightMessage(MSG_MISSION_IMPOSSIBLE, playerIdx);
+									for (lineIdx = 0; lineIdx < 2; ++lineIdx) {
+										const char* message;
+
+										message = g_missionTeams[teamIdx].endOfMissionMessages[2 + lineIdx];
+										if (message[0] != '\0') {
+											msg_addMessagePtr(0, message);
+											g_pendingHudMessageVoiceSfxId = (uint16_t)(lineIdx + 262);
+											if (message[0] >= '1' && message[0] <= '6') {
+												msg_emitInFlightMessage(MSG_RADIO_BLANK, playerIdx);
+											} else {
+												msg_emitInFlightMessage(MSG_BLANK, playerIdx);
+											}
+											g_pendingHudMessageVoiceSfxId = 0;
+										}
+									}
 								}
 							}
 						}
 					}
 				}
 
-				g_missionFlightRuntimeState.teamActiveGoalSequence[teamIdx] =
-					Mission_ComputeTeamActiveGoalSequence((uint16_t)teamIdx, primaryTriggerResults);
+				sequence = 1;
+				sequenceOpen = 1;
+				while (sequenceOpen && sequence < 7) {
+					int16_t sequenceHasSuccess;
+					uint16_t triggerIdx;
+
+					sequenceHasSuccess = 0;
+					if (g_missionGlobalGoals[teamIdx][0].activeSequence == sequence) {
+						for (triggerIdx = 0; triggerIdx < MISSION_GLOBAL_TRIGGER_COUNT; ++triggerIdx) {
+							if (primaryTriggerResults[triggerIdx] == 1) {
+								sequenceHasSuccess = 1;
+							} else if (primaryTriggerResults[triggerIdx] != 0) {
+								sequenceOpen = 0;
+								break;
+							}
+						}
+					}
+					if (sequenceOpen) {
+						uint16_t fgIdx;
+						uint16_t goalIdx;
+
+						for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
+							for (goalIdx = 0; goalIdx < MISSION_FG_GOAL_COUNT; ++goalIdx) {
+								if (g_missionFlightGroups[fgIdx]
+											.fg.fgGoals[goalIdx]
+											.payload.enabledForTeam[teamIdx] != 0 &&
+									g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument == 0 &&
+									g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence ==
+										sequence) {
+									uint8_t state;
+
+									state = g_missionFgStats[fgIdx].goalState[8 * teamIdx + goalIdx];
+									if (state == 1) {
+										sequenceHasSuccess = 1;
+									} else if (state != 0) {
+										sequenceOpen = 0;
+										break;
+									}
+								}
+							}
+						}
+						if (!sequenceHasSuccess) {
+							sequenceOpen = 0;
+						}
+					}
+					if (sequenceOpen) {
+						++sequence;
+					}
+				}
+				g_missionFlightRuntimeState.teamActiveGoalSequence[teamIdx] = sequence;
 			}
 		}
 
@@ -8793,29 +8736,6 @@ static __inline unsigned int Mission_GetKillCreditObjectType(unsigned int victim
 		.craftTypeToObjectType[g_missionFlightGroups[object->flightGroupIdx].fg.craftType];
 }
 
-static __inline int Mission_ComputeKillCreditPointValue(unsigned int victimObjIdx) {
-	unsigned int objectType;
-	int pointValue;
-
-	objectType = Mission_GetKillCreditObjectType(victimObjIdx);
-	if (g_objectTypes[objectType].familyId == 0) {
-		return Mission_ComputeCraftPointValue(victimObjIdx);
-	}
-
-	if ((objectType >= 0xd2u && objectType <= 0xd4u) || (objectType >= 0xd5u && objectType <= 0xd9u)) {
-		pointValue = 500;
-	} else {
-		pointValue = 10;
-	}
-
-	if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
-		g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) {
-		pointValue *= 3;
-	}
-
-	return pointValue;
-}
-
 // FUNCTION: XWA 0x4D88D0
 void Mission_CreditDestructionDamageContributors(uint16_t sourceObjIdx, uint16_t victimObjIdx) {
 	unsigned int playerIdx;
@@ -9361,8 +9281,24 @@ int Mission_CreditTeamKillContribution(uint16_t victimObjIdx, int specialCargoFl
 		return goalScoreResult;
 	} else if (contributionTier == 2 || contributionTier == 3) {
 		int pointValue;
+		unsigned int objectType;
 
-		pointValue = Mission_ComputeKillCreditPointValue(victimObjIdx);
+		objectType = Mission_GetKillCreditObjectType(victimObjIdx);
+		if (g_objectTypes[objectType].familyId == 0) {
+			pointValue = Mission_ComputeCraftPointValue(victimObjIdx);
+		} else {
+			if ((objectType >= 0xd2u && objectType <= 0xd4u) ||
+				(objectType >= 0xd5u && objectType <= 0xd9u)) {
+				pointValue = 500;
+			} else {
+				pointValue = 10;
+			}
+
+			if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
+				g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) {
+				pointValue *= 3;
+			}
+		}
 		g_missionFlightRuntimeState.teamScores[TEAM_SCORE_MISSION][teamIdx] -= pointValue;
 		return pointValue;
 	}
