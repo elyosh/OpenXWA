@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/frontend_launch.h"
 
+#include "aeron/log.h"
 #include "xwa/assets/ui_string.h"
 #include "xwa/audio/music.h"
 #include "xwa/config/game_config.h"
@@ -89,8 +90,7 @@ int XwaFrontendLaunch_IsPending(void) { return g_xwaFrontendLaunchPending; }
 int XwaFrontendLaunch_Begin(void) {
 	int playerCount;
 	unsigned int missionListIndex;
-	MissionListEntry* missionEntry;
-	char missionPath[128];
+	const char* missionFileName;
 	const char* pageFlipString;
 	const char* fullscreenString;
 
@@ -147,15 +147,26 @@ int XwaFrontendLaunch_Begin(void) {
 		}
 	}
 
-	missionEntry = &g_missionList[missionListIndex];
-	sprintf(missionPath, "%s\\%s", g_campaignDirNames[g_pilotData.missionDirectoryId],
-			missionEntry->fileName);
-	(void)missionPath;
+	/* The original game doesn't check that the search found the mission, and
+	   reads past the end of the list. A film has its own mission name, so it can
+	   still play. */
+	missionFileName = "";
+	if (missionListIndex < (unsigned int)g_missionCount) {
+		missionFileName = g_missionList[missionListIndex].fileName;
+	} else if (!g_filmFilePath[0]) {
+		Aeron_LogError("xwa.frontend", "Cannot launch: mission id %d not found in directory %d",
+					   g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId],
+					   g_pilotData.missionDirectoryId);
+		Mem_Free(g_missionList);
+		g_missionList = 0;
+		XwaFrontendLaunch_Complete(0);
+		return 0;
+	}
 
 	pageFlipString = g_optNoFullscreen ? "nopageflip" : "pageflip";
 	fullscreenString = g_optNoFullscreen ? "nofullscreen" : "fullscreen";
 	sprintf(cmdLine, "~%s\\%s~ ~%s~ ~%s~ %u ~%s~ 0 %u %s %s",
-			g_campaignDirNames[g_pilotData.missionDirectoryId], missionEntry->fileName,
+			g_campaignDirNames[g_pilotData.missionDirectoryId], missionFileName,
 			XwaFrontendLaunch_GetLocalNetworkPilotName(), g_pilotData.name, (unsigned int)isHost,
 			g_pilotData.multiplayerGameName, (unsigned int)g_frontendLaunchHumanPlayerCount, pageFlipString,
 			fullscreenString);
