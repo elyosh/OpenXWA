@@ -26,6 +26,7 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_display.h"

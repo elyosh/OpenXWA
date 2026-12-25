@@ -39,6 +39,7 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/flight/starfield.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/flight_loading.h"
 #include "xwa/frontend/mission_setup.h"

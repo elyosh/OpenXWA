@@ -25,6 +25,7 @@
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/math/trig2.h"
@@ -8662,24 +8663,6 @@ uint16_t Mission_Init(char* fileName) {
 	return 1;
 }
 
-// FUNCTION: XWA 0x505DC0
-int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx) {
-	if (otherTeamIdx == teamIdx) {
-		return 0;
-	}
-
-	return g_missionTeams[teamIdx].allies[otherTeamIdx] == 0;
-}
-
-// FUNCTION: XWA 0x505E70
-int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx) {
-	if (otherTeamIdx == teamIdx) {
-		return 1;
-	}
-
-	return g_missionTeams[teamIdx].allies[otherTeamIdx] == 1;
-}
-
 // FUNCTION: XWA 0x421920
 int Mission_SyncPilotNetworkPlayersToSessionSlots(void) {
 	int rosterCount;
@@ -10131,116 +10114,4 @@ unsigned int Mission_ComputeCraftPointValue(int objIdx) {
 	}
 
 	return points + g_beamTypePointValue[craft->beamTypeId] + g_countermeasureTypePointValue[craft->cmTypeId];
-}
-
-// FUNCTION: XWA 0x509530
-char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx) {
-	unsigned int missionRegionCount;
-	ObjectRecord* objects;
-	unsigned int regionObjIdx;
-	unsigned int regionObjEnd;
-	unsigned int hostileFighterCount;
-	unsigned int friendlyFighterCount;
-	unsigned int nearestHostileRange;
-	unsigned int nearestFriendlyRange;
-	int savedTargetX;
-	int savedTargetY;
-	int savedTargetZ;
-
-	missionRegionCount = (uint32_t)g_missionRegionCount;
-	regionObjEnd = g_regionObjectSlotEnd / missionRegionCount;
-	regionObjIdx = regionObjEnd * g_players[playerIdx].regionIndex;
-	regionObjEnd = regionObjIdx + g_craftObjectSlotsTotal / missionRegionCount;
-	savedTargetX = g_players[playerIdx].viewState.savedTargetX;
-	savedTargetY = g_players[playerIdx].viewState.savedTargetY;
-	savedTargetZ = g_players[playerIdx].viewState.savedTargetZ;
-	hostileFighterCount = 0;
-	friendlyFighterCount = 0;
-	nearestHostileRange = 0xffffffffu;
-	nearestFriendlyRange = 0xffffffffu;
-
-	if (regionObjIdx < regionObjEnd) {
-		MobileObject* mobj;
-		CraftData* craft;
-		unsigned int team;
-		unsigned int playerIff;
-
-		objects = g_objectTable;
-		do {
-			if (objects[regionObjIdx].objectType != OBJ_None) {
-				mobj = objects[regionObjIdx].mobj;
-				craft = mobj->pCraft;
-				if (craft->workingSubsystems != 0) {
-					playerIff = (uint16_t)g_players[playerIdx].playerIff;
-					team = mobj->team;
-					if (playerIff != team && g_missionTeams[team].allies[playerIff] == 0) {
-						switch (objects[regionObjIdx].genusId) {
-							case GENUS_Fighter:
-								++hostileFighterCount;
-								break;
-
-							case GENUS_Transport:
-							case GENUS_Freighter:
-							case GENUS_Starship:
-							case GENUS_Platform:
-								if (pai_IsObjectTargetable(regionObjIdx)) {
-									unsigned int range;
-
-									range = (unsigned int)collide_roughdistance3d(
-										savedTargetX - g_objectTable[regionObjIdx].world_x,
-										savedTargetY - g_objectTable[regionObjIdx].world_y,
-										savedTargetZ - g_objectTable[regionObjIdx].world_z);
-									g_targetRangeScore = (int)range;
-									if (range < nearestHostileRange) {
-										nearestHostileRange = range;
-									}
-								}
-								objects = g_objectTable;
-								break;
-
-							default:
-								break;
-						}
-					} else if (playerIff == team || g_missionTeams[team].allies[playerIff] == 1) {
-						switch (objects[regionObjIdx].genusId) {
-							case GENUS_Fighter:
-								++friendlyFighterCount;
-								break;
-
-							case GENUS_Transport:
-							case GENUS_Freighter:
-							case GENUS_Starship:
-							case GENUS_Platform:
-								if (pai_IsObjectTargetable(regionObjIdx)) {
-									unsigned int range;
-
-									range = (unsigned int)collide_roughdistance3d(
-										savedTargetX - g_objectTable[regionObjIdx].world_x,
-										savedTargetY - g_objectTable[regionObjIdx].world_y,
-										savedTargetZ - g_objectTable[regionObjIdx].world_z);
-									g_targetRangeScore = (int)range;
-									if (range < nearestFriendlyRange) {
-										nearestFriendlyRange = range;
-									}
-								}
-								objects = g_objectTable;
-								break;
-
-							default:
-								break;
-						}
-					}
-				}
-			}
-
-			++regionObjIdx;
-		} while (regionObjIdx < regionObjEnd);
-	}
-
-	if (g_players[playerIdx].objectIndex == 0xffff ||
-		objects[g_players[playerIdx].objectIndex].objectType == OBJ_None) {
-		return nearestHostileRange < nearestFriendlyRange;
-	}
-
-	return hostileFighterCount > 1u && hostileFighterCount > friendlyFighterCount;
 }

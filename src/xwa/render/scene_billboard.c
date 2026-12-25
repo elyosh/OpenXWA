@@ -3,6 +3,7 @@
 #include "xwa/render/renderer_internal.h"
 
 #include "xwa/flight/flight.h"
+#include "xwa/flight/user.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"

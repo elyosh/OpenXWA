@@ -1,3 +1,4 @@
+#include "xwa/flight/user.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa_runtime/compat/win32_api.h"

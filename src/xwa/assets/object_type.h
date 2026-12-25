@@ -683,7 +683,6 @@ typedef struct ObjectTypeTables {
 
 extern ObjectTypeTables g_objectTypeTables;
 
-int ObjectType_GetWarheadKindIndex(uint16_t objectType);
 
 #ifdef __cplusplus
 }

@@ -80,7 +80,6 @@ extern uint16_t g_std3DPaletteScratch16[256];
 extern uint16_t g_texConvBuf1555[256];
 extern uint16_t g_texConvBuf4444[256];
 extern XwaMissionHeader g_missionHeader;
-extern uint16_t g_targetAngleScore;
 
 extern int g_drawSceneEffects;
 extern int g_frameBytesPurged;
@@ -163,12 +162,6 @@ int sw3d_ProjectPreviewVisibleFaceVertices(SceneMesh* mesh);
 void LensFlare_InitQueue(void);
 void LensFlare_QueueSource(int argbColor);
 void LensFlare_RenderQueuedSources(void);
-int Targeting_GetObjectBoxExtent(int objectIdx);
-int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex);
-int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int playerIdx,
-								 uint16_t subSystemIdx);
-void Targeting_DrawObjectBox(uint16_t objectIdx, uint16_t componentIdx, uint8_t colorIndex);
-void Targeting_DrawSceneObjectBoxes(void);
 void FlightText_FlushQueue(void);
 extern char g_flightTextScratchBuffer[256];
 void FlightText_SetScratch(const char* text);

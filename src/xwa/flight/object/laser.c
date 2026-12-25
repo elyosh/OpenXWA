@@ -47,6 +47,7 @@
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include "xwa/flight/object/projectile_tables.inc"
+#include "xwa/flight/user.h"
 
 #include <math.h>
 #include <stddef.h>

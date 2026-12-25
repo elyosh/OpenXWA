@@ -11,6 +11,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/starfield.h"
+#include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/compat/win32_api.h"
@@ -19,7 +20,6 @@
 #include "aeron/log.h"
 #include "xwa_runtime/camera/camera_motion.h"
 #include "xwa_runtime/camera/camera_shadow.h"
-#include "xwa_runtime/hooks/orientation_hook.h"
 #include "xwa_runtime/models/gunner_seats.h"
 #include "xwa_runtime/runtime/port.h"
 #include "xwa_runtime/snapshot/snapshot_camera.h"
@@ -2409,99 +2409,6 @@ void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYaw
 	g_curMatR2_Z = newZ;
 
 	g_filmOverlayViewState.viewRoll = (uint16_t)(int16_t)-(int16_t)trig2_arctan(g_curMatR0_Y, g_curMatR0_X);
-}
-
-// FUNCTION: XWA 0x5042F0
-void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjIdx) {
-	int yawRawQ16;
-	int yawNegQ16;
-	int newPitchQ16;
-	int16_t cosYaw;
-	int16_t sinYaw;
-	int16_t cosPitch;
-	int16_t sinPitch;
-	int16_t cosPitchSinYaw;
-	int16_t sinPitchSinYaw;
-	int negSinYaw;
-	int16_t cosPitchCosYaw;
-	int16_t sinPitchCosYaw;
-	int negSinPitch;
-	int16_t newX;
-	int16_t newY;
-	int16_t newZ;
-	int rollQ16;
-
-#ifdef XWA_MODERN
-	/* The original math below locks up when the craft points straight up or down. */
-	XwaOrientation_TurnObject(shipObjIdx, pitchQ16, negYawQ16);
-	return;
-#endif
-	if (g_objectTable[shipObjIdx].mobj->orientMatrixDirty) {
-		FVIEW_calcrotatemove(g_objectTable[shipObjIdx].pitch, g_objectTable[shipObjIdx].yaw,
-							 &g_objectTable[shipObjIdx]);
-		FVIEW_calcrotateorient(g_objectTable[shipObjIdx].roll, g_objectTable[shipObjIdx].angleD,
-							   &g_objectTable[shipObjIdx]);
-	}
-
-	g_curMatR2_X = -g_objectTable[shipObjIdx].mobj->cachedFwdX;
-	g_curMatR2_Y = -g_objectTable[shipObjIdx].mobj->cachedFwdY;
-	g_curMatR2_Z = -g_objectTable[shipObjIdx].mobj->cachedFwdZ;
-	g_curMatR1_X = g_objectTable[shipObjIdx].mobj->cachedUpX;
-	g_curMatR1_Y = g_objectTable[shipObjIdx].mobj->cachedUpY;
-	g_curMatR1_Z = g_objectTable[shipObjIdx].mobj->cachedUpZ;
-	g_curMatR0_X = g_objectTable[shipObjIdx].mobj->cachedSideX;
-	g_curMatR0_Y = g_objectTable[shipObjIdx].mobj->cachedSideY;
-	g_curMatR0_Z = g_objectTable[shipObjIdx].mobj->cachedSideZ;
-
-	FVIEW_transformaxes(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, pitchQ16);
-	FVIEW_transformaxes(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, negYawQ16);
-
-	newPitchQ16 = trig2_w_arcsin(-g_curMatR2_Z);
-	g_objectTable[shipObjIdx].pitch = (uint16_t)newPitchQ16;
-	yawRawQ16 = trig2_arctan(g_curMatR2_X, -g_curMatR2_Y);
-	yawNegQ16 = -yawRawQ16;
-
-	cosYaw = trig2_getsignedcos((int16_t)yawNegQ16);
-	sinYaw = trig2_getsignedsin((int16_t)yawNegQ16);
-	cosPitch = trig2_getsignedcos((int16_t)newPitchQ16);
-	sinPitch = trig2_getsignedsin((int16_t)newPitchQ16);
-	cosPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, cosPitch);
-	sinPitchSinYaw = (int16_t)Math_MulQ15(sinYaw, sinPitch);
-	cosPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, cosPitch);
-	sinPitchCosYaw = (int16_t)Math_MulQ15(cosYaw, sinPitch);
-	negSinYaw = (int16_t)-sinYaw;
-	negSinPitch = (int16_t)-sinPitch;
-
-	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosYaw, negSinYaw, 0);
-	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, cosPitchSinYaw,
-										cosPitchCosYaw, negSinPitch);
-	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, sinPitchSinYaw,
-										sinPitchCosYaw, cosPitch);
-	g_curMatR0_X = newX;
-	g_curMatR0_Y = newY;
-	g_curMatR0_Z = newZ;
-
-	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosYaw, negSinYaw, 0);
-	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, cosPitchSinYaw,
-										cosPitchCosYaw, negSinPitch);
-	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, sinPitchSinYaw,
-										sinPitchCosYaw, cosPitch);
-	g_curMatR1_X = newX;
-	g_curMatR1_Y = newY;
-	g_curMatR1_Z = newZ;
-
-	newX = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosYaw, negSinYaw, 0);
-	newY = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, cosPitchSinYaw,
-										cosPitchCosYaw, negSinPitch);
-	newZ = (int16_t)Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, sinPitchSinYaw,
-										sinPitchCosYaw, cosPitch);
-	g_curMatR2_X = newX;
-	g_curMatR2_Y = newY;
-	g_curMatR2_Z = newZ;
-
-	rollQ16 = -trig2_arctan(g_curMatR0_Y, g_curMatR0_X);
-	g_objectTable[shipObjIdx].yaw = (uint16_t)yawNegQ16;
-	g_objectTable[shipObjIdx].roll = (uint16_t)rollQ16;
 }
 
 // FUNCTION: XWA 0x4A12E0

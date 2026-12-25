@@ -517,14 +517,9 @@ uint16_t Object_SpawnEffectFragment(uint16_t sourceObjIdx);
 uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx);
 int Object_SpawnExplosionSpriteCloud(ObjectRecord* sourceObj, int sourceGenus);
 void Object_ClearSlotState(uint32_t objIdx);
-char Object_HasActiveDecoyBeam(uint16_t objIdx);
 void Object_UpdateLifetimeAndMovement(void);
 void MobileObject_SetRandomSpinAxis(int objIdx);
 void Object_AddTrigMoveDeltaAndClampWorldPosition(ObjectRecord* obj);
-int Object_IsHostileToTeam(uint16_t objectIdx, int teamIdx);
-int Object_IsFriendlyToTeam(uint16_t objectIdx, int teamIdx);
-unsigned int Object_DirectionAndDistanceToMeshCenter(uint16_t fromObjIdx, uint16_t targetObjIdx,
-													 unsigned int meshIdx);
 
 #ifdef __cplusplus
 }

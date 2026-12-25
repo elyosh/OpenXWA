@@ -257,46 +257,11 @@ extern uint8_t g_padlockMouseLookEnabled;
 extern uint8_t g_padlockMouseLookInvertPitch;
 extern uint8_t g_padlockMouseLookIgnoreNextDelta;
 
-void Player_EmitRemotePlayerDepartedMessages(unsigned int playerIdx);
-void Player_ReleaseCarriedObject(unsigned int playerIdx);
-void Player_AutoGunnerToggle(unsigned int playerIdx);
-void Player_HandlePickupCommand(unsigned int playerIdx);
-void Player_HandleDockBoardCommand(unsigned int playerIdx);
-void Player_HandleReportInCommand(int playerIdx, int targetObjIdx);
-void Player_HandleResupplyCommand(int playerIdx, int targetObjIdx);
-void Player_HandleEvadeCommand(int playerIdx, int targetObjIdx);
-void Player_HandleHyperspaceCommand(struct CraftData* craft, unsigned int playerIdx, char hyperMode);
-void Player_IssueAiWingmanTargetOrder(uint16_t targetObjIdx, int wingmanObjIdx, int16_t hudMessageId,
-									  uint16_t voiceVariant, int playerIdx);
-void Player_HandleCoverMeCommand(int playerIdx, int targetObjIdx);
 int Player_UnbindFromCurrentCraft(int playerIdx, int requireAnotherOwnedCraft, int restoreMissionAiPlan);
 int Player_BindToAvailableCraft(unsigned int playerIdx, unsigned int previousObjIdx,
 								unsigned int preferredObjectSignature, int resetTargetState);
-int Player_FindLinkedGunnerForFlightGroup(int playerIdx);
-int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx);
-int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx);
-uint16_t Player_PickTargetInSight(int playerIdx);
-void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int killerObjIdx, int killerPlayerIdx);
-int Player_HandleCraftDestruction(unsigned int playerIdx);
-void Player_UpdateParticipationState(void);
-void Player_EndFlightParticipation(int playerIdx);
-int Player_AppendKillMessageActorName(unsigned int msgSlot, char* nameBuffer, int objIdx);
 void Player_SaveCraftSettings(int playerIdx);
-void Player_UpdateHudViewForCameraFocus(int playerIdx);
 int Player_ResetGunnerSeatCameraState(unsigned int playerIdx, int objectIndex, int resetFlags);
-void Player_CycleGunnerSeat(int playerIdx, void* forcePilotFlag);
-void Player_StepExtView(int playerIdx);
-void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef);
-int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx);
-void Player_SetTarget(uint16_t newTargetObjIdx, unsigned int playerIdx);
-void Player_ValidateCurrentTargets(int playerIdx);
-void Player_ValidateAllCurrentTargets(void);
-uint16_t Player_CycleTargetAnyIFF(uint16_t startObjIdx, int direction, int playerIdx);
-uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, int iffCategory,
-							char modeFlags);
-int16_t Player_FindNearestObjective(int goalCondType, int playerIdx);
-int Player_HasAvailableOwnedCraft(int playerIdx);
-void Player_TransferShieldBankEnergy(uint16_t dstBank, uint16_t srcBank, int playerIdx);
 
 #ifdef __cplusplus
 }

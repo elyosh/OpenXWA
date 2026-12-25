@@ -22,6 +22,7 @@
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"

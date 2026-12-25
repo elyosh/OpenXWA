@@ -5,6 +5,7 @@
 #include "xwa/flight/death_star.h"
 #include "xwa/flight/hangar.h"
 #include "xwa/flight/starfield.h"
+#include "xwa/flight/user.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/compat/win32_api.h"

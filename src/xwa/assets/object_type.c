@@ -368,27 +368,3 @@ ObjectTypeTables g_objectTypeTables = {
 		OBJ_None,
 	},
 };
-
-// FUNCTION: XWA 0x505C10
-int ObjectType_GetWarheadKindIndex(uint16_t objectType) {
-	switch (objectType) {
-		case OBJ_WarheadTorpedo:
-			return 0;
-		case OBJ_WarheadMissile:
-			return 1;
-		case OBJ_WarheadAdvancedTorpedo:
-			return 2;
-		case OBJ_WarheadAdvancedMissile:
-			return 3;
-		case OBJ_WarheadSpaceBomb:
-			return 4;
-		case OBJ_WarheadRocket:
-			return 5;
-		case OBJ_WarheadMagPulse:
-			return 6;
-		case OBJ_WarheadIonPulse:
-			return 7;
-		default:
-			return objectType;
-	}
-}

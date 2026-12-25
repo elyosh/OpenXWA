@@ -11,6 +11,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/net_session.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"

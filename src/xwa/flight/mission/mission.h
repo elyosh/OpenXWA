@@ -259,8 +259,6 @@ int Mission_EvaluateCondition(const XwaTrigger* trigger, uint8_t includeDeparted
 							  uint16_t teamOrVariable);
 int Mission_EvaluateTriggerPair(const XwaTriggerPair* triggerPair, char includePending);
 void Mission_SetActiveRegionObjectRanges(int regionIdx);
-int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx);
-int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx);
 int Mission_SyncPilotNetworkPlayersToSessionSlots(void);
 void Mission_RecordPlayerCraftLossAttribution(int attackerPlayerIdx, int victimObjIdx, int contributionTier);
 void Mission_CreditDestructionDamageContributors(uint16_t sourceObjIdx, uint16_t victimObjIdx);
@@ -281,7 +279,6 @@ int Mission_ApplyFlightGroupGoalScore(int16_t eventCondition, uint16_t flightGro
 int Mission_ComputeCraftLoadoutPointValue(int craftType, int warheadType, int beamType,
 										  int countermeasureType);
 unsigned int Mission_ComputeCraftPointValue(int objIdx);
-char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx);
 ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint16_t existingObjIdx);
 uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, ObjectTypeId objectType);
 void Mission_SpawnFlightGroupStaticObjects(uint16_t instanceFilter);

@@ -152,33 +152,6 @@ static uint16_t g_radarTargetMarkerBackgroundSavedPixels[10];
 // GLOBAL: XWA 0x5A9E24
 const float g_radarTargetMarkerBaseSize = 256.0f;
 
-// GLOBAL: XWA 0x5FFCD0
-const uint16_t g_debrisDensityByGraphicsDetail[4] = { 2, 3, 5, 7 };
-// GLOBAL: XWA 0x5FFCD8
-const uint16_t g_starDensityByGraphicsDetail[4] = { 4, 3, 2, 1 };
-// GLOBAL: XWA 0x5FFCE0
-const uint16_t g_backdropsByGraphicsDetail[4] = { 0, 0, 0, 1 };
-// GLOBAL: XWA 0x5FFCE8
-const uint16_t g_debrisByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFCF0
-const uint16_t g_localLightsByGraphicsDetail[4] = { 0, 0, 1, 2 };
-// GLOBAL: XWA 0x5FFCF8
-const uint16_t g_specularByGraphicsDetail[4] = { 0, 0, 0, 1 };
-// GLOBAL: XWA 0x5FFD00
-const uint16_t g_dirLightingByGraphicsDetail[4] = { 1, 1, 1, 1 };
-// GLOBAL: XWA 0x5FFD08
-const uint16_t g_hitEffectsByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFD10
-const uint16_t g_particleEffectsByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFD18
-const uint16_t g_trailsByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFD20
-const uint16_t g_engineGlowByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFD28
-const uint16_t g_lensFlareByGraphicsDetail[4] = { 0, 0, 1, 1 };
-// GLOBAL: XWA 0x5FFD30
-const uint16_t g_yardLodByGraphicsDetail[4] = { 3, 8, 12, 16 };
-
 static __inline char FlightDisplay_ReportInitFailure(int errorCode) {
 	wsprintfA(g_flightDisplayDebugMsgBuffer, "___CleanupAndExit  err = %d\n", errorCode);
 	OutputDebugStringA(g_flightDisplayDebugMsgBuffer);
@@ -757,83 +730,6 @@ char* FlightFilm_RunNamePrompt(void) {
 	DInput_DrainKeyboardEvents();
 	return filmName;
 #endif
-}
-
-// FUNCTION: XWA 0x50A420
-int FlightFilm_SaveTempRecordingWithPrompt(void) {
-	char filmPath[256];
-	char* filmName;
-
-	filmName = FlightFilm_RunNamePrompt();
-	if (filmName == NULL) {
-		return 0;
-	}
-	if (filmName[0] == '\0') {
-		return 0;
-	}
-
-	sprintf(filmPath, "film\\%s.flm", filmName);
-	File_Remove(AERON_VFS_ROOT_USER, filmPath);
-	File_Rename(AERON_VFS_ROOT_USER, "film\\tempfilm.tmp", filmPath);
-	return 1;
-}
-
-// FUNCTION: XWA 0x5048B0
-void Flight_ApplyGraphicsDetailPreset(uint16_t graphicsDetailPreset) {
-	g_gameConfig.yardLod[g_flightPlayerCount > 1] = (uint8_t)g_yardLodByGraphicsDetail[graphicsDetailPreset];
-	g_debrisDensityLevel = g_debrisDensityByGraphicsDetail[graphicsDetailPreset];
-	g_starDensity = g_starDensityByGraphicsDetail[graphicsDetailPreset];
-	g_backdropsEnabled = (uint8_t)g_backdropsByGraphicsDetail[graphicsDetailPreset];
-	g_debrisEnabled = (uint8_t)g_debrisByGraphicsDetail[graphicsDetailPreset];
-
-	if ((uint16_t)Renderer_IsTextureClampSupported() &&
-		(uint8_t)g_hitEffectsByGraphicsDetail[graphicsDetailPreset]) {
-		g_hitEffectsEnabled = 1;
-	} else {
-		g_hitEffectsEnabled = 0;
-	}
-
-	g_particleEffectsEnabled = (uint8_t)g_particleEffectsByGraphicsDetail[graphicsDetailPreset];
-	g_trailsEnabled = (uint8_t)g_trailsByGraphicsDetail[graphicsDetailPreset];
-	g_localLightsLevel = g_localLightsByGraphicsDetail[graphicsDetailPreset];
-
-	if (!g_gameConfig.use3dHardware[g_flightPlayerCount > 1]) {
-		g_specularEnabled = g_specularByGraphicsDetail[graphicsDetailPreset];
-	} else {
-		g_specularEnabled = 0;
-	}
-
-	g_dirLightingEnabled = g_dirLightingByGraphicsDetail[graphicsDetailPreset];
-	g_gameConfig.debrisDensity[g_flightPlayerCount > 1] = (uint8_t)g_debrisDensityLevel;
-
-	switch (g_starDensity) {
-		case 0:
-		case 1:
-			g_gameConfig.starDensity[g_flightPlayerCount > 1] = 0;
-			break;
-		case 2:
-		case 3:
-			g_gameConfig.starDensity[g_flightPlayerCount > 1] = 1;
-			break;
-		case 4:
-			g_gameConfig.starDensity[g_flightPlayerCount > 1] = 2;
-			break;
-		default:
-			break;
-	}
-
-	g_gameConfig.backdrop[g_flightPlayerCount > 1] = (uint8_t)g_backdropsEnabled;
-	g_gameConfig.debris[g_flightPlayerCount > 1] = (uint8_t)g_debrisEnabled;
-	g_gameConfig.hitEffects[g_flightPlayerCount > 1] = (uint8_t)g_hitEffectsEnabled;
-	g_gameConfig.particleEffects[g_flightPlayerCount > 1] = (uint8_t)g_particleEffectsEnabled;
-	g_gameConfig.trails[g_flightPlayerCount > 1] = (uint8_t)g_trailsEnabled;
-	g_gameConfig.engineGlow[g_flightPlayerCount > 1] =
-		(uint8_t)g_engineGlowByGraphicsDetail[graphicsDetailPreset];
-	g_gameConfig.lensFlare[NetSession_GetPlayerCount() > 1] =
-		(uint8_t)g_lensFlareByGraphicsDetail[graphicsDetailPreset];
-	g_gameConfig.localLights[g_flightPlayerCount > 1] = (uint8_t)g_localLightsLevel;
-	g_gameConfig.specular[g_flightPlayerCount > 1] = (uint8_t)g_specularEnabled;
-	g_gameConfig.diffuse[g_flightPlayerCount > 1] = (uint8_t)g_dirLightingEnabled;
 }
 
 // FUNCTION: XWA 0x4348C0

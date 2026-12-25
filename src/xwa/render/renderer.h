@@ -1068,7 +1068,6 @@ void FVIEW_BuildCameraOrientNoTurret(int16_t rollQ16, int16_t pitchQ16, int16_t 
 int FVIEW_ComputeObjectViewMatrix(void);
 int FlightView_FinishCameraFocusTransition(int playerIdx, uint16_t transitionDuration);
 void FlightView_ComputeObjectViewPosition(uint16_t objectIdx);
-void USER_calcdeltapitch(int16_t pitchQ16, int16_t negYawQ16, uint16_t shipObjIdx);
 void FlightView_RotateViewByInput(int pitchDeltaQ16, int negYawDeltaQ16, int playerIdx);
 void FlightView_RotateFilmOverlayFreeCameraByInput(int pitchDeltaQ16, int negYawDeltaQ16, int playerIdx);
 void FlightView_UpdatePlaybackCamera(int playerIdx);

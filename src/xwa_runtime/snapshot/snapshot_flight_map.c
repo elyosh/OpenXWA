@@ -9,6 +9,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
+#include "xwa/flight/user.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/renderer_internal.h"
 #include "xwa_runtime/models/craft_hud.h"

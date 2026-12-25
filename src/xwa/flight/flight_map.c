@@ -17,6 +17,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/object.h"
+#include "xwa/flight/user.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
 #include "xwa/render/effects.h"

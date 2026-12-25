@@ -186,7 +186,7 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/object/object.c
     src/xwa/flight/player/player.c
     src/xwa/flight/starfield.c
-    src/xwa/flight/targeting.c
+    src/xwa/flight/user.c
     src/xwa/flight/yard.c
     src/xwa/input/dinput.c
     src/xwa/input/forcefeedback.c
