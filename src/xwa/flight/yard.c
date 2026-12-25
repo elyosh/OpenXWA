@@ -2157,62 +2157,35 @@ int Yard_HandleChallengeObjectCollision(unsigned int sourceObjIdx, unsigned int 
 	}
 }
 
-static __inline uint16_t Yard_CentrifugeSpinMeshIndex(int mechanismIdx) {
-	switch (mechanismIdx) {
-		case 0:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
-		case 1:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
-		case 2:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
-		default:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
-	}
-}
-
-static __inline uint16_t Yard_CentrifugeDoorMeshIndex(int mechanismIdx) {
-	switch (mechanismIdx) {
-		case 0:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
-		case 1:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
-		case 2:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
-		default:
-			return (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
-	}
-}
-
-static __inline int Yard_CentrifugeCrossedMeshHalfTurn(uint8_t oldRotation, uint8_t newRotation) {
-	return ((oldRotation & 0x80u) + (newRotation & 0x80u)) == 0x80u;
-}
-
 // FUNCTION: XWA 0x519D60
 void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 	int sourceObjIdx;
 	CraftData* centrifugeCraft;
-	int result;
 	int elapsedStepTicks;
 	int stepCount;
 	int mechanismIdx;
+	uint16_t meshIdx;
+	uint8_t oldRotation;
 
 	sourceObjIdx = g_yardCentrifugeObjIdx;
 	centrifugeCraft = g_objectTable[g_yardCentrifugeObjIdx].mobj->pCraft;
-	result = deltaTicks + g_yardContext.centrifugeMechanismTickRemainder;
 	elapsedStepTicks = 0;
 	g_yardContext.centrifugeMechanismTickRemainder += deltaTicks;
-	if (g_yardContext.centrifugeMechanismTickRemainder >= 10) {
-		do {
-			result -= 10;
-			elapsedStepTicks += 10;
-		} while (result >= 10);
-		g_yardContext.centrifugeMechanismTickRemainder = result;
+	while (g_yardContext.centrifugeMechanismTickRemainder >= 10) {
+		g_yardContext.centrifugeMechanismTickRemainder -= 10;
+		elapsedStepTicks += 10;
 	}
 
 	if (elapsedStepTicks <= 0) {
 		return;
 	}
 
+#ifdef XWA_MODERN
+	/* The original only sets the old rotation in state 3, but also reads it in
+	   states 2 and 4. There it shares a stack slot with deltaTicks. */
+	oldRotation = (uint8_t)deltaTicks;
+	meshIdx = 0;
+#endif
 	stepCount = elapsedStepTicks / 10;
 	for (mechanismIdx = 0; mechanismIdx < 3; ++mechanismIdx) {
 		unsigned int localPlayer;
@@ -2235,25 +2208,37 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				}
 				break;
 
-			case 1: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeDoorMeshIndex(mechanismIdx);
-				rotation = (uint8_t)(centrifugeCraft->meshRotation[meshIdx] + stepCount);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
-				if (rotation >= 0x36u) {
+			case 1:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
+						break;
+				}
+				centrifugeCraft->meshRotation[meshIdx] += (uint8_t)stepCount;
+				if (centrifugeCraft->meshRotation[meshIdx] >= 0x36u) {
 					centrifugeCraft->meshRotation[meshIdx] = 0x36u;
 					g_yardContext.centrifugeMechanisms[mechanismIdx].state = 2;
 				}
 				break;
-			}
 
-			case 2: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
+			case 2:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel -
 					(float)stepCount * -0.005f;
@@ -2263,9 +2248,9 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity >=
 					800.0f - (float)(10 * mechanismIdx)) {
@@ -2279,31 +2264,36 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity > 400.0f &&
-						((rotation & 0x80u) + ((uint8_t)deltaTicks & 0x80u)) == 0x80u) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
 				break;
-			}
 
-			case 3: {
-				uint16_t meshIdx;
-				int oldRotation;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
+			case 3:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
 				oldRotation = centrifugeCraft->meshRotation[meshIdx];
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (!g_flightSimSideEffectsSuppressed) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
-						Yard_CentrifugeCrossedMeshHalfTurn(oldRotation, rotation)) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
@@ -2314,22 +2304,26 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					g_yardContext.centrifugeMechanisms[mechanismIdx].state = 4;
 				}
 				break;
-			}
 
-			case 4: {
-				uint16_t meshIdx;
-				int oldRotation;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeSpinMeshIndex(mechanismIdx);
-				oldRotation = centrifugeCraft->meshRotation[meshIdx];
+			case 4:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_1, 3);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_2, 4);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_SPIN_3, 12);
+						break;
+				}
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel -
 					(float)stepCount * -0.005f;
 				g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity =
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity -
 					g_yardContext.centrifugeMechanisms[mechanismIdx].angularAccel * (float)stepCount;
-				if ((unsigned int)oldRotation <= 0xe6u) {
+				if (centrifugeCraft->meshRotation[meshIdx] <= 0xe6u) {
 					if (g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity < 200.0f) {
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity = 200.0f;
 					}
@@ -2340,15 +2334,15 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 				g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum =
 					(float)stepCount * g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity +
 					g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum;
-				rotation = (uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
-										  0.00390625f);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
+				centrifugeCraft->meshRotation[meshIdx] =
+					(uint8_t)(int)(g_yardContext.centrifugeMechanisms[mechanismIdx].meshRotationAccum *
+								   0.00390625f);
 
 				if (!g_flightSimSideEffectsSuppressed) {
 					localPlayer = (unsigned int)g_localPlayer;
 					if (g_yardContext.playerChallengeStates[localPlayer].courseState == 6 &&
 						g_yardContext.centrifugeMechanisms[mechanismIdx].angularVelocity > 400.0f &&
-						Yard_CentrifugeCrossedMeshHalfTurn(oldRotation, rotation)) {
+						(oldRotation & 0x80) + (centrifugeCraft->meshRotation[meshIdx] & 0x80) == 0x80) {
 						(void)fsfx_PlaySound(191, sourceObjIdx, localPlayer);
 					}
 				}
@@ -2410,16 +2404,21 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					}
 				}
 				break;
-			}
 
-			case 5: {
-				uint16_t meshIdx;
-				uint8_t rotation;
-
-				meshIdx = Yard_CentrifugeDoorMeshIndex(mechanismIdx);
-				rotation = (uint8_t)(centrifugeCraft->meshRotation[meshIdx] - stepCount);
-				centrifugeCraft->meshRotation[meshIdx] = rotation;
-				if ((int8_t)rotation > 0) {
+			case 5:
+				switch (mechanismIdx) {
+					case 0:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_1, 8);
+						break;
+					case 1:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_2, 7);
+						break;
+					case 2:
+						meshIdx = (uint16_t)XWA_MODEL_ROLE(OBJ_Centrifuge, XWA_ROLE_CENTRIFUGE_DOOR_3, 6);
+						break;
+				}
+				centrifugeCraft->meshRotation[meshIdx] -= (uint8_t)stepCount;
+				if ((int8_t)centrifugeCraft->meshRotation[meshIdx] > 0) {
 					break;
 				}
 
@@ -2437,7 +2436,6 @@ void Yard_UpdateCentrifugeMechanisms(int deltaTicks) {
 					}
 				}
 				break;
-			}
 
 			default:
 				break;
@@ -5753,17 +5751,13 @@ int Yard_UpdateChallengeTick(int deltaTicks) {
 	}
 
 	if (g_yardChallengeMode > 3u) {
-		int i;
 		Yard_UpdateRubbleChunkMotion(deltaTicks);
 		Yard_UpdateCompactorCycle(deltaTicks);
 		Yard_UpdateSmeltingJunkStates(deltaTicks);
 		Yard_UpdatePeriodicRubbleSpawner(deltaTicks);
 
-		for (i = 0; i < g_flightPlayerCount; ++i) {
-			if (g_players[i].connectedFlag && g_yardContext.playerChallengeStates[i].courseState == 4) {
-				Yard_UpdateSmeltingRoomTurrets(deltaTicks);
-				break;
-			}
+		if (Yard_HasConnectedPlayerInCourseState(4)) {
+			Yard_UpdateSmeltingRoomTurrets(deltaTicks);
 		}
 
 		if (g_yardChallengeMode != 6u) {
