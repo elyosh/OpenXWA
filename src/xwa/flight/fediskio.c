@@ -1768,80 +1768,6 @@ void FeDiskIo_FreeModelResources(void) {
 	Mission_FreeOverrideStringHandles();
 }
 
-static __inline void PilotData_SetAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award == 0) {
-		if (oldAward == 6) {
-			mission->awardId = 0;
-			if (awardSet == 1) {
-				if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-				}
-			} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-			}
-		}
-		return;
-	}
-	if (oldAward != 0 && award >= oldAward) {
-		return;
-	}
-	if (oldAward != 0) {
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1] !=
-				   0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1];
-		}
-	}
-	mission->awardId = award;
-	if (awardSet == 1) {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-	} else {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-	}
-}
-
-static __inline void PilotData_SetMultiplayerAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award != 0) {
-		if (award < oldAward || oldAward == 0) {
-			if (oldAward == 6) {
-				if (awardSet == 1) {
-					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-					}
-				} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-				}
-			}
-			mission->awardId = award;
-		}
-		if (award != 6 || mission->awardId == 0) {
-			if (awardSet == 1) {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-			} else {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-			}
-		}
-	} else if (oldAward == 6) {
-		mission->awardId = 0;
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-		}
-	}
-}
-
 // FUNCTION: XWA 0x42E750
 int16_t FeDiskIo_CommitFlightResults(void) {
 	uint8_t activeTeamFgCount[10];
@@ -2727,7 +2653,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+				if (award != 0) {
+					if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+						g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+						if (g_pilotData.tourOfDutyMissions[i].awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1];
+							}
+						}
+						g_pilotData.tourOfDutyMissions[i].awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					g_pilotData.tourOfDutyMissions[i].awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 1:
@@ -2757,7 +2701,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+				if (award != 0) {
+					if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+						g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+						if (g_pilotData.tourOfDutyMissions[i].awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[g_pilotData.tourOfDutyMissions[i].awardId - 1];
+							}
+						}
+						g_pilotData.tourOfDutyMissions[i].awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					g_pilotData.tourOfDutyMissions[i].awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 3:
@@ -2783,7 +2745,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(mission, award, 2);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 4:
@@ -2813,7 +2792,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 				if (placement == 1 && margin > mission->bestBonus && margin > 0) {
 					mission->bestBonus = margin;
 				}
-				PilotData_SetAward(mission, award, 1);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount1[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount1[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+					}
+				}
 				break;
 
 			case 5:
@@ -2832,6 +2828,8 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 						mission->bestScore = score;
 					}
 					if (g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam] != 0 &&
+						/* The original compares with a third mission list that doesn't
+						   exist, and reads craftKnown. */
 						(g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam] <
 							 mission->bestTime ||
 						 mission->bestTime == 0)) {
@@ -2839,7 +2837,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 							g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 					}
 				}
-				PilotData_SetAward(mission, award, 2);
+				if (award != 0) {
+					if (award < mission->awardId || mission->awardId == 0) {
+						if (mission->awardId != 0) {
+							if (g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									.awardsCount2[mission->awardId - 1] != 0) {
+								--g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+									  .awardsCount2[mission->awardId - 1];
+							}
+						}
+						mission->awardId = award;
+						++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+					}
+				} else if (mission->awardId == 6) {
+					mission->awardId = 0;
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
 				break;
 
 			case 6:
@@ -2874,7 +2889,25 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 					g_missionFlightRuntimeState.teamMissionCompletionTimeSeconds[playerTeam];
 			}
 		}
-		PilotData_SetMultiplayerAward(&g_pilotData.tourOfDutyMissions[i], award, 2);
+		if (award != 0) {
+			if (award < g_pilotData.tourOfDutyMissions[i].awardId ||
+				g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+				if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+					}
+				}
+				g_pilotData.tourOfDutyMissions[i].awardId = award;
+			}
+			if (award != 6 || g_pilotData.tourOfDutyMissions[i].awardId == 0) {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+			}
+		} else if (g_pilotData.tourOfDutyMissions[i].awardId == 6) {
+			g_pilotData.tourOfDutyMissions[i].awardId = 0;
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+			}
+		}
 	} else if (missionCategory == 4) {
 		PilotMission* mission;
 		int playerTeam;
@@ -2915,7 +2948,24 @@ int16_t FeDiskIo_CommitFlightResults(void) {
 		if (placement == 1 && margin > mission->bestBonus && margin > 0) {
 			mission->bestBonus = margin;
 		}
-		PilotData_SetMultiplayerAward(mission, award, 1);
+		if (award != 0) {
+			if (award < mission->awardId || mission->awardId == 0) {
+				if (mission->awardId == 6) {
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+					}
+				}
+				mission->awardId = award;
+			}
+			if (award != 6 || mission->awardId == 0) {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+			}
+		} else if (mission->awardId == 6) {
+			mission->awardId = 0;
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+			}
+		}
 	}
 
 	return 0;
@@ -3706,71 +3756,6 @@ void FeDiskIo_InitResources(void) {
 	g_unusedFlightRenderColorByte = g_flightColorEscapeBypassChar;
 }
 
-static __inline int FlightModel_IsTieCockpitObjectType(uint16_t objectType) {
-	return objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
-		   objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
-		   objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
-		   objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster;
-}
-
-static __inline void FeDiskIo_FinalizeCockpitModelLoad(uint16_t objectType) {
-#ifdef XWA_MODERN
-	/* The craft's field of view sets the projection. */
-	XwaCockpitView_Apply(objectType);
-#endif
-	if (g_cockpitModel != 0) {
-		uint16_t previousSlot0Handle;
-		int meshCount;
-		int meshIdx;
-
-		g_flightRenderToFrontend = 1;
-
-		previousSlot0Handle = g_loadedModels[0];
-		g_loadedModels[0] = g_cockpitModel;
-		meshCount = ModelMesh_GetCount(0);
-		g_cockpitModelMeshCache.meshCount = meshCount;
-		meshIdx = 0;
-		if (meshCount > 0) {
-			do {
-				g_cockpitModelMeshCache.meshTypes[meshIdx] = ModelMesh_GetType(0, meshIdx);
-				g_cockpitModelMeshCache.meshDescriptors[meshIdx] = ModelMesh_GetDescriptor(0, meshIdx);
-				DebugPrintf(NULL, meshIdx);
-				++meshIdx;
-			} while (meshIdx < meshCount);
-		}
-
-		g_flightRenderToFrontend = 0;
-		g_loadedModels[0] = previousSlot0Handle;
-	}
-
-	{
-		uint16_t turretObjectType;
-
-#ifdef XWA_MODERN
-		/* A mod can give each seat its own cockpit. The seats are available
-		   when the first seat's cockpit is loaded, and every seat's cockpit
-		   loads with it. */
-		turretObjectType = (uint16_t)XwaGunnerSeats_Value(
-			(unsigned int)objectType, 0, XWA_GUNNER_SEAT_COCKPIT,
-			g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0]);
-		if (XwaGunnerSeats_Count((unsigned int)objectType) == 0) {
-			turretObjectType = 0;
-		}
-#else
-		turretObjectType =
-			g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0];
-#endif
-		if (turretObjectType != 0) {
-			if (g_loadedModels[turretObjectType] != 0) {
-				g_players[g_localPlayer].cockpitToggleAvailable = 1;
-				return;
-			}
-
-			g_players[g_localPlayer].cockpitToggleAvailable = 0;
-		}
-	}
-}
-
 // FUNCTION: XWA 0x4314B0
 void FeDiskIo_LoadCockpitModel(void) {
 	char path[256];
@@ -3785,6 +3770,7 @@ void FeDiskIo_LoadCockpitModel(void) {
 	int localDplayId;
 	const char* flightModelsDir;
 	const char* cockpitOptName;
+	uint16_t turretObjectType;
 
 	localDplayId = NetSession_GetLocalDplayId();
 	pathBuffer = path;
@@ -3802,11 +3788,9 @@ void FeDiskIo_LoadCockpitModel(void) {
 		modelName = g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].name;
 	} else {
 		int playerIdx;
-		PilotNetworkPlayer* networkPlayer;
 
-		networkPlayer = g_pilotData.networkPlayers;
-		for (playerIdx = 0; playerIdx < 8; ++networkPlayer, ++playerIdx) {
-			if (localDplayId == networkPlayer->directPlayId) {
+		for (playerIdx = 0; playerIdx < 8; ++playerIdx) {
+			if (localDplayId == g_pilotData.networkPlayers[playerIdx].directPlayId) {
 				int flightGroupIdx;
 				uint8_t craftType;
 
@@ -3824,51 +3808,87 @@ void FeDiskIo_LoadCockpitModel(void) {
 	strcpy(pathBuffer, flightModelsDir);
 	strcat(pathBuffer, modelName);
 	strcat(pathBuffer, cockpitOptName);
-	{
-		uint16_t modelHandle;
-
-		modelHandle = OptModel_LoadHandle(pathBuffer);
-
-		if (modelHandle != 0) {
-			g_cockpitModel = modelHandle;
-			g_players[g_localPlayer].cockpitLookAvailable = 1;
-			FeDiskIo_LoadCockpitGlowEmitters(objectType);
-			if (FlightModel_IsTieCockpitObjectType(objectType)) {
+	g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+	if (g_cockpitModel != 0) {
+		g_players[g_localPlayer].cockpitLookAvailable = 1;
+		FeDiskIo_LoadCockpitGlowEmitters(objectType);
+		if (objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
+			objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
+			objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
+			objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster) {
+			g_cockpitUsesTieHitEffectPlanes = 1;
+		}
+	} else {
+		if (objectType == OBJ_TIEFighter || objectType == OBJ_TIEInterceptor ||
+			objectType == OBJ_TIEAdvanced || objectType == OBJ_TIEDefender || objectType == OBJ_TIEBizarro ||
+			objectType == OBJ_TIEBigGun || objectType == OBJ_TIEWarheads || objectType == OBJ_TIEBomb ||
+			objectType == OBJ_TIEBomber || objectType == OBJ_TIEBooster) {
+			strcpy(pathBuffer, flightModelsDir);
+			strcat(pathBuffer, "Tie");
+			strcat(pathBuffer, cockpitOptName);
+			g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+			if (g_cockpitModel != 0) {
 				g_cockpitUsesTieHitEffectPlanes = 1;
 			}
-			FeDiskIo_FinalizeCockpitModelLoad(objectType);
-			return;
+		}
+		if (g_cockpitModel == 0) {
+			strcpy(pathBuffer, flightModelsDir);
+			strcat(pathBuffer, "CombatSim");
+			strcat(pathBuffer, cockpitOptName);
+			g_cockpitModel = OptModel_LoadHandle(pathBuffer);
+		}
+		if (g_cockpitModel != 0) {
+			g_players[g_localPlayer].cockpitLookAvailable = 1;
+			FeDiskIo_LoadCockpitGlowEmitters(objectType);
 		} else {
-			g_cockpitModel = 0;
-			if (FlightModel_IsTieCockpitObjectType(objectType)) {
-				strcpy(pathBuffer, flightModelsDir);
-				strcat(pathBuffer, "Tie");
-				strcat(pathBuffer, cockpitOptName);
-				modelHandle = OptModel_LoadHandle(pathBuffer);
-				g_cockpitModel = modelHandle;
-				if (modelHandle != 0) {
-					g_cockpitUsesTieHitEffectPlanes = 1;
-				}
-			}
-
-			if (modelHandle == 0) {
-				strcpy(pathBuffer, flightModelsDir);
-				strcat(pathBuffer, "CombatSim");
-				strcat(pathBuffer, cockpitOptName);
-				modelHandle = OptModel_LoadHandle(pathBuffer);
-				g_cockpitModel = modelHandle;
-			}
-
-			if (modelHandle != 0) {
-				g_players[g_localPlayer].cockpitLookAvailable = 1;
-				FeDiskIo_LoadCockpitGlowEmitters(objectType);
-			} else {
-				g_players[g_localPlayer].cockpitLookAvailable = 0;
-			}
+			g_players[g_localPlayer].cockpitLookAvailable = 0;
+			/* The value and the size are swapped in the original, so nothing is
+			   cleared. */
+			memset(g_cockpitEngineGlows, 482, (0));
 		}
 	}
 
-	FeDiskIo_FinalizeCockpitModelLoad(objectType);
+#ifdef XWA_MODERN
+	/* The craft's field of view sets the projection. */
+	XwaCockpitView_Apply(objectType);
+#endif
+	if (g_cockpitModel != 0) {
+		uint16_t previousSlot0Handle;
+		int meshCount;
+		int meshIdx;
+
+		g_flightRenderToFrontend = 1;
+		previousSlot0Handle = g_loadedModels[0];
+		g_loadedModels[0] = g_cockpitModel;
+		meshCount = ModelMesh_GetCount(0);
+		g_cockpitModelMeshCache.meshCount = meshCount;
+		for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
+			g_cockpitModelMeshCache.meshTypes[meshIdx] = ModelMesh_GetType(0, meshIdx);
+			g_cockpitModelMeshCache.meshDescriptors[meshIdx] = ModelMesh_GetDescriptor(0, meshIdx);
+			DebugPrintf(NULL, meshIdx);
+		}
+		g_flightRenderToFrontend = 0;
+		g_loadedModels[0] = previousSlot0Handle;
+	}
+
+	turretObjectType =
+		g_modelDefs[(uint16_t)GetModelDefIndexFromType((ObjectTypeId)objectType)].turretObjectType[0];
+#ifdef XWA_MODERN
+	/* A mod can give each seat its own cockpit. The seats are available when the
+	   first seat's cockpit is loaded, and every seat's cockpit loads with it. */
+	turretObjectType = (uint16_t)XwaGunnerSeats_Value((unsigned int)objectType, 0, XWA_GUNNER_SEAT_COCKPIT,
+													  turretObjectType);
+	if (XwaGunnerSeats_Count((unsigned int)objectType) == 0) {
+		turretObjectType = 0;
+	}
+#endif
+	if (turretObjectType != 0) {
+		if (g_loadedModels[turretObjectType] != 0) {
+			g_players[g_localPlayer].cockpitToggleAvailable = 1;
+		} else {
+			g_players[g_localPlayer].cockpitToggleAvailable = 0;
+		}
+	}
 }
 
 #if defined(__clang__)
