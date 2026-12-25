@@ -94,15 +94,28 @@ Vec3f g_hyperspaceStreakQuadVertices[4] = {
 	{ -64.0f, 0.0f, 0.0f },
 };
 
+// GLOBAL: XWA 0x5B5D00
+OptNode g_hyperspaceStreakQuadVertsNode = {
+	NULL, OPT_MESHVERTS, 0, NULL, 4, g_hyperspaceStreakQuadVertices,
+};
+// GLOBAL: XWA 0x5B5D18
 OptTexCoord g_hyperspaceStreakQuadTexCoords[4] = {
 	{ 1.0f, 0.0f },
 	{ 1.0f, 1.0f },
 	{ 0.0f, 1.0f },
 	{ 0.0f, 0.0f },
 };
-
+// GLOBAL: XWA 0x5B5D38
+OptNode g_hyperspaceStreakQuadTexCoordsNode = {
+	NULL, OPT_TEXCOORDS, 0, NULL, 4, g_hyperspaceStreakQuadTexCoords,
+};
+// GLOBAL: XWA 0x5B5D50
 Vec3f g_hyperspaceStreakQuadVertNormals[1] = {
 	{ 0.0f, 0.0f, 1.0f },
+};
+// GLOBAL: XWA 0x5B5D60
+OptNode g_hyperspaceStreakQuadVertNormalsNode = {
+	NULL, OPT_VERTNORMALS, 0, NULL, 1, g_hyperspaceStreakQuadVertNormals,
 };
 
 typedef struct HyperspaceStreakQuadFaceData {
@@ -112,6 +125,7 @@ typedef struct HyperspaceStreakQuadFaceData {
 	FaceTextureGradients faceTexturing[1];
 } HyperspaceStreakQuadFaceData;
 
+// GLOBAL: XWA 0x5B5D78
 HyperspaceStreakQuadFaceData g_hyperspaceStreakQuadFaceData = {
 	4,
 	{
@@ -119,40 +133,34 @@ HyperspaceStreakQuadFaceData g_hyperspaceStreakQuadFaceData = {
 			{ 0, 1, 2, 3 },
 			{ 0, 1, 2, 3 },
 			{ 0, 0, 0, 0 },
-			{ 1, 2, 3, 0 },
+			{ 0, 1, 2, 3 },
 		},
 	},
 	{ { 0.0f, 0.0f, 1.0f } },
-	{ { { 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } } },
+	{ { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } } },
 };
-
-OptNode g_hyperspaceStreakQuadVertsNode = {
-	NULL, OPT_MESHVERTS, 0, NULL, 4, g_hyperspaceStreakQuadVertices,
-};
-OptNode g_hyperspaceStreakQuadTexCoordsNode = {
-	NULL, OPT_TEXCOORDS, 0, NULL, 4, g_hyperspaceStreakQuadTexCoords,
-};
-OptNode g_hyperspaceStreakQuadVertNormalsNode = {
-	NULL, OPT_VERTNORMALS, 0, NULL, 1, g_hyperspaceStreakQuadVertNormals,
-};
+// GLOBAL: XWA 0x5B5DE0
 OptNode g_hyperspaceStreakQuadFaceNode = {
 	NULL, OPT_FACEDATA, 0, NULL, 1, &g_hyperspaceStreakQuadFaceData,
 };
+// GLOBAL: XWA 0x5B5DF8
 OptNode* g_hyperspaceStreakQuadRootChildren[4] = {
 	&g_hyperspaceStreakQuadVertsNode,
 	&g_hyperspaceStreakQuadTexCoordsNode,
 	&g_hyperspaceStreakQuadVertNormalsNode,
 	&g_hyperspaceStreakQuadFaceNode,
 };
+// GLOBAL: XWA 0x5B5E08
 OptNode g_hyperspaceStreakQuadRootNode = {
 	NULL, OPT_GROUP, 4, g_hyperspaceStreakQuadRootChildren, 4, g_hyperspaceStreakQuadRootChildren,
 };
+// GLOBAL: XWA 0x5B5E20
 OptNode* g_hyperspaceStreakQuadRootNodes[1] = {
 	&g_hyperspaceStreakQuadRootNode,
 };
 // GLOBAL: XWA 0x5B5E28
 OptimizedPolyObject g_hyperspaceModelHeaderPatch = {
-	NULL,
+	&g_hyperspaceModelHeaderPatch,
 	0,
 	1,
 	g_hyperspaceStreakQuadRootNodes,
