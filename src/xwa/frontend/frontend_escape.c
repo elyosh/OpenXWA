@@ -70,6 +70,16 @@ int Frontend_HandleEscapeQuit(int sessionContext) {
 					}
 				}
 				break;
+			default:
+				Config_Write();
+				Net_ShutdownDirectPlaySessionForQuit();
+				FrontendButton_DisableOverlayText();
+#ifdef XWA_MODERN
+				DebugPrintf(NULL);
+#else
+				DebugPrintf();
+#endif
+				return 1;
 		}
 
 		Config_Write();
