@@ -258,9 +258,8 @@ static __inline uint16_t paiorder_FindMothershipObject(uint8_t flightGroupIdx) {
 // FUNCTION: XWA 0x4BDDF0
 char paiorder_flyhomeotherregionorder(void) {
 	uint16_t mothershipObjIdx;
-	uint16_t flightGroupIdx;
-	uint8_t currentRegion;
-	uint8_t mothershipRegion;
+	uint32_t currentRegion;
+	uint32_t mothershipRegion;
 	uint32_t routeRegion;
 	uint32_t firstOtherRegion;
 	uint32_t secondOtherRegion;
@@ -280,34 +279,33 @@ char paiorder_flyhomeotherregionorder(void) {
 	mothershipObjIdx = 0xffffu;
 
 	if (g_curCraft->wasCaptured) {
-		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
-		if (g_missionFlightGroups[flightGroupIdx].fg.capturedDepartViaMothership != 0) {
-			mothershipObjIdx = paiorder_FindMothershipObject(
-				g_missionFlightGroups[flightGroupIdx].fg.capturedDepartureMothership);
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartViaMothership !=
+			0) {
+			mothershipObjIdx =
+				paiorder_FindMothershipObject(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+												  .fg.capturedDepartureMothership);
 		}
 	} else {
-		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
-		if (g_missionFlightGroups[flightGroupIdx].fg.departMethod == 1) {
-			mothershipObjIdx =
-				paiorder_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.departureMothership);
+		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
+			mothershipObjIdx = paiorder_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
 		}
 
 		if (mothershipObjIdx == 0xffffu &&
-			g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
-			mothershipObjIdx =
-				paiorder_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
+			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothershipUsed ==
+				1) {
+			mothershipObjIdx = paiorder_FindMothershipObject(
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothership);
 		}
 	}
 
-	if (mothershipObjIdx == 0xffffu) {
+	if (mothershipObjIdx == 0xffffu ||
+		g_objectTable[mothershipObjIdx].regionIdx == g_paiContext.curOrderCoord.regionIdx) {
 		return 0;
 	}
 
 	mothershipRegion = g_objectTable[mothershipObjIdx].regionIdx;
 	currentRegion = g_paiContext.curOrderCoord.regionIdx;
-	if (mothershipRegion == currentRegion) {
-		return 0;
-	}
 
 	if (g_missionRegionHyperPoints.departureRoutePointValid[currentRegion][mothershipRegion]) {
 		routeRegion = mothershipRegion;
