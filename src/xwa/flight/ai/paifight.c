@@ -34,9 +34,7 @@ static const unsigned int g_aiFighterShootMaxRangeBySkill[3] = { 0x6000, 0x8000,
 // GLOBAL: XWA 0x5B6DF4
 static const uint8_t g_aiFighterShootLinkSlot3ValueBySkill[3] = { 3, 4, 5 };
 
-static __inline int paifight_AttackTargetPassesLiveFilter(ObjectRecord* object);
 static __inline CraftData* paifight_AssignGunnerTurretTarget(unsigned int laserSlot, int16_t targetObjIdx);
-static __inline uint32_t paifight_ApplyTurretTargetRangePenalty(uint16_t targetObjIdx, uint32_t rangeScore);
 
 // FUNCTION: XWA 0x4A83F0
 uint16_t paifight_SelectTargetComponentMesh(uint16_t targetObjIdx) {
@@ -910,111 +908,28 @@ int16_t paifight_FindAttackerOfOrderTargetFromOrder(uint8_t orderSlot, uint8_t r
 														target2);
 }
 
-static __inline int16_t paifight_ObjectMatchesTargetPairKeepFirst(uint16_t objIdx,
-																  MissionTriggerVariableType target1Type,
-																  uint16_t target1, int16_t targetOrMode,
-																  MissionTriggerVariableType target2Type,
-																  uint16_t target2) {
-	int16_t matchesTarget1;
-	int16_t matchesTarget2;
-
-	matchesTarget1 = Mission_ObjectMatchesTriggerVariable(objIdx, target1Type, target1);
-	matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objIdx, target2Type, target2);
-	if (targetOrMode == 1) {
-		matchesTarget1 |= matchesTarget2;
-	} else {
-		matchesTarget1 &= matchesTarget2;
-	}
-
-	return matchesTarget1;
-}
-
-static __inline int paifight_AttackTargetPassesLiveFilter(ObjectRecord* object) {
-	MobileObject* mobj;
-	CraftData* craft;
-
-	mobj = object->mobj;
-	craft = mobj->pCraft;
-	if (!g_paiContext.aiRequireLiveOrderTarget) {
-		return 1;
-	}
-
-	if (craft->workingSubsystems && (!g_paiContext.aiRequireLiveOrderTarget || !craft->wasCaptured ||
-									 g_objectTable[g_paiContext.aiObjIdx].mobj->team != mobj->team)) {
-		return 1;
-	}
-
-	return 0;
-}
-
 // FUNCTION: XWA 0x4A5800
 int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t target1, int16_t targetOrMode,
 											  uint16_t target2Type, uint16_t target2) {
 	uint32_t candidateCount;
 	uint32_t bestRangeScore;
-	uint32_t bestObjIdx;
+	int bestObjIdx;
 	uint16_t objectIdx;
+	uint16_t objectType;
+	int16_t matchesTarget;
+	int16_t matchesTarget2;
+	MobileObject* mobj;
+	CraftData* craft;
 
-	if ((uint16_t)target1Type == 0 && (uint16_t)target2Type == 0) {
+	if (target1Type == 0 && target2Type == 0) {
 		return -1;
 	}
 
 	candidateCount = 0;
-	objectIdx = (uint16_t)g_activeRegionObjectSlotStart;
-	while ((uint32_t)objectIdx < g_activeRegionCraftObjectSlotEnd) {
+	for (objectIdx = (uint16_t)g_activeRegionObjectSlotStart; objectIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType != OBJ_None &&
-			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx &&
-			paifight_ObjectMatchesTargetPairKeepFirst(objectIdx, target1Type, target1, targetOrMode,
-													  target2Type, target2) &&
-			objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-			pai_IsObjectTargetable(objectIdx) &&
-			paifight_AttackTargetPassesLiveFilter(&g_objectTable[objectIdx]) &&
-			((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
-			 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx))) {
-			++candidateCount;
-		}
-
-		++objectIdx;
-	}
-
-	objectIdx = (uint16_t)g_objScanStart;
-	while ((uint32_t)objectIdx < g_regionStaticObjectSlotEnd) {
-		ObjectRecord* object;
-
-		object = &g_objectTable[objectIdx];
-		if (object->objectType != OBJ_None && (g_objectTypes[(uint16_t)object->objectType].flags & 2u) != 0 &&
-			paifight_ObjectMatchesTargetPairKeepFirst(objectIdx, target1Type, target1, targetOrMode,
-													  target2Type, target2) &&
-			objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-			pai_IsObjectTargetable(objectIdx) &&
-			((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
-			 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx))) {
-			++candidateCount;
-		}
-
-		++objectIdx;
-	}
-
-	if (candidateCount == 0) {
-		return -1;
-	}
-
-	bestObjIdx = 0xffffu;
-	bestRangeScore = UINT32_MAX;
-	if (!strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "homing1pln")) {
-		bestRangeScore = 0x20000u;
-	}
-
-	objectIdx = (uint16_t)g_activeRegionObjectSlotStart;
-	while ((uint32_t)objectIdx < g_activeRegionCraftObjectSlotEnd) {
-		ObjectRecord* object;
-
-		object = &g_objectTable[objectIdx];
-		if (object->objectType != OBJ_None &&
-			object->flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
-			int16_t matchesTarget;
-			int16_t matchesTarget2;
-
+			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
 			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
 			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
 			if (targetOrMode == 1) {
@@ -1023,70 +938,115 @@ int16_t paifight_FindNearestAttackOrderTarget(uint16_t target1Type, uint16_t tar
 				matchesTarget &= matchesTarget2;
 			}
 			if (matchesTarget && objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-				pai_IsObjectTargetable(objectIdx) && paifight_AttackTargetPassesLiveFilter(object) &&
-				((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
-				 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx)) &&
-				((g_paiContext.aiTargetSearchFlags & 1u) == 0 ||
-				 (uint16_t)paifight_TargetHasAttackCapacity(objectIdx, (uint16_t)candidateCount))) {
-				uint32_t rangeScore;
-
-				if ((g_paiContext.aiTargetSearchFlags & 0x60u) != 0) {
-					rangeScore = (uint32_t)collide_roughdistance3d(
-						object->world_x - g_paiContext.aiTargetSearchOriginX,
-						object->world_y - g_paiContext.aiTargetSearchOriginY,
-						object->world_z - g_paiContext.aiTargetSearchOriginZ);
-					g_targetRangeScore = (int)rangeScore;
-				} else {
-					pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdx);
-					rangeScore = (uint32_t)g_targetRangeScore;
+				pai_IsObjectTargetable(objectIdx)) {
+				mobj = g_objectTable[objectIdx].mobj;
+				craft = mobj->pCraft;
+				if ((!g_paiContext.aiRequireLiveOrderTarget || craft->workingSubsystems != 0) &&
+					(!g_paiContext.aiRequireLiveOrderTarget || !craft->wasCaptured ||
+					 g_objectTable[g_paiContext.aiObjIdx].mobj->team != mobj->team) &&
+					((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
+					 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx))) {
+					++candidateCount;
 				}
+			}
+		}
+	}
 
-				if (rangeScore <= 0x4000u || (uint8_t)Object_HasActiveDecoyBeam(objectIdx) != 1) {
-					uint16_t objectType;
+	for (objectIdx = (uint16_t)g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd; ++objectIdx) {
+		if (g_objectTable[objectIdx].objectType != OBJ_None &&
+			(g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags & 2u) != 0) {
+			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
+			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			if (targetOrMode == 1) {
+				matchesTarget |= matchesTarget2;
+			} else {
+				matchesTarget &= matchesTarget2;
+			}
+			if (matchesTarget && objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
+				pai_IsObjectTargetable(objectIdx) &&
+				((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
+				 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx))) {
+				++candidateCount;
+			}
+		}
+	}
 
-					rangeScore = (uint32_t)g_targetRangeScore;
-					objectType = object->objectType;
-					if (objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
-						objectType != OBJ_CivilianPilot && rangeScore < bestRangeScore) {
-						uint32_t bestObjectIdxValue;
+	if (candidateCount == 0) {
+		return -1;
+	}
 
-						bestObjectIdxValue = objectIdx;
-						bestRangeScore = rangeScore;
-						bestObjIdx = bestObjectIdxValue;
+	bestObjIdx = 0xffff;
+	bestRangeScore = 0xffffffffu;
+	if (strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "homing1pln") == 0) {
+		bestRangeScore = 0x20000u;
+	}
+
+	for (objectIdx = (uint16_t)g_activeRegionObjectSlotStart; objectIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++objectIdx) {
+		if (g_objectTable[objectIdx].objectType != OBJ_None &&
+			g_objectTable[objectIdx].flightGroupIdx != g_paiContext.curOrderCoord.flightGroupIdx) {
+			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
+			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			if (targetOrMode == 1) {
+				matchesTarget |= matchesTarget2;
+			} else {
+				matchesTarget &= matchesTarget2;
+			}
+			if (matchesTarget && objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
+				pai_IsObjectTargetable(objectIdx)) {
+				mobj = g_objectTable[objectIdx].mobj;
+				craft = mobj->pCraft;
+				if ((!g_paiContext.aiRequireLiveOrderTarget || craft->workingSubsystems != 0) &&
+					(!g_paiContext.aiRequireLiveOrderTarget || !craft->wasCaptured ||
+					 g_objectTable[g_paiContext.aiObjIdx].mobj->team != mobj->team) &&
+					((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
+					 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx)) &&
+					((g_paiContext.aiTargetSearchFlags & 1u) == 0 ||
+					 (uint16_t)paifight_TargetHasAttackCapacity(objectIdx, (uint16_t)candidateCount))) {
+					if ((g_paiContext.aiTargetSearchFlags & 0x60u) != 0) {
+						g_targetRangeScore = collide_roughdistance3d(
+							g_objectTable[objectIdx].world_x - g_paiContext.aiTargetSearchOriginX,
+							g_objectTable[objectIdx].world_y - g_paiContext.aiTargetSearchOriginY,
+							g_objectTable[objectIdx].world_z - g_paiContext.aiTargetSearchOriginZ);
+					} else {
+						pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdx);
+					}
+
+					if ((uint32_t)g_targetRangeScore <= 0x4000u ||
+						(uint8_t)Object_HasActiveDecoyBeam(objectIdx) != 1) {
+						objectType = g_objectTable[objectIdx].objectType;
+						if (objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
+							objectType != OBJ_CivilianPilot &&
+							(uint32_t)g_targetRangeScore < bestRangeScore) {
+							bestRangeScore = (uint32_t)g_targetRangeScore;
+							bestObjIdx = objectIdx;
+						}
 					}
 				}
 			}
 		}
-
-		++objectIdx;
 	}
 
-	{
-		unsigned int objectIdxWide;
-
-		objectIdx = (uint16_t)g_objScanStart;
-		for (objectIdxWide = objectIdx; objectIdxWide < g_regionStaticObjectSlotEnd;
-			 objectIdxWide = ++objectIdx) {
-			ObjectRecord* object;
-
-			object = &g_objectTable[objectIdxWide];
-			if (object->objectType != OBJ_None &&
-				(g_objectTypes[(uint16_t)object->objectType].flags & 2u) != 0 &&
-				paifight_ObjectMatchesTargetPairKeepFirst(objectIdx, target1Type, target1, targetOrMode,
-														  target2Type, target2) &&
-				objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-				pai_IsObjectTargetable(objectIdxWide) &&
+	for (objectIdx = (uint16_t)g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd; ++objectIdx) {
+		if (g_objectTable[objectIdx].objectType != OBJ_None &&
+			(g_objectTypes[(uint16_t)g_objectTable[objectIdx].objectType].flags & 2u) != 0) {
+			matchesTarget = Mission_ObjectMatchesTriggerVariable(objectIdx, target1Type, target1);
+			matchesTarget2 = Mission_ObjectMatchesTriggerVariable(objectIdx, target2Type, target2);
+			if (targetOrMode == 1) {
+				matchesTarget |= matchesTarget2;
+			} else {
+				matchesTarget &= matchesTarget2;
+			}
+			if (matchesTarget && objectIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
+				pai_IsObjectTargetable(objectIdx) &&
 				((g_paiContext.aiTargetSearchFlags & 4u) == 0 ||
 				 (uint8_t)pai_IsObjectWithinCurrentOrderRange(objectIdx)) &&
 				((g_paiContext.aiTargetSearchFlags & 1u) == 0 ||
 				 (uint16_t)paifight_TargetHasAttackCapacity(objectIdx, (uint16_t)candidateCount))) {
-				pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdxWide);
+				pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, objectIdx);
 				if ((uint32_t)g_targetRangeScore < bestRangeScore) {
-					uint32_t bestObjectIdxValue;
-
-					bestObjectIdxValue = objectIdx;
 					bestRangeScore = (uint32_t)g_targetRangeScore;
-					bestObjIdx = bestObjectIdxValue;
+					bestObjIdx = objectIdx;
 				}
 			}
 		}
@@ -2356,21 +2316,6 @@ void paifight_BuildGunnerTargetCandidateSet(uint16_t target1Type, uint16_t targe
 	}
 }
 
-static __inline uint32_t paifight_ApplyTurretTargetRangePenalty(uint16_t targetObjIdx, uint32_t rangeScore) {
-	int laserSlot;
-
-	laserSlot = 0;
-	while (laserSlot < g_curCraft->laserSlotCount) {
-		if (g_curCraft->warheadData[laserSlot].turretTargetObjIdx == (int16_t)targetObjIdx) {
-			rangeScore += 0x8000u;
-			g_targetRangeScore = (int)rangeScore;
-		}
-		++laserSlot;
-	}
-
-	return rangeScore;
-}
-
 // FUNCTION: XWA 0x4A75B0
 char paifight_fightershootorder(void) {
 	uint16_t targetObjIdx;
@@ -2970,6 +2915,7 @@ clamp_negative_lock_ticks:
 // FUNCTION: XWA 0x4A8AA0
 char paifight_gunnerselfdefenseorder(void) {
 	unsigned int laserSlot;
+	int otherSlot;
 	unsigned int aiObjIdx;
 	CraftData* craft;
 	unsigned int projectileObjIdx;
@@ -3073,7 +3019,13 @@ char paifight_gunnerselfdefenseorder(void) {
 						rangeScore < 0x10000u) {
 						continue;
 					}
-					rangeScore = paifight_ApplyTurretTargetRangePenalty(lastAttackerObjIdx, rangeScore);
+					for (otherSlot = 0; otherSlot < craft->laserSlotCount; ++otherSlot) {
+						if ((uint16_t)craft->warheadData[otherSlot].turretTargetObjIdx ==
+							lastAttackerObjIdx) {
+							rangeScore += 0x8000u;
+							g_targetRangeScore = (int)rangeScore;
+						}
+					}
 					if (rangeScore < defenseRangeLimit) {
 						int collisionBlocked;
 
@@ -3329,7 +3281,13 @@ char paifight_gunnerselfdefenseorder(void) {
 
 					craft = g_curCraft;
 					if (g_paiContext.aiSelfModelFiresFromFloatHardpoints) {
-						rangeScore = paifight_ApplyTurretTargetRangePenalty(candidateObjIdx, rangeScore);
+						for (otherSlot = 0; otherSlot < craft->laserSlotCount; ++otherSlot) {
+							if ((uint16_t)craft->warheadData[otherSlot].turretTargetObjIdx ==
+								candidateObjIdx) {
+								rangeScore += 0x8000u;
+								g_targetRangeScore = (int)rangeScore;
+							}
+						}
 					}
 
 					genusId = g_objectTable[candidateObjIdx].genusId;

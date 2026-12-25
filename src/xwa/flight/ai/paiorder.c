@@ -230,55 +230,32 @@ char paiorder_componentgoneorder(void) {
 	return 0;
 }
 
-static __inline uint16_t paiorder_FindMothershipObjectAnyRegion(const uint8_t* mothershipFlightGroupIdx) {
-	uint32_t regionSlotBase;
-	uint32_t scannedRegionCount;
-	uint32_t craftSlotsPerRegion;
-	uint32_t regionSlotsPerRegion;
-	int regionObjByteStride;
-	ObjectRecord* regionObj;
+/* An inline function of the original, which has its code three times. */
+static __inline uint16_t paiorder_FindMothershipObject(uint8_t flightGroupIdx) {
+	uint32_t regionIdx;
+	uint32_t objIdx;
 
-	regionSlotBase = 0;
-	scannedRegionCount = 0;
-	if ((uint32_t)g_activeMissionRegionCount > 0u) {
-		craftSlotsPerRegion = g_craftObjectSlotsTotal / g_missionRegionCount;
-		regionSlotsPerRegion = g_regionObjectSlotEnd / g_missionRegionCount;
-		regionObjByteStride = (int)sizeof(ObjectRecord) * ((int)g_regionObjectSlotEnd / g_missionRegionCount);
-		regionObj = g_objectTable;
-
-		do {
-			uint32_t objIdx;
-			uint32_t regionCraftEnd;
-			ObjectRecord* obj;
-
-			objIdx = regionSlotBase;
-			regionCraftEnd = regionSlotBase + craftSlotsPerRegion;
-			obj = regionObj;
-			while (objIdx < regionCraftEnd) {
-				if (obj->objectType != 0) {
-					CraftData* craft;
-					uint8_t craftState;
-
-					craft = obj->mobj->pCraft;
-					craftState = craft->craftState;
-					if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
-						obj->flightGroupIdx == *mothershipFlightGroupIdx && craft->leader_obj_idx == -1) {
-						return (uint16_t)objIdx;
-					}
-				}
-				++objIdx;
-				++obj;
+	for (regionIdx = 0; regionIdx < (uint32_t)g_activeMissionRegionCount; regionIdx++) {
+		for (objIdx = regionIdx * (g_regionObjectSlotEnd / g_missionRegionCount);
+			 objIdx < regionIdx * (g_regionObjectSlotEnd / g_missionRegionCount) +
+						  g_craftObjectSlotsTotal / g_missionRegionCount;
+			 objIdx++) {
+			if (g_objectTable[objIdx].objectType != 0 &&
+				g_objectTable[objIdx].mobj->pCraft->craftState != CRAFT_STATE_DESTROYED &&
+				g_objectTable[objIdx].mobj->pCraft->craftState != CRAFT_STATE_DYING &&
+				g_objectTable[objIdx].flightGroupIdx == flightGroupIdx &&
+				g_objectTable[objIdx].mobj->pCraft->leader_obj_idx == -1) {
+				return (uint16_t)objIdx;
 			}
-			++scannedRegionCount;
-			regionSlotBase += regionSlotsPerRegion;
-			regionObj = (ObjectRecord*)((char*)regionObj + regionObjByteStride);
-		} while (scannedRegionCount < (uint32_t)g_activeMissionRegionCount);
+		}
 	}
-
-	return 0xffffu;
+	return 0xffff;
 }
 
-static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
+// FUNCTION: XWA 0x4BDDF0
+char paiorder_flyhomeotherregionorder(void) {
+	uint16_t mothershipObjIdx;
+	uint16_t flightGroupIdx;
 	uint8_t currentRegion;
 	uint8_t mothershipRegion;
 	uint32_t routeRegion;
@@ -287,6 +264,37 @@ static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
 	uint32_t regionIdx;
 	uint8_t canRouteViaFirst;
 	uint8_t canRouteViaSecond;
+
+#ifdef XWA_MODERN
+	if (!XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_HAS_HYPERDRIVE,
+								g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive)) {
+#else
+	if (!g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive) {
+#endif
+		return 0;
+	}
+
+	mothershipObjIdx = 0xffffu;
+
+	if (g_curCraft->wasCaptured) {
+		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
+		if (g_missionFlightGroups[flightGroupIdx].fg.capturedDepartViaMothership != 0) {
+			mothershipObjIdx = paiorder_FindMothershipObject(
+				g_missionFlightGroups[flightGroupIdx].fg.capturedDepartureMothership);
+		}
+	} else {
+		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
+		if (g_missionFlightGroups[flightGroupIdx].fg.departMethod == 1) {
+			mothershipObjIdx =
+				paiorder_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.departureMothership);
+		}
+
+		if (mothershipObjIdx == 0xffffu &&
+			g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
+			mothershipObjIdx =
+				paiorder_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
+		}
+	}
 
 	if (mothershipObjIdx == 0xffffu) {
 		return 0;
@@ -352,92 +360,6 @@ static __inline char paiorder_FlyHomeViaMothership(uint16_t mothershipObjIdx) {
 	g_paiContext.aiController->currentPlanId = (uint8_t)pai_findplanbyname("homeviahyperspacepln");
 
 	return 1;
-}
-
-// FUNCTION: XWA 0x4BDDF0
-char paiorder_flyhomeotherregionorder(void) {
-	uint16_t mothershipObjIdx;
-	uint16_t flightGroupIdx;
-
-#ifdef XWA_MODERN
-	if (!XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_HAS_HYPERDRIVE,
-								g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive)) {
-#else
-	if (!g_modelDefs[g_curCraft->modelDefIndex].hasHyperdrive) {
-#endif
-		return 0;
-	}
-
-	mothershipObjIdx = 0xffffu;
-
-	if (g_curCraft->wasCaptured) {
-		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
-		if (g_missionFlightGroups[flightGroupIdx].fg.capturedDepartViaMothership != 0) {
-			mothershipObjIdx = paiorder_FindMothershipObjectAnyRegion(
-				&g_missionFlightGroups[flightGroupIdx].fg.capturedDepartureMothership);
-		}
-		return paiorder_FlyHomeViaMothership(mothershipObjIdx);
-	}
-
-	flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
-	if (g_missionFlightGroups[flightGroupIdx].fg.departMethod == 1) {
-		mothershipObjIdx = paiorder_FindMothershipObjectAnyRegion(
-			&g_missionFlightGroups[flightGroupIdx].fg.departureMothership);
-	}
-
-	if (mothershipObjIdx == 0xffffu &&
-		g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
-		uint32_t regionSlotBase;
-		uint32_t scannedRegionCount;
-		uint32_t craftSlotsPerRegion;
-		uint32_t regionSlotsPerRegion;
-		int regionObjByteStride;
-		ObjectRecord* regionObj;
-
-		regionSlotBase = 0;
-		scannedRegionCount = 0;
-		if ((uint32_t)g_activeMissionRegionCount > 0u) {
-			craftSlotsPerRegion = g_craftObjectSlotsTotal / g_missionRegionCount;
-			regionSlotsPerRegion = g_regionObjectSlotEnd / g_missionRegionCount;
-			regionObjByteStride =
-				(int)sizeof(ObjectRecord) * ((int)g_regionObjectSlotEnd / g_missionRegionCount);
-			regionObj = g_objectTable;
-
-			do {
-				uint32_t objIdx;
-				uint32_t regionCraftEnd;
-				ObjectRecord* obj;
-
-				objIdx = regionSlotBase;
-				regionCraftEnd = regionSlotBase + craftSlotsPerRegion;
-				obj = regionObj;
-				while (objIdx < regionCraftEnd) {
-					if (obj->objectType != 0) {
-						CraftData* craft;
-						uint8_t craftState;
-
-						craft = obj->mobj->pCraft;
-						craftState = craft->craftState;
-						if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
-							obj->flightGroupIdx ==
-								g_missionFlightGroups[flightGroupIdx].fg.alternateMothership &&
-							craft->leader_obj_idx == -1) {
-							return paiorder_FlyHomeViaMothership((uint16_t)objIdx);
-						}
-					}
-					++objIdx;
-					++obj;
-				}
-				++scannedRegionCount;
-				regionSlotBase += regionSlotsPerRegion;
-				regionObj = (ObjectRecord*)((char*)regionObj + regionObjByteStride);
-			} while (scannedRegionCount < (uint32_t)g_activeMissionRegionCount);
-		}
-
-		return paiorder_FlyHomeViaMothership(0xffffu);
-	}
-
-	return paiorder_FlyHomeViaMothership(mothershipObjIdx);
 }
 
 // FUNCTION: XWA 0x4BA910
