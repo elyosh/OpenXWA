@@ -758,9 +758,6 @@ D3DInfoNode* g_d3dInfoListHead;
 int g_d3dInfoActiveCount;
 // GLOBAL: XWA 0x662968
 D3DInfoNode g_d3dInfoPool[XWA_D3DINFO_POOL_COUNT];
-#ifdef XWA_MODERN
-uint32_t g_nextD3DInfoBridgeRefId = 1;
-#endif
 // GLOBAL: XWA 0x9EA970
 float g_totalTexSwitches;
 // GLOBAL: XWA 0x9EA974

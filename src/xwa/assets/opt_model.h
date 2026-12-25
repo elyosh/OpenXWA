@@ -11,6 +11,8 @@
 extern "C" {
 #endif
 
+struct D3DInfoNode;
+
 typedef enum OptNodeType {
 	OPT_NULL = -1,
 	OPT_GROUP = 0,
@@ -81,9 +83,11 @@ typedef struct OptTextureData {
 extern uint16_t g_loadedModels[XWA_LOADED_MODEL_COUNT];
 extern uint16_t g_cockpitModel;
 extern uint16_t g_exteriorModel;
+extern uint16_t g_loadOptBufHandle;
+extern int g_loadOptBufSize;
 
 void OptModel_AdjustOptimizedNodePointers(OptNode* node, intptr_t base);
-unsigned int OptModel_GetSerializedNodeSize(OptNode* node, int* parentState, int texturePageCount);
+unsigned int OptModel_GetSerializedNodeSize(OptNode* node, intptr_t* parentState, int texturePageCount);
 int OptModel_ComputeProcessedModelSize(OptimizedPolyObject* model, int texturePageCount);
 void OptModel_AdjustNodePointersRecursive(OptNode* node, intptr_t base, const void* threshold,
 										  intptr_t delta);
@@ -93,17 +97,16 @@ uint16_t OptModel_LoadFileToHandle(const char* fileName, int* outVersion);
 void OptModel_DeleteBytes(OptimizedPolyObject* model, int modelSize, void* cutPoint, int cutSize);
 OptNode* OptModel_FindNodeByName(OptNode* node, const char* name);
 OptNode* OptModel_ResolveNodeRef(OptNode* refNode, OptimizedPolyObject* model);
-int OptModel_FreeHandle(uint16_t modelHandle);
+void OptModel_FreeHandle(uint16_t modelHandle);
 uint16_t OptModel_LoadHandle(const char* fileName);
 void D3DInfo_InitPool(void);
 void OptModel_AdjustOptimizedPolyObjectPointers(OptimizedPolyObject* model);
 void OptModel_ScaleTexturePaletteBrightness16Bpp(float brightnessScale, const uint16_t* srcPalette,
 												 uint16_t* dstPalette, int entryCount, int isRgb555);
 void OptModel_PrepareTexturePalette(uint16_t* palette);
-void* OptModel_ResolveTexturePalette(const OptNode* textureNode);
 int OptModel_PrepareTextures(OptNode* node, OptimizedPolyObject* model, int modelSize);
 int OptModel_ReplaceTextureNodesWithRefsRecursive(OptNode* node, OptimizedPolyObject* model,
-												  const intptr_t* textureIds, int textureRefIndex,
+												  struct D3DInfoNode** textures, int textureRefIndex,
 												  int* modelSize);
 void OptModel_ResolveTextureRefsRecursive(OptNode* node, OptimizedPolyObject* model, int* modelSize);
 int OptModel_BuildHardwareData(OptimizedPolyObject* model, int modelSize);

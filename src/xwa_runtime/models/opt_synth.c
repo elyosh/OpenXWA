@@ -4,12 +4,12 @@
 #include "aeron/log.h"
 #include "aeron/vfs.h"
 #include "xwa/assets/model_mesh.h"
-#include "xwa/assets/opt_model_native.h"
 #include "xwa/util/memory.h"
 #include "xwa_runtime/models/model_roles.h"
 #include "xwa_runtime/models/model_source.h"
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/names.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/render_model.h"
 
 #include <math.h>
@@ -714,10 +714,10 @@ uint16_t OptSynth_LoadToHandle(const char* fileName, int* outVersion) {
 		return 0;
 	}
 
-	if (!OptModel_InitNativeModelFromBytes(native, payload, payloadSize)) {
+	if (!XwaOptNative_InitFromBytes(native, payload, payloadSize)) {
 		Aeron_LogError("xwa.assets", "Failed to parse synthesized OPT '%s' payload size %d", fileName,
 					   payloadSize);
-		OptModel_DestroyNativeModel(native);
+		XwaOptNative_Destroy(native);
 		Memory_UnlockHandle(handle);
 		Memory_FreeHandle(0, handle);
 		OptSynth_Free(synth);

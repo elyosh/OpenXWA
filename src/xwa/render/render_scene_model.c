@@ -5,6 +5,7 @@
 
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/craft_weapons.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
@@ -1174,7 +1175,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 					g_curTextureDesc = mesh->pMaterial;
 					mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-					g_curTexturePalette = OptModel_ResolveTexturePalette(
+					g_curTexturePalette = XwaOptNative_GetTexturePalette(
 						g_modelTextureOverrideSlots[(uint16_t)g_curTextureId].textureNode);
 					mesh->pPalette = g_curTexturePalette;
 #else
@@ -1188,7 +1189,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 					g_curTextureDesc = mesh->pMaterial;
 					mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-					g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+					g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 					mesh->pPalette = g_curTexturePalette;
 #else
 					mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -1259,7 +1260,7 @@ void RenderScene_DrawModelNode(OptimizedPolyObject* model, OptNode* node, SceneM
 				g_curTextureDesc = (OptTextureData*)curNode->param2;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;

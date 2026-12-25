@@ -587,9 +587,6 @@ struct D3DInfoNode {
 	Std3DTextureSurface* lightmapMipSurfaces[6];
 	struct D3DInfoNode* next;
 	struct D3DInfoNode* prev;
-#ifdef XWA_MODERN
-	uint32_t bridgeRefId;
-#endif
 };
 
 #define XWA_D3DINFO_POOL_COUNT 1624
@@ -1018,9 +1015,6 @@ extern D3DInfoNode* g_d3dInfoFreeListHead;
 extern D3DInfoNode* g_d3dInfoListHead;
 extern int g_d3dInfoActiveCount;
 extern D3DInfoNode g_d3dInfoPool[XWA_D3DINFO_POOL_COUNT];
-#ifdef XWA_MODERN
-extern uint32_t g_nextD3DInfoBridgeRefId;
-#endif
 extern int g_meshRenderFlags;
 extern int16_t g_renderSceneForceDefaultTexture;
 extern int g_d3dRenderStatePreset0_unused;

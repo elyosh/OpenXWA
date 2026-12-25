@@ -2,6 +2,7 @@
 #include "xwa/util/string.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/articulation.h"
+#include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
 #endif
 
@@ -316,7 +317,7 @@ void RenderScene_WalkPreviewOptNodeForProjection(OptimizedPolyObject* model, Opt
 				g_curTextureDesc = mesh->pMaterial;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
@@ -343,7 +344,7 @@ void RenderScene_WalkPreviewOptNodeForProjection(OptimizedPolyObject* model, Opt
 				g_curTextureDesc = mesh->pMaterial;
 				mesh->pTexels = (uint8_t*)mesh->pMaterial + sizeof(OptTextureData);
 #ifdef XWA_MODERN
-				g_curTexturePalette = OptModel_ResolveTexturePalette(curNode);
+				g_curTexturePalette = XwaOptNative_GetTexturePalette(curNode);
 				mesh->pPalette = g_curTexturePalette;
 #else
 				mesh->pPalette = (void*)(uintptr_t)((OptTextureData*)g_curTextureDesc)->paletteAddress;
