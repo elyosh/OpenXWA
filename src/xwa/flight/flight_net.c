@@ -1856,43 +1856,32 @@ int FlightNet_WaitForWorldStateChunkAcks(int directPlayId, int chunkCount) {
 	do {
 		int elapsedThisPass;
 		int ackCount;
-		int escapePressed;
 
 		elapsedThisPass = 0;
-		ackCount = lastAckCount;
-		escapePressed = 0;
-		while (1) {
+		while (elapsedThisPass < 236) {
 			int savedInputTimestamp;
-			int delta;
 
-			if (FlightInput_HasKeyReady() && FlightInput_GetNextKey() == 27) {
-				escapePressed = 1;
+			if (FlightInput_HasKeyReady() && (uint16_t)FlightInput_GetNextKey() == 27) {
+				ackCount = lastAckCount;
+				elapsedThisPass = 236;
+				retryCountdown = 1;
 				break;
 			}
 
 			savedInputTimestamp = g_inputTimestamp;
 			FlightNet_ProcessIncomingPackets();
 			g_inputTimestamp += (int)Time_GetFrameDelta();
-			delta = g_inputTimestamp - savedInputTimestamp;
+			elapsedThisPass += g_inputTimestamp - savedInputTimestamp;
 			g_inputTimestamp = savedInputTimestamp;
-			elapsedThisPass += delta;
 
-			ackCount = 0;
-			while (ackCount < chunkCount && g_flightNetWorldStateChunkAcked[ackCount] != 0) {
-				++ackCount;
+			for (ackCount = 0; ackCount < chunkCount; ++ackCount) {
+				if (!g_flightNetWorldStateChunkAcked[ackCount]) {
+					break;
+				}
 			}
 			if (ackCount == chunkCount) {
-				return 1;
-			}
-			if (elapsedThisPass >= 236) {
 				break;
 			}
-		}
-
-		if (escapePressed) {
-			ackCount = lastAckCount;
-			elapsedThisPass = 236;
-			retryCountdown = 1;
 		}
 
 		if (ackCount == chunkCount) {
@@ -1920,14 +1909,16 @@ int FlightNet_WaitForWorldStateChunkAcks(int directPlayId, int chunkCount) {
 		lastAckCount = ackCount;
 	} while (retryCountdown != 0);
 
-	if (retryCountdown != 0) {
-		return 1;
-	}
+	if (retryCountdown == 0) {
+		int playerSlot;
 
-	g_flightNetScratchPacket[0] = 21;
-	g_flightNetScratchPacket[1] = (uint32_t)NetSession_FindPlayerSlotByDpid(directPlayId);
-	NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8);
-	return 0;
+		playerSlot = NetSession_FindPlayerSlotByDpid(directPlayId);
+		g_flightNetScratchPacket[0] = 21;
+		g_flightNetScratchPacket[1] = (uint32_t)playerSlot;
+		NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 8);
+		return 0;
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x4ED7F0
