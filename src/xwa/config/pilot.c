@@ -166,13 +166,13 @@ int Pilot_LoadFile(const char* fileName) {
 	memset(&g_pilotData, 0, sizeof(g_pilotData));
 	strcpy(localFileName, fileName);
 	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(localFileName), "rb");
-	if (stream == NULL) {
-		return 0;
+	if (stream != NULL) {
+		File_ReadCount(stream, &g_pilotData, sizeof(g_pilotData));
+		File_Close(stream);
+		return 1;
 	}
 
-	File_ReadCount(stream, &g_pilotData, sizeof(g_pilotData));
-	File_Close(stream);
-	return 1;
+	return 0;
 }
 
 // FUNCTION: XWA 0x529200
