@@ -1540,127 +1540,139 @@ void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int
 	}
 }
 
-static __inline int Mfd_GoalsShouldSkipSection(int sectionIdx, uint16_t playerIff) {
-	return sectionIdx == 1 && !g_inHangarReady &&
-		   (g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
-			g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2);
-}
+// FUNCTION: XWA 0x4531F0
+void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
+	uint16_t playerIff;
+	uint16_t paneWidth;
+	int16_t paneHeight;
+	int16_t lineStep;
+	int visibleLineCount;
+	int16_t lastVisibleLine;
+	uint16_t cursorY;
+	int lineIndex;
+	char buffer[80];
+	int16_t sectionIdx;
+	uint16_t goalKind;
+	int16_t pairIdx;
+	int16_t triggerIdx;
+	int16_t goalIdx;
+	int16_t fgIdx;
+	int16_t cachedLineIdx;
 
-static __inline int Mfd_GoalsTriggerCanShowPercent(uint16_t condition) {
-	return condition != 6 && condition != 7 && condition != 30 && condition != 31 && condition != 32 &&
-		   condition != 33;
-}
+	paneHeight = g_hudMfdPaneHeight;
+	paneWidth = g_hudMfdPaneWidth;
+	visibleLineCount = 0;
 
-static __inline uint8_t Mfd_GoalsEvaluateTriggerForSection(const XwaTrigger* trigger,
-														   const XwaTriggerPair* pair, int triggerIdx,
-														   uint16_t playerIff, int16_t sectionIdx,
-														   uint16_t goalKind, uint8_t activeSequence) {
-	uint16_t teamOrVariable;
-	uint8_t result;
-
-	if (trigger->condition == 0 || trigger->condition == 10 || trigger->condition == 39) {
-		return 0;
+	FlightText_SetFontTier(0);
+	lineStep = (uint8_t)g_flightFontLineHeight + 2;
+	if (mfdSide == 2 && g_mfdGoalsBothSidesShowingPage) {
+		g_mfdGoalsRedrawNeeded = 1;
 	}
-
-	teamOrVariable = playerIff;
-	if (triggerIdx == 0 && pair->triggers[1].condition == 39 &&
-		pair->triggers[1].variableType == TRIGVAR_TEAM) {
-		teamOrVariable = pair->triggers[1].variable;
-	}
-
-	result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
-	if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) == 0) {
-		return 0;
-	}
-	if (result == 4 && activeSequence != 0 &&
-		activeSequence != g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
-		return 0;
-	}
-	return result;
-}
-
-static __inline void Mfd_GoalsDrawSectionTitleIfNeeded(int sectionIdx, uint8_t* titlePending, int* lineIndex,
-													   int* cursorY, int lineStep, int lastVisibleLine) {
-	if (*titlePending) {
-		if (*lineIndex >= g_mfdGoalsCurrentScrollTop && *lineIndex < lastVisibleLine) {
-			FlightText_SetCursor(0, (int16_t)*cursorY);
-			FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
-			*cursorY += lineStep;
-		}
-		*titlePending = 0;
-		++*lineIndex;
-	}
-}
-
-static __inline int Mfd_GoalsAdvanceLineIndex(int lineIndex, int16_t extraHeight, int lineStep) {
-	if ((uint16_t)extraHeight > 2 * lineStep) {
-		return lineIndex + (uint16_t)extraHeight / lineStep;
-	}
-	return lineIndex + (extraHeight != 0 ? 2 : 1);
-}
-
-static __inline int16_t Mfd_GoalsDrawOverrideText(const char* text, uint16_t condition, uint16_t totalCount,
-												  uint16_t currentCount, int sectionIdx, int* cursorY,
-												  int includePercent, char* buffer) {
-	int16_t savedX;
-	int16_t extraHeight;
-
-	savedX = g_flightCursorX;
-	extraHeight = 0;
-	FlightText_DrawString(text);
-	if (!includePercent || totalCount <= 1 || !Mfd_GoalsTriggerCanShowPercent(condition)) {
-		g_flightDrawCharFn('\n');
-		g_flightCursorX = savedX;
-		if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(text) >
-			(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-			extraHeight = (uint16_t)g_flightFontLineHeight + 1;
-		}
-		*cursorY += (uint8_t)g_flightFontLineHeight + extraHeight + 2;
-		return extraHeight;
-	}
-
-	sprintf(buffer, " (%ld%%)", (long)(100 * currentCount / totalCount));
-	if (sectionIdx == 0 || sectionIdx == 3) {
-		FlightText_SetColor(0x4au);
-	} else if (sectionIdx == 2 || sectionIdx == 1) {
-		FlightText_SetColor(0x52u);
+	if (mfdSide == 1) {
+		g_mfdGoalsCurrentTotalLines = g_mfdGoalsLeftTotalLines;
 	} else {
-		FlightText_SetColor(0x43u);
+		g_mfdGoalsCurrentTotalLines = g_mfdGoalsRightTotalLines;
 	}
-	FlightText_SetScratch(text);
-	FlightText_AppendScratchString(buffer);
-	FlightText_DrawString(buffer);
-	FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
-	g_flightDrawCharFn('\n');
-	g_flightCursorX = savedX;
-	if ((int)g_flightCursorX + (int)FlightText_MeasureStringWidth(g_flightTextScratchBuffer) >
-		(int)g_flightClipRight - (uint16_t)g_hudMfdTextInsetX) {
-		extraHeight = (uint16_t)g_flightFontLineHeight + 1;
+	if (mfdSide == 1) {
+		g_mfdGoalsCurrentScrollTop = g_mfdGoalsLeftScrollTop;
+	} else {
+		g_mfdGoalsCurrentScrollTop = g_mfdGoalsRightScrollTop;
 	}
-	*cursorY += (uint8_t)g_flightFontLineHeight + extraHeight + 2;
-	return extraHeight;
-}
 
-static __inline int16_t Mfd_GoalsDrawGeneratedGoal(uint16_t targetId, uint16_t condition, uint16_t targetType,
-												   uint16_t goalStatus, uint16_t amountOp,
-												   uint16_t timeLimit5SecUnits, int percentComplete,
-												   int sectionIdx, int* cursorY, int lineStep) {
-	int16_t height;
+	playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
+	for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
+		g_mfdGoalsLineCounts[sectionIdx] = 0;
+		if (sectionIdx == 1 && !g_inHangarReady &&
+			(g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
+			 g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2)) {
+			continue;
+		}
 
-	height = goals_outputgoal(targetId, condition, targetType, goalStatus, amountOp, timeLimit5SecUnits, NULL,
-							  percentComplete, sectionIdx);
-	*cursorY += height;
-	if ((uint16_t)height <= lineStep) {
-		height = 0;
+		for (goalKind = 0; goalKind <= 2u; ++goalKind) {
+			uint16_t globalState;
+			uint16_t displayState;
+
+			globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
+			if (globalState != 0 &&
+				(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
+				 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
+				for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
+					int teamOrVariable;
+
+					teamOrVariable = playerIff;
+					for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx) {
+						uint16_t condition;
+						const XwaTrigger* trigger;
+						uint8_t result;
+
+						/* For the second trigger of a pair, trigger[1] is the end of the pair. */
+						trigger = &g_missionGlobalGoals[playerIff][goalKind]
+									   .triggerPairs[pairIdx]
+									   .triggers[triggerIdx];
+						condition = trigger->condition;
+						if (condition == 39 || condition == 10 || condition == 0) {
+							continue;
+						}
+						if (trigger[1].condition == 39 && trigger[1].variableType == TRIGVAR_TEAM) {
+							teamOrVariable = trigger[1].variable;
+						}
+						result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
+						if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) != 0 &&
+							(result != 4 || g_missionGlobalGoals[playerIff][goalKind].activeSequence == 0 ||
+							 g_missionGlobalGoals[playerIff][goalKind].activeSequence ==
+								 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+							if (goalKind == 2) {
+								++g_mfdGoalsLineCounts[sectionIdx];
+							}
+						}
+					}
+				}
+			}
+
+			displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
+			for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
+				for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
+					if (g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] ==
+							0 ||
+						!g_missionFgStats[fgIdx].arrivalEnabled ||
+						g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument != goalKind ||
+						g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
+						continue;
+					}
+
+					if (g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence >= 7u) {
+						if (displayState == 2 || displayState == 1) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+						}
+					} else {
+						if (goalKind == 2) {
+							if (sectionIdx == 0 &&
+								250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points < 0) {
+								g_mfdGoalsLineCounts[0] += 2;
+							} else if (sectionIdx == 2 && 250 * g_missionFlightGroups[fgIdx]
+																	  .fg.fgGoals[goalIdx]
+																	  .payload.points >=
+															  0) {
+								g_mfdGoalsLineCounts[2] += 2;
+							}
+						} else if (displayState == 2 || displayState == 1 ||
+								   g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence ==
+									   0 ||
+								   g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence ==
+									   g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
+							++g_mfdGoalsLineCounts[sectionIdx];
+						}
+					}
+				}
+			}
+
+			if (g_mfdGoalsLineCounts[sectionIdx] != 0) {
+				++g_mfdGoalsLineCounts[sectionIdx];
+			}
+			visibleLineCount += g_mfdGoalsLineCounts[sectionIdx];
+		}
 	}
-	return height;
-}
-
-static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLineCount, int paneHeight,
-													int lineStep) {
-	int playerIdx;
-	int16_t i;
-
 	if ((mfdSide == 1 && g_mfdLeftNeedsRedraw) || (mfdSide == 2 && g_mfdRightNeedsRedraw)) {
 		if (mfdSide == 1) {
 			g_mfdGoalsLeftScrollTop = 0;
@@ -1687,8 +1699,7 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 			g_mfdRightNeedsRedraw = 0;
 		}
 	} else {
-		playerIdx = g_localPlayer;
-		if (mfdSide == g_players[playerIdx].mfd.activeIndex) {
+		if (mfdSide == g_players[g_localPlayer].mfd.activeIndex) {
 			switch (g_currentActionKey) {
 				case 0x00a6:
 					if (g_mfdGoalsCurrentScrollTop > 0) {
@@ -1702,8 +1713,7 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 					break;
 
 				case 0x00a7:
-					if (g_mfdGoalsCurrentScrollTop <=
-						g_mfdGoalsCurrentTotalLines - (int16_t)paneHeight / (int16_t)lineStep) {
+					if (g_mfdGoalsCurrentScrollTop <= g_mfdGoalsCurrentTotalLines - paneHeight / lineStep) {
 						if (mfdSide == 1) {
 							++g_mfdGoalsLeftScrollTop;
 							++g_mfdGoalsCurrentScrollTop;
@@ -1721,172 +1731,36 @@ static __inline void Mfd_GoalsUpdateScrollAndCaches(int mfdSide, int visibleLine
 			g_mfdGoalsCachedVisibleGoalCount = visibleLineCount;
 			g_mfdGoalsRedrawNeeded = 1;
 		}
-		for (i = 0; i < 8; ++i) {
-			if (g_mfdGoalsCachedLineCounts[i] != g_mfdGoalsLineCounts[i]) {
+		for (cachedLineIdx = 0; cachedLineIdx < 8; ++cachedLineIdx) {
+			if (g_mfdGoalsCachedLineCounts[cachedLineIdx] != g_mfdGoalsLineCounts[cachedLineIdx]) {
 				g_mfdGoalsRedrawNeeded = 1;
 				break;
 			}
 		}
 		if (g_mfdGoalsCachedPrimaryStatus !=
 				g_missionFlightRuntimeState
-					.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff][TEAM_GOAL_PRIMARY] ||
+					.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_PRIMARY] ||
 			g_mfdGoalsCachedSecondaryStatus !=
 				g_missionFlightRuntimeState
-					.teamGoalStatus[(uint16_t)g_players[playerIdx].playerIff][TEAM_GOAL_SECONDARY]) {
+					.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_SECONDARY]) {
 			g_mfdGoalsRedrawNeeded = 1;
 		}
-		if (g_mfdGoalsCachedMissionScore != g_players[playerIdx].missionStats.missionScore ||
+		if (g_mfdGoalsCachedMissionScore != g_players[g_localPlayer].missionStats.missionScore ||
 			g_mfdGoalsCachedBonusScore !=
-				(g_players[playerIdx].missionStats.missionBonusScoreTenths +
+				(g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
 				 g_missionFlightRuntimeState
-					 .teamScores[TEAM_SCORE_BONUS_TENTHS][(uint16_t)g_players[playerIdx].playerIff]) /
+					 .teamScores[TEAM_SCORE_BONUS_TENTHS][(uint16_t)g_players[g_localPlayer].playerIff]) /
 					10) {
 			g_mfdGoalsRedrawNeeded = 1;
 		}
 	}
-}
-
-// FUNCTION: XWA 0x4531F0
-void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
-	uint16_t playerIff;
-	uint16_t paneWidth;
-	int16_t paneHeight;
-	int lineStep;
-	int visibleLineCount;
-	int lastVisibleLine;
-	int cursorY;
-	int lineIndex;
-	char buffer[80];
-	int16_t sectionIdx;
-	uint16_t goalKind;
-	int pairIdx;
-	int triggerIdx;
-	uint16_t goalIdx;
-	int16_t fgIdx;
-
-	paneWidth = g_hudMfdPaneWidth;
-	paneHeight = g_hudMfdPaneHeight;
-	visibleLineCount = 0;
-
-	FlightText_SetFontTier(0);
-	lineStep = (uint8_t)g_flightFontLineHeight + 2;
-	if (mfdSide == 2 && g_mfdGoalsBothSidesShowingPage) {
-		g_mfdGoalsRedrawNeeded = 1;
-	}
-	if (mfdSide == 1) {
-		g_mfdGoalsCurrentTotalLines = g_mfdGoalsLeftTotalLines;
-	} else {
-		g_mfdGoalsCurrentTotalLines = g_mfdGoalsRightTotalLines;
-	}
-	if (mfdSide == 1) {
-		g_mfdGoalsCurrentScrollTop = g_mfdGoalsLeftScrollTop;
-	} else {
-		g_mfdGoalsCurrentScrollTop = g_mfdGoalsRightScrollTop;
-	}
-
-	playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-	for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
-		g_mfdGoalsLineCounts[sectionIdx] = 0;
-		if (Mfd_GoalsShouldSkipSection(sectionIdx, playerIff)) {
-			continue;
-		}
-
-		for (goalKind = 0; goalKind <= 2u; ++goalKind) {
-			uint16_t globalState;
-			uint16_t displayState;
-
-			globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
-			if (globalState != 0 &&
-				(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
-				 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
-				XwaGlobalGoal* goal;
-				const XwaTriggerPair* pair;
-
-				goal = &g_missionGlobalGoals[playerIff][goalKind];
-				pair = &goal->triggerPairs[0];
-				for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
-					const XwaTrigger* trigger;
-
-					trigger = &pair->triggers[0];
-					for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++trigger) {
-						uint16_t teamOrVariable;
-						uint8_t result;
-
-						if (trigger->condition == 39 || trigger->condition == 10 || trigger->condition == 0) {
-							continue;
-						}
-						teamOrVariable = playerIff;
-						if (triggerIdx == 0 && pair->triggers[1].condition == 39 &&
-							pair->triggers[1].variableType == TRIGVAR_TEAM) {
-							teamOrVariable = pair->triggers[1].variable;
-						}
-						result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
-						if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) != 0 &&
-							(result != 4 || goal->activeSequence == 0 ||
-							 goal->activeSequence ==
-								 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-							if (goalKind == 2) {
-								++g_mfdGoalsLineCounts[sectionIdx];
-							}
-						}
-					}
-					pair = &goal->triggerPairs[1];
-				}
-			}
-
-			displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
-			for (goalIdx = 0; goalIdx < 8u; ++goalIdx) {
-				int countFgIdx;
-
-				for (countFgIdx = 0; countFgIdx < (int16_t)g_missionHeader.numFlightGroups; ++countFgIdx) {
-					const XwaFlightGroupGoalPayload* goal;
-					uint8_t activeSequence;
-
-					goal = &g_missionFlightGroups[countFgIdx].fg.fgGoals[goalIdx].payload;
-					if (goal->enabledForTeam[playerIff] == 0 ||
-						!g_missionFgStats[countFgIdx].arrivalEnabled || goal->argument != goalKind ||
-						g_missionFgStats[countFgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
-						continue;
-					}
-
-					activeSequence = goal->activeSequence;
-					if (activeSequence >= 7u) {
-						if (displayState == 2 || displayState == 1) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-						}
-					} else {
-						if (goalKind == 2) {
-							if (sectionIdx != 0 || 250 * (int)goal->points >= 0) {
-								if (sectionIdx == 2 && 250 * (int)goal->points >= 0) {
-									g_mfdGoalsLineCounts[2] += 2;
-								}
-							} else {
-								g_mfdGoalsLineCounts[0] += 2;
-							}
-						} else if (displayState == 2 || displayState == 1 || activeSequence == 0 ||
-								   activeSequence ==
-									   g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
-							++g_mfdGoalsLineCounts[sectionIdx];
-						}
-					}
-				}
-			}
-
-			if (g_mfdGoalsLineCounts[sectionIdx] != 0) {
-				++g_mfdGoalsLineCounts[sectionIdx];
-			}
-			visibleLineCount += g_mfdGoalsLineCounts[sectionIdx];
-		}
-	}
-	Mfd_GoalsUpdateScrollAndCaches(mfdSide, visibleLineCount, paneHeight, lineStep);
 
 	if ((int16_t)g_playerFlightTransientTimers[g_localPlayer].field_0E <= 0) {
 		g_playerFlightTransientTimers[g_localPlayer].field_0E = 472;
 		g_mfdGoalsRedrawNeeded = 1;
 	}
 
-	lastVisibleLine = paneHeight / (int16_t)lineStep + g_mfdGoalsCurrentScrollTop - 2;
+	lastVisibleLine = paneHeight / lineStep + g_mfdGoalsCurrentScrollTop - 2;
 
 	if (g_mfdGoalsRedrawNeeded || g_useHardware3D) {
 		if (g_useHardware3D) {
@@ -1905,26 +1779,23 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 		if (!g_useHardware3D) {
 			g_flightFillClipRectFn();
 		}
+		lineIndex = 0;
 		FlightText_SetWordWrap(1);
 		FlightText_SetClearLineBackground(1u);
 		FlightText_SetBackgroundColor(g_flightColorEscapeBypassChar);
 		{
-			int playerIdx;
-			uint16_t headerPlayerIff;
 			int16_t statusTitleIdx;
 			int color;
 			int bonusScoreTenths;
 
 			FlightText_SetScratch(g_strGoalTitles[4]);
-			playerIdx = g_localPlayer;
-			headerPlayerIff = (uint16_t)g_players[playerIdx].playerIff;
 			statusTitleIdx = 4;
-			color = 0x43u;
 
-			switch (g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_PRIMARY]) {
+			switch (g_missionFlightRuntimeState
+						.teamGoalStatus[(uint16_t)g_players[g_localPlayer].playerIff][TEAM_GOAL_PRIMARY]) {
 				case 0:
-					switch (
-						g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_SECONDARY]) {
+					switch (g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[g_localPlayer]
+																		   .playerIff][TEAM_GOAL_SECONDARY]) {
 						case 0:
 						case 2:
 							color = 0x4eu;
@@ -1938,8 +1809,8 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 					break;
 
 				case 1:
-					switch (
-						g_missionFlightRuntimeState.teamGoalStatus[headerPlayerIff][TEAM_GOAL_SECONDARY]) {
+					switch (g_missionFlightRuntimeState.teamGoalStatus[(uint16_t)g_players[g_localPlayer]
+																		   .playerIff][TEAM_GOAL_SECONDARY]) {
 						case 0:
 						case 2:
 							color = 0x52u;
@@ -1972,17 +1843,18 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			g_mfdGoalsCachedBonusScore = bonusScoreTenths / 10;
 			sprintf(buffer, "%s: %ld   %s %ld", g_strOverlayStrings[11], (long)g_mfdGoalsCachedMissionScore,
 					g_strOverlayStrings[22], (long)g_mfdGoalsCachedBonusScore);
-			FlightText_SetCursor(0, (int16_t)lineStep);
+			FlightText_SetCursor(0, lineStep);
 			FlightText_SetColor(color);
 			FlightText_DrawStringCentered(buffer);
 			cursorY = 2 * lineStep;
 		}
 
-		lineIndex = 0;
 		for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
 			uint8_t titlePending;
 
-			if (Mfd_GoalsShouldSkipSection(sectionIdx, playerIff)) {
+			if (sectionIdx == 1 && !g_inHangarReady &&
+				(g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_SECONDARY] == 1 ||
+				 g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] == 2)) {
 				continue;
 			}
 
@@ -2000,105 +1872,184 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 				if (globalState != 0 &&
 					(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
 					 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
-					XwaGlobalGoal* goal;
-					const XwaTriggerPair* pair;
 					int16_t triggerOrdinal;
 					uint8_t bonusPrefixWidth;
 
-					goal = &g_missionGlobalGoals[playerIff][goalKind];
-					pair = &goal->triggerPairs[0];
 					triggerOrdinal = 0;
 					bonusPrefixWidth = 0;
 					for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
-						const XwaTrigger* trigger;
+						uint16_t teamOrVariable;
 
-						trigger = &pair->triggers[0];
-						for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++triggerOrdinal, ++trigger) {
+						teamOrVariable = playerIff;
+						for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++triggerOrdinal) {
 							uint16_t condition;
 							uint16_t targetType;
 							uint16_t targetId;
 							uint16_t amountOp;
+							const XwaTrigger* trigger;
+							uint8_t result;
+							int16_t extraHeight;
 
+							trigger = &g_missionGlobalGoals[playerIff][goalKind]
+										   .triggerPairs[pairIdx]
+										   .triggers[triggerIdx];
 							condition = trigger->condition;
 							targetType = trigger->variableType;
 							targetId = trigger->variable;
 							amountOp = trigger->amount;
-							if (!Mfd_GoalsEvaluateTriggerForSection(trigger, pair, triggerIdx, playerIff,
-																	sectionIdx, goalKind,
-																	goal->activeSequence)) {
+							if (condition == 39 || condition == 10 || condition == 0) {
+								continue;
+							}
+							if (trigger[1].condition == 39 && trigger[1].variableType == TRIGVAR_TEAM) {
+								teamOrVariable = trigger[1].variable;
+							}
+							result = Mission_EvaluateCondition(trigger, 0, teamOrVariable);
+							if ((result & g_mfdGoalsConditionMaskBySectionType[sectionIdx][goalKind]) == 0 ||
+								(result == 4 &&
+								 g_missionGlobalGoals[playerIff][goalKind].activeSequence != 0 &&
+								 g_missionGlobalGoals[playerIff][goalKind].activeSequence !=
+									 g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff])) {
 								continue;
 							}
 
 							if (goalKind == 2 && bonusPrefixWidth == 0) {
 								int points;
 
-								points = 250 * (int)g_missionGlobalGoals[playerIff][2].rawPoints;
+								points = 250 * g_missionGlobalGoals[playerIff][2].rawPoints;
 								if ((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0)) {
 									goto draw_flight_group_goals;
 								}
-								Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex,
-																  &cursorY, lineStep, lastVisibleLine);
-								FlightText_SetCursor(0, (int16_t)cursorY);
-								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[(points < 0) + 22],
+								if (titlePending) {
+									if (lineIndex >= g_mfdGoalsCurrentScrollTop &&
+										lineIndex < lastVisibleLine) {
+										FlightText_SetCursor(0, cursorY);
+										FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+										cursorY += lineStep;
+									}
+									titlePending = 0;
+									++lineIndex;
+								}
+								FlightText_SetCursor(0, cursorY);
+								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[points < 0 ? 23 : 22],
 										(long)(points / 10));
-								FlightText_SetColor(points >= 0 ? 0x52u : 0x4au);
+								FlightText_SetColor(points < 0 ? 0x4a : 0x52);
 								FlightText_DrawString(buffer);
 								FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
 								bonusPrefixWidth = FlightText_MeasureStringWidth(buffer);
 							}
 
-							Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex, &cursorY,
-															  lineStep, lastVisibleLine);
+							if (titlePending) {
+								if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex < lastVisibleLine) {
+									FlightText_SetCursor(0, cursorY);
+									FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+									cursorY += lineStep;
+								}
+								titlePending = 0;
+								++lineIndex;
+							}
+							extraHeight = 0;
 							if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex <= lastVisibleLine) {
-								MemoryHandle handle;
 								const char* overrideText;
 								uint16_t goalStatus;
-								int extraHeight;
+								int16_t savedX;
 								int percentComplete;
-								int countIndex;
 
-								handle = g_globalGoalOverrideStringHandles
-									[playerIff][goalKind][triggerOrdinal]
-									[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3u];
-								overrideText = handle != 0 ? (const char*)Memory_LockHandle(handle) : NULL;
-								FlightText_SetCursor(0, (int16_t)cursorY);
+								overrideText = NULL;
+								if (g_globalGoalOverrideStringHandles
+										[playerIff][goalKind][triggerOrdinal]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3] !=
+									0) {
+									overrideText = (const char*)Memory_LockHandle(
+										g_globalGoalOverrideStringHandles
+											[playerIff][goalKind][triggerOrdinal]
+											[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
+								}
+								FlightText_SetCursor(0, cursorY);
 								goalStatus = (sectionIdx == 2 && goalKind == 1)
 												 ? 5u
 												 : g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
 								if (goalKind == 2) {
 									g_flightCursorX += bonusPrefixWidth;
 								}
-								countIndex = triggerOrdinal;
 								if (overrideText != NULL) {
-									extraHeight = Mfd_GoalsDrawOverrideText(
-										overrideText, condition,
-										g_missionFlightRuntimeState
-											.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL][playerIff]
-																	[goalKind][countIndex],
-										g_missionFlightRuntimeState
-											.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT][playerIff]
-																	[goalKind][countIndex],
-										sectionIdx, &cursorY, 1, buffer);
+									savedX = g_flightCursorX;
+									FlightText_DrawString(overrideText);
+									if (g_missionFlightRuntimeState
+												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
+																		[playerIff][goalKind]
+																		[triggerOrdinal] <= 1 ||
+										condition == 6 || condition == 7 || condition == 30 ||
+										condition == 31 || condition == 32 || condition == 33) {
+										g_flightDrawCharFn('\n');
+										g_flightCursorX = savedX;
+										if (g_flightCursorX + FlightText_MeasureStringWidth(overrideText) >
+											g_flightClipRight - g_hudMfdTextInsetX) {
+											extraHeight = g_flightFontLineHeight + 1;
+										} else {
+											extraHeight = 0;
+										}
+										cursorY += g_flightFontLineHeight + extraHeight + 2;
+									} else {
+										sprintf(
+											buffer, " (%ld%%)",
+											(long)(100 *
+												   g_missionFlightRuntimeState
+													   .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT]
+																			   [playerIff][goalKind]
+																			   [triggerOrdinal] /
+												   g_missionFlightRuntimeState
+													   .globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
+																			   [playerIff][goalKind]
+																			   [triggerOrdinal]));
+										if (sectionIdx == 0 || sectionIdx == 3) {
+											FlightText_SetColor(0x4au);
+										} else if (sectionIdx == 2 || sectionIdx == 1) {
+											FlightText_SetColor(0x52u);
+										} else {
+											FlightText_SetColor(0x43u);
+										}
+										FlightText_SetScratch(overrideText);
+										FlightText_AppendScratchString(buffer);
+										FlightText_DrawString(buffer);
+										FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
+										g_flightDrawCharFn('\n');
+										g_flightCursorX = savedX;
+										if (g_flightTextScratchBuffer != NULL &&
+											g_flightCursorX +
+													FlightText_MeasureStringWidth(g_flightTextScratchBuffer) >
+												g_flightClipRight - g_hudMfdTextInsetX) {
+											extraHeight = g_flightFontLineHeight + 1;
+										} else {
+											extraHeight = 0;
+										}
+										cursorY += g_flightFontLineHeight + extraHeight + 2;
+									}
 								} else {
 									if (g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
-																		[playerIff][goalKind][countIndex] >
-											1u &&
-										Mfd_GoalsTriggerCanShowPercent(condition)) {
+																		[playerIff][goalKind]
+																		[triggerOrdinal] <= 1 ||
+										condition == 6 || condition == 7 || condition == 30 ||
+										condition == 31 || condition == 32 || condition == 33) {
+										percentComplete = -1;
+									} else {
 										percentComplete =
 											100 *
 											g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_CURRENT]
-																		[playerIff][goalKind][countIndex] /
+																		[playerIff][goalKind]
+																		[triggerOrdinal] /
 											g_missionFlightRuntimeState
 												.globalGoalTriggerCounts[GOAL_TRIGGER_COUNTER_TOTAL]
-																		[playerIff][goalKind][countIndex];
-									} else {
-										percentComplete = -1;
+																		[playerIff][goalKind][triggerOrdinal];
 									}
-									extraHeight = Mfd_GoalsDrawGeneratedGoal(
-										targetId, condition, targetType, goalStatus, amountOp, 0,
-										percentComplete, sectionIdx, &cursorY, lineStep);
+									extraHeight =
+										goals_outputgoal(targetId, condition, targetType, goalStatus,
+														 amountOp, 0, NULL, percentComplete, sectionIdx);
+									cursorY += extraHeight;
+									if ((uint16_t)extraHeight <= lineStep) {
+										extraHeight = 0;
+									}
 								}
 								if (overrideText != NULL) {
 									Memory_UnlockHandle(
@@ -2106,78 +2057,128 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 											[playerIff][goalKind][triggerOrdinal]
 											[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3u]);
 								}
-								lineIndex = Mfd_GoalsAdvanceLineIndex(lineIndex, extraHeight, lineStep);
+							}
+							if ((uint16_t)extraHeight > 2 * lineStep) {
+								lineIndex += (uint16_t)extraHeight / lineStep;
+							} else if (extraHeight != 0) {
+								lineIndex += 2;
 							} else {
 								++lineIndex;
 							}
 						}
-						pair = &goal->triggerPairs[1];
 					}
 				}
 
 			draw_flight_group_goals:
 				displayState = g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
-				for (goalIdx = 0; goalIdx < 8u; ++goalIdx) {
+				for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
 					for (fgIdx = 0; fgIdx < (int16_t)g_missionHeader.numFlightGroups; ++fgIdx) {
-						const XwaFlightGroupGoalPayload* goal;
+						uint16_t condition;
+						uint16_t parameter;
+						uint16_t amount;
 						uint8_t activeSequence;
 						int points;
+						int16_t extraHeight;
 
-						goal = &g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload;
-						if (goal->enabledForTeam[playerIff] == 0 || !g_missionFgStats[fgIdx].arrivalEnabled ||
-							goal->argument != goalKind ||
-							g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState ||
-							goal->condition == 10 || goal->condition == 0) {
+						if (g_missionFlightGroups[fgIdx]
+									.fg.fgGoals[goalIdx]
+									.payload.enabledForTeam[playerIff] == 0 ||
+							!g_missionFgStats[fgIdx].arrivalEnabled ||
+							g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.argument != goalKind ||
+							g_missionFgStats[fgIdx].goalState[8u * playerIff + goalIdx] != displayState) {
+							continue;
+						}
+						condition = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.condition;
+						if (condition == 10 || condition == 0) {
 							continue;
 						}
 
-						activeSequence = goal->activeSequence;
+						activeSequence =
+							g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.activeSequence;
 						if (activeSequence >= 7u && displayState != 2 && displayState != 1) {
 							continue;
 						}
-						points = 250 * (int)goal->points;
-						if (goalKind == 2 &&
-							((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0))) {
-							continue;
+						if (goalKind == 2) {
+							points = 250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points;
+							if ((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0)) {
+								continue;
+							}
 						}
 						if (displayState != 2 && displayState != 1 && activeSequence != 0 &&
 							activeSequence != g_missionFlightRuntimeState.teamActiveGoalSequence[playerIff]) {
 							continue;
 						}
 
-						Mfd_GoalsDrawSectionTitleIfNeeded(sectionIdx, &titlePending, &lineIndex, &cursorY,
-														  lineStep, lastVisibleLine);
+						if (titlePending) {
+							if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex < lastVisibleLine) {
+								FlightText_SetCursor(0, cursorY);
+								FlightText_DrawStringCentered(g_strGoalTitles[sectionIdx]);
+								cursorY += lineStep;
+							}
+							titlePending = 0;
+							++lineIndex;
+						}
+						amount = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.amount;
+						parameter = g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.parameter;
+						extraHeight = 0;
 						if (lineIndex >= g_mfdGoalsCurrentScrollTop && lineIndex <= lastVisibleLine) {
-							MemoryHandle handle;
 							const char* overrideText;
 							uint16_t goalStatus;
-							int extraHeight;
+							int16_t savedX;
 
-							handle = g_missionFgOverrideStringHandles[fgIdx][goalIdx][displayState & 3u];
-							overrideText = handle != 0 ? (const char*)Memory_LockHandle(handle) : NULL;
-							FlightText_SetCursor(0, (int16_t)cursorY);
-							goalStatus = (sectionIdx == 2 && goalKind == 1) ? 5u : displayState;
+							overrideText = NULL;
+							if (g_missionFgOverrideStringHandles
+									[fgIdx][goalIdx]
+									[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3] != 0) {
+								overrideText = (const char*)Memory_LockHandle(
+									g_missionFgOverrideStringHandles
+										[fgIdx][goalIdx]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
+							}
+							FlightText_SetCursor(0, cursorY);
+							goalStatus = (sectionIdx == 2 && goalKind == 1)
+											 ? 5
+											 : g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind];
 							if (goalKind == 2) {
-								points = 250 * (int)goal->points;
-								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[(points < 0) + 22],
+								points =
+									250 * g_missionFlightGroups[fgIdx].fg.fgGoals[goalIdx].payload.points;
+								sprintf(buffer, "(%s %ld) ", g_strOverlayStrings[points < 0 ? 23 : 22],
 										(long)(points / 10));
-								FlightText_SetColor(points >= 0 ? 0x52u : 0x4au);
+								FlightText_SetColor(points < 0 ? 0x4a : 0x52);
 								FlightText_DrawString(buffer);
 								FlightText_SetColor(g_goalTitleColorByIndex[sectionIdx]);
 							}
 							if (overrideText != NULL) {
-								extraHeight = Mfd_GoalsDrawOverrideText(overrideText, goal->condition, 0, 0,
-																		sectionIdx, &cursorY, 0, buffer);
+								savedX = g_flightCursorX;
+								FlightText_DrawString(overrideText);
+								g_flightDrawCharFn('\n');
+								g_flightCursorX = savedX;
+								if (g_flightCursorX + FlightText_MeasureStringWidth(overrideText) >
+									g_flightClipRight - g_hudMfdTextInsetX) {
+									extraHeight = g_flightFontLineHeight + 1;
+								} else {
+									extraHeight = 0;
+								}
+								cursorY += g_flightFontLineHeight + extraHeight + 2;
 							} else {
-								extraHeight = Mfd_GoalsDrawGeneratedGoal(
-									(uint16_t)fgIdx, goal->condition, 1u, goalStatus, goal->amount,
-									goal->parameter, -1, sectionIdx, &cursorY, lineStep);
+								extraHeight = goals_outputgoal((uint16_t)fgIdx, condition, 1, goalStatus,
+															   amount, parameter, NULL, -1, sectionIdx);
+								cursorY += extraHeight;
+								if ((uint16_t)extraHeight <= lineStep) {
+									extraHeight = 0;
+								}
 							}
 							if (overrideText != NULL) {
 								Memory_UnlockHandle(
-									g_missionFgOverrideStringHandles[fgIdx][goalIdx][displayState & 3u]);
+									g_missionFgOverrideStringHandles
+										[fgIdx][goalIdx]
+										[g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] & 3]);
 							}
-							lineIndex = Mfd_GoalsAdvanceLineIndex(lineIndex, extraHeight, lineStep);
+						}
+						if ((uint16_t)extraHeight > 2 * lineStep) {
+							lineIndex += (uint16_t)extraHeight / lineStep;
+						} else if (extraHeight != 0) {
+							lineIndex += 2;
 						} else {
 							++lineIndex;
 						}
@@ -2216,13 +2217,13 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
 								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
-								  (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth));
+								  (uint16_t)(g_hudMfdPaneWidth * g_flight16bppBytesPerPixel));
 		} else {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
 								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
 								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight),
 								  (uint16_t)g_hudMfdPaneWidth, (uint16_t)g_hudMfdPaneHeight,
-								  (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth));
+								  (uint16_t)(g_hudMfdPaneWidth * g_flight16bppBytesPerPixel));
 		}
 	}
 }
