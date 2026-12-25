@@ -108,6 +108,9 @@ const XwaGeometryFrame* XwaFrontendGeometry_FindFrame(const XwaGeometryAtlas* at
  * `end_id` in the atlas with game geometry of group `group`. 0 when the
  * group has no such atlas, or no image in that range. */
 int XwaFrontendGeometry_GroupIdSpan(int group, int first_id, int end_id);
+/* The number of images to register for these ids: `original_count`, or more
+ * when the atlas of the mod has more. */
+uint16_t XwaFrontendGeometry_SpriteCount(int group, int first_id, int end_id, int original_count);
 /* The region of type `type`, or NULL. */
 const XwaGeometryRegion* XwaFrontendGeometry_FindRegion(const XwaGeometryAtlas* atlas, int type);
 

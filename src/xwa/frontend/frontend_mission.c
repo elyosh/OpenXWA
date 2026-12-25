@@ -30,6 +30,7 @@
 #include "xwa_runtime/models/model_swaps.h"
 #include "xwa_runtime/models/object_profiles.h"
 #include "xwa_runtime/models/skins.h"
+#include "xwa_runtime/runtime/fatal_error.h"
 #endif
 
 #include <stdint.h>
@@ -917,22 +918,6 @@ int FrontendMission_LoadFile(char* fileName) {
 	return 1;
 }
 
-#ifdef XWA_MODERN
-/* Shows a fatal error when the pilot's current mission can't be found, and
-   asks the game to quit. */
-static void FrontendMission_ReportMissingMission(int missionDirectoryId, int listMissing) {
-	char message[512];
-
-	snprintf(message, sizeof(message),
-			 "Cannot load the pilot's current mission.\n\n%s\\mission.lst %s.\n\n"
-			 "The pilot file may come from the original game or from a mod with different missions. "
-			 "Use this pilot with the mod it was created with, or create a new pilot.",
-			 g_campaignDirNames[missionDirectoryId],
-			 listMissing ? "is missing or empty" : "doesn't list the mission that the pilot file selects");
-	Aeron_RequestFatalError("OpenXWA", message);
-}
-#endif
-
 // FUNCTION: XWA 0x566D90
 int FrontendMission_LoadCurrent(void) {
 	unsigned int missionListIndex;
@@ -955,12 +940,9 @@ int FrontendMission_LoadCurrent(void) {
 		}
 	} else {
 #ifdef XWA_MODERN
-		Aeron_LogError("xwa.frontend",
-					   "Cannot load current frontend mission: mission list for directory %d is missing",
-					   missionDirectoryId);
 		/* The original game reads the missing list anyway and crashes. Show an
 		   error and quit instead. */
-		FrontendMission_ReportMissingMission(missionDirectoryId, 1);
+		XwaFatalError_ReportMissingMission(missionDirectoryId, 1);
 		return 0;
 #else
 		missionListIndex = (unsigned int)g_selectedMissionListIndex;
@@ -993,9 +975,6 @@ int FrontendMission_LoadCurrent(void) {
 
 #ifdef XWA_MODERN
 	if (missionListIndex >= (unsigned int)g_missionCount) {
-		Aeron_LogError("xwa.frontend",
-					   "Cannot load current frontend mission: mission id %d not found in directory %d",
-					   g_pilotData.missionDescriptionIds[missionDirectoryId], missionDirectoryId);
 		/* This happens when the pilot file names a mission that the current
 		   mission.lst doesn't have, for example a pilot from the original game
 		   used with a mod that has other missions. The original game reads
@@ -1003,7 +982,7 @@ int FrontendMission_LoadCurrent(void) {
 		   this frame, so point it at a real entry, then show an error and
 		   quit. */
 		g_selectedMissionListIndex = 0;
-		FrontendMission_ReportMissingMission(missionDirectoryId, 0);
+		XwaFatalError_ReportMissingMission(missionDirectoryId, 0);
 		return 0;
 	}
 #endif

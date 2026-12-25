@@ -151,17 +151,6 @@ int Movie_Play(const char* name, int noFade) {
 }
 
 #ifdef XWA_MODERN
-void Movie_FreeSubtitles(void) {
-	if (g_movieSubtitles != NULL) {
-		Mem_Free(g_movieSubtitles);
-		g_movieSubtitles = NULL;
-	}
-	g_movieSubtitleCount = 0;
-	g_movieSubtitleCurrentIndex = 0;
-}
-#endif
-
-#ifdef XWA_MODERN
 // FUNCTION: XWA 0x55C120
 int Movie_LoadSubtitles(AeronVfsRoot root, const char* moviePath) {
 #else

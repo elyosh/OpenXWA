@@ -642,6 +642,12 @@ int XwaFrontendGeometry_GroupIdSpan(int group, int first_id, int end_id) {
 	return highest - first_id + 1;
 }
 
+uint16_t XwaFrontendGeometry_SpriteCount(int group, int first_id, int end_id, int original_count) {
+	const int span = XwaFrontendGeometry_GroupIdSpan(group, first_id, end_id);
+
+	return (uint16_t)(span > original_count ? span : original_count);
+}
+
 const XwaGeometryRegion* XwaFrontendGeometry_FindRegion(const XwaGeometryAtlas* atlas, int type) {
 	if (atlas == NULL) {
 		return NULL;

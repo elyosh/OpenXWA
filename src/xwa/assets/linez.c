@@ -2,11 +2,11 @@
 
 #include "xwa/assets/file_io.h"
 #include "xwa/util/memory.h"
+#include "xwa/util/string.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/text/text_overrides.h"
 #endif
 
-#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,15 +18,6 @@ char* g_linezTextBuffer = NULL;
 char** g_linezDict = NULL;
 // GLOBAL: XWA 0x7829C4
 int g_linezDictCount = 0;
-
-#ifdef XWA_MODERN
-static void Linez_UppercaseInPlace(char* text) {
-	while (*text != '\0') {
-		*text = (char)toupper((unsigned char)*text);
-		++text;
-	}
-}
-#endif
 
 // FUNCTION: XWA 0x52AA20
 int Linez_LoadDict(char* fileName) {
@@ -120,11 +111,7 @@ int Linez_LoadDict(char* fileName) {
 		if (tab != NULL) {
 			*tab = '\0';
 		}
-#ifdef XWA_MODERN
-		Linez_UppercaseInPlace(cursor);
-#else
-		strupr(cursor);
-#endif
+		Xwa_CrtStrupr(cursor);
 		g_linezDict[entryIndex++] = cursor;
 		cursor = lineEnd;
 	} while (cursor < g_linezTextBuffer + fileSize - 1);
@@ -198,11 +185,7 @@ char* Linez_ResolveString(char* key) {
 		*closingBang = '\0';
 	}
 
-#ifdef XWA_MODERN
-	Linez_UppercaseInPlace(lookup);
-#else
-	strupr(lookup);
-#endif
+	Xwa_CrtStrupr(lookup);
 
 	found = (char**)bsearch(&lookupPtr, g_linezDict, (size_t)g_linezDictCount, sizeof(char*),
 							Linez_CompareCachedEntries);

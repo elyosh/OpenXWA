@@ -19,6 +19,9 @@ extern AeronVfs* g_fileVfs;
 /* The root folder of the file in FileName. */
 extern AeronVfsRoot g_lastOpenedFileRoot;
 
+/* The root folder for the fopen mode `mode`: the user's folder for "w" and "a",
+ * or the game's files. */
+AeronVfsRoot File_RootForMode(const char* mode);
 /* Opens a file of the game, or the file of the mod that replaces it. Also sets
  * FileName and g_lastOpenedFileRoot. */
 AeronFile* File_Open(AeronVfsRoot root, const char* fileName, const char* mode);

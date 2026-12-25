@@ -12,6 +12,11 @@ extern "C" {
 extern int g_fileFatalErrorPending;
 extern int g_fileFatalExitCode;
 
+/* Shows a fatal error when the pilot's current mission can't be found, and asks
+ * the game to quit. `listMissing` is nonzero when the directory has no mission
+ * list, and 0 when the list doesn't have the pilot's mission. */
+void XwaFatalError_ReportMissingMission(int missionDirectoryId, int listMissing);
+
 #ifdef __cplusplus
 }
 #endif

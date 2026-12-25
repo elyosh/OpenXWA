@@ -31,6 +31,13 @@ static AeronVfsOpenMode File_OpenMode(const char* mode) {
 	return AERON_VFS_READ;
 }
 
+AeronVfsRoot File_RootForMode(const char* mode) {
+	if (mode != NULL && (mode[0] == 'w' || mode[0] == 'a')) {
+		return AERON_VFS_ROOT_USER;
+	}
+	return AERON_VFS_ROOT_ASSET;
+}
+
 AeronFile* File_Open(AeronVfsRoot root, const char* fileName, const char* mode) {
 	AeronFile* file;
 	AeronVfsOpenMode openMode;

@@ -242,6 +242,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/frontend/modal_dialogs.c
     src/xwa_runtime/frontend/modal_screen.c
     src/xwa_runtime/frontend/options_datapad.c
+    src/xwa_runtime/frontend/order_of_battle.c
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c
     src/xwa_runtime/frontend/email_body.c
@@ -316,6 +317,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/warhead_lock.c
     src/xwa_runtime/models/ai_attack.c
     src/xwa_runtime/compat/bounded_text.c
+    src/xwa_runtime/compat/crt_string.c
     src/xwa_runtime/compat/file_vfs.c
     src/xwa_runtime/compat/projectile_tables.c
     src/xwa_runtime/compat/rank_tables.c
@@ -370,6 +372,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/snapshot/snapshot_flight_map.c
     src/xwa_runtime/snapshot/snapshot_hud.c
     src/xwa_runtime/text/game_strings.c
+    src/xwa_runtime/text/tech_specs.c
     src/xwa_runtime/text/text_overrides.c
     src/xwa_runtime/timing/ai_lead.c
     src/xwa_runtime/timing/ai_turns.c

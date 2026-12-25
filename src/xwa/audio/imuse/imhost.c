@@ -15,15 +15,6 @@
 // GLOBAL: XWA 0x693860
 static char g_imHostLogScratch[256];
 
-#ifdef XWA_MODERN
-static AeronVfsRoot ImHost_FileRootForMode(const char* mode) {
-	if (mode != NULL && (mode[0] == 'w' || mode[0] == 'a')) {
-		return AERON_VFS_ROOT_USER;
-	}
-	return AERON_VFS_ROOT_ASSET;
-}
-#endif
-
 // FUNCTION: XWA 0x49A630
 int ImHost_PrintStatus(const char* fmt, ...) {
 	va_list args;
@@ -130,7 +121,7 @@ int ImHost_GetTime(void) { return g_gameTime; }
 // FUNCTION: XWA 0x49A880
 XwaFile* ImHost_OpenFile(const char* path, const char* mode) {
 #ifdef XWA_MODERN
-	XwaFile* stream = File_Open(ImHost_FileRootForMode(mode), path, mode);
+	XwaFile* stream = File_Open(File_RootForMode(mode), path, mode);
 	Aeron_LogVerbose("xwa.music", "iMUSE open '%s' (%s) -> %s", path, mode, stream ? "ok" : "FAIL");
 	return stream;
 #else

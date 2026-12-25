@@ -111,22 +111,6 @@ int g_imPauseCount;
 // GLOBAL: XWA 0x785F70
 char g_imLogBuf[256];
 
-#ifdef XWA_MODERN
-/* Managed MCMP streams and raw file handles cast to ImMcmpStream share one
-   type. This tells them apart by comparing addresses with ==, which is well
-   defined for both kinds of handle. */
-static int ImMcmpIsManagedStream(const ImMcmpStream* stream) {
-	size_t i;
-
-	for (i = 0; i < sizeof(g_imMcmpStreams) / sizeof(g_imMcmpStreams[0]); ++i) {
-		if (stream == &g_imMcmpStreams[i]) {
-			return 1;
-		}
-	}
-	return 0;
-}
-#endif
-
 // FUNCTION: XWA 0x585211
 int ImInit(ImHostServices* hostIoCallbacks, ImApiTable* outApiTable) {
 	g_imHostServicesPtr = hostIoCallbacks;
@@ -492,11 +476,7 @@ int ImMcmpTell(ImMcmpStream* stream) {
 	ImMcmpStream* mcmpStream;
 
 	mcmpStream = stream;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(mcmpStream)) {
-#else
 	if (mcmpStream < g_imMcmpStreams || mcmpStream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->tellFile(stream);
 	}
 	return mcmpStream->offset;
@@ -507,11 +487,7 @@ int ImMcmpSeek(ImMcmpStream* stream, int offset, int origin) {
 	ImMcmpStream* mcmpStream;
 
 	mcmpStream = stream;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(mcmpStream)) {
-#else
 	if (mcmpStream < g_imMcmpStreams || mcmpStream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->seekFile(stream, offset, origin);
 	}
 
@@ -546,13 +522,6 @@ int ImMcmpOffsetToBlock(ImMcmpStream* stream, unsigned int offset) {
 	}
 	return (int)(block - stream->blockStartOffset);
 }
-
-#ifdef XWA_MODERN
-static unsigned int ImReadBE32Unaligned(const unsigned char* p) {
-	return ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) | ((unsigned int)p[2] << 8) | p[3];
-}
-#endif
-
 
 // FUNCTION: XWA 0x5857F6
 ImMcmpStream* ImResFopen(char* path, const char* mode) {
@@ -669,28 +638,18 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 		}
 		openContext.stream->blockCodec[openContext.index] = (char*)openContext.textCursor;
 
-#ifdef XWA_MODERN
-		openContext.value = ImReadBE32Unaligned(openContext.tableCursor);
-		openContext.tableCursor += 4;
-#else
 		openContext.value = *(unsigned int*)openContext.tableCursor;
 		openContext.tableCursor += 4;
 		openContext.value = (openContext.value >> 24) | ((openContext.value >> 8) & 0xff00) |
 							((openContext.value & 0xff00) << 8) | (openContext.value << 24);
-#endif
 		openContext.stream->blockDecodedSize[openContext.index] = (int)openContext.value;
 		openContext.stream->blockStartOffset[openContext.index] = openContext.totalDecodedSize;
 		openContext.totalDecodedSize += (int)openContext.value;
 
-#ifdef XWA_MODERN
-		openContext.value = ImReadBE32Unaligned(openContext.tableCursor);
-		openContext.tableCursor += 4;
-#else
 		openContext.value = *(unsigned int*)openContext.tableCursor;
 		openContext.tableCursor += 4;
 		openContext.value = (openContext.value >> 24) | ((openContext.value >> 8) & 0xff00) |
 							((openContext.value & 0xff00) << 8) | (openContext.value << 24);
-#endif
 		openContext.stream->blockCompressedSize[openContext.index] = (int)openContext.value;
 		openContext.stream->blockFileOffset[openContext.index] = (int)openContext.dataFileOffset;
 		openContext.dataFileOffset += openContext.value;
@@ -715,11 +674,7 @@ ImMcmpStream* ImResFopen(char* path, const char* mode) {
 int ImMcmpClose(ImMcmpStream* stream) {
 	void* file;
 
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(stream)) {
-#else
 	if (stream < g_imMcmpStreams || stream >= &g_imMcmpStreams[32]) {
-#endif
 		return g_imHostServicesPtr->closeFile(stream);
 	}
 
@@ -757,11 +712,7 @@ unsigned int ImMcmpRead(ImMcmpStream* stream, char* dst, unsigned int count) {
 
 	localStream = stream;
 	out = dst;
-#ifdef XWA_MODERN
-	if (!ImMcmpIsManagedStream(localStream)) {
-#else
 	if (localStream < g_imMcmpStreams || localStream >= &g_imMcmpStreams[32]) {
-#endif
 		fallbackCount = g_imHostServicesPtr->readFile(stream, dst, count);
 		return fallbackCount;
 	}

@@ -35,17 +35,6 @@ int g_imNavCsInitialized;
 #define IM_TAG_SYNC 0x53594e43
 #define IM_TAG_TEXT 0x54455854
 
-#if defined(XWA_MODERN)
-/* SYNC chunk data may not be aligned in the port's buffers, so each value is
-   read with memcpy. */
-static inline uint32_t ImReadNative32(const char* values, int index) {
-	uint32_t value;
-
-	memcpy(&value, values + (size_t)index * sizeof(value), sizeof(value));
-	return value;
-}
-#endif
-
 // FUNCTION: XWA 0x5932E4
 int ImMatchJumpHook(int* trackHook, int hookId) {
 	if (hookId) {
@@ -83,36 +72,20 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 
 				{
 					int high;
-#if defined(XWA_MODERN)
-					char* cursor;
-#else
 					uint32_t* cursor;
-#endif
 
-#if defined(XWA_MODERN)
-					cursor = syncChunk;
-#else
 					cursor = (uint32_t*)syncChunk;
-#endif
 
 					if (memcmp(syncChunk, "SYNC", 4) != 0) {
 						failed = 1;
 					} else {
-#if defined(XWA_MODERN)
-						cursor += sizeof(uint32_t);
-						count = (int)ImReadNative32(cursor, 0);
-						cursor += sizeof(uint32_t);
-#else
 						cursor += 1;
 						count = *(int*)cursor;
 						cursor += 1;
-#endif
 
-#if !defined(XWA_MODERN)
 						if (position < 0) {
 							// Retain the original unsigned guard for legacy code generation.
 						} else {
-#endif
 							if (((unsigned int)position & 0xfff00000u) != 0) {
 								failed = 1;
 							} else {
@@ -122,11 +95,7 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 								high = count - 1;
 								index = 0;
 
-#if defined(XWA_MODERN)
-								if ((unsigned int)position > ImReadNative32(cursor, high)) {
-#else
 							if ((unsigned int)position > cursor[high]) {
-#endif
 									index = high;
 									position = 0;
 								}
@@ -140,11 +109,7 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 										break;
 									}
 
-#if defined(XWA_MODERN)
-									probe = ImReadNative32(cursor, mid);
-#else
 								probe = cursor[mid];
-#endif
 									if ((unsigned int)position == (probe & 0xffff0000u)) {
 										index = mid;
 										break;
@@ -157,19 +122,13 @@ int ImSyncLookup(char* syncChunk, unsigned int position, unsigned char* outCodeH
 								}
 
 								{
-#if defined(XWA_MODERN)
-									uint32_t selected = ImReadNative32(cursor, index);
-#else
 								uint32_t selected = cursor[index];
-#endif
 
 									codeHi = (unsigned char)((selected >> 8) & 0x7f);
 									codeLo = (unsigned char)(selected & 0x7f);
 								}
 							}
-#if !defined(XWA_MODERN)
 						}
-#endif
 					}
 				}
 			}

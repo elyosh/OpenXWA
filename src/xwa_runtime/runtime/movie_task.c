@@ -4,6 +4,7 @@
 #include "aeron/config_file.h"
 #include "aeron/video.h"
 #include "xwa/config/game_config.h"
+#include "xwa/frontend/cutscene.h"
 #include "xwa/frontend/frontend_dialog.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
@@ -61,6 +62,11 @@ static const char* const g_xwaMovieRoomKeys[XWA_MOVIE_ROOM_COUNT] = {
 };
 static char g_xwaMovieRoomNames[XWA_MOVIE_ROOM_COUNT][XWA_MOVIE_ROOM_NAME_SIZE];
 static int g_xwaMovieRoomsLoaded;
+
+/* The mission cutscenes that play now: see XwaMovieTask_PlayMissionCutscenes. */
+static int g_xwaMovieCutscenesActive;
+static int g_xwaMovieCutscenePhase;
+static int g_xwaMovieCutsceneLastPhase;
 
 void XwaMovieTask_Configure(int preferOriginalMovies) {
 	g_xwaMoviePreferOriginal = preferOriginalMovies != 0;
@@ -215,6 +221,15 @@ int XwaMovieTask_BeginForMission(const char* name, int noFade) {
 	return XwaMovieTask_Begin(name, noFade);
 }
 
+static void XwaMovieTask_FreeSubtitles(void) {
+	if (g_movieSubtitles != NULL) {
+		Mem_Free(g_movieSubtitles);
+		g_movieSubtitles = NULL;
+	}
+	g_movieSubtitleCount = 0;
+	g_movieSubtitleCurrentIndex = 0;
+}
+
 static void XwaMovieTask_RestoreFrontend(void) {
 	if (!g_xwaMovieTask.no_fade) {
 		FrontendDisplay_ClearBackBuffer();
@@ -224,7 +239,7 @@ static void XwaMovieTask_RestoreFrontend(void) {
 	}
 	g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 	FrontendDisplay_EnableOffscreenRestore();
-	Movie_FreeSubtitles();
+	XwaMovieTask_FreeSubtitles();
 }
 
 static void XwaMovieTask_Finish(int result, int preserve_submission) {
@@ -507,7 +522,7 @@ void XwaMovieTask_Shutdown(void) {
 		Aeron_VideoClose(g_xwaMovieTask.player);
 		g_xwaMovieTask.player = NULL;
 	}
-	Movie_FreeSubtitles();
+	XwaMovieTask_FreeSubtitles();
 	if (g_xwaMovieTask.subtitle_overlay != NULL) {
 		Mem_Free(g_xwaMovieTask.subtitle_overlay);
 		g_xwaMovieTask.subtitle_overlay = NULL;
@@ -515,4 +530,20 @@ void XwaMovieTask_Shutdown(void) {
 	memset(&g_xwaMovieTask, 0, sizeof(g_xwaMovieTask));
 	memset(g_xwaMovieRoomNames, 0, sizeof(g_xwaMovieRoomNames));
 	g_xwaMovieRoomsLoaded = 0;
+}
+
+int XwaMovieTask_PlayMissionCutscenes(int firstPhase, int lastPhase) {
+	if (!g_xwaMovieCutscenesActive) {
+		g_xwaMovieCutscenesActive = 1;
+		g_xwaMovieCutscenePhase = firstPhase;
+		g_xwaMovieCutsceneLastPhase = lastPhase;
+	}
+	while (g_xwaMovieCutscenePhase <= g_xwaMovieCutsceneLastPhase) {
+		if (Cutscene_PlayForCurrentMissionPhase(g_xwaMovieCutscenePhase) < 0) {
+			return 0;
+		}
+		++g_xwaMovieCutscenePhase;
+	}
+	g_xwaMovieCutscenesActive = 0;
+	return 1;
 }

@@ -181,92 +181,6 @@ extern PilotData g_pilotDataSnapshot;
 #ifdef XWA_MODERN
 static int g_debriefDeathStarTourOutcomePending;
 static int g_debriefPreCutscenePending;
-static int g_debriefCutsceneSequenceActive;
-static int g_debriefCutsceneSequencePhase;
-static int g_debriefCutsceneSequenceEndPhase;
-
-static int MissionDebrief_ContinueCutsceneSequence(int firstPhase, int endPhase) {
-	if (!g_debriefCutsceneSequenceActive) {
-		g_debriefCutsceneSequenceActive = 1;
-		g_debriefCutsceneSequencePhase = firstPhase;
-		g_debriefCutsceneSequenceEndPhase = endPhase;
-	}
-	while (g_debriefCutsceneSequencePhase <= g_debriefCutsceneSequenceEndPhase) {
-		if (Cutscene_PlayForCurrentMissionPhase(g_debriefCutsceneSequencePhase) < 0) {
-			return 0;
-		}
-		++g_debriefCutsceneSequencePhase;
-	}
-	g_debriefCutsceneSequenceActive = 0;
-	return 1;
-}
-
-static int MissionDebrief_HandleDeathStarTourOutcomeResult(int deathStarResult) {
-	unsigned int i;
-	int saved;
-
-	if (deathStarResult < 0) {
-		g_debriefDeathStarTourOutcomePending = 1;
-		return 1;
-	}
-
-	g_debriefDeathStarTourOutcomePending = 0;
-	if (deathStarResult == 0) {
-		FrontendCursor_Show();
-		FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
-		return 1;
-	}
-	if (deathStarResult == 1) {
-		g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] = g_currentMissionId + 1;
-		Concourse_LoadNextTourMission();
-		MissionSetup_CountActiveTeams();
-		MissionSetup_RebuildCombatSimSlotsFromFrontendMission();
-		for (i = 0; i < 16; ++i) {
-			if (g_combatSimSlots[i].craftType) {
-				g_combatSimSlots[i].ownerPlayerId = g_mpRoster[0].playerId;
-			}
-		}
-		g_pilotData.team = 0;
-		g_skipFrontendEntryMovie = 1;
-		FrontendMission_InitPlayerState();
-		FrontendScreen_SetCallbacks(FlightLoading_GetReadyScreen, NULL);
-		return 1;
-	}
-	if (deathStarResult == 2) {
-		g_pilotData.gameMode = g_frontendMissionSessionMode;
-		g_pilotData.unk1 = 1;
-		g_pilotData.numHumanPlayersLastMission = 1;
-		memset(g_pilotData.killsFullOnPlayer, 0, sizeof(g_pilotData.killsFullOnPlayer));
-		memset(g_pilotData.killsSharedOnPlayer, 0, sizeof(g_pilotData.killsSharedOnPlayer));
-		memset(g_pilotData.killsFullOnFlightGroup, 0, sizeof(g_pilotData.killsFullOnFlightGroup));
-		memset(g_pilotData.killsSharedOnFlightGroup, 0, sizeof(g_pilotData.killsSharedOnFlightGroup));
-		memset(g_pilotData.killsFullFromPlayer, 0, sizeof(g_pilotData.killsFullFromPlayer));
-		memset(g_pilotData.killsSharedFromPlayer, 0, sizeof(g_pilotData.killsSharedFromPlayer));
-		memset(g_pilotData.killsFullFromFlightGroup, 0, sizeof(g_pilotData.killsFullFromFlightGroup));
-		memset(g_pilotData.killsSharedFromFlightGroup, 0, sizeof(g_pilotData.killsSharedFromFlightGroup));
-		memset(&g_pilotData.objectStats, 0, sizeof(g_pilotData.objectStats));
-		memset(g_pilotData.teamsStatistics, 0, sizeof(g_pilotData.teamsStatistics));
-		for (i = 0; i < 8; ++i) {
-			g_pilotData.networkPlayers[i].totalScore = 0;
-			g_pilotData.networkPlayers[i].kills = 0;
-			g_pilotData.networkPlayers[i].killsShared = 0;
-			g_pilotData.networkPlayers[i].m38 = 0;
-			g_pilotData.networkPlayers[i].killsAssist = 0;
-			g_pilotData.networkPlayers[i].totalLosses = 0;
-			g_pilotData.networkPlayers[i].m60 = 0;
-		}
-		g_frontendLeftBarAnimState = 2;
-		g_frontendRightBarAnimState = 2;
-		saved = g_pilotData.factionStatistics[1].stats.killsPerCraftPerMT[1][12 * g_currentMissionId + 29];
-		memcpy(&g_pilotData, &g_pilotDataSnapshot, sizeof(g_pilotData));
-		g_pilotData.factionStatistics[1].stats.killsPerCraftPerMT[1][12 * g_currentMissionId + 29] = saved;
-		g_debriefAction = 4;
-		FrontendScreen_SetCallbacks(FlightLoading_GetReadyScreen, NULL);
-		return 1;
-	}
-
-	return 0;
-}
 #endif
 
 // FUNCTION: XWA 0x57ECE0
@@ -295,10 +209,7 @@ int MissionDebrief_Update(int frameCounter) {
 
 #ifdef XWA_MODERN
 	if (g_debriefDeathStarTourOutcomePending) {
-		result = FrontendDialog_ShowDeathStarTourOutcome();
-		if (MissionDebrief_HandleDeathStarTourOutcomeResult(result)) {
-			return 0;
-		}
+		goto mission_debrief_death_star_tour_outcome;
 	}
 	if (g_debriefPreCutscenePending) {
 		result = Cutscene_PlayForCurrentMissionPhase(0);
@@ -441,12 +352,16 @@ int MissionDebrief_Update(int frameCounter) {
 				} else {
 					Music_Stop();
 				}
+#ifdef XWA_MODERN
+			mission_debrief_death_star_tour_outcome:
+#endif
 				result = FrontendDialog_ShowDeathStarTourOutcome();
 #ifdef XWA_MODERN
-				if (MissionDebrief_HandleDeathStarTourOutcomeResult(result)) {
+				g_debriefDeathStarTourOutcomePending = result < 0;
+				if (result < 0) {
 					return 0;
 				}
-#else
+#endif
 				if (result == 0) {
 					FrontendCursor_Show();
 					FrontendScreen_SetCallbacks(Concourse_Update, Concourse_Exit);
@@ -506,7 +421,6 @@ int MissionDebrief_Update(int frameCounter) {
 					FrontendScreen_SetCallbacks(FlightLoading_GetReadyScreen, NULL);
 					return 0;
 				}
-#endif
 				missionId = g_currentMissionId;
 			}
 
@@ -695,7 +609,7 @@ int MissionDebrief_Update(int frameCounter) {
 				if (g_missionOutcome == 1 && g_pilotData.campaignMode) {
 					FrontendWaveStream_Shutdown();
 #ifdef XWA_MODERN
-					if (!MissionDebrief_ContinueCutsceneSequence(1, 1)) {
+					if (!XwaMovieTask_PlayMissionCutscenes(1, 1)) {
 						return 0;
 					}
 #else
@@ -743,7 +657,7 @@ int MissionDebrief_Update(int frameCounter) {
 						--g_pilotData.skipMissionsRemaining;
 						g_pilotData.tourOfDutyMissions[g_currentMissionId].completedCount = 2;
 #ifdef XWA_MODERN
-						if (!MissionDebrief_ContinueCutsceneSequence(0, 1)) {
+						if (!XwaMovieTask_PlayMissionCutscenes(0, 1)) {
 							return 0;
 						}
 #else
@@ -2456,20 +2370,6 @@ dialog_answered:
 	return confirmed;
 }
 
-#ifdef XWA_MODERN
-static void MissionDebrief_FinishAwardCeremonyMovie(void) {
-	FrontendDisplay_ClearBackBuffer();
-	FrontendDisplay_ClearOffscreenSurface();
-	FrontImage_DrawSpriteOpaque("cerecase", 0, 0);
-	FrontendDisplay_LockOffscreenSurface();
-	FrontImage_DrawSpriteOpaque("cerecase", 0, 0);
-	FrontendDisplay_UnlockOffscreenSurface(1);
-	FrontImage_FreeResourceByName("cerecase");
-	g_awardCeremonyState = 1;
-	g_awardCeremonyFrameCounter = 0;
-}
-#endif
-
 // FUNCTION: XWA 0x584500
 int MissionDebrief_ShowAwardCeremony(int frameCounter) {
 	FrontendRect rect;
@@ -2755,13 +2655,11 @@ int MissionDebrief_ShowAwardCeremony(int frameCounter) {
 				g_awardCeremonyState = 3;
 				break;
 			}
-			MissionDebrief_FinishAwardCeremonyMovie();
-			break;
-
+			/* fall through */
 		case 3:
-			MissionDebrief_FinishAwardCeremonyMovie();
 #else
 			parsedFirst = Movie_Play("ceremony", 1);
+#endif
 			FrontendDisplay_ClearBackBuffer();
 			FrontendDisplay_ClearOffscreenSurface();
 			FrontImage_DrawSpriteOpaque("cerecase", 0, 0);
@@ -2771,7 +2669,6 @@ int MissionDebrief_ShowAwardCeremony(int frameCounter) {
 			FrontImage_FreeResourceByName("cerecase");
 			g_awardCeremonyState = 1;
 			g_awardCeremonyFrameCounter = 0;
-#endif
 			break;
 	}
 
