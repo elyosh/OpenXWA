@@ -306,9 +306,9 @@ struct FrontendMission {
 	XwaMissionHeaderBody header;
 	XwaTeam teams[10];
 	int16_t flightGroupCount;
-	uint16_t messageCount;
+	int16_t messageCount;
 	uint16_t field_B2DBC;
-	uint16_t formatVersion;
+	int16_t formatVersion;
 	FrontendMissionTextTail textTail;
 };
 
@@ -382,8 +382,14 @@ int FrontendMission_Localize(FrontendMission* mission, struct FrontendBriefingCo
 int FrontendMission_LoadForBriefing(void);
 void FrontendMission_Reset(void);
 int FrontendMission_LoadCurrentMissionData(void);
+#ifdef XWA_MODERN
+/* These return 1 if the mission is loaded and 0 if not, so that the concourse can report the error. */
 int FrontendMission_LoadFile(char* fileName);
 int FrontendMission_LoadCurrent(void);
+#else
+void FrontendMission_LoadFile(char* fileName);
+void FrontendMission_LoadCurrent(void);
+#endif
 int FrontendMission_InitPlayerState(void);
 
 #ifdef __cplusplus

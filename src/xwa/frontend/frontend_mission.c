@@ -712,7 +712,7 @@ int FrontendMission_LoadCurrentMissionData(void) {
 	File_ReadWord(stream, &indexedRecord);
 	if (g_frontendMission != NULL) {
 		g_frontendMission->flightGroupCount = (uint16_t)count;
-		g_frontendMission->messageCount = (uint16_t)indexedRecord;
+		g_frontendMission->messageCount = indexedRecord;
 		File_ReadCount(stream, headerBuffer, sizeof(headerBuffer));
 		memcpy(&g_frontendMission->header, headerBuffer, sizeof(g_frontendMission->header));
 
@@ -837,8 +837,7 @@ int FrontendMission_LoadCurrentMissionData(void) {
 		}
 	}
 
-	if (g_frontendMission != NULL &&
-		(int16_t)g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
+	if (g_frontendMission != NULL && g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
 		FrontendMission_ConvertLegacyDelayValues(g_frontendMission);
 	}
 
@@ -848,57 +847,64 @@ int FrontendMission_LoadCurrentMissionData(void) {
 	return 1;
 }
 
+#ifdef XWA_MODERN
 // FUNCTION: XWA 0x566F10
 int FrontendMission_LoadFile(char* fileName) {
+#else
+// FUNCTION: XWA 0x566F10
+void FrontendMission_LoadFile(char* fileName) {
+#endif
 	XwaFile* stream;
 	int flightGroupIndex;
 	int messageIndex;
 	int teamIndex;
 	int globalGoalIndex;
-	uint16_t indexedRecord;
+	int16_t indexedRecord;
 
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
 	if (stream == NULL) {
+#ifdef XWA_MODERN
 		Aeron_LogError("xwa.frontend", "Failed to open frontend mission '%s'", fileName);
 		return 0;
+#else
+		return;
+#endif
 	}
 
 	memset(g_frontendMission, 0, sizeof(*g_frontendMission));
 	File_ReadWord(stream, &g_frontendMission->formatVersion);
 	if (g_frontendMission->formatVersion != FRONTEND_MISSION_FORMAT_V18 &&
 		g_frontendMission->formatVersion != FRONTEND_MISSION_FORMAT_V17) {
-		Aeron_LogError("xwa.frontend", "Unsupported frontend mission format %u in '%s'",
-					   (unsigned int)g_frontendMission->formatVersion, fileName);
+#ifdef XWA_MODERN
+		Aeron_LogError("xwa.frontend", "Unsupported frontend mission format %d in '%s'",
+					   g_frontendMission->formatVersion, fileName);
+#endif
 		File_Close(stream);
+#ifdef XWA_MODERN
 		return 0;
+#else
+		return;
+#endif
 	}
 
 	File_ReadWord(stream, &g_frontendMission->flightGroupCount);
 	File_ReadWord(stream, &g_frontendMission->messageCount);
 	File_ReadCount(stream, &g_frontendMission->header, FRONTEND_MISSION_HEADER_SIZE);
 
-	if ((int16_t)g_frontendMission->flightGroupCount > 0) {
-		for (flightGroupIndex = 0; flightGroupIndex < (int16_t)g_frontendMission->flightGroupCount;
-			 ++flightGroupIndex) {
-			File_ReadCount(stream, &g_frontendMission->flightGroups[flightGroupIndex],
-						   sizeof(XwaFlightGroup));
-		}
+	for (flightGroupIndex = 0; flightGroupIndex < g_frontendMission->flightGroupCount; ++flightGroupIndex) {
+		File_ReadCount(stream, &g_frontendMission->flightGroups[flightGroupIndex], sizeof(XwaFlightGroup));
 	}
 
-	if ((int16_t)g_frontendMission->messageCount > 0) {
-		for (messageIndex = 0; messageIndex < (int16_t)g_frontendMission->messageCount; ++messageIndex) {
-			File_ReadWord(stream, &indexedRecord);
-			File_ReadCount(stream, &g_frontendMission->messages[(int16_t)indexedRecord], sizeof(XwaMessage));
-		}
+	for (messageIndex = 0; messageIndex < g_frontendMission->messageCount; ++messageIndex) {
+		File_ReadWord(stream, &indexedRecord);
+		File_ReadCount(stream, &g_frontendMission->messages[indexedRecord], sizeof(XwaMessage));
 	}
 
 	for (teamIndex = 0; teamIndex < 10; ++teamIndex) {
 		File_ReadWord(stream, &indexedRecord);
-		if ((int16_t)indexedRecord > 0) {
-			for (globalGoalIndex = 0; globalGoalIndex < (int16_t)indexedRecord; ++globalGoalIndex) {
-				File_ReadCount(stream, &g_frontendMission->globalGoals[teamIndex][globalGoalIndex],
-							   sizeof(XwaGlobalGoal));
-			}
+		for (globalGoalIndex = 0; globalGoalIndex < indexedRecord; ++globalGoalIndex) {
+			File_ReadCount(stream, &g_frontendMission->globalGoals[teamIndex][globalGoalIndex],
+						   sizeof(XwaGlobalGoal));
 		}
 	}
 
@@ -909,17 +915,24 @@ int FrontendMission_LoadFile(char* fileName) {
 		}
 	}
 
-	if ((int16_t)g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
+	if (g_frontendMission->formatVersion < FRONTEND_MISSION_FORMAT_V18) {
 		FrontendMission_ConvertLegacyDelayValues(g_frontendMission);
 	}
 
 	File_Close(stream);
 	FrontendMission_Localize(g_frontendMission, NULL, 0, g_missionList[g_selectedMissionListIndex].fileName);
+#ifdef XWA_MODERN
 	return 1;
+#endif
 }
 
+#ifdef XWA_MODERN
 // FUNCTION: XWA 0x566D90
 int FrontendMission_LoadCurrent(void) {
+#else
+// FUNCTION: XWA 0x566D90
+void FrontendMission_LoadCurrent(void) {
+#endif
 	unsigned int missionListIndex;
 	MissionListEntry* missionList;
 	int missionDirectoryId;
@@ -952,7 +965,6 @@ int FrontendMission_LoadCurrent(void) {
 	if (missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 		int teamIndex;
 		int flightGroupIndex;
-		int result;
 
 		Skirmish_InitMissionDefaults();
 		g_frontendMission->header.missionType = XWA_MISSION_TYPE_SKIRMISH;
@@ -966,11 +978,15 @@ int FrontendMission_LoadCurrent(void) {
 		}
 
 		for (flightGroupIndex = 0; flightGroupIndex < 16; ++flightGroupIndex) {
-			result = flightGroupIndex / (16 / g_gameConfig.numberOfTeams);
-			g_frontendMission->flightGroups[flightGroupIndex].team = (uint8_t)result;
+			g_frontendMission->flightGroups[flightGroupIndex].team =
+				(uint8_t)(flightGroupIndex / (16 / g_gameConfig.numberOfTeams));
 		}
 
-		return result;
+#ifdef XWA_MODERN
+		return 1;
+#else
+		return;
+#endif
 	}
 
 #ifdef XWA_MODERN
@@ -999,8 +1015,10 @@ int FrontendMission_LoadCurrent(void) {
 		XwaMissionSettings_LoadMission(buffer);
 		XwaCraftNames_LoadMission(buffer);
 		XwaModelSwaps_LoadMission(buffer);
-#endif
 		return FrontendMission_LoadFile(buffer);
+#else
+		FrontendMission_LoadFile(buffer);
+#endif
 	}
 }
 
