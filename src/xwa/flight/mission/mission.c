@@ -209,8 +209,8 @@ uint16_t g_currentFlightGroupIdx;
 int16_t g_escapePodPilotFlightGroupIdx = -1;
 // GLOBAL: XWA 0x5AE034
 int16_t g_unusedMissionLoadEscapePodWord = -1;
-// GLOBAL: XWA 0x807DE0
-int g_missionGlobalUnitCraftCount[41];
+// GLOBAL: XWA 0x807DE4
+int g_missionGlobalUnitCraftCount[40];
 // GLOBAL: XWA 0x807E84
 int g_activeMissionRegionCount;
 // GLOBAL: XWA 0x807E88
@@ -5073,21 +5073,11 @@ void Mission_InitFlightRuntimeState(void) {
 	g_readyMessageQueueCount = 0;
 	{
 		int messageIdx;
-#ifdef XWA_MODERN
+
 		for (messageIdx = 0; messageIdx < 64; ++messageIdx) {
 			g_missionMessageTriggered[messageIdx] = 0;
 			g_missionMessageDelayCountdown[messageIdx] = 0;
 		}
-#else
-		int* messageDelay = g_missionMessageDelayCountdown;
-		messageIdx = 0;
-		do {
-			g_missionMessageTriggered[messageIdx] = 0;
-			*messageDelay = 0;
-			++messageDelay;
-			++messageIdx;
-		} while (messageDelay < &g_missionGlobalUnitCraftCount[1]);
-#endif
 	}
 
 	// Single-player cheat loadout flags.
@@ -6200,7 +6190,7 @@ ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint1
 				g_curCraft->craftIndexInGroup = lastChar - '0';
 		} else {
 			int globalUnit = g_missionFlightGroups[g_currentFlightGroupIdx].fg.globalUnit;
-			int* count = &g_missionGlobalUnitCraftCount[globalUnit];
+			int* count = &g_missionGlobalUnitCraftCount[globalUnit - 1];
 			++*count;
 			g_curCraft->craftIndexInGroup = *count;
 		}
@@ -7799,7 +7789,7 @@ uint16_t Mission_Init(char* fileName) {
 	for (fgIdx = 0; fgIdx < 64; ++fgIdx) {
 		g_missionMessages[fgIdx].message[0] = 0;
 	}
-	memset(&g_missionGlobalUnitCraftCount[1], 0, sizeof(g_missionGlobalUnitCraftCount) - sizeof(int));
+	memset(g_missionGlobalUnitCraftCount, 0, sizeof(g_missionGlobalUnitCraftCount));
 	memset(g_missionFlightRuntimeState.teamHasCountableCraft, 0,
 		   sizeof(g_missionFlightRuntimeState.teamHasCountableCraft));
 	g_missionStateByte8053E6 = 0;

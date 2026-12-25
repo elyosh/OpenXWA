@@ -242,7 +242,7 @@ extern uint8_t g_spawnFormation;
 extern uint8_t g_initialSpawnBindPlayerCraftSlots;
 extern uint16_t g_currentFlightGroupIdx;
 extern int16_t g_escapePodPilotFlightGroupIdx;
-extern int g_missionGlobalUnitCraftCount[41];
+extern int g_missionGlobalUnitCraftCount[40];
 extern int g_activeMissionRegionCount;
 extern MissionRegionHyperPointTables g_missionRegionHyperPoints;
 extern int worldlocx;

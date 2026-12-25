@@ -145,7 +145,7 @@ typedef struct TestCraftSaved {
 	int spawnWorldX, spawnWorldY, spawnWorldZ;
 	ModelGenusId spawnGenusId;
 	uint16_t spawnedCraftCount;
-	int globalUnitCraftCount[41];
+	int globalUnitCraftCount[40];
 	int regionIdx;
 	uint32_t ranges[16];
 	ObjectSlotRange rangeByGenus[22];

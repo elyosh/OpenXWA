@@ -2782,10 +2782,8 @@ typedef struct FlightSerializedMissionStateBlock {
 	uint8_t teamActiveGoalSequence[10];
 	uint8_t teamReinforcementCalled[10];
 	uint8_t missionMessageTriggered[64];
-	/* 63 entries: the port's array has 64, but the original's 64th entry is
-	   g_missionGlobalUnitCraftCount[0]. */
-	int32_t missionMessageDelayCountdown[63];
-	int32_t missionGlobalUnitCraftCount[41];
+	int32_t missionMessageDelayCountdown[64];
+	int32_t missionGlobalUnitCraftCount[40];
 	int32_t activeMissionRegionCount;
 	MissionRegionHyperPointTables missionRegionHyperPoints;
 } FlightSerializedMissionStateBlock;
@@ -2846,7 +2844,7 @@ XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionMessageTr
 XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionMessageDelayCountdown,
 							 0x807CE4 - 0x8053E0);
 XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionGlobalUnitCraftCount,
-							 0x807DE0 - 0x8053E0);
+							 0x807DE4 - 0x8053E0);
 XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, activeMissionRegionCount,
 							 0x807E84 - 0x8053E0);
 XWA_FLIGHT_SERIALIZED_OFFSET(FlightSerializedMissionStateBlock, missionRegionHyperPoints,

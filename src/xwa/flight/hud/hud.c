@@ -18426,9 +18426,8 @@ void Mfd_UpdateCommandMenuTargets(void) {
 				 targetSlot > 6)) {
 				craft = g_objectTable[objIdx].mobj->pCraft;
 				targetSlot = craft->craftIndexInGroup;
-				if (targetSlot >
-					g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-													  .fg.globalUnit]) {
+				if (targetSlot > g_missionGlobalUnitCraftCount
+									 [g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1]) {
 					continue;
 				}
 			}
@@ -18445,14 +18444,13 @@ void Mfd_UpdateCommandMenuTargets(void) {
 				XwaFlightGroup* playerFg;
 
 				playerFg = &g_missionFlightGroups[player->boundFlightGroupIdx].fg;
-				if (g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-													  .fg.globalUnit] /
+				if (g_missionGlobalUnitCraftCount
+							[g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1] /
 						(unsigned int)playerFg->numberOfCraft >
 					1u) {
-					targetSlot +=
-						playerFg->numberOfCraft -
-						g_missionGlobalUnitCraftCount[g_missionFlightGroups[player->boundFlightGroupIdx]
-														  .fg.globalUnit];
+					targetSlot += playerFg->numberOfCraft -
+								  g_missionGlobalUnitCraftCount
+									  [g_missionFlightGroups[player->boundFlightGroupIdx].fg.globalUnit - 1];
 				}
 			}
 
