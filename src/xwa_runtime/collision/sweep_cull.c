@@ -2,7 +2,7 @@
 
 #include "xwa/assets/object_type_info.h"
 #include "xwa/flight/flight.h"
-#include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa_runtime/models/opt_synth.h"
 
 #include <math.h>

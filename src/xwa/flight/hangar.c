@@ -30,7 +30,7 @@
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
-#include "xwa/flight/object/laser.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/flight/starfield.h"
 #include "xwa/flight/user.h"

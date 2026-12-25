@@ -180,10 +180,12 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/mission/mission.c
     src/xwa/flight/net_session.c
     src/xwa/flight/object/collision.c
+    src/xwa/flight/object/collision_opt.c
     src/xwa/flight/object/damage.c
     src/xwa/flight/object/debris.c
     src/xwa/flight/object/laser.c
     src/xwa/flight/object/object.c
+    src/xwa/flight/object/static.c
     src/xwa/flight/player/player.c
     src/xwa/flight/starfield.c
     src/xwa/flight/user.c

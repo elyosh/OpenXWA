@@ -17,7 +17,7 @@
 #include "xwa/flight/hud/hud.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
-#include "xwa/flight/object/damage.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/laser.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/flight/user.h"

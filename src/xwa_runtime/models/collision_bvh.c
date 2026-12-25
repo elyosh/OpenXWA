@@ -3,7 +3,7 @@
 #include "aeron/aeron.h"
 #include "aeron/collision/face_bvh.h"
 #include "aeron/log.h"
-#include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/render/renderer.h"
 #include "xwa_runtime/models/opt_synth.h"
 

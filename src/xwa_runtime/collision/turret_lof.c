@@ -6,6 +6,7 @@
 #include "xwa/assets/opt_model.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/render/renderer.h"

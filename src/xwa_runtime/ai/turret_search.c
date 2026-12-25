@@ -6,6 +6,7 @@
 #include "xwa/flight/ai/paifight.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/object.h"
 #include "xwa_runtime/collision/turret_lof.h"
 #include "xwa_runtime/models/turret_ignore.h"

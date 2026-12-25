@@ -14,6 +14,7 @@
 #include "xwa/flight/flight_light.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/flight/object/collision.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/debris.h"
 #include "xwa/flight/object/laser.h"

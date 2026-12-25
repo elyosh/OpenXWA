@@ -25,6 +25,7 @@
 #include "xwa/flight/net_session.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/flight/user.h"
 #include "xwa/flight/yard.h"

@@ -24,10 +24,6 @@ extern uint8_t g_projectileHomingProfileBaseByType[XWA_PROJECTILE_TYPE_COUNT];
 extern uint16_t g_projectileHomingTurnRateByProfile[42];
 extern uint16_t g_projectileHomingSpeedAdjustRateByProfile[42];
 
-extern const uint16_t g_warheadLeadErrorModulusByAiLevel[6];
-extern const uint16_t g_warheadFireChanceThresholdByAiLevel[6];
-extern const uint8_t g_projectileRequiredIffByShooterIff[8];
-
 #ifdef XWA_MODERN
 /* Returns -1 when objectType cannot index the compact projectile tables. */
 static inline int laser_GetProjectileWarheadClass(ObjectTypeId objectType) {
@@ -43,10 +39,8 @@ static inline int laser_GetProjectileWarheadClass(ObjectTypeId objectType) {
 
 uint16_t laser_GetProjectileLifetimeTicks(ObjectTypeId projectileObjectType);
 void laser_weaponsfire(void);
-void laser_UpdateMineWeaponFire(int mineObjIdx);
 int laser_createprojectile(unsigned int firerObjIdx, int weaponSlotIdx, ObjectTypeId projectileType,
 						   int playerIdx);
-void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, uint16_t targetRef);
 int laser_firemissile(int firerObjIdx, int warheadSlot, int projectileType, unsigned int fireMode);
 void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int playerIdx,
 						   uint16_t updateFireDelay);

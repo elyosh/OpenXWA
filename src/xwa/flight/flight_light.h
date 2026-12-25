@@ -116,9 +116,6 @@ void FlightLight_ResetSoftwareFaceSampleCache(void);
 float FlightLight_ComputeSoftwareFaceSampleIntensity(struct SceneFace* face, int screenX, int screenY,
 													 float viewZ);
 ObjectRecord* Craft_ClearEffectiveAiObjectLink(CraftData* craft);
-unsigned int Craft_ApplyEngineEmitterDamage(uint16_t objIdx, uint16_t engineEmitterIdx, unsigned int damage);
-unsigned int Craft_DamageNearestEngineEmitterForMesh(uint16_t objIdx, int16_t componentId,
-													 unsigned int damage);
 int FlightLight_ClearDirectionalLights(void);
 int FlightLight_AddDirectionalLight(int dx, int dy, int dz, float intensity, float red, float green,
 									float blue);

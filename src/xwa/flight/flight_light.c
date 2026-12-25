@@ -66,8 +66,6 @@ const int g_explosionPointLightIntensityOffsetBySubtype[15] = {
 	0, 15, 100, 250, 350, 350, 350, 350, 300, 320, 250, 192, 96, 48, 16,
 };
 
-// GLOBAL: XWA 0x5A9EC8
-const float g_engineEmitterNearestDistSqInit = 9.0000001e31f;
 // GLOBAL: XWA 0x5A9F54
 const float g_lightDirQ15ToFloatScale = 0.000030518499f;
 // GLOBAL: XWA 0x5A9494
@@ -101,110 +99,6 @@ ObjectRecord* Craft_ClearEffectiveAiObjectLink(CraftData* craft) {
 		craft->effectiveAiObjectLink = NULL;
 	}
 	return linkedObject;
-}
-
-// FUNCTION: XWA 0x4E0FA0
-unsigned int Craft_ApplyEngineEmitterDamage(uint16_t objIdx, uint16_t engineEmitterIdx, unsigned int damage) {
-	uint8_t* health;
-	unsigned int remainingDamage;
-	unsigned int scaledHealth;
-
-	health = &g_curCraft->engineEmitterHealth[engineEmitterIdx];
-	if (*health == 0 || *health == 0xffu) {
-		return damage;
-	}
-
-	remainingDamage = damage;
-	if (remainingDamage == 0) {
-		remainingDamage = 1;
-	}
-
-	scaledHealth = 16u * (unsigned int)*health;
-	if (scaledHealth <= remainingDamage) {
-		unsigned int destroyedCount;
-		unsigned int engineGlowCount;
-		unsigned int glowIndex;
-
-		destroyedCount = 0;
-		remainingDamage -= scaledHealth;
-		*health = (uint8_t)destroyedCount;
-		engineGlowCount = g_modelDefs[g_curCraft->modelDefIndex].engineGlowCount;
-		for (glowIndex = 0; glowIndex < engineGlowCount; ++glowIndex) {
-			if (g_curCraft->engineEmitterHealth[glowIndex] == 0) {
-				++destroyedCount;
-			}
-		}
-
-		g_curCraft->engineOutputScale =
-			(uint16_t)(int)((g_engineWashFullIntensity - (float)destroyedCount / (float)engineGlowCount) *
-							g_engineOutputScaleMax);
-		if (g_useHardware3D) {
-			GlowMark_CreateEngineKnockoutBlastMark(objIdx, engineEmitterIdx);
-		}
-	} else {
-		int newHealth;
-
-		newHealth = (int)(scaledHealth - remainingDamage) >> 4;
-		if (newHealth == 0) {
-			newHealth = 1;
-		}
-		*health = (uint8_t)newHealth;
-		remainingDamage = 0;
-	}
-
-	return remainingDamage;
-}
-
-// FUNCTION: XWA 0x4E0E10
-unsigned int Craft_DamageNearestEngineEmitterForMesh(uint16_t objIdx, int16_t componentId,
-													 unsigned int damage) {
-	ModelDefIndex modelIndex;
-	float nearestDistSq;
-	int emitterIdx;
-	int meshIdx;
-	int selectedEmitter;
-	uint16_t engineGlowCount;
-
-	selectedEmitter = -1;
-	modelIndex = GetModelDefIndexFromType(g_objectTable[objIdx].objectType);
-	nearestDistSq = g_engineEmitterNearestDistSqInit;
-	meshIdx = componentId;
-	meshIdx += 0xffff;
-	engineGlowCount = g_modelDefs[modelIndex].engineGlowCount;
-
-	for (emitterIdx = 0; emitterIdx < engineGlowCount; ++emitterIdx) {
-		if (g_curCraft->engineEmitterHealth[emitterIdx] != 0 &&
-			(uint16_t)g_modelDefs[modelIndex].engineGlowMeshIdx[emitterIdx] == (uint16_t)meshIdx) {
-			OptEngineGlow* glow;
-			float distSq;
-			float radius;
-
-			glow = g_modelDefs[modelIndex].engineGlows[emitterIdx];
-			distSq = (g_glowMarkPlaneScratch.center.x - glow->position.x) *
-					 (g_glowMarkPlaneScratch.center.x - glow->position.x);
-			distSq += (g_glowMarkPlaneScratch.center.y - glow->position.y) *
-					  (g_glowMarkPlaneScratch.center.y - glow->position.y);
-			distSq += (g_glowMarkPlaneScratch.center.z - glow->position.z) *
-					  (g_glowMarkPlaneScratch.center.z - glow->position.z);
-			if (distSq < nearestDistSq) {
-				radius = (double)glow->dimensions.z < ((double)glow->dimensions.x > (double)glow->dimensions.y
-														   ? glow->dimensions.x
-														   : glow->dimensions.y)
-							 ? ((double)glow->dimensions.x > (double)glow->dimensions.y ? glow->dimensions.x
-																						: glow->dimensions.y)
-							 : glow->dimensions.z;
-				if (distSq < radius * radius) {
-					nearestDistSq = distSq;
-					selectedEmitter = emitterIdx;
-				}
-			}
-		}
-	}
-
-	if ((uint16_t)selectedEmitter != 0xffffu) {
-		return Craft_ApplyEngineEmitterDamage(objIdx, (uint16_t)selectedEmitter, damage);
-	}
-	return damage;
 }
 
 // FUNCTION: XWA 0x438EF0

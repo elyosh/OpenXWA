@@ -1,6 +1,7 @@
 #include "xwa/flight/ai/paifight.h"
 
 #include "xwa/flight/ai/ai_internal.h"
+#include "xwa/flight/object/collision_opt.h"
 #include "xwa/flight/user.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/ai/turret_search.h"

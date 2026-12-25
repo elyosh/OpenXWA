@@ -1,7 +1,6 @@
 #include "xwa/render/renderer_internal.h"
 
 #include "xwa/flight/flight_display.h"
-#include "xwa/flight/object/damage.h"
 #include "xwa/flight/yard.h"
 #include "xwa_runtime/compat/win32_api.h"
 
@@ -34,73 +33,6 @@ void RenderScene_EnableProjectionYClamp(float clampY0, float clampY1, float clam
 
 // FUNCTION: XWA 0x44FD00
 void RenderScene_DisableProjectionYClamp(void) { g_renderProjectionYClampEnabled = 0; }
-
-// FUNCTION: XWA 0x4E40B0
-void RenderNonCraftSceneObject(uint16_t objectIndex) {
-	uint16_t objectType;
-	uint16_t frame;
-	int objectTypeIdx;
-
-	objectType = g_objectTable[objectIndex].objectType;
-	objectTypeIdx = (uint16_t)objectType;
-
-	if (g_objectTypes[objectTypeIdx].texLevels == NULL) {
-		if (g_objectTable[objectIndex].typeSpecificByte[0] == 0) {
-			Damage_QueueCraftBillboards(objectIndex);
-			RenderScene_DrawObjectModel(&g_objectTable[objectIndex]);
-		}
-	} else {
-		frame = g_objectTable[objectIndex].typeSpecificByte[0];
-		if (viewZ >= 0) {
-			int matrixX;
-			int matrixY;
-			uint16_t billboardAngle;
-			int screenX;
-			int absR0Z;
-			int absR1Z;
-
-			absR0Z = g_objViewMat_R0_Z;
-			absR1Z = g_objViewMat_R1_Z;
-			if (absR0Z < 0) {
-				absR0Z = -absR0Z;
-			}
-			if (absR1Z < 0) {
-				absR1Z = -absR1Z;
-			}
-
-			if (absR0Z < absR1Z) {
-				matrixX = g_objViewMat_R0_X;
-				matrixY = g_objViewMat_R0_Y;
-			} else {
-				matrixX = g_objViewMat_R1_X;
-				matrixY = g_objViewMat_R1_Y;
-			}
-
-			if (matrixX < 0) {
-				billboardAngle = trig2_arctan(matrixY, -matrixX);
-			} else {
-				billboardAngle = trig2_arctan(matrixY, matrixX);
-				billboardAngle = -billboardAngle;
-			}
-
-			screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
-			if ((int)(screenX & 0xffff0000) <= 0 && (int)(screenX & 0xffff0000) >= -0x10000) {
-				int screenY;
-
-				screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-				if ((int)(screenY & 0xffff0000) <= 0 && (int)(screenY & 0xffff0000) >= -0x10000) {
-					int16_t queuedScreenX;
-					int16_t queuedScreenY;
-
-					queuedScreenX = (int16_t)screenX;
-					queuedScreenY = (int16_t)(2 * ((uint16_t)g_flightVpHeight >> 1) - screenY);
-					SceneBillboard_QueueProjectedTextured((uint16_t)objectType, frame, 256, queuedScreenX,
-														  queuedScreenY, viewZ, (uint16_t)billboardAngle);
-				}
-			}
-		}
-	}
-}
 
 // FUNCTION: XWA 0x448200
 void RenderScene_InitHardwareFrame(void) {

@@ -1305,7 +1305,6 @@ void std3D_Shutdown(void);
 int16_t RenderScene_DrawObjectModel(ObjectRecord* obj);
 int RenderScene_DrawObjectModelHardware(ObjectRecord* obj);
 void RenderScene_DrawNoAssetSourceModel(ObjectRecord* obj, int nodeSwitchIndex);
-void RenderNonCraftSceneObject(uint16_t objectIndex);
 void EngineGlow_RenderForObject(unsigned int objIdx);
 void EngineGlow_RenderSceneGlows(void);
 GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam, int16_t objectType,

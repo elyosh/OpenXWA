@@ -1,4 +1,6 @@
 #include "xwa/flight/hangar.h"
+#include "xwa/flight/object/collision_opt.h"
+#include "xwa/flight/object/static.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer_internal.h"
 
