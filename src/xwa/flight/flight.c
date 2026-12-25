@@ -2530,12 +2530,14 @@ int Flight_BuildWorldStateObjectPresenceMap(uint8_t* outMap, uint8_t* worldState
 		if (!presence) {
 			++zeroRun;
 			if (zeroRun >= 126) {
-				*outMap++ = (uint8_t)(zeroRun | 0x80);
+				zeroRun |= 0x80;
+				*outMap++ = (uint8_t)zeroRun;
 				zeroRun = 0;
 			}
 		} else {
 			if (zeroRun != 0) {
-				*outMap++ = (uint8_t)(zeroRun | 0x80);
+				zeroRun |= 0x80;
+				*outMap++ = (uint8_t)zeroRun;
 				zeroRun = 0;
 			}
 			*outMap++ = presence;
@@ -2543,7 +2545,8 @@ int Flight_BuildWorldStateObjectPresenceMap(uint8_t* outMap, uint8_t* worldState
 	}
 
 	if (zeroRun != 0) {
-		*outMap++ = (uint8_t)(zeroRun | 0x80);
+		zeroRun |= 0x80;
+		*outMap++ = (uint8_t)zeroRun;
 	}
 
 	return (int)(outMap - outStart);
