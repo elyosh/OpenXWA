@@ -232,7 +232,13 @@ const uint16_t g_lensFlareByGraphicsDetail[4] = { 0, 0, 1, 1 };
 // GLOBAL: XWA 0x5FFD30
 const uint16_t g_yardLodByGraphicsDetail[4] = { 3, 8, 12, 16 };
 
+extern __inline int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex);
+extern __inline int Object_IsHostileToTeam(uint16_t objectIdx, int teamIdx);
+extern __inline int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx);
+extern __inline int Object_IsFriendlyToTeam(uint16_t objectIdx, int teamIdx);
+extern __inline int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx);
 extern __inline char Object_HasActiveDecoyBeam(uint16_t objIdx);
+extern __inline void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef);
 
 #ifndef XWA_MODERN
 int Console_HandleKey(uint16_t key, unsigned int playerIdx);
@@ -839,9 +845,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 								emit = 1;
 							}
 						} else if (g_players[playerIdx].msgTypeId == 2) {
-							if (g_players[playerIdx].playerIff != g_players[dst].playerIff &&
-								!g_missionTeams[(uint16_t)g_players[dst].playerIff]
-									 .allies[(uint16_t)g_players[playerIdx].playerIff]) {
+							if (Team_IsHostileToTeam((uint16_t)g_players[playerIdx].playerIff,
+													 (uint16_t)g_players[dst].playerIff)) {
 								emit = 1;
 							}
 						} else {
@@ -871,9 +876,8 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 								emit = 1;
 							}
 						} else if (g_players[playerIdx].msgTypeId == 2) {
-							if (g_players[playerIdx].playerIff != g_players[dst].playerIff &&
-								!g_missionTeams[(uint16_t)g_players[dst].playerIff]
-									 .allies[(uint16_t)g_players[playerIdx].playerIff]) {
+							if (Team_IsHostileToTeam((uint16_t)g_players[playerIdx].playerIff,
+													 (uint16_t)g_players[dst].playerIff)) {
 								emit = 1;
 							}
 						} else {
@@ -3706,12 +3710,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					continue;
 				}
 				if (!g_flightLocatePlayersEnabled) {
-					int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-					int team = g_objectTable[candidate].mobj != NULL
-								   ? g_objectTable[candidate].mobj->team
-								   : g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
-
-					if (team != playerTeam && !g_missionTeams[playerTeam].allies[team]) {
+					if (Object_IsHostileToTeam(candidate, (uint16_t)g_players[playerIdx].playerIff)) {
 						continue;
 					}
 				}
@@ -3742,9 +3741,6 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 					(uint16_t)(g_activeRegionCraftObjectSlotEnd - g_activeRegionObjectSlotStart);
 
 				while (remaining-- != 0) {
-					int playerTeam;
-					int team;
-
 					++candidate;
 					if (candidate >= g_activeRegionCraftObjectSlotEnd) {
 						candidate = (uint16_t)g_activeRegionObjectSlotStart;
@@ -3759,11 +3755,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						g_objectTable[candidate].regionIdx != g_players[playerIdx].regionIndex) {
 						continue;
 					}
-					playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-					team = g_objectTable[candidate].mobj != NULL
-							   ? g_objectTable[candidate].mobj->team
-							   : g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
-					if (team == playerTeam || g_missionTeams[playerTeam].allies[team]) {
+					if (!Object_IsHostileToTeam(candidate, (uint16_t)g_players[playerIdx].playerIff)) {
 						continue;
 					}
 					if (Object_HasActiveDecoyBeam(candidate)) {
@@ -3777,15 +3769,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 							continue;
 						}
 					}
-					if (g_players[playerIdx].objectIndex == 0xffff) {
-						Mission_ResolveObjectOrMissionPointWorldLoc(candidate, 0, 0, 0);
-						trig2_ctop(worldlocx - g_players[playerIdx].viewState.savedTargetX,
-								   worldlocy - g_players[playerIdx].viewState.savedTargetY,
-								   worldlocz - g_players[playerIdx].viewState.savedTargetZ);
-					} else {
-						pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex,
-														  candidate);
-					}
+					Player_ComputePolarToObjectRef((int)playerIdx, candidate);
 					if ((uint32_t)trig2_polardistance < bestDistance) {
 						bestDistance = (uint32_t)trig2_polardistance;
 						target = candidate;
@@ -3878,13 +3862,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 						break;
 					} else if ((uint16_t)g_players[g_objectTable[candidate].playerOwnerIdx]
 								   .currentTargetObjectIdx == objIdx) {
-						int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-						int team =
-							g_objectTable[candidate].mobj != NULL
-								? g_objectTable[candidate].mobj->team
-								: g_missionFlightGroups[g_objectTable[candidate].flightGroupIdx].fg.team;
-
-						if (team != playerTeam && !g_missionTeams[playerTeam].allies[team]) {
+						if (Object_IsHostileToTeam(candidate, (uint16_t)g_players[playerIdx].playerIff)) {
 							target = candidate;
 							break;
 						}
@@ -3928,10 +3906,8 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 
 						if (targetObjIdx != 0xffffu && g_objectTable[targetObjIdx].mobj != NULL &&
 							g_objectTable[targetObjIdx].mobj->state == 0) {
-							int team = g_objectTable[targetObjIdx].mobj->team;
-							int playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-
-							if (playerTeam == team || g_missionTeams[team].allies[playerTeam] == 1) {
+							if (Team_IsFriendlyToTeam((uint16_t)g_players[playerIdx].playerIff,
+													  g_objectTable[targetObjIdx].mobj->team)) {
 								pai_ObjectRefDirectionToObjectRef(
 									(unsigned int)g_players[playerIdx].objectIndex, candidate);
 								if ((uint32_t)trig2_polardistance < bestDistance) {
@@ -4510,36 +4486,14 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 #else
 					if (targetCraft->componentState[component] == 0) {
 #endif
-						int objectType =
-							(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
-								.objectType;
-						MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, component);
-
-						if (meshType != MESH_MiscHull && meshType != MESH_Antenna) {
-							int targetId = ModelMesh_GetTargetId(objectType, component);
-
-							/* Meshes with the same type and target id form one
-							   component. Only the first of them can be selected. */
-							if (targetId != 0 &&
-								(targetId != 1 || meshType == MESH_MainHull || meshType == MESH_Fuselage)) {
-								int typeMeshCount = ModelMesh_GetObjectTypeMeshCount(objectType);
-								int firstMesh;
-
-								for (firstMesh = 0; firstMesh < typeMeshCount; ++firstMesh) {
-									if (ModelMesh_GetTargetId(objectType, firstMesh) == targetId &&
-										ModelMesh_GetObjectTypeMeshType(objectType, firstMesh) == meshType) {
-										break;
-									}
-								}
-								if (firstMesh >= typeMeshCount || firstMesh != component) {
-									continue;
-								}
-							}
-							if (targetCraft
+						if (Craft_IsSelectableDamageComponentMesh(
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+									.objectType,
+								component) &&
+							targetCraft
 									->componentHp[(uint16_t)g_players[playerIdx].selectedTargetComponent] !=
 								0) {
-								break;
-							}
+							break;
 						}
 					}
 				}
@@ -4575,36 +4529,14 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 #else
 					if (targetCraft->componentState[component] == 0) {
 #endif
-						int objectType =
-							(uint16_t)g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
-								.objectType;
-						MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, component);
-
-						if (meshType != MESH_MiscHull && meshType != MESH_Antenna) {
-							int targetId = ModelMesh_GetTargetId(objectType, component);
-
-							/* Meshes with the same type and target id form one
-							   component. Only the first of them can be selected. */
-							if (targetId != 0 &&
-								(targetId != 1 || meshType == MESH_MainHull || meshType == MESH_Fuselage)) {
-								int typeMeshCount = ModelMesh_GetObjectTypeMeshCount(objectType);
-								int firstMesh;
-
-								for (firstMesh = 0; firstMesh < typeMeshCount; ++firstMesh) {
-									if (ModelMesh_GetTargetId(objectType, firstMesh) == targetId &&
-										ModelMesh_GetObjectTypeMeshType(objectType, firstMesh) == meshType) {
-										break;
-									}
-								}
-								if (firstMesh >= typeMeshCount || firstMesh != component) {
-									continue;
-								}
-							}
-							if (targetCraft
+						if (Craft_IsSelectableDamageComponentMesh(
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
+									.objectType,
+								component) &&
+							targetCraft
 									->componentHp[(uint16_t)g_players[playerIdx].selectedTargetComponent] !=
 								0) {
-								break;
-							}
+							break;
 						}
 					}
 				}
@@ -5184,27 +5116,14 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 			craft = g_objectTable[objIdx].mobj->pCraft;
 			if (craft->craftState == CRAFT_STATE_NORMAL ||
 				craft->craftState == CRAFT_STATE_LEAVING_HYPERSPACE) {
-				uint32_t objectRef;
-				int playerObjectIdx;
-
-				objectRef = objIdx;
-				playerObjectIdx = g_players[playerIdx].objectIndex;
-				if (playerObjectIdx == 0xffff) {
-					Mission_ResolveObjectOrMissionPointWorldLoc(objectRef, 0, 0, 0);
-					trig2_ctop(worldlocx - g_players[playerIdx].viewState.savedTargetX,
-							   worldlocy - g_players[playerIdx].viewState.savedTargetY,
-							   worldlocz - g_players[playerIdx].viewState.savedTargetZ);
-				} else {
-					pai_ObjectRefDirectionToObjectRef(playerObjectIdx, objectRef);
-				}
-
-				if (msg_BuildTargetDescription((int16_t)objectRef, playerIdx, 0, 1)) {
+				Player_ComputePolarToObjectRef(playerIdx, objIdx);
+				if (msg_BuildTargetDescription((int16_t)objIdx, playerIdx, 0, 1)) {
 					if ((uint32_t)trig2_polardistance < bestActionableDistance) {
-						bestActionableObjIdx = (uint16_t)objectRef;
+						bestActionableObjIdx = (uint16_t)objIdx;
 						bestActionableDistance = (uint32_t)trig2_polardistance;
 					}
 				} else if ((uint32_t)trig2_polardistance < bestFallbackDistance) {
-					bestFallbackObjIdx = (uint16_t)objectRef;
+					bestFallbackObjIdx = (uint16_t)objIdx;
 					bestFallbackDistance = (uint32_t)trig2_polardistance;
 				}
 			}
@@ -5234,17 +5153,7 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 			if (goal->enabledForTeam[playerIff] != 0 && goal->condition == (uint8_t)goalCondType &&
 				goal->points >= 0 &&
 				g_missionFgStats[flightGroupIdx].goalState[8 * playerIff + goalIdx] == 4) {
-				int playerObjectIdx;
-
-				playerObjectIdx = g_players[playerIdx].objectIndex;
-				if (playerObjectIdx == 0xffff) {
-					Mission_ResolveObjectOrMissionPointWorldLoc(objIdx, 0, 0, 0);
-					trig2_ctop(worldlocx - g_players[playerIdx].viewState.savedTargetX,
-							   worldlocy - g_players[playerIdx].viewState.savedTargetY,
-							   worldlocz - g_players[playerIdx].viewState.savedTargetZ);
-				} else {
-					pai_ObjectRefDirectionToObjectRef(playerObjectIdx, objIdx);
-				}
+				Player_ComputePolarToObjectRef(playerIdx, objIdx);
 				if ((uint32_t)trig2_polardistance < bestActionableDistance) {
 					bestActionableObjIdx = (uint16_t)objIdx;
 					bestActionableDistance = (uint32_t)trig2_polardistance;
@@ -5557,38 +5466,23 @@ uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, 
 						}
 						goto target_iff_matches;
 					case 2:
-						playerIff = (uint16_t)g_players[playerIdx].playerIff;
-						if (team == playerIff) {
+						if (Team_IsFriendlyToTeam(team, (uint16_t)g_players[playerIdx].playerIff)) {
 							goto target_iff_matches;
 						}
-						if (g_missionTeams[playerIff].allies[team] != 1) {
-							break;
-						}
-						goto target_iff_matches;
+						break;
 					case 3:
-						playerIff = (uint16_t)g_players[playerIdx].playerIff;
-						if (team == playerIff) {
-							break;
+						if (Team_IsHostileToTeam(team, (uint16_t)g_players[playerIdx].playerIff)) {
+							goto target_iff_matches;
 						}
-						if (g_missionTeams[playerIff].allies[team] != 0) {
-							break;
-						}
-						goto target_iff_matches;
+						break;
 					case 4:
 						if (obj->playerOwnerIdx == -1) {
 							break;
 						}
 						goto target_iff_matches;
 					case 5:
-						playerIff = (uint16_t)g_players[playerIdx].playerIff;
-						if (team == playerIff) {
-							break;
-						}
-						if (g_missionTeams[playerIff].allies[team] == 1) {
-							break;
-						}
-						if (team == (uint16_t)g_players[playerIdx].playerIff ||
-							g_missionTeams[(uint16_t)g_players[playerIdx].playerIff].allies[team] != 0) {
+						if (!Team_IsFriendlyToTeam(team, (uint16_t)g_players[playerIdx].playerIff) &&
+							!Team_IsHostileToTeam(team, (uint16_t)g_players[playerIdx].playerIff)) {
 							goto target_iff_matches;
 						}
 						break;
@@ -5839,8 +5733,8 @@ void Targeting_DrawSceneObjectBoxes(void) {
 	do {
 		MobileObject* mobj;
 		ObjectRecord* obj;
+		CraftData* craft;
 		uint8_t colorIndex;
-		int playerIff;
 		int objTeam;
 		int objTeamScore;
 
@@ -5865,19 +5759,15 @@ void Targeting_DrawSceneObjectBoxes(void) {
 			objTeam == (uint16_t)g_players[g_localPlayer].playerIff && obj->genusId == 0) {
 			colorIndex = 47;
 		} else {
-			playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
 			if (leadingTeam == 10 || objTeamScore != leadingScore) {
 				if (obj->playerOwnerIdx != -1 && obj->playerOwnerIdx != g_localPlayer) {
 					if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START) {
-						playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-						if (g_objectTable[(uint16_t)objectIdx].mobj != NULL) {
-							objTeam = g_objectTable[(uint16_t)objectIdx].mobj->team;
+						if (!Object_IsHostileToTeam((uint16_t)objectIdx,
+													(uint16_t)g_players[g_localPlayer].playerIff)) {
+							colorIndex = 211;
 						} else {
-							objTeam = g_missionFlightGroups[g_objectTable[(uint16_t)objectIdx].flightGroupIdx]
-										  .fg.team;
+							colorIndex = 51;
 						}
-						colorIndex =
-							objTeam == playerIff || g_missionTeams[playerIff].allies[objTeam] ? 211 : 51;
 					} else {
 						switch ((uint8_t)mobj->iff) {
 							case 0:
@@ -5905,24 +5795,11 @@ void Targeting_DrawSceneObjectBoxes(void) {
 			continue;
 		}
 
-		{
-			CraftData* craft;
-
-			craft = mobj->pCraft;
-			if (!g_flightLocatePlayersEnabled) {
-				playerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-				if ((int8_t)craft->iffVisibility[playerIff] <= 0) {
-					if (g_objectTable[(uint16_t)objectIdx].mobj != NULL) {
-						objTeam = g_objectTable[(uint16_t)objectIdx].mobj->team;
-					} else {
-						objTeam =
-							g_missionFlightGroups[g_objectTable[(uint16_t)objectIdx].flightGroupIdx].fg.team;
-					}
-					if (objTeam != playerIff && !g_missionTeams[playerIff].allies[objTeam]) {
-						continue;
-					}
-				}
-			}
+		craft = mobj->pCraft;
+		if (!g_flightLocatePlayersEnabled &&
+			(int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] <= 0 &&
+			Object_IsHostileToTeam((uint16_t)objectIdx, (uint16_t)g_players[g_localPlayer].playerIff)) {
+			continue;
 		}
 
 		if (!Object_HasActiveDecoyBeam((uint16_t)objectIdx)) {
@@ -6555,28 +6432,15 @@ int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx) {
 // FUNCTION: XWA 0x504BC0
 void Player_IssueAiWingmanTargetOrder(uint16_t targetObjIdx, int wingmanObjIdx, int16_t hudMessageId,
 									  uint16_t voiceVariant, int playerIdx) {
-	int playerIff;
-	ObjectRecord* targetObj;
-	MobileObject* targetMobj;
-	int targetTeam;
 	int16_t commandedCount;
 	uint16_t scanObjIdx;
 	int objectIdx;
 	uint16_t lastCommandedObjIdx;
 	CraftData* craft;
 
-	if (targetObjIdx != 0xffffu) {
-		playerIff = (uint16_t)g_players[playerIdx].playerIff;
-		targetObj = &g_objectTable[targetObjIdx];
-		targetMobj = targetObj->mobj;
-		if (targetMobj != NULL) {
-			targetTeam = targetMobj->team;
-		} else {
-			targetTeam = g_missionFlightGroups[targetObj->flightGroupIdx].fg.team;
-		}
-		if (targetTeam == playerIff || g_missionTeams[playerIff].allies[targetTeam] == 1) {
-			return;
-		}
+	if (targetObjIdx != 0xffffu &&
+		Object_IsFriendlyToTeam(targetObjIdx, (uint16_t)g_players[playerIdx].playerIff)) {
+		return;
 	}
 
 	if (wingmanObjIdx == 0xffffu) {
@@ -6914,12 +6778,9 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 
 // FUNCTION: XWA 0x505AF0
 int Player_AppendKillMessageActorName(unsigned int msgSlot, char* nameBuffer, int objIdx) {
-	ObjectRecord* obj;
 	ObjectRecord* objectTable;
 	CraftData* craft;
 	int ownerPlayerIdx;
-	int playerIff;
-	int team;
 	char* actorName;
 
 	objectTable = g_objectTable;
@@ -6927,13 +6788,8 @@ int Player_AppendKillMessageActorName(unsigned int msgSlot, char* nameBuffer, in
 	craft = objectTable[objIdx].mobj->pCraft;
 
 	if (!g_flightLocatePlayersEnabled &&
-		(playerIff = (uint16_t)g_players[g_localPlayer].playerIff,
-		 (int8_t)craft->iffVisibility[playerIff] < 1) &&
-		(obj = &objectTable[(uint16_t)objIdx],
-		 obj->mobj != NULL ? (team = obj->mobj->team)
-						   : (team = g_missionFlightGroups[obj->flightGroupIdx].fg.team),
-		 team != playerIff) &&
-		g_missionTeams[playerIff].allies[team] == 0) {
+		(int8_t)craft->iffVisibility[(uint16_t)g_players[g_localPlayer].playerIff] < 1 &&
+		Object_IsHostileToTeam((uint16_t)objIdx, (uint16_t)g_players[g_localPlayer].playerIff)) {
 		if (g_missionHeader.body.missionType == XWA_MISSION_TYPE_QUICK_START ||
 			g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) {
 			Hud_AppendObjectDisplayName(objIdx, 1);
@@ -6978,7 +6834,7 @@ int ObjectType_GetWarheadKindIndex(uint16_t objectType) {
 }
 
 // FUNCTION: XWA 0x505C90
-int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex) {
+extern __inline int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex) {
 	MeshType meshType;
 	int targetId;
 	int meshCount;
@@ -6989,20 +6845,25 @@ int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex
 		return 0;
 	}
 
+	/* Meshes with the same type and target id form one component. Only the first
+	   of them can be selected. */
 	targetId = ModelMesh_GetTargetId(objectType, meshIndex);
 	if (targetId == 0) {
 		return 1;
 	}
 
 	if (targetId == 1 && meshType != MESH_MainHull && meshType != MESH_Fuselage) {
-		return targetId;
+		return 1;
 	}
 
 	meshCount = ModelMesh_GetObjectTypeMeshCount(objectType);
 	for (candidateMesh = 0; candidateMesh < meshCount; ++candidateMesh) {
 		if (ModelMesh_GetTargetId(objectType, candidateMesh) == targetId &&
 			ModelMesh_GetObjectTypeMeshType(objectType, candidateMesh) == meshType) {
-			return candidateMesh == meshIndex;
+			if (candidateMesh == meshIndex) {
+				return 1;
+			}
+			return 0;
 		}
 	}
 
@@ -7010,67 +6871,67 @@ int Craft_IsSelectableDamageComponentMesh(ObjectTypeId objectType, int meshIndex
 }
 
 // FUNCTION: XWA 0x505D40
-int Object_IsHostileToTeam(uint16_t objectIdx, int teamIdx) {
-	ObjectRecord* objectTable;
-	ObjectRecord* obj;
-	MobileObject* mobj;
+extern __inline int Object_IsHostileToTeam(uint16_t objectIdx, int teamIdx) {
 	int objectTeam;
 
-	objectTable = g_objectTable;
-	obj = &g_objectTable[objectIdx];
-	mobj = obj->mobj;
-	if (mobj != NULL) {
-		objectTeam = mobj->team;
+	if (g_objectTable[objectIdx].mobj != NULL) {
+		objectTeam = g_objectTable[objectIdx].mobj->team;
 	} else {
-		objectTeam = g_missionFlightGroups[objectTable[objectIdx].flightGroupIdx].fg.team;
+		objectTeam = g_missionFlightGroups[g_objectTable[objectIdx].flightGroupIdx].fg.team;
 	}
 
 	if (objectTeam == teamIdx) {
 		return 0;
 	}
+	if (g_missionTeams[teamIdx].allies[objectTeam] == 0) {
+		return 1;
+	}
 
-	return g_missionTeams[teamIdx].allies[objectTeam] == 0;
+	return 0;
 }
 
 // FUNCTION: XWA 0x505DC0
-int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx) {
+extern __inline int Team_IsHostileToTeam(int otherTeamIdx, int teamIdx) {
 	if (otherTeamIdx == teamIdx) {
 		return 0;
 	}
+	if (g_missionTeams[teamIdx].allies[otherTeamIdx] == 0) {
+		return 1;
+	}
 
-	return g_missionTeams[teamIdx].allies[otherTeamIdx] == 0;
+	return 0;
 }
 
 // FUNCTION: XWA 0x505DF0
-int Object_IsFriendlyToTeam(uint16_t objectIdx, int teamIdx) {
-	ObjectRecord* objectTable;
-	ObjectRecord* obj;
-	MobileObject* mobj;
+extern __inline int Object_IsFriendlyToTeam(uint16_t objectIdx, int teamIdx) {
 	int objectTeam;
 
-	objectTable = g_objectTable;
-	obj = &g_objectTable[objectIdx];
-	mobj = obj->mobj;
-	if (mobj != NULL) {
-		objectTeam = mobj->team;
+	if (g_objectTable[objectIdx].mobj != NULL) {
+		objectTeam = g_objectTable[objectIdx].mobj->team;
 	} else {
-		objectTeam = g_missionFlightGroups[objectTable[objectIdx].flightGroupIdx].fg.team;
+		objectTeam = g_missionFlightGroups[g_objectTable[objectIdx].flightGroupIdx].fg.team;
 	}
 
 	if (objectTeam == teamIdx) {
 		return 1;
 	}
-
-	return g_missionTeams[teamIdx].allies[objectTeam] == 1;
-}
-
-// FUNCTION: XWA 0x505E70
-int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx) {
-	if (otherTeamIdx == teamIdx) {
+	if (g_missionTeams[teamIdx].allies[objectTeam] == 1) {
 		return 1;
 	}
 
-	return g_missionTeams[teamIdx].allies[otherTeamIdx] == 1;
+	return 0;
+}
+
+// FUNCTION: XWA 0x505E70
+extern __inline int Team_IsFriendlyToTeam(int otherTeamIdx, int teamIdx) {
+	if (otherTeamIdx == teamIdx) {
+		return 1;
+	}
+	if (g_missionTeams[teamIdx].allies[otherTeamIdx] == 1) {
+		return 1;
+	}
+
+	return 0;
 }
 
 // FUNCTION: XWA 0x505EB0
@@ -7099,7 +6960,7 @@ extern __inline char Object_HasActiveDecoyBeam(uint16_t objIdx) {
 }
 
 // FUNCTION: XWA 0x505F20
-void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef) {
+extern __inline void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef) {
 	unsigned int objectIndex;
 
 	objectIndex = (unsigned int)g_players[playerIdx].objectIndex;
@@ -7568,18 +7429,7 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 			if (objIdx != g_players[playerIdx].objectIndex && objIdx != excludeObjIdx) {
 				mobj = obj->mobj;
 				if (mobj->team != g_players[playerIdx].playerIff) {
-					int playerTeam;
-					int candidateTeam;
-
-					playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-					if (mobj != NULL) {
-						candidateTeam = mobj->team;
-					} else {
-						candidateTeam = g_missionFlightGroups[obj->flightGroupIdx].fg.team;
-					}
-
-					if (candidateTeam != playerTeam &&
-						g_missionTeams[playerTeam].allies[candidateTeam] == 0) {
+					if (Object_IsHostileToTeam(objIdx, (uint16_t)g_players[playerIdx].playerIff)) {
 						ModelGenusId genusId;
 
 						genusId = obj->genusId;
@@ -7599,22 +7449,7 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 									craftState = craft->craftState;
 									if (craftState == CRAFT_STATE_NORMAL ||
 										craftState == CRAFT_STATE_LEAVING_HYPERSPACE) {
-										unsigned int objectIndex;
-
-										objectIndex = (unsigned int)g_players[playerIdx].objectIndex;
-										if (objectIndex == 0xffffu) {
-											int dx;
-											int dy;
-											int dz;
-
-											Mission_ResolveObjectOrMissionPointWorldLoc(objIdx, 0, 0, 0);
-											dz = worldlocz - g_players[playerIdx].viewState.savedTargetZ;
-											dy = worldlocy - g_players[playerIdx].viewState.savedTargetY;
-											dx = worldlocx - g_players[playerIdx].viewState.savedTargetX;
-											trig2_ctop(dx, dy, dz);
-										} else {
-											pai_ObjectRefDirectionToObjectRef(objectIndex, objIdx);
-										}
+										Player_ComputePolarToObjectRef(playerIdx, objIdx);
 										if ((uint32_t)trig2_polardistance < bestRange) {
 											bestObjIdx = objIdx;
 											bestRange = (uint32_t)trig2_polardistance;
@@ -7635,31 +7470,8 @@ int Player_FindNearestEnemyFighter(int playerIdx, int excludeObjIdx) {
 		obj = &g_objectTable[objIdx];
 		if (obj->objectType != OBJ_None && obj->genusId == GENUS_Mine && objIdx != excludeObjIdx &&
 			obj->typeSpecificWord != 0) {
-			int candidateTeam;
-			int playerTeam;
-
-			playerTeam = (uint16_t)g_players[playerIdx].playerIff;
-			mobj = obj->mobj;
-			if (mobj != NULL) {
-				candidateTeam = mobj->team;
-			} else {
-				candidateTeam = g_missionFlightGroups[obj->flightGroupIdx].fg.team;
-			}
-
-			if (candidateTeam != playerTeam && g_missionTeams[playerTeam].allies[candidateTeam] == 0) {
-				if (g_players[playerIdx].objectIndex == 0xffff) {
-					int dx;
-					int dy;
-					int dz;
-
-					Mission_ResolveObjectOrMissionPointWorldLoc(objIdx, 0, 0, 0);
-					dz = worldlocz - g_players[playerIdx].viewState.savedTargetZ;
-					dy = worldlocy - g_players[playerIdx].viewState.savedTargetY;
-					dx = worldlocx - g_players[playerIdx].viewState.savedTargetX;
-					trig2_ctop(dx, dy, dz);
-				} else {
-					pai_ObjectRefDirectionToObjectRef((unsigned int)g_players[playerIdx].objectIndex, objIdx);
-				}
+			if (Object_IsHostileToTeam(objIdx, (uint16_t)g_players[playerIdx].playerIff)) {
+				Player_ComputePolarToObjectRef(playerIdx, objIdx);
 				if ((uint32_t)trig2_polardistance < bestRange) {
 					bestObjIdx = objIdx;
 					bestRange = (uint32_t)trig2_polardistance;
@@ -8279,45 +8091,25 @@ void Player_AutoGunnerToggle(unsigned int playerIdx) {
 		if (g_players[playerIdx].currentTargetObjectIdx == 0xffffu) {
 			g_players[playerIdx].turretAutoFireState = 1;
 			msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
+		} else if (Object_IsFriendlyToTeam((uint16_t)g_players[playerIdx].currentTargetObjectIdx,
+										   (uint16_t)g_players[playerIdx].playerIff)) {
+			g_players[playerIdx].turretAutoFireState = 1;
+			msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
 		} else {
-			uint16_t targetObjIdx;
-			MobileObject* targetMobj;
-			int targetTeam;
-			int playerIff;
+			for (slotIdx = 0; slotIdx < craft->laserSlotCount; ++slotIdx) {
+				WarheadInventoryEntry* weapon;
 
-			targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
-			playerIff = (uint16_t)g_players[playerIdx].playerIff;
-			targetMobj = g_objectTable[targetObjIdx].mobj;
-			if (targetMobj != NULL) {
-				targetTeam = targetMobj->team;
-			} else {
-				targetTeam = g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.team;
-			}
-
-			if (targetTeam == playerIff) {
-				g_players[playerIdx].turretAutoFireState = 1;
-				msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
-			} else {
-				if (g_missionTeams[playerIff].allies[targetTeam] == 1) {
-					g_players[playerIdx].turretAutoFireState = 1;
-					msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
-				} else {
-					for (slotIdx = 0; slotIdx < craft->laserSlotCount; ++slotIdx) {
-						WarheadInventoryEntry* weapon;
-
-						weapon = &craft->warheadData[slotIdx];
-						if (weapon->weaponType >= 4u) {
-							if (g_players[playerIdx].currentTargetObjectIdx == weapon->turretTargetObjIdx) {
-								weapon->turretTargetObjIdx = -1;
-								g_players[playerIdx].turretAutoFireState = 1;
-								msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
-							} else {
-								weapon->turretTargetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
-								weapon->turretRotBucket = (int16_t)(59 * (slotIdx & 3u));
-								g_players[playerIdx].turretAutoFireState = 2;
-								msg_emitInFlightMessage(MSG_GUNNER_AUTOFIRE, (int)playerIdx);
-							}
-						}
+				weapon = &craft->warheadData[slotIdx];
+				if (weapon->weaponType >= 4u) {
+					if (g_players[playerIdx].currentTargetObjectIdx == weapon->turretTargetObjIdx) {
+						weapon->turretTargetObjIdx = -1;
+						g_players[playerIdx].turretAutoFireState = 1;
+						msg_emitInFlightMessage(MSG_GUNNER_DEFENSIVE, (int)playerIdx);
+					} else {
+						weapon->turretTargetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
+						weapon->turretRotBucket = (int16_t)(59 * (slotIdx & 3u));
+						g_players[playerIdx].turretAutoFireState = 2;
+						msg_emitInFlightMessage(MSG_GUNNER_AUTOFIRE, (int)playerIdx);
 					}
 				}
 			}
@@ -8460,31 +8252,18 @@ void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
 
 	if (targetObjIdx == 0xffff) {
 		uint16_t currentTargetObjIdx;
-		ObjectRecord* targetObj;
-		MobileObject* targetMobj;
-		int targetTeam;
-		uint16_t playerIff;
 
 		currentTargetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
 		if (currentTargetObjIdx != 0xffffu && currentTargetObjIdx >= g_activeRegionObjectSlotStart &&
 			currentTargetObjIdx < g_activeRegionCraftObjectSlotEnd) {
-			playerIff = (uint16_t)g_players[playerIdx].playerIff;
-			targetObj = &g_objectTable[currentTargetObjIdx];
-			targetMobj = targetObj->mobj;
-			if (targetMobj != NULL) {
-				targetTeam = targetMobj->team;
-			} else {
-				targetTeam = g_missionFlightGroups[targetObj->flightGroupIdx].fg.team;
-			}
-
-			if (targetTeam == playerIff || g_missionTeams[playerIff].allies[targetTeam] != 0) {
-				if (targetObj->playerOwnerIdx == -1) {
+			if (!Object_IsHostileToTeam(currentTargetObjIdx, (uint16_t)g_players[playerIdx].playerIff)) {
+				if (g_objectTable[currentTargetObjIdx].playerOwnerIdx == -1) {
 					AiController* aiController;
 					CraftData* reportCraft;
 					uint16_t reportMessageId;
 					uint16_t reportObjIdx;
 
-					g_curCraft = targetObj->mobj->pCraft;
+					g_curCraft = g_objectTable[currentTargetObjIdx].mobj->pCraft;
 					aiController = pai_GetEffectiveAIController(g_curCraft);
 					reportCraft = g_curCraft;
 					reportMessageId = g_planReportMessageIdByPlanId[aiController->pendingPlanId];
@@ -8492,23 +8271,18 @@ void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
 					msg_reportmessage(reportObjIdx, reportCraft, reportMessageId);
 					return;
 				} else {
-					int requesterIff;
-					int otherPlayerIdx;
-					int result;
+					unsigned int otherPlayerIdx;
 
-					requesterIff = g_players[playerIdx].playerIff;
-					result = g_localPlayer;
 					for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
-						PlayerData* otherPlayer;
-
-						otherPlayer = &g_players[otherPlayerIdx];
-						if (otherPlayerIdx != playerIdx && otherPlayer->connectedFlag == 1 &&
-							otherPlayer->playerIff == requesterIff &&
-							otherPlayer->objectIndex == currentTargetObjIdx && otherPlayerIdx == result) {
-							fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)result);
+						if ((int)otherPlayerIdx != playerIdx &&
+							g_players[otherPlayerIdx].connectedFlag == 1 &&
+							g_players[otherPlayerIdx].playerIff == g_players[playerIdx].playerIff &&
+							g_players[otherPlayerIdx].objectIndex ==
+								(uint16_t)g_players[playerIdx].currentTargetObjectIdx &&
+							(int)otherPlayerIdx == g_localPlayer) {
+							fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)g_localPlayer);
 							msg_addMessagePtr(0, NetSession_GetPlayerName(playerIdx));
 							msg_emitInFlightMessage(MSG_REPORT_IN, g_localPlayer);
-							result = g_localPlayer;
 						}
 					}
 				}
@@ -8528,23 +8302,16 @@ void Player_HandleReportInCommand(int playerIdx, int targetObjIdx) {
 			msg_reportmessage(targetObjIdx, g_curCraft,
 							  g_planReportMessageIdByPlanId[aiController->pendingPlanId]);
 		} else {
-			int requesterIff;
-			int otherPlayerIdx;
-			int result;
+			unsigned int otherPlayerIdx;
 
-			requesterIff = g_players[playerIdx].playerIff;
-			result = g_localPlayer;
 			for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
-				PlayerData* otherPlayer;
-
-				otherPlayer = &g_players[otherPlayerIdx];
-				if (otherPlayerIdx != playerIdx && otherPlayer->connectedFlag == 1 &&
-					otherPlayer->playerIff == requesterIff && otherPlayer->objectIndex == targetObjIdx &&
-					otherPlayerIdx == result) {
-					fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)result);
+				if ((int)otherPlayerIdx != playerIdx && g_players[otherPlayerIdx].connectedFlag == 1 &&
+					g_players[otherPlayerIdx].playerIff == g_players[playerIdx].playerIff &&
+					g_players[otherPlayerIdx].objectIndex == targetObjIdx &&
+					(int)otherPlayerIdx == g_localPlayer) {
+					fsfx_PlaySound(SFX_REPORT_REQUEST, 0xffffu, (unsigned int)g_localPlayer);
 					msg_addMessagePtr(0, NetSession_GetPlayerName(playerIdx));
 					msg_emitInFlightMessage(MSG_REPORT_IN, g_localPlayer);
-					result = g_localPlayer;
 				}
 			}
 		}
@@ -8688,8 +8455,6 @@ void Player_HandleCoverMeCommand(int playerIdx, int targetObjIdx) {
 
 		for (otherPlayerIdx = 0; otherPlayerIdx < XWA_PLAYER_COUNT; ++otherPlayerIdx) {
 			int otherObjIdx;
-			unsigned int otherPlayerIff;
-			unsigned int playerIff;
 
 			if (otherPlayerIdx == playerIdx || g_players[otherPlayerIdx].connectedFlag != 1) {
 				continue;
@@ -8700,9 +8465,8 @@ void Player_HandleCoverMeCommand(int playerIdx, int targetObjIdx) {
 				continue;
 			}
 
-			otherPlayerIff = (uint16_t)g_players[otherPlayerIdx].playerIff;
-			playerIff = (uint16_t)g_players[playerIdx].playerIff;
-			if (playerIff != otherPlayerIff && g_missionTeams[otherPlayerIff].allies[playerIff] == 0) {
+			if (Team_IsHostileToTeam((uint16_t)g_players[playerIdx].playerIff,
+									 (uint16_t)g_players[otherPlayerIdx].playerIff)) {
 				continue;
 			}
 
@@ -9212,8 +8976,8 @@ char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx) {
 	if (regionObjIdx < regionObjEnd) {
 		MobileObject* mobj;
 		CraftData* craft;
-		unsigned int team;
-		unsigned int playerIff;
+		int team;
+		int playerIff;
 
 		objects = g_objectTable;
 		do {
@@ -9223,7 +8987,7 @@ char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx) {
 				if (craft->workingSubsystems != 0) {
 					playerIff = (uint16_t)g_players[playerIdx].playerIff;
 					team = mobj->team;
-					if (playerIff != team && g_missionTeams[team].allies[playerIff] == 0) {
+					if (Team_IsHostileToTeam(playerIff, team)) {
 						switch (objects[regionObjIdx].genusId) {
 							case GENUS_Fighter:
 								++hostileFighterCount;
@@ -9251,7 +9015,7 @@ char Mission_ShouldApplyEndMissionPenalty(unsigned int playerIdx) {
 							default:
 								break;
 						}
-					} else if (playerIff == team || g_missionTeams[team].allies[playerIff] == 1) {
+					} else if (Team_IsFriendlyToTeam(playerIff, team)) {
 						switch (objects[regionObjIdx].genusId) {
 							case GENUS_Fighter:
 								++friendlyFighterCount;
