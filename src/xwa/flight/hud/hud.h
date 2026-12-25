@@ -1044,7 +1044,7 @@ void Hud_DrawFilmRecordingIndicator(void);
 void Hud_DrawFilmOverlayMfdTitles(void);
 void Hud_DrawNetworkStatusIndicators(void);
 void Hud_DrawBoxInXTrans(int x, int y, int width, int height, int colorIdx, int depth);
-int16_t Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth);
+void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth);
 void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight);
 void Hud_UpdateCMDText(void);
 int Hud_PointCamera(uint16_t targetObjIdx, int16_t fitDistanceFlag, int playerIdx);

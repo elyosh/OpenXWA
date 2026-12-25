@@ -42,6 +42,7 @@
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/render/hud_target_marker.h"
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa_runtime/snapshot/snapshot_hud.h"
 #endif
@@ -1134,113 +1135,61 @@ static int16_t goals_ExtraLineIfWouldWrap(const char* text);
 static const char* goals_GetObjectTypeDisplayName(uint16_t objectType, int plural);
 void Hud_DrawRadarBlips(void);
 static __inline void Hud_ClearTextBox(void* surface, int width, int height);
-static int16_t Hud_EmitBoxOverlayQuadHW(float left, float top, float right, float bottom, float depthZ,
-										uint32_t color);
-static void Hud_FlushBoxOverlayBatchHW(void);
-static void Hud_FlushBoxOverlayBatchIfNeededHW(int neededVertices, int neededTriangles);
-static int Hud_EmitClippedBoxOverlayQuadHW(int left, int top, int right, int bottom, float depthZ,
-										   uint32_t color, int16_t* result);
 static __inline void Mfd_SetupPaneRenderTarget(int mfdSide, void* mfdSurface);
 
-static __inline int16_t Hud_EmitBoxOverlayQuadHW(float left, float top, float right, float bottom,
-												 float depthZ, uint32_t color) {
-	int baseVertex;
-	int triIndex;
-	int i;
-
-	baseVertex = g_d3dVertexCount;
-
-	g_flightVertexBuffer[baseVertex].sx = g_flightVpOriginX + left;
-	g_flightVertexBuffer[baseVertex].sy = g_flightVpOriginY + top;
-	g_flightVertexBuffer[baseVertex + 1].sx = g_flightVpOriginX + right;
-	g_flightVertexBuffer[baseVertex + 1].sy = g_flightVpOriginY + top;
-	g_flightVertexBuffer[baseVertex + 2].sx = g_flightVpOriginX + right;
-	g_flightVertexBuffer[baseVertex + 2].sy = g_flightVpOriginY + bottom;
-	g_flightVertexBuffer[baseVertex + 3].sx = g_flightVpOriginX + left;
-	g_flightVertexBuffer[baseVertex + 3].sy = g_flightVpOriginY + bottom;
-
-	for (i = 0; i < 4; ++i) {
-		D3DTLVERTEX* vert;
-
-		vert = &g_flightVertexBuffer[baseVertex + i];
-		vert->sz = depthZ;
-		vert->rhw = depthZ;
-		vert->tu = 0.0f;
-		vert->tv = 0.0f;
-		vert->color = color;
-		vert->specular = 0;
-	}
-
-	triIndex = g_d3dIndexCount;
-	g_triBuffer[triIndex].v0 = baseVertex;
-	g_triBuffer[triIndex].v1 = baseVertex + 1;
-	g_triBuffer[triIndex].v2 = baseVertex + 2;
-	g_triBuffer[triIndex].texture = NULL;
-	g_triBuffer[triIndex].flags = 0x8000;
-	g_triBuffer[triIndex + 1].v0 = baseVertex;
-	g_triBuffer[triIndex + 1].v1 = baseVertex + 2;
-	g_triBuffer[triIndex + 1].v2 = baseVertex + 3;
-	g_triBuffer[triIndex + 1].texture = NULL;
-	g_triBuffer[triIndex + 1].flags = 0x8000;
-
-	g_d3dIndexCount += 2;
-	g_d3dVertexCount += 4;
-	return (int16_t)g_d3dVertexCount;
-}
-
 // FUNCTION: XWA 0x448BE0
-int16_t Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth) {
-	const RgbTriplet* rgb;
+void Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, int depth) {
 	uint32_t color;
 	float depthZ;
 	int right;
 	int bottom;
 	int cornerWidth;
 	int cornerHeight;
-	int16_t result = 0;
+	int start;
+	int end;
+	int i;
 
 	if (depth == 1 && width == 4 && height == 4) {
-		int left;
-		int top;
-		int markerRight;
-		int markerBottom;
+#ifdef XWA_MODERN
+		XwaHudTargetMarker_Draw(x, y, colorIdx);
+#else
+		uint8_t savedBgColor;
+		uint16_t left;
+		uint16_t top;
 
-		left = x;
-		top = y;
-		markerRight = x + 4;
-		markerBottom = y + 4;
-
-		rgb = &g_swPalette[colorIdx];
-		color = 4u * ((uint32_t)rgb->b + (((((uint32_t)rgb->r - 64u) << 8) + (uint32_t)rgb->g) << 8));
-		Hud_FlushBoxOverlayBatchIfNeededHW(16, 8);
-		result = (int16_t)g_d3dVertexCount;
-		Hud_EmitClippedBoxOverlayQuadHW(left, top, markerRight, top + 1, 1.0f, color, &result);
-		Hud_EmitClippedBoxOverlayQuadHW(left, markerBottom - 1, markerRight, markerBottom, 1.0f, color,
-										&result);
-		Hud_EmitClippedBoxOverlayQuadHW(left, top + 1, left + 1, markerBottom - 1, 1.0f, color, &result);
-		Hud_EmitClippedBoxOverlayQuadHW(markerRight - 1, top + 1, markerRight, markerBottom - 1, 1.0f, color,
-										&result);
-		Hud_FlushBoxOverlayBatchHW();
-		return result;
+		FlightSurface_Lock();
+		savedBgColor = g_flightTextBgColor;
+		g_flightTextBgColor = (uint8_t)colorIdx;
+		left = (uint16_t)(g_flightVpX + x);
+		top = (uint16_t)(g_flightVpY + y);
+		FlightText_SetClipRect(g_flightVpX, g_flightVpY, g_flightVpX + g_flightVpWidth,
+							   g_flightVpY + g_flightVpHeight);
+		g_flightFillRectClippedFn(left, top, left + 4, top + 4, 1);
+		g_flightTextBgColor = savedBgColor;
+		FlightSurface_Unlock();
+#endif
+		return;
 	}
 
 	if ((g_players[g_localPlayer].mfd.enabled[0] || HUD_EXTERIOR_HIDES_HUD() ||
 		 (g_filmPlaybackMode && g_filmOverlayActive == 1)) &&
-		!g_inHangarReady && colorIdx == 59) {
-		int centerX;
-		int centerY;
-
-		centerX = x + width / 2;
-		if (centerX > 0 && centerX < (int16_t)g_screenWidth) {
-			centerY = y + height / 2;
-			if (centerY > 0 && centerY < (int16_t)g_screenHeight) {
-				Hud_DrawTargetBoxReadout((int16_t)x, (int16_t)y, width, (int16_t)height);
-			}
-		}
+		!g_inHangarReady && colorIdx == 59 && x + width / 2 > 0 && x + width / 2 < (int16_t)g_screenWidth &&
+		y + height / 2 > 0 && y + height / 2 < (int16_t)g_screenHeight) {
+		Hud_DrawTargetBoxReadout(x, y, width, height);
 	}
 
-	Hud_FlushBoxOverlayBatchIfNeededHW(32, 16);
+	if (g_d3dVertexCount + 32 > g_maxBatchVerts || g_d3dIndexCount + 16 > g_maxBatchTris) {
+		std3D_LockExecuteBuffer();
+		std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
+		std3D_BeginInstructions();
+		std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
+		std3D_ExecuteBuffer();
+		g_d3dIndexCount = 0;
+		g_d3dVertexCount = 0;
+	}
 
+	color = 0xFF000000 | ((g_swPalette[colorIdx].r << 2) << 16) | ((g_swPalette[colorIdx].g << 2) << 8) |
+			(g_swPalette[colorIdx].b << 2);
 	right = x + width;
 	bottom = y + height;
 	cornerWidth = width >> 3;
@@ -1258,157 +1207,337 @@ int16_t Hud_DrawBoxOverlayHW(int x, int y, int width, int height, int colorIdx, 
 		cornerHeight = height;
 	}
 
-	rgb = &g_swPalette[colorIdx];
-	color = 4u * ((uint32_t)rgb->b + (((((uint32_t)rgb->r - 64u) << 8) + (uint32_t)rgb->g) << 8));
-
-	depthZ = g_depthProjScale / (g_depthProjScale + 1.0f);
-	if (depthZ < 0.000015259022f) {
-		depthZ = 0.000015259022f;
+	depthZ = g_depthProjScale / (g_depthProjScale - g_renderNegUnitFloat);
+	if (depthZ < g_renderMinD3DDepth) {
+		depthZ = g_renderMinD3DDepth;
 	}
 	if (g_std3DZCmpMode == 2) {
-		depthZ = 1.0f - depthZ;
+		depthZ = g_renderUnitFloat - depthZ;
 	}
 
-	result = (int16_t)y;
 	if (y >= 0 && y < g_flightVpHeight) {
-		int leftStart;
-		int leftEnd;
-		int rightStart;
-		int rightEnd;
-
-		leftStart = x;
-		leftEnd = x + cornerWidth;
-		if (leftStart < 0) {
-			leftStart = 0;
+		start = x;
+		end = x + cornerWidth;
+		if (start < 0) {
+			start = 0;
 		}
-		if (leftEnd >= g_flightVpWidth) {
-			leftEnd = g_flightVpWidth - 1;
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
 		}
-		if (leftStart < leftEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)leftStart, (float)y, (float)leftEnd, (float)(y + 1),
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(y + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(y + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
-
-		rightStart = right - cornerWidth;
-		rightEnd = right;
-		if (rightStart < 0) {
-			rightStart = 0;
+		start = right - cornerWidth;
+		end = right;
+		if (start < 0) {
+			start = 0;
 		}
-		if (rightEnd >= g_flightVpWidth) {
-			rightEnd = g_flightVpWidth - 1;
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
 		}
-		if (rightStart < rightEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)rightStart, (float)y, (float)rightEnd, (float)(y + 1),
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)y;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(y + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(y + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
-	if (bottom >= 0) {
-		result = (int16_t)g_flightVpHeight;
-		if (bottom < g_flightVpHeight) {
-			int leftStart;
-			int leftEnd;
-			int rightStart;
-			int rightEnd;
-
-			leftStart = x;
-			leftEnd = x + cornerWidth;
-			if (leftStart < 0) {
-				leftStart = 0;
+	if (bottom >= 0 && bottom < g_flightVpHeight) {
+		start = x;
+		end = x + cornerWidth;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(bottom + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(bottom + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (leftEnd >= g_flightVpWidth) {
-				leftEnd = g_flightVpWidth - 1;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
+		}
+		start = right - cornerWidth;
+		end = right + 1;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpWidth) {
+			end = g_flightVpWidth - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)bottom;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)(bottom + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)(bottom + 1);
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (leftStart < leftEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)leftStart, (float)bottom, (float)leftEnd,
-												  (float)(bottom + 1), depthZ, color);
-			}
-
-			rightStart = right - cornerWidth;
-			rightEnd = right + 1;
-			if (rightStart < 0) {
-				rightStart = 0;
-			}
-			if (rightEnd >= g_flightVpWidth) {
-				rightEnd = g_flightVpWidth - 1;
-			}
-			if (rightStart < rightEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)rightStart, (float)bottom, (float)rightEnd,
-												  (float)(bottom + 1), depthZ, color);
-			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
 	if (x >= 0 && x < g_flightVpWidth) {
-		int topStart;
-		int topEnd;
-		int bottomStart;
-		int bottomEnd;
-
-		topStart = y;
-		topEnd = y + cornerHeight;
-		if (topStart < 0) {
-			topStart = 0;
+		start = y;
+		end = y + cornerHeight;
+		if (start < 0) {
+			start = 0;
 		}
-		if (topEnd >= g_flightVpHeight) {
-			topEnd = g_flightVpHeight - 1;
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
 		}
-		if (topStart < topEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)x, (float)topStart, (float)(x + 1), (float)topEnd,
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
-
-		bottomStart = bottom - cornerHeight;
-		bottomEnd = bottom;
-		if (bottomStart < 0) {
-			bottomStart = 0;
+		start = bottom - cornerHeight;
+		end = bottom;
+		if (start < 0) {
+			start = 0;
 		}
-		if (bottomEnd >= g_flightVpHeight) {
-			bottomEnd = g_flightVpHeight - 1;
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
 		}
-		if (bottomStart < bottomEnd) {
-			result = Hud_EmitBoxOverlayQuadHW((float)x, (float)bottomStart, (float)(x + 1), (float)bottomEnd,
-											  depthZ, color);
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)x;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(x + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
+			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
 
-	if (right >= 0) {
-		result = (int16_t)g_flightVpWidth;
-		if (right < g_flightVpWidth) {
-			int topStart;
-			int topEnd;
-			int bottomStart;
-			int bottomEnd;
-
-			topStart = y;
-			topEnd = y + cornerHeight;
-			if (topStart < 0) {
-				topStart = 0;
+	if (right >= 0 && right < g_flightVpWidth) {
+		start = y;
+		end = y + cornerHeight;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (topEnd >= g_flightVpHeight) {
-				topEnd = g_flightVpHeight - 1;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
+		}
+		start = bottom - cornerHeight;
+		end = bottom;
+		if (start < 0) {
+			start = 0;
+		}
+		if (end >= g_flightVpHeight) {
+			end = g_flightVpHeight - 1;
+		}
+		if (start < end) {
+			g_flightVertexBuffer[g_d3dVertexCount].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount].sy = g_flightVpOriginY + (float)start;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sx = g_flightVpOriginX + (float)right;
+			g_flightVertexBuffer[g_d3dVertexCount + 1].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 2].sy = g_flightVpOriginY + (float)end;
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sx = g_flightVpOriginX + (float)(right + 1);
+			g_flightVertexBuffer[g_d3dVertexCount + 3].sy = g_flightVpOriginY + (float)start;
+			for (i = 0; i < 4; ++i) {
+				g_flightVertexBuffer[i + g_d3dVertexCount].sz = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].rhw = depthZ;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tu = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].tv = 0.0f;
+				g_flightVertexBuffer[i + g_d3dVertexCount].color = color;
+				g_flightVertexBuffer[i + g_d3dVertexCount].specular = 0;
 			}
-			if (topStart < topEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)right, (float)topStart, (float)(right + 1),
-												  (float)topEnd, depthZ, color);
-			}
-
-			bottomStart = bottom - cornerHeight;
-			bottomEnd = bottom;
-			if (bottomStart < 0) {
-				bottomStart = 0;
-			}
-			if (bottomEnd >= g_flightVpHeight) {
-				bottomEnd = g_flightVpHeight - 1;
-			}
-			if (bottomStart < bottomEnd) {
-				result = Hud_EmitBoxOverlayQuadHW((float)right, (float)bottomStart, (float)(right + 1),
-												  (float)bottomEnd, depthZ, color);
-			}
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 1;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_triBuffer[g_d3dIndexCount].v0 = g_d3dVertexCount;
+			g_triBuffer[g_d3dIndexCount].v1 = g_d3dVertexCount + 2;
+			g_triBuffer[g_d3dIndexCount].v2 = g_d3dVertexCount + 3;
+			g_triBuffer[g_d3dIndexCount].texture = NULL;
+			g_triBuffer[g_d3dIndexCount].flags = 0x8000;
+			++g_d3dIndexCount;
+			g_d3dVertexCount += 4;
 		}
 	}
-
-	return result;
 }
 
 static __inline int Mfd_GoalsShouldSkipSection(int sectionIdx, uint16_t playerIff) {
@@ -13168,49 +13297,6 @@ void Hud_ResetHudRuntimeState(void) {
 	g_flightGroupMessagePaneVisible = 0;
 	g_readyMessagePaneVisible = 0;
 	g_players[playerIdx].padlockActive = 0;
-}
-
-static void Hud_FlushBoxOverlayBatchHW(void) {
-	if (g_d3dVertexCount == 0 && g_d3dIndexCount == 0) {
-		return;
-	}
-
-	std3D_LockExecuteBuffer();
-	std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
-	std3D_BeginInstructions();
-	std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
-	std3D_ExecuteBuffer();
-	g_d3dIndexCount = 0;
-	g_d3dVertexCount = 0;
-}
-
-static void Hud_FlushBoxOverlayBatchIfNeededHW(int neededVertices, int neededTriangles) {
-	if (g_d3dVertexCount + neededVertices > g_maxBatchVerts ||
-		g_d3dIndexCount + neededTriangles > g_maxBatchTris) {
-		Hud_FlushBoxOverlayBatchHW();
-	}
-}
-
-static __inline int Hud_EmitClippedBoxOverlayQuadHW(int left, int top, int right, int bottom, float depthZ,
-													uint32_t color, int16_t* result) {
-	if (left < 0) {
-		left = 0;
-	}
-	if (top < 0) {
-		top = 0;
-	}
-	if (right > g_flightVpWidth) {
-		right = g_flightVpWidth;
-	}
-	if (bottom > g_flightVpHeight) {
-		bottom = g_flightVpHeight;
-	}
-	if (left >= right || top >= bottom) {
-		return 0;
-	}
-
-	*result = Hud_EmitBoxOverlayQuadHW((float)left, (float)top, (float)right, (float)bottom, depthZ, color);
-	return 1;
 }
 
 #ifndef XWA_MODERN
