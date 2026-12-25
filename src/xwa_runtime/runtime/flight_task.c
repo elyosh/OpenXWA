@@ -58,6 +58,7 @@
 #include "xwa_runtime/models/cockpit_view.h"
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/object_limits.h"
+#include "xwa_runtime/render/render_state_presets.h"
 #include "xwa_runtime/timing/host_clock.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
@@ -1425,7 +1426,7 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 			g_explosionResLevel = 1;
 		}
 	}
-	Renderer_InitD3DRenderStatePresets();
+	XwaRenderStatePresets_Init();
 
 	DebugPrintf("Init Dinput\n");
 	if (g_flightConfDirectInput && !DInput_Init()) {

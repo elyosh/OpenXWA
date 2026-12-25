@@ -1331,11 +1331,11 @@ void Damage_QueueCraftBillboards(uint16_t objectIndex) {
 
 					billboardAngle = (uint16_t)(billboardAngle + g_objectTable[objectIndex].roll);
 					screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
-					if (Xwa_IsProjectedCoordSigned16(screenX)) {
+					if ((int)(screenX & 0xffff0000) <= 0 && (int)(screenX & 0xffff0000) >= -0x10000) {
 						int screenY;
 
 						screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-						if (Xwa_IsProjectedCoordSigned16(screenY)) {
+						if ((int)(screenY & 0xffff0000) <= 0 && (int)(screenY & 0xffff0000) >= -0x10000) {
 							uint16_t viewportHeight;
 							int16_t queuedScreenX;
 							int queuedScreenY;

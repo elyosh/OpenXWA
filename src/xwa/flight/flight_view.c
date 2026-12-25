@@ -1391,111 +1391,6 @@ char FlightView_IsLensFlareSourceVisible(int worldX, int worldY, int worldZ) {
 	return visible;
 }
 
-static __inline ViewportCullFlags FlightView_CullRelativeSphereToViewport(int sphereRadius,
-																		  int* projectedRadiusOut,
-																		  int storeRadiusBeforeScreenCull) {
-	ViewportCullFlags clipFlags;
-	int camZ;
-	int zPlusRadius;
-	int absCamX;
-	int absCamY;
-	int screenX;
-	int screenY;
-	int depthDivisor;
-	int projectedRadius;
-	int paddedProjectedRadius;
-	uint32_t projectedRadiusProduct;
-
-	clipFlags = VIEWPORT_CULL_NONE;
-	camZ = TRANSFM2_CamMatDotRow2(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
-	zPlusRadius = camZ + sphereRadius;
-	viewZ = camZ;
-	if (zPlusRadius < 0) {
-		return VIEWPORT_CULL_NONE;
-	}
-
-	if (camZ < sphereRadius) {
-		clipFlags = VIEWPORT_CULL_NEAR;
-	}
-
-	if ((zPlusRadius >> 8) > sphereRadius) {
-		return VIEWPORT_CULL_NONE;
-	}
-
-	absCamX = TRANSFM2_CamMatDotRow0(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
-	viewX = absCamX;
-	if (absCamX < 0) {
-		absCamX = -absCamX;
-	}
-	if (absCamX - sphereRadius > zPlusRadius) {
-		return VIEWPORT_CULL_NONE;
-	}
-
-	absCamY = TRANSFM2_CamMatDotRow1(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
-	viewY = absCamY;
-	if (absCamY < 0) {
-		absCamY = -absCamY;
-	}
-	if (absCamY - sphereRadius > zPlusRadius) {
-		return VIEWPORT_CULL_NONE;
-	}
-
-	screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
-	screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-	depthDivisor = viewZ;
-	if (depthDivisor <= 0) {
-		depthDivisor = 1;
-	}
-
-	projectedRadiusProduct = (uint32_t)sphereRadius * (uint32_t)g_projScaleInt;
-	projectedRadius = (int)(projectedRadiusProduct / (uint32_t)depthDivisor);
-	if (projectedRadius < 0) {
-		return VIEWPORT_CULL_NONE;
-	}
-
-	paddedProjectedRadius = projectedRadius + 2;
-	if (storeRadiusBeforeScreenCull) {
-		*projectedRadiusOut = paddedProjectedRadius;
-	}
-
-	if (screenX - paddedProjectedRadius <= 0) {
-		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_LEFT);
-		if (screenX + 2 * paddedProjectedRadius < 0) {
-			return VIEWPORT_CULL_NONE;
-		}
-	}
-
-	if (screenX + paddedProjectedRadius >= g_flightVpWidth) {
-		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_RIGHT);
-		if (screenX - 2 * paddedProjectedRadius > g_flightVpWidth) {
-			return VIEWPORT_CULL_NONE;
-		}
-	}
-
-	if (screenY - paddedProjectedRadius < 0) {
-		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_TOP);
-		if (screenY + 2 * paddedProjectedRadius < 0) {
-			return VIEWPORT_CULL_NONE;
-		}
-	}
-
-	if (screenY + paddedProjectedRadius > g_flightVpMaxY) {
-		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_BOTTOM);
-		if (screenY - 2 * paddedProjectedRadius > g_flightVpHeight) {
-			return VIEWPORT_CULL_NONE;
-		}
-	}
-
-	if (!storeRadiusBeforeScreenCull) {
-		*projectedRadiusOut = paddedProjectedRadius;
-	}
-
-	if (clipFlags == VIEWPORT_CULL_NONE) {
-		clipFlags = VIEWPORT_CULL_INSIDE;
-	}
-	return clipFlags;
-}
-
 // FUNCTION: XWA 0x4F1CA0
 ViewportCullFlags FlightView_CullObjectSphereToViewport(int objectIdx, int sphereRadius,
 														int* projectedRadiusOut) {
@@ -1602,11 +1497,105 @@ ViewportCullFlags FlightView_CullObjectSphereToViewport(int objectIdx, int spher
 // FUNCTION: XWA 0x4F1E90
 ViewportCullFlags FlightView_CullWorldSphereToViewport(int worldX, int worldY, int worldZ, int sphereRadius,
 													   int* projectedRadiusOut) {
+	ViewportCullFlags clipFlags;
+	int camZ;
+	int zPlusRadius;
+	int absCamX;
+	int absCamY;
+	int screenX;
+	int screenY;
+	int depthDivisor;
+	int projectedRadius;
+	int paddedProjectedRadius;
+	uint32_t projectedRadiusProduct;
+
 	g_camRelWorldX = worldX - g_players[g_localPlayer].viewState.savedTargetX;
 	g_camRelWorldY = worldY - g_players[g_localPlayer].viewState.savedTargetY;
 	g_camRelWorldZ = worldZ - g_players[g_localPlayer].viewState.savedTargetZ;
 
-	return FlightView_CullRelativeSphereToViewport(sphereRadius, projectedRadiusOut, 0);
+	clipFlags = VIEWPORT_CULL_NONE;
+	camZ = TRANSFM2_CamMatDotRow2(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
+	zPlusRadius = camZ + sphereRadius;
+	viewZ = camZ;
+	if (zPlusRadius < 0) {
+		return VIEWPORT_CULL_NONE;
+	}
+
+	if (camZ < sphereRadius) {
+		clipFlags = VIEWPORT_CULL_NEAR;
+	}
+
+	if ((zPlusRadius >> 8) > sphereRadius) {
+		return VIEWPORT_CULL_NONE;
+	}
+
+	absCamX = TRANSFM2_CamMatDotRow0(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
+	viewX = absCamX;
+	if (absCamX < 0) {
+		absCamX = -absCamX;
+	}
+	if (absCamX - sphereRadius > zPlusRadius) {
+		return VIEWPORT_CULL_NONE;
+	}
+
+	absCamY = TRANSFM2_CamMatDotRow1(g_camRelWorldX, g_camRelWorldY, g_camRelWorldZ);
+	viewY = absCamY;
+	if (absCamY < 0) {
+		absCamY = -absCamY;
+	}
+	if (absCamY - sphereRadius > zPlusRadius) {
+		return VIEWPORT_CULL_NONE;
+	}
+
+	screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
+	screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
+	depthDivisor = viewZ;
+	if (depthDivisor <= 0) {
+		depthDivisor = 1;
+	}
+
+	projectedRadiusProduct = (uint32_t)sphereRadius * (uint32_t)g_projScaleInt;
+	projectedRadius = (int)(projectedRadiusProduct / (uint32_t)depthDivisor);
+	if (projectedRadius < 0) {
+		return VIEWPORT_CULL_NONE;
+	}
+
+	paddedProjectedRadius = projectedRadius + 2;
+
+	if (screenX - paddedProjectedRadius <= 0) {
+		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_LEFT);
+		if (screenX + 2 * paddedProjectedRadius < 0) {
+			return VIEWPORT_CULL_NONE;
+		}
+	}
+
+	if (screenX + paddedProjectedRadius >= g_flightVpWidth) {
+		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_RIGHT);
+		if (screenX - 2 * paddedProjectedRadius > g_flightVpWidth) {
+			return VIEWPORT_CULL_NONE;
+		}
+	}
+
+	if (screenY - paddedProjectedRadius < 0) {
+		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_TOP);
+		if (screenY + 2 * paddedProjectedRadius < 0) {
+			return VIEWPORT_CULL_NONE;
+		}
+	}
+
+	if (screenY + paddedProjectedRadius > g_flightVpMaxY) {
+		clipFlags = (ViewportCullFlags)(clipFlags + VIEWPORT_CULL_BOTTOM);
+		if (screenY - 2 * paddedProjectedRadius > g_flightVpHeight) {
+			return VIEWPORT_CULL_NONE;
+		}
+	}
+
+	*projectedRadiusOut = paddedProjectedRadius;
+
+	if (clipFlags == VIEWPORT_CULL_NONE) {
+		clipFlags = VIEWPORT_CULL_INSIDE;
+	}
+	return clipFlags;
 }
 
 static __inline int FlightView_IsStaticRenderGenus(ModelGenusId genusId) {
@@ -1625,19 +1614,6 @@ static __inline void FlightView_BuildPointLightsIfLarge(const RenderObjectListEn
 														ObjectRecord* obj) {
 	if (entry->projectedRadius > g_flightVpProjScaleX) {
 		FlightLight_BuildObjectPointLights(obj);
-	}
-}
-
-static __inline void FlightView_QueueHardwareGlowMarksIfNeeded(uint16_t objectIdx,
-															   const RenderObjectListEntry* entry) {
-	if (g_useHardware3D && objectIdx != (uint16_t)g_players[g_localPlayer].objectIndex &&
-		(entry->projectedRadius > 5 ||
-		 objectIdx == (uint16_t)g_players[g_localPlayer].currentTargetObjectIdx)) {
-		GlowMark_QueueCraftDamageSurfaceEffects(objectIdx);
-		g_objRenderState[objectIdx].drawnThisFrame = 1;
-		if (g_objRenderState[objectIdx].pendingGlowMarks != NULL) {
-			GlowMark_ProcessPendingRequests(objectIdx);
-		}
 	}
 }
 
@@ -1945,7 +1921,15 @@ char FlightView_Render(void) {
 		obj = &g_objectTable[objectIdx];
 		if (objectIdx >= (uint16_t)g_regionMainObjectSlotStart &&
 			objectIdx < (uint16_t)g_regionMainObjectSlotEnd) {
-			FlightView_QueueHardwareGlowMarksIfNeeded(objectIdx, entry);
+			if (g_useHardware3D && objectIdx != (uint16_t)g_players[g_localPlayer].objectIndex &&
+				(entry->projectedRadius > 5 ||
+				 objectIdx == (uint16_t)g_players[g_localPlayer].currentTargetObjectIdx)) {
+				GlowMark_QueueCraftDamageSurfaceEffects(objectIdx);
+				g_objRenderState[objectIdx].drawnThisFrame = 1;
+				if (g_objRenderState[objectIdx].pendingGlowMarks != NULL) {
+					GlowMark_ProcessPendingRequests(objectIdx);
+				}
+			}
 
 			switch (obj->genusId) {
 				case GENUS_Fighter:

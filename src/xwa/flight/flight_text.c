@@ -729,150 +729,6 @@ static __inline int FlightText_AllVerticesInsideViewport(const ProjVertex* verts
 	return 1;
 }
 
-static __inline int FlightText_ClipGlyphPolygon(ProjVertex* verts) {
-	int clippedCount;
-	int i;
-	int prevVert;
-
-	g_clipCountB = 0;
-	clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyTop(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountA = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyBottom(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountA;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountB = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxA[clippedCount - 1];
-		for (i = 0; i < g_clipCountA; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxA[i];
-			RenderClip_ClipPolyLeft(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-		clippedCount = g_clipCountB;
-#ifdef XWA_MODERN
-	}
-#endif
-
-	g_clipCountA = 0;
-#ifdef XWA_MODERN
-	if (clippedCount > 0) {
-#endif
-		prevVert = g_clipIdxB[clippedCount - 1];
-		for (i = 0; i < g_clipCountB; ++i) {
-			int curVert;
-
-			curVert = g_clipIdxB[i];
-			RenderClip_ClipPolyRight(prevVert, curVert, verts);
-			prevVert = curVert;
-		}
-#ifdef XWA_MODERN
-	}
-#endif
-
-	return g_clipCountA;
-}
-
-static __inline int FlightText_EmitGlyphPolygon(ProjVertex* verts, TexLevel* texLevel,
-												Std3DTextureSurface* texture) {
-	int vertexCount;
-	int i;
-	int result;
-	float sy;
-	float w;
-	float tu;
-	float tv;
-
-	vertexCount = g_clipCountA;
-	if (vertexCount + g_d3dVertexCount > g_maxBatchVerts || vertexCount + g_d3dIndexCount > g_maxBatchTris) {
-		std3D_LockExecuteBuffer();
-		std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
-		std3D_BeginInstructions();
-		std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
-		std3D_ExecuteBuffer();
-		g_d3dIndexCount = 0;
-		g_d3dVertexCount = 0;
-		vertexCount = g_clipCountA;
-	}
-
-	if (g_capVertexAlpha) {
-		if ((uint32_t)texLevel->argbColor > 0xff000000u) {
-			texLevel->argbColor = (int32_t)((uint32_t)texLevel->argbColor & 0xfeffffffu);
-			vertexCount = g_clipCountA;
-		}
-		g_capVertexAlpha = 0;
-	}
-
-	for (i = 0; i < vertexCount; ++i) {
-		int vertIdx;
-
-		vertIdx = g_clipIdxA[i];
-		sy = verts[vertIdx].sy;
-		w = verts[vertIdx].w;
-		tu = verts[vertIdx].tu;
-		tv = verts[vertIdx].tv;
-		g_flightVertexBuffer[g_d3dVertexCount].sx = verts[vertIdx].sx + g_flightVpOriginX;
-		g_flightVertexBuffer[g_d3dVertexCount].sy = sy + g_flightVpOriginY;
-		g_flightVertexBuffer[g_d3dVertexCount].sz = w;
-		g_flightVertexBuffer[g_d3dVertexCount].rhw = g_flightTextGlyphRhw;
-		g_flightVertexBuffer[g_d3dVertexCount].tu = tu;
-		g_flightVertexBuffer[g_d3dVertexCount].tv = tv;
-		g_flightVertexBuffer[g_d3dVertexCount].color = (uint32_t)texLevel->argbColor;
-		g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
-		g_clipIdxA[i] = g_d3dVertexCount++;
-	}
-
-	g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
-	g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[1];
-	g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[2];
-	g_triBuffer[g_d3dIndexCount].texture = &texture->cacheNode;
-	g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
-	result = ++g_d3dIndexCount;
-
-	if (g_clipCountA == 4) {
-		g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[2];
-		g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[3];
-		g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[0];
-		g_triBuffer[g_d3dIndexCount].texture = &texture->cacheNode;
-		g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
-		result = ++g_d3dIndexCount;
-	}
-
-	return result;
-}
-
 // FUNCTION: XWA 0x452440
 static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, int color) {
 	FlightTextGlyphBitmapHw* glyph;
@@ -978,7 +834,79 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 
 		if (!FlightText_AllVerticesInsideViewport(verts, g_clipCountA)) {
 			if (g_fontStretchFixup != 0) {
-				if (FlightText_ClipGlyphPolygon(verts) < 2) {
+				int clippedCount;
+				int i;
+				int prevVert;
+
+				g_clipCountB = 0;
+				clippedCount = g_clipCountA;
+#ifdef XWA_MODERN
+				if (clippedCount > 0) {
+#endif
+					prevVert = g_clipIdxA[clippedCount - 1];
+					for (i = 0; i < g_clipCountA; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxA[i];
+						RenderClip_ClipPolyTop(prevVert, curVert, verts);
+						prevVert = curVert;
+					}
+					clippedCount = g_clipCountB;
+#ifdef XWA_MODERN
+				}
+#endif
+
+				g_clipCountA = 0;
+#ifdef XWA_MODERN
+				if (clippedCount > 0) {
+#endif
+					prevVert = g_clipIdxB[clippedCount - 1];
+					for (i = 0; i < g_clipCountB; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxB[i];
+						RenderClip_ClipPolyBottom(prevVert, curVert, verts);
+						prevVert = curVert;
+					}
+					clippedCount = g_clipCountA;
+#ifdef XWA_MODERN
+				}
+#endif
+
+				g_clipCountB = 0;
+#ifdef XWA_MODERN
+				if (clippedCount > 0) {
+#endif
+					prevVert = g_clipIdxA[clippedCount - 1];
+					for (i = 0; i < g_clipCountA; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxA[i];
+						RenderClip_ClipPolyLeft(prevVert, curVert, verts);
+						prevVert = curVert;
+					}
+					clippedCount = g_clipCountB;
+#ifdef XWA_MODERN
+				}
+#endif
+
+				g_clipCountA = 0;
+#ifdef XWA_MODERN
+				if (clippedCount > 0) {
+#endif
+					prevVert = g_clipIdxB[clippedCount - 1];
+					for (i = 0; i < g_clipCountB; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxB[i];
+						RenderClip_ClipPolyRight(prevVert, curVert, verts);
+						prevVert = curVert;
+					}
+#ifdef XWA_MODERN
+				}
+#endif
+
+				if (g_clipCountA < 2) {
 					return;
 				}
 			} else {
@@ -1058,7 +986,70 @@ static void FlightText_SubmitGlyphQuad(int x, int y, int w, int h, uint8_t ch, i
 			}
 		}
 
-		FlightText_EmitGlyphPolygon(verts, texLevel, textureSurface);
+		{
+			int vertexCount;
+			int i;
+			float sy;
+			float w;
+			float tu;
+			float tv;
+
+			vertexCount = g_clipCountA;
+			if (vertexCount + g_d3dVertexCount > g_maxBatchVerts ||
+				vertexCount + g_d3dIndexCount > g_maxBatchTris) {
+				std3D_LockExecuteBuffer();
+				std3D_AddVertices(g_flightVertexBuffer, g_d3dVertexCount);
+				std3D_BeginInstructions();
+				std3D_AddTriangles(g_triBuffer, (unsigned int)g_d3dIndexCount);
+				std3D_ExecuteBuffer();
+				g_d3dIndexCount = 0;
+				g_d3dVertexCount = 0;
+				vertexCount = g_clipCountA;
+			}
+
+			if (g_capVertexAlpha) {
+				if ((uint32_t)texLevel->argbColor > 0xff000000u) {
+					texLevel->argbColor = (int32_t)((uint32_t)texLevel->argbColor & 0xfeffffffu);
+					vertexCount = g_clipCountA;
+				}
+				g_capVertexAlpha = 0;
+			}
+
+			for (i = 0; i < vertexCount; ++i) {
+				int vertIdx;
+
+				vertIdx = g_clipIdxA[i];
+				sy = verts[vertIdx].sy;
+				w = verts[vertIdx].w;
+				tu = verts[vertIdx].tu;
+				tv = verts[vertIdx].tv;
+				g_flightVertexBuffer[g_d3dVertexCount].sx = verts[vertIdx].sx + g_flightVpOriginX;
+				g_flightVertexBuffer[g_d3dVertexCount].sy = sy + g_flightVpOriginY;
+				g_flightVertexBuffer[g_d3dVertexCount].sz = w;
+				g_flightVertexBuffer[g_d3dVertexCount].rhw = g_flightTextGlyphRhw;
+				g_flightVertexBuffer[g_d3dVertexCount].tu = tu;
+				g_flightVertexBuffer[g_d3dVertexCount].tv = tv;
+				g_flightVertexBuffer[g_d3dVertexCount].color = (uint32_t)texLevel->argbColor;
+				g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
+				g_clipIdxA[i] = g_d3dVertexCount++;
+			}
+
+			g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
+			g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[1];
+			g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[2];
+			g_triBuffer[g_d3dIndexCount].texture = &textureSurface->cacheNode;
+			g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
+			++g_d3dIndexCount;
+
+			if (g_clipCountA == 4) {
+				g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[2];
+				g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[3];
+				g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[0];
+				g_triBuffer[g_d3dIndexCount].texture = &textureSurface->cacheNode;
+				g_triBuffer[g_d3dIndexCount].flags = FLIGHT_TEXT_TRI_FLAGS;
+				++g_d3dIndexCount;
+			}
+		}
 	}
 }
 

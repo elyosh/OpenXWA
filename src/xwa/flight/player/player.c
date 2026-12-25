@@ -60,14 +60,6 @@ uint8_t g_padlockMouseLookInvertPitch;
 // GLOBAL: XWA 0x7712A0
 uint8_t g_padlockMouseLookIgnoreNextDelta;
 
-static inline int* Player_GetCraftShieldBank(CraftData* craft, uint16_t bank) {
-	return &(&craft->shieldFront)[bank];
-}
-
-static inline int* Player_GetCraftShieldBankByOffset(CraftData* craft, int byteOffset) {
-	return (int*)((char*)&craft->shieldFront + byteOffset);
-}
-
 // FUNCTION: XWA 0x506130
 void Player_EmitRemotePlayerDepartedMessages(unsigned int playerIdx) {
 	int connectedCount;
@@ -2857,6 +2849,31 @@ void Player_StepExtView(int playerIdx) {
 	Player_UpdateHudViewForCameraFocus(playerIdx);
 }
 
+// FUNCTION: XWA 0x505EB0
+extern __inline char Object_HasActiveDecoyBeam(uint16_t objIdx) {
+	CraftData* craft;
+
+	if (objIdx == 0xffffu || objIdx >= g_activeRegionCraftObjectSlotEnd) {
+		return 0;
+	}
+
+	if (g_objectTable[objIdx].playerOwnerIdx == -1) {
+		return 0;
+	}
+
+	craft = g_objectTable[objIdx].mobj->pCraft;
+	if (craft == NULL) {
+		return 0;
+	}
+
+	if ((craft->workingSubsystems & 0x100u) == 0 || craft->beamActive == 0 || craft->beamTypeId != 3 ||
+		craft->beamTimer == 0) {
+		return 0;
+	}
+
+	return 1;
+}
+
 // FUNCTION: XWA 0x505F20
 void Player_ComputePolarToObjectRef(int playerIdx, unsigned int objectRef) {
 	unsigned int objectIndex;
@@ -3151,57 +3168,23 @@ void Player_SetTarget(uint16_t newTargetObjIdx, unsigned int playerIdx) {
 	}
 }
 
-static __inline char Player_TargetHasActiveDecoyBeam(uint16_t objIdx, ObjectRecord* obj, MobileObject* mobj) {
-	CraftData* craft;
-
-	if (objIdx == 0xffffu || objIdx >= g_activeRegionCraftObjectSlotEnd) {
-		return 0;
-	}
-
-	if (obj->playerOwnerIdx == -1) {
-		return 0;
-	}
-
-	craft = mobj->pCraft;
-	if (craft == NULL) {
-		return 0;
-	}
-
-	return (craft->workingSubsystems & 0x100u) != 0 && craft->beamActive != 0 && craft->beamTypeId == 3 &&
-		   craft->beamTimer != 0;
-}
-
 // FUNCTION: XWA 0x5061C0
 void Player_ValidateCurrentTargets(int playerIdx) {
-	int16_t originalTargetObjIdx;
 	uint16_t targetObjIdx;
 	ObjectRecord* targetObj;
-	MobileObject* targetMobj;
 	int playerObjIdx;
-	uint8_t invalidTargetGenus;
 
-	originalTargetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
-	invalidTargetGenus = GENUS_Explosion;
-
-	if ((uint16_t)originalTargetObjIdx != 0xffffu) {
-		targetObjIdx = (uint16_t)originalTargetObjIdx;
+	targetObjIdx = g_players[playerIdx].currentTargetObjectIdx;
+	if (targetObjIdx != 0xffffu) {
 		targetObj = &g_objectTable[targetObjIdx];
-		targetMobj = targetObj->mobj;
-
-		if (targetMobj != NULL) {
-			if (targetObj->objectType == OBJ_None || targetObj->genusId == invalidTargetGenus) {
+		if (targetObj->mobj != NULL) {
+			if (targetObj->objectType == OBJ_None || targetObj->genusId == GENUS_Explosion ||
+				Object_HasActiveDecoyBeam(targetObjIdx) ||
+				(targetObj->mobj->pCraft != NULL &&
+				 targetObj->mobj->pCraft->craftState == CRAFT_STATE_IN_HYPERSPACE)) {
 				g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
-			} else if (Player_TargetHasActiveDecoyBeam(targetObjIdx, targetObj, targetMobj)) {
-				g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
-			} else {
-				CraftData* targetCraft;
-
-				targetCraft = targetMobj->pCraft;
-				if (targetCraft != NULL && targetCraft->craftState == CRAFT_STATE_IN_HYPERSPACE) {
-					g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
-				}
 			}
-		} else if (targetObj->objectType == OBJ_None || targetObj->genusId == invalidTargetGenus) {
+		} else if (targetObj->objectType == OBJ_None || targetObj->genusId == GENUS_Explosion) {
 			g_players[playerIdx].currentTargetObjectIdx = 0xffffu;
 		}
 
@@ -3212,7 +3195,7 @@ void Player_ValidateCurrentTargets(int playerIdx) {
 		}
 
 		if (g_players[playerIdx].currentTargetObjectIdx == 0xffffu) {
-			g_players[playerIdx].targetCycleStart = originalTargetObjIdx;
+			g_players[playerIdx].targetCycleStart = targetObjIdx;
 			g_players[playerIdx].targetingState = 0;
 		}
 	}
@@ -4268,33 +4251,26 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 void Player_TransferShieldBankEnergy(uint16_t dstBank, uint16_t srcBank, int playerIdx) {
 	CraftData* craft;
 	int* dstShield;
-	int srcShieldOffset;
 	int maxShield;
 	int16_t dstCapacity;
-	int srcEnergy;
 
-	srcShieldOffset = (int)srcBank * (int)sizeof(int);
-	if (*Player_GetCraftShieldBankByOffset(g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft,
-										   srcShieldOffset) <= 0) {
+	if ((&g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->shieldFront)[srcBank] <= 0) {
 		return;
 	}
 
 	maxShield = Craft_GetObjectMaxShield((uint16_t)g_players[playerIdx].objectIndex);
 	craft = g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft;
-	dstShield = Player_GetCraftShieldBank(craft, dstBank);
-	dstCapacity = (int16_t)((uint16_t)maxShield - (uint16_t)*dstShield);
+	dstShield = &(&craft->shieldFront)[dstBank];
+	dstCapacity = (int16_t)(maxShield - *dstShield);
 	if (dstCapacity <= 0) {
 		return;
 	}
 
-	srcEnergy = *Player_GetCraftShieldBankByOffset(craft, srcShieldOffset);
-	if (dstCapacity < srcEnergy) {
+	if (dstCapacity < (&craft->shieldFront)[srcBank]) {
 		*dstShield += dstCapacity;
-		*Player_GetCraftShieldBankByOffset(g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft,
-										   srcShieldOffset) -= dstCapacity;
+		(&g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->shieldFront)[srcBank] -= dstCapacity;
 	} else {
-		*dstShield += srcEnergy;
-		*Player_GetCraftShieldBankByOffset(g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft,
-										   srcShieldOffset) = 0;
+		*dstShield += (&craft->shieldFront)[srcBank];
+		(&g_objectTable[g_players[playerIdx].objectIndex].mobj->pCraft->shieldFront)[srcBank] = 0;
 	}
 }

@@ -22,6 +22,7 @@
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/config/game_config_load.h"
 #include "xwa_runtime/frontend/modal_screen.h"
+#include "xwa_runtime/render/render_state_presets.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/timing/host_clock.h"
 
@@ -88,7 +89,7 @@ void XwaFrontendTask_InitRenderSettings(void) {
 	g_specularEnabled = 1;
 	g_dirLightingEnabled = 1;
 	g_forcedLodLevel = 0;
-	Renderer_InitD3DRenderStatePresets();
+	XwaRenderStatePresets_Init();
 }
 
 void XwaFrontendTask_FreeSurfaces(void) {

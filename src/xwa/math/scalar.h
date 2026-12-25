@@ -3,13 +3,6 @@
 
 #include <stdint.h>
 
-static inline int Xwa_IsProjectedCoordSigned16(int value) {
-	int32_t highWord;
-
-	highWord = (int32_t)((uint32_t)value & 0xffff0000u);
-	return highWord <= 0 && highWord >= -65536;
-}
-
 void Math_SetFpuSinglePrecisionMode(void);
 
 #endif

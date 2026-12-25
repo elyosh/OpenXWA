@@ -6,13 +6,6 @@ extern const float g_renderUnitFloat;
 // GLOBAL: XWA 0x5A94F8
 const float g_renderNegUnitFloat = -1.0f;
 
-static float RenderClip_AbsFloat(float value) {
-	if (value < g_renderZeroFloat) {
-		return -value;
-	}
-	return value;
-}
-
 static __inline void RenderClip_WriteIntersection(ProjVertex* dst, const ProjVertex* prev,
 												  const ProjVertex* cur, float t, int baseIsCur,
 												  int subtractDelta) {
@@ -77,7 +70,7 @@ static __inline void RenderClip_WriteIntersection(ProjVertex* dst, const ProjVer
 	}
 
 	dst->extraLayerUVCount = prev->extraLayerUVCount;
-	wDeltaAbs = RenderClip_AbsFloat(deltaW);
+	wDeltaAbs = deltaW < g_renderZeroFloat ? -deltaW : deltaW;
 
 	if (wDeltaAbs < 0.0000099999997f) {
 		if (baseIsCur) {

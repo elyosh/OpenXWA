@@ -261,68 +261,6 @@ uint8_t Sound_Init_Sound_Engine(void* hwnd) {
 	return 1;
 }
 
-static __inline uint8_t Sound_StopOldestInstanceByName(const char* name) {
-	int soundId;
-
-	if (name[0] == '\0') {
-		return 0;
-	}
-
-	soundId = g_soundCount - 1;
-	while (soundId >= 0) {
-		if (strcmp(name, g_soundDefs[soundId].name) == 0) {
-			break;
-		}
-		--soundId;
-	}
-
-	return Sound_StopOldestInstance(soundId);
-}
-
-static __inline uint8_t Sound_UnloadEffectByName(const char* name) {
-	int soundId;
-
-	if (name[0] == '\0') {
-		return 0;
-	}
-
-	soundId = Sound_FindEffectByName(name);
-	if (soundId == -1) {
-		return 0;
-	}
-
-	while (Sound_StopOldestInstanceByName(g_soundDefs[soundId].name) == 1) {
-	}
-
-	if (g_sound3DEnabled) {
-		g_soundDefs[soundId].buffer3D->lpVtbl->Release(g_soundDefs[soundId].buffer3D);
-	}
-	g_soundDefs[soundId].buffer->lpVtbl->Release(g_soundDefs[soundId].buffer);
-
-	if (soundId >= 0 && soundId < g_soundCount) {
-		int copyIndex = soundId;
-
-		while (copyIndex < g_soundCount - 1) {
-			SoundEffectDef* soundDef = &g_soundDefs[copyIndex];
-
-			soundDef[0] = soundDef[1];
-			++copyIndex;
-		}
-		--g_soundCount;
-		{
-			int activeIndex;
-
-			for (activeIndex = 0; activeIndex < g_maxActiveSounds; ++activeIndex) {
-				if (g_activeSoundInstances[activeIndex].soundId > soundId) {
-					--g_activeSoundInstances[activeIndex].soundId;
-				}
-			}
-		}
-	}
-
-	return 1;
-}
-
 // FUNCTION: XWA 0x4DAAD0
 uint8_t Sound_Shutdown_Sound_Engine(void) {
 	int index;
@@ -331,11 +269,7 @@ uint8_t Sound_Shutdown_Sound_Engine(void) {
 		return 1;
 	}
 
-	index = XWA_SOUND_EFFECT_COUNT - 1;
-	do {
-		Sound_UnloadEffectByName(g_soundDefs[index].name);
-		--index;
-	} while (index >= 0);
+	Sound_UnloadAllEffects();
 
 	if (g_sound3DListener != NULL) {
 		g_sound3DListener->lpVtbl->Release(g_sound3DListener);
@@ -468,14 +402,49 @@ uint8_t Sound_LoadEffect(const char* fileName, const char* name, uint16_t minDis
 }
 
 // FUNCTION: XWA 0x4DAF80
-void Sound_UnloadAllEffects(void) {
+extern __inline void Sound_UnloadAllEffects(void) {
 	int defIndex;
+	int soundId;
+	int index;
+	uint8_t stopped;
 
-	defIndex = XWA_SOUND_EFFECT_COUNT - 1;
-	do {
-		Sound_UnloadEffectByName(g_soundDefs[defIndex].name);
-		--defIndex;
-	} while (defIndex >= 0);
+	for (defIndex = XWA_SOUND_EFFECT_COUNT - 1; defIndex >= 0; --defIndex) {
+		if (g_soundDefs[defIndex].name[0] == '\0') {
+			continue;
+		}
+		soundId = Sound_FindEffectByName(g_soundDefs[defIndex].name);
+		if (soundId == -1) {
+			continue;
+		}
+
+		do {
+			if (g_soundDefs[soundId].name[0] == '\0') {
+				stopped = 0;
+			} else {
+				stopped = Sound_StopOldestInstance(Sound_FindEffectByName(g_soundDefs[soundId].name));
+			}
+		} while (stopped == 1);
+
+		if (g_sound3DEnabled) {
+			g_soundDefs[soundId].buffer3D->lpVtbl->Release(g_soundDefs[soundId].buffer3D);
+		}
+		g_soundDefs[soundId].buffer->lpVtbl->Release(g_soundDefs[soundId].buffer);
+
+		if (soundId >= 0 && soundId < g_soundCount) {
+			for (index = soundId; index < g_soundCount - 1; ++index) {
+				SoundEffectDef* soundDef;
+
+				soundDef = &g_soundDefs[index];
+				soundDef[0] = soundDef[1];
+			}
+			--g_soundCount;
+			for (index = 0; index < g_maxActiveSounds; ++index) {
+				if (g_activeSoundInstances[index].soundId > soundId) {
+					--g_activeSoundInstances[index].soundId;
+				}
+			}
+		}
+	}
 }
 
 // The original also inlines this function in Sound_UnloadAllEffects and Sound_Shutdown_Sound_Engine.

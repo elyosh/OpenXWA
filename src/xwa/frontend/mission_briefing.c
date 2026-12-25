@@ -154,54 +154,6 @@ static __inline void BriefingMap_SetPreviewOrientation(int craftType) {
 	ModelPreview_SetObjectAngleDDegrees((float)angleDeg);
 }
 
-static __inline void BriefingMap_DrawDatapadBeams(FrontendRect* rect, int y, int count) {
-	int i;
-	int width;
-	int16_t x;
-
-	if (count <= 0) {
-		return;
-	}
-
-	width = (int16_t)(rect->right - rect->left - 9);
-	for (i = 0; i < count; ++i) {
-		x = (int16_t)(rand() % width + rect->left + 5);
-		if (g_pilotData.campaignMode) {
-			if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-				FrontendDraw_LineAntialiased(x, (int16_t)y, 616, 338, g_textShadeRamps[3][rand() % 6]);
-			} else {
-				FrontendDraw_LineAntialiased(x, (int16_t)y, 320, 450, g_textShadeRamps[3][rand() % 6]);
-			}
-		} else {
-			FrontendDraw_LineAntialiased(x, (int16_t)y, 358, 443, g_textShadeRamps[3][rand() % 6]);
-		}
-	}
-}
-
-static __inline void BriefingMap_DrawDatapadBeamsFromX(FrontendRect* rect, int x, int count) {
-	int i;
-	int height;
-	int16_t y;
-
-	if (count <= 0) {
-		return;
-	}
-
-	height = (int16_t)(rect->bottom - rect->top - 9);
-	for (i = 0; i < count; ++i) {
-		y = (int16_t)(rand() % height + rect->top + 5);
-		if (g_pilotData.campaignMode) {
-			if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-				FrontendDraw_LineAntialiased((int16_t)x, y, 616, 338, g_textShadeRamps[3][rand() % 6]);
-			} else {
-				FrontendDraw_LineAntialiased((int16_t)x, y, 320, 450, g_textShadeRamps[3][rand() % 6]);
-			}
-		} else {
-			FrontendDraw_LineAntialiased((int16_t)x, y, 358, 443, g_textShadeRamps[3][rand() % 6]);
-		}
-	}
-}
-
 static __inline void BriefingMap_ClearPreviewScratchRect(void* buffer, const FrontendRect* rect) {
 	int row;
 	int rowCount;
@@ -1198,6 +1150,11 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 	int transitionStep;
 	int count;
 	int col;
+	int i;
+	int beamCount;
+	int16_t beamRange;
+	int16_t beamEndX;
+	int16_t beamEndY;
 	unsigned char* previewRow;
 	const char* pageLabel;
 	char* craftModelName;
@@ -1251,7 +1208,20 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 		} else {
 			rect.bottom = outY;
 			FrontendDraw_Line(rect.left + 5, outY, rect.right - 5, outY, g_textShadeRamps[3][7]);
-			BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+			beamCount = rand() % 5 + 7;
+			beamRange = (int16_t)(rect.right - rect.left - 9);
+			for (i = 0; i < beamCount; ++i) {
+				outX = (int16_t)(rand() % beamRange + rect.left + 5);
+				if (g_pilotData.campaignMode) {
+					if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+						FrontendDraw_LineAntialiased(outX, outY, 616, 338, g_textShadeRamps[3][rand() % 6]);
+					} else {
+						FrontendDraw_LineAntialiased(outX, outY, 320, 450, g_textShadeRamps[3][rand() % 6]);
+					}
+				} else {
+					FrontendDraw_LineAntialiased(outX, outY, 358, 443, g_textShadeRamps[3][rand() % 6]);
+				}
+			}
 			if (g_briefingPlaybackActive) {
 				++g_briefingMapRegionTransitionFrame;
 			}
@@ -1311,7 +1281,20 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 		} else {
 			rect.bottom = outY;
 			FrontendDraw_Line(rect.left + 5, outY, rect.right - 5, outY, g_textShadeRamps[3][7]);
-			BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+			beamCount = rand() % 5 + 7;
+			beamRange = (int16_t)(rect.right - rect.left - 9);
+			for (i = 0; i < beamCount; ++i) {
+				outX = (int16_t)(rand() % beamRange + rect.left + 5);
+				if (g_pilotData.campaignMode) {
+					if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+						FrontendDraw_LineAntialiased(outX, outY, 616, 338, g_textShadeRamps[3][rand() % 6]);
+					} else {
+						FrontendDraw_LineAntialiased(outX, outY, 320, 450, g_textShadeRamps[3][rand() % 6]);
+					}
+				} else {
+					FrontendDraw_LineAntialiased(outX, outY, 358, 443, g_textShadeRamps[3][rand() % 6]);
+				}
+			}
 			if (g_briefingPlaybackActive) {
 				++g_briefingMapRegionTransitionFrame;
 			}
@@ -1611,11 +1594,47 @@ int16_t BriefingMap_DrawViewportAndSelection(FrontendRect* viewportRect, Fronten
 				FrontendDraw_RectCopy(&rect, &viewport);
 				outY = (int16_t)(rect.top + g_briefingSelectionRevealRow + 10 * g_briefingSelectionRevealRow);
 				if (outY < rect.bottom) {
-					BriefingMap_DrawDatapadBeams(&rect, outY, rand() % 5 + 7);
+					beamCount = rand() % 5 + 7;
+					beamRange = (int16_t)(rect.right - rect.left - 9);
+					for (i = 0; i < beamCount; ++i) {
+						outX = (int16_t)(rand() % beamRange + rect.left + 5);
+						if (g_pilotData.campaignMode) {
+							if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+								beamEndX = 616;
+								beamEndY = 338;
+							} else {
+								beamEndX = 320;
+								beamEndY = 450;
+							}
+						} else {
+							beamEndX = 358;
+							beamEndY = 443;
+						}
+						FrontendDraw_LineAntialiased(outX, outY, beamEndX, beamEndY,
+													 g_textShadeRamps[3][rand() % 6]);
+					}
 				}
 				outX = (int16_t)(rect.left + 16 * Seed);
 				if (outX < rect.right) {
-					BriefingMap_DrawDatapadBeamsFromX(&rect, outX, rand() % 3 + 5);
+					beamCount = rand() % 3 + 5;
+					beamRange = (int16_t)(rect.bottom - rect.top - 9);
+					for (i = 0; i < beamCount; ++i) {
+						outY = (int16_t)(rand() % beamRange + rect.top + 5);
+						if (g_pilotData.campaignMode) {
+							if (g_frontendMission->header.missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+								beamEndX = 616;
+								beamEndY = 338;
+							} else {
+								beamEndX = 320;
+								beamEndY = 450;
+							}
+						} else {
+							beamEndX = 358;
+							beamEndY = 443;
+						}
+						FrontendDraw_LineAntialiased(outX, outY, beamEndX, beamEndY,
+													 g_textShadeRamps[3][rand() % 6]);
+					}
 				}
 				if (g_briefingPlaybackActive) {
 					++g_briefingSelectionRevealRow;

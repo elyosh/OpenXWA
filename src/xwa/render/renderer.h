@@ -1237,7 +1237,6 @@ int FlightSw_DrawPixel(uint16_t x, uint16_t y, char colorIdx);
 void FlightSw_DrawRadarTargetMarker(void);
 int FlightSw_RestoreRadarTargetMarker(void);
 void FlightSw_DrawLine(int x1, int y1, int x2, int y2, uint8_t colorIdx);
-void Renderer_InitD3DRenderStatePresets(void);
 char std3D_SetMipmapFilter(char filterType);
 int std3D_GetPal8Available(void);
 int16_t Renderer_IsTextureClampSupported(void);

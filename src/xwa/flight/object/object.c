@@ -1249,31 +1249,6 @@ void Object_ClearSlotState(uint32_t objIdx) {
 	}
 }
 
-// FUNCTION: XWA 0x505EB0
-char Object_HasActiveDecoyBeam(uint16_t objIdx) {
-	CraftData* craft;
-
-	if (objIdx == 0xffffu || objIdx >= g_activeRegionCraftObjectSlotEnd) {
-		return 0;
-	}
-
-	if (g_objectTable[objIdx].playerOwnerIdx == -1) {
-		return 0;
-	}
-
-	craft = g_objectTable[objIdx].mobj->pCraft;
-	if (craft == NULL) {
-		return 0;
-	}
-
-	if ((craft->workingSubsystems & 0x100u) == 0 || craft->beamActive == 0 || craft->beamTypeId != 3 ||
-		craft->beamTimer == 0) {
-		return 0;
-	}
-
-	return 1;
-}
-
 // FUNCTION: XWA 0x4050A0
 void MobileObject_SetRandomSpinAxis(int objIdx) {
 	float axisX;

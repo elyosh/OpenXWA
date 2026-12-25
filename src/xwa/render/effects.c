@@ -2256,14 +2256,6 @@ void Particle_ResetPools(void) {
 	g_particleEffectFreeList = g_particleEffectPool;
 }
 
-static __inline ParticleEffect* Particle_TakeNextLink(ParticleEffect** link) {
-	ParticleEffect* next;
-
-	next = *link;
-	*link = NULL;
-	return next;
-}
-
 // FUNCTION: XWA 0x4CC3A0
 ParticleEffect* Particle_AllocEffect(int effectType) {
 	ParticleEffect* effect;
@@ -2279,7 +2271,8 @@ ParticleEffect* Particle_AllocEffect(int effectType) {
 		modernState->point.valid = 0;
 		modernState->pendingEmissionTicks = 0;
 #endif
-		g_particleEffectFreeList = Particle_TakeNextLink(&effect->next);
+		g_particleEffectFreeList = effect->next;
+		effect->next = NULL;
 		++g_particleEffectActiveCount;
 
 		switch (effectType) {

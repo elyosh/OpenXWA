@@ -933,22 +933,6 @@ void ImMixStereoNative(int16_t* src, int srcLen, unsigned int dstLen, int dstFra
 	}
 }
 
-static __inline int16_t ImSwapSigned16(int16_t value) {
-	int16_t result;
-
-#ifndef XWA_MODERN
-	result = _rotr(value, 8);
-#else
-	{
-		uint16_t raw;
-
-		raw = (uint16_t)value;
-		result = (int16_t)((raw >> 8) | (raw << 8));
-	}
-#endif
-	return result;
-}
-
 static __inline int16_t ImSwapSigned16At(const int16_t* value) {
 	int16_t sample;
 
@@ -956,7 +940,7 @@ static __inline int16_t ImSwapSigned16At(const int16_t* value) {
 #ifndef XWA_MODERN
 	return _rotr(sample, 8);
 #else
-	return ImSwapSigned16(sample);
+	return (int16_t)(((uint16_t)sample >> 8) | ((uint16_t)sample << 8));
 #endif
 }
 
@@ -990,7 +974,7 @@ void ImMixMono(int16_t* src, int srcLen, unsigned int dstLen, int dstFrameOff, i
 				int16_t interp;
 
 				sample = ImSwapSigned16At(src);
-				interp = (sample + ImSwapSigned16(src[2])) >> 1;
+				interp = (sample + ImSwapSigned16At(src + 2)) >> 1;
 				*mixer.dst++ += gainL * sample;
 				*mixer.dst++ += gainR * sample;
 				*mixer.dst++ += gainL * interp;

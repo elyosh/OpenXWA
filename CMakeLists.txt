@@ -341,6 +341,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/models/opt_synth.c
     src/xwa_runtime/models/mission_art.c
     src/xwa_runtime/render/hud_target_marker.c
+    src/xwa_runtime/render/render_state_presets.c
     src/xwa_runtime/runtime/flight_pause_task.c
     src/xwa_runtime/runtime/flight_modal.c
     src/xwa_runtime/runtime/flight_task.c

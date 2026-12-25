@@ -7220,7 +7220,10 @@ void Hud_DetermineLockStatus(void) {
 	fsfx_UpdateTargetingTone(0);
 }
 
-static __inline void Hud_UpdateLeftSubsystemLabels(void) {
+/* The exe has this function and the next one only inside Hud_UpdateHUD. Their
+   names come from the error texts "NULL craft data pointer in
+   UpdateRadarLeftLabels()!" and "...UpdateRadarRightLabels()!". */
+static __inline void Hud_UpdateRadarLeftLabels(void) {
 	CraftData* craft;
 
 	craft = Hud_GetCraftPointer();
@@ -7294,7 +7297,7 @@ static __inline void Hud_UpdateLeftSubsystemLabels(void) {
 	HUD_PANE_POP();
 }
 
-static __inline void Hud_UpdateRightSubsystemLabels(void) {
+static __inline void Hud_UpdateRadarRightLabels(void) {
 	CraftData* craft;
 
 	craft = Hud_GetCraftPointer();
@@ -7400,11 +7403,11 @@ int Hud_UpdateHUD(void) {
 						Hud_UpdateHUDText();
 					}
 					if (g_hudElementEnabled[1].enabled) {
-						Hud_UpdateLeftSubsystemLabels();
+						Hud_UpdateRadarLeftLabels();
 						Hud_UpdateShieldPercentLabels();
 					}
 					if (g_hudElementEnabled[2].enabled) {
-						Hud_UpdateRightSubsystemLabels();
+						Hud_UpdateRadarRightLabels();
 					}
 					Hud_UpdateWarheadCnt();
 					if (g_useHardware3D && !g_flightConfPowerVr) {
@@ -14898,52 +14901,13 @@ int msg_BuildTargetDescription(ObjectIndex targetObjIdx, int playerIdx, int emit
 	return g_msgArgTable[3];
 }
 
-static __inline char* msg_appendText(char* outName, const char* text) {
-	char ch;
-
-	ch = *outName;
-	while (ch) {
-		++outName;
-		ch = *outName;
-	}
-	ch = *text;
-	while (ch) {
-		*outName = ch;
-		++outName;
-		++text;
-		ch = *text;
-	}
-	*outName = 0;
-	return outName;
-}
-
-static __inline char* msg_copyText(char* outName, const char* text) {
-	char ch;
-
-	ch = *text;
-	while (ch) {
-		*outName = ch;
-		++outName;
-		++text;
-		ch = *text;
-	}
-	*outName = ch;
-	return outName;
-}
-
-static __inline char* msg_appendChar(char* outName, char ch) {
-	while (*outName) {
-		++outName;
-	}
-	*outName++ = ch;
-	*outName = 0;
-	return outName;
-}
-
 // FUNCTION: XWA 0x4997B0
 void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 	MobileObject* mobj;
 	uint16_t objectType;
+	char* outCursor;
+	const char* text;
+	char ch;
 
 	*outName = 0;
 	mobj = g_objectTable[objIdx].mobj;
@@ -14957,10 +14921,6 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 			craft = mobj->pCraft;
 			flightGroupIdx = g_objectTable[objIdx].flightGroupIdx;
 			if (nameMode == 1) {
-				char* outCursor;
-				const char* text;
-				char ch;
-
 				outCursor = outName;
 				text = g_modelDefs[craft->modelDefIndex].longName;
 				ch = *text;
@@ -14972,10 +14932,6 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 				}
 				*outCursor = 0;
 			} else if (nameMode == 0) {
-				char* outCursor;
-				const char* text;
-				char ch;
-
 				outCursor = outName;
 				text = g_modelDefs[craft->modelDefIndex].shortName;
 				ch = *text;
@@ -14992,22 +14948,62 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 				uint16_t craftNumber;
 
 				if (g_missionFlightGroups[flightGroupIdx].fg.name[0] != 0) {
-					msg_appendChar(outName, ' ');
-					msg_appendText(outName, g_missionFlightGroups[flightGroupIdx].fg.name);
+					outCursor = outName;
+					while (*outCursor) {
+						++outCursor;
+					}
+					*outCursor++ = ' ';
+					*outCursor = 0;
+
+					outCursor = outName;
+					ch = *outCursor;
+					while (ch) {
+						++outCursor;
+						ch = *outCursor;
+					}
+					text = g_missionFlightGroups[flightGroupIdx].fg.name;
+					ch = *text;
+					while (ch) {
+						*outCursor = ch;
+						++outCursor;
+						++text;
+						ch = *text;
+					}
+					*outCursor = 0;
 				}
 				craftNumber = (uint16_t)Hud_MissionFG_GetCraftNumberIfShown(flightGroupIdx, craft);
 				if (craftNumber != 0) {
-					msg_appendChar(outName, ' ');
+					outCursor = outName;
+					while (*outCursor) {
+						++outCursor;
+					}
+					*outCursor++ = ' ';
+					*outCursor = 0;
 					if (craftNumber >= 10) {
 						int tensDigit;
 						int onesDigit;
 
 						tensDigit = craftNumber / 10;
 						onesDigit = craftNumber % 10;
-						msg_appendChar(outName, (char)('0' + tensDigit));
-						msg_appendChar(outName, (char)('0' + onesDigit));
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + tensDigit);
+						*outCursor = 0;
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + onesDigit);
+						*outCursor = 0;
 					} else {
-						msg_appendChar(outName, (char)('0' + craftNumber));
+						outCursor = outName;
+						while (*outCursor) {
+							++outCursor;
+						}
+						*outCursor++ = (char)('0' + craftNumber);
+						*outCursor = 0;
 					}
 				}
 			}
@@ -15015,59 +15011,78 @@ void msg_formatObjectName(uint16_t objIdx, uint16_t nameMode, char* outName) {
 		}
 
 		if (objectType >= OBJ_WarheadTorpedo && objectType <= OBJ_WarheadFlare) {
-			msg_copyText(outName, g_strWarheadNames[objectType - OBJ_WarheadTorpedo]);
+			text = g_strWarheadNames[objectType - OBJ_WarheadTorpedo];
+			ch = *text;
+			while (ch) {
+				*outName = ch;
+				++outName;
+				++text;
+				ch = *text;
+			}
+			*outName = 0;
 			return;
 		}
 		if (objectType >= OBJ_CommSat1 && objectType <= OBJ_NavBuoy2) {
-			msg_copyText(outName, g_strBuoyNames[objectType - OBJ_CommSat1]);
+			text = g_strBuoyNames[objectType - OBJ_CommSat1];
+			ch = *text;
+			while (ch) {
+				*outName = ch;
+				++outName;
+				++text;
+				ch = *text;
+			}
+			*outName = 0;
 			return;
 		}
 		return;
 	}
 
 	if ((nameMode == 1 || nameMode == 0) && objectType - OBJ_CommSat1 < 13) {
-		const char* buoyName;
-		char* outCursor;
-		char ch;
-
-		buoyName = g_strBuoyNames[objectType - OBJ_CommSat1];
+		text = g_strBuoyNames[objectType - OBJ_CommSat1];
 		outCursor = outName;
-		ch = *buoyName;
+		ch = *text;
 		while (ch) {
 			*outCursor = ch;
 			++outCursor;
-			++buoyName;
-			ch = *buoyName;
+			++text;
+			ch = *text;
 		}
 		*outCursor = 0;
 		if (g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name[0] != 0) {
-			ObjectRecord* objectTable;
-			char* appendCursor;
-			const char* text;
-			char appendCh;
-
-			msg_appendChar(outName, ' ');
-			objectTable = g_objectTable;
-			appendCursor = outName;
-			text = g_missionFlightGroups[objectTable[objIdx].flightGroupIdx].fg.name;
-			appendCh = *appendCursor;
-			while (appendCh) {
-				++appendCursor;
-				appendCh = *appendCursor;
+			outCursor = outName;
+			while (*outCursor) {
+				++outCursor;
 			}
-			appendCh = *text;
-			while (appendCh) {
-				*appendCursor = appendCh;
-				++appendCursor;
+			*outCursor++ = ' ';
+			*outCursor = 0;
+			outCursor = outName;
+			text = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name;
+			ch = *outCursor;
+			while (ch) {
+				++outCursor;
+				ch = *outCursor;
+			}
+			ch = *text;
+			while (ch) {
+				*outCursor = ch;
+				++outCursor;
 				++text;
-				appendCh = *text;
+				ch = *text;
 			}
-			*appendCursor = 0;
+			*outCursor = 0;
 		}
 		return;
 	}
 
-	msg_copyText(outName, g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name);
+	text = g_missionFlightGroups[g_objectTable[objIdx].flightGroupIdx].fg.name;
+	ch = *text;
+	while (ch) {
+		*outName = ch;
+		++outName;
+		++text;
+		ch = *text;
+	}
+	*outName = 0;
 }
 
 // FUNCTION: XWA 0x499B00

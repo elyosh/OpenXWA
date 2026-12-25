@@ -1471,164 +1471,6 @@ static __inline void sw3d_UpdateLightSampleAtBoundary(SoftwareLightSample* sampl
 	}
 }
 
-static __inline void sw3d_DrawTexturedShadeSpanKernel(void) {
-	switch (g_sw3dSpanTextureWidthShift) {
-		case 3:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w3_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		case 4:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w4_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		case 5:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w5_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		case 6:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w6_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		case 7:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w7_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		case 8:
-			switch (g_sw3dSpanTextureHeightShift) {
-				case 3:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h3();
-					break;
-				case 4:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h4();
-					break;
-				case 5:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h5();
-					break;
-				case 6:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h6();
-					break;
-				case 7:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h7();
-					break;
-				case 8:
-					sw3d_DrawTexturedShadeSpanKernel_w8_h8();
-					break;
-				default:
-					sw3d_DrawTexturedShadeSpanGeneric();
-					break;
-			}
-			break;
-		default:
-			sw3d_DrawTexturedShadeSpanGeneric();
-			break;
-	}
-}
-
 // FUNCTION: XWA 0x48AE60
 void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 	SceneFace* face;
@@ -1792,7 +1634,161 @@ void sw3d_DrawTexturedShadeSpan(int startX, int endX, float startViewZ) {
 			inverseViewZ = g_sw3dOneFloat / boundaryViewZ;
 		}
 
-		sw3d_DrawTexturedShadeSpanKernel();
+		switch (g_sw3dSpanTextureWidthShift) {
+			case 3:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w3_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			case 4:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w4_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			case 5:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w5_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			case 6:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w6_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			case 7:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w7_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			case 8:
+				switch (g_sw3dSpanTextureHeightShift) {
+					case 3:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h3();
+						break;
+					case 4:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h4();
+						break;
+					case 5:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h5();
+						break;
+					case 6:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h6();
+						break;
+					case 7:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h7();
+						break;
+					case 8:
+						sw3d_DrawTexturedShadeSpanKernel_w8_h8();
+						break;
+					default:
+						sw3d_DrawTexturedShadeSpanGeneric();
+						break;
+				}
+				break;
+			default:
+				sw3d_DrawTexturedShadeSpanGeneric();
+				break;
+		}
 		if (block > endBlock) {
 			break;
 		}

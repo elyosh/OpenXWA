@@ -307,86 +307,6 @@ static __inline int RenderBillboard_ClipScreenAlignedQuad(ProjVertex* vertBuf) {
 	return clippedCount;
 }
 
-static __inline int RenderBillboard_ClipTrailQuad(ProjVertex* vertBuf, int clipNear) {
-	int i;
-
-	if (clipNear) {
-		for (i = 0; i < g_clipCountA; ++i) {
-			g_clipIdxB[i] = g_clipIdxA[i];
-		}
-		g_clipCountB = g_clipCountA;
-
-		g_clipCountA = 0;
-		if (g_clipCountB > 0) {
-			int prevVert;
-
-			prevVert = g_clipIdxB[g_clipCountB - 1];
-			for (i = 0; i < g_clipCountB; ++i) {
-				int curVert;
-
-				curVert = g_clipIdxB[i];
-				RenderClip_ClipPolyNear(prevVert, curVert, vertBuf);
-				prevVert = curVert;
-			}
-		}
-	}
-
-	return RenderBillboard_ClipScreenAlignedQuad(vertBuf);
-}
-
-static __inline void RenderBillboard_EmitClippedTrailQuad(ProjVertex* vertBuf, Std3DTexCacheNode* cacheNode,
-														  ObjectTrailEmitter* trail) {
-	int i;
-	ProjVertex* alphaVert;
-
-	alphaVert = vertBuf;
-	for (i = 0; i < g_clipCountA; ++i) {
-		ProjVertex* vert;
-		float screenY;
-		float texU;
-		float texV;
-		float rhw;
-		float depth;
-		int alpha;
-		uint32_t alphaMask;
-
-		vert = &vertBuf[g_clipIdxA[i]];
-		screenY = vert->sy;
-		texU = vert->tu;
-		texV = vert->tv;
-		rhw = vert->w;
-		g_flightVertexBuffer[g_d3dVertexCount].sx = vert->sx + g_flightVpOriginX;
-		g_flightVertexBuffer[g_d3dVertexCount].sy = screenY + g_flightVpOriginY;
-		depth = rhw * g_depthProjScale / (rhw * g_depthProjScale + g_projScale);
-		if (depth < g_renderMinD3DDepth) {
-			depth = g_renderMinD3DDepth;
-		}
-		if (g_std3DZCmpMode == 2) {
-			depth = g_renderUnitFloat - depth;
-		}
-
-		g_flightVertexBuffer[g_d3dVertexCount].sz = depth;
-		g_flightVertexBuffer[g_d3dVertexCount].rhw = rhw;
-		g_flightVertexBuffer[g_d3dVertexCount].tu = texU;
-		g_flightVertexBuffer[g_d3dVertexCount].tv = texV;
-		alpha = (int)(alphaVert->litColor[0] * g_vertexColorAlphaScale);
-		alphaMask = ((uint32_t)alpha << 24) + 0x00ffffffu;
-		++alphaVert;
-		g_flightVertexBuffer[g_d3dVertexCount].color = trail->argbColor & alphaMask;
-		g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
-		g_clipIdxA[i] = g_d3dVertexCount++;
-	}
-
-	for (i = 2; i < g_clipCountA; ++i) {
-		g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
-		g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[i - 1];
-		g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[i];
-		g_triBuffer[g_d3dIndexCount].texture = cacheNode;
-		g_triBuffer[g_d3dIndexCount].flags = (int)trail->renderFlags;
-		++g_d3dIndexCount;
-	}
-}
-
 static __inline uint32_t RenderBillboard_GetTrailTextureModelKey(const ObjectTrailEmitter* trail) {
 	return trail->textureObjectType;
 }
@@ -1936,6 +1856,7 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 		float nextMinusX;
 		float nextMinusY;
 		int nextBehind;
+		int i;
 
 		if (nextWorld[4] < g_renderUnitFloat) {
 			float nextAge;
@@ -2056,8 +1977,76 @@ void RenderBillboard_DrawObjectTrail(ObjectTrailEmitter* trail) {
 			vertBuf[3].w = nextW;
 			vertBuf[3].extraLayerUVCount = 0;
 
-			if (RenderBillboard_ClipTrailQuad(vertBuf, prevBehind || nextBehind) > 2) {
-				RenderBillboard_EmitClippedTrailQuad(vertBuf, cacheNode, trail);
+			if (prevBehind || nextBehind) {
+				for (i = 0; i < g_clipCountA; ++i) {
+					g_clipIdxB[i] = g_clipIdxA[i];
+				}
+				g_clipCountB = g_clipCountA;
+
+				g_clipCountA = 0;
+				if (g_clipCountB > 0) {
+					int prevVert;
+
+					prevVert = g_clipIdxB[g_clipCountB - 1];
+					for (i = 0; i < g_clipCountB; ++i) {
+						int curVert;
+
+						curVert = g_clipIdxB[i];
+						RenderClip_ClipPolyNear(prevVert, curVert, vertBuf);
+						prevVert = curVert;
+					}
+				}
+			}
+
+			if (RenderBillboard_ClipScreenAlignedQuad(vertBuf) > 2) {
+				ProjVertex* alphaVert;
+
+				alphaVert = vertBuf;
+				for (i = 0; i < g_clipCountA; ++i) {
+					ProjVertex* vert;
+					float screenY;
+					float texU;
+					float texV;
+					float rhw;
+					float depth;
+					int alpha;
+					uint32_t alphaMask;
+
+					vert = &vertBuf[g_clipIdxA[i]];
+					screenY = vert->sy;
+					texU = vert->tu;
+					texV = vert->tv;
+					rhw = vert->w;
+					g_flightVertexBuffer[g_d3dVertexCount].sx = vert->sx + g_flightVpOriginX;
+					g_flightVertexBuffer[g_d3dVertexCount].sy = screenY + g_flightVpOriginY;
+					depth = rhw * g_depthProjScale / (rhw * g_depthProjScale + g_projScale);
+					if (depth < g_renderMinD3DDepth) {
+						depth = g_renderMinD3DDepth;
+					}
+					if (g_std3DZCmpMode == 2) {
+						depth = g_renderUnitFloat - depth;
+					}
+
+					g_flightVertexBuffer[g_d3dVertexCount].sz = depth;
+					g_flightVertexBuffer[g_d3dVertexCount].rhw = rhw;
+					g_flightVertexBuffer[g_d3dVertexCount].tu = texU;
+					g_flightVertexBuffer[g_d3dVertexCount].tv = texV;
+					alpha = (int)(alphaVert->litColor[0] * g_vertexColorAlphaScale);
+					alphaMask = ((uint32_t)alpha << 24) + 0x00ffffffu;
+					++alphaVert;
+					g_flightVertexBuffer[g_d3dVertexCount].color = trail->argbColor & alphaMask;
+					g_flightVertexBuffer[g_d3dVertexCount].specular = 0;
+					g_clipIdxA[i] = g_d3dVertexCount++;
+				}
+
+				for (i = 2; i < g_clipCountA; ++i) {
+					g_triBuffer[g_d3dIndexCount].v0 = g_clipIdxA[0];
+					g_triBuffer[g_d3dIndexCount].v1 = g_clipIdxA[i - 1];
+					g_triBuffer[g_d3dIndexCount].v2 = g_clipIdxA[i];
+					g_triBuffer[g_d3dIndexCount].texture = cacheNode;
+					g_triBuffer[g_d3dIndexCount].flags = (int)trail->renderFlags;
+					++g_d3dIndexCount;
+				}
 			}
 		}
 

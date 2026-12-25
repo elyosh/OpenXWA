@@ -83,11 +83,11 @@ void RenderNonCraftSceneObject(uint16_t objectIndex) {
 			}
 
 			screenX = TRANSFM2_ProjectScreenX(viewX, viewZ);
-			if (Xwa_IsProjectedCoordSigned16(screenX)) {
+			if ((int)(screenX & 0xffff0000) <= 0 && (int)(screenX & 0xffff0000) >= -0x10000) {
 				int screenY;
 
 				screenY = TRANSFM2_ProjectScreenY(viewY, viewZ);
-				if (Xwa_IsProjectedCoordSigned16(screenY)) {
+				if ((int)(screenY & 0xffff0000) <= 0 && (int)(screenY & 0xffff0000) >= -0x10000) {
 					int16_t queuedScreenX;
 					int16_t queuedScreenY;
 

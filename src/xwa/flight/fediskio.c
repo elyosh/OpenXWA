@@ -1768,12 +1768,202 @@ void FeDiskIo_FreeModelResources(void) {
 	Mission_FreeOverrideStringHandles();
 }
 
-static __inline void PilotData_AddCommonStats(int statType, int score, int bonusScoreTenths,
-											  unsigned int numFlightGroups) {
-	uint16_t* flightGroupKills;
-	unsigned int fgIdx;
-	unsigned int ratingIdx;
-	unsigned int aiRatingIdx;
+static __inline void PilotData_SetAward(PilotMission* mission, unsigned int award, int awardSet) {
+	unsigned int oldAward;
+
+	oldAward = mission->awardId;
+	if (award == 0) {
+		if (oldAward == 6) {
+			mission->awardId = 0;
+			if (awardSet == 1) {
+				if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+				}
+			} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+			}
+		}
+		return;
+	}
+	if (oldAward != 0 && award >= oldAward) {
+		return;
+	}
+	if (oldAward != 0) {
+		if (awardSet == 1) {
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1];
+			}
+		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1] !=
+				   0) {
+			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1];
+		}
+	}
+	mission->awardId = award;
+	if (awardSet == 1) {
+		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+	} else {
+		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+	}
+}
+
+static __inline void PilotData_SetMultiplayerAward(PilotMission* mission, unsigned int award, int awardSet) {
+	unsigned int oldAward;
+
+	oldAward = mission->awardId;
+	if (award != 0) {
+		if (award < oldAward || oldAward == 0) {
+			if (oldAward == 6) {
+				if (awardSet == 1) {
+					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+					}
+				} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+				}
+			}
+			mission->awardId = award;
+		}
+		if (award != 6 || mission->awardId == 0) {
+			if (awardSet == 1) {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
+			} else {
+				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
+			}
+		}
+	} else if (oldAward == 6) {
+		mission->awardId = 0;
+		if (awardSet == 1) {
+			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
+				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
+			}
+		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
+			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
+		}
+	}
+}
+
+// FUNCTION: XWA 0x42E750
+int16_t FeDiskIo_CommitFlightResults(void) {
+	uint8_t activeTeamFgCount[10];
+	unsigned int connectedHumans;
+	unsigned int activeTeamCount;
+	unsigned int numFlightGroups;
+	int campaignMode;
+	unsigned int missionCategory;
+	int statType;
+	int score;
+	int bonusScoreTenths;
+	int localPlayerIff;
+	int campaignModeZero;
+	int award;
+	int placement;
+	int margin;
+	uint8_t status1;
+	uint8_t missionType;
+	unsigned idx;
+	int currentPromo;
+	int threshold;
+	unsigned int pilotRating;
+	int i;
+
+	g_pilotData.tacOfficerAnnounceNewRank = 0;
+	g_pilotData.familyNewMedal = 0;
+	connectedHumans = 0;
+	for (idx = 0; idx < XWA_PLAYER_COUNT; ++idx) {
+		if (g_players[idx].network.directPlayId != 0) {
+			++connectedHumans;
+		}
+	}
+
+	memset(activeTeamFgCount, 0, sizeof(activeTeamFgCount));
+	numFlightGroups = g_missionHeader.numFlightGroups;
+	for (idx = 0; idx < numFlightGroups; ++idx) {
+		if (g_missionFlightGroups[idx].fg.playerNumber != 0 && g_missionFgStats[idx].hasArrived) {
+			++activeTeamFgCount[g_missionFlightGroups[idx].fg.team];
+		}
+	}
+
+	activeTeamCount = 0;
+	for (idx = 0; idx < 10; ++idx) {
+		if (activeTeamFgCount[idx] != 0) {
+			++activeTeamCount;
+		}
+	}
+
+	campaignMode = g_pilotData.campaignMode;
+	campaignModeZero = campaignMode == 0;
+	missionType = g_missionHeader.body.missionType;
+	if (missionType == XWA_MISSION_TYPE_SIMULATOR_1) {
+		return 0;
+	}
+	if (missionType == XWA_MISSION_TYPE_JUNKYARD || missionType == XWA_MISSION_TYPE_SIMULATOR_2) {
+		missionCategory = 3;
+		statType = 2;
+	} else if (missionType == XWA_MISSION_TYPE_ALLIANCE_CAMPAIGN ||
+			   missionType == XWA_MISSION_TYPE_DEATH_STAR) {
+		missionCategory = 0;
+		statType = campaignMode != 0 ? 0 : 2;
+	} else if (missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
+		missionCategory = 1;
+		statType = campaignMode != 0 ? 1 : 2;
+	} else if (missionType == XWA_MISSION_TYPE_QUICK_START) {
+		missionCategory = 4;
+		statType = 2;
+	} else if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
+		missionCategory = 6;
+		statType = 2;
+	} else {
+		int imperialPlayers;
+		int rebelPlayers;
+		unsigned fgIdx;
+
+		missionCategory = 5;
+		statType = 2;
+		imperialPlayers = 0;
+		rebelPlayers = 0;
+		for (fgIdx = 0; fgIdx < (unsigned)numFlightGroups; ++fgIdx) {
+			if (g_missionFlightGroups[fgIdx].fg.playerNumber != 0 &&
+				g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) {
+				if (g_missionFlightGroups[fgIdx].fg.team == 0) {
+					++rebelPlayers;
+				} else if (g_missionFlightGroups[fgIdx].fg.team == 1) {
+					++imperialPlayers;
+				}
+			}
+		}
+		if (connectedHumans == 1) {
+			if (imperialPlayers == 0) {
+				if (g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] != 1) {
+					g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_SECONDARY] = 1;
+					g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] = 1;
+				}
+			} else if (rebelPlayers == 0 &&
+					   g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] != 1) {
+				g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_SECONDARY] = 1;
+				g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] = 1;
+			}
+		}
+	}
+
+	memset(&g_pilotData.objectStats, 0, sizeof(g_pilotData.objectStats));
+
+	localPlayerIff = (uint16_t)g_players[g_localPlayer].playerIff;
+	score = g_players[g_localPlayer].missionStats.missionScore;
+	bonusScoreTenths = g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
+					   g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][localPlayerIff];
+	if (bonusScoreTenths < 0) {
+		bonusScoreTenths = 0;
+	}
+
+	status1 = g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1;
+	if (status1 == 20 ||
+		g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status2 == 20) {
+		score = score / 20;
+		bonusScoreTenths = 0;
+	} else if (status1 == 21) {
+		score = score / 10;
+		bonusScoreTenths = 0;
+	}
 
 	g_pilotData.objectStats.totalScorePerMT[0] = bonusScoreTenths;
 	++g_pilotData.totalMissionsPlayedCount;
@@ -1785,48 +1975,38 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 		  .stats.totalMissionsPlayedPerMT[g_pilotData.missionDirectoryId];
 	++g_pilotData.mainStats.totalMissionsPlayedPerMT[g_pilotData.missionDirectoryId];
 
-	if (numFlightGroups != 0) {
-		flightGroupKills = g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup;
-		for (fgIdx = 0; fgIdx < numFlightGroups; ++fgIdx) {
-			unsigned int craftType;
+	for (idx = 0; idx < numFlightGroups; ++idx) {
+		unsigned int craftType;
 
-			craftType = g_missionFlightGroups[fgIdx].fg.craftType;
-			if (craftType >= 512) {
-				++flightGroupKills;
-				continue;
-			}
-			{
-				enum {
-					FlightGroupKillStatCount = sizeof(g_players[0].perMissionKills.killsFullOnFlightGroup) /
-											   sizeof(g_players[0].perMissionKills.killsFullOnFlightGroup[0])
-				};
-				uint16_t fullKills;
-
-				fullKills = flightGroupKills[0];
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.totalKillsPerMT[statType] +=
-					fullKills;
-				g_pilotData.mainStats.totalKillsPerMT[statType] += fullKills;
-				g_pilotData.objectStats.totalKillsPerMT[0] += fullKills;
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsPerCraftPerMT[statType][craftType] += fullKills;
-				g_pilotData.mainStats.killsPerCraftPerMT[statType][craftType] += fullKills;
-				g_pilotData.objectStats.killsPerCraftPerMT[0][craftType] += fullKills;
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsSharedPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.mainStats.killsSharedPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.objectStats.killsSharedPerCraftPerMT[0][craftType] +=
-					flightGroupKills[FlightGroupKillStatCount];
-				g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-					.stats.killsAssistsPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-				g_pilotData.mainStats.killsAssistsPerCraftPerMT[statType][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-				g_pilotData.objectStats.killsAssistsPerCraftPerMT[0][craftType] +=
-					flightGroupKills[2 * FlightGroupKillStatCount];
-			}
-			++flightGroupKills;
+		craftType = g_missionFlightGroups[idx].fg.craftType;
+		if (craftType < 512) {
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.totalKillsPerMT[statType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.mainStats.totalKillsPerMT[statType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.objectStats.totalKillsPerMT[0] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.mainStats.killsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.objectStats.killsPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsFullOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsSharedPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.mainStats.killsSharedPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.objectStats.killsSharedPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsSharedOnFlightGroup[idx];
+			g_pilotData.factionStatistics[g_pilotData.currentFactionId]
+				.stats.killsAssistsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
+			g_pilotData.mainStats.killsAssistsPerCraftPerMT[statType][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
+			g_pilotData.objectStats.killsAssistsPerCraftPerMT[0][craftType] +=
+				g_players[g_localPlayer].perMissionKills.killsAssistOnFlightGroup[idx];
 		}
 	}
 
@@ -1837,59 +2017,59 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 	g_pilotData.objectStats.totalFriendliesKilledPerMT[0] +=
 		g_players[g_localPlayer].perMissionKills.friendliesKilled;
 
-	for (ratingIdx = 0; ratingIdx < 25; ++ratingIdx) {
+	for (idx = 0; idx < 25; ++idx) {
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsFullOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsFullOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsFullOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[ratingIdx];
+			.stats.killsFullOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
+		g_pilotData.mainStats.killsFullOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
+		g_pilotData.objectStats.killsFullOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsSharedOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsSharedOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsSharedOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[ratingIdx];
+			.stats.killsSharedOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
+		g_pilotData.mainStats.killsSharedOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
+		g_pilotData.objectStats.killsSharedOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsAssistOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killsAssistOnPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killsAssistOnPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[ratingIdx];
+			.stats.killsAssistOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
+		g_pilotData.mainStats.killsAssistOnPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
+		g_pilotData.objectStats.killsAssistOnPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnPlayerRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killedByPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
-		g_pilotData.mainStats.killedByPlayerRatingPerMT[statType][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
-		g_pilotData.objectStats.killedByPlayerRatingPerMT[0][ratingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[ratingIdx];
+			.stats.killedByPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
+		g_pilotData.mainStats.killedByPlayerRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
+		g_pilotData.objectStats.killedByPlayerRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killedByPlayerRating[idx];
 	}
 
-	for (aiRatingIdx = 0; aiRatingIdx < 6; ++aiRatingIdx) {
+	for (idx = 0; idx < 6; ++idx) {
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsFullOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsFullOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsFullOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[aiRatingIdx];
+			.stats.killsFullOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
+		g_pilotData.mainStats.killsFullOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
+		g_pilotData.objectStats.killsFullOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsFullOnAiRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsSharedOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsSharedOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsSharedOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[aiRatingIdx];
+			.stats.killsSharedOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
+		g_pilotData.mainStats.killsSharedOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
+		g_pilotData.objectStats.killsSharedOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsSharedOnAiRating[idx];
 		g_pilotData.factionStatistics[g_pilotData.currentFactionId]
-			.stats.killsAssistOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
-		g_pilotData.mainStats.killsAssistOnAIRatingPerMT[statType][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
-		g_pilotData.objectStats.killsAssistOnAIRatingPerMT[0][aiRatingIdx] +=
-			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[aiRatingIdx];
+			.stats.killsAssistOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
+		g_pilotData.mainStats.killsAssistOnAIRatingPerMT[statType][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
+		g_pilotData.objectStats.killsAssistOnAIRatingPerMT[0][idx] +=
+			g_players[g_localPlayer].perMissionKills.killsAssistOnAiRating[idx];
 	}
 
 	g_pilotData.factionStatistics[g_pilotData.currentFactionId].stats.killedByAIRatingPerMT[statType][0] +=
@@ -1958,12 +2138,6 @@ static __inline void PilotData_AddCommonStats(int statType, int score, int bonus
 	sprintf(Buffer, "Promo points: %d    Worse Promo points: %d\n",
 			g_players[g_localPlayer].missionStats.ratingPromoPoints,
 			g_players[g_localPlayer].missionStats.worseRatingPromoPoints);
-}
-
-static __inline void PilotData_UpdatePromotion(unsigned int missionCategory) {
-	int currentPromo;
-	int threshold;
-	unsigned int pilotRating;
 
 	g_pilotData.newPromotion = 0;
 
@@ -2116,204 +2290,7 @@ static __inline void PilotData_UpdatePromotion(unsigned int missionCategory) {
 			}
 		}
 	}
-}
 
-static __inline void PilotData_SetAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award == 0) {
-		if (oldAward == 6) {
-			mission->awardId = 0;
-			if (awardSet == 1) {
-				if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-				}
-			} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-			}
-		}
-		return;
-	}
-	if (oldAward != 0 && award >= oldAward) {
-		return;
-	}
-	if (oldAward != 0) {
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[oldAward - 1];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1] !=
-				   0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[oldAward - 1];
-		}
-	}
-	mission->awardId = award;
-	if (awardSet == 1) {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-	} else {
-		++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-	}
-}
-
-static __inline void PilotData_SetMultiplayerAward(PilotMission* mission, unsigned int award, int awardSet) {
-	unsigned int oldAward;
-
-	oldAward = mission->awardId;
-	if (award != 0) {
-		if (award < oldAward || oldAward == 0) {
-			if (oldAward == 6) {
-				if (awardSet == 1) {
-					if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-						--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-					}
-				} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-					--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-				}
-			}
-			mission->awardId = award;
-		}
-		if (award != 6 || mission->awardId == 0) {
-			if (awardSet == 1) {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[award - 1];
-			} else {
-				++g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[award - 1];
-			}
-		}
-	} else if (oldAward == 6) {
-		mission->awardId = 0;
-		if (awardSet == 1) {
-			if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5] != 0) {
-				--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount1[5];
-			}
-		} else if (g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5] != 0) {
-			--g_pilotData.factionStatistics[g_pilotData.currentFactionId].awardsCount2[5];
-		}
-	}
-}
-
-// FUNCTION: XWA 0x42E750
-int16_t FeDiskIo_CommitFlightResults(void) {
-	uint8_t activeTeamFgCount[10];
-	unsigned int connectedHumans;
-	unsigned int activeTeamCount;
-	unsigned int numFlightGroups;
-	int campaignMode;
-	unsigned int missionCategory;
-	int statType;
-	int score;
-	int bonusScoreTenths;
-	int localPlayerIff;
-	int campaignModeZero;
-	int award;
-	int placement;
-	int margin;
-	uint8_t status1;
-	uint8_t missionType;
-	unsigned idx;
-	int i;
-
-	g_pilotData.tacOfficerAnnounceNewRank = 0;
-	g_pilotData.familyNewMedal = 0;
-	connectedHumans = 0;
-	for (idx = 0; idx < XWA_PLAYER_COUNT; ++idx) {
-		if (g_players[idx].network.directPlayId != 0) {
-			++connectedHumans;
-		}
-	}
-
-	memset(activeTeamFgCount, 0, sizeof(activeTeamFgCount));
-	numFlightGroups = g_missionHeader.numFlightGroups;
-	for (idx = 0; idx < numFlightGroups; ++idx) {
-		if (g_missionFlightGroups[idx].fg.playerNumber != 0 && g_missionFgStats[idx].hasArrived) {
-			++activeTeamFgCount[g_missionFlightGroups[idx].fg.team];
-		}
-	}
-
-	activeTeamCount = 0;
-	for (idx = 0; idx < 10; ++idx) {
-		if (activeTeamFgCount[idx] != 0) {
-			++activeTeamCount;
-		}
-	}
-
-	campaignMode = g_pilotData.campaignMode;
-	campaignModeZero = campaignMode == 0;
-	missionType = g_missionHeader.body.missionType;
-	if (missionType == XWA_MISSION_TYPE_SIMULATOR_1) {
-		return 0;
-	}
-	if (missionType == XWA_MISSION_TYPE_JUNKYARD || missionType == XWA_MISSION_TYPE_SIMULATOR_2) {
-		missionCategory = 3;
-		statType = 2;
-	} else if (missionType == XWA_MISSION_TYPE_ALLIANCE_CAMPAIGN ||
-			   missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-		missionCategory = 0;
-		statType = campaignMode != 0 ? 0 : 2;
-	} else if (missionType == XWA_MISSION_TYPE_FAMILY_CAMPAIGN) {
-		missionCategory = 1;
-		statType = campaignMode != 0 ? 1 : 2;
-	} else if (missionType == XWA_MISSION_TYPE_QUICK_START) {
-		missionCategory = 4;
-		statType = 2;
-	} else if (missionType == XWA_MISSION_TYPE_SKIRMISH) {
-		missionCategory = 6;
-		statType = 2;
-	} else {
-		int imperialPlayers;
-		int rebelPlayers;
-		unsigned fgIdx;
-
-		missionCategory = 5;
-		statType = 2;
-		imperialPlayers = 0;
-		rebelPlayers = 0;
-		for (fgIdx = 0; fgIdx < (unsigned)numFlightGroups; ++fgIdx) {
-			if (g_missionFlightGroups[fgIdx].fg.playerNumber != 0 &&
-				g_missionFlightGroups[fgIdx].playerOwnerIdx != -1) {
-				if (g_missionFlightGroups[fgIdx].fg.team == 0) {
-					++rebelPlayers;
-				} else if (g_missionFlightGroups[fgIdx].fg.team == 1) {
-					++imperialPlayers;
-				}
-			}
-		}
-		if (connectedHumans == 1) {
-			if (imperialPlayers == 0) {
-				if (g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] != 1) {
-					g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_SECONDARY] = 1;
-					g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] = 1;
-				}
-			} else if (rebelPlayers == 0 &&
-					   g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_PRIMARY] != 1) {
-				g_missionFlightRuntimeState.teamGoalStatus[1][TEAM_GOAL_SECONDARY] = 1;
-				g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] = 1;
-			}
-		}
-	}
-
-	memset(&g_pilotData.objectStats, 0, sizeof(g_pilotData.objectStats));
-
-	localPlayerIff = (uint16_t)g_players[g_localPlayer].playerIff;
-	score = g_players[g_localPlayer].missionStats.missionScore;
-	bonusScoreTenths = g_players[g_localPlayer].missionStats.missionBonusScoreTenths +
-					   g_missionFlightRuntimeState.teamScores[TEAM_SCORE_BONUS_TENTHS][localPlayerIff];
-	if (bonusScoreTenths < 0) {
-		bonusScoreTenths = 0;
-	}
-
-	status1 = g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status1;
-	if (status1 == 20 ||
-		g_missionFlightGroups[g_players[g_localPlayer].boundFlightGroupIdx].fg.status2 == 20) {
-		score = score / 20;
-		bonusScoreTenths = 0;
-	} else if (status1 == 21) {
-		score = score / 10;
-		bonusScoreTenths = 0;
-	}
-
-	PilotData_AddCommonStats(statType, score, bonusScoreTenths, numFlightGroups);
-	PilotData_UpdatePromotion(missionCategory);
 	{
 		unsigned int playerIdx;
 		unsigned int fgIdx;

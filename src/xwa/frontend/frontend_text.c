@@ -182,10 +182,6 @@ int g_textFieldColor;
 // GLOBAL: XWA 0x7833EC
 int g_textFieldColorInitialized;
 
-static int FrontendText_IsEditableTextChar(unsigned char ch) {
-	return isalpha(ch) || isdigit(ch) || ispunct(ch);
-}
-
 // FUNCTION: XWA 0x5580A0
 int FrontendText_ResetGlyphScratchBuffer(int frames) {
 	memset(g_frontState.glyphScratchBuffer, 0, sizeof(g_frontState.glyphScratchBuffer));
@@ -1585,7 +1581,7 @@ int FrontendText_DrawEditableField(FrontendRect* rect, char* text, int maxChars,
 				Keyboard_DiscardChar();
 			}
 
-			if (FrontendText_IsEditableTextChar(ch) || ch == ' ') {
+			if (isprint(ch) || ch == ' ') {
 				if (g_textFieldLength < maxChars - 1) {
 					text[g_textFieldLength] = (char)ch;
 					++g_textFieldLength;

@@ -1537,18 +1537,11 @@ int std3D_GetPal8Available(void) { return g_bPal8Available; }
 #pragma intrinsic(memcpy, memset)
 #endif
 
-static inline int16_t Renderer_GetTextureClampSupported(int16_t defaultValue) {
-	if (g_useHardware3D && g_pStd3DCurDevice) {
-		return g_pStd3DCurDevice->caps.bClampSupported;
-	}
-	return defaultValue;
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("g", on)
 #endif
 // FUNCTION: XWA 0x4531B0
-int16_t Renderer_IsTextureClampSupported(void) {
+extern __inline int16_t Renderer_IsTextureClampSupported(void) {
 	if (g_useHardware3D && g_pStd3DCurDevice) {
 		return g_pStd3DCurDevice->caps.bClampSupported;
 	}
@@ -1558,24 +1551,6 @@ int16_t Renderer_IsTextureClampSupported(void) {
 #pragma optimize("g", off)
 #endif
 
-static inline void Renderer_BuildD3DRenderStatePresets(void) {
-	int filterFlags = g_bilinearEnabled ? 0x180 : 0;
-
-	g_d3dRenderStatePreset0_unused = g_d3dRenderStateDefaultFlags[0] + filterFlags;
-	g_d3dRenderStateUntexturedFace = g_d3dRenderStateDefaultFlags[1] + filterFlags;
-	g_d3dRenderStateDeferredAlphaMesh = g_d3dRenderStateDefaultFlags[2] + filterFlags;
-	g_d3dRenderStateTexturedMesh = g_d3dRenderStateDefaultFlags[3] + filterFlags;
-	g_d3dRenderStateMeshPass2 = g_d3dRenderStateDefaultFlags[4] + filterFlags;
-	g_d3dRenderStateMultiTextureMesh = g_d3dRenderStateDefaultFlags[5] + filterFlags;
-	g_d3dRenderStateGlowQuad = g_d3dRenderStateDefaultFlags[6] + filterFlags;
-	g_d3dRenderStatePreset7_unused = g_d3dRenderStateDefaultFlags[7];
-}
-
-void Renderer_InitD3DRenderStatePresets(void) {
-	/* The modern renderer uses the same presets without opening a Direct3D device. */
-	Renderer_BuildD3DRenderStatePresets();
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("g", on)
 #endif
@@ -1584,6 +1559,7 @@ void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurfa
 	Std3DDeviceCaps deviceCaps;
 	unsigned int deviceIdx;
 	int startupResult;
+	int filterFlags;
 	const int16_t enabled = 1;
 
 	std3D_BuildRenderTargetDesc(width, height, g_surfacePitch);
@@ -1602,7 +1578,15 @@ void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurfa
 	memcpy(&deviceCaps, &g_std3DDevices[deviceIdx].caps, sizeof(deviceCaps));
 
 	if (deviceCaps.bHasZBuffer && deviceCaps.bTexturePerspective && deviceCaps.bHardware) {
-		Renderer_BuildD3DRenderStatePresets();
+		filterFlags = g_bilinearEnabled ? 0x180 : 0;
+		g_d3dRenderStatePreset0_unused = g_d3dRenderStateDefaultFlags[0] + filterFlags;
+		g_d3dRenderStateUntexturedFace = g_d3dRenderStateDefaultFlags[1] + filterFlags;
+		g_d3dRenderStateDeferredAlphaMesh = g_d3dRenderStateDefaultFlags[2] + filterFlags;
+		g_d3dRenderStateTexturedMesh = g_d3dRenderStateDefaultFlags[3] + filterFlags;
+		g_d3dRenderStateMeshPass2 = g_d3dRenderStateDefaultFlags[4] + filterFlags;
+		g_d3dRenderStateMultiTextureMesh = g_d3dRenderStateDefaultFlags[5] + filterFlags;
+		g_d3dRenderStateGlowQuad = g_d3dRenderStateDefaultFlags[6] + filterFlags;
+		g_d3dRenderStatePreset7_unused = g_d3dRenderStateDefaultFlags[7];
 
 		if (std3D_CreateDevice(deviceIdx, enabled)) {
 			if (!std3D_GetZBufferSurface()) {
@@ -1616,7 +1600,7 @@ void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurfa
 				std3D_Close(0);
 			} else {
 				g_hwMipmapFilter = std3D_SetMipmapFilter(g_hwMipmapFilter);
-				if (!Renderer_GetTextureClampSupported(enabled) ||
+				if (!Renderer_IsTextureClampSupported() ||
 					(g_hitEffectsEnabled = enabled,
 					 !g_gameConfig.hitEffects[g_flightPlayerCount > enabled])) {
 					g_hitEffectsEnabled = 0;

@@ -4183,14 +4183,6 @@ int Yard_IsObjectTypeVisibleForCurrentCourseState(ObjectTypeId objectType) {
 	return false;
 }
 
-static __inline int Yard_AbsObjectIndexDelta(unsigned int leftObjIdx, unsigned int rightObjIdx) {
-#ifdef XWA_MODERN
-	return abs((int)(leftObjIdx - rightObjIdx));
-#else
-	return abs((int)(leftObjIdx - rightObjIdx));
-#endif
-}
-
 // FUNCTION: XWA 0x5174F0
 int Yard_ShouldRenderChallengeObject(unsigned int objectIdx) {
 	uint16_t objectType;
@@ -4340,12 +4332,12 @@ int Yard_ShouldRenderChallengeObject(unsigned int objectIdx) {
 				case OBJ_SRTubeLH:
 				case OBJ_SRTubeRH:
 					if (g_gameConfig.yardLod[playerCount > 1] < 0x0au) {
-						if (Yard_AbsObjectIndexDelta(objectIdx, collisionObjIdx) >
+						if (abs((int)(objectIdx - collisionObjIdx)) >
 							g_gameConfig.yardLod[playerCount > 1] / 3 + 4) {
 							return false;
 						}
 					} else {
-						if (Yard_AbsObjectIndexDelta(objectIdx, collisionObjIdx) > 8) {
+						if (abs((int)(objectIdx - collisionObjIdx)) > 8) {
 							return false;
 						}
 					}

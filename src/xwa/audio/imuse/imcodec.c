@@ -869,16 +869,6 @@ void ImVimaResetState(ImVimaState* state) {
 	state->predictor[0] = 0;
 }
 
-static int ImVimaEncodeSample(const int16_t* sample, int nativeEndian) {
-	uint16_t raw;
-
-	raw = (uint16_t)*sample;
-	if (nativeEndian) {
-		return (int)(int16_t)raw;
-	}
-	return (int)((raw >> 8) | ((raw & 0xff) << 8));
-}
-
 // FUNCTION: XWA 0x589886
 unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* samples,
 							   unsigned int sampleCount, unsigned int channelCount, int nativeEndian,
@@ -888,7 +878,7 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 	uint16_t bitBuffer;
 	unsigned int channel;
 	unsigned int i;
-	const int16_t* samplePtr;
+	uint16_t* samplePtr;
 	int stepIndex;
 	int predictor;
 	int diff;
@@ -900,7 +890,6 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 	int bitsLeft;
 	int mask;
 	int delta;
-	int sample;
 	int adjust;
 	unsigned char freeBits;
 
@@ -916,17 +905,20 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 	}
 
 	for (channel = 0; channel < channelCount; ++channel) {
-		samplePtr = samples + channel;
+		samplePtr = (uint16_t*)samples + channel;
 		stepIndex = state->stepIndex[channel];
 		predictor = state->predictor[channel];
 
-		for (i = 0; i < sampleCount; ++i) {
+		for (i = 0; i < sampleCount; ++i, samplePtr += channelCount) {
 			diff = 0;
 			code = 0;
 			sign = 0;
 			step = g_vimaStepTable[stepIndex];
-			sample = ImVimaEncodeSample(samplePtr, nativeEndian);
-			delta = sample - predictor;
+			if (nativeEndian) {
+				delta = *(int16_t*)samplePtr - predictor;
+			} else {
+				delta = (((*samplePtr & 0xff) << 8) | (*samplePtr >> 8)) - predictor;
+			}
 			stepBits = g_vimaCodeBits[stepIndex];
 			bitsLeft = stepBits - 1;
 			mask = 1 << bitsLeft;
@@ -962,7 +954,8 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 			}
 
 			if ((unsigned char)code == codeMask) {
-				predictor = sample;
+				predictor =
+					nativeEndian ? *(int16_t*)samplePtr : (((*samplePtr & 0xff) << 8) | (*samplePtr >> 8));
 				bitBuffer = (uint16_t)((bitBuffer << 8) | (((unsigned int)predictor >> 8) & 0xff));
 				*out++ = (unsigned char)(bitBuffer >> (bitCount & 7));
 				bitBuffer = (uint16_t)((bitBuffer << 8) | (predictor & 0xff));
@@ -984,7 +977,6 @@ unsigned int ImVimaEncodeBlock(ImVimaState* state, unsigned char* dst, int16_t* 
 			if (stepIndex > 88) {
 				stepIndex = 88;
 			}
-			samplePtr += channelCount;
 		}
 
 		state->stepIndex[channel] = (char)stepIndex;
