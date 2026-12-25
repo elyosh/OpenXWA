@@ -1000,7 +1000,7 @@ typedef struct CraftFileNames {
 	size_t count;
 } CraftFileNames;
 
-static int CraftDefinitions_CollectFile(void* userdata, const XwaFileEntry* entry) {
+static int CraftDefinitions_CollectFile(void* userdata, const AeronVfsEntry* entry) {
 	CraftFileNames* list = (CraftFileNames*)userdata;
 	char** grown;
 

@@ -34,11 +34,39 @@ typedef struct SYSTEMTIME {
 	uint16_t wMilliseconds;
 } SYSTEMTIME;
 
+typedef struct WIN32_FIND_DATAA {
+	uint32_t dwFileAttributes;
+	uint32_t ftCreationTime[2];
+	uint32_t ftLastAccessTime[2];
+	uint32_t ftLastWriteTime[2];
+	uint32_t nFileSizeHigh;
+	uint32_t nFileSizeLow;
+	uint32_t dwReserved0;
+	uint32_t dwReserved1;
+	char cFileName[260];
+	char cAlternateFileName[14];
+} WIN32_FIND_DATAA;
+
+#define DRIVE_CDROM 5
+#define HKEY_LOCAL_MACHINE ((void*)0x80000002)
+#define INVALID_HANDLE_VALUE ((void*)-1)
+#define KEY_READ 0x20019
+
+__declspec(dllimport) int __stdcall FindClose(void* findHandle);
+__declspec(dllimport) void* __stdcall FindFirstFileA(const char* fileName, WIN32_FIND_DATAA* findData);
+__declspec(dllimport) int __stdcall FindNextFileA(void* findHandle, WIN32_FIND_DATAA* findData);
+__declspec(dllimport) unsigned int __stdcall GetDriveTypeA(const char* rootPath);
+__declspec(dllimport) unsigned int __stdcall GetLogicalDriveStringsA(unsigned int size, char* buffer);
 __declspec(dllimport) void __stdcall GetLocalTime(SYSTEMTIME* systemTime);
 __declspec(dllimport) void __stdcall GlobalMemoryStatus(MEMORYSTATUS* status);
 __declspec(dllimport) int __stdcall MessageBoxA(void* hwnd, const char* text, const char* caption,
 												unsigned int type);
 __declspec(dllimport) void __stdcall OutputDebugStringA(const char* outputString);
+__declspec(dllimport) int __stdcall RegCloseKey(void* key);
+__declspec(dllimport) int __stdcall RegOpenKeyExA(void* key, const char* subKey, unsigned int options,
+												  unsigned int access, void** outKey);
+__declspec(dllimport) int __stdcall RegQueryValueExA(void* key, const char* valueName, void* reserved,
+													 unsigned int* type, char* data, unsigned int* dataSize);
 __declspec(dllimport) int __stdcall SetCursorPos(int x, int y);
 __declspec(dllimport) int __stdcall VirtualProtect(void* address, unsigned int size, unsigned int newProtect,
 												   uint32_t* oldProtect);

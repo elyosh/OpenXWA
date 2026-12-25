@@ -6789,11 +6789,7 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 #endif
 					Film_WriteBytesBuffered(&loopIdx, sizeof(loopIdx));
 					while (1) {
-#ifdef XWA_MODERN
 						bytesRead = File_ReadPartial(missionFile, buffer, sizeof(buffer));
-#else
-						bytesRead = fread(buffer, 1u, sizeof(buffer), missionFile);
-#endif
 						loopIdx = (uint32_t)Film_WriteBytesBuffered(buffer, bytesRead);
 						if (bytesRead != sizeof(buffer)) {
 							break;
@@ -11638,7 +11634,7 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 #ifdef XWA_MODERN
 						g_filmFile = File_Open(AERON_VFS_ROOT_USER, "film\\tempfilm.tmp", "wb");
 #else
-						g_filmFile = (AeronFile*)fopen("film\\tempfilm.tmp", "wb");
+						g_filmFile = fopen("film\\tempfilm.tmp", "wb");
 #endif
 						if (g_filmFile == NULL) {
 							g_filmRecording = 0;

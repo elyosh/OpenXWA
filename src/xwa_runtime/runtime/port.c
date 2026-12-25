@@ -79,6 +79,7 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/fatal_error.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"

@@ -191,44 +191,27 @@ int MissionSetup_CountMissionListEntries(void* stream) {
 	int count;
 	char buffer[MISSION_LIST_LINE_SIZE];
 	char currentSectionName[MISSION_LIST_SECTION_NAME_SIZE];
-#ifdef XWA_MODERN
-	XwaFile* file;
-#else
 	char* readLine;
-#endif
 
 	count = 0;
-#ifdef XWA_MODERN
-	file = (XwaFile*)stream;
-	while (File_ReadLine(file, buffer, sizeof(buffer))) {
-#else
 	while (1) {
-		readLine = fgets(buffer, sizeof(buffer), (FILE*)stream);
+		readLine = File_ReadLine(stream, buffer, sizeof(buffer));
 		if (readLine == NULL) {
 			break;
 		}
-#endif
 		if (buffer[0] != '/' || buffer[1] != '/') {
 			strcpy(g_frontendScratchBuffer, Linez_ResolveString(buffer));
 			if (g_frontendScratchBuffer[0] == '[') {
 				g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 				strcpy(currentSectionName, &g_frontendScratchBuffer[1]);
 			} else {
-#ifdef XWA_MODERN
-				if (!File_ReadLine(file, g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE)) {
-#else
-				readLine = fgets(g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE, (FILE*)stream);
+				readLine = File_ReadLine(stream, g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE);
 				if (readLine == NULL) {
-#endif
 					return count;
 				}
 
-#ifdef XWA_MODERN
-				if (!File_ReadLine(file, g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE)) {
-#else
-				readLine = fgets(g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE, (FILE*)stream);
+				readLine = File_ReadLine(stream, g_frontendScratchBuffer, MISSION_LIST_LINE_SIZE);
 				if (readLine == NULL) {
-#endif
 					return count;
 				}
 
@@ -375,11 +358,7 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 		while ((unsigned int)entryIdx < (unsigned int)g_missionCount) {
 			while (1) {
 				do {
-#ifdef XWA_MODERN
-					if (!File_ReadLine(stream, buffer, sizeof(buffer))) {
-#else
-					if (fgets(buffer, sizeof(buffer), (FILE*)stream) == NULL) {
-#endif
+					if (File_ReadLine(stream, buffer, sizeof(buffer)) == NULL) {
 						g_missionCount = entryIdx;
 						File_Close(stream);
 						return;
@@ -402,11 +381,7 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 			g_missionList[entryIdx].lockedFlag = 0;
 			g_missionList[entryIdx].missionIdx = atoi(g_frontendScratchBuffer);
 
-#ifdef XWA_MODERN
-			if (!File_ReadLine(stream, buffer, sizeof(buffer))) {
-#else
-			if (fgets(buffer, sizeof(buffer), (FILE*)stream) == NULL) {
-#endif
+			if (File_ReadLine(stream, buffer, sizeof(buffer)) == NULL) {
 				g_missionCount = entryIdx;
 				File_Close(stream);
 				return;
@@ -443,11 +418,7 @@ void MissionSetup_LoadMissionList(MissionDirectoryId missionDirectoryId) {
 				strcpy(g_missionList[entryIdx].fileName, g_frontendScratchBuffer);
 			}
 
-#ifdef XWA_MODERN
-			if (!File_ReadLine(stream, buffer, sizeof(buffer))) {
-#else
-			if (fgets(buffer, sizeof(buffer), (FILE*)stream) == NULL) {
-#endif
+			if (File_ReadLine(stream, buffer, sizeof(buffer)) == NULL) {
 				g_missionCount = entryIdx;
 				File_Close(stream);
 				return;

@@ -21,7 +21,6 @@
 #include "xwa_runtime/compat/win32_api.h"
 #ifdef XWA_MODERN
 #include "xwa/util/time.h"
-#include "xwa_runtime/compat/file_vfs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #else
 #include "xwa_runtime/compat/win32_mmsystem.h"
@@ -774,13 +773,8 @@ int FlightFilm_SaveTempRecordingWithPrompt(void) {
 	}
 
 	sprintf(filmPath, "film\\%s.flm", filmName);
-#ifdef XWA_MODERN
 	File_Remove(AERON_VFS_ROOT_USER, filmPath);
 	File_Rename(AERON_VFS_ROOT_USER, "film\\tempfilm.tmp", filmPath);
-#else
-	remove(filmPath);
-	rename("film\\tempfilm.tmp", filmPath);
-#endif
 	return 1;
 }
 

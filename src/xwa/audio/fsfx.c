@@ -287,11 +287,7 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 	loadedCount = 0;
 	currentSfxSlot = baseSoundId;
 
-#ifdef XWA_MODERN
-	if (File_ReadLine(stream, buffer, sizeof(buffer))) {
-#else
-	if (fgets(buffer, sizeof(buffer), stream) != NULL) {
-#endif
+	if (File_ReadLine(stream, buffer, sizeof(buffer)) != NULL) {
 		voiceVariantCount = g_fsfxVoiceCategoryVariantCount;
 		voiceLoadFlags = g_fsfxVoiceCategoryLoadFlags;
 		do {
@@ -450,11 +446,7 @@ int fsfx_LoadSfxList(char* fileName, int baseSoundId, const char* waveDir) {
 			++currentSfxSlot;
 			++loadedCount;
 			g_fsfxLoaded = 1;
-#ifdef XWA_MODERN
-		} while (File_ReadLine(stream, buffer, sizeof(buffer)));
-#else
-		} while (fgets(buffer, sizeof(buffer), stream) != NULL);
-#endif
+		} while (File_ReadLine(stream, buffer, sizeof(buffer)) != NULL);
 	}
 
 	FeDiskIo_CloseGlobalStream(0);

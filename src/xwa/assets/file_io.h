@@ -1,9 +1,12 @@
 #ifndef XWA_ASSETS_FILE_IO_H
 #define XWA_ASSETS_FILE_IO_H
 
-#include "aeron/vfs.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/compat/file_vfs.h"
+#else
+#include <stdio.h>
+#endif
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -11,10 +14,11 @@
 extern "C" {
 #endif
 
+#ifdef XWA_MODERN
 typedef AeronFile XwaFile;
-typedef AeronVfsEntry XwaFileEntry;
-
-typedef int (*FileGlobCallback)(void* userdata, const XwaFileEntry* entry);
+#else
+typedef FILE XwaFile;
+#endif
 
 #ifndef SEEK_SET
 #define SEEK_SET 0
@@ -28,49 +32,39 @@ typedef int (*FileGlobCallback)(void* userdata, const XwaFileEntry* entry);
 #define SEEK_END 2
 #endif
 
-extern int g_openFileCount;
+extern int16_t g_openFileCount;
 extern char FileName[256];
 extern XwaFile* g_stream;
 extern int16_t g_fileReadAbortFlag;
-extern int g_fileFatalErrorPending;
-extern int g_fileFatalExitCode;
-extern AeronVfsRoot g_lastOpenedFileRoot;
 
-extern AeronVfs* g_fileVfs;
-
-#ifdef XWA_MODERN
-XwaFile* File_Open(AeronVfsRoot root, const char* fileName, const char* mode);
-#else
+#ifndef XWA_MODERN
+/* The port has its own versions of these functions in
+   xwa_runtime/compat/file_vfs.h. They need the root folder of the file. */
 XwaFile* File_Open(const char* fileName, const char* mode);
 #ifndef XWA_FILE_IO_IMPLEMENTATION
 #define File_Open(root, fileName, mode) File_Open(fileName, mode)
 #endif
+#define File_ReadLine(stream, buffer, bufferSize) fgets(buffer, bufferSize, stream)
+#define File_ReadPartial(stream, buffer, count) fread(buffer, 1, count, stream)
+#define File_WritePartial(stream, buffer, count) fwrite(buffer, 1, count, stream)
+#define File_Printf fprintf
+#define File_Remove(root, fileName) remove(fileName)
+#define File_Rename(root, oldFileName, newFileName) rename(oldFileName, newFileName)
 #endif
 int File_Close(XwaFile* stream);
 int File_Seek(XwaFile* stream, int offset, int16_t origin);
 int File_Tell(XwaFile* stream);
 int File_GetSize(XwaFile* stream);
-int File_Glob(AeronVfsRoot root, const char* wildcard, uint32_t flags, FileGlobCallback callback,
-			  void* userdata);
-int File_Remove(AeronVfsRoot root, const char* fileName);
 void File_PrintFatalMessageAndExit(char* message, int exitCode);
 char File_GetCdDriveLetter(void);
 char File_GetInstallDriveLetter(void);
 int File_CheckGameCdPresent(int diskNum);
-int File_DetectGameAndCdPaths(const char* probeFilePath);
+void File_DetectGameAndCdPaths(const char* requiredCdFilePath);
 
-bool File_ReadLine(XwaFile* stream, char* buffer, size_t bufferSize);
-/* The exe calls fprintf. The port's files aren't C files, so it can't. */
-#ifdef XWA_MODERN
-int File_Printf(XwaFile* stream, const char* format, ...);
-#else
-#define File_Printf fprintf
-#endif
 int16_t File_ReadByte(XwaFile* stream, void* buffer);
 int16_t File_ReadWord(XwaFile* stream, void* buffer);
 int16_t File_ReadDword(XwaFile* stream, void* buffer);
 int16_t File_ReadCount(XwaFile* stream, void* buffer, size_t count);
-size_t File_ReadPartial(XwaFile* stream, void* buffer, size_t count);
 
 int16_t File_WriteByte(XwaFile* stream, unsigned char value);
 int16_t File_WriteWord(XwaFile* stream, int value);

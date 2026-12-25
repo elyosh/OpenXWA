@@ -242,6 +242,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/frontend/concourse_layout.c
     src/xwa_runtime/frontend/concourse_planet.c
     src/xwa_runtime/frontend/email_body.c
+    src/xwa_runtime/frontend/file_list.c
     src/xwa_runtime/frontend/family_missions.c
     src/xwa_runtime/frontend/frontend_config.c
     src/xwa_runtime/frontend/frontend_fonts.c
@@ -343,6 +344,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/flight_task.c
     src/xwa_runtime/runtime/frontend_launch.c
     src/xwa_runtime/runtime/frontend_task.c
+    src/xwa_runtime/runtime/fatal_error.c
     src/xwa_runtime/runtime/film_benchmark.c
     src/xwa_runtime/runtime/film_state.c
     src/xwa_runtime/runtime/original_film.c

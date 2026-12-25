@@ -153,24 +153,11 @@ unsigned int ImHost_ReadFile(XwaFile* stream, void* dst, unsigned int size) {
 }
 
 // FUNCTION: XWA 0x49A8D0
-char* ImHost_ReadLine(XwaFile* stream, char* dst, int size) {
-#ifdef XWA_MODERN
-	if (size <= 0 || !File_ReadLine(stream, dst, (size_t)size)) {
-		return NULL;
-	}
-	return dst;
-#else
-	return fgets(dst, size, (FILE*)stream);
-#endif
-}
+char* ImHost_ReadLine(XwaFile* stream, char* dst, int size) { return File_ReadLine(stream, dst, size); }
 
 // FUNCTION: XWA 0x49A8F0
 unsigned int ImHost_WriteFile(XwaFile* stream, void* src, unsigned int size) {
-#ifdef XWA_MODERN
-	return (unsigned int)File_WritePartial(stream, src, (size_t)size);
-#else
-	return fwrite(src, 1, size, (FILE*)stream);
-#endif
+	return (unsigned int)File_WritePartial(stream, src, size);
 }
 
 // FUNCTION: XWA 0x49A920

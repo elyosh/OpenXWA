@@ -4143,11 +4143,7 @@ int FrontImage_LoadResourceList(char* fileName) {
 		return 0;
 	}
 
-#ifdef XWA_MODERN
-	if (File_ReadLine(stream, buffer, 255)) {
-#else
-	if (fgets(buffer, 255, (FILE*)stream) != NULL) {
-#endif
+	if (File_ReadLine(stream, buffer, 255) != NULL) {
 		while (1) {
 #ifdef XWA_MODERN
 			if (!File_ReadLine(stream, line, sizeof(line))) {
@@ -4202,11 +4198,7 @@ int FrontImage_UnloadResourceList(char* fileName) {
 		return 0;
 	}
 
-#ifdef XWA_MODERN
-	if (File_ReadLine(stream, buffer, 255)) {
-#else
-	if (fgets(buffer, 255, (FILE*)stream) != NULL) {
-#endif
+	if (File_ReadLine(stream, buffer, 255) != NULL) {
 		while (1) {
 #ifdef XWA_MODERN
 			if (!File_ReadLine(stream, line, sizeof(line))) {
@@ -4603,7 +4595,7 @@ int FrontImage_WriteCbmResourceCache(const char* srcFile, ResourceDescriptor* de
 #endif
 	if (!ok) {
 		File_Close(stream);
-		remove(fileName);
+		File_Remove(AERON_VFS_ROOT_USER, fileName);
 		return 0;
 	}
 
@@ -4617,14 +4609,14 @@ int FrontImage_WriteCbmResourceCache(const char* srcFile, ResourceDescriptor* de
 #endif
 		if (!ok) {
 			File_Close(stream);
-			remove(fileName);
+			File_Remove(AERON_VFS_ROOT_USER, fileName);
 			return 0;
 		}
 
 		ok = File_WriteCount(stream, desc->image[i].pixels, desc->image[i].pixelCount);
 		if (!ok) {
 			File_Close(stream);
-			remove(fileName);
+			File_Remove(AERON_VFS_ROOT_USER, fileName);
 			return 0;
 		}
 	}

@@ -26,15 +26,9 @@ void FrontendMedals_LoadTable(void) {
 
 		count = 0;
 		while (1) {
-#ifdef XWA_MODERN
-			if (!File_ReadLine(stream, g_frontendScratchBuffer, 128)) {
+			if (File_ReadLine(stream, g_frontendScratchBuffer, 128) == NULL) {
 				break;
 			}
-#else
-			if (fgets(g_frontendScratchBuffer, 128, (FILE*)stream) == NULL) {
-				break;
-			}
-#endif
 			g_medalValues[count++] = atoi(g_frontendScratchBuffer);
 			if (count >= FRONTEND_MEDAL_VALUE_COUNT) {
 				break;

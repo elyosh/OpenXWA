@@ -1435,11 +1435,7 @@ extern __inline uint16_t FeDiskIo_ReadAllBytesOrFatal(const char* fileName, void
 	totalRead = 0;
 	bytesRead = sizeof(buffer);
 	do {
-#ifdef XWA_MODERN
 		bytesRead = File_ReadPartial(stream, buffer, (uint16_t)bytesRead);
-#else
-		bytesRead = fread(buffer, 1, (uint16_t)bytesRead, stream);
-#endif
 		if ((uint16_t)bytesRead > 0) {
 			memcpy(cursor, buffer, (uint16_t)bytesRead);
 			cursor += (uint16_t)bytesRead;
@@ -2955,22 +2951,18 @@ int16_t FeDiskIo_CloseGlobalStream(int16_t removeFileOnError) {
 	closeError = 0;
 #ifdef XWA_MODERN
 	if (g_stream == NULL || File_Close(g_stream) == -1) {
+#else
+	if (ferror(g_stream) || fclose(g_stream) == -1) {
+#endif
 		closeError = 1;
 	}
+#ifdef XWA_MODERN
 	g_stream = NULL;
+#endif
 
 	if (removeFileOnError && closeError) {
 		File_Remove(g_lastOpenedFileRoot, FileName);
 	}
-#else
-	if ((((FILE*)g_stream)->_flag & 0x20) != 0 || fclose((FILE*)g_stream) == -1) {
-		closeError = 1;
-	}
-
-	if (removeFileOnError && closeError) {
-		remove(FileName);
-	}
-#endif
 
 	return closeError;
 }
@@ -3227,107 +3219,91 @@ int16_t FeDiskIo_ShowRetryFailPrompt(void) {
 
 // FUNCTION: XWA 0x434030
 size_t FeDiskIo_ReadWithRetryPrompt(void* dst, size_t elemSize, size_t elemCount, XwaFile* stream) {
-	uint8_t* cursor;
-	size_t remainingCount;
+	size_t requestedCount;
+	size_t readCount;
 	int attemptsLeft;
+	int16_t key;
 
-	cursor = (uint8_t*)dst;
-	remainingCount = elemCount;
+	requestedCount = elemCount;
 	attemptsLeft = 15;
 	while (1) {
-		size_t bytesRead;
-		size_t readCount;
-
-		bytesRead = 0;
-		if (elemSize != 0) {
-			AeronVfs_Read(stream, cursor, elemSize * remainingCount, &bytesRead);
-			readCount = bytesRead / elemSize;
-		} else {
-			readCount = 0;
-		}
-
-		cursor += elemSize * readCount;
-		remainingCount -= readCount;
-		--attemptsLeft;
-		if (remainingCount == 0) {
+		do {
+#ifdef XWA_MODERN
+			readCount = File_ReadPartial(stream, dst, elemSize * elemCount) / elemSize;
+#else
+			readCount = fread(dst, elemSize, elemCount, stream);
+#endif
+			dst = (uint8_t*)dst + readCount * elemSize;
+			elemCount -= readCount;
+			--attemptsLeft;
+		} while (elemCount != 0 && attemptsLeft != 0);
+		if (elemCount == 0) {
 			break;
 		}
-		if (attemptsLeft == 0) {
-			int16_t key;
 
-			while (1) {
-				key = FeDiskIo_ShowRetryFailPrompt();
-				if (key == 'R' || key == 'r') {
-					break;
-				}
-				if (key == 'F' || key == 'f') {
-					g_fileReadAbortFlag = 1;
-					FeDiskIo_FatalError(1u);
-					return 0;
-				}
+		while (1) {
+			key = FeDiskIo_ShowRetryFailPrompt();
+			if (key == 'R' || key == 'r') {
+				break;
 			}
-			attemptsLeft = 5;
+			if (key == 'F' || key == 'f') {
+				g_fileReadAbortFlag = 1;
+				FeDiskIo_FatalError(1);
+				return 0;
+			}
 		}
+		attemptsLeft = 5;
 	}
 
 	g_fileReadAbortFlag = 0;
-	return elemCount;
+	return requestedCount;
 }
 
 // FUNCTION: XWA 0x4340D0
 void FeDiskIo_FatalError(uint16_t errorCode) {
+#ifdef XWA_MODERN
+	/* The exe can write 2 bytes past the end of its buffer. */
+	char message[130] = { 0 };
+#else
 	char message[128];
+#endif
 	const char* errorMessage;
-	size_t i;
-	size_t j;
-	int exitCode;
+	uint16_t length;
+	uint16_t i;
 
-	message[0] = '\0';
 	if (errorCode < 4) {
-		errorMessage = g_strFileErrorMessages[errorCode];
-		if (errorMessage != NULL) {
-			for (i = 0; i < sizeof(message); ++i) {
-				message[i] = errorMessage[i];
-				if (errorMessage[i] == '\0') {
+#ifdef XWA_MODERN
+		/* The port shows the message in a dialog, which doesn't need the font. */
+		if (g_strFileErrorMessages[errorCode] == NULL) {
+#else
+		if (g_flightFontSmallSw == NULL) {
+#endif
+			message[0] = '\0';
+		} else {
+			errorMessage = g_strFileErrorMessages[errorCode];
+#ifndef XWA_MODERN
+			FeDiskIo_ShowFatalErrorMessageAndWaitKey(errorMessage);
+#endif
+			for (length = 0; length < 128; ++length) {
+				message[length] = errorMessage[length];
+				if (message[length] == '\0') {
 					break;
 				}
 			}
-
 			if (errorCode == 1) {
-				for (j = 0; i < sizeof(message); ++i, ++j) {
-					message[i] = FileName[j];
-					if (FileName[j] == '\0') {
+				for (i = 0; length < 128; ++length) {
+					message[length] = FileName[i++];
+					if (message[length] == '\0') {
 						break;
 					}
 				}
-				if (i >= sizeof(message)) {
-					i = sizeof(message) - 1;
-				}
-				message[i] = '\n';
-				if (i + 1 < sizeof(message)) {
-					message[i + 1] = '\0';
-				}
+				message[length++] = '\n';
+				message[length] = '\0';
 			}
 		}
 	}
 
-	exitCode = -255 - (int)errorCode;
-#ifdef XWA_MODERN
-	{
-		char utf8[3 * sizeof message];
-
-		/* A message that fills the buffer ends with '\n' and no terminator. */
-		message[sizeof message - 1] = '\0';
-		XwaText_ToUtf8(message, utf8, sizeof utf8);
-		Aeron_LogInfo("xwa.file", "%s", utf8);
-		Aeron_FatalError("OpenXWA", utf8);
-	}
-#else
-	Aeron_LogInfo("xwa.file", "%s", message);
-	Aeron_FatalError("X-Wing Alliance", message);
-#endif
-	g_fileFatalExitCode = exitCode;
-	g_fileFatalErrorPending = 1;
+	File_PrintFatalMessageAndExit(message, -255 - errorCode);
 }
 
 // GLOBAL: XWA 0x63CF5C

@@ -493,11 +493,7 @@ int FrontendFamily_LoadAwardTextList(void) {
 				   sizeof(FrontendFamilyAwardTextEntry) * g_frontendFamilyAwardTextCount);
 			index = 0;
 			while (1) {
-#ifdef XWA_MODERN
-				line = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
-#else
-				line = fgets(buffer, sizeof(buffer), (FILE*)stream);
-#endif
+				line = File_ReadLine(stream, buffer, sizeof(buffer));
 				if (line != NULL) {
 					if (line[0] == '/' && line[1] == '/') {
 						continue;
@@ -509,11 +505,7 @@ int FrontendFamily_LoadAwardTextList(void) {
 					g_frontendFamilyAwardTexts[index].awardId = awardId;
 					g_frontendFamilyAwardTexts[index].text[0] = '\0';
 					while (1) {
-#ifdef XWA_MODERN
-						nextLine = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
-#else
-						nextLine = fgets(buffer, sizeof(buffer), (FILE*)stream);
-#endif
+						nextLine = File_ReadLine(stream, buffer, sizeof(buffer));
 						if (nextLine == NULL || nextLine[0] == '*') {
 							break;
 						}
@@ -521,13 +513,11 @@ int FrontendFamily_LoadAwardTextList(void) {
 							continue;
 						}
 
+						nextLine = File_ReadLine(stream, buffer, sizeof(buffer));
 #ifdef XWA_MODERN
-						nextLine = File_ReadLine(stream, buffer, sizeof(buffer)) ? buffer : NULL;
 						if (nextLine == NULL) {
 							break;
 						}
-#else
-						nextLine = fgets(buffer, sizeof(buffer), (FILE*)stream);
 #endif
 						if (nextLine[strlen(nextLine) - 1] == '\n') {
 							nextLine[strlen(nextLine) - 1] = '\0';

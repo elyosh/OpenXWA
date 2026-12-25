@@ -58,11 +58,7 @@ int FrontendString_LoadTable(char* fileName) {
 
 		offsets = g_frontState.uiStringOffsets;
 		writePtr = g_frontState.uiStringData;
-#ifdef XWA_MODERN
-		while (File_ReadLine(stream, line, sizeof(line))) {
-#else
-		while (fgets(line, sizeof(line), stream) != NULL) {
-#endif
+		while (File_ReadLine(stream, line, sizeof(line)) != NULL) {
 			int length;
 
 			line[sizeof(line) - 1] = '\0';

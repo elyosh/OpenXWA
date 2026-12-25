@@ -509,20 +509,18 @@ int FrontendFileStream_PrimeFromQueuedFile(int slot, const char* pathPrefix) {
 			}
 
 			writeChunk = chunkPtrs[g_frontendFileStreamWriteChunkIdx[slot]];
-#ifdef XWA_MODERN
-			/* The original's delay loop before each read is left out: port time
-			   is frame driven and does not advance inside this loop. */
-			bytesRead = File_ReadPartial(g_frontendFileStreamFiles[slot], writeChunk, 0x2000);
-#else
+#ifndef XWA_MODERN
+			/* The port leaves this delay out, because its time only advances
+			   between frames. */
 			{
 				int elapsedTicks;
 
 				for (elapsedTicks = 0; elapsedTicks < g_frontendFileStreamReadDelayMs[slot];
 					 elapsedTicks += (int)GetTickCount()) {
 				}
-				bytesRead = fread(writeChunk, 1, 0x2000, g_frontendFileStreamFiles[slot]);
 			}
 #endif
+			bytesRead = File_ReadPartial(g_frontendFileStreamFiles[slot], writeChunk, 0x2000);
 			request->bufferedBytes += (uint32_t)bytesRead;
 			if (bytesRead != 0x2000) {
 				request->eof = 1;
@@ -613,11 +611,7 @@ int FrontendFileStream_ReadNextChunk(void) {
 		return 0;
 	}
 
-#ifdef XWA_MODERN
 	bytesRead = File_ReadPartial(g_frontendFileStreamFiles[g_frontendFileStreamServiceSlot], chunk, 0x2000);
-#else
-	bytesRead = fread(chunk, 1, 0x2000, g_frontendFileStreamFiles[g_frontendFileStreamServiceSlot]);
-#endif
 	request = g_frontendFileStreamCurrentRequest[g_frontendFileStreamServiceSlot];
 	request->bufferedBytes += (uint32_t)bytesRead;
 	if (bytesRead != 0x2000) {

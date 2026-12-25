@@ -3,6 +3,7 @@
 #include "aeron/aeron.h"
 #include "aeron/log.h"
 #include "xwa/assets/file_io.h"
+#include "xwa_runtime/runtime/fatal_error.h"
 
 #include <stdio.h>
 #include <stdlib.h>

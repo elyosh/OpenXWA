@@ -200,8 +200,8 @@ typedef struct FrontendGlobalState {
 	char* uiStringData;
 	int uiStringCount;
 	int uiStringCapacity;
-	char installDriveLetter;
-	char cdDriveLetter;
+	unsigned char installDriveLetter;
+	unsigned char cdDriveLetter;
 	char installPath[256];
 	char startupParentPath[256];
 	uint8_t unknownState_C6858[8];

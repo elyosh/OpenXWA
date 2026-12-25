@@ -1998,24 +1998,12 @@ int Config_CreditsScreen(void) {
 			loaded = 0;
 		} else {
 			g_configCreditsLineCount = 0;
-#ifdef XWA_MODERN
-			for (;;) {
-				if (!File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer))) {
+			while (1) {
+				if (File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer)) == NULL) {
 					break;
 				}
 				++g_configCreditsLineCount;
 			}
-#else
-			{
-				char* readLine;
-
-				readLine = fgets(g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer), stream);
-				while (readLine != NULL) {
-					++g_configCreditsLineCount;
-					readLine = fgets(g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer), stream);
-				}
-			}
-#endif
 
 			if (g_configCreditsLineBuffer != NULL) {
 				Mem_Free(g_configCreditsLineBuffer);
@@ -2029,26 +2017,14 @@ int Config_CreditsScreen(void) {
 			} else {
 				File_Seek(stream, 0, SEEK_SET);
 				for (lineIndex = 0; lineIndex < g_configCreditsLineCount; ++lineIndex) {
-#ifdef XWA_MODERN
-					size_t lineLength;
-
-					if (!File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer))) {
-						break;
-					}
-
-					lineLength = strlen(g_frontendScratchBuffer);
-					if (lineLength != 0 && g_frontendScratchBuffer[lineLength - 1] == '\n') {
-						g_frontendScratchBuffer[lineLength - 1] = '\0';
-					}
-#else
-					if (fgets(g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer), stream) == NULL) {
+					if (File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer)) ==
+						NULL) {
 						break;
 					}
 
 					if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
 						g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] = '\0';
 					}
-#endif
 					strncpy(g_configCreditsLineBuffer[lineIndex],
 							Linez_ResolveString(g_frontendScratchBuffer),
 							sizeof(g_configCreditsLineBuffer[0]));
@@ -5431,11 +5407,7 @@ void Config_Load(void) {
 	}
 
 	while (1) {
-#ifdef XWA_MODERN
-		if (!File_ReadLine(stream, g_frontendScratchBuffer, 256)) {
-#else
-		if (fgets(g_frontendScratchBuffer, 256, stream) == NULL) {
-#endif
+		if (File_ReadLine(stream, g_frontendScratchBuffer, 256) == NULL) {
 			break;
 		}
 		if (g_frontendScratchBuffer[strlen(g_frontendScratchBuffer) - 1] == '\n') {
