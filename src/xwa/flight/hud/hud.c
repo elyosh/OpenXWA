@@ -1657,11 +1657,11 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 				case 0x00a7:
 					if (g_mfdGoalsCurrentScrollTop <= g_mfdGoalsCurrentTotalLines - paneHeight / lineStep) {
 						if (mfdSide == 1) {
+							++g_mfdGoalsCurrentScrollTop;
 							++g_mfdGoalsLeftScrollTop;
-							++g_mfdGoalsCurrentScrollTop;
 						} else if (mfdSide == 2) {
-							++g_mfdGoalsRightScrollTop;
 							++g_mfdGoalsCurrentScrollTop;
+							++g_mfdGoalsRightScrollTop;
 						}
 						g_mfdGoalsRedrawNeeded = 1;
 					}
@@ -1773,7 +1773,8 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 
 			FlightText_AppendScratchChar(' ');
 			FlightText_AppendScratchString(g_strGoalTitles[statusTitleIdx]);
-			FlightText_SetCursor(0, 0);
+			cursorY = 0;
+			FlightText_SetCursor(0, cursorY);
 			FlightText_SetColor(color);
 			FlightText_DrawStringCentered(g_flightTextScratchBuffer);
 
@@ -1785,10 +1786,11 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			g_mfdGoalsCachedBonusScore = bonusScoreTenths / 10;
 			sprintf(buffer, "%s: %ld   %s %ld", g_strOverlayStrings[11], (long)g_mfdGoalsCachedMissionScore,
 					g_strOverlayStrings[22], (long)g_mfdGoalsCachedBonusScore);
-			FlightText_SetCursor(0, lineStep);
+			cursorY += lineStep;
+			FlightText_SetCursor(0, cursorY);
 			FlightText_SetColor(color);
 			FlightText_DrawStringCentered(buffer);
-			cursorY = 2 * lineStep;
+			cursorY += lineStep;
 		}
 
 		for (sectionIdx = 0; sectionIdx < 4; ++sectionIdx) {
@@ -1805,22 +1807,22 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 			for (goalKind = 0; goalKind <= 2u; ++goalKind) {
 				uint16_t globalState;
 				uint16_t displayState;
+				uint8_t bonusPrefixWidth;
 
 				if (g_mfdGoalsLineCounts[sectionIdx] == 0) {
 					continue;
 				}
 
+				bonusPrefixWidth = 0;
 				globalState = g_missionFlightRuntimeState.teamGlobalGoalState[playerIff][goalKind];
 				if (globalState != 0 &&
 					(globalState == g_mfdGoalsDisplayStateBySectionType[sectionIdx][goalKind] ||
 					 globalState == g_mfdGoalsCountAltStateBySectionType[sectionIdx][goalKind])) {
 					int16_t triggerOrdinal;
-					uint8_t bonusPrefixWidth;
 
 					triggerOrdinal = 0;
-					bonusPrefixWidth = 0;
 					for (pairIdx = 0; pairIdx < 2; ++pairIdx) {
-						uint16_t teamOrVariable;
+						int teamOrVariable;
 
 						teamOrVariable = playerIff;
 						for (triggerIdx = 0; triggerIdx < 2; ++triggerIdx, ++triggerOrdinal) {
@@ -1857,7 +1859,7 @@ void Mfd_DrawMissionGoalsPage(int mfdSide, void* mfdSurface) {
 							if (goalKind == 2 && bonusPrefixWidth == 0) {
 								int points;
 
-								points = 250 * g_missionGlobalGoals[playerIff][2].rawPoints;
+								points = 250 * g_missionGlobalGoals[playerIff][goalKind].rawPoints;
 								if ((sectionIdx == 0 && points >= 0) || (sectionIdx == 2 && points < 0)) {
 									goto draw_flight_group_goals;
 								}
