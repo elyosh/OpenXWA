@@ -812,10 +812,6 @@ void laser_weaponsfire(void) {
 	}
 }
 
-static __inline int laser_ObjectTypeFiresFromFloatHardpoints(ObjectTypeId objectType) {
-	return (g_objectTypes[objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) != 0;
-}
-
 // FUNCTION: XWA 0x4E1760
 void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, uint16_t targetRef) {
 	ModelDefIndex modelIndex;
@@ -849,7 +845,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	modelIndex = g_curCraft->modelDefIndex;
 	ownerObj = &g_objectTable[(uint16_t)ownerObjIdx];
 
-	if (!laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
+	if (!(g_objectTypes[ownerObj->objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS)) {
 		meshIdx = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].meshIdx;
 		hardpointIdx = g_modelDefs[modelIndex].weaponHardpoints[launcherIdx].alternateMeshHardpointIdx;
 		if (g_curCraft->componentHp[meshIdx] == 0) {
@@ -963,7 +959,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	launchX = ownerObj->world_x;
 	launchY = ownerObj->world_y;
 	launchZ = ownerObj->world_z;
-	if (laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
+	if (g_objectTypes[ownerObj->objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) {
 		Mission_ResolveObjectOrMissionPointWorldLoc(targetRef, 0, 0, 0);
 		dx = worldlocx - launchX;
 		dy = worldlocy - launchY;
@@ -1218,7 +1214,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	{
 		int collisionBlocked;
 
-		if (laser_ObjectTypeFiresFromFloatHardpoints(ownerObj->objectType)) {
+		if (g_objectTypes[ownerObj->objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) {
 			g_collideSweepRejectNearStartHits = 1;
 			g_collideSweepSkipSsdMeshOrdinal = meshIdx;
 			collisionBlocked = collide_CheckSweptModelCollision(ownerObjIdx, ownerObjIdx);

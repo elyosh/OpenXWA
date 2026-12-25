@@ -246,14 +246,6 @@ void Player_AutoGunnerToggle(unsigned int playerIdx) {
 	fsfx_PlaySound(SFX_AUTOGUNNER_TOGGLE, 0xffffu, playerIdx);
 }
 
-static __inline unsigned int Player_GetOrderLeaderPlanId(uint8_t flightGroupIdx, uint8_t regionIdx,
-														 unsigned int orderSlot) {
-	unsigned int order;
-
-	order = g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx + orderSlot].order;
-	return g_builtinPlanIdByNameIndex[g_orderLeaderBuiltinPlanNameIndex[order]];
-}
-
 // FUNCTION: XWA 0x506CB0
 void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 	CraftData* craft;
@@ -311,8 +303,11 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 								unsigned int planId;
 
 								objectTable = g_objectTable;
-								planId = Player_GetOrderLeaderPlanId(
-									flightGroupIdx, objectTable[activeObjIdx].regionIdx, orderSlot);
+								planId = g_builtinPlanIdByNameIndex
+									[g_orderLeaderBuiltinPlanNameIndex
+										 [g_missionFlightGroups[flightGroupIdx]
+											  .fg.orders[4 * objectTable[activeObjIdx].regionIdx + orderSlot]
+											  .order]];
 								if (pai_IsBoardingPlanId(planId)) {
 									g_paiContext.curOrderCoord.orderSlot = (uint16_t)orderSlot;
 									g_paiContext.curOrderCoord.regionIdx =
@@ -328,8 +323,12 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 							aiController = pai_GetEffectiveAIController(craft);
 							if (orderSlot < 4u) {
 								aiController->currentOrderSlot = (char)orderSlot;
-								aiController->currentPlanId = Player_GetOrderLeaderPlanId(
-									flightGroupIdx, g_objectTable[activeObjIdx].regionIdx, orderSlot);
+								aiController->currentPlanId = g_builtinPlanIdByNameIndex
+									[g_orderLeaderBuiltinPlanNameIndex
+										 [g_missionFlightGroups[flightGroupIdx]
+											  .fg
+											  .orders[4 * g_objectTable[activeObjIdx].regionIdx + orderSlot]
+											  .order]];
 								g_players[playerIdx].inputDisabledFlag = 1;
 							} else {
 								g_players[playerIdx].inputDisabledFlag = 3;
@@ -473,8 +472,13 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 									do {
 										unsigned int planId;
 
-										planId = Player_GetOrderLeaderPlanId(
-											flightGroupIdx, g_objectTable[activeObjIdx].regionIdx, orderSlot);
+										planId = g_builtinPlanIdByNameIndex
+											[g_orderLeaderBuiltinPlanNameIndex
+												 [g_missionFlightGroups[flightGroupIdx]
+													  .fg
+													  .orders[4 * g_objectTable[activeObjIdx].regionIdx +
+															  orderSlot]
+													  .order]];
 										if (strcmp(g_planTable[planId].name, "deliverpln") == 0) {
 											g_paiContext.curOrderCoord.orderSlot = (uint16_t)orderSlot;
 											g_paiContext.curOrderCoord.regionIdx =
@@ -497,8 +501,13 @@ void Player_HandleDockBoardCommand(unsigned int playerIdx) {
 									aiController = pai_GetEffectiveAIController(craft);
 									if (orderSlot < 4u) {
 										aiController->currentOrderSlot = (char)orderSlot;
-										aiController->currentPlanId = Player_GetOrderLeaderPlanId(
-											flightGroupIdx, g_objectTable[activeObjIdx].regionIdx, orderSlot);
+										aiController->currentPlanId = g_builtinPlanIdByNameIndex
+											[g_orderLeaderBuiltinPlanNameIndex
+												 [g_missionFlightGroups[flightGroupIdx]
+													  .fg
+													  .orders[4 * g_objectTable[activeObjIdx].regionIdx +
+															  orderSlot]
+													  .order]];
 										g_players[playerIdx].inputDisabledFlag = 1;
 										aiController->maneuverMode = 35;
 									} else {
@@ -3546,30 +3555,6 @@ uint16_t Player_CycleTarget(uint16_t startObjIdx, int direction, int playerIdx, 
 	}
 }
 
-static __inline void Player_BackDeathCameraAwayFromObject(unsigned int playerIdx) {
-	ObjectRecord* obj;
-	MobileObject* mobj;
-	int modelIndex;
-	int modelForwardOffset;
-
-	obj = &g_objectTable[g_players[playerIdx].objectIndex];
-	mobj = obj->mobj;
-	if (mobj == NULL) {
-		return;
-	}
-
-	modelIndex = GetModelDefIndexFromType(obj->objectType);
-	if (modelIndex == 0xffff) {
-		return;
-	}
-
-	modelForwardOffset =
-		((int16_t)g_modelDefs[modelIndex].boundSizeY << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) + 1;
-	g_players[playerIdx].viewState.savedTargetX -= Math_MulQ15(mobj->cachedFwdX, modelForwardOffset);
-	g_players[playerIdx].viewState.savedTargetY -= Math_MulQ15(mobj->cachedFwdY, modelForwardOffset);
-	g_players[playerIdx].viewState.savedTargetZ -= Math_MulQ15(mobj->cachedFwdZ, modelForwardOffset);
-}
-
 // FUNCTION: XWA 0x5064D0
 // Per-step cleanup for player flight participation. Handles players whose craft
 // binding disappeared or went stale, attempts skirmish/proving rebinding when
@@ -3860,6 +3845,10 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 									  int killerPlayerIdx) {
 	char nameBuffer[64];
 	char assistNameBuffer[64];
+	ObjectRecord* object;
+	MobileObject* mobj;
+	int modelIndex;
+	int modelForwardOffset;
 
 	g_players[playerIdx].hyperspacePhase = PLAYER_HYPERSPACE_PHASE_NONE;
 
@@ -3885,8 +3874,32 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 		g_objectTable[g_players[playerIdx].objectIndex].mobj->prevWorldY;
 	g_players[playerIdx].viewState.savedTargetZ =
 		g_objectTable[g_players[playerIdx].objectIndex].mobj->prevWorldZ;
-	Player_BackDeathCameraAwayFromObject(playerIdx);
-	Player_BackDeathCameraAwayFromObject(playerIdx);
+	object = &g_objectTable[g_players[playerIdx].objectIndex];
+	mobj = object->mobj;
+	if (mobj != NULL) {
+		modelIndex = GetModelDefIndexFromType(object->objectType);
+		if (modelIndex != 0xffff) {
+			modelForwardOffset = ((int16_t)g_modelDefs[modelIndex].boundSizeY
+								  << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) +
+								 1;
+			g_players[playerIdx].viewState.savedTargetX -= Math_MulQ15(mobj->cachedFwdX, modelForwardOffset);
+			g_players[playerIdx].viewState.savedTargetY -= Math_MulQ15(mobj->cachedFwdY, modelForwardOffset);
+			g_players[playerIdx].viewState.savedTargetZ -= Math_MulQ15(mobj->cachedFwdZ, modelForwardOffset);
+		}
+	}
+	object = &g_objectTable[g_players[playerIdx].objectIndex];
+	mobj = object->mobj;
+	if (mobj != NULL) {
+		modelIndex = GetModelDefIndexFromType(object->objectType);
+		if (modelIndex != 0xffff) {
+			modelForwardOffset = ((int16_t)g_modelDefs[modelIndex].boundSizeY
+								  << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) +
+								 1;
+			g_players[playerIdx].viewState.savedTargetX -= Math_MulQ15(mobj->cachedFwdX, modelForwardOffset);
+			g_players[playerIdx].viewState.savedTargetY -= Math_MulQ15(mobj->cachedFwdY, modelForwardOffset);
+			g_players[playerIdx].viewState.savedTargetZ -= Math_MulQ15(mobj->cachedFwdZ, modelForwardOffset);
+		}
+	}
 
 	g_players[playerIdx].viewState.externalCameraActive = 1;
 	g_players[playerIdx].viewState.transitionTimer = 0;

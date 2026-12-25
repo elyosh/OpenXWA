@@ -38,8 +38,8 @@ void RenderList_Reset(void) {
 }
 
 // FUNCTION: XWA 0x49F460
-void RenderList_QueueObject(int objectIdx, int sortDepth, int viewX, int viewY, int viewZ, int cullFlags,
-							int projectedRadius) {
+extern __inline void RenderList_QueueObject(int objectIdx, int sortDepth, int viewX, int viewY, int viewZ,
+											int cullFlags, int projectedRadius) {
 	if (g_renderObjectListCount >= RENDER_OBJECT_LIST_CAPACITY) {
 		return;
 	}
@@ -1533,25 +1533,6 @@ int FlightMap_PickObjectNearestScreenCenter(int playerIdx) {
 	return bestObjectIdx;
 }
 
-static __inline void FlightMap_QueueDynamicRenderObject(int objectIdx, int sortDepth, int viewPosX,
-														int viewPosY, int viewPosZ, int cullFlags,
-														int projectedRadius) {
-	if (g_renderObjectListCount >= RENDER_OBJECT_LIST_CAPACITY) {
-		return;
-	}
-
-	g_renderObjectListEntries[g_renderObjectListCount].sortDepth = sortDepth;
-	g_renderObjectListEntries[g_renderObjectListCount].objectIdx = objectIdx;
-	g_renderObjectListEntries[g_renderObjectListCount].next = g_renderListHead;
-	g_renderObjectListEntries[g_renderObjectListCount].viewX = viewPosX;
-	g_renderObjectListEntries[g_renderObjectListCount].viewY = viewPosY;
-	g_renderObjectListEntries[g_renderObjectListCount].viewZ = viewPosZ;
-	g_renderObjectListEntries[g_renderObjectListCount].cullFlags = cullFlags;
-	g_renderObjectListEntries[g_renderObjectListCount].projectedRadius = projectedRadius;
-	g_renderListHead = &g_renderObjectListEntries[g_renderObjectListCount];
-	++g_renderObjectListCount;
-}
-
 // FUNCTION: XWA 0x49EAD0
 void FlightMap_RenderView(void) {
 	uint32_t objectIdx;
@@ -1584,8 +1565,7 @@ void FlightMap_RenderView(void) {
 			case GENUS_WeaponEmplacement:
 				if (RenderList_ProjectObjectBoundsForCulling(
 						(uint16_t)objectIdx, g_objectTypes[objectType].maxBoundsExtent, g_localPlayer)) {
-					FlightMap_QueueDynamicRenderObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f,
-													   g_screenWidth);
+					RenderList_QueueObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f, g_screenWidth);
 				}
 				break;
 
@@ -1595,8 +1575,7 @@ void FlightMap_RenderView(void) {
 			case GENUS_Explosion:
 				if (FlightView_IsObjectSphereVisible((int)objectIdx,
 													 g_objectTypes[objectType].maxBoundsExtent)) {
-					FlightMap_QueueDynamicRenderObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f,
-													   g_screenWidth);
+					RenderList_QueueObject((int)objectIdx, viewZ, viewX, viewY, viewZ, 0x1f, g_screenWidth);
 				}
 				break;
 

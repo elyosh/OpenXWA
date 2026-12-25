@@ -1274,10 +1274,6 @@ uint8_t Sound_FlushQueuedEffects(void) {
 	return 1;
 }
 
-static inline void Sound_SetSpeedAlongDirection(float* output, int direction, uint16_t speed) {
-	*output = (float)Math_MulQ15(direction, (int)speed);
-}
-
 // FUNCTION: XWA 0x4DC930
 void Sound_Update3DListenerAndSources(void) {
 	int listenerObjIdx;
@@ -1316,13 +1312,13 @@ void Sound_Update3DListenerAndSources(void) {
 		if (mobj) {
 			if (mobj->moveVectorDirty) {
 				FVIEW_calcrotatemove(obj->pitch, obj->yaw, NULL);
-				Sound_SetSpeedAlongDirection(&velX, g_fviewMoveX_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, g_fviewMoveY_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, g_fviewMoveZ_Q15, mobj->speed);
+				velX = (float)Math_MulQ15(g_fviewMoveX_Q15, mobj->speed);
+				velY = (float)Math_MulQ15(g_fviewMoveY_Q15, mobj->speed);
+				velZ = (float)Math_MulQ15(g_fviewMoveZ_Q15, mobj->speed);
 			} else {
-				Sound_SetSpeedAlongDirection(&velX, (int)mobj->moveX, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, (int)mobj->moveY, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, (int)mobj->moveZ, mobj->speed);
+				velX = (float)Math_MulQ15(mobj->moveX, mobj->speed);
+				velY = (float)Math_MulQ15(mobj->moveY, mobj->speed);
+				velZ = (float)Math_MulQ15(mobj->moveZ, mobj->speed);
 			}
 		}
 	}
@@ -1355,13 +1351,13 @@ void Sound_Update3DListenerAndSources(void) {
 			if (mobj->moveVectorDirty) {
 				FVIEW_calcrotatemove(g_objectTable[inst->sourceObjOrPointRef].pitch,
 									 g_objectTable[inst->sourceObjOrPointRef].yaw, NULL);
-				Sound_SetSpeedAlongDirection(&velX, g_fviewMoveX_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, g_fviewMoveY_Q15, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, g_fviewMoveZ_Q15, mobj->speed);
+				velX = (float)Math_MulQ15(g_fviewMoveX_Q15, mobj->speed);
+				velY = (float)Math_MulQ15(g_fviewMoveY_Q15, mobj->speed);
+				velZ = (float)Math_MulQ15(g_fviewMoveZ_Q15, mobj->speed);
 			} else {
-				Sound_SetSpeedAlongDirection(&velX, (int)mobj->moveX, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velY, (int)mobj->moveY, mobj->speed);
-				Sound_SetSpeedAlongDirection(&velZ, (int)mobj->moveZ, mobj->speed);
+				velX = (float)Math_MulQ15(mobj->moveX, mobj->speed);
+				velY = (float)Math_MulQ15(mobj->moveY, mobj->speed);
+				velZ = (float)Math_MulQ15(mobj->moveZ, mobj->speed);
 			}
 			posX = (float)mobj->prevWorldX;
 			posY = (float)mobj->prevWorldY;

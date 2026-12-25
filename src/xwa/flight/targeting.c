@@ -15,24 +15,6 @@
 // GLOBAL: XWA 0x7CA180
 uint16_t g_targetAngleScore;
 
-static inline void Targeting_ProjectRatio(int* value, int forwardScore) {
-	uint32_t numeratorHigh;
-
-	numeratorHigh = (uint32_t)*value >> 24;
-	*value = (int)((uint32_t)*value << 8);
-	*value += 128;
-	if ((uint32_t)*value < 128u) {
-		++numeratorHigh;
-	}
-
-	if (numeratorHigh >= (uint32_t)forwardScore) {
-		*value = 0x7fffff00;
-		return;
-	}
-
-	*value = (int)((uint32_t)*value / (uint32_t)forwardScore);
-}
-
 // FUNCTION: XWA 0x503D60
 int Targeting_GetObjectBoxExtent(int objectIdx) {
 	ObjectRecord* obj;
@@ -212,7 +194,7 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 		sideScore = -sideScore;
 	}
 
-	Targeting_ProjectRatio(&sideScore, forwardScore);
+	sideScore = Math_RatioQ8Saturated(sideScore, forwardScore);
 	if (sideScore > 160) {
 		return false;
 	}
@@ -232,7 +214,7 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 		upScore = -upScore;
 	}
 
-	Targeting_ProjectRatio(&upScore, forwardScore);
+	upScore = Math_RatioQ8Saturated(upScore, forwardScore);
 	if (upScore > 100) {
 		return false;
 	}
@@ -254,7 +236,7 @@ int16_t Targeting_ScoreCandidate(uint16_t candidateObjIdx, int16_t mode, int pla
 	}
 
 	boundsScore = maxBoundsExtent >> shift;
-	Targeting_ProjectRatio(&boundsScore, forwardScore);
+	boundsScore = Math_RatioQ8Saturated(boundsScore, forwardScore);
 	if (boundsScore <= 0) {
 		boundsScore = 1;
 	}

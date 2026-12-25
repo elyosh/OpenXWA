@@ -1598,25 +1598,6 @@ ViewportCullFlags FlightView_CullWorldSphereToViewport(int worldX, int worldY, i
 	return clipFlags;
 }
 
-static __inline int FlightView_IsStaticRenderGenus(ModelGenusId genusId) {
-	switch (genusId) {
-		case GENUS_Mine:
-		case GENUS_Asteroid:
-		case GENUS_Debris:
-		case GENUS_DeathStarTunnelSegment:
-			return 1;
-		default:
-			return 0;
-	}
-}
-
-static __inline void FlightView_BuildPointLightsIfLarge(const RenderObjectListEntry* entry,
-														ObjectRecord* obj) {
-	if (entry->projectedRadius > g_flightVpProjScaleX) {
-		FlightLight_BuildObjectPointLights(obj);
-	}
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
@@ -1880,15 +1861,21 @@ char FlightView_Render(void) {
 		}
 
 		g_curModelMaxExtent = g_objectTypes[(uint16_t)obj->objectType].maxBoundsExtent;
-		if (!FlightView_IsStaticRenderGenus(obj->genusId)) {
-			continue;
-		}
-
-		cullFlags = FlightView_CullWorldSphereToViewport(obj->world_x, obj->world_y, obj->world_z,
-														 g_curModelMaxExtent, &projectedRadius);
-		g_renderFlags = cullFlags;
-		if (cullFlags != VIEWPORT_CULL_NONE) {
-			RenderList_QueueObject((uint16_t)objIdx, viewZ, viewX, viewY, viewZ, cullFlags, projectedRadius);
+		switch (obj->genusId) {
+			case GENUS_Mine:
+			case GENUS_Asteroid:
+			case GENUS_Debris:
+			case GENUS_DeathStarTunnelSegment:
+				cullFlags = FlightView_CullWorldSphereToViewport(obj->world_x, obj->world_y, obj->world_z,
+																 g_curModelMaxExtent, &projectedRadius);
+				g_renderFlags = cullFlags;
+				if (cullFlags != VIEWPORT_CULL_NONE) {
+					RenderList_QueueObject((uint16_t)objIdx, viewZ, viewX, viewY, viewZ, cullFlags,
+										   projectedRadius);
+				}
+				break;
+			default:
+				break;
 		}
 	}
 	for (objIdx = (uint16_t)g_localTransientSlotStart; (uint16_t)objIdx < (uint32_t)g_localTransientSlotEnd;
@@ -2042,7 +2029,9 @@ char FlightView_Render(void) {
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
-					FlightView_BuildPointLightsIfLarge(entry, obj);
+					if (entry->projectedRadius > g_flightVpProjScaleX) {
+						FlightLight_BuildObjectPointLights(obj);
+					}
 					Damage_QueueCraftBillboards(objectIdx);
 					RenderScene_DrawObjectModel(obj);
 					g_objectPointLightCount = 0;
@@ -2106,7 +2095,9 @@ char FlightView_Render(void) {
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
-					FlightView_BuildPointLightsIfLarge(entry, obj);
+					if (entry->projectedRadius > g_flightVpProjScaleX) {
+						FlightLight_BuildObjectPointLights(obj);
+					}
 					RenderScene_DrawObjectModel(obj);
 					g_objectPointLightCount = 0;
 					g_bindMeshTextures = 0;
@@ -2163,7 +2154,9 @@ char FlightView_Render(void) {
 								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 						}
 					}
-					FlightView_BuildPointLightsIfLarge(entry, obj);
+					if (entry->projectedRadius > g_flightVpProjScaleX) {
+						FlightLight_BuildObjectPointLights(obj);
+					}
 					Damage_QueueCraftBillboards(objectIdx);
 					RenderScene_DrawObjectModel(obj);
 					g_objectPointLightCount = 0;
@@ -2182,62 +2175,75 @@ char FlightView_Render(void) {
 			FVIEW_SetObjectTransform(obj->roll, obj->pitch, obj->yaw, 0, obj);
 			SceneBillboard_QueueObjectTextured(objectIdx);
 		} else {
-			if (FlightView_IsStaticRenderGenus(obj->genusId)) {
-				viewX = entry->viewX;
-				viewY = entry->viewY;
-				viewZ = entry->viewZ;
-				g_renderFlags = entry->cullFlags;
-				FVIEW_SetObjectTransform(obj->roll, obj->pitch, obj->yaw, obj->angleD, NULL);
-				if (g_useHardware3D && g_objRenderState[objectIdx].particleEffects != NULL) {
-					Particle_AppendObjectEffectPointLights(objectIdx);
-				}
-				{
-					int lightIdx;
-
-					for (lightIdx = 0; lightIdx < g_dirLightCount; ++lightIdx) {
-						int dot_Q15;
-
-						lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
-						lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
-						lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
-
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
-
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+			switch (obj->genusId) {
+				case GENUS_Mine:
+				case GENUS_Asteroid:
+				case GENUS_Debris:
+				case GENUS_DeathStarTunnelSegment:
+					viewX = entry->viewX;
+					viewY = entry->viewY;
+					viewZ = entry->viewZ;
+					g_renderFlags = entry->cullFlags;
+					FVIEW_SetObjectTransform(obj->roll, obj->pitch, obj->yaw, obj->angleD, NULL);
+					if (g_useHardware3D && g_objRenderState[objectIdx].particleEffects != NULL) {
+						Particle_AppendObjectEffectPointLights(objectIdx);
 					}
-				}
-				if (entry->projectedRadius > g_flightVpProjScaleX) {
-					int lightIdx;
+					{
+						int lightIdx;
 
-					for (lightIdx = 0; lightIdx < g_dirLightCount; ++lightIdx) {
-						int dot_Q15;
+						for (lightIdx = 0; lightIdx < g_dirLightCount; ++lightIdx) {
+							int dot_Q15;
 
-						lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
-						lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
-						lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirX = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+							lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
+							lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
+							lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirX =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirY = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirY =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
 
-						dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z, lightWorldX,
-													  lightWorldY, lightWorldZ);
-						g_directionalLights[lightIdx].localDirZ = (float)dot_Q15 * g_lightDirQ15ToFloatScale;
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirZ =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
+						}
 					}
-					FlightLight_BuildObjectPointLights(obj);
-				}
-				RenderNonCraftSceneObject(objectIdx);
-				g_objectPointLightCount = 0;
+					if (entry->projectedRadius > g_flightVpProjScaleX) {
+						int lightIdx;
+
+						for (lightIdx = 0; lightIdx < g_dirLightCount; ++lightIdx) {
+							int dot_Q15;
+
+							lightWorldX = g_directionalLights[lightIdx].worldDirX_Q15;
+							lightWorldY = g_directionalLights[lightIdx].worldDirY_Q15;
+							lightWorldZ = g_directionalLights[lightIdx].worldDirZ_Q15;
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR0_X, g_curMatR0_Y, g_curMatR0_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirX =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
+
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR2_X, g_curMatR2_Y, g_curMatR2_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirY =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
+
+							dot_Q15 = Math_Dot3Q15Wrapped(g_curMatR1_X, g_curMatR1_Y, g_curMatR1_Z,
+														  lightWorldX, lightWorldY, lightWorldZ);
+							g_directionalLights[lightIdx].localDirZ =
+								(float)dot_Q15 * g_lightDirQ15ToFloatScale;
+						}
+						FlightLight_BuildObjectPointLights(obj);
+					}
+					RenderNonCraftSceneObject(objectIdx);
+					g_objectPointLightCount = 0;
+					break;
+				default:
+					break;
 			}
 		}
 	}

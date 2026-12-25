@@ -1237,7 +1237,7 @@ int FlightScreenshot_Capture(void) {
 
 	if (lockCount > 0) {
 		do {
-			result = FlightSurface_Lock();
+			FlightSurface_Lock();
 			--lockCount;
 		} while (lockCount != 0);
 	}
@@ -1245,106 +1245,201 @@ int FlightScreenshot_Capture(void) {
 	return result;
 }
 
-/* Locks `surface` (retrying on DDERR_WASSTILLDRAWING), publishes its pixels to
- * the software framebuffer base and g_surfacePixels, reads its pitch into
- * g_flightPrimaryPitch, optionally centers the 640x480 viewport within it, and
- * sets the 480-line byte span. Inlined by FlightSurface_Lock at each lock site
- * in the original; factored here for clarity. Returns the lock HRESULT (0 = ok). */
-static HRESULT FlightSurface_LockAndCenter(IDirectDrawSurface* surface, uint32_t lockFlags, int center) {
-	DDSURFACEDESC desc;
-	HRESULT hr;
-	int offset;
-
-	memset(&desc, 0, sizeof(desc));
-	desc.dwSize = 108;
-	while (1) {
-		hr = surface->lpVtbl->Lock(surface, NULL, &desc, lockFlags, NULL);
-		if (!hr) {
-			break;
-		}
-		if (hr != DX_DDERR_WASSTILLDRAWING) {
-			return hr;
-		}
-	}
-	FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
-	g_flightSwFramebufferBase = desc.lpSurface;
-	g_surfacePixels = desc.lpSurface;
-
-	memset(&desc, 0, sizeof(desc));
-	desc.dwSize = 108;
-	surface->lpVtbl->GetSurfaceDesc(surface, &desc);
-	g_flightPrimaryPitch = desc.lPitch;
-	if (center) {
-		offset = desc.lPitch * ((height - g_surfaceHeight) >> 1) +
-				 g_flight16bppBytesPerPixel * ((width - g_surfaceWidth) >> 1);
-		g_flightSwFramebufferBase = (uint8_t*)g_flightSwFramebufferBase + offset;
-		g_surfacePixels = (uint8_t*)g_surfacePixels + offset;
-	}
-	FlightSurface_SetViewport480ByteSpan(480 * desc.lPitch);
-	return 0;
-}
-
 // FUNCTION: XWA 0x50D070
-int FlightSurface_Lock(void) {
-	int result;
+void FlightSurface_Lock(void) {
+	DDSURFACEDESC desc;
+	HRESULT result;
 
 	if (g_flightRenderToFrontend == 1) {
 		g_flightSwFramebufferBase = FrontendDisplay_LockSurfaceForFlight();
 		g_surfacePixels = g_flightSwFramebufferBase;
-		result = FrontendDisplay_GetFrontendOrFlightDrawPitch();
-		g_surfacePitch = result;
-		return result;
+		g_surfacePitch = FrontendDisplay_GetFrontendOrFlightDrawPitch();
+		return;
 	}
-
 	if (g_surfaceLockCount != 0) {
-		return ++g_surfaceLockCount;
+		++g_surfaceLockCount;
+		return;
 	}
 	g_surfaceLockCount = 1;
 
 	if (!g_flightFullscreen) {
 		if (g_flightDisplaySurfacesActive) {
-			if (g_useHardware3D || !g_flightLockBackBufferForHudDraw) {
-				result = FlightSurface_LockAndCenter(g_flightBackBufferSurface, 2048, 1);
+			if (!g_useHardware3D && g_flightLockBackBufferForHudDraw) {
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				while (1) {
+					result = g_flightOffscreenSurface->lpVtbl->Lock(g_flightOffscreenSurface, NULL, &desc,
+																	0x800, NULL);
+					if (result == 0) {
+						break;
+					}
+					if (result != DX_DDERR_WASSTILLDRAWING) {
+						return;
+					}
+				}
+				FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+				g_flightSwFramebufferBase = desc.lpSurface;
+				g_surfacePixels = desc.lpSurface;
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				g_flightOffscreenSurface->lpVtbl->GetSurfaceDesc(g_flightOffscreenSurface, &desc);
+				g_flightPrimaryPitch = desc.lPitch;
+				FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
+				if (g_surfacePitch != g_flightPrimaryPitch) {
+					g_surfacePitch = g_flightPrimaryPitch;
+					FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
+				}
 			} else {
-				result = FlightSurface_LockAndCenter(g_flightOffscreenSurface, 2048, 0);
-			}
-			if (result) {
-				return result;
-			}
-			if (g_surfacePitch != g_flightPrimaryPitch) {
-				g_surfacePitch = g_flightPrimaryPitch;
-				FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				while (1) {
+					result = g_flightBackBufferSurface->lpVtbl->Lock(g_flightBackBufferSurface, NULL, &desc,
+																	 0x800, NULL);
+					if (result == 0) {
+						break;
+					}
+					if (result != DX_DDERR_WASSTILLDRAWING) {
+						return;
+					}
+				}
+				FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+				g_flightSwFramebufferBase = desc.lpSurface;
+				g_surfacePixels = desc.lpSurface;
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				g_flightBackBufferSurface->lpVtbl->GetSurfaceDesc(g_flightBackBufferSurface, &desc);
+				g_flightPrimaryPitch = desc.lPitch;
+				g_flightSwFramebufferBase =
+					(uint8_t*)g_flightSwFramebufferBase +
+					((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+					((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+				g_surfacePixels = (uint8_t*)g_surfacePixels +
+								  ((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+								  ((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+				FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
+				if (g_surfacePitch != g_flightPrimaryPitch) {
+					g_surfacePitch = g_flightPrimaryPitch;
+					FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
+				}
 			}
 		} else {
-			result = FlightSurface_LockAndCenter(g_flightPrimarySurface, 0, 1);
-			if (result) {
-				return result;
+			memset(&desc, 0, sizeof(desc));
+			desc.dwSize = 108;
+			while (1) {
+				result = g_flightPrimarySurface->lpVtbl->Lock(g_flightPrimarySurface, NULL, &desc, 0, NULL);
+				if (result == 0) {
+					break;
+				}
+				if (result != DX_DDERR_WASSTILLDRAWING) {
+					return;
+				}
 			}
+			FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+			g_flightSwFramebufferBase = desc.lpSurface;
+			g_surfacePixels = desc.lpSurface;
+			memset(&desc, 0, sizeof(desc));
+			desc.dwSize = 108;
+			g_flightPrimarySurface->lpVtbl->GetSurfaceDesc(g_flightPrimarySurface, &desc);
+			g_flightPrimaryPitch = desc.lPitch;
+			g_flightSwFramebufferBase =
+				(uint8_t*)g_flightSwFramebufferBase +
+				((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+				((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+			g_surfacePixels = (uint8_t*)g_surfacePixels +
+							  ((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+							  ((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+			FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
 		}
 	}
-
-	result = g_flightPageFlip;
-	if (!g_flightPageFlip) {
-		return result;
-	}
-
-	if (g_flightDisplaySurfacesActive) {
-		if (g_useHardware3D || !g_flightLockBackBufferForHudDraw) {
-			result = FlightSurface_LockAndCenter(g_flightBackBufferSurface, 0, 1);
+	if (g_flightPageFlip) {
+		if (g_flightDisplaySurfacesActive) {
+			if (!g_useHardware3D && g_flightLockBackBufferForHudDraw) {
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				while (1) {
+					result = g_flightOffscreenSurface->lpVtbl->Lock(g_flightOffscreenSurface, NULL, &desc, 0,
+																	NULL);
+					if (result == 0) {
+						break;
+					}
+					if (result != DX_DDERR_WASSTILLDRAWING) {
+						return;
+					}
+				}
+				FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+				g_flightSwFramebufferBase = desc.lpSurface;
+				g_surfacePixels = desc.lpSurface;
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				g_flightOffscreenSurface->lpVtbl->GetSurfaceDesc(g_flightOffscreenSurface, &desc);
+				g_flightPrimaryPitch = desc.lPitch;
+				FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
+				if (g_surfacePitch != g_flightPrimaryPitch) {
+					g_surfacePitch = g_flightPrimaryPitch;
+					FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
+				}
+			} else {
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				while (1) {
+					result = g_flightBackBufferSurface->lpVtbl->Lock(g_flightBackBufferSurface, NULL, &desc,
+																	 0, NULL);
+					if (result == 0) {
+						break;
+					}
+					if (result != DX_DDERR_WASSTILLDRAWING) {
+						return;
+					}
+				}
+				FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+				g_flightSwFramebufferBase = desc.lpSurface;
+				g_surfacePixels = desc.lpSurface;
+				memset(&desc, 0, sizeof(desc));
+				desc.dwSize = 108;
+				g_flightBackBufferSurface->lpVtbl->GetSurfaceDesc(g_flightBackBufferSurface, &desc);
+				g_flightPrimaryPitch = desc.lPitch;
+				g_flightSwFramebufferBase =
+					(uint8_t*)g_flightSwFramebufferBase +
+					((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+					((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+				g_surfacePixels = (uint8_t*)g_surfacePixels +
+								  ((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+								  ((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+				FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
+				if (g_surfacePitch != g_flightPrimaryPitch) {
+					g_surfacePitch = g_flightPrimaryPitch;
+					FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
+				}
+			}
 		} else {
-			result = FlightSurface_LockAndCenter(g_flightOffscreenSurface, 0, 0);
+			memset(&desc, 0, sizeof(desc));
+			desc.dwSize = 108;
+			while (1) {
+				result = g_flightPrimarySurface->lpVtbl->Lock(g_flightPrimarySurface, NULL, &desc, 0, NULL);
+				if (result == 0) {
+					break;
+				}
+				if (result != DX_DDERR_WASSTILLDRAWING) {
+					return;
+				}
+			}
+			FlightSurface_SetSoftwareFramebufferBase(desc.lpSurface);
+			g_flightSwFramebufferBase = desc.lpSurface;
+			g_surfacePixels = desc.lpSurface;
+			memset(&desc, 0, sizeof(desc));
+			desc.dwSize = 108;
+			g_flightPrimarySurface->lpVtbl->GetSurfaceDesc(g_flightPrimarySurface, &desc);
+			g_flightPrimaryPitch = desc.lPitch;
+			g_flightSwFramebufferBase =
+				(uint8_t*)g_flightSwFramebufferBase +
+				((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+				((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+			g_surfacePixels = (uint8_t*)g_surfacePixels +
+							  ((uint32_t)(height - g_surfaceHeight) >> 1) * g_flightPrimaryPitch +
+							  ((uint32_t)(width - g_surfaceWidth) >> 1) * g_flight16bppBytesPerPixel;
+			FlightSurface_SetViewport480ByteSpan(480 * g_flightPrimaryPitch);
 		}
-		if (result) {
-			return result;
-		}
-		if (g_surfacePitch != g_flightPrimaryPitch) {
-			g_surfacePitch = g_flightPrimaryPitch;
-			FlightSw_SetRenderTarget(g_flightSwFramebufferBase, g_flightPrimaryPitch, 0x4B0u, -1);
-		}
-		return g_flightPrimaryPitch;
 	}
-
-	return FlightSurface_LockAndCenter(g_flightPrimarySurface, 0, 1);
 }
 
 // FUNCTION: XWA 0x50D6A0

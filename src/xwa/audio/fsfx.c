@@ -3261,17 +3261,14 @@ unsigned int fsfx_ComputeDistanceVolume(int dx, int dy, int dz, unsigned int sfx
 	return result;
 }
 
-static __inline int16_t fsfx_ComputeListenerAngle(const int listener[2]) {
-	return trig2_arctan((int16_t)listener[1], (int16_t)listener[0]);
-}
-
 #ifndef XWA_MODERN
 #pragma optimize("y", off)
 #endif
 // FUNCTION: XWA 0x43C5C0
 int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
+	int sideDistance;
+	int forwardDistance;
 	int16_t panAngle;
-	int listener[2];
 
 	if (g_sound3DEnabled) {
 		return 64;
@@ -3280,19 +3277,19 @@ int fsfx_ComputeSoftwarePan(int dx, int dy, int dz, unsigned int* volumeInOut) {
 	dx = (int16_t)dx;
 	dy = (int16_t)dy;
 	dz = (int16_t)dz;
-	listener[1] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
-
-	listener[0] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
-	panAngle = fsfx_ComputeListenerAngle(listener);
+	sideDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR0_X, g_camMatR0_Y, g_camMatR0_Z);
+	forwardDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR2_X, g_camMatR2_Y, g_camMatR2_Z);
+	panAngle = trig2_arctan((int16_t)sideDistance, (int16_t)forwardDistance);
 
 	if (panAngle >= 0x4000 || panAngle <= -0x4000) {
+		int verticalDistance;
 		int16_t verticalAngle;
 		int16_t rearAngle;
 		int16_t rearScale;
 		int16_t reduction;
 
-		listener[1] = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
-		verticalAngle = -32768 - fsfx_ComputeListenerAngle(listener);
+		verticalDistance = Math_Dot3Q15Wrapped(dx, dy, dz, g_camMatR1_X, g_camMatR1_Y, g_camMatR1_Z);
+		verticalAngle = -32768 - trig2_arctan((int16_t)verticalDistance, (int16_t)forwardDistance);
 		panAngle = -32768 - panAngle;
 		rearAngle = panAngle;
 		if (verticalAngle < 0) {

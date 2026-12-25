@@ -229,4 +229,35 @@ static inline int Math_ProjectDivSaturated(int value, int z) {
 #endif
 }
 
+/* ((value << 8) + 128) / divisor with a 64-bit numerator. The result is 0x7FFFFF00 when the quotient does
+ * not fit in 32 bits. */
+static inline int Math_RatioQ8Saturated(int value, int divisor) {
+#ifdef XWA_MODERN
+	uint64_t numerator = ((uint64_t)(uint32_t)value << 8) + 128;
+
+	if ((uint32_t)(numerator >> 32) >= (uint32_t)divisor) {
+		return 0x7fffff00;
+	}
+	return (int)(uint32_t)(numerator / (uint32_t)divisor);
+#else
+	__asm {
+		mov eax, value
+		xor edx, edx
+		shld edx, eax, 8
+		shl eax, 8
+		add eax, 0x80
+		adc edx, 0
+		cmp edx, divisor
+		jb short ratioDivide
+		mov eax, 0x7fffff00
+		jmp short ratioDone
+	ratioDivide:
+		div divisor
+	ratioDone:
+		mov value, eax
+	}
+	return value;
+#endif
+}
+
 #endif /* XWA_RUNTIME_RUNTIME_WIDE_ARITHMETIC_H */

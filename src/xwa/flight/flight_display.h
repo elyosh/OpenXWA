@@ -51,7 +51,7 @@ void Flight_ApplyGraphicsDetailPreset(uint16_t graphicsDetailPreset);
 int FlightDisplay_GetPrimarySurfacePitch(void);
 int FlightDisplay_Flip(void);
 int FlightDisplay_BlitRenderSurface(void);
-int FlightSurface_Lock(void);
+void FlightSurface_Lock(void);
 int FlightSurface_Unlock(void);
 void FlightSurface_ClearToBlack(void);
 void FlightAlert_SaveBoxBackground(void);
