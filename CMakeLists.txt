@@ -140,8 +140,6 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/frontend/frontend_mission.c
     src/xwa/frontend/frontend_mission_list.c
     src/xwa/frontend/frontend_mission_session.c
-    src/xwa/frontend/frontend_net.c
-    src/xwa/frontend/net_transport.c
     src/xwa/frontend/frontend_resources.c
     src/xwa/frontend/frontend_scratch.c
     src/xwa/frontend/frontend_screen.c
@@ -168,8 +166,6 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/fediskio.c
     src/xwa/flight/film.c
     src/xwa/flight/flight.c
-    src/xwa/flight/flight_net.c
-    src/xwa/flight/flight_sync.c
     src/xwa/flight/flight_display.c
     src/xwa/flight/flight_light.c
     src/xwa/flight/flight_map.c
@@ -178,7 +174,6 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/flight/hangar.c
     src/xwa/flight/hud/hud.c
     src/xwa/flight/mission/mission.c
-    src/xwa/flight/net_session.c
     src/xwa/flight/object/collision.c
     src/xwa/flight/object/collision_opt.c
     src/xwa/flight/object/damage.c
@@ -197,6 +192,12 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/math/scalar.c
     src/xwa/math/trig2.c
     src/xwa/movie/movie.c
+    src/xwa/net/flight_net.c
+    src/xwa/net/flight_sync.c
+    src/xwa/net/frontend_net.c
+    src/xwa/net/net.c
+    src/xwa/net/net_reliable.c
+    src/xwa/net/net_session.c
     src/xwa/render/effects.c
     src/xwa/render/engine_glow.c
     src/xwa/render/lens_flare.c

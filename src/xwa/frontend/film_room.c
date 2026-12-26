@@ -19,7 +19,6 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
@@ -28,6 +27,7 @@
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/frontend_net.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/runtime/movie_task.h"

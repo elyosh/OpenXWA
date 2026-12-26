@@ -1,5 +1,5 @@
-#ifndef XWA_FLIGHT_FLIGHT_NET_H
-#define XWA_FLIGHT_FLIGHT_NET_H
+#ifndef XWA_NET_FLIGHT_NET_H
+#define XWA_NET_FLIGHT_NET_H
 
 #include <stdint.h>
 

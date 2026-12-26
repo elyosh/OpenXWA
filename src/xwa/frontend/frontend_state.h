@@ -14,7 +14,7 @@
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_sound.h"
 #include "xwa/frontend/frontend_text.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/net.h"
 #include "xwa/net/net_types.h"
 
 #include <stdint.h>

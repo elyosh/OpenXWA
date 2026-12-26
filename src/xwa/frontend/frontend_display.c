@@ -17,7 +17,7 @@
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/frontend/frontend_text.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/net.h"
 #include "xwa/render/effects.h"
 #include "xwa/render/renderer.h"
 #include "xwa/util/debug.h"

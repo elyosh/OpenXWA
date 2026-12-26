@@ -8,11 +8,11 @@
 #include "xwa/frontend/briefing_script.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/math/scalar.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/util/memory.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/mission_settings.h"

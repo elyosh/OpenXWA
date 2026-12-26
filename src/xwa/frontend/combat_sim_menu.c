@@ -16,7 +16,6 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/frontend_scrollbar.h"
@@ -24,6 +23,7 @@
 #include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
+#include "xwa/net/frontend_net.h"
 
 #include <string.h>
 

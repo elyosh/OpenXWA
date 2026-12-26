@@ -1,5 +1,5 @@
 #include "xwa/flight/fediskio.h"
-#include "xwa/flight/net_session.h"
+#include "xwa/net/net_session.h"
 #include "xwa/render/renderer_internal.h"
 
 // FUNCTION: XWA 0x4942E0

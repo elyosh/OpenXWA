@@ -1,16 +1,16 @@
 // FLAGS: XWA /O2 /G6
 
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/net.h"
 #include "aeron/byte_order.h"
 
-#include "xwa/flight/net_session.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/net/directplay_private.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/net/net_packets.h"
+#include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
 
 #include <stdio.h>

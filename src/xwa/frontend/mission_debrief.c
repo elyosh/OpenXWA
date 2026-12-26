@@ -33,7 +33,6 @@
 #include "xwa/frontend/frontend_medals.h"
 #include "xwa/frontend/frontend_mission.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
@@ -43,8 +42,9 @@
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
 #include "xwa/net/net_packets.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/movie_task.h"

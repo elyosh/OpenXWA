@@ -20,9 +20,7 @@
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/flight_light.h"
-#include "xwa/flight/flight_net.h"
 #include "xwa/flight/mission/mission.h"
-#include "xwa/flight/net_session.h"
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/object/damage.h"
 #include "xwa/flight/object/static.h"
@@ -35,6 +33,8 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/math/scalar.h"
 #include "xwa/math/trig2.h"
+#include "xwa/net/flight_net.h"
+#include "xwa/net/net_session.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/component_strength.h"
 #include "xwa_runtime/models/mission_settings.h"

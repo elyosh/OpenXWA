@@ -1,5 +1,5 @@
-#ifndef XWA_FRONTEND_NET_TRANSPORT_H
-#define XWA_FRONTEND_NET_TRANSPORT_H
+#ifndef XWA_NET_NET_H
+#define XWA_NET_NET_H
 
 #include "xwa/net/net_types.h"
 

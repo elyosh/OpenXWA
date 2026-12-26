@@ -33,9 +33,9 @@
 #include "xwa/frontend/frontend_wave_stream.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/model_preview.h"
-#include "xwa/frontend/net_transport.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/net.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
@@ -2565,7 +2565,6 @@ int Config_DrawBackgroundToScreens(void) {
 // FUNCTION: XWA 0x528150
 int Config_RunRestrictedOptionsModal(void) {
 	FrontendRect rc;
-
 
 	Keyboard_FlushCharBuffer();
 	FrontendCursor_LoadResources();

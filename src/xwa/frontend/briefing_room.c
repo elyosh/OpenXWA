@@ -24,7 +24,6 @@
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_screen.h"
@@ -37,6 +36,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/model_preview.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/frontend_net.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
 #ifdef XWA_MODERN

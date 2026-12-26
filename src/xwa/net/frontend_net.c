@@ -1,10 +1,10 @@
-#include "xwa/frontend/frontend_net.h"
+#include "xwa/net/frontend_net.h"
 
 #include "xwa/frontend/frontend_image.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_scrollbar.h"
 #include "xwa/frontend/mission_setup.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/net.h"
 
 #include <string.h>
 

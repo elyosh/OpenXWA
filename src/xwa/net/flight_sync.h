@@ -1,5 +1,5 @@
-#ifndef XWA_FLIGHT_FLIGHT_SYNC_H
-#define XWA_FLIGHT_FLIGHT_SYNC_H
+#ifndef XWA_NET_FLIGHT_SYNC_H
+#define XWA_NET_FLIGHT_SYNC_H
 
 #include "xwa/flight/flight.h"
 

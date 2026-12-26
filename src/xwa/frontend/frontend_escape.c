@@ -9,9 +9,9 @@
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
-#include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_screen.h"
-#include "xwa/frontend/net_transport.h"
+#include "xwa/net/frontend_net.h"
+#include "xwa/net/net.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
