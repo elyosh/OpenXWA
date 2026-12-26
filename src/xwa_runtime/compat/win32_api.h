@@ -106,6 +106,8 @@ typedef struct WIN32_FIND_DATAA {
 #define HKEY_CURRENT_USER ((void*)0x80000001)
 #define HKEY_LOCAL_MACHINE ((void*)0x80000002)
 #define INVALID_HANDLE_VALUE ((void*)-1)
+#define CLSCTX_INPROC_SERVER 1
+#define GHND 0x42
 #define KEY_ALL_ACCESS 0xF003F
 #define KEY_READ 0x20019
 #define MM_TEXT 1
@@ -122,6 +124,15 @@ typedef struct WIN32_FIND_DATAA {
 #define WM_MOUSEACTIVATE 0x21
 #define WM_NCACTIVATE 0x86
 
+__declspec(dllimport) int32_t __stdcall CoCreateInstance(const void* classId, void* outer,
+														 unsigned int context, const void* interfaceId,
+														 void** object);
+__declspec(dllimport) void* __stdcall GlobalAlloc(unsigned int flags, unsigned int size);
+__declspec(dllimport) void* __stdcall GlobalFree(void* memory);
+__declspec(dllimport) void* __stdcall GlobalHandle(const void* pointer);
+__declspec(dllimport) void* __stdcall GlobalLock(void* memory);
+__declspec(dllimport) void* __stdcall GlobalReAlloc(void* memory, unsigned int size, unsigned int flags);
+__declspec(dllimport) int __stdcall GlobalUnlock(void* memory);
 __declspec(dllimport) void* __stdcall CreateDCA(const char* driver, const char* device, const char* port,
 												const void* initData);
 __declspec(dllimport) void* __stdcall CreateFontA(int height, int width, int escapement, int orientation,

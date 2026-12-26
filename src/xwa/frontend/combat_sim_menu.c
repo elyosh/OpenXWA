@@ -1,12 +1,15 @@
+// FLAGS: XWA /O2 /G6
 #include "xwa/frontend/combat_sim_menu.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/concourse_layout.h"
 #include "xwa_runtime/frontend/family_missions.h"
 #endif
 
+#include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/flight/user.h"
 #include "xwa/frontend/concourse.h"
+#include "xwa/frontend/family_transport_room.h"
 #include "xwa/frontend/film_room.h"
 #include "xwa/frontend/frontend_color.h"
 #include "xwa/frontend/frontend_cursor.h"
@@ -387,14 +390,140 @@ int MultiplayerSetup_Update(int frameCounter) {
 
 // FUNCTION: XWA 0x53D7B0
 int MultiplayerSetup_DrawBaseScreen(void) {
-	/* TODO: Reimplement MultiplayerSetup_DrawBaseScreen @ 0x53D7B0. */
-	return 0;
+	FrontendRect rect;
+
+	if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_DEFAULT) {
+		FrontImage_DrawSpriteOpaque("background", 0, 0);
+		FrontImage_DrawSprite("bighost", 90, 110);
+		FrontImage_DrawSprite("bigjoin", 350, 110);
+		FrontendDisplay_LockOffscreenSurface();
+		FrontImage_DrawSpriteOpaque("background", 0, 0);
+		FrontImage_DrawSprite("bighost", 90, 110);
+		FrontImage_DrawSprite("bigjoin", 350, 110);
+		FrontendDisplay_UnlockOffscreenSurface(1);
+	} else {
+		FrontImage_DrawSpriteOpaque("background", 0, 0);
+		FrontImage_DrawSprite("settingbar", 57, 348);
+		switch (g_gameConfig.networkType) {
+			case NET_TRANSPORT_IPX:
+				FrontImage_GetResourceRect("ipxbmp", &rect);
+				FrontImage_DrawSprite("ipxbmp", 320 - ((rect.right - rect.left + 1) >> 1), 120);
+				FrontendDraw_RectAssign(&rect, 65, 100, 575, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_IPX), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_TCPIP:
+				if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
+					FrontImage_GetResourceRect("tcpipbmp", &rect);
+					FrontImage_DrawSprite("tcpipbmp", 320 - ((rect.right - rect.left + 1) >> 1), 120);
+					FrontendDraw_RectAssign(&rect, 65, 100, 575, 120);
+				} else {
+					FrontImage_DrawSprite("tcpipbmp", 70, 120);
+					FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				}
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_TCPIP), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_MODEM:
+				FrontImage_DrawSprite("modembmp", 70, 120);
+				FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_MODEM), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_SERIAL:
+				FrontImage_DrawSprite("serialbmp", 70, 120);
+				FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_DIRECT_SERIAL), &rect, g_colorPaleBlue);
+				break;
+		}
+		FrontendDisplay_LockOffscreenSurface();
+		FrontImage_DrawSpriteOpaque("background", 0, 0);
+		FrontImage_DrawSprite("settingbar", 57, 348);
+		switch (g_gameConfig.networkType) {
+			case NET_TRANSPORT_IPX:
+				FrontImage_GetResourceRect("ipxbmp", &rect);
+				FrontImage_DrawSprite("ipxbmp", 320 - ((rect.right - rect.left + 1) >> 1), 120);
+				FrontendDraw_RectAssign(&rect, 65, 100, 575, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_IPX), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_TCPIP:
+				if (g_missionSetupActivePanel == MISSION_SETUP_PANEL_SELECTED_SLOT_EDIT) {
+					FrontImage_GetResourceRect("tcpipbmp", &rect);
+					FrontImage_DrawSprite("tcpipbmp", 320 - ((rect.right - rect.left + 1) >> 1), 120);
+					FrontendDraw_RectAssign(&rect, 65, 100, 575, 120);
+				} else {
+					FrontImage_DrawSprite("tcpipbmp", 70, 120);
+					FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				}
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_TCPIP), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_MODEM:
+				FrontImage_DrawSprite("modembmp", 70, 120);
+				FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_MODEM), &rect, g_colorPaleBlue);
+				break;
+			case NET_TRANSPORT_SERIAL:
+				FrontImage_DrawSprite("serialbmp", 70, 120);
+				FrontendDraw_RectAssign(&rect, 70, 100, 310, 120);
+				FrontendText_DrawCentered(12, FrontendString_Get(STR_DIRECT_SERIAL), &rect, g_colorPaleBlue);
+				break;
+		}
+		FrontendDisplay_UnlockOffscreenSurface(1);
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x53DBE0
 int MultiplayerSetup_AnimateRightBar(void) {
-	/* TODO: Reimplement MultiplayerSetup_AnimateRightBar @ 0x53DBE0. */
-	return 0;
+	FrontendRect rightBarRect;
+	char rightBarName[32] = "rightbar3";
+
+	rightBarName[8] = (char)(g_frontendRightBarPanelIndex + '0');
+	FrontImage_GetResourceRect(rightBarName, &rightBarRect);
+	if (g_frontendRightBarAnimState == 0) {
+		FrontImage_DrawSprite(rightBarName, rightBarRect.left - rightBarRect.right + 639,
+							  rightBarRect.top - rightBarRect.bottom + 479);
+		FrontImage_AdvanceSpriteFrame(rightBarName, 1);
+		if (FrontImage_GetSpriteFrame(rightBarName) == 9) {
+			g_frontendRightBarAnimState = 1;
+			return 1;
+		}
+	} else if (g_frontendRightBarAnimState == 1) {
+		FrontImage_DrawSprite(rightBarName, rightBarRect.left - rightBarRect.right + 639,
+							  rightBarRect.top - rightBarRect.bottom + 479);
+		return 1;
+	} else if (g_frontendRightBarAnimState == 2) {
+		FrontImage_DrawSprite(rightBarName, rightBarRect.left - rightBarRect.right + 639,
+							  rightBarRect.top - rightBarRect.bottom + 479);
+		FrontImage_AdvanceSpriteFrame(rightBarName, 1);
+		if (!FrontImage_GetSpriteFrame(rightBarName)) {
+			g_frontendRightBarAnimState = 3;
+			return 1;
+		}
+	} else if (g_frontendRightBarAnimState == 4) {
+		FrontImage_DrawSprite(rightBarName, rightBarRect.left - rightBarRect.right + 639,
+							  rightBarRect.top - rightBarRect.bottom + 479);
+		FrontImage_AdvanceSpriteFrame(rightBarName, 1);
+		if (!FrontImage_GetSpriteFrame(rightBarName)) {
+			g_frontendRightBarAnimState = 0;
+			g_frontendRightBarPanelIndex = 2;
+			FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+			FrontendCursor_SetPos(g_frontendSidebarButtonRects[9].left + 10,
+								  g_frontendSidebarButtonRects[9].top + 10);
+			return 1;
+		}
+	} else if (g_frontendRightBarAnimState == 5) {
+		FrontImage_DrawSprite(rightBarName, rightBarRect.left - rightBarRect.right + 639,
+							  rightBarRect.top - rightBarRect.bottom + 479);
+		FrontImage_AdvanceSpriteFrame(rightBarName, 1);
+		if (!FrontImage_GetSpriteFrame(rightBarName)) {
+			g_frontendRightBarAnimState = 0;
+			g_missionSetupActivePanel = MISSION_SETUP_PANEL_DEFAULT;
+			g_frontendRightBarPanelIndex = 1;
+			g_frontendSetupNeedsBaseRedraw = 1;
+			FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+			FrontendCursor_SetPos(g_frontendSidebarButtonRects[9].left + 10,
+								  g_frontendSidebarButtonRects[9].top + 10);
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x53C0D0

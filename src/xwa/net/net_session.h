@@ -52,7 +52,7 @@ extern NetQueuedPacket g_netSessionRecvHistory[128];
 extern NetQueuedPacket g_netSessionExportRecvQueue[256];
 extern int g_netSentHistoryWriteIndex;
 extern int g_netSentType2WriteIndex;
-extern uint32_t g_netSessionScratchPacket[128];
+extern uint32_t g_netSessionScratchPacket[129];
 extern uint8_t g_netSessionFlightHandshakeActive;
 
 int NetSession_SendPacket(int directPlayId, const uint32_t* payload, int payloadSize);
@@ -83,7 +83,7 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 							   const char* mpGameName, NetworkTransportType networkType, int numHumanPlayers,
 							   int inProgressLaunch);
 void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet);
-void NetSession_Shutdown(void);
+char NetSession_Shutdown(void);
 int NetSession_EnumeratePlayers(void);
 
 #ifdef __cplusplus

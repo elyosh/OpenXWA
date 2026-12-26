@@ -62,6 +62,13 @@ typedef struct NetQueuedPacket {
 	uint8_t payload[512];
 } NetQueuedPacket;
 
+/* The payload size is missing in the packets of type 60 to 63, and the payload starts there instead. */
+typedef struct NetSessionWirePacket {
+	uint16_t header;
+	uint16_t payloadSize;
+	uint8_t payload[1020];
+} NetSessionWirePacket;
+
 typedef struct NetReliablePeerSlot {
 	int32_t directPlayId;
 	int32_t prevRecvSeqDefault;
@@ -86,6 +93,7 @@ typedef char xwa_net_modem_device_list_size[(sizeof(NetModemDeviceList) == 0x402
 typedef char xwa_net_serial_port_settings_size[(sizeof(NetSerialPortSettings) == 5) ? 1 : -1];
 typedef char xwa_net_pending_payload_size[(sizeof(NetPendingPayload) == 0x208) ? 1 : -1];
 typedef char xwa_net_queued_packet_size[(sizeof(NetQueuedPacket) == 0x210) ? 1 : -1];
+typedef char xwa_net_session_wire_packet_size[(sizeof(NetSessionWirePacket) == 1024) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_size[(sizeof(NetReliablePeerSlot) == 0x238) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_packet_drop_count_offset
 	[(offsetof(NetReliablePeerSlot, packetDropCount) == 0x22C) ? 1 : -1];

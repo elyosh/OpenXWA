@@ -7,6 +7,7 @@
 #else
 #include "xwa/assets/file_io.h"
 #include "xwa/frontend/frontend_display.h"
+#include "xwa_runtime/compat/win32_api.h"
 #endif
 
 #include <stddef.h>
@@ -73,12 +74,6 @@ SpriteCatalogEntry g_spriteCatalog[SPRITE_RESOURCE_MAX_CATALOG];
 SpriteGroup g_spriteGroups[SPRITE_RESOURCE_MAX_GROUPS];
 
 #ifndef XWA_MODERN
-__declspec(dllimport) unsigned char* __stdcall GlobalAlloc(unsigned int flags, uint32_t size);
-__declspec(dllimport) unsigned char* __stdcall GlobalReAlloc(unsigned char* memory, uint32_t size,
-															 unsigned int flags);
-__declspec(dllimport) unsigned char* __stdcall GlobalLock(unsigned char* memory);
-__declspec(dllimport) int __stdcall GlobalUnlock(unsigned char* memory);
-__declspec(dllimport) unsigned char* __stdcall GlobalFree(unsigned char* memory);
 __declspec(dllimport) int __stdcall _lopen(const char* path, int mode);
 __declspec(dllimport) unsigned int __stdcall _lread(int file, void* buffer, unsigned int size);
 __declspec(dllimport) long __stdcall _hread(int file, void* buffer, long size);

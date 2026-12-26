@@ -47,7 +47,7 @@ extern int g_frontendChatTeamOnly;
 extern int g_frontendNetPacketArg0;
 extern int g_frontendNetPacketArg1;
 extern int g_frontendNetPacketSenderPlayerId;
-extern GUID g_frontendNetXwaDirectPlayAppGuid;
+extern const GUID g_frontendNetXwaDirectPlayAppGuid;
 extern FrontendNetPacket g_frontendNetPacketScratch;
 
 int FrontendNet_DrawJoinGameList(int frameCounter);

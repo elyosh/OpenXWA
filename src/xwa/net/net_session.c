@@ -13,12 +13,6 @@
 #include <string.h>
 
 #pragma pack(push, 1)
-typedef struct NetSessionWirePacket {
-	uint16_t header;
-	uint16_t payloadSize;
-	uint8_t payload[1020];
-} NetSessionWirePacket;
-
 /* A packet that is sent again because a peer missed it. */
 typedef struct NetSessionSequencedWirePacket {
 	uint16_t header;
@@ -28,7 +22,6 @@ typedef struct NetSessionSequencedWirePacket {
 } NetSessionSequencedWirePacket;
 #pragma pack(pop)
 
-typedef char net_session_wire_packet_size[(sizeof(NetSessionWirePacket) == 1024) ? 1 : -1];
 typedef char net_session_sequenced_wire_packet_size[(sizeof(NetSessionSequencedWirePacket) == 1024) ? 1 : -1];
 
 // GLOBAL: XWA 0x9AFEE0
@@ -41,8 +34,9 @@ NetQueuedPacket g_netSessionExportRecvQueue[256];
 int g_netSentHistoryWriteIndex;
 // GLOBAL: XWA 0x749AA0
 int g_netSentType2WriteIndex;
+/* The last item is outside the 512-byte packet. NetSession_InitGameSession clears it and nothing reads it. */
 // GLOBAL: XWA 0x694078
-uint32_t g_netSessionScratchPacket[128];
+uint32_t g_netSessionScratchPacket[129];
 // GLOBAL: XWA 0x8C1648
 uint8_t g_netSessionFlightHandshakeActive;
 // GLOBAL: XWA 0x749AB0
@@ -348,7 +342,7 @@ int* NetSession_ReceiveGamePacket(int* outSenderDpid, int* outAux) {
 }
 
 // FUNCTION: XWA 0x49E320
-int* NetSession_WaitForGamePacket(int* outDpid, int* outAux, int timeoutSeconds) {
+extern __inline int* NetSession_WaitForGamePacket(int* outDpid, int* outAux, int timeoutSeconds) {
 	uint32_t timeoutMs;
 	uint32_t startTime;
 	int senderDpid;
@@ -1445,14 +1439,42 @@ char* NetSession_GetPlayerName(int playerSlot) {
 
 // FUNCTION: XWA 0x49E450
 int NetSession_BroadcastPlayerRoster(int toPlayerId) {
-	(void)toPlayerId;
+	int senderDpid;
+	int outAux;
+	int* packet;
+	int playerIndex;
 
-	/* TODO: Reimplement NetSession_BroadcastPlayerRoster @ 0x49E450. */
-	return 0;
+	g_netSessionScratchPacket[0] = NET_PACKET_ROSTER_COUNT;
+	g_netSessionScratchPacket[1] = g_netSession.playerCount;
+	NetSession_SendPacket(toPlayerId, g_netSessionScratchPacket, 8);
+	if (toPlayerId == 0) {
+		do {
+			packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+			if (packet == NULL) {
+				return 0;
+			}
+		} while (*packet != NET_PACKET_ROSTER_COUNT);
+	}
+
+	for (playerIndex = 0; playerIndex < g_netSession.playerCount; ++playerIndex) {
+		g_netSessionScratchPacket[0] = NET_PACKET_ROSTER_ENTRY;
+		g_netSessionScratchPacket[1] = playerIndex;
+		memcpy(&g_netSessionScratchPacket[2], &g_netSession.players[playerIndex], sizeof(SessionPlayerInfo));
+		NetSession_SendPacket(toPlayerId, g_netSessionScratchPacket, 8 + sizeof(SessionPlayerInfo));
+		if (toPlayerId == 0) {
+			do {
+				packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+				if (packet == NULL) {
+					return 0;
+				}
+			} while (*packet != NET_PACKET_ROSTER_ENTRY);
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x49E5B0
-int NetSession_AddPlayerToGroup(const SessionPlayerInfo* playerInfo) {
+extern __inline int NetSession_AddPlayerToGroup(const SessionPlayerInfo* playerInfo) {
 	return g_netSession.dplayInterface->lpVtbl->AddPlayerToGroup(
 		g_netSession.dplayInterface, g_netSession.groupDplayId, playerInfo->directPlayId);
 }
@@ -1513,7 +1535,7 @@ int AERON_DXAPI NetSession_EnumPlayersCallback(DPID dplayId, uint32_t playerType
 }
 
 // FUNCTION: XWA 0x49BB50
-void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet) {
+extern __inline void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet) {
 	int i;
 	uint8_t* summary;
 
@@ -1590,8 +1612,7 @@ void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet) {
 					break;
 				}
 				g_netSession.playerCount = 0;
-				g_netSession.dplayInterface->lpVtbl->EnumPlayers(g_netSession.dplayInterface, NULL,
-																 NetSession_EnumPlayersCallback, NULL, 0);
+				NetSession_EnumeratePlayers();
 				g_netSession.dplayInterface->lpVtbl->DeletePlayerFromGroup(
 					g_netSession.dplayInterface, g_netSession.groupDplayId, packet[2]);
 				for (i = 0; i < (int)g_netSession.reliablePeerSlotCount; ++i) {
@@ -1680,13 +1701,10 @@ void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet) {
 				}
 
 				g_netSession.playerCount = 0;
-				g_netSession.dplayInterface->lpVtbl->EnumPlayers(g_netSession.dplayInterface, NULL,
-																 NetSession_EnumPlayersCallback, NULL, 0);
+				NetSession_EnumeratePlayers();
 				for (i = 0; i < g_netSession.playerCount; ++i) {
 					if (g_netSession.players[i].directPlayId != g_netSession.localPlayerInfo.directPlayId) {
-						g_netSession.dplayInterface->lpVtbl->AddPlayerToGroup(
-							g_netSession.dplayInterface, g_netSession.groupDplayId,
-							g_netSession.players[i].directPlayId);
+						NetSession_AddPlayerToGroup(&g_netSession.players[i]);
 					}
 				}
 			}
@@ -1698,77 +1716,166 @@ void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet) {
 int NetSession_InitGameSession(const char* sessionName, const char* pilotName, int localId,
 							   const char* mpGameName, NetworkTransportType networkType, int numHumanPlayers,
 							   int inProgressLaunch) {
-	int slot;
+	char modemSessionName[32] = "Dial a New Number.";
+	DPCAPS caps;
+	int senderDpid;
+	int outAux;
+	int* packet;
+	int peerIndex;
+	int remainingPlayers;
+	int receivedEntries;
 
 	(void)mpGameName;
-	(void)inProgressLaunch;
-
-	/* TODO: Reimplement NetSession_InitGameSession @ 0x49AFC0. */
-	g_frontState.netPlayerCount = numHumanPlayers > 0 ? numHumanPlayers : 1;
-	if (g_frontState.netPlayerCount > 32) {
-		g_frontState.netPlayerCount = 32;
-	}
+	(void)modemSessionName;
 
 	memset(&g_netSession, 0, sizeof(g_netSession));
-	memset(g_frontState.netPlayers, 0, sizeof(g_frontState.netPlayers));
-
 	g_netSession.networkType = networkType;
-	g_netSession.playerCount = numHumanPlayers > 0 ? numHumanPlayers : 1;
-	if (g_netSession.playerCount > 8) {
-		g_netSession.playerCount = 8;
+	g_netSessionFlightHandshakeActive = 1;
+	g_netSessionScratchPacket[128] = 0;
+	g_netSession.broadcastSeqCounter = 0;
+	g_netSession.broadcastPendingPayload.pendingFlush = 1;
+	g_netSession.broadcastPendingPayload.payload[0] = NET_PACKET_NOP;
+	g_netSession.broadcastPendingPayload.payloadLength = 1;
+	g_netSession.groupSeqCounter = 0;
+	g_netSession.groupPendingPayload.pendingFlush = 1;
+	g_netSession.groupPendingPayload.payload[0] = NET_PACKET_NOP;
+	g_netSession.groupPendingPayload.payloadLength = 1;
+	g_netSession.reliableUseFixedResendTimeouts = 0;
+	for (peerIndex = 0; peerIndex < 40; ++peerIndex) {
+		g_netSession.reliablePeerSlots[peerIndex].prevRecvSeqDefault = 127;
+		g_netSession.reliablePeerSlots[peerIndex].prevRecvSeqChannelA = 127;
+		g_netSession.reliablePeerSlots[peerIndex].prevRecvSeqChannelB = 127;
+		g_netSession.reliablePeerSlots[peerIndex].recvSeqDefault = 127;
+		g_netSession.reliablePeerSlots[peerIndex].recvSeqChannelA = 127;
+		g_netSession.reliablePeerSlots[peerIndex].recvSeqChannelB = 127;
+		g_netSession.reliablePeerSlots[peerIndex].sendSeq = 0;
+		g_netSession.reliablePeerSlots[peerIndex].directPlayId = 0;
+		g_netSession.reliablePeerSlots[peerIndex].lastPiggybackType = NET_PACKET_NOP;
+		g_netSession.reliablePeerSlots[peerIndex].piggybackLength = 1;
+		g_netSession.reliablePeerSlots[peerIndex].lastActivityMs = 0;
+		g_netSession.reliablePeerSlots[peerIndex].packetCount = 0;
+		g_netSession.reliablePeerSlots[peerIndex].packetDropCount = 0;
 	}
-	g_netSession.localPlayerId = localId > 0 ? localId : 1;
-	g_netSession.localPlayerInfo.directPlayId = localId > 0 ? localId : 1;
-	g_netSession.localPlayerInfo.activeFlag = 1;
-	g_netSession.hostDplayId = g_netSession.localPlayerInfo.directPlayId;
+	g_netSentType2WriteIndex = 0;
+	memset(g_netSessionExportRecvQueue, 0, sizeof(g_netSessionExportRecvQueue));
+	g_netRecvQueueCount = 0;
+	g_netSession.reliablePeerSlotCount = 0;
 
-	if (sessionName != 0) {
-		int i;
+	if (numHumanPlayers == 1 && localId == 1) {
+		NetSession_ImportRuntimeState(
+			&g_netSession.dplayInterface, &g_netSession.appGuid, &g_netSession.sessionInstanceGuid,
+			&g_netSession.groupDplayId, &g_netSession.hostDplayId,
+			(NetPlayerInfo*)&g_netSession.localPlayerInfo, g_netSessionRecvQueue, &g_netRecvQueueReadIndex,
+			&g_netRecvQueueCount, &g_netRecvQueueWriteIndex, g_netSession.reliablePeerSlots,
+			&g_netSession.reliablePeerSlotCount, &g_netSession.broadcastSeqCounter,
+			g_netSession.broadcastPendingPayload.payload, &g_netSession.broadcastPendingPayload.payloadLength,
+			&g_netSession.broadcastPendingPayload.pendingFlush, &g_netSession.groupSeqCounter,
+			g_netSession.groupPendingPayload.payload, &g_netSession.groupPendingPayload.payloadLength,
+			&g_netSession.groupPendingPayload.pendingFlush, g_netSessionRecvHistory,
+			&g_netSentHistoryWriteIndex);
 
-		for (i = 0; i < 15 && sessionName[i] != '\0'; ++i) {
-			g_netSession.localPlayerInfo.sessionName[i] = sessionName[i];
-			g_netSession.players[0].sessionName[i] = sessionName[i];
+		if (g_netSession.dplayInterface == NULL) {
+			g_netSession.localPlayerInfo.directPlayId = 1;
+			g_netSession.localPlayerInfo.activeFlag = 1;
+		} else {
+			memset(&caps, 0, sizeof(caps));
+			caps.dwSize = sizeof(caps);
+			g_netSession.dplayInterface->lpVtbl->GetCaps(g_netSession.dplayInterface, &caps, 0);
 		}
-		g_netSession.localPlayerInfo.sessionName[i] = '\0';
-		g_netSession.players[0].sessionName[i] = '\0';
+		strncpy(g_netSession.localPlayerInfo.sessionName, sessionName, 16);
+		strncpy(g_netSession.localPlayerInfo.playerName, pilotName, 16);
+		g_netSession.players[0] = g_netSession.localPlayerInfo;
+		g_netSession.playerCount = 1;
+		g_netSession.localPlayerId = localId;
+		return 1;
 	}
-	if (pilotName != 0) {
-		int i;
 
-		for (i = 0; i < 15 && pilotName[i] != '\0'; ++i) {
-			g_netSession.localPlayerInfo.playerName[i] = pilotName[i];
-			g_frontState.netPlayers[0].playerName[i] = pilotName[i];
-			g_netSession.players[0].playerName[i] = pilotName[i];
+	NetSession_ImportRuntimeState(
+		&g_netSession.dplayInterface, &g_netSession.appGuid, &g_netSession.sessionInstanceGuid,
+		&g_netSession.groupDplayId, &g_netSession.hostDplayId, (NetPlayerInfo*)&g_netSession.localPlayerInfo,
+		g_netSessionRecvQueue, &g_netRecvQueueReadIndex, &g_netRecvQueueCount, &g_netRecvQueueWriteIndex,
+		g_netSession.reliablePeerSlots, &g_netSession.reliablePeerSlotCount,
+		&g_netSession.broadcastSeqCounter, g_netSession.broadcastPendingPayload.payload,
+		&g_netSession.broadcastPendingPayload.payloadLength,
+		&g_netSession.broadcastPendingPayload.pendingFlush, &g_netSession.groupSeqCounter,
+		g_netSession.groupPendingPayload.payload, &g_netSession.groupPendingPayload.payloadLength,
+		&g_netSession.groupPendingPayload.pendingFlush, g_netSessionRecvHistory, &g_netSentHistoryWriteIndex);
+
+	memset(&caps, 0, sizeof(caps));
+	caps.dwSize = sizeof(caps);
+	g_netSession.dplayInterface->lpVtbl->GetCaps(g_netSession.dplayInterface, &caps, 0);
+	g_netSession.localPlayerId = localId;
+	g_netSession.playerCount = 0;
+	NetSession_EnumeratePlayers();
+	g_netSessionFlightHandshakeActive = 1;
+	remainingPlayers = numHumanPlayers;
+	timeGetTime();
+	g_netSessionScratchPacket[0] = NET_PACKET_STARTUP_READY;
+	NetSession_SendPacket(g_netSession.hostDplayId, g_netSessionScratchPacket, 4);
+	g_netSessionScratchPacket[0] = NET_PACKET_NOP;
+	NetSession_SendPacket(g_netSession.hostDplayId, g_netSessionScratchPacket, 4);
+
+	if (g_netSession.localPlayerId != 0 && numHumanPlayers != 0) {
+		do {
+			packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+			if (packet == NULL) {
+				g_netSession.dplayInterface = NULL;
+				return 0;
+			}
+			if (*packet == NET_PACKET_STARTUP_READY) {
+				--remainingPlayers;
+			}
+		} while (remainingPlayers != 0);
+	}
+
+	if (g_netSession.localPlayerId != 0) {
+		if (numHumanPlayers > 1) {
+			NetSession_BroadcastPlayerRoster(0);
+			g_netSessionScratchPacket[0] = NET_PACKET_NOP;
+			NetSession_SendPacket(0, g_netSessionScratchPacket, 4);
 		}
-		g_netSession.localPlayerInfo.playerName[i] = '\0';
-		g_frontState.netPlayers[0].playerName[i] = '\0';
-		g_netSession.players[0].playerName[i] = '\0';
-	}
-	for (slot = 0; slot < g_netSession.playerCount; ++slot) {
-		int directPlayId;
+	} else if (inProgressLaunch == 0) {
+		do {
+			packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+			if (packet == NULL) {
+				g_netSession.dplayInterface = NULL;
+				return 0;
+			}
+		} while (*packet != NET_PACKET_ROSTER_COUNT);
 
-		directPlayId = slot == 0 ? g_netSession.localPlayerInfo.directPlayId : slot + 1;
-		g_frontState.netPlayers[slot].playerId = directPlayId;
-		g_frontState.netPlayers[slot].readyFlag = 1;
-		g_netSession.players[slot].directPlayId = directPlayId;
-		g_netSession.players[slot].activeFlag = 1;
-		if (slot != 0) {
-			g_netSession.players[slot].sessionName[0] = '\0';
-			g_netSession.players[slot].playerName[0] = '\0';
+		g_netSession.playerCount = packet[1];
+		for (receivedEntries = 0; receivedEntries < g_netSession.playerCount; ++receivedEntries) {
+			do {
+				packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
+				if (packet == NULL) {
+					return 0;
+				}
+			} while (*packet != NET_PACKET_ROSTER_ENTRY);
+			memcpy(&g_netSession.players[packet[1]], &packet[2], sizeof(SessionPlayerInfo));
 		}
 	}
 	return 1;
 }
 
 // FUNCTION: XWA 0x49B9D0
-void NetSession_Shutdown(void) {
-	/* TODO: Reimplement NetSession_Shutdown @ 0x49B9D0. */
-	g_frontState.netPlayerCount = 0;
-	g_netSession.playerCount = 0;
+char NetSession_Shutdown(void) {
+	NetSession_ExportRuntimeState(
+		&g_netSession.dplayInterface, &g_netSession.appGuid, &g_netSession.sessionInstanceGuid,
+		&g_netSession.groupDplayId, &g_netSession.hostDplayId,
+		(const NetPlayerInfo*)&g_netSession.localPlayerInfo, g_netSessionRecvQueue, &g_netRecvQueueReadIndex,
+		&g_netRecvQueueCount, &g_netRecvQueueWriteIndex, g_netSession.reliablePeerSlots,
+		&g_netSession.reliablePeerSlotCount, &g_netSession.broadcastSeqCounter,
+		g_netSession.broadcastPendingPayload.payload, &g_netSession.broadcastPendingPayload.payloadLength,
+		&g_netSession.broadcastPendingPayload.pendingFlush, &g_netSession.groupSeqCounter,
+		g_netSession.groupPendingPayload.payload, &g_netSession.groupPendingPayload.payloadLength,
+		&g_netSession.groupPendingPayload.pendingFlush, g_netSessionRecvHistory, &g_netSentHistoryWriteIndex,
+		g_netSessionExportRecvQueue, &g_netSentType2WriteIndex);
+	g_netSession.dplayInterface = NULL;
+	return 1;
 }
 
 // FUNCTION: XWA 0x49BA60
-int NetSession_EnumeratePlayers(void) {
+extern __inline int NetSession_EnumeratePlayers(void) {
 	g_netSession.dplayInterface->lpVtbl->EnumPlayers(g_netSession.dplayInterface, NULL,
 													 NetSession_EnumPlayersCallback, NULL, 0);
 	return 1;

@@ -127,7 +127,7 @@ int AERON_DXAPI Net_EnumerateAppSessionsCallback(const DPSESSIONDESC2* sessionDe
 												 uint32_t flags, void* context);
 int Net_CompareSessionEnumEntriesByName(const NetSessionEnumEntry* lhs, const NetSessionEnumEntry* rhs);
 int Net_GetHostPlayerId(void);
-int Net_ClearPlayerReadyFlagWithLockGuard(int playerId);
+void Net_ClearPlayerReadyFlagWithLockGuard(int playerId);
 int Net_SetPlayerNameWithLockGuard(int playerId, const char* longName, const char* shortName);
 int Net_ResetRosterToLocalPlayerWithLockGuard(void);
 int NetSession_CompactReliablePeerSlotsForRoster(void);
