@@ -2701,34 +2701,34 @@ void DeathStar_UpdateFollowChainSlot(int followSlotIdx) {
 	CraftData* craft;
 	int targetObjIdx;
 	int leaderObjIdx;
-	int extentSum;
-	int desiredSpacing;
 
 	slot = &g_deathStarFollowChainSlots[followSlotIdx];
 	leaderObjIdx = g_deathStarFollowLeaderObjIdx;
-	targetObjIdx = leaderObjIdx;
 	object = &g_objectTable[slot->objectIdx];
 	craft = object->mobj->pCraft;
 
 	if (followSlotIdx != 0) {
 		targetObjIdx = g_deathStarFollowChainSlots[followSlotIdx - 1].objectIdx;
+	} else {
+		targetObjIdx = leaderObjIdx;
 	}
 
 	slot->desiredSpacing = g_deathStarFollowBaseDesiredSpacing;
-	extentSum = (int)g_objectTypes[object->objectType].maxBoundsExtent +
-				(int)g_objectTypes[g_objectTable[targetObjIdx].objectType].maxBoundsExtent;
-	desiredSpacing = g_deathStarFollowBaseDesiredSpacing - (int)((double)extentSum * -0.039999999);
-	slot->desiredSpacing = desiredSpacing;
+	slot->desiredSpacing =
+		g_deathStarFollowBaseDesiredSpacing -
+		(int)((float)(g_objectTypes[object->objectType].maxBoundsExtent +
+					  g_objectTypes[g_objectTable[targetObjIdx].objectType].maxBoundsExtent) *
+			  -0.04f);
 	if (targetObjIdx != leaderObjIdx) {
-		slot->desiredSpacing = desiredSpacing + g_deathStarFollowChainSlots[followSlotIdx - 1].desiredSpacing;
+		slot->desiredSpacing += g_deathStarFollowChainSlots[followSlotIdx - 1].desiredSpacing;
 	}
 
-	if (object->mobj->team == g_objectTable[targetObjIdx].mobj->team) {
-		craft->aiController.targetObjIdx = 0xffffu;
-	} else {
+	if (object->mobj->team != g_objectTable[targetObjIdx].mobj->team) {
 		craft->aiController.targetObjIdx = (uint16_t)targetObjIdx;
 		craft->aiController.aiPlanState = 2000;
 		slot->desiredSpacing += 50;
+	} else {
+		craft->aiController.targetObjIdx = 0xffffu;
 	}
 }
 
