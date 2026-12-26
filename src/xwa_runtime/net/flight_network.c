@@ -14,7 +14,10 @@
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/net/flight_frame.h"
+#include "xwa_runtime/net/flight_packets.h"
 #include "xwa_runtime/net/network_session.h"
+#include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +29,13 @@ enum {
 	 * changes of the "still loading" text, from the original. */
 	PACKET_TIMEOUT_US = 60000000,
 	TAUNTS_TIMEOUT_US = 30000000,
-	LOADING_TEXT_INTERVAL_US = 200000
+	LOADING_TEXT_INTERVAL_US = 200000,
+	/* The lead of the clocks over the confirmed time, in ticks of 4 ms. A
+	 * client's lead only counts until it has measured the delay to the host.
+	 * The clients' inputs reach the host 20 ticks before their time. The host's
+	 * lead is a little shorter, so that the host rarely predicts them. */
+	CLIENT_START_LEAD = 30,
+	HOST_LEAD = 16
 };
 
 static struct {
@@ -248,6 +257,12 @@ static void XwaFlightNetwork_ReadOptions(int index, const FlightNetOptionsWire* 
 	player->yawRollSwap = (uint8_t)options->yawRollSwap;
 }
 
+/* The size of the host's options packet without the port's step length, which
+ * comes after it as a u32. */
+static int XwaFlightNetwork_OptionsListSize(void) {
+	return 8 + g_activeFlightPlayerCount * (int)sizeof(FlightNetOptionsWire);
+}
+
 static void XwaFlightNetwork_HandlePacket(const int* packet, int sender, int size) {
 	const int player = NetSession_FindPlayerSlotByDpid(sender);
 	const int host = NetSession_GetLocalPlayerId() != 0;
@@ -267,7 +282,8 @@ static void XwaFlightNetwork_HandlePacket(const int* packet, int sender, int siz
 		case NET_PACKET_PLAYER_OPTIONS_ROSTER: {
 			const FlightNetRosterOptionsPacket* list = (const FlightNetRosterOptionsPacket*)packet;
 
-			if (!host && size >= 8 + g_activeFlightPlayerCount * (int)sizeof(FlightNetOptionsWire)) {
+			if (!host && size >= XwaFlightNetwork_OptionsListSize() + 4 &&
+				XwaModernFlightTiming_SetNetworkStepTicks(packet[XwaFlightNetwork_OptionsListSize() / 4])) {
 				g_flightConfNewNet = (int)list->newNet;
 				for (int i = 0; i < g_activeFlightPlayerCount; ++i) {
 					XwaFlightNetwork_ReadOptions(i, &list->options[i]);
@@ -359,8 +375,10 @@ static void XwaFlightNetwork_SendOptionsList(void) {
 	for (int i = 0; i < g_activeFlightPlayerCount; ++i) {
 		XwaFlightNetwork_WriteOptions(i, &list->options[i]);
 	}
-	NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket,
-										8 + g_activeFlightPlayerCount * (int)sizeof(FlightNetOptionsWire));
+	XwaModernFlightTiming_SetNetworkStepTicks(XwaModernFlightTiming_HostStepTicks());
+	g_flightNetScratchPacket[XwaFlightNetwork_OptionsListSize() / 4] =
+		(uint32_t)XwaModernFlightTiming_HostStepTicks();
+	NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, XwaFlightNetwork_OptionsListSize() + 4);
 }
 
 static void XwaFlightNetwork_SendTaunts(void) {
@@ -425,30 +443,21 @@ static void XwaFlightNetwork_StartClock(void) {
 	g_serverTickTime = 0;
 	g_gameTime = 0;
 	g_inputTimestamp = 0;
-	g_flightNetClockLeadAllowanceMs = g_asyncFlag != 0 ? 130 : 30;
-	switch (g_gameConfig.serverUpdateRate) {
-		case 4:
-			dtMs = 59;
-			break;
-		case 6:
-			dtMs = 39;
-			break;
-		default:
-			dtMs = 29;
-			break;
-	}
+	g_flightNetClockLeadAllowanceMs = CLIENT_START_LEAD;
+	g_flightNetClockAdjustAccumTicks = 0;
+	/* The original takes this from g_gameConfig.serverUpdateRate. */
+	dtMs = XWA_FLIGHT_WORLD_TICKS;
+	XwaFlightFrame_Begin();
 }
 
-/* The host's clock gets its lead over the world: the time that the first
- * answer needed, or 35 ticks if it was faster. */
+/* The original's host uses the time that the first answer needed as its lead,
+ * and changes it when the clients measure theirs. The port's lead is fixed. */
 static void XwaFlightNetwork_SetHostLead(void) {
 	g_flightNetPendingAckCount = 0;
 	g_inputTimestamp += (int)Time_GetFrameDelta();
-	if (g_inputTimestamp < 35) {
-		g_flightNetClockAdjustAccumTicks -= 35 - g_inputTimestamp;
-		g_inputTimestamp = 35;
-	}
-	g_flightNetClockLeadAllowanceMs = g_inputTimestamp;
+	g_flightNetClockAdjustAccumTicks += g_inputTimestamp - HOST_LEAD;
+	g_inputTimestamp = HOST_LEAD;
+	g_flightNetClockLeadAllowanceMs = HOST_LEAD;
 }
 
 /* Also forgets what arrived, for the next flight. */
@@ -460,7 +469,8 @@ static int XwaFlightNetwork_EndStart(int result) {
 
 int XwaFlightNetwork_Start(void) {
 	if (g_sync.phase == FLIGHT_SYNC_ACKS) {
-		FlightNet_ProcessIncomingPackets();
+		/* The world messages only start after this phase. */
+		XwaFlightPackets_Read();
 		g_inputTimestamp += (int)Time_GetFrameDelta();
 		if (g_flightNetPendingAckCount != 0 && (unsigned int)g_inputTimestamp < 100u)
 			return XWA_NETWORK_PENDING;

@@ -5551,7 +5551,14 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 												 .mobj->simStateTimestamp;
 							}
 						} else if (!sideEffectsAllowed) {
+#ifdef XWA_MODERN
+							/* Not after the end of a shorter step, or the input of the next step is lost. */
+							frame->timestamp = g_gameTime + (XwaModernFlightTiming_StepTicks() < 4
+																 ? XwaModernFlightTiming_StepTicks()
+																 : 4);
+#else
 							frame->timestamp = g_gameTime + 4;
+#endif
 							g_players[selectedPlayer].lockstepTimestamp = g_gameTime;
 						} else {
 							continue;
@@ -5606,7 +5613,7 @@ void Flight_AdvanceOneStep(int targetTimestamp) {
 			g_elapsedTicks =
 				(uint16_t)(frame->timestamp - (uint16_t)g_players[selectedPlayer].lockstepTimestamp);
 #ifdef XWA_MODERN
-			if (XwaModernFlightTiming_StepTicks() != 1 && g_elapsedTicks < 4u) {
+			if (XwaModernFlightTiming_StepTicks() >= 4 && g_elapsedTicks < 4u) {
 				g_elapsedTicks = 4;
 			}
 #else

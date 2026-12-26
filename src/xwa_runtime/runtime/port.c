@@ -568,7 +568,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 			XwaFilmBenchmark_NoteFlight(XwaFlightTask_FramesRun() != framesBefore,
 										Aeron_NowUs() - tickStartUs);
 		}
-		if (fastForwarding) {
+		if (fastForwarding || XwaFlightTask_KeepsPicture()) {
 			/* No snapshot: the remaster keeps showing the last frame. */
 			return;
 		}

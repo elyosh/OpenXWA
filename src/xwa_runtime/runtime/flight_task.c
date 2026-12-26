@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa/flight/hangar.h"
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/net/flight_network.h"
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
@@ -141,6 +142,7 @@ static struct {
 } g_xwaFlightTaskHostWait;
 static int g_xwaFlightTaskDirectWorldCleanup;
 static uint32_t g_xwaFlightTaskFramesRun;
+static int g_xwaFlightTaskKeepsPicture;
 /* The cleanup waits for the film name prompt, and keeps its state meanwhile. */
 static int g_xwaFlightTaskFilmSavePending;
 static int g_xwaFlightTaskFilmSaveRestartMission;
@@ -1197,7 +1199,7 @@ static void XwaFlightTask_WaitForHost(void) {
 
 	leave = FlightInput_HasKeyReady() && FlightInput_GetNextKey() == 27;
 	if (!leave) {
-		FlightNet_ProcessIncomingPackets();
+		XwaFlightFrame_Confirm();
 		g_inputTimestamp += (int)Time_GetFrameDelta();
 		elapsed = g_inputTimestamp - savedTimestamp;
 		g_xwaFlightTaskHostWait.pulseTicks += elapsed;
@@ -1222,6 +1224,8 @@ static void XwaFlightTask_WaitForHost(void) {
 			XwaFlightTask_RequestInstanceCleanup(0);
 			return;
 		}
+		g_flightNetClockAdjustAccumTicks +=
+			g_inputTimestamp - (g_serverTickTime + g_flightNetClockLeadAllowanceMs);
 		g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
 		return;
 	}
@@ -1237,123 +1241,46 @@ static void XwaFlightTask_WaitForHost(void) {
 	XwaFlightTask_RequestInstanceCleanup(0);
 }
 
-static int XwaFlightTask_RunMultiplayerFrame(void) {
-	int targetTimestamp;
-	int realInputTimestamp;
-	int serverLeadTarget;
-	int clockDelta;
-	int missionEndPending;
+static void XwaFlightTask_RunMultiplayerFrame(void) {
+	const int drawnTick = g_xwaFlightTaskLastStepTargetTimestamp;
 	XwaFlightTaskLoopTiming timing;
 
 	if (g_xwaFlightTaskHostWait.active) {
 		XwaFlightTask_WaitForHost();
-		return 1;
+		return;
 	}
-	g_inputTimestamp += (int)Time_GetFrameDelta();
 	timing.frameStartTimestamp = g_inputTimestamp;
-	if (!XwaFlightTask_WaitForFrameStepDue()) {
-		return 1;
-	}
 	timing.preStepTimestamp = g_inputTimestamp;
-	FlightNet_ProcessIncomingPackets();
-	if (!NetSession_GetLocalPlayerId() && g_flightNetHostTimeoutElapsedMs > 7080) {
-		int localPlayer;
-
-		localPlayer = g_localPlayer;
-		g_players[localPlayer].connectedFlag = 0;
-		FlightNet_MarkPilotNetworkPlayerLeft(localPlayer);
-		XwaFlightTask_RequestInstanceCleanup(0);
-		return 1;
-	}
-	g_inputTimestamp += (int)Time_GetFrameDelta();
-	timing.networkProcessTicks = g_inputTimestamp - timing.preStepTimestamp;
-	missionEndPending = Flight_CheckMissionEndAndExitRequest();
-	if (XwaFlightTask_EnterRequestedHangarReady(XWA_FLIGHT_TASK_HANGAR_CONTINUE_FLIGHT)) {
-		return 1;
-	}
-	if (missionEndPending) {
-		if (g_gameTime == g_serverTickTime) {
+	timing.networkProcessTicks = 0;
+	switch (XwaFlightFrame_Run()) {
+		case XWA_FLIGHT_FRAME_END:
 			if (g_messageLogFileWriteRequested) {
 				msg_writeMessageLogFile();
 				g_messageLogFileWriteRequested = 0;
 			}
 			XwaFlightTask_RequestInstanceCleanup(0);
-			return 1;
-		}
-		if (g_inputTimestamp - g_gameTime > 1180) {
-			XwaFlightTask_RequestInstanceCleanup(0);
-			return 1;
-		}
-		XwaFlightTask_WaitForFrameStepDue();
-		return 1;
+			return;
+		case XWA_FLIGHT_FRAME_HOST_SILENT:
+			XwaFlightTask_BeginHostWait();
+			return;
+		case XWA_FLIGHT_FRAME_UNFINISHED:
+			g_xwaFlightTaskKeepsPicture = 1;
+			g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs();
+			return;
+		case XWA_FLIGHT_FRAME_UNCHANGED:
+			g_xwaFlightTaskKeepsPicture = 1;
+			return;
+		case XWA_FLIGHT_FRAME_DRAW:
+			break;
 	}
-	if (g_flightExitRequest) {
-		XwaFlightTask_RequestInstanceCleanup(0);
-		return 1;
-	}
-
-	timing.preStepTimestamp = g_inputTimestamp;
-	g_inputTimestamp += (int)Time_GetFrameDelta();
-	serverLeadTarget = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
-	if (g_inputTimestamp > serverLeadTarget) {
-		clockDelta = (g_inputTimestamp - serverLeadTarget) >> 4;
-		if (clockDelta == 0) {
-			clockDelta = 1;
-		}
-		if (clockDelta > (g_xwaFlightTaskPredictedFrameDelta >> 3)) {
-			clockDelta = g_xwaFlightTaskPredictedFrameDelta >> 3;
-		}
-		g_inputTimestamp -= clockDelta;
-		g_flightNetClockAdjustAccumTicks += clockDelta;
-	} else if (g_inputTimestamp < serverLeadTarget) {
-		clockDelta = (serverLeadTarget - g_inputTimestamp) >> 4;
-		if (clockDelta == 0) {
-			clockDelta = 1;
-		}
-		if (clockDelta > (g_xwaFlightTaskPredictedFrameDelta >> 3)) {
-			clockDelta = g_xwaFlightTaskPredictedFrameDelta >> 3;
-		}
-		g_inputTimestamp += clockDelta;
-		g_flightNetClockAdjustAccumTicks -= clockDelta;
-	}
-
-	if (g_inputTimestamp < g_serverTickTime) {
-		clockDelta = serverLeadTarget - g_inputTimestamp;
-		g_inputTimestamp = serverLeadTarget;
-		g_flightNetClockAdjustAccumTicks -= clockDelta;
-	}
-
-	if (g_inputTimestamp - g_serverTickTime > g_flightNetClockLeadAllowanceMs + 1652 &&
-		NetSession_GetLocalPlayerId() == 0) {
-		XwaFlightTask_BeginHostWait();
-		return 1;
-	}
-
-	if (g_inputTimestamp <= g_gameTime) {
-		XwaFlightTask_RenderFrameAndAudio(&timing);
-		return 1;
-	}
-
-	targetTimestamp = XwaFlightTask_SmoothedStepTarget(g_inputTimestamp, g_gameTime);
-	g_xwaFlightTaskOverlayTargetTimestamp = targetTimestamp;
-	realInputTimestamp = g_inputTimestamp;
-	g_inputTimestamp = targetTimestamp;
-	g_xwaFlightTaskPredictedFrameDelta = targetTimestamp - g_xwaFlightTaskLastStepTargetTimestamp;
-	FlightNet_SampleAndSendInput();
-	FlightSync_QueuePredictedRemoteInputFrames(g_xwaFlightTaskPredictedFrameDelta);
-	g_flightSimSideEffectsSuppressed = 1;
-	Flight_StepSimToTime(g_inputTimestamp);
 	XwaFlightTask_EnterRequestedHangarReady(XWA_FLIGHT_TASK_HANGAR_CONTINUE_FLIGHT);
 	if (g_inHangarReady) {
-		XwaFlightTask_UpdateHangarFromFlightFrame(g_inputTimestamp - g_gameTime);
+		XwaFlightTask_UpdateHangarFromFlightFrame(g_gameTime - drawnTick);
 	} else {
 		g_xwaFlightTaskPendingHangarTicks = 0;
 	}
-	g_gameTime = g_inputTimestamp;
-	g_xwaFlightTaskLastStepTargetTimestamp = g_inputTimestamp;
-	g_inputTimestamp = realInputTimestamp + g_inputTimestamp - targetTimestamp;
+	g_xwaFlightTaskLastStepTargetTimestamp = g_gameTime;
 	XwaFlightTask_RenderFrameAndAudio(&timing);
-	return 1;
 }
 
 /* Releases the flight surfaces, like the end of Flight_Main @ 0x50A7E0. */
@@ -1547,6 +1474,7 @@ static void XwaFlightTask_TickPhases(int now) {
 		}
 		return;
 	}
+	g_xwaFlightTaskKeepsPicture = 0;
 	nowUs = XwaTime_GetElapsedUs();
 	if (XwaFlightPauseTask_Tick()) {
 		g_xwaFlightTaskNextWakeElapsedUs = nowUs + XWA_FLIGHT_FRAME_US;
@@ -1606,6 +1534,11 @@ static void XwaFlightTask_TickPhases(int now) {
 				memset(&g_currentInputFrame, 0, sizeof(g_currentInputFrame));
 				g_activeFlightPlayerCount = playerCount;
 				g_flightPlayerCount = playerCount;
+				/* The port's multiplayer always works like the original's
+				   "async" setting: the clients send their inputs only to the host. */
+				if (playerCount > 1) {
+					g_asyncFlag = 1;
+				}
 				g_remotePlayerRenderSmoothingEnabled = g_asyncFlag;
 				g_connectedPlayerCount = playerCount;
 				g_maxConnectedPlayerCountThisMission = playerCount;
@@ -2255,3 +2188,5 @@ void XwaFlightTask_DelayNextFrame(uint64_t delayUs) {
 }
 
 uint32_t XwaFlightTask_FramesRun(void) { return g_xwaFlightTaskFramesRun; }
+
+int XwaFlightTask_KeepsPicture(void) { return g_xwaFlightTaskKeepsPicture; }

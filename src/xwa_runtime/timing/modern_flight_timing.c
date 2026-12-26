@@ -8,6 +8,9 @@ enum {
 	XWA_MODERN_UNLOCKED_STEP_TICKS = 1,
 	XWA_MODERN_HANGAR_STEP_TICKS = 4,
 	XWA_MODERN_COMPATIBILITY_STEP_TICKS = 8,
+	/* The step length that a host chooses for a multiplayer flight. A longer
+	   one needs less CPU time, but the picture changes less often. */
+	XWA_MODERN_HOST_STEP_TICKS = 2,
 };
 
 static int g_requestedStepTicks = XWA_MODERN_UNLOCKED_STEP_TICKS;
@@ -48,11 +51,23 @@ void XwaModernFlightTiming_Configure(int requested_step_ticks) {
 	g_requestedStepTicks = requested_step_ticks;
 }
 
+int XwaModernFlightTiming_HostStepTicks(void) { return XWA_MODERN_HOST_STEP_TICKS; }
+
+int XwaModernFlightTiming_SetNetworkStepTicks(int step_ticks) {
+	if (step_ticks != 1 && step_ticks != 2 && step_ticks != 4 && step_ticks != 8) {
+		return 0;
+	}
+	g_effectiveStepTicks = step_ticks;
+	Aeron_LogInfo("xwa.flight.timing", "multiplayer step=%d", step_ticks);
+	return 1;
+}
+
 void XwaModernFlightTiming_BeginSession(int player_count) {
 	XwaModernFlightTiming_ResetAccumulators();
 
 	if (player_count != 1) {
-		g_effectiveStepTicks = XWA_MODERN_COMPATIBILITY_STEP_TICKS;
+		/* The clients get the host's length later, with the players' options. */
+		g_effectiveStepTicks = XWA_MODERN_HOST_STEP_TICKS;
 		g_timingReason = XWA_MODERN_TIMING_MULTIPLAYER;
 	} else {
 		g_effectiveStepTicks = g_requestedStepTicks;

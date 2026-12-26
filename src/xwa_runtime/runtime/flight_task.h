@@ -53,6 +53,9 @@ int XwaFlightTask_GetResult(void);
 uint64_t XwaFlightTask_NextWakeDelayUs(void);
 /* The number of flight frames that the task ran in this session. */
 uint32_t XwaFlightTask_FramesRun(void);
+/* Whether the last tick of a multiplayer flight left the last picture on the
+   screen: no step was due, or the world is between two pictures. */
+int XwaFlightTask_KeepsPicture(void);
 /* Runs the next frame no sooner than `delayUs` from now. Film playback uses
  * it to play the recorded steps at their real speed. */
 void XwaFlightTask_DelayNextFrame(uint64_t delayUs);

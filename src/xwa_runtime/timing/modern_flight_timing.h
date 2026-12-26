@@ -21,6 +21,12 @@ typedef struct XwaModernAiCadence {
 } XwaModernAiCadence;
 
 void XwaModernFlightTiming_Configure(int requested_step_ticks);
+/* The step length of a multiplayer flight. The host chooses it and sends it
+   before the flight starts, because all computers must run the same steps.
+   XwaModernFlightTiming_SetNetworkStepTicks returns 0 if the length can't be
+   used: it must be 1, 2, 4 or 8. */
+int XwaModernFlightTiming_HostStepTicks(void);
+int XwaModernFlightTiming_SetNetworkStepTicks(int step_ticks);
 void XwaModernFlightTiming_BeginSession(int player_count);
 void XwaModernFlightTiming_EndSession(void);
 int XwaModernFlightTiming_StepTicks(void);

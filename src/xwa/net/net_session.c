@@ -1041,6 +1041,12 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 						++missingCounts[peerSlot];
 						if (g_netSessionRecvQueue[queueIndex].meta0 == 0) {
 							channel = isChannelA ? 0 : (isChannelB ? 2 : 1);
+#ifdef XWA_MODERN
+							/* The original asks for a world message by its time. In the port, a
+							   message can have several parts with the same time, so it asks by the
+							   sequence number, as for the other packets. */
+							(void)tickOffset;
+#else
 							if (packetType == NET_PACKET_WORLD_MESSAGE) {
 								request[0] = NET_PACKET_WORLD_NACK;
 								request[1] =
@@ -1049,7 +1055,9 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 								request[2] = missingSequence;
 								NetSession_SendCompactGamePacket(
 									g_netSessionRecvQueue[queueIndex].directPlayId, request, 12, 1);
-							} else {
+							} else
+#endif
+							{
 								request[0] = NET_PACKET_NACK;
 								request[1] = missingSequence;
 								request[2] = channel;
@@ -1131,6 +1139,7 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 									return (int*)g_netSession.receiveScratchPacket.payload;
 								}
 								channel = isChannelA ? 0 : (isChannelB ? 2 : 1);
+#ifndef XWA_MODERN
 								if (packetType == NET_PACKET_WORLD_MESSAGE) {
 									request[0] = NET_PACKET_WORLD_NACK;
 									request[1] =
@@ -1139,7 +1148,9 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 									request[2] = missingSequence;
 									NetSession_SendCompactGamePacket(
 										g_netSessionRecvQueue[queueIndex].directPlayId, request, 12, 1);
-								} else {
+								} else
+#endif
+								{
 									request[0] = NET_PACKET_NACK;
 									request[1] = missingSequence;
 									request[2] = channel;

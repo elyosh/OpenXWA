@@ -1,0 +1,43 @@
+#ifndef XWA_RUNTIME_NET_FLIGHT_FRAME_H
+#define XWA_RUNTIME_NET_FLIGHT_FRAME_H
+
+/* One frame of a multiplayer flight, without the drawing. It replaces the
+ * simulation part of the original's multiplayer loop (Flight_MainLoop
+ * @ 0x50FCB0) and FlightSync_ApplyWorldMessagePacket @ 0x4F8A40.
+ *
+ * There are two worlds in the same memory. The confirmed world (time
+ * g_serverTickTime) only runs with the inputs of the host's world messages, so
+ * it is the same on all computers. The world that is drawn (time g_gameTime)
+ * continues from it with the local player's inputs and with predicted inputs
+ * for the others. When a world message arrives, the confirmed world is
+ * restored, runs the steps of the message and is saved, and then the
+ * prediction starts again from there.
+ *
+ * All this can take longer than a frame of the display. So the work stops
+ * after a part of it, and continues in the next frame. */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum XwaFlightFrameResult {
+	XWA_FLIGHT_FRAME_DRAW,        /* the world advanced */
+	XWA_FLIGHT_FRAME_UNCHANGED,   /* no step was due */
+	XWA_FLIGHT_FRAME_UNFINISHED,  /* call it again as soon as possible; the world can't be drawn now */
+	XWA_FLIGHT_FRAME_HOST_SILENT, /* client: the host's world messages stopped */
+	XWA_FLIGHT_FRAME_END          /* the mission ended, or the local player left it */
+} XwaFlightFrameResult;
+
+/* Call it when the clocks start. */
+void XwaFlightFrame_Begin(void);
+XwaFlightFrameResult XwaFlightFrame_Run(void);
+
+/* Reads the packets and advances the confirmed world, but doesn't predict.
+ * Returns 0 if work is left for the next frame. */
+int XwaFlightFrame_Confirm(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
