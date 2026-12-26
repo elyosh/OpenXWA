@@ -1282,16 +1282,14 @@ int pai_IsObjectTargetableNearCurrentPoint(int unused, unsigned int objIdx, int 
 
 // FUNCTION: XWA 0x4A2B50
 extern __inline bool pai_IsObjectWithinCurrentPointRange(unsigned int objIdx, unsigned int maxRangeScore) {
-	ObjectRecord* object;
 	int deltaX;
 	int deltaY;
 	int deltaZ;
-	unsigned int xyScore;
+	unsigned int rangeScore;
 
-	object = &g_objectTable[objIdx];
-	deltaX = g_paiContext.aiCurrentPointX - object->world_x;
-	deltaY = g_paiContext.aiCurrentPointY - object->world_y;
-	deltaZ = g_paiContext.aiCurrentPointZ - object->world_z;
+	deltaX = g_paiContext.aiCurrentPointX - g_objectTable[objIdx].world_x;
+	deltaY = g_paiContext.aiCurrentPointY - g_objectTable[objIdx].world_y;
+	deltaZ = g_paiContext.aiCurrentPointZ - g_objectTable[objIdx].world_z;
 
 	if (deltaX < 0) {
 		deltaX = -deltaX;
@@ -1304,18 +1302,22 @@ extern __inline bool pai_IsObjectWithinCurrentPointRange(unsigned int objIdx, un
 	}
 
 	if (deltaX > deltaY) {
-		xyScore = (unsigned int)(deltaX + (deltaY >> 1));
+		rangeScore = (unsigned int)(deltaX + (deltaY >> 1));
 	} else {
-		xyScore = (unsigned int)(deltaY + (deltaX >> 1));
+		rangeScore = (unsigned int)(deltaY + (deltaX >> 1));
 	}
 
-	if (xyScore > (unsigned int)deltaZ) {
-		g_targetRangeScore = (int)(xyScore + ((unsigned int)deltaZ >> 1));
+	if (rangeScore > (unsigned int)deltaZ) {
+		rangeScore += (unsigned int)(deltaZ >> 1);
 	} else {
-		g_targetRangeScore = deltaZ + (int)(xyScore >> 1);
+		rangeScore = (unsigned int)deltaZ + (rangeScore >> 1);
 	}
+	g_targetRangeScore = (int)rangeScore;
 
-	return maxRangeScore > (unsigned int)g_targetRangeScore;
+	if (maxRangeScore > rangeScore) {
+		return true;
+	}
+	return false;
 }
 
 // FUNCTION: XWA 0x4A29A0
