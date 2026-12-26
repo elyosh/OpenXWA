@@ -2076,13 +2076,11 @@ void collide_RefreshMobileObjectProximityCandidates(MobileObjectProximityList* l
 
 // FUNCTION: XWA 0x40C0E0
 void collide_ResetObjectProximityForSlot(uint16_t objIdx) {
-	MobileObject* mobj;
 	uint32_t scanObjIdx;
 
-	mobj = g_objectTable[objIdx].mobj;
-	if (mobj != NULL) {
-		mobj->proximityList.overflowScore = 0;
-		mobj->proximityList.count = 0;
+	if (g_objectTable[objIdx].mobj != NULL) {
+		g_objectTable[objIdx].mobj->proximityList.overflowScore = 0;
+		g_objectTable[objIdx].mobj->proximityList.count = 0;
 		return;
 	}
 
