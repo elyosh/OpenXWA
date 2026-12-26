@@ -1976,6 +1976,7 @@ int Config_MultiplayerSoftwareVideoScreen(void) {
 // FUNCTION: XWA 0x526D20
 int Config_CreditsScreen(void) {
 	XwaFile* stream;
+	char* line;
 	int loaded;
 	unsigned int lineIndex;
 	int lineTop;
@@ -1996,7 +1997,8 @@ int Config_CreditsScreen(void) {
 		} else {
 			g_configCreditsLineCount = 0;
 			while (1) {
-				if (File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer)) == NULL) {
+				line = File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer));
+				if (line == NULL) {
 					break;
 				}
 				++g_configCreditsLineCount;
@@ -2014,8 +2016,8 @@ int Config_CreditsScreen(void) {
 			} else {
 				File_Seek(stream, 0, SEEK_SET);
 				for (lineIndex = 0; lineIndex < g_configCreditsLineCount; ++lineIndex) {
-					if (File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer)) ==
-						NULL) {
+					line = File_ReadLine(stream, g_frontendScratchBuffer, sizeof(g_frontendScratchBuffer));
+					if (line == NULL) {
 						break;
 					}
 
