@@ -264,9 +264,9 @@ int FlightLoading_GetReadyScreen(int frameCounter) {
 	if (!frameCounter) {
 		FrontendCursor_Hide();
 		g_unusedFlightLoadingReadyScreenFlag = 1;
-		isHost = Net_IsHost();
+		g_missionSetupIsHost = Net_IsHost();
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-			isHost = 1;
+			g_missionSetupIsHost = 1;
 			readyPlayerCount = 1;
 		} else {
 			readyPlayerCount = Net_CountReadyPlayers();
@@ -298,7 +298,7 @@ int FlightLoading_GetReadyScreen(int frameCounter) {
 			FrontendDraw_RectAssign(&rect, 65, 60, 575, 75);
 			FrontendText_DrawCentered(15, FrontendString_Get(STR_LETS_GET_READY), &rect, g_colorPaleBlue);
 		}
-		if (isHost) {
+		if (g_missionSetupIsHost) {
 			g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
 			if (g_flightLoadingReadyScreenCurrentTick > g_flightLoadingReadyScreenStartTick + 2000) {
 				MissionSetup_BroadcastStatePacket(0);

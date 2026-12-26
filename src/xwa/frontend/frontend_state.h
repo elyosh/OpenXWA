@@ -114,7 +114,7 @@ typedef struct FrontendGlobalState {
 	int restoreOffscreenOverlayAfterActivate;
 	DisplayDriverEntry displayDriverTable[8];
 	unsigned int displayDriverCount;
-	XwaGuid displayDriverGuidStorage[8];
+	GUID displayDriverGuidStorage[8];
 	unsigned int selectedDisplayDriver;
 	FrontendRect dirtyRects[FRONTEND_DRAW_MAX_DIRTY_RECTS];
 	int dirtyRectCount;
@@ -164,8 +164,8 @@ typedef struct FrontendGlobalState {
 	struct XwaDirectPlay4* netUnusedComInterface;
 	void* netDirectPlayAddressFactory;
 	uint8_t unknownNetState_2B375[4];
-	XwaGuid netAppGuid;
-	XwaGuid netJoinedSessionGuid;
+	GUID netAppGuid;
+	GUID netJoinedSessionGuid;
 	int netHostPlayerId;
 	int netGroupDplayId;
 	int netIsHost;

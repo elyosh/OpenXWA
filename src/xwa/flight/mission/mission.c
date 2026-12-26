@@ -8642,15 +8642,15 @@ int Mission_SyncPilotNetworkPlayersToSessionSlots(void) {
 		pilotPlayerIdx = 0;
 		while (pilotPlayerIdx < 8) {
 			if (g_pilotData.networkPlayers[pilotPlayerIdx].directPlayId != 0 &&
-				g_pilotData.networkPlayers[pilotPlayerIdx].directPlayId == roster[rosterIdx].dplayId) {
+				g_pilotData.networkPlayers[pilotPlayerIdx].directPlayId == roster[rosterIdx].directPlayId) {
 				break;
 			}
 			++pilotPlayerIdx;
 		}
 
 		if (pilotPlayerIdx < 8) {
-			g_players[NetSession_FindPlayerSlotByDpid(roster[rosterIdx].dplayId)].network.directPlayId =
-				roster[rosterIdx].dplayId;
+			g_players[NetSession_FindPlayerSlotByDpid(roster[rosterIdx].directPlayId)].network.directPlayId =
+				roster[rosterIdx].directPlayId;
 		}
 
 		++rosterIdx;

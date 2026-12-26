@@ -398,7 +398,7 @@ int FilmRoom_Update(int frameCounter) {
 						if (result) {
 							strcpy(g_mpRoster[0].name, g_pilotData.name);
 							g_mpRoster[0].playerId = 1;
-							g_mpRoster[0].rating = g_pilotData.pilotRating;
+							g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 							g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 							g_pilotData.campaignMode = 0;
 							g_unusedFrontendMissionLaunchPrepared = 1;

@@ -10,6 +10,7 @@
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/net/directplay_private.h"
+#include "xwa/net/net_packets.h"
 #include "xwa/util/time.h"
 
 #include <stdio.h>
@@ -25,7 +26,7 @@ int g_netActiveTransportType;
 // GLOBAL: XWA 0x7829DC
 int g_netSessionStartContinue;
 // GLOBAL: XWA 0x5AB8D0
-const XwaGuid g_netXwaDirectPlayAppGuid = {
+const GUID g_netXwaDirectPlayAppGuid = {
 	0x09438c20u,
 	0xe01fu,
 	0x11cfu,
@@ -59,14 +60,13 @@ typedef struct NetRosterSyncPacket {
 
 void Net_DisableAutoDialRegistrySetting(void);
 void Net_RestoreAutoDialRegistrySetting(void);
-const XwaGuid* Net_GetDirectPlayServiceProviderGuid(int networkType);
-int Net_OpenDirectPlaySession(XwaGuid appGuid, int hostFlag, const char* sessionName, int networkType,
+const GUID* Net_GetDirectPlayServiceProviderGuid(int networkType);
+int Net_OpenDirectPlaySession(GUID appGuid, int hostFlag, const char* sessionName, int networkType,
 							  const char* connectionAddress, const void* joinSessionInstanceGuid);
 int Net_CreateDirectPlayPlayer(const char* localPlayerInfo, const char* localPlayerName);
 int Net_RefreshPlayerRoster(void);
 int* Net_WaitForAppPacket(int* outPlayerId, int* outPacketType, int timeoutSeconds);
-HRESULT AERON_DXAPI DirectPlayCreate(const XwaGuid* providerGuid, XwaDirectPlay4** outDirectPlay,
-									 void* outer);
+HRESULT AERON_DXAPI DirectPlayCreate(const GUID* providerGuid, XwaDirectPlay4** outDirectPlay, void* outer);
 #endif
 
 // FUNCTION: XWA 0x52C130
@@ -97,7 +97,7 @@ int Net_SetSerialPortSettings(const uint8_t* serialSettings) {
 
 #ifdef XWA_MODERN
 // FUNCTION: XWA 0x52B3A0
-int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const char* localPlayerName,
+int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const char* localPlayerName,
 							int hostFlag, const char* sessionName, int networkType, int waitForPlayerCount,
 							int unusedA11, const char* connectionAddress,
 							const void* joinSessionInstanceGuid) {
@@ -106,6 +106,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 		char displaySessionName[32];
 
 		(void)appGuid;
+		(void)connectionAddress;
 		(void)joinSessionInstanceGuid;
 		if (networkType == NET_TRANSPORT_TCPIP) {
 			strcpy(displaySessionName, "TCPIP game.");
@@ -122,8 +123,8 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 
 		g_frontState.netIsHost = hostFlag;
 		if (!NetSession_InitGameSession(displaySessionName, localPlayerName, 1, sessionName,
-										connectionAddress, waitForPlayerCount > 0 ? waitForPlayerCount : 1,
-										0)) {
+										(NetworkTransportType)networkType,
+										waitForPlayerCount > 0 ? waitForPlayerCount : 1, 0)) {
 			return 0;
 		}
 		strncpy(g_frontState.netPlayers[0].playerName, localPlayerInfo,
@@ -137,7 +138,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 }
 #else
 // FUNCTION: XWA 0x52B3A0
-int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const char* localPlayerName,
+int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const char* localPlayerName,
 							int hostFlag, const char* sessionName, int networkType, int waitForPlayerCount,
 							int unusedA11, const char* connectionAddress,
 							const void* joinSessionInstanceGuid) {
@@ -160,7 +161,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 		startTick = GetTickCount();
 		for (;;) {
 			unsigned int slot;
-			const XwaGuid* providerGuid;
+			const GUID* providerGuid;
 			int localPlayerId;
 			wasBackBufferLocked = g_frontState.backBufferLocked;
 			FrontendDisplay_UnlockBackBuffer();
@@ -169,11 +170,11 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 			g_frontState.netRuntimeRecvHistoryCount = 0;
 			g_frontState.netRuntimeBroadcastSeqCounter = 0;
 			g_frontState.netRuntimeBroadcastPendingPayload.pendingFlush = 1;
-			g_frontState.netRuntimeBroadcastPendingPayload.payload[0] = 57;
+			g_frontState.netRuntimeBroadcastPendingPayload.payload[0] = NET_PACKET_NOP;
 			g_frontState.netRuntimeBroadcastPendingPayload.payloadLength = 1;
 			g_frontState.netRuntimeGroupSeqCounter = 0;
 			g_frontState.netRuntimeGroupPendingPayload.pendingFlush = 1;
-			g_frontState.netRuntimeGroupPendingPayload.payload[0] = 57;
+			g_frontState.netRuntimeGroupPendingPayload.payload[0] = NET_PACKET_NOP;
 			g_frontState.netRuntimeGroupPendingPayload.payloadLength = 1;
 			g_frontState.netSequenceCount = 0;
 			g_frontState.netReliableRetryLongTimeoutMode = 0;
@@ -194,7 +195,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 				peer->recvSeqChannelB = 127;
 				peer->sendSeq = 0;
 				peer->directPlayId = 0;
-				peer->lastPiggybackType = 57;
+				peer->lastPiggybackType = NET_PACKET_NOP;
 				peer->piggybackLength = 1;
 				peer->lastActivityMs = 0;
 				peer->lastKeepaliveMs = 0;
@@ -379,7 +380,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 					if (packetData == NULL) {
 						break;
 					}
-				} while (packetData[0] != 59);
+				} while (packetData[0] != NET_PACKET_SEQUENCE_STATUS);
 				if (packetData == NULL) {
 					((XwaDirectPlay4*)g_frontState.netDirectPlay)
 						->lpVtbl->DestroyPlayer((XwaDirectPlay4*)g_frontState.netDirectPlay,
@@ -431,7 +432,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 					g_frontState.netRuntimeReliablePeerSlots[slot].prevRecvSeqDefault = 127;
 					g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault = 127;
 					g_frontState.netRuntimeReliablePeerSlots[slot].sendSeq = 0;
-					g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
+					g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = NET_PACKET_NOP;
 					g_frontState.netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
 					g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
 					g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();
@@ -460,7 +461,7 @@ int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const 
 					}
 				}
 
-				ackPacket[0] = 54;
+				ackPacket[0] = NET_PACKET_KEEPALIVE_ACK;
 				ackPacket[1] = hostTimestamp;
 				ackPacket[2] = 0;
 				ackPacket[3] = 0;
@@ -830,7 +831,7 @@ int Net_SendSequenceKeepalives(void) {
 			if (slot < g_frontState.netSequenceCount && slot < 40 &&
 				tickNow - g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs > 3000) {
 				g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs = tickNow;
-				packet[0] = 55;
+				packet[0] = NET_PACKET_KEEPALIVE;
 				nextSequence = g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA + 1;
 				if (nextSequence > 0x7f) {
 					nextSequence = 0;
@@ -1004,7 +1005,7 @@ int Net_SendDirectPlayPacket(int destPlayerId, const void* packet, int packetSiz
 
 	packetType = *(const uint32_t*)packet;
 	headerWord = (uint8_t)(packetType & 0x7fu);
-	hasSizeTrailer = packetType < 0x3cu || packetType >= 0x40u;
+	hasSizeTrailer = packetType < NET_PACKET_RESYNC_CHECKSUMS || packetType >= NET_PACKET_PROBE_REQUEST;
 	if (destPlayerId == 0) {
 		sequenceMode = 0;
 	} else {
@@ -1027,7 +1028,7 @@ int Net_SendDirectPlayPacket(int destPlayerId, const void* packet, int packetSiz
 	memcpy(payloadDst, (const uint32_t*)packet + 1, packetSize - 4);
 	compactSize += packetSize - 4;
 	if (hasSizeTrailer) {
-		payloadDst[packetSize - 4] = 57;
+		payloadDst[packetSize - 4] = NET_PACKET_NOP;
 		++compactSize;
 	}
 
@@ -1065,7 +1066,7 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 	packetTypeByte = (uint8_t)packetType;
 	packetTypeByte = (uint8_t)(packetTypeByte & 0x7fu);
 	headerWord = packetTypeByte;
-	hasSizeTrailer = packetType < 0x3cu || packetType >= 0x40u;
+	hasSizeTrailer = packetType < NET_PACKET_RESYNC_CHECKSUMS || packetType >= NET_PACKET_PROBE_REQUEST;
 	if (sequenceMode == 0) {
 		sprintf(debugLabel, "(RSB %u) ", sequenceId);
 	} else if (sequenceMode == 2) {
@@ -1094,7 +1095,7 @@ int Net_SendSequencedDirectPlayPacket(int destPlayerId, int sequenceMode, int se
 	memcpy(payloadDst, (const uint32_t*)packet + 1, packetSize - 4u);
 	compactSize += packetSize - 4u;
 	if (hasSizeTrailer) {
-		payloadDst[packetSize - 4u] = 57;
+		payloadDst[packetSize - 4u] = NET_PACKET_NOP;
 		++compactSize;
 	}
 
@@ -1174,7 +1175,7 @@ unsigned int Net_AddSequence(int directPlayId) {
 		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA = 127;
 		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelB = 127;
 		g_frontState.netRuntimeReliablePeerSlots[slot].sendSeq = 0;
-		g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = 57;
+		g_frontState.netRuntimeReliablePeerSlots[slot].lastPiggybackType = NET_PACKET_NOP;
 		g_frontState.netRuntimeReliablePeerSlots[slot].piggybackLength = 1;
 		g_frontState.netRuntimeReliablePeerSlots[slot].lastActivityMs = GetTickCount();
 		g_frontState.netRuntimeReliablePeerSlots[slot].lastKeepaliveMs = GetTickCount();

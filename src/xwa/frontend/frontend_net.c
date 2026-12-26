@@ -13,7 +13,7 @@ MpRosterEntry g_mpRoster[8];
 // GLOBAL: XWA 0x9EB8C0
 int g_mpRosterReadyFlags[8];
 // GLOBAL: XWA 0x9EAC20
-int isHost;
+int g_missionSetupIsHost;
 // GLOBAL: XWA 0xABD7CC
 int g_localPilotNetworkPlayerIndex;
 // GLOBAL: XWA 0x783ED0
@@ -25,7 +25,7 @@ int g_frontendNetPacketArg1;
 // GLOBAL: XWA 0x783FDC
 int g_frontendNetPacketSenderPlayerId;
 // GLOBAL: XWA 0x5AB8C0
-FrontendNetGuid g_frontendNetXwaDirectPlayAppGuid;
+GUID g_frontendNetXwaDirectPlayAppGuid;
 // GLOBAL: XWA 0x9EB600
 FrontendNetPacket g_frontendNetPacketScratch;
 

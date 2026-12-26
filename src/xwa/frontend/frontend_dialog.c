@@ -20,6 +20,7 @@
 #include "xwa/frontend/frontend_text.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"
+#include "xwa/net/net_packets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,31 +48,31 @@ int g_dialogResult;
 
 // FUNCTION: XWA 0x5599D0
 int FrontendDialog_HasNetworkDismissPacket(void) {
-	if (Net_HasQueuedPacketTypeOrBacklog(69)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_ADMITTED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(70)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_HOST_CANCELLED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(71)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_LEFT)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(83)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_RETURN_TO_SETUP)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(91)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_PLAYER_KICKED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(92)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_SESSION_CANCELLED)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(102)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_RETURN_TO_MISSION_SELECTION)) {
 		return 1;
 	}
-	if (Net_HasQueuedPacketTypeOrBacklog(74)) {
+	if (Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_STATE_ENTER_BRIEFING)) {
 		return 1;
 	}
-	return Net_HasQueuedPacketTypeOrBacklog(73) != 0;
+	return Net_HasQueuedPacketTypeOrBacklog(NET_PACKET_STATE_LEAVE_DEBRIEFING) != 0;
 }
 
 // FUNCTION: XWA 0x5595A0

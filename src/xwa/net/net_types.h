@@ -1,6 +1,8 @@
 #ifndef XWA_NET_NET_TYPES_H
 #define XWA_NET_NET_TYPES_H
 
+#include "aeron/compat/win_types.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -8,12 +10,12 @@
 extern "C" {
 #endif
 
-typedef struct XwaGuid {
-	uint32_t Data1;
-	uint16_t Data2;
-	uint16_t Data3;
-	uint8_t Data4[8];
-} XwaGuid;
+typedef enum NetworkTransportType {
+	NET_TRANSPORT_IPX = 0,
+	NET_TRANSPORT_TCPIP = 1,
+	NET_TRANSPORT_MODEM = 2,
+	NET_TRANSPORT_SERIAL = 3,
+} NetworkTransportType;
 
 typedef struct NetPendingPayload {
 	uint8_t payload[512];
@@ -51,7 +53,6 @@ typedef struct NetReliablePeerSlot {
 	uint32_t lastKeepaliveMs;
 } NetReliablePeerSlot;
 
-typedef char xwa_guid_size[(sizeof(XwaGuid) == 0x10) ? 1 : -1];
 typedef char xwa_net_pending_payload_size[(sizeof(NetPendingPayload) == 0x208) ? 1 : -1];
 typedef char xwa_net_queued_packet_size[(sizeof(NetQueuedPacket) == 0x210) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_size[(sizeof(NetReliablePeerSlot) == 0x238) ? 1 : -1];

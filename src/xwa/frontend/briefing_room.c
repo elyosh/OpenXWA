@@ -90,7 +90,7 @@ int BriefingRoom_PrepareTourBriefing(void) {
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 
 	FrontendMission_LoadCurrent();
 	MissionSetup_CountActiveTeams();
@@ -216,7 +216,7 @@ int BriefingRoom_SetupCurrentMissionSession(void) {
 
 	strcpy(g_mpRoster[0].name, g_pilotData.name);
 	g_mpRoster[0].playerId = 1;
-	g_mpRoster[0].rating = g_pilotData.pilotRating;
+	g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 	g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_SINGLEPLAYER;
 
 	g_pilotData.missionDirectoryId = MISSION_DIRECTORY_TOUR;

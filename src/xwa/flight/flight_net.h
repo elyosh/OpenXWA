@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-extern int dpid;
+extern int g_flightNetResyncPlayerDplayId;
 extern int g_playerAbortFlags[8];
 extern int g_pingIndicator;
 extern int g_lagIndicator;

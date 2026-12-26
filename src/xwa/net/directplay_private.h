@@ -33,7 +33,7 @@ typedef struct XwaDirectPlay4Vtbl {
 	void* reserved8;
 	HRESULT(AERON_DXAPI* DestroyPlayer)(XwaDirectPlay4* self, int32_t playerId);
 	void* reserved10[2];
-	HRESULT(AERON_DXAPI* EnumPlayers)(XwaDirectPlay4* self, XwaGuid* sessionInstance,
+	HRESULT(AERON_DXAPI* EnumPlayers)(XwaDirectPlay4* self, GUID* sessionInstance,
 									  XwaDirectPlayEnumPlayersCallback callback, void* context,
 									  uint32_t flags);
 	void* reserved13;

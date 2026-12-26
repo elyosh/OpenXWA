@@ -167,9 +167,9 @@ int XwaFrontendLaunch_Begin(void) {
 	fullscreenString = g_optNoFullscreen ? "nofullscreen" : "fullscreen";
 	sprintf(cmdLine, "~%s\\%s~ ~%s~ ~%s~ %u ~%s~ 0 %u %s %s",
 			g_campaignDirNames[g_pilotData.missionDirectoryId], missionFileName,
-			XwaFrontendLaunch_GetLocalNetworkPilotName(), g_pilotData.name, (unsigned int)isHost,
-			g_pilotData.multiplayerGameName, (unsigned int)g_frontendLaunchHumanPlayerCount, pageFlipString,
-			fullscreenString);
+			XwaFrontendLaunch_GetLocalNetworkPilotName(), g_pilotData.name,
+			(unsigned int)g_missionSetupIsHost, g_pilotData.multiplayerGameName,
+			(unsigned int)g_frontendLaunchHumanPlayerCount, pageFlipString, fullscreenString);
 
 	Mem_Free(g_missionList);
 	g_missionList = 0;

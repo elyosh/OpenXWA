@@ -734,7 +734,7 @@ int Concourse_Update(int frameCounter) {
 			g_optIsHost = 0;
 			g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NET_HOST;
 			g_gameConfig.networkType = NET_TRANSPORT_TCPIP;
-			isHost = 1;
+			g_missionSetupIsHost = 1;
 			FrontendDisplay_FlipDirectDrawToGDISurface();
 			strcpy(g_frontendScratchBuffer, g_gameConfig.ipAddress);
 			port = g_gameConfig.firewall ? g_gameConfig.portNumber : 0;
@@ -742,8 +742,8 @@ int Concourse_Update(int frameCounter) {
 			localPlayerInfo[0] = (char)g_pilotData.pilotRating + 1;
 			localPlayerInfo[1] = '\0';
 			FrontendCursor_ShowOsCursor();
-			if (!Net_StartNetworkSession(*(const XwaGuid*)&g_frontendNetXwaDirectPlayAppGuid, localPlayerInfo,
-										 g_pilotData.name, isHost, g_pilotData.multiplayerGameName,
+			if (!Net_StartNetworkSession(g_frontendNetXwaDirectPlayAppGuid, localPlayerInfo, g_pilotData.name,
+										 g_missionSetupIsHost, g_pilotData.multiplayerGameName,
 										 g_gameConfig.networkType, 0, 0, g_frontendScratchBuffer, NULL)) {
 				FrontendDisplay_UnlockBackBuffer();
 				FrontendCursor_HideOsCursor();
@@ -760,7 +760,7 @@ int Concourse_Update(int frameCounter) {
 				memset(g_mpRoster, 0, sizeof(g_mpRoster));
 				strcpy(g_mpRoster[0].name, g_pilotData.name);
 				g_mpRoster[0].playerId = Net_GetLocalPlayerId();
-				g_mpRoster[0].rating = g_pilotData.pilotRating;
+				g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 				FrontendScreen_SetCallbacks(MissionSetup_Update, MissionSetup_Exit);
 			}
 

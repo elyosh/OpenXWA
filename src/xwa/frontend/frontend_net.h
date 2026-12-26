@@ -1,6 +1,8 @@
 #ifndef XWA_FRONTEND_FRONTEND_NET_H
 #define XWA_FRONTEND_FRONTEND_NET_H
 
+#include "xwa/net/net_types.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -10,23 +12,9 @@ extern "C" {
 typedef struct MpRosterEntry {
 	char name[14];
 	int32_t playerId;
-	int32_t rating;
+	int32_t pilotRating;
 	uint8_t gap_16[20];
 } MpRosterEntry;
-
-typedef enum NetworkTransportType {
-	NET_TRANSPORT_IPX = 0,
-	NET_TRANSPORT_TCPIP = 1,
-	NET_TRANSPORT_MODEM = 2,
-	NET_TRANSPORT_SERIAL = 3,
-} NetworkTransportType;
-
-typedef struct FrontendNetGuid {
-	uint32_t Data1;
-	uint16_t Data2;
-	uint16_t Data3;
-	uint8_t Data4[8];
-} FrontendNetGuid;
 
 typedef struct FrontendNetPacket {
 	uint32_t packetType;
@@ -37,13 +25,13 @@ typedef char xwa_frontend_net_packet_size[(sizeof(FrontendNetPacket) == 0x200) ?
 
 extern MpRosterEntry g_mpRoster[8];
 extern int g_mpRosterReadyFlags[8];
-extern int isHost;
+extern int g_missionSetupIsHost;
 extern int g_localPilotNetworkPlayerIndex;
 extern int g_frontendChatTeamOnly;
 extern int g_frontendNetPacketArg0;
 extern int g_frontendNetPacketArg1;
 extern int g_frontendNetPacketSenderPlayerId;
-extern FrontendNetGuid g_frontendNetXwaDirectPlayAppGuid;
+extern GUID g_frontendNetXwaDirectPlayAppGuid;
 extern FrontendNetPacket g_frontendNetPacketScratch;
 
 int FrontendNet_JoinGameScreen(int frameCounter);

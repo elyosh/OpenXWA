@@ -45,6 +45,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/net_packets.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
@@ -696,7 +697,7 @@ int MissionDebrief_Update(int frameCounter) {
 				if (!result) {
 					break;
 				}
-				if (result == 'F') {
+				if (result == NET_PACKET_HOST_CANCELLED) {
 					Net_ShutdownDirectPlaySession();
 					g_frontendLeftBarAnimState = 2;
 					g_frontendRightBarAnimState = 2;
@@ -704,15 +705,15 @@ int MissionDebrief_Update(int frameCounter) {
 					FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 					MissionDebrief_DrawTabBar();
 					return 0;
-				} else if (result == 'A') {
+				} else if (result == NET_PACKET_STATE) {
 #ifdef XWA_MODERN
 					DebugPrintf("");
 #else
 					DebugPrintf();
 #endif
-				} else if (result == 'S') {
+				} else if (result == NET_PACKET_RETURN_TO_SETUP) {
 					return 0;
-				} else if (result == 'I') {
+				} else if (result == NET_PACKET_STATE_LEAVE_DEBRIEFING) {
 					memset(g_pilotData.killsFullOnPlayer, 0, sizeof(g_pilotData.killsFullOnPlayer));
 					memset(g_pilotData.killsSharedOnPlayer, 0, sizeof(g_pilotData.killsSharedOnPlayer));
 					memset(g_pilotData.killsFullOnFlightGroup, 0, sizeof(g_pilotData.killsFullOnFlightGroup));
@@ -742,16 +743,16 @@ int MissionDebrief_Update(int frameCounter) {
 					FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 					MissionDebrief_DrawTabBar();
 					return 0;
-				} else if (result == '\\') {
+				} else if (result == NET_PACKET_SESSION_CANCELLED) {
 					g_debriefSkipMissionConfirmPending = 1;
-				} else if (result == 'Q') {
+				} else if (result == NET_PACKET_PLAYER_READY) {
 					for (i = 0; i < 8; ++i) {
 						if (g_mpRoster[i].playerId == g_frontendNetPacketSenderPlayerId) {
 							g_mpRosterReadyFlags[i] = 0;
 							break;
 						}
 					}
-				} else if (result == 'f') {
+				} else if (result == NET_PACKET_RETURN_TO_MISSION_SELECTION) {
 					g_frontendQuickStartLaunchFlag = 0;
 					g_frontendSinglePlayerFlightSessionActive = 0;
 					g_missionSetupRosterAuthoritative = 0;
@@ -911,7 +912,7 @@ int MissionDebrief_Update(int frameCounter) {
 #endif
 				}
 				if (result) {
-					g_frontendNetPacketScratch.packetType = 71;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 					Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4);
 					Net_ShutdownDirectPlaySession();
 					g_frontendLeftBarAnimState = 2;
@@ -979,7 +980,7 @@ int MissionDebrief_Update(int frameCounter) {
 						FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume,
 												  63);
 					} else {
-						g_frontendNetPacketScratch.packetType = 102;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_RETURN_TO_MISSION_SELECTION;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4);
 					}
 				}

@@ -34,7 +34,7 @@ extern NetPlayerConnectionStats g_netPlayerConnectionStats[40];
 int Net_PumpIncomingPackets(void);
 int Net_SetNetworkPort(const unsigned short* port);
 int Net_SetSerialPortSettings(const uint8_t* serialSettings);
-int Net_StartNetworkSession(XwaGuid appGuid, const char* localPlayerInfo, const char* localPlayerName,
+int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const char* localPlayerName,
 							int hostFlag, const char* sessionName, int networkType, int waitForPlayerCount,
 							int unusedA11, const char* connectionAddress,
 							const void* joinSessionInstanceGuid);

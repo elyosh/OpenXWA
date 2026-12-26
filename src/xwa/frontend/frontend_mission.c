@@ -1094,7 +1094,7 @@ int FrontendMission_InitPlayerState(void) {
 			}
 
 			g_pilotData.networkPlayers[rosterIndex].directPlayId = playerId;
-			g_pilotData.networkPlayers[rosterIndex].rating = g_mpRoster[rosterIndex].rating;
+			g_pilotData.networkPlayers[rosterIndex].rating = g_mpRoster[rosterIndex].pilotRating;
 			g_pilotData.networkPlayers[rosterIndex].totalScore = 0;
 			g_pilotData.networkPlayers[rosterIndex].kills = 0;
 			g_pilotData.networkPlayers[rosterIndex].killsShared = 0;

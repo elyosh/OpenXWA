@@ -12,7 +12,7 @@ extern "C" {
 typedef struct SessionPlayerInfo {
 	char sessionName[16];
 	char playerName[16];
-	int32_t dplayId;
+	int32_t directPlayId;
 	int32_t activeFlag;
 } SessionPlayerInfo;
 
@@ -20,9 +20,9 @@ typedef struct NetSessionState {
 	int32_t field_00;
 	struct XwaDirectPlay4* dplayInterface;
 	int32_t field_08;
-	const char* networkType;
-	XwaGuid appGuid;
-	XwaGuid sessionInstanceGuid;
+	NetworkTransportType networkType;
+	GUID appGuid;
+	GUID sessionInstanceGuid;
 	int32_t groupDplayId;
 	int32_t localPlayerId;
 	int32_t hostDplayId;
@@ -30,24 +30,23 @@ typedef struct NetSessionState {
 	int32_t unusedReceivePollFlag;
 	uint8_t gap44[32];
 	int32_t reliableUseFixedResendTimeouts;
-	char sessionName[16];
-	char localPlayerName[16];
-	int32_t localDplayId;
-	int32_t unusedLocalDplayIdMirror;
-	SessionPlayerInfo players[16]; /* only the first 8 are used */
+	SessionPlayerInfo localPlayerInfo;
+	SessionPlayerInfo players[8];
+	SessionPlayerInfo playerInfoQueue[8]; /* not used in XWA */
 	int32_t broadcastSeqCounter;
 	NetPendingPayload broadcastPendingPayload;
 	int32_t groupSeqCounter;
 	NetPendingPayload groupPendingPayload;
-	NetReliablePeerSlot reliablePeerSlots[41]; /* only the first 40 are used */
-	uint32_t netSlotCount;
-	int32_t field_6224;
+	NetReliablePeerSlot reliablePeerSlots[40];
+	NetReliablePeerSlot reliablePeerScratch; /* not used in XWA */
+	uint32_t reliablePeerSlotCount;
+	int32_t playerInfoQueueCount;
 	NetQueuedPacket receiveScratchPacket;
 } NetSessionState;
 
 typedef char xwa_session_player_info_size[(sizeof(SessionPlayerInfo) == 0x28) ? 1 : -1];
 
-extern NetSessionState g_netSessionState;
+extern NetSessionState g_netSession;
 extern int g_netRecvQueueWriteIndex;
 extern int g_netRecvQueueReadIndex;
 extern int g_netRecvQueueCount;
@@ -90,7 +89,7 @@ int NetSession_FindPlayerSlotByDpid(int dpid);
 int NetSession_CountActivePlayers(void);
 int NetReliable_GetPeerPacketDropCountByDpid(int directPlayId);
 int NetSession_InitGameSession(const char* sessionName, const char* pilotName, int localId,
-							   const char* mpGameName, const char* networkType, int numHumanPlayers,
+							   const char* mpGameName, NetworkTransportType networkType, int numHumanPlayers,
 							   int inProgressLaunch);
 void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet);
 void NetSession_Shutdown(void);

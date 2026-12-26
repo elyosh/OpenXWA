@@ -12,6 +12,7 @@
 #include "xwa/frontend/frontend_net.h"
 #include "xwa/frontend/frontend_screen.h"
 #include "xwa/frontend/net_transport.h"
+#include "xwa/net/net_packets.h"
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/frontend/options_datapad.h"
@@ -51,10 +52,10 @@ int Frontend_HandleEscapeQuit(int sessionContext) {
 			case 4:
 				if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 					if (Net_IsHost()) {
-						g_frontendNetPacketScratch.packetType = 0x5c;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_SESSION_CANCELLED;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4);
 					} else {
-						g_frontendNetPacketScratch.packetType = 0x47;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 						Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4);
 					}
 				}
@@ -62,10 +63,10 @@ int Frontend_HandleEscapeQuit(int sessionContext) {
 			case 1:
 				if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 					if (Net_IsHost()) {
-						g_frontendNetPacketScratch.packetType = 0x46;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_HOST_CANCELLED;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4);
 					} else {
-						g_frontendNetPacketScratch.packetType = 0x47;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 						Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4);
 					}
 				}

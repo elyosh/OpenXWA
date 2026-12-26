@@ -29,6 +29,7 @@
 #include "xwa/frontend/mission_debrief.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/frontend/net_transport.h"
+#include "xwa/net/net_packets.h"
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
@@ -106,7 +107,7 @@ int FrontendFlight_LaunchSession(int frameCounter) {
 											 FrontendString_Get(STR_YOU_SWITCHED_CD2),
 											 FrontendString_Get(STR_YOU_SWITCHED_CD3), NULL, NULL);
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-				g_frontendNetPacketScratch.packetType = 0x46;
+				g_frontendNetPacketScratch.packetType = NET_PACKET_HOST_CANCELLED;
 				Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4);
 				Net_ShutdownDirectPlaySession();
 			}
@@ -168,14 +169,14 @@ int FrontendFlight_LaunchSession(int frameCounter) {
 						g_campaignDirNames[g_pilotData.missionDirectoryId],
 						g_missionList[missionListIndex].fileName,
 						g_pilotData.networkPlayers[g_localPilotNetworkPlayerIndex].formalName,
-						g_pilotData.name, isHost, g_pilotData.multiplayerGameName,
+						g_pilotData.name, g_missionSetupIsHost, g_pilotData.multiplayerGameName,
 						g_frontendLaunchHumanPlayerCount);
 			} else {
 				sprintf(cmdLine, "~%s\\%s~ ~%s~ ~%s~ %u ~%s~ 0 %u pageflip fullscreen",
 						g_campaignDirNames[g_pilotData.missionDirectoryId],
 						g_missionList[missionListIndex].fileName,
 						g_pilotData.networkPlayers[g_localPilotNetworkPlayerIndex].formalName,
-						g_pilotData.name, isHost, g_pilotData.multiplayerGameName,
+						g_pilotData.name, g_missionSetupIsHost, g_pilotData.multiplayerGameName,
 						g_frontendLaunchHumanPlayerCount);
 			}
 			Mem_Free(g_missionList);

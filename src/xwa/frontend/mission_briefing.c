@@ -45,6 +45,7 @@
 #include "xwa/frontend/model_preview.h"
 #include "xwa/frontend/net_transport.h"
 #include "xwa/frontend/tech_library.h"
+#include "xwa/net/net_packets.h"
 #include "xwa/util/memory.h"
 #include "xwa/util/time.h"
 
@@ -2430,7 +2431,7 @@ int MissionBriefing_Update(int frameCounter) {
 			if (!packetType) {
 				break;
 			}
-			if (packetType == 'F') {
+			if (packetType == NET_PACKET_HOST_CANCELLED) {
 				Net_ShutdownDirectPlaySession();
 				if (!Net_IsHost()) {
 					FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_HOST_QUIT1),
@@ -2445,19 +2446,19 @@ int MissionBriefing_Update(int frameCounter) {
 				g_missionBriefingPendingExitAction = 1;
 				break;
 			}
-			if (packetType == 'A') {
+			if (packetType == NET_PACKET_STATE) {
 #ifdef XWA_MODERN
 				DebugPrintf(NULL);
 #else
 				DebugPrintf();
 #endif
-			} else if (packetType != 'p') {
-				if (packetType != 'S') {
-					if (packetType == 'e') {
+			} else if (packetType != NET_PACKET_LAUNCH_MISSION) {
+				if (packetType != NET_PACKET_RETURN_TO_SETUP) {
+					if (packetType == NET_PACKET_LAUNCH_COUNTDOWN) {
 						if (g_frontendNetPacketArg0 < g_missionBriefingLaunchCountdownMs) {
 							g_missionBriefingLaunchCountdownMs = g_frontendNetPacketArg0;
 						}
-					} else if (packetType == 'j') {
+					} else if (packetType == NET_PACKET_BRIEFING_PLAYER_UNREADY) {
 						readyIndex = 0;
 						while (readyIndex < g_missionBriefingReadyPlayerCount &&
 							   g_missionBriefingReadyPlayerIds[readyIndex] != g_frontendNetPacketArg0) {
@@ -2472,7 +2473,7 @@ int MissionBriefing_Update(int frameCounter) {
 							}
 						}
 						g_missionBriefingReadyPlayerIds[7] = 0;
-					} else if (packetType == 'k') {
+					} else if (packetType == NET_PACKET_BRIEFING_PLAYER_READY) {
 						readyIndex = 0;
 						while (readyIndex < g_missionBriefingReadyPlayerCount &&
 							   g_missionBriefingReadyPlayerIds[readyIndex] != g_frontendNetPacketArg0) {
@@ -2483,10 +2484,10 @@ int MissionBriefing_Update(int frameCounter) {
 								g_frontendNetPacketArg0;
 							++g_missionBriefingReadyPlayerCount;
 						}
-					} else if (packetType == 'u') {
+					} else if (packetType == NET_PACKET_PILOT_RATING) {
 						for (i = 0; i < 8; ++i) {
 							if (g_mpRoster[i].playerId == g_frontendNetPacketSenderPlayerId) {
-								g_mpRoster[i].rating = g_frontendNetPacketArg0;
+								g_mpRoster[i].pilotRating = g_frontendNetPacketArg0;
 								break;
 							}
 						}
@@ -2554,7 +2555,7 @@ int MissionBriefing_Update(int frameCounter) {
 		if (Net_IsHost() &&
 			g_missionBriefingLaunchCountdownMs / 1000 != g_missionBriefingLastCountdownSecondSent) {
 			g_missionBriefingLastCountdownSecondSent = g_missionBriefingLaunchCountdownMs / 1000;
-			g_frontendNetPacketScratch.packetType = 'e';
+			g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_COUNTDOWN;
 			*(int*)g_frontendNetPacketScratch.payload = g_missionBriefingLaunchCountdownMs;
 			Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 		}
@@ -2568,7 +2569,7 @@ int MissionBriefing_Update(int frameCounter) {
 				if (g_combatSimSlots[slotIndex].ownerPlayerId &&
 					g_frontendMission->flightGroups[g_combatSimSlots[slotIndex].fgIndex].team ==
 						g_pilotData.team) {
-					g_frontendNetPacketScratch.packetType = 'p';
+					g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 					Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 										   &g_frontendNetPacketScratch, 4u);
 				}
@@ -2631,7 +2632,7 @@ int MissionBriefing_Update(int frameCounter) {
 							if (g_combatSimSlots[slotIndex].ownerPlayerId &&
 								g_frontendMission->flightGroups[g_combatSimSlots[slotIndex].fgIndex].team ==
 									g_pilotData.team) {
-								g_frontendNetPacketScratch.packetType = 'p';
+								g_frontendNetPacketScratch.packetType = NET_PACKET_LAUNCH_MISSION;
 								Net_SendPacketAndFlush(g_combatSimSlots[slotIndex].ownerPlayerId,
 													   &g_frontendNetPacketScratch, 4u);
 							}
@@ -2710,7 +2711,7 @@ int MissionBriefing_Update(int frameCounter) {
 														 FrontendString_Get(STR_OKAY),
 														 FrontendString_Get(STR_CANCEL))) {
 #endif
-						g_frontendNetPacketScratch.packetType = 'S';
+						g_frontendNetPacketScratch.packetType = NET_PACKET_RETURN_TO_SETUP;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 				}
@@ -2738,7 +2739,7 @@ int MissionBriefing_Update(int frameCounter) {
 														 FrontendString_Get(STR_CANCEL))) {
 #endif
 						g_skipFrontendEntryMovie = 1;
-						g_frontendNetPacketScratch.packetType = 'G';
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 						Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4u);
 						Net_ShutdownDirectPlaySession();
 						g_frontendLeftBarAnimState = 2;

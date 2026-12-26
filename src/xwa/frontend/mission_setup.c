@@ -48,6 +48,7 @@
 #include "xwa/frontend/net_transport.h"
 #include "xwa/frontend/skirmish.h"
 #include "xwa/movie/movie.h"
+#include "xwa/net/net_packets.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/tech_ratings.h"
 #include "xwa_runtime/runtime/movie_task.h"
@@ -1634,7 +1635,7 @@ typedef char
 																										: -1];
 
 // FUNCTION: XWA 0x549160
-int MissionSetup_BroadcastLobbySelectionPacket(void) {
+int MissionSetup_BroadcastLobbySelection(void) {
 	int packetDwordCount;
 	int playerCount;
 	int rosterIdx;
@@ -1646,7 +1647,7 @@ int MissionSetup_BroadcastLobbySelectionPacket(void) {
 	MissionSetupLobbyPlayerRecord* record;
 
 	payload = (MissionSetupLobbySelectionPayload*)g_frontendNetPacketScratch.payload;
-	g_frontendNetPacketScratch.packetType = 111;
+	g_frontendNetPacketScratch.packetType = NET_PACKET_LOBBY_SELECTION;
 	memcpy(payload->multiplayerGameName, g_pilotData.multiplayerGameName,
 		   sizeof(payload->multiplayerGameName));
 	payload->missionDirectoryId = g_pilotData.missionDirectoryId;
@@ -1677,7 +1678,7 @@ int MissionSetup_BroadcastLobbySelectionPacket(void) {
 			record = &payload->players[rosterIdx];
 			playerId = g_mpRoster[rosterIdx].playerId;
 			record->playerId = playerId;
-			record->ratingOrSlotIndex = g_mpRoster[rosterIdx].rating;
+			record->ratingOrSlotIndex = g_mpRoster[rosterIdx].pilotRating;
 			record->averageLatencyMs = (int32_t)Net_GetAverageLatencyMs(playerId);
 			record->packetCount = Net_GetPlayerPacketCount(playerId);
 			record->packetDropCount = Net_GetPlayerPacketDropCount(playerId);
@@ -1721,11 +1722,12 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	NetPlayerInfo* playerRoster;
 
 	if (stateKind == 1) {
-		g_frontendNetPacketScratch.packetType = 'J';
+		g_frontendNetPacketScratch.packetType = NET_PACKET_STATE_ENTER_BRIEFING;
 	} else if (stateKind == 2) {
-		g_frontendNetPacketScratch.packetType = 'I';
+		g_frontendNetPacketScratch.packetType = NET_PACKET_STATE_LEAVE_DEBRIEFING;
 	} else {
-		g_frontendNetPacketScratch.packetType = stateKind == 3 ? 'O' : 'A';
+		g_frontendNetPacketScratch.packetType =
+			stateKind == 3 ? NET_PACKET_STATE_CLEAR_READY : NET_PACKET_STATE;
 	}
 
 	memcpy(g_frontendNetPacketScratch.payload, g_pilotData.multiplayerGameName, 32u);
@@ -1861,7 +1863,7 @@ int MissionSetup_BroadcastSkirmishMetadata(void) {
 		return 0;
 	}
 
-	g_frontendNetPacketScratch.packetType = 'N';
+	g_frontendNetPacketScratch.packetType = NET_PACKET_SKIRMISH_METADATA;
 	memcpy(g_frontendNetPacketScratch.payload, g_combatSimSlotNames, sizeof(g_combatSimSlotNames));
 	memcpy(&g_frontendNetPacketScratch.payload[sizeof(g_combatSimSlotNames)], g_combatSimSkirmishFileName,
 		   sizeof(g_combatSimSkirmishFileName));
@@ -1889,7 +1891,7 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 	payload[12] = g_gameConfig.initialDistance;
 	payload[13] = g_gameConfig.serverUpdateRate;
 	payload[14] = g_gameConfig.maxPoints;
-	g_frontendNetPacketScratch.packetType = 'Y';
+	g_frontendNetPacketScratch.packetType = NET_PACKET_GAME_OPTIONS;
 	payload[15] = g_gameConfig.goalType;
 	payload[16] = g_gameConfig.timeLimit;
 	Aeron_WriteU32Le(&payload[17], (uint32_t)g_gameConfig.randomSeed);
@@ -1898,13 +1900,13 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 }
 
 // FUNCTION: XWA 0x5496C0
-int MissionSetup_BroadcastReadyPlayerRosterPacket(int toPlayerId) {
+int MissionSetup_BroadcastReadyRoster(int toPlayerId) {
 	int packetDwordCount;
 	int outCount;
 	int playerIdx;
 	NetPlayerInfo* playerRoster;
 
-	g_frontendNetPacketScratch.packetType = 't';
+	g_frontendNetPacketScratch.packetType = NET_PACKET_READY_ROSTER;
 	*(uint32_t*)&g_frontendNetPacketScratch.payload[0] = 8u;
 	*(uint32_t*)&g_frontendNetPacketScratch.payload[4] = (uint32_t)Net_CountReadyPlayers();
 	packetDwordCount = 3;
@@ -2508,21 +2510,21 @@ int MissionSetup_DrawUnassignedPlayersPanel(int panelMode) {
 		}
 
 		if (playerId == g_missionSetupDraggedPlayerId) {
-			if (rosterEntry->rating || rosterEntry->name[0]) {
-				FrontendText_Draw(10, FrontendString_Get((UIString)(rosterEntry->rating + 54)), rect.left,
-								  rect.top, g_colorMidGray);
+			if (rosterEntry->pilotRating || rosterEntry->name[0]) {
+				FrontendText_Draw(10, FrontendString_Get((UIString)(rosterEntry->pilotRating + 54)),
+								  rect.left, rect.top, g_colorMidGray);
 				sprintf(g_frontendScratchBuffer, "%s", rosterEntry->name);
 				FrontendText_Draw(10, g_frontendScratchBuffer, rect.left, rect.top + 14, g_colorMidGray);
 			} else {
 				sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
 				FrontendText_Draw(10, g_frontendScratchBuffer, rect.left, rect.top, g_colorMidGray);
 			}
-		} else if (!rosterEntry->rating && !rosterEntry->name[0]) {
+		} else if (!rosterEntry->pilotRating && !rosterEntry->name[0]) {
 			sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
 			FrontendText_Draw(10, g_frontendScratchBuffer, rect.left, rect.top, g_colorYellow);
 		} else {
 			sprintf(g_frontendScratchBuffer, "%c%s", 6,
-					FrontendString_Get((UIString)(rosterEntry->rating + 54)));
+					FrontendString_Get((UIString)(rosterEntry->pilotRating + 54)));
 			FrontendText_Draw(10, g_frontendScratchBuffer, rect.left, rect.top, g_colorYellow);
 			sprintf(g_frontendScratchBuffer, "%s", rosterEntry->name);
 			if (playerId != Net_GetLocalPlayerId() &&
@@ -2553,7 +2555,7 @@ int MissionSetup_DrawUnassignedPlayersPanel(int panelMode) {
 				hoveredRow = 0;
 				g_missionSetupPlayerDragState = 2;
 				if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-					g_frontendNetPacketScratch.packetType = 75;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 					Aeron_WriteU32Le(g_frontendNetPacketScratch.payload,
 									 (uint32_t)g_missionSetupDraggedPlayerId);
 					Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
@@ -2765,7 +2767,7 @@ int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter) {
 						g_missionSetupRemoteTeamGoalType = goalType;
 					}
 
-					g_frontendNetPacketScratch.packetType = 67;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_TEAM_GOAL_TYPE;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)teamIdx;
 					*(uint32_t*)&g_frontendNetPacketScratch.payload[4] = (uint32_t)goalType;
 					hostPlayerId = Net_GetHostPlayerId();
@@ -2778,7 +2780,7 @@ int MissionSetup_DrawSkirmishGoalTypePanel(int frameCounter) {
 					}
 
 					g_missionSetupRemoteTeamGoalType = goalType;
-					g_frontendNetPacketScratch.packetType = 67;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_TEAM_GOAL_TYPE;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)teamIdx;
 					*(uint32_t*)&g_frontendNetPacketScratch.payload[4] = (uint32_t)goalType;
 					hostPlayerId = Net_GetHostPlayerId();
@@ -3230,7 +3232,7 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 			FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 				if (canSelectCraft && MissionSetup_SelectedSlotHasChanges()) {
-					g_frontendNetPacketScratch.packetType = 76;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT;
 					memcpy(g_frontendNetPacketScratch.payload, &g_selectedCombatSimSlotIdx,
 						   sizeof(g_selectedCombatSimSlotIdx));
 					memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
@@ -3241,7 +3243,7 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 				if (canEditSlotName && g_selectedCombatSimSlotNameEditBuffer[0] &&
 					strcmp(g_selectedCombatSimSlotNameEditBuffer,
 						   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
-					g_frontendNetPacketScratch.packetType = 72;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT_NAME;
 					memcpy(g_frontendNetPacketScratch.payload, &g_selectedCombatSimSlotIdx,
 						   sizeof(g_selectedCombatSimSlotIdx));
 					memcpy(&g_frontendNetPacketScratch.payload[4], g_selectedCombatSimSlotNameEditBuffer,
@@ -3386,9 +3388,9 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 				}
 			}
 			if (rosterIdx < 8) {
-				if (g_mpRoster[rosterIdx].rating || g_mpRoster[rosterIdx].name[0]) {
+				if (g_mpRoster[rosterIdx].pilotRating || g_mpRoster[rosterIdx].name[0]) {
 					sprintf(g_frontendScratchBuffer, "%c%s %c%s", 6,
-							FrontendString_Get((UIString)(g_mpRoster[rosterIdx].rating + 54)), 1,
+							FrontendString_Get((UIString)(g_mpRoster[rosterIdx].pilotRating + 54)), 1,
 							g_mpRoster[rosterIdx].name);
 				} else {
 					sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
@@ -3423,9 +3425,9 @@ int MissionSetup_DrawSelectedSlotEditPanel(int panelMode) {
 				if (rosterIdx < 8) {
 					FrontendText_Draw(10, FrontendString_Get(STR_GAME_GUNNER), textX, y, g_colorLightBlue);
 					labelWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_GAME_GUNNER), 10);
-					if (g_mpRoster[rosterIdx].rating || g_mpRoster[rosterIdx].name[0]) {
+					if (g_mpRoster[rosterIdx].pilotRating || g_mpRoster[rosterIdx].name[0]) {
 						sprintf(g_frontendScratchBuffer, "%c%s %c%s", 6,
-								FrontendString_Get((UIString)(g_mpRoster[rosterIdx].rating + 54)), 1,
+								FrontendString_Get((UIString)(g_mpRoster[rosterIdx].pilotRating + 54)), 1,
 								g_mpRoster[rosterIdx].name);
 					} else {
 						sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
@@ -4222,7 +4224,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 				MissionSetup_BroadcastStatePacket(0);
-				g_frontendNetPacketScratch.packetType = 75;
+				g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 				memset(g_frontendNetPacketScratch.payload, 0, 4u);
 				Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 			}
@@ -4244,7 +4246,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 
 				if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 					MissionSetup_BroadcastStatePacket(0);
-					g_frontendNetPacketScratch.packetType = 75;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 					memset(g_frontendNetPacketScratch.payload, 0, 4u);
 					Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 				}
@@ -4274,7 +4276,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 					FrontendCursor_SetImageResourceForCurrentTheme((char*)"cursor2", g_cursorBitmap);
 					g_missionSetupPlayerDragState = 2;
 					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-						g_frontendNetPacketScratch.packetType = 75;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 						memcpy(g_frontendNetPacketScratch.payload, &g_missionSetupDraggedPlayerId, 4u);
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 					}
@@ -4289,7 +4291,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 			}
 
 			if (rosterIdx < 8) {
-				rating = g_mpRoster[rosterIdx].rating;
+				rating = g_mpRoster[rosterIdx].pilotRating;
 				if (!rating && !g_mpRoster[rosterIdx].name[0]) {
 					sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
 				} else if (g_mpRosterReadyFlags[rosterIdx]) {
@@ -4371,7 +4373,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 						FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 												  12 * g_gameConfig.sfxDatapadVolume, 63);
 						if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-							g_frontendNetPacketScratch.packetType = 82;
+							g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_UNREADY;
 							Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 						}
 
@@ -4418,7 +4420,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 						FrontendCursor_SetImageResourceForCurrentTheme((char*)"cursor2", g_cursorBitmap);
 						g_missionSetupPlayerDragState = 2;
 						if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-							g_frontendNetPacketScratch.packetType = 75;
+							g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 							memcpy(g_frontendNetPacketScratch.payload, &g_missionSetupDraggedPlayerId, 4u);
 							Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 						}
@@ -4433,7 +4435,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 				}
 
 				if (rosterIdx < 8) {
-					if (!g_mpRoster[rosterIdx].rating && !g_mpRoster[rosterIdx].name[0]) {
+					if (!g_mpRoster[rosterIdx].pilotRating && !g_mpRoster[rosterIdx].name[0]) {
 						sprintf(g_frontendScratchBuffer, "%s", FrontendString_Get(STR_JOIN_IN_PROGRESS));
 					} else if (g_mpRosterReadyFlags[rosterIdx]) {
 						sprintf(g_frontendScratchBuffer, "%s", g_mpRoster[rosterIdx].name);
@@ -4493,7 +4495,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-						g_frontendNetPacketScratch.packetType = 82;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_UNREADY;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 
@@ -4525,7 +4527,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-						g_frontendNetPacketScratch.packetType = 82;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_UNREADY;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 
@@ -4573,7 +4575,7 @@ int MissionSetup_DrawTeamAssignmentPanel(int panelMode) {
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-						g_frontendNetPacketScratch.packetType = 82;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_UNREADY;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 
@@ -5106,7 +5108,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 											 71, "settingsound")) {
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 				if (canChange.slot && MissionSetup_SelectedSlotHasChanges()) {
-					g_frontendNetPacketScratch.packetType = 76;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)g_selectedCombatSimSlotIdx;
 					memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
 						   sizeof(g_selectedCombatSimSlot));
@@ -5115,7 +5117,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 				if (canChange.name && g_selectedCombatSimSlotNameEditBuffer[0] &&
 					strcmp(g_selectedCombatSimSlotNameEditBuffer,
 						   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
-					g_frontendNetPacketScratch.packetType = 72;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT_NAME;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)g_selectedCombatSimSlotIdx;
 					memcpy(&g_frontendNetPacketScratch.payload[4], g_selectedCombatSimSlotNameEditBuffer,
 						   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
@@ -5163,7 +5165,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 											 "settingsound")) {
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 				if (canChange.slot && MissionSetup_SelectedSlotHasChanges()) {
-					g_frontendNetPacketScratch.packetType = 76;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)g_selectedCombatSimSlotIdx;
 					memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
 						   sizeof(g_selectedCombatSimSlot));
@@ -5172,7 +5174,7 @@ int MissionSetup_DrawMissionNavigationPanel(int panelMode) {
 				if (canChange.name && g_selectedCombatSimSlotNameEditBuffer[0] &&
 					strcmp(g_selectedCombatSimSlotNameEditBuffer,
 						   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
-					g_frontendNetPacketScratch.packetType = 72;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT_NAME;
 					*(uint32_t*)g_frontendNetPacketScratch.payload = (uint32_t)g_selectedCombatSimSlotIdx;
 					memcpy(&g_frontendNetPacketScratch.payload[4], g_selectedCombatSimSlotNameEditBuffer,
 						   sizeof(g_combatSimSlotNames[g_selectedCombatSimSlotIdx]));
@@ -5694,7 +5696,7 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 						if (canSelectSlot && MissionSetup_SelectedSlotHasChanges()) {
-							g_frontendNetPacketScratch.packetType = 76;
+							g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT;
 							*(uint32_t*)g_frontendNetPacketScratch.payload =
 								(uint32_t)g_selectedCombatSimSlotIdx;
 							memcpy(&g_frontendNetPacketScratch.payload[4], &g_selectedCombatSimSlot,
@@ -5704,7 +5706,7 @@ int MissionSetup_DrawGameSettingsPanel(void) {
 						if (canChangeName && g_selectedCombatSimSlotNameEditBuffer[0] &&
 							strcmp(g_selectedCombatSimSlotNameEditBuffer,
 								   g_combatSimSlotNames[g_selectedCombatSimSlotIdx]) != 0) {
-							g_frontendNetPacketScratch.packetType = 72;
+							g_frontendNetPacketScratch.packetType = NET_PACKET_SLOT_NAME;
 							*(uint32_t*)g_frontendNetPacketScratch.payload =
 								(uint32_t)g_selectedCombatSimSlotIdx;
 							memcpy(&g_frontendNetPacketScratch.payload[4],
@@ -8083,7 +8085,7 @@ int MissionSetup_Update(int frameCounter) {
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER && Net_IsHost()) {
 				MissionSetup_BroadcastStatePacket(0);
 				MissionSetup_BroadcastSkirmishMetadata();
-				g_frontendNetPacketScratch.packetType = 80;
+				g_frontendNetPacketScratch.packetType = NET_PACKET_READY_QUERY;
 				memset(g_frontendNetPacketScratch.payload, 0, 4u);
 				Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 			}
@@ -8150,7 +8152,7 @@ int MissionSetup_Update(int frameCounter) {
 		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 			strcpy(g_mpRoster[0].name, g_pilotData.name);
 			g_mpRoster[0].playerId = 1;
-			g_mpRoster[0].rating = g_pilotData.pilotRating;
+			g_mpRoster[0].pilotRating = g_pilotData.pilotRating;
 		}
 		if (!g_skipFrontendEntryMovie &&
 			g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
@@ -8232,9 +8234,9 @@ int MissionSetup_Update(int frameCounter) {
 		if (Net_IsHost()) {
 			tickNow = GetTickCount();
 			if (tickNow - g_missionSetupLastHostBroadcastTick > 2000u) {
-				MissionSetup_BroadcastReadyPlayerRosterPacket(0);
-				MissionSetup_BroadcastLobbySelectionPacket();
-				g_frontendNetPacketScratch.packetType = 80;
+				MissionSetup_BroadcastReadyRoster(0);
+				MissionSetup_BroadcastLobbySelection();
+				g_frontendNetPacketScratch.packetType = NET_PACKET_READY_QUERY;
 				memset(g_frontendNetPacketScratch.payload, 0, 4u);
 				Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 				g_missionSetupLastHostBroadcastTick = tickNow;
@@ -8246,7 +8248,7 @@ int MissionSetup_Update(int frameCounter) {
 			if (!packetType) {
 				break;
 			}
-			if (packetType == 'A') {
+			if (packetType == NET_PACKET_STATE) {
 				if (g_frontendNetPacketArg0 || g_frontendNetPacketArg1) {
 					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {
 						if (FrontendMouse_IsGateOwner(9) || FrontendMouse_IsGateOwner(8) ||
@@ -8329,7 +8331,7 @@ int MissionSetup_Update(int frameCounter) {
 					}
 				}
 			} else {
-				if (packetType == 'F') {
+				if (packetType == NET_PACKET_HOST_CANCELLED) {
 					Net_ShutdownDirectPlaySession();
 					if (!Net_IsHost()) {
 						FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_HOST_QUIT1),
@@ -8346,7 +8348,7 @@ int MissionSetup_Update(int frameCounter) {
 					g_frontendRightBarAnimState = 2;
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
-				} else if (packetType == 'i') {
+				} else if (packetType == NET_PACKET_PLAYER_UNAVAILABLE) {
 					Net_ShutdownDirectPlaySession();
 					FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_CONNECTION_ERROR1),
 													 FrontendString_Get(STR_CONNECTION_ERROR2),
@@ -8361,7 +8363,7 @@ int MissionSetup_Update(int frameCounter) {
 					g_frontendRightBarAnimState = 2;
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
-				} else if (packetType == 'J') {
+				} else if (packetType == NET_PACKET_STATE_ENTER_BRIEFING) {
 					FrontendMission_LoadCurrent();
 					MissionSetup_CountActiveTeams();
 					if (!g_gameConfig.craftSelection &&
@@ -8376,9 +8378,9 @@ int MissionSetup_Update(int frameCounter) {
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					MissionSetup_DrawMissionTypeControls();
 					return 0;
-				} else if (packetType == '[') {
+				} else if (packetType == NET_PACKET_PLAYER_KICKED) {
 					g_skipFrontendEntryMovie = 1;
-					g_frontendNetPacketScratch.packetType = 71;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 					Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4u);
 					Net_ShutdownDirectPlaySession();
 					FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_BOOT1),
@@ -8395,7 +8397,7 @@ int MissionSetup_Update(int frameCounter) {
 											  12 * g_gameConfig.sfxDatapadVolume, 63);
 					MissionSetup_DrawMissionTypeControls();
 					return 0;
-				} else if (packetType == 'K') {
+				} else if (packetType == NET_PACKET_DRAGGED_PLAYER) {
 					if (Net_IsHost() ||
 						g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
 						draggedPlayerId = FrontendMouse_IsGateOwner(2) ? g_missionSetupDraggedPlayerId
@@ -8413,15 +8415,15 @@ int MissionSetup_Update(int frameCounter) {
 					} else {
 						g_missionSetupDraggedPlayerId = g_frontendNetPacketArg0;
 					}
-				} else if (packetType == 'u') {
+				} else if (packetType == NET_PACKET_PILOT_RATING) {
 					for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
 						if (g_mpRoster[rosterIdx].playerId == g_frontendNetPacketSenderPlayerId) {
-							g_mpRoster[rosterIdx].rating = g_frontendNetPacketArg0;
+							g_mpRoster[rosterIdx].pilotRating = g_frontendNetPacketArg0;
 							break;
 						}
 					}
 				}
-				if (packetType == 'F' || packetType == 'i') {
+				if (packetType == NET_PACKET_HOST_CANCELLED || packetType == NET_PACKET_PLAYER_UNAVAILABLE) {
 					break;
 				}
 			}
@@ -8431,7 +8433,7 @@ int MissionSetup_Update(int frameCounter) {
 	g_missionSetupPlayerDragState = 0;
 	if (!frameCounter && g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER &&
 		Net_IsHost()) {
-		g_frontendNetPacketScratch.packetType = 80;
+		g_frontendNetPacketScratch.packetType = NET_PACKET_READY_QUERY;
 		memset(g_frontendNetPacketScratch.payload, 0, 4u);
 		Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 	}
@@ -8611,14 +8613,14 @@ int MissionSetup_Update(int frameCounter) {
 							&rect, (char*)"begin", (char*)"begin", (void*)FrontendString_Get(STR_NOT_READY),
 							(unsigned int)g_colorGreen, (unsigned int)g_colorLightBlue, 7,
 							(char*)"flysound")) {
-						g_frontendNetPacketScratch.packetType = 82;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_UNREADY;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 					}
 				} else if (FrontendButton_DrawSpriteWithHoverText(
 							   &rect, (char*)"begin", (char*)"begin", (void*)FrontendString_Get(STR_READY),
 							   (unsigned int)g_colorRed, (unsigned int)g_colorLightBlue, 7,
 							   (char*)"flysound")) {
-					g_frontendNetPacketScratch.packetType = 81;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_READY;
 					Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 				}
 			}
@@ -8716,7 +8718,7 @@ int MissionSetup_Update(int frameCounter) {
 #endif
 					if (changed) {
 						g_skipFrontendEntryMovie = 1;
-						g_frontendNetPacketScratch.packetType = 70;
+						g_frontendNetPacketScratch.packetType = NET_PACKET_HOST_CANCELLED;
 						Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4u);
 						Net_ShutdownDirectPlaySession();
 						g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NONE;
@@ -8759,7 +8761,7 @@ int MissionSetup_Update(int frameCounter) {
 						FrontendString_Get(STR_CANCEL))) {
 #endif
 					g_skipFrontendEntryMovie = 1;
-					g_frontendNetPacketScratch.packetType = 71;
+					g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
 					Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4u);
 					Net_ShutdownDirectPlaySession();
 					g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
@@ -8880,7 +8882,7 @@ int MissionSetup_Update(int frameCounter) {
 			if (g_mpRoster[rosterIdx].playerId == g_missionSetupDraggedPlayerId) {
 				FrontendCursor_GetPos(&i, &j);
 				sprintf(g_frontendScratchBuffer, "%c%s %c%s", 6,
-						FrontendString_Get((UIString)(g_mpRoster[rosterIdx].rating + 54)), 1,
+						FrontendString_Get((UIString)(g_mpRoster[rosterIdx].pilotRating + 54)), 1,
 						g_mpRoster[rosterIdx].name);
 				if (g_mpRoster[rosterIdx].playerId == Net_GetLocalPlayerId() ||
 					g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
@@ -8894,7 +8896,7 @@ int MissionSetup_Update(int frameCounter) {
 		}
 		if (FrontendMouse_GetLeftClickFor(2) || FrontendMouse_GetRightClickFor(2)) {
 			if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-				g_frontendNetPacketScratch.packetType = 75;
+				g_frontendNetPacketScratch.packetType = NET_PACKET_DRAGGED_PLAYER;
 				memset(g_frontendNetPacketScratch.payload, 0, 4u);
 				Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 8u);
 			}
@@ -8908,7 +8910,7 @@ int MissionSetup_Update(int frameCounter) {
 				if (FrontendDraw_PointInRect(&rect, i, j)) {
 					for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
 						if (g_mpRoster[rosterIdx].playerId == g_missionSetupDraggedPlayerId) {
-							g_frontendNetPacketScratch.packetType = 91;
+							g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_KICKED;
 							Net_SendPacketAndFlush(g_mpRoster[rosterIdx].playerId,
 												   &g_frontendNetPacketScratch, 4u);
 							Net_ClearPlayerReadyFlagWithLockGuard(g_mpRoster[rosterIdx].playerId);

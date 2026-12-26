@@ -1405,7 +1405,7 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 	numHumanPlayers = atoi(g_argNumPlayersStr);
 	localId = atoi(g_argLocalIdStr);
 	if (!NetSession_InitGameSession(sessionName, g_argPilotName, localId, g_argMpGameName,
-									(const char*)(uintptr_t)g_gameConfig.networkType, numHumanPlayers,
+									(NetworkTransportType)g_gameConfig.networkType, numHumanPlayers,
 									inProgressLaunch)) {
 		NetSession_Shutdown();
 		return 0;
