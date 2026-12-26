@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 
+extern int g_openZoneUrlOnExit;
+
 int CombatSimMenu_Update(int frameCounter);
 int MultiplayerSetup_Update(int frameCounter);
 int MultiplayerSetup_DrawBaseScreen(void);

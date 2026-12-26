@@ -575,10 +575,19 @@ int FrontendDialog_NetworkAbortErrorCallback(int frameState) {
 	return done != 0;
 }
 
-#ifndef XWA_MODERN
 // FUNCTION: XWA 0x55A810
 int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int maxChars,
 								   const char* promptText, const char* okayLabel, const char* cancelLabel) {
+#ifdef XWA_MODERN
+	/* The port can't wait for the answer inside this call. */
+	(void)titleText;
+	(void)inOutText;
+	(void)maxChars;
+	(void)promptText;
+	(void)okayLabel;
+	(void)cancelLabel;
+	return 0;
+#else
 	int cursorWasVisible;
 	int overlayTextWasEnabled;
 	int savedActiveTextFieldId;
@@ -629,8 +638,8 @@ int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int m
 		strcpy(inOutText, g_frontDialogText2OrEdit);
 	}
 	return g_dialogResult;
-}
 #endif
+}
 
 // FUNCTION: XWA 0x55A9F0
 int FrontendDialog_EditLabeledTextCallback(int frameState) {

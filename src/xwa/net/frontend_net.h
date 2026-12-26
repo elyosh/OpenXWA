@@ -26,7 +26,8 @@ typedef struct FrontendNetPacket {
 	uint8_t payload[508];
 } FrontendNetPacket;
 
-/* One game in the list of the join screen. queryState is 1 if the host answered the last query. */
+/* One game in the list of the join screen. queryState is 1 if the host answered that
+   its game has already started. */
 typedef struct FrontendNetSessionEntry {
 	char gameName[32];
 	NetSessionGuid sessionGuid;
