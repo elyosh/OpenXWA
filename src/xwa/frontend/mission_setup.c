@@ -1621,45 +1621,19 @@ int MissionSetup_DrawBackgroundAndPreview(int drawToCurrentSurface) {
 	return 1;
 }
 
-typedef struct MissionSetupLobbyPlayerRecord {
-	int32_t playerId;
-	int32_t ratingOrSlotIndex;
-	int32_t averageLatencyMs;
-	int32_t packetCount;
-	int32_t packetDropCount;
-	int32_t packetRetryCount;
-} MissionSetupLobbyPlayerRecord;
-
-typedef struct MissionSetupLobbySelectionPayload {
-	char multiplayerGameName[32];
-	int32_t unused20;
-	int32_t missionDirectoryId;
-	int32_t missionDescriptionId;
-	int32_t maxPlayerCount;
-	int32_t readyOrRosterCount;
-	MissionSetupLobbyPlayerRecord players[19];
-} MissionSetupLobbySelectionPayload;
-
-typedef char
-	xwa_mission_setup_lobby_player_record_size[(sizeof(MissionSetupLobbyPlayerRecord) == 0x18) ? 1 : -1];
-typedef char xwa_mission_setup_lobby_selection_payload_header_size
-	[(offsetof(MissionSetupLobbySelectionPayload, players) == 0x34) ? 1 : -1];
-typedef char
-	xwa_mission_setup_lobby_selection_payload_size[(sizeof(MissionSetupLobbySelectionPayload) == 0x1FC) ? 1
-																										: -1];
-
 // FUNCTION: XWA 0x549160
 int MissionSetup_BroadcastLobbySelection(void) {
+	int32_t* packet;
 	int packetDwordCount;
-	int playerCount;
 	int rosterIdx;
 	int playerIdx;
-	int playerId;
 	int outCount;
 	NetPlayerInfo* playerRoster;
 	MissionSetupLobbySelectionPayload* payload;
-	MissionSetupLobbyPlayerRecord* record;
 
+	/* The player records are written as a list of integers after the header,
+	   in the order of MissionSetupLobbyPlayerRecord. */
+	packet = (int32_t*)&g_frontendNetPacketScratch;
 	payload = (MissionSetupLobbySelectionPayload*)g_frontendNetPacketScratch.payload;
 	g_frontendNetPacketScratch.packetType = NET_PACKET_LOBBY_SELECTION;
 	memcpy(payload->multiplayerGameName, g_pilotData.multiplayerGameName,
@@ -1672,57 +1646,41 @@ int MissionSetup_BroadcastLobbySelection(void) {
 		packetDwordCount = 14;
 		playerRoster = Net_GetPlayerRoster(&outCount);
 		for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
-			playerIdx = 0;
-			if (outCount > 0) {
-				while (playerRoster[playerIdx].playerId == 0 || playerRoster[playerIdx].readyFlag == 0 ||
-					   g_mpRoster[rosterIdx].playerId != playerRoster[playerIdx].playerId) {
-					++playerIdx;
-					if (playerIdx >= outCount) {
-						break;
-					}
+			for (playerIdx = 0; playerIdx < outCount; ++playerIdx) {
+				if (playerRoster[playerIdx].playerId != 0 && playerRoster[playerIdx].readyFlag != 0 &&
+					g_mpRoster[rosterIdx].playerId == playerRoster[playerIdx].playerId) {
+					break;
 				}
 			}
-
 			if (playerIdx == outCount) {
 				g_mpRoster[rosterIdx].playerId = 0;
 			}
 		}
-
 		for (rosterIdx = 0; rosterIdx < 8; ++rosterIdx) {
-			record = &payload->players[rosterIdx];
-			playerId = g_mpRoster[rosterIdx].playerId;
-			record->playerId = playerId;
-			record->ratingOrSlotIndex = g_mpRoster[rosterIdx].pilotRating;
-			record->averageLatencyMs = (int32_t)Net_GetAverageLatencyMs(playerId);
-			record->packetCount = Net_GetPlayerPacketCount(playerId);
-			record->packetDropCount = Net_GetPlayerPacketDropCount(playerId);
-			record->packetRetryCount = Net_GetPlayerPacketRetryCount(playerId);
-			packetDwordCount += 6;
+			packet[packetDwordCount++] = g_mpRoster[rosterIdx].playerId;
+			packet[packetDwordCount++] = g_mpRoster[rosterIdx].pilotRating;
+			packet[packetDwordCount++] = Net_GetAverageLatencyMs(g_mpRoster[rosterIdx].playerId);
+			packet[packetDwordCount++] = Net_GetPlayerPacketCount(g_mpRoster[rosterIdx].playerId);
+			packet[packetDwordCount++] = Net_GetPlayerPacketDropCount(g_mpRoster[rosterIdx].playerId);
+			packet[packetDwordCount++] = Net_GetPlayerPacketRetryCount(g_mpRoster[rosterIdx].playerId);
 		}
 	} else {
 		payload->readyOrRosterCount = Net_CountReadyPlayers();
 		packetDwordCount = 14;
 		playerRoster = Net_GetPlayerRoster(&outCount);
-		playerCount = 0;
-		if (outCount > 0) {
-			for (playerIdx = 0; playerIdx < outCount; ++playerIdx) {
-				if (playerRoster[playerIdx].readyFlag == 1) {
-					record = &payload->players[playerCount];
-					playerId = playerRoster[playerIdx].playerId;
-					record->playerId = playerId;
-					record->ratingOrSlotIndex = (int32_t)((uint8_t)playerRoster[playerIdx].playerName[0] - 1);
-					record->averageLatencyMs = (int32_t)Net_GetAverageLatencyMs(playerId);
-					record->packetCount = Net_GetPlayerPacketCount(playerId);
-					record->packetDropCount = Net_GetPlayerPacketDropCount(playerId);
-					record->packetRetryCount = Net_GetPlayerPacketRetryCount(playerId);
-					++playerCount;
-					packetDwordCount += 6;
-				}
+		for (playerIdx = 0; playerIdx < outCount; ++playerIdx) {
+			if (playerRoster[playerIdx].readyFlag == 1) {
+				packet[packetDwordCount++] = playerRoster[playerIdx].playerId;
+				packet[packetDwordCount++] = (uint8_t)playerRoster[playerIdx].playerName[0] - 1;
+				packet[packetDwordCount++] = Net_GetAverageLatencyMs(playerRoster[playerIdx].playerId);
+				packet[packetDwordCount++] = Net_GetPlayerPacketCount(playerRoster[playerIdx].playerId);
+				packet[packetDwordCount++] = Net_GetPlayerPacketDropCount(playerRoster[playerIdx].playerId);
+				packet[packetDwordCount++] = Net_GetPlayerPacketRetryCount(playerRoster[playerIdx].playerId);
 			}
 		}
 	}
 
-	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, (unsigned int)(4 * packetDwordCount));
+	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 4 * packetDwordCount);
 	return 1;
 }
 
@@ -1826,9 +1784,9 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	++packetSize;
 	*writePtr++ = g_gameConfig.eachTeamOwnRegion;
 	++packetSize;
-	*writePtr++ = g_gameConfig.environment;
-	++packetSize;
 	*writePtr++ = g_gameConfig.numberOfTeams;
+	++packetSize;
+	*writePtr++ = g_gameConfig.environment;
 	++packetSize;
 	*writePtr++ = g_gameConfig.asyncFlag;
 	++packetSize;
@@ -1861,11 +1819,11 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	writePtr += 4;
 	packetSize += 4;
 
-	memcpy((uint8_t*)&g_frontendNetPacketScratch + packetSize, g_gameConfig.teamGoals,
-		   sizeof(g_gameConfig.teamGoals));
+	memcpy(writePtr, g_gameConfig.teamGoals, sizeof(g_gameConfig.teamGoals));
+	writePtr += sizeof(g_gameConfig.teamGoals);
 	packetSize += (int)sizeof(g_gameConfig.teamGoals);
 
-	memcpy((uint8_t*)&g_frontendNetPacketScratch + packetSize, g_combatSimSlots, sizeof(g_combatSimSlots));
+	memcpy(writePtr, g_combatSimSlots, sizeof(g_combatSimSlots));
 	packetSize += (int)sizeof(g_combatSimSlots);
 
 	return Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, (unsigned int)packetSize);
@@ -1898,8 +1856,8 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 	payload[5] = g_gameConfig.locatePlayers;
 	payload[6] = g_gameConfig.lastTeamTimeLimit;
 	payload[7] = g_gameConfig.eachTeamOwnRegion;
-	payload[8] = g_gameConfig.environment;
-	payload[9] = g_gameConfig.numberOfTeams;
+	payload[8] = g_gameConfig.numberOfTeams;
+	payload[9] = g_gameConfig.environment;
 	payload[10] = g_gameConfig.asyncFlag;
 	payload[11] = g_gameConfig.laps;
 	payload[12] = g_gameConfig.initialDistance;
@@ -1908,7 +1866,7 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 	g_frontendNetPacketScratch.packetType = NET_PACKET_GAME_OPTIONS;
 	payload[15] = g_gameConfig.goalType;
 	payload[16] = g_gameConfig.timeLimit;
-	Aeron_WriteU32Le(&payload[17], (uint32_t)g_gameConfig.randomSeed);
+	memcpy(&payload[17], &g_gameConfig.randomSeed, sizeof(g_gameConfig.randomSeed));
 	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 0x19u);
 	return 1;
 }

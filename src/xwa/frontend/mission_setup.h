@@ -66,6 +66,34 @@ typedef struct CombatSimSlot {
 	uint8_t primaryFg;
 } CombatSimSlot;
 
+/* Data of the packet NET_PACKET_LOBBY_SELECTION. */
+typedef struct MissionSetupLobbyPlayerRecord {
+	int32_t playerId;
+	int32_t ratingOrSlotIndex;
+	int32_t averageLatencyMs;
+	int32_t packetCount;
+	int32_t packetDropCount;
+	int32_t packetRetryCount;
+} MissionSetupLobbyPlayerRecord;
+
+typedef struct MissionSetupLobbySelectionPayload {
+	char multiplayerGameName[32];
+	int32_t unused20;
+	int32_t missionDirectoryId;
+	int32_t missionDescriptionId;
+	int32_t maxPlayerCount;
+	int32_t readyOrRosterCount;
+	MissionSetupLobbyPlayerRecord players[19];
+} MissionSetupLobbySelectionPayload;
+
+typedef char
+	xwa_mission_setup_lobby_player_record_size[(sizeof(MissionSetupLobbyPlayerRecord) == 0x18) ? 1 : -1];
+typedef char xwa_mission_setup_lobby_selection_payload_header_size
+	[(offsetof(MissionSetupLobbySelectionPayload, players) == 0x34) ? 1 : -1];
+typedef char
+	xwa_mission_setup_lobby_selection_payload_size[(sizeof(MissionSetupLobbySelectionPayload) == 0x1FC) ? 1
+																										: -1];
+
 typedef struct CombatSimLoadoutOptions {
 	int32_t warheadOptions[10];
 	int32_t warheadOptionCount;
