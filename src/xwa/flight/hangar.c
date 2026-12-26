@@ -4102,12 +4102,9 @@ void Hangar_SetCameraShot(int shotIndex) {
 	int worldX;
 	int worldY;
 	int worldZ;
-	int noObject;
-	ObjectRecord* playerObj;
 
-	noObject = 0xffff;
 	g_hangarAutoCam = 1;
-	g_hangarCamFocusObj = noObject;
+	g_hangarCamFocusObj = 0xffff;
 
 #ifdef XWA_MODERN
 	/* The camera sections of the hangar settings place most shots. The stock
@@ -4147,18 +4144,16 @@ void Hangar_SetCameraShot(int shotIndex) {
 				worldY = g_objectTable[g_launchRefObjIdx].world_y - 1530;
 				worldZ = g_objectTable[g_launchRefObjIdx].world_z - 850;
 				break;
-			case 7: {
-				ObjectRecord* objectTable;
-				int playerObjectType;
-
-				if (g_hangarPlayerObjIdx == noObject || g_launchSeqPhase) {
+			case 7:
+				if (g_hangarPlayerObjIdx == 0xffff || g_launchSeqPhase) {
 					goto hangar_main_wide_shot;
 				}
-				objectTable = g_objectTable;
-				playerObj = &objectTable[g_hangarPlayerObjIdx];
-				playerObjectType = playerObj->objectType;
-				switch (playerObjectType) {
+				switch (g_objectTable[g_hangarPlayerObjIdx].objectType) {
 					case OBJ_CorellianTransport2:
+						worldX = g_objectTable[g_launchRefObjIdx].world_x + 470;
+						worldY = g_objectTable[g_launchRefObjIdx].world_y - 500;
+						worldZ = g_objectTable[g_launchRefObjIdx].world_z - 710;
+						break;
 					case OBJ_MilleniumFalcon2:
 						worldX = g_objectTable[g_launchRefObjIdx].world_x + 470;
 						worldY = g_objectTable[g_launchRefObjIdx].world_y - 500;
@@ -4185,19 +4180,22 @@ void Hangar_SetCameraShot(int shotIndex) {
 						worldZ = g_objectTable[g_launchRefObjIdx].world_z - 741;
 						break;
 					default:
-						if (playerObjectType == OBJ_Shuttle) {
+						if (g_objectTable[g_hangarPlayerObjIdx].objectType == OBJ_Shuttle) {
 							worldX = g_objectTable[g_launchRefObjIdx].world_x - 280;
 							worldY = g_objectTable[g_launchRefObjIdx].world_y - 135;
 							worldZ = g_objectTable[g_launchRefObjIdx].world_z - 741;
 						} else {
-							worldX = playerObj->world_x - 90;
-							worldY = ModelBounds_GetSizeY(playerObjectType) / 2 + playerObj->world_y + 45;
+							worldX = g_objectTable[g_hangarPlayerObjIdx].world_x - 90;
+							worldY =
+								ModelBounds_GetSizeY(g_objectTable[g_hangarPlayerObjIdx].objectType) / 2 +
+								g_objectTable[g_hangarPlayerObjIdx].world_y + 45;
 							worldZ =
-								ModelBounds_GetSizeZ(playerObj->objectType) / 2 + playerObj->world_z + 80;
+								ModelBounds_GetSizeZ(g_objectTable[g_hangarPlayerObjIdx].objectType) / 2 +
+								g_objectTable[g_hangarPlayerObjIdx].world_z + 80;
 						}
 						break;
 				}
-			} break;
+				break;
 			case 3:
 			hangar_main_wide_shot:
 				worldX = g_objectTable[g_launchRefObjIdx].world_x - 1120;
@@ -4221,16 +4219,13 @@ void Hangar_SetCameraShot(int shotIndex) {
 				worldZ = g_objectTable[g_launchRefObjIdx].world_z - 562;
 				break;
 			default:
-				worldX = shotIndex;
-				worldY = shotIndex;
-				worldZ = shotIndex;
 				break;
 		}
 	} else {
 		switch ((uint16_t)shotIndex) {
 			case 0:
 			cockpit_shot:
-				g_hangarCamFocusObj = noObject;
+				g_hangarCamFocusObj = 0xffff;
 				g_hangarAutoCam = 0;
 				worldX = g_objectTable[g_hangarPlayerObjIdx].world_x;
 				worldY = g_objectTable[g_hangarPlayerObjIdx].world_y;
@@ -4258,26 +4253,29 @@ void Hangar_SetCameraShot(int shotIndex) {
 				worldZ = g_objectTable[g_hangarSceneObjects[0].objectIdx].world_z - 10;
 				break;
 			case 5:
-				playerObj = &g_objectTable[g_hangarPlayerObjIdx];
-				{
-					int objectType;
-
-					objectType = playerObj->objectType;
-					if ((uint16_t)objectType == OBJ_CorellianTransport2 ||
-						(uint16_t)objectType == OBJ_MilleniumFalcon2) {
+				switch (g_objectTable[g_hangarPlayerObjIdx].objectType) {
+					case OBJ_CorellianTransport2:
 						worldX = g_objectTable[g_launchRefObjIdx].world_x + 610;
 						worldY = g_objectTable[g_launchRefObjIdx].world_y - 6480;
 						worldZ = g_objectTable[g_launchRefObjIdx].world_z - 5000;
-					} else if ((uint16_t)objectType != OBJ_FamilyTransport) {
-						worldX = playerObj->world_x - 90;
-						worldY = ModelBounds_GetSizeY(objectType) / 2 + playerObj->world_y + 45;
-						worldZ = ModelBounds_GetSizeZ(playerObj->objectType) / 2 +
-								 g_objectTable[g_hangarPlayerObjIdx].world_z + 80;
-					} else {
+						break;
+					case OBJ_MilleniumFalcon2:
+						worldX = g_objectTable[g_launchRefObjIdx].world_x + 610;
+						worldY = g_objectTable[g_launchRefObjIdx].world_y - 6480;
+						worldZ = g_objectTable[g_launchRefObjIdx].world_z - 5000;
+						break;
+					case OBJ_FamilyTransport:
 						worldX = g_objectTable[g_launchRefObjIdx].world_x + 400;
 						worldY = g_objectTable[g_launchRefObjIdx].world_y - 5420;
 						worldZ = g_objectTable[g_launchRefObjIdx].world_z - 4870;
-					}
+						break;
+					default:
+						worldX = g_objectTable[g_hangarPlayerObjIdx].world_x - 90;
+						worldY = ModelBounds_GetSizeY(g_objectTable[g_hangarPlayerObjIdx].objectType) / 2 +
+								 g_objectTable[g_hangarPlayerObjIdx].world_y + 45;
+						worldZ = ModelBounds_GetSizeZ(g_objectTable[g_hangarPlayerObjIdx].objectType) / 2 +
+								 g_objectTable[g_hangarPlayerObjIdx].world_z + 80;
+						break;
 				}
 				break;
 			case 6:
@@ -4301,9 +4299,6 @@ void Hangar_SetCameraShot(int shotIndex) {
 				worldZ = g_objectTable[g_launchRefObjIdx].world_z - 6537;
 				break;
 			default:
-				worldX = shotIndex;
-				worldY = shotIndex;
-				worldZ = shotIndex;
 				break;
 		}
 	}
@@ -4330,7 +4325,7 @@ shot_placed:
 		g_players[g_localPlayer].viewState.externalCameraActive = 1;
 		g_players[g_localPlayer].viewState.playerInputBlocked = 0;
 		g_drawingOwnCraft = 1;
-		g_players[g_localPlayer].viewState.cameraFocusObjIdx = noObject;
+		g_players[g_localPlayer].viewState.cameraFocusObjIdx = 0xffff;
 		Hud_SetHudViewState(18, g_localPlayer);
 	} else {
 		FlightObject_AnimateCrewMeshRotations(g_players[g_localPlayer].objectIndex, 1);
