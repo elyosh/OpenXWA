@@ -36,6 +36,12 @@ XwaFlightFrameResult XwaFlightFrame_Run(void);
  * Returns 0 if work is left for the next frame. */
 int XwaFlightFrame_Confirm(void);
 
+/* For a flight that ends by a packet or a lost connection: goes back to the
+ * confirmed world, and the local player has left. The debriefing takes its
+ * results from the world, and predicted steps can count a kill that never
+ * happened. */
+void XwaFlightFrame_DropPrediction(void);
+
 /* Whether a predicted step is running now. These steps run again with each
  * message of the host, so they must not create effects that aren't part of the
  * saved world: particles, sparks, burn marks. The confirmed step creates them,

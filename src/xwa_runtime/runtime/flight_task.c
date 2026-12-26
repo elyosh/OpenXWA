@@ -1239,7 +1239,7 @@ static void XwaFlightTask_LeaveWithoutHost(void) {
 	g_flightMissionEndPending = 1;
 	FlightNet_BroadcastPlayerAbort(g_localPlayer);
 	g_playerAbortFlags[g_localPlayer] = 1;
-	g_players[g_localPlayer].connectedFlag = 0;
+	XwaFlightFrame_DropPrediction();
 	FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
 	XwaFlightTask_RequestInstanceCleanup(0);
 }

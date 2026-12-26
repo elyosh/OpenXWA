@@ -138,6 +138,15 @@ static int XwaFlightFrame_HasLeft(void) {
 	return !g_players[g_localPlayer].connectedFlag || g_flightNetHostAbortReceived;
 }
 
+void XwaFlightFrame_DropPrediction(void) {
+	if (g_gameTime != g_serverTickTime) {
+		Flight_RestoreWorldState();
+		g_gameTime = g_serverTickTime;
+		g_frame.world = NULL;
+	}
+	g_players[g_localPlayer].connectedFlag = 0;
+}
+
 static int XwaFlightFrame_RunWorldMessages(void) {
 	for (;;) {
 		if (g_frame.world == NULL) {
@@ -248,8 +257,10 @@ static XwaFlightFrameResult XwaFlightFrame_RunStages(void) {
 	if (g_frame.world != NULL || !g_frame.rebuilding) {
 		if (!XwaFlightFrame_RunWorldMessages())
 			return XWA_FLIGHT_FRAME_UNFINISHED;
-		if (XwaFlightFrame_HasLeft())
+		if (XwaFlightFrame_HasLeft()) {
+			XwaFlightFrame_DropPrediction();
 			return XWA_FLIGHT_FRAME_END;
+		}
 		/* Only the confirmed world decides about the end of the mission. */
 		if (g_gameTime == g_serverTickTime && (Flight_CheckMissionEndAndExitRequest() || g_flightExitRequest))
 			return XWA_FLIGHT_FRAME_END;
