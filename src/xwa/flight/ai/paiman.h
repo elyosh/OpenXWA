@@ -50,7 +50,7 @@ void paiman_initbackupmaneuver(void);
 void paiman_initreleasemaneuver(void);
 void paiman_UpdateTurnInsideHeading(unsigned int fallbackObjIdx);
 void paiman_attacktarget(uint16_t yawOffset, uint16_t pitchOffset);
-int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, uint16_t objectIdx);
+int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, unsigned int objectIdx);
 char paiman_AdvanceHyperspaceWaypoint(void);
 void paiman_calcformation(void);
 void paiman_calcplanelead(int targetObjIdx);

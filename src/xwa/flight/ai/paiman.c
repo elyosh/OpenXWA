@@ -4825,17 +4825,15 @@ char paiman_AdvanceHyperspaceWaypoint(void) {
 // Returns whether objectIdx is a current objective target for playerIdx and
 // goalCondType. Checks the enabled FG goals in the object's flight group plus the
 // runtime global-goal trigger slots for the player's IFF/team.
-int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, uint16_t objectIdx) {
-	uint16_t playerIff;
+int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx, unsigned int objectIdx) {
+	unsigned int playerIff;
 	int result;
-	int sawCompletedGoal;
 	unsigned int flightGroupIdx;
 	unsigned int goalIdx;
 	int triggerCondition;
 
 	result = 0;
-	sawCompletedGoal = 0;
-	playerIff = g_players[playerIdx].playerIff;
+	playerIff = (uint16_t)g_players[playerIdx].playerIff;
 	flightGroupIdx = g_objectTable[objectIdx].flightGroupIdx;
 	if (flightGroupIdx > (unsigned int)(int16_t)g_missionHeader.numFlightGroups) {
 		return 0;
@@ -4845,20 +4843,17 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 		if (g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] &&
 			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.argument ==
 				(uint8_t)goalCondType &&
-			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0) {
-			if (g_missionFgStats[flightGroupIdx].goalState[8 * playerIff + goalIdx] == 4) {
-				result = 1;
-				sawCompletedGoal = 1;
-			} else {
-				result = sawCompletedGoal;
-			}
+			g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0 &&
+			g_missionFgStats[flightGroupIdx]
+					.goalState[8 * (uint16_t)g_players[playerIdx].playerIff + goalIdx] == 4) {
+			result = 1;
 		}
 	}
 
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[0].variable)) {
 			result = 1;
@@ -4867,7 +4862,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[0].triggers[1].variable)) {
 			result = 1;
@@ -4876,7 +4871,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[0].variable)) {
 			result = 1;
@@ -4885,7 +4880,7 @@ int paiman_IsObjectCurrentPlayerObjectiveTarget(int goalCondType, int playerIdx,
 	triggerCondition = g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].condition;
 	if (triggerCondition != 10 && triggerCondition != 0) {
 		if ((uint16_t)Mission_ObjectMatchesTriggerVariable(
-				objectIdx,
+				(uint16_t)objectIdx,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].variableType,
 				g_missionGlobalGoals[playerIff][goalCondType].triggerPairs[1].triggers[1].variable)) {
 			result = 1;
