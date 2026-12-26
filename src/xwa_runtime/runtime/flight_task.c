@@ -143,6 +143,8 @@ static struct {
 static int g_xwaFlightTaskDirectWorldCleanup;
 static uint32_t g_xwaFlightTaskFramesRun;
 static int g_xwaFlightTaskKeepsPicture;
+/* The objects of the other players have the positions of the picture, not those of the world. */
+static int g_xwaFlightTaskShipsSmoothed;
 /* The cleanup waits for the film name prompt, and keeps its state meanwhile. */
 static int g_xwaFlightTaskFilmSavePending;
 static int g_xwaFlightTaskFilmSaveRestartMission;
@@ -772,6 +774,47 @@ static void XwaFlightTask_UpdateNetworkIndicators(void) {
 	}
 }
 
+/* Makes the game calculate the direction vectors of the other players' ships again, after their angles have
+   changed. The original restores the world before each step, but the port also runs steps after a picture. */
+static void XwaFlightTask_MarkRemoteShipsTurned(void) {
+	int playerIdx;
+
+	if (g_flightPlayerCount <= 1) {
+		return;
+	}
+	for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
+		const ObjectRecord* object;
+
+		if (playerIdx == g_localPlayer || !g_players[playerIdx].connectedFlag ||
+			g_players[playerIdx].objectIndex == 0xffff) {
+			continue;
+		}
+		object = &g_objectTable[g_players[playerIdx].objectIndex];
+		if (object->objectType != OBJ_None && object->mobj != NULL) {
+			object->mobj->moveVectorDirty = 1;
+			object->mobj->orientMatrixDirty = 1;
+		}
+	}
+}
+
+/* Moves the other players' ships to the places where this picture shows them. They stay there until the next
+   frame, because the modern renderer copies the objects after this one (XwaSnapshot_CaptureFlight). */
+static void XwaFlightTask_SmoothRemoteShips(void) {
+	FlightSync_ApplyRemotePlayerRenderSmoothing();
+	XwaFlightTask_MarkRemoteShipsTurned();
+	g_xwaFlightTaskShipsSmoothed = 1;
+}
+
+/* Moves the ships back to their places in the world. */
+static void XwaFlightTask_RestoreRemoteShips(void) {
+	if (!g_xwaFlightTaskShipsSmoothed) {
+		return;
+	}
+	g_xwaFlightTaskShipsSmoothed = 0;
+	FlightSync_CaptureRemotePlayerRenderSamples();
+	XwaFlightTask_MarkRemoteShipsTurned();
+}
+
 static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* timing) {
 	int renderStartTimestamp;
 	int renderTicks;
@@ -787,7 +830,7 @@ static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* tim
 	g_inputTimestamp += (int)Time_GetFrameDelta();
 	XwaFlightTask_UpdateNetworkIndicators();
 	renderStartTimestamp = g_inputTimestamp;
-	FlightSync_ApplyRemotePlayerRenderSmoothing();
+	XwaFlightTask_SmoothRemoteShips();
 	if (g_flightPlayerCount > 1) {
 		g_flightSfxSideEffectGate = 1;
 	}
@@ -809,7 +852,6 @@ static void XwaFlightTask_RenderFrameAndAudio(const XwaFlightTaskLoopTiming* tim
 	   still runs at most once per game time step. It only reads the
 	   simulation, and the original already runs it here on any frame. */
 	Sound_Update3DListenerAndSources();
-	FlightSync_CaptureRemotePlayerRenderSamples();
 	g_inputTimestamp += (int)Time_GetFrameDelta();
 	renderTicks = g_inputTimestamp - renderStartTimestamp;
 	loopTicks = g_inputTimestamp - timing->frameStartTimestamp;
@@ -1354,6 +1396,7 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 	int connected;
 
 	XwaFlightPauseTask_Shutdown();
+	g_xwaFlightTaskShipsSmoothed = 0;
 	g_xwaFlightTaskActive = 0;
 	g_xwaFlightTaskComplete = 0;
 	g_xwaFlightTaskResult = 0;
@@ -1493,6 +1536,8 @@ static void XwaFlightTask_TickPhases(int now) {
 				++g_xwaFlightTaskTickLogCount;
 				XwaFlightTask_Log("tick-before-wake");
 			}
+			g_xwaFlightTaskKeepsPicture =
+				g_xwaFlightTaskPhase == XWA_FLIGHT_TASK_PHASE_FRAME && g_flightPlayerCount > 1;
 			return;
 		}
 		if (g_xwaFlightTaskTickLogCount < 8u) {
@@ -1503,6 +1548,7 @@ static void XwaFlightTask_TickPhases(int now) {
 	}
 
 	while (!g_xwaFlightTaskComplete) {
+		XwaFlightTask_RestoreRemoteShips();
 		XwaFlightTask_LogPhaseEntry();
 		switch (g_xwaFlightTaskPhase) {
 			case XWA_FLIGHT_TASK_PHASE_MAIN_LOOP_INIT: {

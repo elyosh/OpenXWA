@@ -9,6 +9,7 @@
 #include "xwa/flight/object/object.h"
 #include "xwa/flight/player/player.h"
 #include "xwa/render/renderer.h"
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 
 #include <math.h>
@@ -183,6 +184,10 @@ void XwaEffectRecords_AdvanceTicks(uint16_t elapsedTicks) {
 	uint32_t kept = 0;
 	uint32_t i;
 
+	if (XwaFlightFrame_InPredictedStep()) {
+		s_tick += elapsedTicks;
+		return;
+	}
 	/* the chaff states that this step didn't continue have ended */
 	for (i = 0; i < s_chaffCount; ++i) {
 		XwaChaffRecord* chaff = &s_chaff[s_chaffSlots[i]];
@@ -603,12 +608,13 @@ void XwaEffectRecords_SetPointFromHit(XwaExplosionRecord* record) {
 	}
 }
 
-/* Adds `record` to the events, at the world point, and picks its effect. Returns the event's record. */
+/* Adds `record` to the events, at the world point, and picks its effect. Returns the event's record, or NULL
+   in a predicted step: the confirmed step adds the event. */
 static XwaExplosionRecord* EffectRecords_AddEventAt(const XwaExplosionRecord* record, int32_t worldX,
 													int32_t worldY, int32_t worldZ) {
 	XwaExplosionEvent* event;
 
-	if (record == NULL) {
+	if (record == NULL || XwaFlightFrame_InPredictedStep()) {
 		return NULL;
 	}
 	if (s_eventCount == XWA_EFFECT_RECORDS_MAX_EVENTS) {
@@ -716,7 +722,8 @@ void XwaEffectRecords_AddEvent(const XwaExplosionRecord* record) {
 void XwaEffectRecords_DropChaff(uint32_t slot) {
 	XwaChaffRecord* chaff = XwaEffectRecords_Chaff(slot);
 
-	if (chaff == NULL || slot >= g_objectTableSlotCount) {
+	/* The chaff states aren't part of the saved world, so only the confirmed steps change them. */
+	if (chaff == NULL || slot >= g_objectTableSlotCount || XwaFlightFrame_InPredictedStep()) {
 		return;
 	}
 	if (!chaff->active) {

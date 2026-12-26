@@ -7,6 +7,7 @@
 #include "xwa_runtime/models/craft_weapons.h"
 #include "xwa_runtime/models/opt_native.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #endif
 
@@ -238,6 +239,11 @@ GlowMarkRequest* GlowMark_QueueRequest(uint16_t objectIndex, int16_t effectParam
 	GlowMarkRequest* request;
 	GlowMarkRequest* oldHead;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_hitEffectsEnabled || effectParam == OBJ_DSLaserInternal ||
 		g_objectTable[objectIndex].objectType == OBJ_DSFocusLens) {
 		return NULL;

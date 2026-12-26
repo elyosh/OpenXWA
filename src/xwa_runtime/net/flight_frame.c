@@ -47,6 +47,7 @@ static struct {
 	FlightInputFrameRecord controls;
 	uint64_t deadline;
 	int steps;
+	int in_predicted_step;
 	/* For the log, once per second. */
 	uint64_t stats_start;
 	uint64_t longest_frame;
@@ -82,13 +83,17 @@ static void XwaFlightFrame_Step(int predicted) {
 	const int target = g_gameTime + step;
 
 	g_flightSimSideEffectsSuppressed = predicted;
+	g_frame.in_predicted_step = predicted;
 	Flight_StepSimToTime(target);
 	/* The original runs it here too, after the one in the step. */
 	if (g_provingGroundsModeActive)
 		Yard_UpdateChallengeTick(step);
+	g_frame.in_predicted_step = 0;
 	g_gameTime = target;
 	++g_frame.steps;
 }
+
+int XwaFlightFrame_InPredictedStep(void) { return g_frame.in_predicted_step; }
 
 /* Goes back to the confirmed world and gives it the inputs of the message. */
 static void XwaFlightFrame_BeginWorld(const XwaFlightWorldMessage* world) {

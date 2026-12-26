@@ -7,6 +7,7 @@
 #include "xwa_runtime/compat/win32_api.h"
 #include "xwa_runtime/runtime/wide_arithmetic.h"
 #ifdef XWA_MODERN
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #include "xwa_runtime/timing/particle_emission.h"
 #endif
@@ -1361,6 +1362,11 @@ ParticleEffect* Particle_AttachEffectToObject(int effectType, uint16_t objectIdx
 											  const Vec3f* direction) {
 	ParticleEffect* effect;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_particleEffectsEnabled && effectType != 10) {
 		return NULL;
 	}
@@ -1396,6 +1402,11 @@ ParticleEffect* Particle_CreateWorldEffect(int effectType, const Vec3f* worldPos
 										   const Vec3f* worldVelocity) {
 	ParticleEffect* effect;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_particleEffectsEnabled && effectType != 10) {
 		return NULL;
 	}

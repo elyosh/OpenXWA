@@ -477,6 +477,24 @@ int Sound_QueueEffect(int soundId, int param2, int loop, int priority, int volum
 		DebugPrintfChannel(128, "Failed to queue sound; out of range.\n");
 		return -1;
 	}
+#ifdef XWA_MODERN
+	/* The callers only check that a loop isn't playing yet. In multiplayer, several steps can run before
+	   the queue is played, and each of them would start the loop. */
+	if (loop == 1) {
+		for (; queueIndex < g_soundQueueCount; ++queueIndex) {
+			SoundQueueEntry* queued = &g_soundQueue[queueIndex];
+
+			if (queued->loop == 1 && queued->soundId == soundId &&
+				queued->sourceObjOrPointRef == sourceObjOrPointRef) {
+				queued->volume = volume;
+				queued->pan = pan;
+				queued->pitch = pitch;
+				return queueIndex;
+			}
+		}
+		queueIndex = 0;
+	}
+#endif
 
 	duplicateCount = 0;
 	while (queueIndex < g_soundQueueCount) {

@@ -36,6 +36,7 @@
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #include "xwa_runtime/timing/object_movement.h"
@@ -729,6 +730,11 @@ uint16_t Object_AllocLocalTransientSlot(void) {
 	uint16_t candidateObjIdx;
 	uint16_t rangeEnd;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return 0xffffu;
+	}
+#endif
 	if (regionIdx == g_players[g_localPlayer].regionIndex) {
 		candidateObjIdx = (uint16_t)g_localEffectSlotStart;
 		rangeEnd = (uint16_t)g_localTransientSlotEnd;
@@ -956,6 +962,11 @@ uint16_t Object_SpawnLocalEffectFragment(uint16_t sourceObjIdx) {
 	int16_t pitchDelta;
 	uint16_t moveDistance;
 
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return 0xffffu;
+	}
+#endif
 	if (regionIdx == g_players[g_localPlayer].regionIndex) {
 		candidateObjIdx = (uint16_t)g_localEffectSlotStart;
 		rangeEnd = (uint16_t)g_localTransientSlotEnd;

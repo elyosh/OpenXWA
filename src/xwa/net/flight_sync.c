@@ -302,6 +302,20 @@ void FlightSync_ApplyRemotePlayerRenderSmoothing(void) {
 		if (elapsedTicks < 0) {
 			continue;
 		}
+#ifdef XWA_MODERN
+		/* The port also draws a new picture when a message of the host changed the world but no time passed.
+		   The original would then move this ship by half of its correction, while everything else stands
+		   still. */
+		if (elapsedTicks == 0) {
+			obj->world_x = sampleWorldX;
+			obj->world_y = sampleWorldY;
+			obj->world_z = sampleWorldZ;
+			obj->roll = (Q16Angle)g_remotePlayerRenderSamples[playerIdx].roll;
+			obj->pitch = (Q16Angle)g_remotePlayerRenderSamples[playerIdx].pitch;
+			obj->yaw = (Q16Angle)g_remotePlayerRenderSamples[playerIdx].yaw;
+			continue;
+		}
+#endif
 
 		extrapolatedTicks = 0;
 		if (elapsedTicks > 0 && g_remotePlayerRenderSamples[playerIdx].speedMagnitude != 0) {

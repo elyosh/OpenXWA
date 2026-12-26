@@ -1422,6 +1422,11 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 	}
 
 #ifdef XWA_MODERN
+	/* The local explosions aren't part of the saved world. The steps that run again in multiplayer would end
+	   them too early. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return;
+	}
 	XwaEffectRecords_CountTransientLifetimes();
 	if (XwaModernFlightTiming_AdvanceTransientAnimation((uint16_t)g_elapsedTicks)) {
 #else
