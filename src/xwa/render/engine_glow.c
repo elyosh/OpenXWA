@@ -1750,9 +1750,9 @@ void EngineGlow_BuildRectQuadCorners(const OptEngineGlow* glow, int* viewQuad, f
 	upScale = (float)(glow->dimensions.x * clampedScale * g_engineGlowRectHalfScale);
 	rightScale = clampedScale * glow->dimensions.y * g_engineGlowRectHalfScale;
 
-	upX = (int)((double)upAxisView[0] * upScale * g_engineGlowRectQ15Scale);
-	upY = (int)((double)upAxisView[1] * upScale * g_engineGlowRectQ15Scale);
-	upZ = (int)((double)upAxisView[2] * upScale * g_engineGlowRectQ15Scale);
+	upX = (int)(upAxisView[0] * upScale * g_engineGlowRectQ15Scale);
+	upY = (int)(upAxisView[1] * upScale * g_engineGlowRectQ15Scale);
+	upZ = (int)(upAxisView[2] * upScale * g_engineGlowRectQ15Scale);
 
 	rightOffset.x = (int)((double)rightAxisView[0] * rightScale * g_engineGlowRectQ15Scale);
 	rightOffset.y = (int)((double)rightAxisView[1] * rightScale * g_engineGlowRectQ15Scale);
