@@ -300,23 +300,29 @@ int FlightLoading_GetReadyScreen(int frameCounter) {
 		}
 		if (isHost) {
 			g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
-			if (g_flightLoadingReadyScreenCurrentTick <= g_flightLoadingReadyScreenStartTick + 2000) {
-				goto wait_for_timeout;
-			}
-
-			MissionSetup_BroadcastStatePacket(0);
-		} else {
-		wait_for_timeout:
-			g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
-			if (g_flightLoadingReadyScreenCurrentTick <= g_flightLoadingReadyScreenStartTick + 4000) {
+			if (g_flightLoadingReadyScreenCurrentTick > g_flightLoadingReadyScreenStartTick + 2000) {
+				MissionSetup_BroadcastStatePacket(0);
+				g_unusedFlightLoadingReadyScreenFlag = 1;
+				FrontImage_FreeResourceByName("background");
+				FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession,
+											(FrontendScreenExitFn)NetSession_ExitStub);
 				return 0;
 			}
 		}
+
+		g_flightLoadingReadyScreenCurrentTick = (int)GetTickCount();
+		if (g_flightLoadingReadyScreenCurrentTick > g_flightLoadingReadyScreenStartTick + 4000) {
+			g_unusedFlightLoadingReadyScreenFlag = 1;
+			FrontImage_FreeResourceByName("background");
+			FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession,
+										(FrontendScreenExitFn)NetSession_ExitStub);
+		}
+	} else {
+		g_unusedFlightLoadingReadyScreenFlag = 1;
+		FrontImage_FreeResourceByName("background");
+		FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession, (FrontendScreenExitFn)NetSession_ExitStub);
 	}
 
-	g_unusedFlightLoadingReadyScreenFlag = 1;
-	FrontImage_FreeResourceByName("background");
-	FrontendScreen_SetCallbacks(FrontendFlight_LaunchSession, (FrontendScreenExitFn)NetSession_ExitStub);
 	return 0;
 }
 
