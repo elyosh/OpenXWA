@@ -66,6 +66,61 @@ static int OptSynth_IsKnownName(const char* name, const char* const* names, size
 	return 0;
 }
 
+XwaArticulationGroup OptSynth_ArticulationGroup(const char* name) {
+	static const struct {
+		const char* name;
+		XwaArticulationGroup group;
+	} groups[] = {
+		{ "sfoils", XWA_ARTICULATION_GROUP_SFOILS },
+		{ "landing_gear", XWA_ARTICULATION_GROUP_LANDING_GEAR },
+		{ "hangar_doors", XWA_ARTICULATION_GROUP_HANGAR_DOORS },
+		{ "hatches", XWA_ARTICULATION_GROUP_HATCHES },
+		{ "warheads_bay", XWA_ARTICULATION_GROUP_WARHEADS_BAY },
+		{ "crew", XWA_ARTICULATION_GROUP_CREW },
+		{ "hangar_droid", XWA_ARTICULATION_GROUP_HANGAR_DROID },
+	};
+	size_t index;
+
+	for (index = 0; index < sizeof groups / sizeof groups[0]; ++index) {
+		if (strcmp(name, groups[index].name) == 0) {
+			return groups[index].group;
+		}
+	}
+	return XWA_ARTICULATION_GROUP_OTHER;
+}
+
+static XwaArticulationBehavior OptSynth_ArticulationBehavior(const char* name) {
+	static const struct {
+		const char* name;
+		XwaArticulationBehavior behavior;
+	} behaviors[] = {
+		{ "", XWA_ARTICULATION_BEHAVIOR_NONE },
+		{ "swing", XWA_ARTICULATION_BEHAVIOR_SWING },
+		{ "random", XWA_ARTICULATION_BEHAVIOR_RANDOM },
+		{ "random_pause", XWA_ARTICULATION_BEHAVIOR_RANDOM_PAUSE },
+		{ "nod", XWA_ARTICULATION_BEHAVIOR_NOD },
+		{ "spin", XWA_ARTICULATION_BEHAVIOR_SPIN },
+	};
+	size_t index;
+
+	for (index = 0; index < sizeof behaviors / sizeof behaviors[0]; ++index) {
+		if (strcmp(name, behaviors[index].name) == 0) {
+			return behaviors[index].behavior;
+		}
+	}
+	return XWA_ARTICULATION_BEHAVIOR_OTHER;
+}
+
+static void OptSynth_SetArticulation(XwaOptArticulation* out, const AeronFlightArticulation* source) {
+	out->group = (uint8_t)OptSynth_ArticulationGroup(source->group);
+	out->behavior = (uint8_t)OptSynth_ArticulationBehavior(source->behavior);
+	out->component = source->component;
+	out->speed = source->speed;
+	out->speed_back = source->speed_back;
+	out->angle = source->angle;
+	snprintf(out->groupName, sizeof out->groupName, "%s", source->group);
+}
+
 static int OptSynth_Fail(const char* key, const char* reason) {
 	Aeron_LogError("xwa.models", "replacement '%s' rejected: %s", key, reason);
 	return 0;
@@ -356,6 +411,7 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 	uint32_t tagTotal;
 	uint32_t component;
 	uint32_t setIndex;
+	uint32_t articulationIndex;
 	const uint32_t articulationCount = model->articulation_count;
 	const uint32_t settingCount = model->articulation_setting_count;
 	const uint32_t setCount = model->component_set_count;
@@ -378,10 +434,9 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 	}
 	synth->meshes = (XwaOptSynthMesh*)calloc(simulation->mesh_count, sizeof *synth->meshes);
 	synth->tagStorage = tagTotal != 0 ? (AeronFlightTag*)calloc(tagTotal, sizeof *synth->tagStorage) : NULL;
-	synth->articulations =
-		articulationCount != 0
-			? (AeronFlightArticulation*)calloc(articulationCount, sizeof *synth->articulations)
-			: NULL;
+	synth->articulations = articulationCount != 0
+							   ? (XwaOptArticulation*)calloc(articulationCount, sizeof *synth->articulations)
+							   : NULL;
 	synth->articulationSettings =
 		settingCount != 0
 			? (AeronFlightArticulationSetting*)calloc(settingCount, sizeof *synth->articulationSettings)
@@ -411,8 +466,9 @@ static XwaOptSynthData* OptSynth_CreateData(const char* key, const AeronFlightMo
 			synth->targetable = &synth->componentSets[setIndex];
 		}
 	}
-	if (articulationCount != 0) {
-		memcpy(synth->articulations, model->articulations, articulationCount * sizeof *synth->articulations);
+	for (articulationIndex = 0; articulationIndex < articulationCount; ++articulationIndex) {
+		OptSynth_SetArticulation(&synth->articulations[articulationIndex],
+								 &model->articulations[articulationIndex]);
 	}
 	synth->articulationCount = articulationCount;
 	if (settingCount != 0) {
