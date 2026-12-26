@@ -2088,9 +2088,9 @@ int MissionSetup_LoadSkirmishFile(const char* fileName, int updateCurrentName) {
 int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave) {
 	XwaFile* existingStream;
 	XwaFile* stream;
-	int slotIdx;
-	int loadoutIdx;
-	int teamIdx;
+	unsigned int slotIdx;
+	unsigned int loadoutIdx;
+	unsigned int teamIdx;
 	char path[256];
 #ifdef XWA_MODERN
 	char serializedBaseName[0x40];
@@ -2099,7 +2099,9 @@ int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave) {
 	sprintf(path, "%s\\%s.skm", g_campaignDirNames[MISSION_DIRECTORY_SKIRMISH], baseName);
 	existingStream = File_Open(AERON_VFS_ROOT_ASSET, path, "rb");
 	if (existingStream != NULL) {
+#ifdef XWA_MODERN
 		File_Close(existingStream);
+#endif
 		if (!g_missionSetupSubpanelMode && interactiveSave) {
 			g_missionSetupSubpanelMode = 1;
 			return 0;
@@ -2137,8 +2139,12 @@ int MissionSetup_SaveSkirmishFile(const char* baseName, int interactiveSave) {
 	File_WriteDword(stream, g_gameConfig.eachTeamOwnRegion);
 	File_WriteDword(stream, g_gameConfig.environment);
 	File_WriteDword(stream, g_gameConfig.initialDistance);
-	if (interactiveSave && g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
-		File_WriteDword(stream, 21);
+	if (interactiveSave) {
+		if (g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_SINGLEPLAYER) {
+			File_WriteDword(stream, 21);
+		} else {
+			File_WriteDword(stream, g_gameConfig.maxPoints);
+		}
 	} else {
 		File_WriteDword(stream, g_gameConfig.maxPoints);
 	}
