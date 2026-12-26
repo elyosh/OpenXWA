@@ -287,7 +287,7 @@ typedef char pilot_data_size[(sizeof(PilotData) == 0x2520C) ? 1 : -1];
 
 extern MissionListEntry* g_missionList;
 extern int g_missionCount;
-extern int g_selectedMissionListIndex;
+extern unsigned int g_selectedMissionListIndex;
 extern int g_missionSetupShipBmpGroupId;
 extern const char* g_campaignDirNames[6];
 extern PilotData g_pilotData;
