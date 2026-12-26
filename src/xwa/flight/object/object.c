@@ -36,6 +36,7 @@
 #include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #include "xwa_runtime/timing/object_movement.h"
 #endif
@@ -2500,6 +2501,13 @@ void Object_UpdateLifetimeAndMovement(void) {
 		}
 
 	advance:
+#ifdef XWA_MODERN
+		/* Goes on with the projectiles after the last used craft slot. */
+		if (singleIdx == -1 && objIdx + 1u >= XwaCraftSlots_End() &&
+			objIdx + 1u < g_activeRegionCraftObjectSlotEnd) {
+			objIdx = (uint16_t)(g_activeRegionCraftObjectSlotEnd - 1);
+		}
+#endif
 		if ((uint16_t)(objIdx + 1) >= g_regionMainObjectSlotEnd) {
 			break;
 		}

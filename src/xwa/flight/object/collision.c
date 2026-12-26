@@ -47,6 +47,7 @@
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #endif
 
 #include <math.h>
@@ -2078,6 +2079,9 @@ void collide_RefreshMobileObjectProximityCandidates(MobileObjectProximityList* l
 void collide_ResetObjectProximityForSlot(uint16_t objIdx) {
 	uint32_t scanObjIdx;
 
+#ifdef XWA_MODERN
+	XwaCraftSlots_Use(objIdx);
+#endif
 	if (g_objectTable[objIdx].mobj != NULL) {
 		g_objectTable[objIdx].mobj->proximityList.overflowScore = 0;
 		g_objectTable[objIdx].mobj->proximityList.count = 0;
@@ -4471,6 +4475,13 @@ void collide_collisions(void) {
 		uint16_t entryIdx;
 		int playerIdx;
 
+#ifdef XWA_MODERN
+		/* Goes on with the projectiles after the last used craft slot. */
+		if (sourceObjIdx >= XwaCraftSlots_End() && sourceObjIdx < g_activeRegionCraftObjectSlotEnd) {
+			sourceObjIdx = g_activeRegionCraftObjectSlotEnd - 1;
+			continue;
+		}
+#endif
 		if (g_objectTable[sourceObjIdx].objectType == OBJ_None ||
 			g_objectTable[sourceObjIdx].genusId == GENUS_Explosion) {
 			continue;
@@ -4694,7 +4705,12 @@ void collide_collisions(void) {
 											  .fg.alternateMothership;
 					}
 
-					for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd;
+					for (objIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+						 objIdx < XwaCraftSlots_End();
+#else
+						 objIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 						 ++objIdx) {
 						CraftData* craft;
 						unsigned int dockRange;
@@ -4800,7 +4816,12 @@ void collide_collisions(void) {
 				unsigned int buoyObjIdx;
 
 				for (buoyObjIdx = g_activeRegionObjectSlotStart;
-					 buoyObjIdx < g_activeRegionCraftObjectSlotEnd; ++buoyObjIdx) {
+#ifdef XWA_MODERN
+					 buoyObjIdx < XwaCraftSlots_End();
+#else
+					 buoyObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
+					 ++buoyObjIdx) {
 					if (g_objectTable[buoyObjIdx].objectType != OBJ_None &&
 						g_objectTable[buoyObjIdx].genusId == GENUS_SatelliteBuoy) {
 						int regionIdx;

@@ -16,6 +16,7 @@
 #include "xwa_runtime/models/hangars.h"
 #include "xwa_runtime/models/mission_file.h"
 #include "xwa_runtime/models/opt_synth.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/snapshot/snapshot.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
@@ -1430,7 +1431,7 @@ static void Articulation_ListHangarDoorCraft(HangarDoorCraft* list) {
 	uint32_t other;
 
 	list->count = 0;
-	for (other = g_activeRegionObjectSlotStart; other < g_projectileObjectSlotStart; ++other) {
+	for (other = g_activeRegionObjectSlotStart; other < XwaCraftSlots_End(); ++other) {
 		const ObjectRecord* craftObject = &g_objectTable[other];
 
 		if ((craftObject->genusId == GENUS_Fighter || craftObject->genusId == GENUS_Utility ||
@@ -1497,11 +1498,11 @@ void XwaArticulation_StepWorld(void) {
 		return;
 	}
 	Articulation_StepWarheadsBay();
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_projectileObjectSlotStart; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		Articulation_StepCargoClamps(objIdx);
 	}
 	s_hangarDoorCraft.built = 0;
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_projectileObjectSlotStart; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		Articulation_StepHangarDoors(objIdx, &s_hangarDoorCraft);
 	}
 }

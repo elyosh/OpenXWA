@@ -366,6 +366,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/original_film.c
     src/xwa_runtime/runtime/game_files.c
     src/xwa_runtime/runtime/movie_task.c
+    src/xwa_runtime/runtime/craft_slots.c
     src/xwa_runtime/runtime/port.c
     src/xwa_runtime/runtime/presentation.c
     src/xwa_runtime/runtime/proximity_targets.c

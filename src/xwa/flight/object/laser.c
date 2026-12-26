@@ -39,6 +39,7 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #include "xwa_runtime/timing/object_movement.h"
 #endif
@@ -80,7 +81,12 @@ void laser_weaponsfire(void) {
 	{
 		uint16_t clearObjIdx;
 
-		for (clearObjIdx = g_activeRegionObjectSlotStart; clearObjIdx < g_activeRegionCraftObjectSlotEnd;
+		for (clearObjIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+			 clearObjIdx < XwaCraftSlots_End();
+#else
+			 clearObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 			 ++clearObjIdx) {
 			if (g_objectTable[clearObjIdx].objectType == OBJ_None) {
 				continue;
@@ -92,7 +98,12 @@ void laser_weaponsfire(void) {
 		}
 	}
 
-	for (objectIdx = g_activeRegionObjectSlotStart; (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+	for (objectIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+		 (uint16_t)objectIdx < XwaCraftSlots_End();
+#else
+		 (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 		 ++objectIdx) {
 		int shieldRechargeRate;
 
@@ -368,7 +379,12 @@ void laser_weaponsfire(void) {
 			XwaShieldRecharge_Rate(objectIdx, 0, &shieldRechargeRate);
 #endif
 			for (scanObjIdx = g_activeRegionObjectSlotStart;
-				 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
+#ifdef XWA_MODERN
+				 (uint16_t)scanObjIdx < XwaCraftSlots_End();
+#else
+				 (uint16_t)scanObjIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
+				 ++scanObjIdx) {
 				if (g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR) {
 					if (g_objectTable[(uint16_t)scanObjIdx].objectType != OBJ_None &&
 						(g_objectTable[(uint16_t)scanObjIdx].genusId == GENUS_Starship ||
@@ -723,7 +739,12 @@ void laser_weaponsfire(void) {
 		}
 	}
 
-	for (objectIdx = g_activeRegionObjectSlotStart; (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+	for (objectIdx = g_activeRegionObjectSlotStart;
+#ifdef XWA_MODERN
+		 (uint16_t)objectIdx < XwaCraftSlots_End();
+#else
+		 (uint16_t)objectIdx < g_activeRegionCraftObjectSlotEnd;
+#endif
 		 ++objectIdx) {
 		if (g_objectTable[objectIdx].objectType == OBJ_None) {
 			continue;

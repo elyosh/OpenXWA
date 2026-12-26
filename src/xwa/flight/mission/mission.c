@@ -66,6 +66,7 @@
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/runtime/proximity_targets.h"
 #endif
 
@@ -7480,6 +7481,7 @@ void Mission_FreeObjectStorageHandles(void) {
 	g_mobileObjectCharDataPool = NULL;
 	g_craftDataPoolBase = NULL;
 	g_warheadGuidancePoolBase = NULL;
+	XwaCraftSlots_Reset();
 #endif
 }
 

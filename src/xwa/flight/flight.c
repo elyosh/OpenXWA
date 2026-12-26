@@ -63,6 +63,7 @@
 #include "xwa_runtime/models/mission_settings.h"
 #include "xwa_runtime/models/stats_profiles.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/runtime/death_star_state.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
@@ -1500,10 +1501,10 @@ void FlightObject_UpdateSpecialBehavior(void) {
 	/* S-foils and landing gear of articulated models, and the stock S-foils in
 	   the high-rate mode, move on every sim step; phase 1 skips them. The crew
 	   meshes' drawn angles follow phase 2's crew steps. */
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		XwaArticulation_StepSFoils(objIdx);
 	}
-	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < XwaCraftSlots_End(); ++objIdx) {
 		XwaArticulation_StepCrewAngles(objIdx);
 	}
 #endif
@@ -4700,6 +4701,7 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				g_flightSideEffectsEnabled = regionIdx == g_players[g_localPlayer].regionIndex;
 				Mission_SetActiveRegionObjectRanges(regionIdx);
 #ifdef XWA_MODERN
+				XwaCraftSlots_BeginRegionStep();
 				if (!XwaModernFlightTiming_IsHighRate()) {
 					pai_UpdateAllCraftAI();
 				} else if (modernAi.due) {
@@ -4825,6 +4827,9 @@ void Flight_StepSimToTime(int targetTimestamp) {
 				}
 			}
 
+#ifdef XWA_MODERN
+			XwaCraftSlots_EndStep();
+#endif
 			g_flightSideEffectsEnabled = 1;
 			FlightObject_UpdateDebrisAndTransientAnimations();
 #ifdef XWA_MODERN

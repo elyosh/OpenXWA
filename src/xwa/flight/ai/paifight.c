@@ -12,6 +12,7 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/runtime/craft_slots.h"
 #endif
 
 // GLOBAL: XWA 0x917E60
@@ -437,6 +438,9 @@ int16_t paifight_CountRemainingOrderTargets(uint16_t target1Type, uint16_t targe
 		staticStart = regionBase + g_regionMainObjectSlotsTotal / (uint32_t)g_missionRegionCount;
 		staticEnd = staticStart + g_regionStaticObjectSlotsTotal / (uint32_t)g_missionRegionCount;
 
+#ifdef XWA_MODERN
+		craftEnd = XwaCraftSlots_RegionEnd(regionBase, craftEnd);
+#endif
 		objectIdx = (uint16_t)regionBase;
 		while ((uint32_t)objectIdx < craftEnd) {
 			ObjectRecord* object;
