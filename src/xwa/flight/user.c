@@ -6374,9 +6374,7 @@ void Flight_ApplyGraphicsDetailPreset(uint16_t graphicsDetailPreset) {
 
 // FUNCTION: XWA 0x504A70
 int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx) {
-	uint8_t radio;
 	uint16_t playerFlightGroupIdx;
-	uint8_t targetFlightGroupIdx;
 
 	if (targetObjIdx == 0xffffu) {
 		return 0;
@@ -6403,32 +6401,37 @@ int8_t Player_CanRadioCommandCraft(unsigned int targetObjIdx, int playerIdx) {
 		}
 	}
 
-	targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
-	radio = g_missionFlightGroups[targetFlightGroupIdx].fg.radio;
-	if (radio == 0) {
+	if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.radio == 0) {
 		return 0;
 	}
 
 	playerFlightGroupIdx = g_players[playerIdx].boundFlightGroupIdx;
-	if (targetFlightGroupIdx == playerFlightGroupIdx) {
+	if (g_objectTable[targetObjIdx].flightGroupIdx == playerFlightGroupIdx) {
 		return 1;
 	}
 
-	if (g_missionFlightGroups[targetFlightGroupIdx].fg.team == g_players[playerIdx].playerIff) {
+	if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.team ==
+		g_players[playerIdx].playerIff) {
 		return 1;
 	}
 
-	if (g_missionFlightGroups[targetFlightGroupIdx].fg.globalUnit != 0 &&
-		g_missionFlightGroups[targetFlightGroupIdx].fg.globalUnit ==
+	if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.globalUnit != 0 &&
+		g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.globalUnit ==
 			g_missionFlightGroups[playerFlightGroupIdx].fg.globalUnit) {
 		return 1;
 	}
 
-	if (radio == g_missionFlightGroups[playerFlightGroupIdx].fg.playerNumber + 8u) {
+	if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.radio ==
+		g_missionFlightGroups[playerFlightGroupIdx].fg.playerNumber + 8u) {
 		return 1;
 	}
 
-	return radio == (uint16_t)g_players[playerIdx].playerIff + 1u;
+	if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.radio ==
+		(uint16_t)g_players[playerIdx].playerIff + 1u) {
+		return 1;
+	}
+
+	return 0;
 }
 
 // FUNCTION: XWA 0x504BC0
