@@ -1192,7 +1192,6 @@ unsigned int Net_AddSequence(int directPlayId) {
 int Net_CheckAndRecordIncomingSequence(int playerId, int sequenceId, int useChannel0, int useChannel2) {
 	uint32_t oldSequenceCount;
 	unsigned int slot;
-	NetReliablePeerSlot* peer;
 	int recvSeq;
 	int delta;
 
@@ -1202,13 +1201,12 @@ int Net_CheckAndRecordIncomingSequence(int playerId, int sequenceId, int useChan
 		return 0;
 	}
 
-	peer = &g_frontState.netRuntimeReliablePeerSlots[slot];
 	if (useChannel0) {
-		recvSeq = peer->recvSeqChannelA;
+		recvSeq = g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA;
 	} else if (useChannel2) {
-		recvSeq = peer->recvSeqChannelB;
+		recvSeq = g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelB;
 	} else {
-		recvSeq = peer->recvSeqDefault;
+		recvSeq = g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault;
 	}
 
 	delta = sequenceId - recvSeq;
@@ -1217,11 +1215,11 @@ int Net_CheckAndRecordIncomingSequence(int playerId, int sequenceId, int useChan
 	}
 
 	if (useChannel0) {
-		peer->recvSeqChannelA = sequenceId;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelA = sequenceId;
 	} else if (useChannel2) {
-		peer->recvSeqChannelB = sequenceId;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqChannelB = sequenceId;
 	} else {
-		peer->recvSeqDefault = sequenceId;
+		g_frontState.netRuntimeReliablePeerSlots[slot].recvSeqDefault = sequenceId;
 	}
 	return 0;
 }
