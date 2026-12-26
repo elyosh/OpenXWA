@@ -1,9 +1,13 @@
 #ifndef XWA_RUNTIME_FILM_STATE_H
 #define XWA_RUNTIME_FILM_STATE_H
 
+#include "xwa_runtime/runtime/state_cursor.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct XwaObjectSlotList; /* object_list.h */
 
 /* The port's block in films. A film starts in the middle of a mission, so it
    saves the state of the game at that step, then the inputs of each step.
@@ -34,6 +38,14 @@ void XwaFilmState_Write(void);
 /* Reads the block from the film being played and restores the state. Call
    it after the world state is restored. */
 void XwaFilmState_Read(void);
+
+/* The part of the block that a multiplayer flight also saves (flight_checkpoint.h): the state of the port's
+   rules, the effect records and the movement. The film's settings, the local player's hangar and the Death
+   Star aren't in it. Restore it after the world state. `objects` lists the objects of the world
+   (XwaObjectSlotList_Fill). */
+size_t XwaFilmState_SharedMaximum(void);
+void XwaFilmState_PutShared(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
+void XwaFilmState_RestoreShared(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
 
 /* Reads the object table layout of the film being played (version 8 or
    later) and makes the next mission use its object counts. Call it before

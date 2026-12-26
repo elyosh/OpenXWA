@@ -18,6 +18,8 @@
 #include "xwa_runtime/models/shield_recharge.h"
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/runtime/death_star_state.h"
+#include "xwa_runtime/runtime/object_list.h"
+#include "xwa_runtime/runtime/state_cursor.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 #include "xwa_runtime/timing/object_movement.h"
 
@@ -55,6 +57,9 @@
 
 enum {
 	FILM_STATE_VERSION = 4,
+	/* The part that multiplayer flights save (XwaFilmState_PutShared) also has the model type of each
+	   explosion record, after its lifetime. */
+	FILM_STATE_SHARED_VERSION = 5,
 	FILM_STATE_MOD_NAME_MAX = 255,
 	FILM_STATE_MAX_SIZE = 2 + 2 + 1 + 1 + FILM_STATE_MOD_NAME_MAX + 4 * XWA_SHIELD_RECHARGE_FLIGHT_GROUPS +
 						  4 * XWA_WARHEAD_POOLS_FLIGHT_GROUPS * XWA_WARHEAD_POOLS_TYPES +
@@ -73,131 +78,14 @@ enum {
 
 static char s_modName[FILM_STATE_MOD_NAME_MAX + 1];
 
-typedef struct FilmStateCursor {
-	uint8_t* data;
-	size_t size;
-	size_t at;
-	int ok;
-} FilmStateCursor;
-
-static uint8_t* FilmState_Take(FilmStateCursor* cursor, size_t size) {
-	uint8_t* data;
-
-	if (!cursor->ok || cursor->size - cursor->at < size) {
-		cursor->ok = 0;
-		return NULL;
-	}
-	data = cursor->data + cursor->at;
-	cursor->at += size;
-	return data;
-}
-
-static void FilmState_PutU8(FilmStateCursor* cursor, uint8_t value) {
-	uint8_t* data = FilmState_Take(cursor, 1);
-
-	if (data != NULL) {
-		*data = value;
-	}
-}
-
-static void FilmState_PutU16(FilmStateCursor* cursor, uint16_t value) {
-	uint8_t* data = FilmState_Take(cursor, 2);
-
-	if (data != NULL) {
-		Aeron_WriteU16Le(data, value);
-	}
-}
-
-static void FilmState_PutI32(FilmStateCursor* cursor, int32_t value) {
-	uint8_t* data = FilmState_Take(cursor, 4);
-
-	if (data != NULL) {
-		Aeron_WriteU32Le(data, (uint32_t)value);
-	}
-}
-
-static void FilmState_PutF64(FilmStateCursor* cursor, double value) {
-	uint8_t* data = FilmState_Take(cursor, 8);
-	uint64_t bits;
-
-	if (data != NULL) {
-		memcpy(&bits, &value, sizeof bits);
-		Aeron_WriteU32Le(data, (uint32_t)bits);
-		Aeron_WriteU32Le(data + 4, (uint32_t)(bits >> 32));
-	}
-}
-
-static void FilmState_PutBytes(FilmStateCursor* cursor, const void* bytes, size_t size) {
-	uint8_t* data = FilmState_Take(cursor, size);
-
-	if (data != NULL) {
-		memcpy(data, bytes, size);
-	}
-}
-
-static uint8_t FilmState_GetU8(FilmStateCursor* cursor) {
-	const uint8_t* data = FilmState_Take(cursor, 1);
-
-	return data != NULL ? *data : 0;
-}
-
-static uint16_t FilmState_GetU16(FilmStateCursor* cursor) {
-	const uint8_t* data = FilmState_Take(cursor, 2);
-
-	return data != NULL ? Aeron_ReadU16Le(data) : 0;
-}
-
-static int32_t FilmState_GetI32(FilmStateCursor* cursor) {
-	const uint8_t* data = FilmState_Take(cursor, 4);
-
-	return data != NULL ? Aeron_ReadI32Le(data) : 0;
-}
-
-static double FilmState_GetF64(FilmStateCursor* cursor) {
-	const uint8_t* data = FilmState_Take(cursor, 8);
-	uint64_t bits;
-	double value = 0.0;
-
-	if (data != NULL) {
-		bits = (uint64_t)Aeron_ReadU32Le(data) | (uint64_t)Aeron_ReadU32Le(data + 4) << 32;
-		memcpy(&value, &bits, sizeof value);
-	}
-	return value;
-}
-
-static void FilmState_GetBytes(FilmStateCursor* cursor, void* bytes, size_t size) {
-	const uint8_t* data = FilmState_Take(cursor, size);
-
-	if (data != NULL) {
-		memcpy(bytes, data, size);
-	} else {
-		memset(bytes, 0, size);
-	}
-}
-
-static void FilmState_PutF32(FilmStateCursor* cursor, float value) {
-	uint32_t bits;
-
-	memcpy(&bits, &value, sizeof bits);
-	FilmState_PutI32(cursor, (int32_t)bits);
-}
-
-static float FilmState_GetF32(FilmStateCursor* cursor) {
-	const uint32_t bits = (uint32_t)FilmState_GetI32(cursor);
-	float value;
-
-	memcpy(&value, &bits, sizeof value);
-	return value;
-}
-
 /* ---- the effect records (effect_records.h) --------------------------- */
 
-/* The record that a film saves for `slot`, or NULL: the explosions of the regions' slots, which the world
-   state saves. The local transient slots aren't in it. */
+/* The record that a film saves for the object in `slot`, or NULL: the explosions of the regions' slots, which
+   the world state saves. The local transient slots aren't in it. */
 static const XwaExplosionRecord* FilmState_SavedExplosion(uint32_t slot) {
 	const XwaExplosionRecord* record;
 
-	if (g_objectTable[slot].objectType == OBJ_None || g_objectTable[slot].genusId != GENUS_Explosion) {
+	if (g_objectTable[slot].genusId != GENUS_Explosion) {
 		return NULL;
 	}
 	record = XwaEffectRecords_Explosion(slot);
@@ -207,12 +95,12 @@ static const XwaExplosionRecord* FilmState_SavedExplosion(uint32_t slot) {
 			   : NULL;
 }
 
-/* The dying record that a film saves for `slot`, or NULL. */
+/* The dying record that a film saves for the object in `slot`, or NULL. */
 static const XwaDyingRecord* FilmState_SavedDying(uint32_t slot) {
 	const ObjectRecord* object = &g_objectTable[slot];
 	const XwaDyingRecord* record;
 
-	if (object->objectType == OBJ_None || object->mobj == NULL || object->mobj->pCraft == NULL ||
+	if (object->mobj == NULL || object->mobj->pCraft == NULL ||
 		object->mobj->pCraft->craftState != CRAFT_STATE_DYING) {
 		return NULL;
 	}
@@ -221,111 +109,117 @@ static const XwaDyingRecord* FilmState_SavedDying(uint32_t slot) {
 }
 
 /* The size of the effect records' part of the block. */
-static size_t FilmState_EffectsSize(void) {
+static size_t FilmState_EffectsSize(const XwaObjectSlotList* objects) {
 	size_t size = 4 + 2 + 2;
-	uint32_t slot;
+	uint32_t i;
 
-	if (g_objectTable == NULL) {
-		return size;
-	}
-	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
-		if (FilmState_SavedExplosion(slot) != NULL) {
+	for (i = 0; i < objects->count; ++i) {
+		if (FilmState_SavedExplosion(objects->slots[i]) != NULL) {
 			size += FILM_STATE_EXPLOSION_RECORD_SIZE;
 		}
-		if (FilmState_SavedDying(slot) != NULL) {
+		if (FilmState_SavedDying(objects->slots[i]) != NULL) {
 			size += FILM_STATE_DYING_RECORD_SIZE;
 		}
 	}
 	return size;
 }
 
-static void FilmState_PutExplosionRecord(FilmStateCursor* cursor, uint16_t slot,
+static void FilmState_PutExplosionRecord(XwaStateCursor* cursor, uint16_t version, uint16_t slot,
 										 const XwaExplosionRecord* record) {
 	int i;
 
-	FilmState_PutU16(cursor, slot);
-	FilmState_PutI32(cursor, (int32_t)record->start_tick);
-	FilmState_PutU8(cursor, record->cause);
-	FilmState_PutU8(cursor, record->flags);
-	FilmState_PutU8(cursor, record->index);
-	FilmState_PutU8(cursor, record->count);
-	FilmState_PutU16(cursor, record->source_slot);
-	FilmState_PutU16(cursor, record->source_type);
-	FilmState_PutU16(cursor, record->weapon_type);
-	FilmState_PutU16(cursor, record->component);
-	FilmState_PutI32(cursor, record->source_length);
+	XwaStateCursor_PutU16(cursor, slot);
+	XwaStateCursor_PutI32(cursor, (int32_t)record->start_tick);
+	XwaStateCursor_PutU8(cursor, record->cause);
+	XwaStateCursor_PutU8(cursor, record->flags);
+	XwaStateCursor_PutU8(cursor, record->index);
+	XwaStateCursor_PutU8(cursor, record->count);
+	XwaStateCursor_PutU16(cursor, record->source_slot);
+	XwaStateCursor_PutU16(cursor, record->source_type);
+	XwaStateCursor_PutU16(cursor, record->weapon_type);
+	XwaStateCursor_PutU16(cursor, record->component);
+	XwaStateCursor_PutI32(cursor, record->source_length);
 	for (i = 0; i < 9; ++i) {
-		FilmState_PutU16(cursor, (uint16_t)record->source_rows[i]);
+		XwaStateCursor_PutU16(cursor, (uint16_t)record->source_rows[i]);
 	}
 	for (i = 0; i < 3; ++i) {
-		FilmState_PutF32(cursor, record->local_position[i]);
+		XwaStateCursor_PutF32(cursor, record->local_position[i]);
 	}
 	for (i = 0; i < 3; ++i) {
-		FilmState_PutF32(cursor, record->normal[i]);
+		XwaStateCursor_PutF32(cursor, record->normal[i]);
 	}
-	FilmState_PutI32(cursor, (int32_t)record->lifetime_ticks);
+	XwaStateCursor_PutI32(cursor, (int32_t)record->lifetime_ticks);
+	if (version >= FILM_STATE_SHARED_VERSION) {
+		XwaStateCursor_PutU16(cursor, record->model_type);
+	}
 }
 
-static void FilmState_GetExplosionRecord(FilmStateCursor* cursor, uint16_t version, uint16_t* slot,
+static void FilmState_GetExplosionRecord(XwaStateCursor* cursor, uint16_t version, uint16_t* slot,
 										 XwaExplosionRecord* record) {
 	int i;
 
-	*slot = FilmState_GetU16(cursor);
-	record->start_tick = (uint32_t)FilmState_GetI32(cursor);
-	record->cause = FilmState_GetU8(cursor);
-	record->flags = FilmState_GetU8(cursor);
-	record->index = FilmState_GetU8(cursor);
-	record->count = FilmState_GetU8(cursor);
-	record->source_slot = FilmState_GetU16(cursor);
-	record->source_type = FilmState_GetU16(cursor);
-	record->weapon_type = FilmState_GetU16(cursor);
-	record->component = FilmState_GetU16(cursor);
-	record->source_length = FilmState_GetI32(cursor);
+	*slot = XwaStateCursor_GetU16(cursor);
+	record->start_tick = (uint32_t)XwaStateCursor_GetI32(cursor);
+	record->cause = XwaStateCursor_GetU8(cursor);
+	record->flags = XwaStateCursor_GetU8(cursor);
+	record->index = XwaStateCursor_GetU8(cursor);
+	record->count = XwaStateCursor_GetU8(cursor);
+	record->source_slot = XwaStateCursor_GetU16(cursor);
+	record->source_type = XwaStateCursor_GetU16(cursor);
+	record->weapon_type = XwaStateCursor_GetU16(cursor);
+	record->component = XwaStateCursor_GetU16(cursor);
+	record->source_length = XwaStateCursor_GetI32(cursor);
 	for (i = 0; i < 9; ++i) {
-		record->source_rows[i] = (int16_t)FilmState_GetU16(cursor);
+		record->source_rows[i] = (int16_t)XwaStateCursor_GetU16(cursor);
 	}
 	for (i = 0; i < 3; ++i) {
-		record->local_position[i] = FilmState_GetF32(cursor);
+		record->local_position[i] = XwaStateCursor_GetF32(cursor);
 	}
 	for (i = 0; i < 3; ++i) {
-		record->normal[i] = FilmState_GetF32(cursor);
+		record->normal[i] = XwaStateCursor_GetF32(cursor);
 	}
 	/* an older film's explosions end as in the original game */
-	record->lifetime_ticks = version >= 4 ? (uint32_t)FilmState_GetI32(cursor) : 0;
+	record->lifetime_ticks = version >= 4 ? (uint32_t)XwaStateCursor_GetI32(cursor) : 0;
+	record->model_type = version >= FILM_STATE_SHARED_VERSION ? XwaStateCursor_GetU16(cursor) : 0;
 }
 
-/* Writes the effect records' part; `withRecords` 0 writes the counter with no records. */
-static void FilmState_PutEffects(FilmStateCursor* cursor, int withRecords) {
+/* Writes the number of entries of a list at `countBytes`, once they're written. */
+static void FilmState_PutCount(uint8_t* countBytes, uint16_t count) {
+	if (countBytes != NULL) {
+		Aeron_WriteU16Le(countBytes, count);
+	}
+}
+
+/* Writes the effect records' part. */
+static void FilmState_PutEffects(XwaStateCursor* cursor, uint16_t version, const XwaObjectSlotList* objects) {
+	uint8_t* countBytes;
 	uint16_t count = 0;
-	uint32_t slot;
+	uint32_t i;
 
-	withRecords = withRecords && g_objectTable != NULL;
-	FilmState_PutI32(cursor, (int32_t)XwaEffectRecords_Tick());
-	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
-		count = (uint16_t)(count + (FilmState_SavedExplosion(slot) != NULL));
-	}
-	FilmState_PutU16(cursor, count);
-	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
-		const XwaExplosionRecord* record = FilmState_SavedExplosion(slot);
+	XwaStateCursor_PutI32(cursor, (int32_t)XwaEffectRecords_Tick());
+	countBytes = XwaStateCursor_Take(cursor, sizeof count);
+	for (i = 0; i < objects->count; ++i) {
+		const XwaExplosionRecord* record = FilmState_SavedExplosion(objects->slots[i]);
 
 		if (record != NULL) {
-			FilmState_PutExplosionRecord(cursor, (uint16_t)slot, record);
+			FilmState_PutExplosionRecord(cursor, version, objects->slots[i], record);
+			++count;
 		}
 	}
+	FilmState_PutCount(countBytes, count);
 	count = 0;
-	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
-		count = (uint16_t)(count + (FilmState_SavedDying(slot) != NULL));
-	}
-	FilmState_PutU16(cursor, count);
-	for (slot = 0; withRecords && slot < g_regionObjectSlotEnd; ++slot) {
-		const XwaDyingRecord* record = FilmState_SavedDying(slot);
+	countBytes = XwaStateCursor_Take(cursor, sizeof count);
+	for (i = 0; i < objects->count; ++i) {
+		const XwaDyingRecord* record = FilmState_SavedDying(objects->slots[i]);
 
 		if (record != NULL) {
-			FilmState_PutU16(cursor, (uint16_t)slot);
-			FilmState_PutI32(cursor, (int32_t)record->start_tick);
-			FilmState_PutI32(cursor, record->ticks);
+			XwaStateCursor_PutU16(cursor, objects->slots[i]);
+			XwaStateCursor_PutI32(cursor, (int32_t)record->start_tick);
+			XwaStateCursor_PutI32(cursor, record->ticks);
+			++count;
 		}
 	}
+	FilmState_PutCount(countBytes, count);
 }
 
 /* The effect records read from a block, until they're restored. */
@@ -347,11 +241,11 @@ static void FilmState_FreeEffects(FilmStateEffects* effects) {
 	memset(effects, 0, sizeof *effects);
 }
 
-static void FilmState_GetEffects(FilmStateCursor* cursor, uint16_t version, FilmStateEffects* effects) {
+static void FilmState_GetEffects(XwaStateCursor* cursor, uint16_t version, FilmStateEffects* effects) {
 	uint16_t i;
 
-	effects->tick = (uint32_t)FilmState_GetI32(cursor);
-	effects->explosionCount = FilmState_GetU16(cursor);
+	effects->tick = (uint32_t)XwaStateCursor_GetI32(cursor);
+	effects->explosionCount = XwaStateCursor_GetU16(cursor);
 	effects->explosionSlots = calloc(effects->explosionCount + 1u, sizeof *effects->explosionSlots);
 	effects->explosions = calloc(effects->explosionCount + 1u, sizeof *effects->explosions);
 	if (effects->explosionSlots == NULL || effects->explosions == NULL) {
@@ -361,7 +255,7 @@ static void FilmState_GetEffects(FilmStateCursor* cursor, uint16_t version, Film
 	for (i = 0; i < effects->explosionCount && cursor->ok; ++i) {
 		FilmState_GetExplosionRecord(cursor, version, &effects->explosionSlots[i], &effects->explosions[i]);
 	}
-	effects->dyingCount = FilmState_GetU16(cursor);
+	effects->dyingCount = XwaStateCursor_GetU16(cursor);
 	effects->dyingSlots = calloc(effects->dyingCount + 1u, sizeof *effects->dyingSlots);
 	effects->dying = calloc(effects->dyingCount + 1u, sizeof *effects->dying);
 	if (effects->dyingSlots == NULL || effects->dying == NULL) {
@@ -369,22 +263,16 @@ static void FilmState_GetEffects(FilmStateCursor* cursor, uint16_t version, Film
 		return;
 	}
 	for (i = 0; i < effects->dyingCount && cursor->ok; ++i) {
-		effects->dyingSlots[i] = FilmState_GetU16(cursor);
-		effects->dying[i].start_tick = (uint32_t)FilmState_GetI32(cursor);
-		effects->dying[i].ticks = FilmState_GetI32(cursor);
+		effects->dyingSlots[i] = XwaStateCursor_GetU16(cursor);
+		effects->dying[i].start_tick = (uint32_t)XwaStateCursor_GetI32(cursor);
+		effects->dying[i].ticks = XwaStateCursor_GetI32(cursor);
 	}
 }
 
-/* Replaces the records of every slot with the film's. A film from before version 3 has none. */
-static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEffects) {
+/* Sets the counter and the records that a block holds. The other slots' records must be clear. */
+static void FilmState_SetEffects(const FilmStateEffects* effects) {
 	uint16_t i;
 
-	XwaEffectRecords_ClearAll();
-	if (!hasEffects) {
-		/* the explosions alive have no record: they take the unrecorded rule */
-		XwaEffectRecords_PickAllEffects();
-		return;
-	}
 	XwaEffectRecords_SetTick(effects->tick);
 	for (i = 0; i < effects->explosionCount; ++i) {
 		XwaExplosionRecord* record = XwaEffectRecords_Explosion(effects->explosionSlots[i]);
@@ -400,6 +288,14 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
 			*record = effects->dying[i];
 		}
 	}
+}
+
+/* Replaces the records of every slot with the film's. A film from before version 3 has none. */
+static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEffects) {
+	XwaEffectRecords_ClearAll();
+	if (hasEffects) {
+		FilmState_SetEffects(effects);
+	}
 	/* films don't save the explosions' effects: pick them again from the restored records, and from the
 	   explosions themselves for those without one */
 	XwaEffectRecords_PickAllEffects();
@@ -411,10 +307,9 @@ static void FilmState_RestoreEffects(const FilmStateEffects* effects, int hasEff
    carried to its next step (XwaObjectMovement_AddForwardMove), or an explosion that slows down
    (explosions.destroyed_objects.stop_ms). NULL otherwise. */
 static const MobileObject* FilmState_SavedMovement(uint32_t slot) {
-	const ObjectRecord* object = &g_objectTable[slot];
-	const MobileObject* mobj = object->mobj;
+	const MobileObject* mobj = g_objectTable[slot].mobj;
 
-	if (object->objectType == OBJ_None || mobj == NULL) {
+	if (mobj == NULL) {
 		return NULL;
 	}
 	return mobj->explosionStopTicks != 0 || mobj->moveFractionX != 0 || mobj->moveFractionY != 0 ||
@@ -423,41 +318,42 @@ static const MobileObject* FilmState_SavedMovement(uint32_t slot) {
 			   : NULL;
 }
 
-static size_t FilmState_MovementSize(void) {
+static size_t FilmState_MovementSize(const XwaObjectSlotList* objects) {
 	size_t size = 2;
-	uint32_t slot;
+	uint32_t i;
 
-	for (slot = 0; g_objectTable != NULL && slot < g_regionObjectSlotEnd; ++slot) {
-		if (FilmState_SavedMovement(slot) != NULL) {
+	for (i = 0; i < objects->count; ++i) {
+		if (FilmState_SavedMovement(objects->slots[i]) != NULL) {
 			size += FILM_STATE_MOVEMENT_SIZE;
 		}
 	}
 	return size;
 }
 
-/* Writes the movement's part; `withObjects` 0 writes none. */
-static void FilmState_PutMovement(FilmStateCursor* cursor, int withObjects) {
+/* Writes the movement's part. */
+static void FilmState_PutMovement(XwaStateCursor* target, const XwaObjectSlotList* objects) {
+	/* a local copy, which the compiler keeps in registers */
+	XwaStateCursor cursor = *target;
+	uint8_t* countBytes = XwaStateCursor_Take(&cursor, sizeof(uint16_t));
 	uint16_t count = 0;
-	uint32_t slot;
+	uint32_t i;
 
-	withObjects = withObjects && g_objectTable != NULL;
-	for (slot = 0; withObjects && slot < g_regionObjectSlotEnd; ++slot) {
-		count = (uint16_t)(count + (FilmState_SavedMovement(slot) != NULL));
-	}
-	FilmState_PutU16(cursor, count);
-	for (slot = 0; withObjects && slot < g_regionObjectSlotEnd; ++slot) {
-		const MobileObject* mobj = FilmState_SavedMovement(slot);
+	for (i = 0; i < objects->count; ++i) {
+		const MobileObject* mobj = FilmState_SavedMovement(objects->slots[i]);
 
 		if (mobj != NULL) {
-			FilmState_PutU16(cursor, (uint16_t)slot);
-			FilmState_PutU16(cursor, mobj->explosionStartSpeed);
-			FilmState_PutU16(cursor, mobj->explosionStopTicks);
-			FilmState_PutU16(cursor, mobj->explosionAgeTicks);
-			FilmState_PutU16(cursor, mobj->moveFractionX);
-			FilmState_PutU16(cursor, mobj->moveFractionY);
-			FilmState_PutU16(cursor, mobj->moveFractionZ);
+			XwaStateCursor_PutU16(&cursor, objects->slots[i]);
+			XwaStateCursor_PutU16(&cursor, mobj->explosionStartSpeed);
+			XwaStateCursor_PutU16(&cursor, mobj->explosionStopTicks);
+			XwaStateCursor_PutU16(&cursor, mobj->explosionAgeTicks);
+			XwaStateCursor_PutU16(&cursor, mobj->moveFractionX);
+			XwaStateCursor_PutU16(&cursor, mobj->moveFractionY);
+			XwaStateCursor_PutU16(&cursor, mobj->moveFractionZ);
+			++count;
 		}
 	}
+	FilmState_PutCount(countBytes, count);
+	*target = cursor;
 }
 
 /* The movement read from a block, until it's restored: for each object, the values in the order they're
@@ -467,11 +363,11 @@ typedef struct FilmStateMovement {
 	uint16_t (*objects)[FILM_STATE_MOVEMENT_VALUES];
 } FilmStateMovement;
 
-static void FilmState_GetMovement(FilmStateCursor* cursor, FilmStateMovement* movement) {
+static void FilmState_GetMovement(XwaStateCursor* cursor, FilmStateMovement* movement) {
 	uint16_t i;
 	int k;
 
-	movement->count = FilmState_GetU16(cursor);
+	movement->count = XwaStateCursor_GetU16(cursor);
 	movement->objects = calloc(movement->count + 1u, sizeof *movement->objects);
 	if (movement->objects == NULL) {
 		cursor->ok = 0;
@@ -479,7 +375,7 @@ static void FilmState_GetMovement(FilmStateCursor* cursor, FilmStateMovement* mo
 	}
 	for (i = 0; i < movement->count && cursor->ok; ++i) {
 		for (k = 0; k < FILM_STATE_MOVEMENT_VALUES; ++k) {
-			movement->objects[i][k] = FilmState_GetU16(cursor);
+			movement->objects[i][k] = XwaStateCursor_GetU16(cursor);
 		}
 	}
 }
@@ -518,6 +414,152 @@ static void FilmState_RestoreMovement(const FilmStateMovement* movement) {
 	}
 }
 
+/* ---- the port's rules ------------------------------------------------- */
+
+/* The state of the port's rules, read from a block, until it's restored. */
+typedef struct FilmStateRules {
+	int32_t shieldDelays[XWA_SHIELD_RECHARGE_FLIGHT_GROUPS];
+	int32_t warheadPools[XWA_WARHEAD_POOLS_FLIGHT_GROUPS][XWA_WARHEAD_POOLS_TYPES];
+	int32_t lastTargets[XWA_PLAYER_COUNT];
+	XwaCraftHyperspaceArrival arrivals[XWA_CRAFT_HYPERSPACE_ARRIVALS];
+} FilmStateRules;
+
+static FilmStateRules s_rules;
+
+/* Writes the shield recharge delays, the warhead pools and the last targets. */
+static void FilmState_PutDelaysPoolsAndTargets(XwaStateCursor* cursor) {
+	int i;
+	int j;
+
+	XwaShieldRecharge_SaveFlightState(s_rules.shieldDelays);
+	XwaWarheadPools_SaveFlightState(s_rules.warheadPools);
+	XwaMissionSettings_SaveFlightState(s_rules.lastTargets);
+	for (i = 0; i < XWA_SHIELD_RECHARGE_FLIGHT_GROUPS; ++i) {
+		XwaStateCursor_PutI32(cursor, s_rules.shieldDelays[i]);
+	}
+	for (i = 0; i < XWA_WARHEAD_POOLS_FLIGHT_GROUPS; ++i) {
+		for (j = 0; j < XWA_WARHEAD_POOLS_TYPES; ++j) {
+			XwaStateCursor_PutI32(cursor, s_rules.warheadPools[i][j]);
+		}
+	}
+	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		XwaStateCursor_PutI32(cursor, s_rules.lastTargets[i]);
+	}
+}
+
+static void FilmState_GetDelaysPoolsAndTargets(XwaStateCursor* cursor) {
+	int i;
+	int j;
+
+	for (i = 0; i < XWA_SHIELD_RECHARGE_FLIGHT_GROUPS; ++i) {
+		s_rules.shieldDelays[i] = XwaStateCursor_GetI32(cursor);
+	}
+	for (i = 0; i < XWA_WARHEAD_POOLS_FLIGHT_GROUPS; ++i) {
+		for (j = 0; j < XWA_WARHEAD_POOLS_TYPES; ++j) {
+			s_rules.warheadPools[i][j] = XwaStateCursor_GetI32(cursor);
+		}
+	}
+	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
+		s_rules.lastTargets[i] = XwaStateCursor_GetI32(cursor);
+	}
+}
+
+static void FilmState_PutArrivals(XwaStateCursor* cursor) {
+	const XwaCraftHyperspaceArrival* arrivals = s_rules.arrivals;
+	uint8_t arrivalCount = 0;
+	int i;
+	int j;
+
+	XwaCraftHyperspace_SaveFlightState(s_rules.arrivals);
+	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
+		arrivalCount = (uint8_t)(arrivalCount + (arrivals[i].objIdx >= 0));
+	}
+	XwaStateCursor_PutU8(cursor, arrivalCount);
+	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
+		if (arrivals[i].objIdx < 0) {
+			continue;
+		}
+		XwaStateCursor_PutI32(cursor, arrivals[i].objIdx);
+		XwaStateCursor_PutI32(cursor, arrivals[i].cruise);
+		XwaStateCursor_PutI32(cursor, arrivals[i].endSpeed);
+		for (j = 0; j < 3; ++j) {
+			XwaStateCursor_PutI32(cursor, arrivals[i].aim[j]);
+		}
+		XwaStateCursor_PutU8(cursor, (uint8_t)arrivals[i].finished);
+	}
+}
+
+/* Reads the hyperspace arrivals; `hasArrivals` 0 reads none. */
+static void FilmState_GetArrivals(XwaStateCursor* cursor, int hasArrivals) {
+	XwaCraftHyperspaceArrival* arrivals = s_rules.arrivals;
+	int count;
+	int i;
+	int j;
+
+	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
+		memset(&arrivals[i], 0, sizeof arrivals[i]);
+		arrivals[i].objIdx = -1;
+	}
+	count = hasArrivals ? XwaStateCursor_GetU8(cursor) : 0;
+	for (i = 0; i < count && i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
+		arrivals[i].objIdx = XwaStateCursor_GetI32(cursor);
+		arrivals[i].cruise = XwaStateCursor_GetI32(cursor);
+		arrivals[i].endSpeed = XwaStateCursor_GetI32(cursor);
+		for (j = 0; j < 3; ++j) {
+			arrivals[i].aim[j] = XwaStateCursor_GetI32(cursor);
+		}
+		arrivals[i].finished = XwaStateCursor_GetU8(cursor);
+		if (arrivals[i].objIdx < 0 || arrivals[i].objIdx >= XWA_MAX_OBJECTS) {
+			cursor->ok = 0;
+		}
+	}
+}
+
+static void FilmState_RestoreRules(void) {
+	XwaShieldRecharge_RestoreFlightState(s_rules.shieldDelays);
+	XwaWarheadPools_RestoreFlightState(s_rules.warheadPools);
+	XwaMissionSettings_RestoreFlightState(s_rules.lastTargets);
+	XwaCraftHyperspace_RestoreFlightState(s_rules.arrivals);
+}
+
+/* ---- the part of the block that multiplayer flights save too ---------- */
+
+size_t XwaFilmState_SharedMaximum(void) {
+	return sizeof s_rules + 1 + 4 + 2 + 2 +
+		   g_regionObjectSlotEnd *
+			   (size_t)(FILM_STATE_EXPLOSION_RECORD_SIZE + 2 + FILM_STATE_DYING_RECORD_SIZE) +
+		   2 + g_regionObjectSlotEnd * (size_t)FILM_STATE_MOVEMENT_SIZE;
+}
+
+void XwaFilmState_PutShared(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {
+	FilmState_PutDelaysPoolsAndTargets(cursor);
+	FilmState_PutArrivals(cursor);
+	FilmState_PutEffects(cursor, FILM_STATE_SHARED_VERSION, objects);
+	FilmState_PutMovement(cursor, objects);
+}
+
+void XwaFilmState_RestoreShared(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {
+	FilmStateEffects effects;
+	FilmStateMovement movement;
+
+	memset(&effects, 0, sizeof effects);
+	memset(&movement, 0, sizeof movement);
+	FilmState_GetDelaysPoolsAndTargets(cursor);
+	FilmState_GetArrivals(cursor, 1);
+	FilmState_GetEffects(cursor, FILM_STATE_SHARED_VERSION, &effects);
+	FilmState_GetMovement(cursor, &movement);
+	if (cursor->ok) {
+		FilmState_RestoreRules();
+		/* the records of the local player's own explosions stay */
+		XwaEffectRecords_ClearRegions();
+		FilmState_SetEffects(&effects);
+		XwaEffectRecords_PickRegionEffects(objects->slots, objects->count);
+		FilmState_RestoreMovement(&movement);
+	}
+	FilmState_FreeEffects(&effects);
+	free(movement.objects);
+}
+
 void XwaFilmState_Configure(const char* modFolder) {
 	const char* name = modFolder;
 	const char* p;
@@ -540,91 +582,63 @@ void XwaFilmState_Write(void) {
 	/* Without the memory for the effect records and the movement, the block has the counter and no records
 	   or movement. */
 	static uint8_t fallback[4 + FILM_STATE_MAX_SIZE + 4 + 2 + 2 + 2];
-	const size_t size = 4 + FILM_STATE_MAX_SIZE + FilmState_EffectsSize() + FilmState_MovementSize();
-	uint8_t* buffer = malloc(size);
-	const int withRecords = buffer != NULL;
-	FilmStateCursor cursor = { withRecords ? buffer : fallback, withRecords ? size : sizeof fallback, 4, 1 };
-	int32_t shieldDelays[XWA_SHIELD_RECHARGE_FLIGHT_GROUPS];
-	static int32_t warheadPools[XWA_WARHEAD_POOLS_FLIGHT_GROUPS][XWA_WARHEAD_POOLS_TYPES];
-	int32_t lastTargets[XWA_PLAYER_COUNT];
+	static XwaObjectSlotList objects;
+	uint8_t* buffer;
+	size_t size;
+	XwaStateCursor cursor = { fallback, sizeof fallback, 4, 1 };
 	XwaHangarsFlightState hangars;
 	XwaHangarSceneFlightState scene;
 	XwaDeathStarReactorState deathStar;
-	static XwaCraftHyperspaceArrival arrivals[XWA_CRAFT_HYPERSPACE_ARRIVALS];
-	uint8_t arrivalCount = 0;
 	size_t length = strlen(s_modName);
 	int i;
-	int j;
 
-	XwaShieldRecharge_SaveFlightState(shieldDelays);
-	XwaWarheadPools_SaveFlightState(warheadPools);
-	XwaMissionSettings_SaveFlightState(lastTargets);
+	XwaObjectSlotList_Fill(&objects);
+	size = 4 + FILM_STATE_MAX_SIZE + FilmState_EffectsSize(&objects) + FilmState_MovementSize(&objects);
+	buffer = malloc(size);
+	if (buffer != NULL) {
+		cursor.data = buffer;
+		cursor.size = size;
+	} else {
+		Aeron_LogWarn("xwa.film",
+					  "film: no memory for the effect records; the film is recorded without them");
+		objects.count = 0;
+	}
 	XwaHangars_SaveFlightState(&hangars);
 	XwaHangarScene_SaveFlightState(&scene);
 	deathStar = g_xwaDeathStarReactor;
-	XwaCraftHyperspace_SaveFlightState(arrivals);
 
-	FilmState_PutU16(&cursor, FILM_STATE_VERSION);
-	FilmState_PutU16(&cursor, (uint16_t)XwaModernFlightTiming_StepTicks());
-	FilmState_PutU8(&cursor, (uint8_t)(XwaModelSource_HasReplacements() != 0));
-	FilmState_PutU8(&cursor, (uint8_t)length);
-	FilmState_PutBytes(&cursor, s_modName, length);
-	for (i = 0; i < XWA_SHIELD_RECHARGE_FLIGHT_GROUPS; ++i) {
-		FilmState_PutI32(&cursor, shieldDelays[i]);
-	}
-	for (i = 0; i < XWA_WARHEAD_POOLS_FLIGHT_GROUPS; ++i) {
-		for (j = 0; j < XWA_WARHEAD_POOLS_TYPES; ++j) {
-			FilmState_PutI32(&cursor, warheadPools[i][j]);
-		}
-	}
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		FilmState_PutI32(&cursor, lastTargets[i]);
-	}
-	FilmState_PutU8(&cursor, hangars.resolved);
-	FilmState_PutU8(&cursor, hangars.inHangar);
-	FilmState_PutU8(&cursor, hangars.provingGround);
-	FilmState_PutU8(&cursor, hangars.shipMarkings);
-	FilmState_PutI32(&cursor, hangars.shipIff);
-	FilmState_PutBytes(&cursor, hangars.shipKey, sizeof hangars.shipKey);
-	FilmState_PutI32(&cursor, scene.launchRefOffset[0]);
-	FilmState_PutI32(&cursor, scene.launchRefOffset[1]);
-	FilmState_PutI32(&cursor, scene.reentryStartY);
-	FilmState_PutU8(&cursor, scene.shuttleLoaded);
+	XwaStateCursor_PutU16(&cursor, FILM_STATE_VERSION);
+	XwaStateCursor_PutU16(&cursor, (uint16_t)XwaModernFlightTiming_StepTicks());
+	XwaStateCursor_PutU8(&cursor, (uint8_t)(XwaModelSource_HasReplacements() != 0));
+	XwaStateCursor_PutU8(&cursor, (uint8_t)length);
+	XwaStateCursor_PutBytes(&cursor, s_modName, length);
+	FilmState_PutDelaysPoolsAndTargets(&cursor);
+	XwaStateCursor_PutU8(&cursor, hangars.resolved);
+	XwaStateCursor_PutU8(&cursor, hangars.inHangar);
+	XwaStateCursor_PutU8(&cursor, hangars.provingGround);
+	XwaStateCursor_PutU8(&cursor, hangars.shipMarkings);
+	XwaStateCursor_PutI32(&cursor, hangars.shipIff);
+	XwaStateCursor_PutBytes(&cursor, hangars.shipKey, sizeof hangars.shipKey);
+	XwaStateCursor_PutI32(&cursor, scene.launchRefOffset[0]);
+	XwaStateCursor_PutI32(&cursor, scene.launchRefOffset[1]);
+	XwaStateCursor_PutI32(&cursor, scene.reentryStartY);
+	XwaStateCursor_PutU8(&cursor, scene.shuttleLoaded);
 	for (i = 0; i < 3; ++i) {
-		FilmState_PutI32(&cursor, deathStar.reactorRandomDrift[i]);
+		XwaStateCursor_PutI32(&cursor, deathStar.reactorRandomDrift[i]);
 	}
 	for (i = 0; i < 3; ++i) {
-		FilmState_PutI32(&cursor, deathStar.reactorRandomDriftRemainder[i]);
+		XwaStateCursor_PutI32(&cursor, deathStar.reactorRandomDriftRemainder[i]);
 	}
-	FilmState_PutI32(&cursor, deathStar.reactorCylinderYawRemainder);
-	FilmState_PutI32(&cursor, deathStar.reactorCoreDriftSpeedRemainder);
-	FilmState_PutI32(&cursor, deathStar.reactorCorePitchRemainder);
+	XwaStateCursor_PutI32(&cursor, deathStar.reactorCylinderYawRemainder);
+	XwaStateCursor_PutI32(&cursor, deathStar.reactorCoreDriftSpeedRemainder);
+	XwaStateCursor_PutI32(&cursor, deathStar.reactorCorePitchRemainder);
 	for (i = 0; i < 3; ++i) {
-		FilmState_PutF64(&cursor, deathStar.reactorCoreDirectedDriftRemainder[i]);
+		XwaStateCursor_PutF64(&cursor, deathStar.reactorCoreDirectedDriftRemainder[i]);
 	}
-	FilmState_PutU16(&cursor, deathStar.shockwaveLightValue);
-	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
-		arrivalCount = (uint8_t)(arrivalCount + (arrivals[i].objIdx >= 0));
-	}
-	FilmState_PutU8(&cursor, arrivalCount);
-	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
-		if (arrivals[i].objIdx < 0) {
-			continue;
-		}
-		FilmState_PutI32(&cursor, arrivals[i].objIdx);
-		FilmState_PutI32(&cursor, arrivals[i].cruise);
-		FilmState_PutI32(&cursor, arrivals[i].endSpeed);
-		for (j = 0; j < 3; ++j) {
-			FilmState_PutI32(&cursor, arrivals[i].aim[j]);
-		}
-		FilmState_PutU8(&cursor, (uint8_t)arrivals[i].finished);
-	}
-	if (!withRecords) {
-		Aeron_LogWarn("xwa.film",
-					  "film: no memory for the effect records; the film is recorded without them");
-	}
-	FilmState_PutEffects(&cursor, withRecords);
-	FilmState_PutMovement(&cursor, withRecords);
+	XwaStateCursor_PutU16(&cursor, deathStar.shockwaveLightValue);
+	FilmState_PutArrivals(&cursor);
+	FilmState_PutEffects(&cursor, FILM_STATE_VERSION, &objects);
+	FilmState_PutMovement(&cursor, &objects);
 
 	Aeron_WriteU32Le(cursor.data, (uint32_t)(cursor.at - 4));
 	Film_WriteBytesBuffered(cursor.data, cursor.at);
@@ -634,16 +648,12 @@ void XwaFilmState_Write(void) {
 void XwaFilmState_Read(void) {
 	uint8_t* buffer;
 	uint8_t sizeBytes[4];
-	FilmStateCursor cursor = { NULL, 0, 0, 1 };
+	XwaStateCursor cursor = { NULL, 0, 0, 1 };
 	FilmStateEffects effects;
 	FilmStateMovement movement;
-	int32_t shieldDelays[XWA_SHIELD_RECHARGE_FLIGHT_GROUPS];
-	static int32_t warheadPools[XWA_WARHEAD_POOLS_FLIGHT_GROUPS][XWA_WARHEAD_POOLS_TYPES];
-	int32_t lastTargets[XWA_PLAYER_COUNT];
 	XwaHangarsFlightState hangars;
 	XwaHangarSceneFlightState scene;
 	XwaDeathStarReactorState deathStar;
-	static XwaCraftHyperspaceArrival arrivals[XWA_CRAFT_HYPERSPACE_ARRIVALS];
 	char modName[FILM_STATE_MOD_NAME_MAX + 1];
 	uint16_t version;
 	uint32_t size;
@@ -652,7 +662,6 @@ void XwaFilmState_Read(void) {
 	int replacements;
 	size_t length;
 	int i;
-	int j;
 
 	memset(&effects, 0, sizeof effects);
 	memset(&movement, 0, sizeof movement);
@@ -687,7 +696,7 @@ void XwaFilmState_Read(void) {
 	if (buffer == NULL) {
 		return;
 	}
-	version = FilmState_GetU16(&cursor);
+	version = XwaStateCursor_GetU16(&cursor);
 	/* Each version adds to the one before: version 1 has no hyperspace arrivals, versions 1 and 2 have no
 	   effect records, and versions 1 to 3 no lifetimes or movement. */
 	if (version < 1 || version > FILM_STATE_VERSION || !cursor.ok) {
@@ -696,65 +705,36 @@ void XwaFilmState_Read(void) {
 		return;
 	}
 
-	stepTicks = FilmState_GetU16(&cursor);
-	replacements = FilmState_GetU8(&cursor);
-	length = FilmState_GetU8(&cursor);
-	FilmState_GetBytes(&cursor, modName, length);
+	stepTicks = XwaStateCursor_GetU16(&cursor);
+	replacements = XwaStateCursor_GetU8(&cursor);
+	length = XwaStateCursor_GetU8(&cursor);
+	XwaStateCursor_GetBytes(&cursor, modName, length);
 	modName[length] = '\0';
-	for (i = 0; i < XWA_SHIELD_RECHARGE_FLIGHT_GROUPS; ++i) {
-		shieldDelays[i] = FilmState_GetI32(&cursor);
-	}
-	for (i = 0; i < XWA_WARHEAD_POOLS_FLIGHT_GROUPS; ++i) {
-		for (j = 0; j < XWA_WARHEAD_POOLS_TYPES; ++j) {
-			warheadPools[i][j] = FilmState_GetI32(&cursor);
-		}
-	}
-	for (i = 0; i < XWA_PLAYER_COUNT; ++i) {
-		lastTargets[i] = FilmState_GetI32(&cursor);
-	}
-	hangars.resolved = FilmState_GetU8(&cursor);
-	hangars.inHangar = FilmState_GetU8(&cursor);
-	hangars.provingGround = FilmState_GetU8(&cursor);
-	hangars.shipMarkings = FilmState_GetU8(&cursor);
-	hangars.shipIff = FilmState_GetI32(&cursor);
-	FilmState_GetBytes(&cursor, hangars.shipKey, sizeof hangars.shipKey);
-	scene.launchRefOffset[0] = FilmState_GetI32(&cursor);
-	scene.launchRefOffset[1] = FilmState_GetI32(&cursor);
-	scene.reentryStartY = FilmState_GetI32(&cursor);
-	scene.shuttleLoaded = FilmState_GetU8(&cursor);
+	FilmState_GetDelaysPoolsAndTargets(&cursor);
+	hangars.resolved = XwaStateCursor_GetU8(&cursor);
+	hangars.inHangar = XwaStateCursor_GetU8(&cursor);
+	hangars.provingGround = XwaStateCursor_GetU8(&cursor);
+	hangars.shipMarkings = XwaStateCursor_GetU8(&cursor);
+	hangars.shipIff = XwaStateCursor_GetI32(&cursor);
+	XwaStateCursor_GetBytes(&cursor, hangars.shipKey, sizeof hangars.shipKey);
+	scene.launchRefOffset[0] = XwaStateCursor_GetI32(&cursor);
+	scene.launchRefOffset[1] = XwaStateCursor_GetI32(&cursor);
+	scene.reentryStartY = XwaStateCursor_GetI32(&cursor);
+	scene.shuttleLoaded = XwaStateCursor_GetU8(&cursor);
 	for (i = 0; i < 3; ++i) {
-		deathStar.reactorRandomDrift[i] = FilmState_GetI32(&cursor);
+		deathStar.reactorRandomDrift[i] = XwaStateCursor_GetI32(&cursor);
 	}
 	for (i = 0; i < 3; ++i) {
-		deathStar.reactorRandomDriftRemainder[i] = FilmState_GetI32(&cursor);
+		deathStar.reactorRandomDriftRemainder[i] = XwaStateCursor_GetI32(&cursor);
 	}
-	deathStar.reactorCylinderYawRemainder = FilmState_GetI32(&cursor);
-	deathStar.reactorCoreDriftSpeedRemainder = FilmState_GetI32(&cursor);
-	deathStar.reactorCorePitchRemainder = FilmState_GetI32(&cursor);
+	deathStar.reactorCylinderYawRemainder = XwaStateCursor_GetI32(&cursor);
+	deathStar.reactorCoreDriftSpeedRemainder = XwaStateCursor_GetI32(&cursor);
+	deathStar.reactorCorePitchRemainder = XwaStateCursor_GetI32(&cursor);
 	for (i = 0; i < 3; ++i) {
-		deathStar.reactorCoreDirectedDriftRemainder[i] = FilmState_GetF64(&cursor);
+		deathStar.reactorCoreDirectedDriftRemainder[i] = XwaStateCursor_GetF64(&cursor);
 	}
-	deathStar.shockwaveLightValue = FilmState_GetU16(&cursor);
-	for (i = 0; i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
-		memset(&arrivals[i], 0, sizeof arrivals[i]);
-		arrivals[i].objIdx = -1;
-	}
-	if (version >= 2) {
-		const int count = FilmState_GetU8(&cursor);
-
-		for (i = 0; i < count && i < XWA_CRAFT_HYPERSPACE_ARRIVALS; ++i) {
-			arrivals[i].objIdx = FilmState_GetI32(&cursor);
-			arrivals[i].cruise = FilmState_GetI32(&cursor);
-			arrivals[i].endSpeed = FilmState_GetI32(&cursor);
-			for (j = 0; j < 3; ++j) {
-				arrivals[i].aim[j] = FilmState_GetI32(&cursor);
-			}
-			arrivals[i].finished = FilmState_GetU8(&cursor);
-			if (arrivals[i].objIdx < 0 || arrivals[i].objIdx >= XWA_MAX_OBJECTS) {
-				cursor.ok = 0;
-			}
-		}
-	}
+	deathStar.shockwaveLightValue = XwaStateCursor_GetU16(&cursor);
+	FilmState_GetArrivals(&cursor, version >= 2);
 	if (version >= 3) {
 		FilmState_GetEffects(&cursor, version, &effects);
 	}
@@ -779,13 +759,10 @@ void XwaFilmState_Read(void) {
 					  replacements ? "on" : "off");
 	}
 	XwaModernFlightTiming_UseFilmStepTicks(stepTicks);
-	XwaShieldRecharge_RestoreFlightState(shieldDelays);
-	XwaWarheadPools_RestoreFlightState(warheadPools);
-	XwaMissionSettings_RestoreFlightState(lastTargets);
+	FilmState_RestoreRules();
 	XwaHangars_RestoreFlightState(&hangars);
 	XwaHangarScene_RestoreFlightState(&scene);
 	g_xwaDeathStarReactor = deathStar;
-	XwaCraftHyperspace_RestoreFlightState(arrivals);
 	FilmState_RestoreEffects(&effects, version >= 3);
 	FilmState_FreeEffects(&effects);
 	if (version >= 4) {

@@ -4837,7 +4837,10 @@ void Flight_StepSimToTime(int targetTimestamp) {
 #endif
 			if (g_useHardware3D) {
 #ifdef XWA_MODERN
-				if (XwaModernFlightTiming_AdvanceGlowMarkAnimation((uint16_t)g_elapsedTicks)) {
+				/* The port simulates many more steps again in multiplayer than the original. The marks
+				   aren't part of the saved world, so they would disappear too early. */
+				if (!g_flightSimSideEffectsSuppressed &&
+					XwaModernFlightTiming_AdvanceGlowMarkAnimation((uint16_t)g_elapsedTicks)) {
 #endif
 					GlowMark_UpdateActivePatches();
 #ifdef XWA_MODERN

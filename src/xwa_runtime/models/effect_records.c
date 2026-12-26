@@ -151,6 +151,27 @@ void XwaEffectRecords_ClearAll(void) {
 	}
 }
 
+void XwaEffectRecords_ClearRegions(void) {
+	uint32_t kept = 0;
+	uint32_t slot;
+	uint32_t i;
+
+	for (i = 0; i < s_pickCount; ++i) {
+		if (s_pickSlots[i] < g_regionObjectSlotEnd) {
+			s_pickPending[s_pickSlots[i]] = PICK_NONE;
+		} else {
+			s_pickSlots[kept++] = s_pickSlots[i];
+		}
+	}
+	s_pickCount = kept;
+	for (slot = 0; slot < g_regionObjectSlotEnd; ++slot) {
+		if (s_dying[slot].ticks != 0) {
+			memset(&s_dying[slot], 0, sizeof s_dying[slot]);
+		}
+		EffectRecords_Clear(&s_explosions[slot]);
+	}
+}
+
 void XwaEffectRecords_LoadMission(void) {
 	s_tick = 0;
 	s_damageWeapon = 0;
@@ -417,6 +438,19 @@ void XwaEffectRecords_PickAllEffects(void) {
 		chaff->record.effect = pick.effect;
 		chaff->record.variant = pick.variant;
 		chaff->record.scale = pick.scale;
+	}
+}
+
+void XwaEffectRecords_PickRegionEffects(const uint16_t* slots, uint32_t count) {
+	uint32_t i;
+
+	for (i = 0; i < count; ++i) {
+		const uint32_t slot = slots[i];
+
+		XwaEffectRecords_Pick(&s_explosions[slot], slot);
+		if (s_dying[slot].ticks != 0) {
+			EffectRecords_PickDying(slot);
+		}
 	}
 }
 

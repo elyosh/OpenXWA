@@ -1,8 +1,10 @@
 #include "xwa_runtime/timing/ai_lead.h"
 
+#include "aeron/byte_order.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/object_list.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
 
 #include <stdlib.h>
@@ -62,6 +64,84 @@ static int XwaAiLead_Reserve(void) {
 	s_records = records;
 	s_recordCount = g_objectTableSlotCount;
 	return 1;
+}
+
+size_t XwaAiLead_StateMaximum(void) {
+	return 2 + 2 + g_regionObjectSlotEnd * (sizeof(uint16_t) + sizeof(XwaAiLeadRecord));
+}
+
+/* Writes the records of the regions' objects. A record that has no AI step
+   yet, or that belongs to an older object, counts as empty. */
+void XwaAiLead_PutState(XwaStateCursor* target, const XwaObjectSlotList* objects) {
+	/* a local copy, which the compiler keeps in registers */
+	XwaStateCursor cursor = *target;
+	const uint32_t objectCount = XwaAiLead_Reserve() ? objects->count : 0;
+	uint8_t* countBytes;
+	uint16_t count = 0;
+	uint32_t i;
+	int axis;
+
+	XwaStateCursor_PutU16(&cursor, s_aiStepTicks);
+	countBytes = XwaStateCursor_Take(&cursor, sizeof(count));
+	for (i = 0; i < objectCount; ++i) {
+		const uint16_t slot = objects->slots[i];
+		const ObjectRecord* object = &g_objectTable[slot];
+		const XwaAiLeadRecord* record = &s_records[slot];
+
+		if (!record->seen || record->objectType != object->objectType ||
+			record->signature != object->objectSignature) {
+			continue;
+		}
+		XwaStateCursor_PutU16(&cursor, slot);
+		XwaStateCursor_PutI32(&cursor, record->time);
+		XwaStateCursor_PutU16(&cursor, record->ticks);
+		for (axis = 0; axis < 3; ++axis) {
+			XwaStateCursor_PutI32(&cursor, record->moved[axis]);
+			XwaStateCursor_PutI32(&cursor, record->pending[axis]);
+			if (record->ticks != 0) {
+				XwaStateCursor_PutI32(&cursor, record->delta[axis]);
+			}
+		}
+		++count;
+	}
+	if (countBytes != NULL) {
+		Aeron_WriteU16Le(countBytes, count);
+	}
+	*target = cursor;
+}
+
+void XwaAiLead_RestoreState(XwaStateCursor* cursor) {
+	uint16_t count;
+	uint16_t i;
+	int axis;
+
+	s_aiStepTicks = XwaStateCursor_GetU16(cursor);
+	count = XwaStateCursor_GetU16(cursor);
+	if (!XwaAiLead_Reserve()) {
+		cursor->ok = 0;
+		return;
+	}
+	memset(s_records, 0, sizeof(*s_records) * g_regionObjectSlotEnd);
+	for (i = 0; i < count && cursor->ok; ++i) {
+		const uint16_t slot = XwaStateCursor_GetU16(cursor);
+		XwaAiLeadRecord* record;
+
+		if (slot >= g_regionObjectSlotEnd) {
+			cursor->ok = 0;
+			return;
+		}
+		record = &s_records[slot];
+		record->objectType = g_objectTable[slot].objectType;
+		record->signature = g_objectTable[slot].objectSignature;
+		record->seen = 1;
+		record->time = XwaStateCursor_GetI32(cursor);
+		record->ticks = XwaStateCursor_GetU16(cursor);
+		for (axis = 0; axis < 3; ++axis) {
+			record->moved[axis] = XwaStateCursor_GetI32(cursor);
+			record->pending[axis] = XwaStateCursor_GetI32(cursor);
+			record->delta[axis] = record->ticks != 0 ? XwaStateCursor_GetI32(cursor) : 0;
+		}
+	}
 }
 
 /* Returns the record of object `slot`, or NULL if the table is too small. If

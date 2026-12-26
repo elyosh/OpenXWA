@@ -1,10 +1,12 @@
 #include "xwa_runtime/timing/ai_turns.h"
 
+#include "aeron/byte_order.h"
 #include "xwa/assets/object_type.h"
 #include "xwa/flight/ai/pai.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/object/object.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/runtime/object_list.h"
 #include "xwa_runtime/timing/ai_lead.h"
 
 #include <stdlib.h>
@@ -89,6 +91,95 @@ static int XwaAiTurns_Reserve(void) {
 	s_turns = turns;
 	s_turnCount = g_objectTableSlotCount;
 	return 1;
+}
+
+size_t XwaAiTurns_StateMaximum(void) {
+	return 2 + g_regionObjectSlotEnd * (sizeof(uint16_t) + sizeof(XwaAiTurn));
+}
+
+/* Writes the turns of the regions' craft. A record that no step used yet, or
+   that belongs to an older craft, counts as empty. This also makes the table
+   ready before the first AI step: XwaAiTurns_Apply measures the steps only
+   when there is one, and all players must measure the same steps. */
+void XwaAiTurns_PutState(XwaStateCursor* target, const XwaObjectSlotList* objects) {
+	/* a local copy, which the compiler keeps in registers */
+	XwaStateCursor cursor = *target;
+	const uint32_t objectCount = XwaAiTurns_Reserve() ? objects->count : 0;
+	uint8_t* countBytes;
+	uint16_t count = 0;
+	uint32_t i;
+	int axis;
+
+	countBytes = XwaStateCursor_Take(&cursor, sizeof(count));
+	for (i = 0; i < objectCount; ++i) {
+		const uint16_t slot = objects->slots[i];
+		const ObjectRecord* object = &g_objectTable[slot];
+		const XwaAiTurn* turn = &s_turns[slot];
+
+		if ((turn->lastTime == 0 && !turn->active) || turn->objectType != object->objectType ||
+			turn->signature != object->objectSignature) {
+			continue;
+		}
+		XwaStateCursor_PutU16(&cursor, slot);
+		XwaStateCursor_PutI32(&cursor, turn->lastTime);
+		XwaStateCursor_PutU8(&cursor, turn->stepMax);
+		XwaStateCursor_PutU8(&cursor, turn->lastStepMax);
+		XwaStateCursor_PutU8(&cursor, turn->active);
+		if (turn->active) {
+			XwaStateCursor_PutI32(&cursor, turn->startTime);
+			XwaStateCursor_PutU16(&cursor, turn->ticks);
+			XwaStateCursor_PutU16(&cursor, turn->elapsed);
+			for (axis = 0; axis < 3; ++axis) {
+				XwaStateCursor_PutU16(&cursor, (uint16_t)turn->turn[axis]);
+				XwaStateCursor_PutU16(&cursor, (uint16_t)turn->applied[axis]);
+				XwaStateCursor_PutU16(&cursor, turn->expected[axis]);
+			}
+		}
+		++count;
+	}
+	if (countBytes != NULL) {
+		Aeron_WriteU16Le(countBytes, count);
+	}
+	*target = cursor;
+}
+
+void XwaAiTurns_RestoreState(XwaStateCursor* cursor) {
+	uint16_t count;
+	uint16_t i;
+	int axis;
+
+	count = XwaStateCursor_GetU16(cursor);
+	if (!XwaAiTurns_Reserve()) {
+		cursor->ok = 0;
+		return;
+	}
+	memset(s_turns, 0, sizeof(*s_turns) * g_regionObjectSlotEnd);
+	for (i = 0; i < count && cursor->ok; ++i) {
+		const uint16_t slot = XwaStateCursor_GetU16(cursor);
+		XwaAiTurn* turn;
+
+		if (slot >= g_regionObjectSlotEnd) {
+			cursor->ok = 0;
+			return;
+		}
+		turn = &s_turns[slot];
+		turn->objectType = g_objectTable[slot].objectType;
+		turn->signature = g_objectTable[slot].objectSignature;
+		turn->lastTime = XwaStateCursor_GetI32(cursor);
+		turn->stepMax = XwaStateCursor_GetU8(cursor);
+		turn->lastStepMax = XwaStateCursor_GetU8(cursor);
+		turn->active = XwaStateCursor_GetU8(cursor);
+		if (turn->active) {
+			turn->startTime = XwaStateCursor_GetI32(cursor);
+			turn->ticks = XwaStateCursor_GetU16(cursor);
+			turn->elapsed = XwaStateCursor_GetU16(cursor);
+			for (axis = 0; axis < 3; ++axis) {
+				turn->turn[axis] = (int16_t)XwaStateCursor_GetU16(cursor);
+				turn->applied[axis] = (int16_t)XwaStateCursor_GetU16(cursor);
+				turn->expected[axis] = XwaStateCursor_GetU16(cursor);
+			}
+		}
+	}
 }
 
 static Q16Angle* XwaAiTurns_Angle(ObjectRecord* object, int axis) {

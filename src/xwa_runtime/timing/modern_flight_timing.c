@@ -71,6 +71,18 @@ void XwaModernFlightTiming_EndSession(void) {
 
 int XwaModernFlightTiming_StepTicks(void) { return g_effectiveStepTicks; }
 
+void XwaModernFlightTiming_PutState(XwaStateCursor* cursor) {
+	XwaStateCursor_PutU16(cursor, g_pendingLegacyCadenceTicks);
+	XwaStateCursor_PutU8(cursor, (uint8_t)(g_legacyCadenceDue != 0));
+	XwaStateCursor_PutU16(cursor, g_pendingAiTicks);
+}
+
+void XwaModernFlightTiming_RestoreState(XwaStateCursor* cursor) {
+	g_pendingLegacyCadenceTicks = XwaStateCursor_GetU16(cursor);
+	g_legacyCadenceDue = XwaStateCursor_GetU8(cursor);
+	g_pendingAiTicks = XwaStateCursor_GetU16(cursor);
+}
+
 int XwaModernFlightTiming_SoundPriorityDecay(int game_time) {
 	static int lastGameTime;
 	static int pendingTicks;

@@ -2,6 +2,7 @@
 
 #include "xwa/flight/flight.h"
 #include "xwa/flight/player/player.h"
+#include "xwa_runtime/runtime/object_list.h"
 #include "xwa_runtime/timing/ai_lead.h"
 #include "xwa_runtime/timing/ai_turns.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
@@ -29,6 +30,53 @@ void XwaHighRateMotion_Reset(void) {
 	memset(s_mapCameraStepRemainders, 0, sizeof(s_mapCameraStepRemainders));
 	XwaAiTurns_Reset();
 	XwaAiLead_Reset();
+}
+
+size_t XwaHighRateMotion_StateMaximum(void) {
+	return sizeof(s_turretAngleRemainders) + sizeof(s_mapCameraStepRemainders) + XwaAiTurns_StateMaximum() +
+		   XwaAiLead_StateMaximum();
+}
+
+void XwaHighRateMotion_PutState(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {
+	int player;
+	int seat;
+
+	for (player = 0; player < XWA_PLAYER_COUNT; ++player) {
+		for (seat = 0; seat < 2; ++seat) {
+			const XwaTurretAngleRemainder* angles = &s_turretAngleRemainders[player][seat];
+
+			XwaStateCursor_PutU16(cursor, angles->objectIdx);
+			XwaStateCursor_PutU16(cursor, angles->objectSignature);
+			XwaStateCursor_PutU8(cursor, angles->initialized);
+			XwaStateCursor_PutF64(cursor, angles->axisA);
+			XwaStateCursor_PutF64(cursor, angles->axisB);
+		}
+		XwaStateCursor_PutI32(cursor, s_mapCameraStepRemainders[player].numerator);
+		XwaStateCursor_PutI32(cursor, s_mapCameraStepRemainders[player].direction);
+	}
+	XwaAiTurns_PutState(cursor, objects);
+	XwaAiLead_PutState(cursor, objects);
+}
+
+void XwaHighRateMotion_RestoreState(XwaStateCursor* cursor) {
+	int player;
+	int seat;
+
+	for (player = 0; player < XWA_PLAYER_COUNT; ++player) {
+		for (seat = 0; seat < 2; ++seat) {
+			XwaTurretAngleRemainder* angles = &s_turretAngleRemainders[player][seat];
+
+			angles->objectIdx = XwaStateCursor_GetU16(cursor);
+			angles->objectSignature = XwaStateCursor_GetU16(cursor);
+			angles->initialized = XwaStateCursor_GetU8(cursor);
+			angles->axisA = XwaStateCursor_GetF64(cursor);
+			angles->axisB = XwaStateCursor_GetF64(cursor);
+		}
+		s_mapCameraStepRemainders[player].numerator = XwaStateCursor_GetI32(cursor);
+		s_mapCameraStepRemainders[player].direction = XwaStateCursor_GetI32(cursor);
+	}
+	XwaAiTurns_RestoreState(cursor);
+	XwaAiLead_RestoreState(cursor);
 }
 
 int XwaHighRateMotion_ScaleAdvanceValue(int value) {

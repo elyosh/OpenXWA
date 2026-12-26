@@ -2,10 +2,13 @@
 #define XWA_RUNTIME_HIGH_RATE_MOTION_H
 
 #include "xwa/flight/object/object.h"
+#include "xwa_runtime/runtime/state_cursor.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct XwaObjectSlotList; /* object_list.h */
 
 /* Movements that the original advances by a fixed amount on each flight step
    of 8 ticks: the turret view, the head look and the map camera. In high-rate
@@ -16,6 +19,12 @@ extern "C" {
 
 /* Drops the values carried over, and those of the AI (ai_turns.h, ai_lead.h). */
 void XwaHighRateMotion_Reset(void);
+
+/* Saves and restores these values, for a multiplayer flight
+   (flight_checkpoint.h). */
+size_t XwaHighRateMotion_StateMaximum(void);
+void XwaHighRateMotion_PutState(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
+void XwaHighRateMotion_RestoreState(XwaStateCursor* cursor);
 /* The part of `value`, the amount for one step of 8 ticks, for this step. */
 int XwaHighRateMotion_ScaleAdvanceValue(int value);
 /* The same for the distance step of the map camera of a player. `direction`

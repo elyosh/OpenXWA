@@ -357,6 +357,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/render/hud_target_marker.c
     src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
+    src/xwa_runtime/net/flight_checkpoint.c
     src/xwa_runtime/net/flight_network.c
     src/xwa_runtime/net/network_browser.c
     src/xwa_runtime/net/network_metadata.c
@@ -378,6 +379,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/runtime/movie_task.c
     src/xwa_runtime/runtime/craft_slots.c
     src/xwa_runtime/runtime/port.c
+    src/xwa_runtime/runtime/object_list.c
     src/xwa_runtime/runtime/presentation.c
     src/xwa_runtime/runtime/proximity_targets.c
     src/xwa_runtime/runtime/test_craft.c

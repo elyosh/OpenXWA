@@ -8,7 +8,9 @@
 #include "xwa/flight/object/collision.h"
 #include "xwa/flight/yard.h"
 #include "xwa/util/random.h"
+#include "xwa_runtime/models/effect_records.h"
 #include "xwa_runtime/models/model_roles.h"
+#include "xwa_runtime/net/flight_checkpoint.h"
 #include "xwa_runtime/runtime/original_film.h"
 
 #include <string.h>
@@ -515,7 +517,8 @@ size_t XwaWorldState_ExtensionCapacity(void) {
 		(size_t)(XwaOriginalFilm_CraftRecordSize() - FLIGHT_ORIGINAL_CRAFT_DATA_SIZE) *
 		g_craftObjectSlotsTotal;
 
-	return extension > originalFilm ? extension : originalFilm;
+	return (extension > originalFilm ? extension : originalFilm) +
+		   (XwaFlightCheckpoint_IsUsed() ? XwaFlightCheckpoint_Maximum() : 0);
 }
 
 typedef struct FlightWorldExtensionRange {
@@ -899,11 +902,17 @@ size_t XwaWorldState_Serialize(uint8_t* buffer, size_t capacity, XwaWorldStateSe
 int XwaWorldState_Save(void) {
 	size_t size;
 
+	if (XwaFlightCheckpoint_IsUsed()) {
+		/* The effects of the explosions made after the step, by the proving grounds, set their lifetimes. */
+		XwaEffectRecords_PickEffects(0);
+	}
 	size = XwaWorldState_Serialize(g_worldStateBuffer, g_xwaWorldStateBufferCapacity, NULL);
 	if (size > g_xwaWorldStateBufferCapacity) {
 		Aeron_LogError("xwa.flight", "world state: %zu bytes don't fit in the %zu-byte buffer", size,
 					   g_xwaWorldStateBufferCapacity);
 		size = g_xwaWorldStateBufferCapacity;
+	} else if (XwaFlightCheckpoint_IsUsed()) {
+		size = XwaFlightCheckpoint_Append(g_worldStateBuffer, size, g_xwaWorldStateBufferCapacity);
 	}
 	g_worldStateSize = (int)size;
 	worldStateSize = g_worldStateSize;
@@ -1020,4 +1029,7 @@ void XwaWorldState_Restore(void) {
 	memcpy(g_players, cursor, 3023u * (uint32_t)g_flightPlayerCount);
 	cursor += 3023u * (uint32_t)g_flightPlayerCount;
 	XwaWorldState_RestoreExtension(cursor);
+	if (XwaFlightCheckpoint_IsUsed()) {
+		XwaFlightCheckpoint_Restore(g_worldStateBuffer, (size_t)g_worldStateSize);
+	}
 }

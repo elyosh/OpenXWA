@@ -2,6 +2,8 @@
 #define XWA_RUNTIME_MODERN_FLIGHT_TIMING_H
 
 #ifdef XWA_MODERN
+#include "xwa_runtime/runtime/state_cursor.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -22,6 +24,14 @@ void XwaModernFlightTiming_Configure(int requested_step_ticks);
 void XwaModernFlightTiming_BeginSession(int player_count);
 void XwaModernFlightTiming_EndSession(void);
 int XwaModernFlightTiming_StepTicks(void);
+
+/* Saves and restores the ticks that wait for the next step of 8 ticks, for a
+   multiplayer flight (flight_checkpoint.h). Those of the local transient
+   objects and the impact marks aren't saved: these only exist on this
+   computer. */
+enum { XWA_MODERN_FLIGHT_TIMING_STATE_SIZE = 5 };
+void XwaModernFlightTiming_PutState(XwaStateCursor* cursor);
+void XwaModernFlightTiming_RestoreState(XwaStateCursor* cursor);
 /* How much Sound_FlushQueuedEffects lowers the priority of the playing
    sounds at game time `game_time`. The original flushes once per flight
    frame, and its flight frames are 8 ticks apart, so a playing sound loses 1

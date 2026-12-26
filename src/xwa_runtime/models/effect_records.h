@@ -195,6 +195,9 @@ void XwaEffectRecords_Pick(XwaExplosionRecord* record, uint32_t explosion_id);
 /* Picks the effect of every slot's explosion, dying craft and craft dropping chaff again: after a film
    restores the records, or after the effect files are reloaded or rebuilt. Lifetimes don't change. */
 void XwaEffectRecords_PickAllEffects(void);
+/* The same for the explosions and dying craft in the `count` slots of `slots`, after a multiplayer flight
+   restores their records. */
+void XwaEffectRecords_PickRegionEffects(const uint16_t* slots, uint32_t count);
 /* Returns whether the explosion in `slot` ends by its lifetime instead of after the last image of its
    image group. The frame advance calls it, so it picks the effect at once if the slot is still waiting for
    the end of the step. The countdown still starts at the end of the step. */
@@ -292,6 +295,9 @@ uint32_t XwaEffectRecords_TakePending(void);
 void XwaEffectRecords_SetTick(uint32_t tick);
 /* Clears the explosion, dying and chaff records of every slot, before a film's playback restores its own. */
 void XwaEffectRecords_ClearAll(void);
+/* Clears the explosion and dying records of the regions' slots, before a multiplayer flight restores its own.
+   The local transient slots keep theirs: the world state doesn't save their objects. */
+void XwaEffectRecords_ClearRegions(void);
 
 /* Fills the record of the explosion of a projectile's hit on a static object.
    The hit may have destroyed the static, so `staticType` and `weaponType` are
