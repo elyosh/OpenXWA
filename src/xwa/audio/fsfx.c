@@ -1504,9 +1504,6 @@ int fsfx_speakorderack(int playerIdx, int speakerObjIdx, int voiceCategory, int 
 // FUNCTION: XWA 0x43F4C0
 int fsfx_QueueVoiceSfx(int sfxSlot, uint8_t speakerType, uint8_t voiceCategory, uint8_t chainFlag,
 					   uint16_t objectSerial, int objIdx) {
-	uint8_t queueCount;
-	uint8_t queueIndex;
-
 	if (g_flightSimSideEffectsSuppressed) {
 		return 0;
 	}
@@ -1519,35 +1516,29 @@ int fsfx_QueueVoiceSfx(int sfxSlot, uint8_t speakerType, uint8_t voiceCategory, 
 	if (!g_gameConfig.voiceVolume) {
 		return 0;
 	}
-
-	queueCount = g_fsfxVoiceQueueCount;
-	if (queueCount == 128) {
+	if (g_fsfxVoiceQueueCount == 128) {
 		return 0;
 	}
 	if (!g_flightSideEffectsEnabled) {
 		return 0;
 	}
 
-	if (queueCount != 0 && speakerType == 2 && voiceCategory == 4 && chainFlag == 0) {
-		unsigned int prevIndex;
-
-		prevIndex = (unsigned int)queueCount - 1;
-		if (g_fsfxVoiceQueueSpeakerType[prevIndex] == speakerType &&
-			g_fsfxVoiceQueueCategory[prevIndex] == 4 &&
-			g_fsfxVoiceQueueObjectSerial[prevIndex] == (uint16_t)objectSerial &&
-			g_fsfxVoiceQueueObjIdx[prevIndex] == objIdx) {
+	if (g_fsfxVoiceQueueCount != 0 && speakerType == 2 && voiceCategory == 4 && chainFlag == 0) {
+		if (g_fsfxVoiceQueueSpeakerType[g_fsfxVoiceQueueCount - 1] == 2 &&
+			g_fsfxVoiceQueueCategory[g_fsfxVoiceQueueCount - 1] == 4 &&
+			g_fsfxVoiceQueueObjectSerial[g_fsfxVoiceQueueCount - 1] == objectSerial &&
+			g_fsfxVoiceQueueObjIdx[g_fsfxVoiceQueueCount - 1] == objIdx) {
 			return 0;
 		}
 	}
 
-	queueIndex = queueCount;
-	g_fsfxVoiceQueueCount = (uint8_t)(queueCount + 1);
-	g_fsfxVoiceQueueSpeakerType[queueIndex] = speakerType;
-	g_fsfxVoiceQueueObjectSerial[queueIndex] = (uint16_t)objectSerial;
-	g_fsfxVoiceQueueObjIdx[queueIndex] = objIdx;
-	g_fsfxVoiceQueueSfxSlot[queueIndex] = sfxSlot;
-	g_fsfxVoiceQueueCategory[queueIndex] = voiceCategory;
-	g_fsfxVoiceQueueChainFlag[queueIndex] = chainFlag;
+	g_fsfxVoiceQueueSfxSlot[g_fsfxVoiceQueueCount] = sfxSlot;
+	g_fsfxVoiceQueueSpeakerType[g_fsfxVoiceQueueCount] = speakerType;
+	g_fsfxVoiceQueueCategory[g_fsfxVoiceQueueCount] = voiceCategory;
+	g_fsfxVoiceQueueChainFlag[g_fsfxVoiceQueueCount] = chainFlag;
+	g_fsfxVoiceQueueObjectSerial[g_fsfxVoiceQueueCount] = objectSerial;
+	g_fsfxVoiceQueueObjIdx[g_fsfxVoiceQueueCount] = objIdx;
+	++g_fsfxVoiceQueueCount;
 	return 1;
 }
 
