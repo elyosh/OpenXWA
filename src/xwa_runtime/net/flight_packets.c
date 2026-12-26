@@ -309,19 +309,30 @@ static void XwaFlightPackets_SendWorldPart(XwaStateCursor* cursor, int part, int
 	cursor->at = WORLD_HEADER_BYTES;
 }
 
-/* Counts the time without a packet from each player. */
+static void XwaFlightPackets_RemovePlayer(int player, const char* reason) {
+	Aeron_LogWarn("xwa.network", "player %d removed: %s", player, reason);
+	FlightNet_BroadcastPlayerAbort(player);
+	g_flightNetPeerSilenceTicks[player] = 0;
+	g_packets.departed |= 1u << player;
+}
+
+/* Counts the time without a packet from each player. The original only looks at this time. The port also
+ * removes a player at once when the connection reports that they left, for example when their game was
+ * closed. */
 static void XwaFlightPackets_CheckSilence(void) {
 	for (int player = 0; player < XWA_INPUT_HISTORY_PLAYER_COUNT; ++player) {
 		if (player == g_localPlayer || !g_players[player].connectedFlag ||
-			(g_packets.departed & (1u << player)) || g_flightNetPeerSilenceTicks[player] == -1)
+			(g_packets.departed & (1u << player)))
+			continue;
+		if (!g_netSession.players[player].activeFlag) {
+			XwaFlightPackets_RemovePlayer(player, "they left the session");
+			continue;
+		}
+		if (g_flightNetPeerSilenceTicks[player] == -1)
 			continue;
 		g_flightNetPeerSilenceTicks[player] += XWA_FLIGHT_WORLD_TICKS;
-		if (g_flightNetPeerSilenceTicks[player] > SILENCE_TICKS) {
-			Aeron_LogWarn("xwa.network", "player %d removed: no packet for 30 seconds", player);
-			FlightNet_BroadcastPlayerAbort(player);
-			g_flightNetPeerSilenceTicks[player] = 0;
-			g_packets.departed |= 1u << player;
-		}
+		if (g_flightNetPeerSilenceTicks[player] > SILENCE_TICKS)
+			XwaFlightPackets_RemovePlayer(player, "no packet for 30 seconds");
 	}
 }
 

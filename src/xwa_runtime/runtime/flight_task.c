@@ -1233,6 +1233,17 @@ static void XwaFlightTask_DrawHostWaitCountdown(void) {
 	}
 }
 
+/* The local player leaves the flight, because the host doesn't answer any more or the connection is lost. */
+static void XwaFlightTask_LeaveWithoutHost(void) {
+	g_xwaFlightTaskHostWait.active = 0;
+	g_flightMissionEndPending = 1;
+	FlightNet_BroadcastPlayerAbort(g_localPlayer);
+	g_playerAbortFlags[g_localPlayer] = 1;
+	g_players[g_localPlayer].connectedFlag = 0;
+	FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
+	XwaFlightTask_RequestInstanceCleanup(0);
+}
+
 static void XwaFlightTask_WaitForHost(void) {
 	const int savedTimestamp = g_inputTimestamp;
 	int leave;
@@ -1271,22 +1282,23 @@ static void XwaFlightTask_WaitForHost(void) {
 		g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
 		return;
 	}
-	if (!leave) {
-		return;
+	if (leave) {
+		Aeron_LogWarn("xwa.network", "flight ended at tick %d: no message from the host", g_serverTickTime);
+		XwaFlightTask_LeaveWithoutHost();
 	}
-	g_xwaFlightTaskHostWait.active = 0;
-	g_flightMissionEndPending = 1;
-	FlightNet_BroadcastPlayerAbort(g_localPlayer);
-	g_playerAbortFlags[g_localPlayer] = 1;
-	g_players[g_localPlayer].connectedFlag = 0;
-	FlightNet_MarkPilotNetworkPlayerLeft(g_localPlayer);
-	XwaFlightTask_RequestInstanceCleanup(0);
 }
 
 static void XwaFlightTask_RunMultiplayerFrame(void) {
 	const int drawnTick = g_xwaFlightTaskLastStepTargetTimestamp;
 	XwaFlightTaskLoopTiming timing;
 
+	/* The debriefing then shows the message that the host left (XwaNetworkSession_EndFlight). */
+	if (XwaNetworkSession_IsLost()) {
+		Aeron_LogWarn("xwa.network", "flight ended at tick %d: the connection to the host is lost",
+					  g_serverTickTime);
+		XwaFlightTask_LeaveWithoutHost();
+		return;
+	}
 	if (g_xwaFlightTaskHostWait.active) {
 		XwaFlightTask_WaitForHost();
 		return;
