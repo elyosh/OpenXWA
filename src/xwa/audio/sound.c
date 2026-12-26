@@ -625,6 +625,7 @@ uint8_t Sound_SetLatestInstancePan(int soundId, int pan) {
 	int latestIndex;
 	int index;
 	int clampedPan;
+	int setPanResult;
 
 	if (g_directSound == NULL) {
 		return 0;
@@ -655,8 +656,9 @@ uint8_t Sound_SetLatestInstancePan(int soundId, int pan) {
 		clampedPan = 0;
 	}
 
-	return g_activeSoundInstances[latestIndex].buffer->lpVtbl->SetPan(
-			   g_activeSoundInstances[latestIndex].buffer, 2000 * (clampedPan - 63) / 63) == 0;
+	setPanResult = g_activeSoundInstances[latestIndex].buffer->lpVtbl->SetPan(
+		g_activeSoundInstances[latestIndex].buffer, 2000 * (clampedPan - 63) / 63);
+	return setPanResult == 0;
 }
 
 // FUNCTION: XWA 0x4DC5D0
