@@ -401,6 +401,8 @@ RUN mkdir -p /build/package/openxwa-windows-x86_64/licenses \
         /build/package/openxwa-windows-x86_64/licenses/Dear-ImGui.txt \
     && cp /src/aeron/third_party/slhdsa-c/LICENSE \
         /build/package/openxwa-windows-x86_64/licenses/slhdsa-c.txt \
+    && cp /src/aeron/third_party/libjuice/LICENSE \
+        /build/package/openxwa-windows-x86_64/licenses/libjuice.txt \
     && cp /src/aeron/third_party/openxr/LICENSE-Apache-2.0.txt \
         /build/package/openxwa-windows-x86_64/licenses/OpenXR-Loader.txt \
     && cp -L /usr/share/doc/gcc-mingw-w64-ucrt64-runtime/copyright \

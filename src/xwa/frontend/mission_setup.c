@@ -8255,11 +8255,15 @@ int MissionSetup_Update(int frameCounter) {
 														 FrontendString_Get(STR_HOST_QUIT3), NULL, NULL);
 					}
 					g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NET_CLIENT;
+#ifdef XWA_MODERN
+					g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
+#else
 					if (g_gameConfig.networkType) {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_CONCOURSE;
 					} else {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
 					}
+#endif
 					g_frontendLeftBarAnimState = 2;
 					g_frontendRightBarAnimState = 2;
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
@@ -8270,11 +8274,15 @@ int MissionSetup_Update(int frameCounter) {
 													 FrontendString_Get(STR_CONNECTION_ERROR2),
 													 FrontendString_Get(STR_CONNECTION_ERROR3), NULL, NULL);
 					g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NET_CLIENT;
+#ifdef XWA_MODERN
+					g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
+#else
 					if (g_gameConfig.networkType) {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_CONCOURSE;
 					} else {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
 					}
+#endif
 					g_frontendLeftBarAnimState = 2;
 					g_frontendRightBarAnimState = 2;
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
@@ -8302,11 +8310,15 @@ int MissionSetup_Update(int frameCounter) {
 					FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_BOOT1),
 													 FrontendString_Get(STR_BOOT2),
 													 FrontendString_Get(STR_BOOT3), NULL, NULL);
+#ifdef XWA_MODERN
+					g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
+#else
 					if (g_gameConfig.networkType) {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_CONCOURSE;
 					} else {
 						g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
 					}
+#endif
 					g_frontendLeftBarAnimState = 2;
 					g_frontendRightBarAnimState = 2;
 					FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255,
@@ -8646,17 +8658,17 @@ int MissionSetup_Update(int frameCounter) {
 					}
 				}
 			} else {
+#ifdef XWA_MODERN
+				backText = FrontendString_Get(STR_RETURN_JOIN_GAME);
+#else
 				if (!g_gameConfig.networkType) {
 					backText = FrontendString_Get(STR_RETURN_JOIN_GAME);
-#ifdef XWA_MODERN
-				} else if (XwaFamilyMissions_MissionLoaded() && (unsigned int)g_currentMissionId < 7u) {
-#else
 				} else if (g_frontendMissionLoaded && (unsigned int)g_currentMissionId < 7u) {
-#endif
 					backText = FrontendString_Get(STR_BACK_TO_FAMILY_TRANSPORT);
 				} else {
 					backText = FrontendString_Get(STR_BACK_TO_CONCOURSE);
 				}
+#endif
 #ifdef XWA_MODERN
 				if (XwaModalDialog_ConfirmClick(
 						XWA_CONFIRM_CLICK_LEAVE_JOINED_SETUP,

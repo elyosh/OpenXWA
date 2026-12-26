@@ -20,6 +20,7 @@
 #include "xwa/util/time.h"
 #include "xwa/util/win32.h"
 #include "xwa_runtime/compat/win32_api.h"
+#include "xwa_runtime/net/network_session.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,24 +55,6 @@ static int g_netMatchedSessionFound;
 static int g_netEnumSessionCapacity;
 // GLOBAL: XWA 0x782A08
 NetPlayerConnectionStats g_netPlayerConnectionStats[40];
-
-#ifndef XWA_MODERN
-typedef struct NetRosterPeerRecord {
-	int32_t directPlayId;
-	uint8_t prevRecvSeqChannelA;
-	uint8_t prevRecvSeqChannelB;
-	uint8_t recvSeqChannelA;
-	uint8_t recvSeqChannelB;
-} NetRosterPeerRecord;
-
-typedef struct NetRosterSyncPacket {
-	uint32_t packetType;
-	uint32_t unused;
-	uint32_t peerCount;
-	uint32_t hostTimestamp;
-	NetRosterPeerRecord peers[40];
-} NetRosterSyncPacket;
-#endif
 
 // FUNCTION: XWA 0x52C130
 int Net_PumpIncomingPackets(void) {
@@ -610,42 +593,19 @@ int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const cha
 							int isHost, const char* sessionName, NetworkTransportType networkType,
 							int waitForPlayerCount, int unusedA11, const char* connectionAddress,
 							const GUID* joinSessionInstanceGuid) {
+	/* The port can't wait inside a call. It connects over several frames instead
+	   (network_session.h). */
+	(void)appGuid;
+	(void)localPlayerInfo;
+	(void)localPlayerName;
+	(void)isHost;
+	(void)sessionName;
+	(void)networkType;
+	(void)waitForPlayerCount;
 	(void)unusedA11;
-	{
-		char displaySessionName[32];
-
-		(void)appGuid;
-		(void)connectionAddress;
-		(void)joinSessionInstanceGuid;
-		if (networkType == NET_TRANSPORT_TCPIP) {
-			strcpy(displaySessionName, "TCPIP game.");
-		} else if (networkType == NET_TRANSPORT_MODEM) {
-			strcpy(displaySessionName, "Dial a New Number.");
-		} else if (networkType == NET_TRANSPORT_SERIAL) {
-			strcpy(displaySessionName, "Direct serial game.");
-		} else if (sessionName[0] != '\0') {
-			strncpy(displaySessionName, sessionName, sizeof(displaySessionName));
-			displaySessionName[sizeof(displaySessionName) - 1] = '\0';
-		} else {
-			snprintf(displaySessionName, sizeof(displaySessionName), "%s's Game.", localPlayerName);
-		}
-
-		g_frontState.netIsHost = isHost;
-		(void)waitForPlayerCount;
-		memset(g_frontState.netPlayers, 0, sizeof(g_frontState.netPlayers));
-		strcpy(g_frontState.netSessionName, displaySessionName);
-		strncpy(g_frontState.netPlayers[0].playerName, localPlayerInfo,
-				sizeof(g_frontState.netPlayers[0].playerName));
-		g_frontState.netPlayers[0].playerName[sizeof(g_frontState.netPlayers[0].playerName) - 1] = '\0';
-		strncpy(g_frontState.netPlayers[0].sessionName, localPlayerName,
-				sizeof(g_frontState.netPlayers[0].sessionName));
-		g_frontState.netPlayers[0].sessionName[sizeof(g_frontState.netPlayers[0].sessionName) - 1] = '\0';
-		g_frontState.netPlayers[0].playerId = 1;
-		g_frontState.netRuntimeLocalPlayer = g_frontState.netPlayers[0];
-		g_frontState.netHostPlayerId = 1;
-		g_frontState.netPlayerCount = 1;
-		return 1;
-	}
+	(void)connectionAddress;
+	(void)joinSessionInstanceGuid;
+	return 0;
 }
 #else
 // FUNCTION: XWA 0x52B3A0
@@ -2321,13 +2281,7 @@ int Net_SendSequenceKeepalives(void) {
 }
 
 // FUNCTION: XWA 0x52BBE0
-void Net_ShutdownDirectPlaySession(void) {
-#ifdef XWA_MODERN
-	NetSession_Shutdown();
-#else
-	Net_ShutdownDirectPlaySessionEx(0, 1);
-#endif
-}
+void Net_ShutdownDirectPlaySession(void) { Net_ShutdownDirectPlaySessionEx(0, 1); }
 
 // FUNCTION: XWA 0x52BBF0
 void Net_ShutdownDirectPlaySessionNoJoinAbort(void) { Net_ShutdownDirectPlaySessionEx(0, 0); }
@@ -2339,6 +2293,8 @@ int Net_ShutdownDirectPlaySessionEx(int suppressRestart, int allowJoinAbortExit)
 #ifndef XWA_MODERN
 	uint32_t startTick;
 	void* process;
+#else
+	XwaNetworkSession_OnClose();
 #endif
 
 	wasBackBufferLocked = g_frontState.backBufferLocked;
@@ -2499,6 +2455,16 @@ int Net_CreateDirectPlayPlayer(const char* longPlayerInfo, const char* shortPlay
 	playerName.dwSize = sizeof(playerName);
 	playerName.lpszShortNameA = (char*)shortPlayerName;
 	playerName.lpszLongNameA = (char*)longPlayerInfo;
+#ifdef XWA_MODERN
+	/* The host creates the player, so the answer comes on a later frame. */
+	switch (g_frontState.netDirectPlay->lpVtbl->CreatePlayer(g_frontState.netDirectPlay, &playerId,
+															 &playerName, NULL, NULL, 0, 0)) {
+		case 0:
+			return playerId;
+		case DPERR_PENDING:
+			return XWA_NETWORK_PENDING;
+	}
+#endif
 	for (; attemptsLeft != 0; --attemptsLeft) {
 		if (g_frontState.netDirectPlay->lpVtbl->CreatePlayer(g_frontState.netDirectPlay, &playerId,
 															 &playerName, NULL, NULL, 0, 0) == 0) {
@@ -2532,13 +2498,7 @@ const GUID* Net_GetDirectPlayServiceProviderGuid(NetworkTransportType networkTyp
 }
 
 // FUNCTION: XWA 0x52BBD0
-void Net_ShutdownDirectPlaySessionForQuit(void) {
-#ifdef XWA_MODERN
-	Net_ShutdownDirectPlaySession();
-#else
-	Net_ShutdownDirectPlaySessionEx(1, 1);
-#endif
-}
+void Net_ShutdownDirectPlaySessionForQuit(void) { Net_ShutdownDirectPlaySessionEx(1, 1); }
 
 // FUNCTION: XWA 0x52DD80
 int Net_IsHost(void) { return g_frontState.netIsHost; }
@@ -2766,6 +2726,9 @@ void Net_HandleFrontendRosterPacket(int packetType, const void* packet) {
 					}
 				}
 			} else if (message[1] == DPPLAYERTYPE_PLAYER && message[2] == g_frontState.netHostPlayerId) {
+#ifdef XWA_MODERN
+				XwaNetworkSession_HostLost();
+#endif
 				reply[0] = NET_PACKET_HOST_CANCELLED;
 				Net_SendPacketAndFlush(g_frontState.netRuntimeLocalPlayer.playerId, reply, 4);
 			}
@@ -2779,6 +2742,13 @@ void Net_HandleFrontendRosterPacket(int packetType, const void* packet) {
 				for (playerIndex = 0; playerIndex < (unsigned int)g_frontState.netPlayerCount;
 					 ++playerIndex) {
 					if (g_frontState.netPlayers[playerIndex].playerId == (int)nameMessage->header.dpId) {
+#ifdef XWA_MODERN
+						/* The names come from another computer and may be too long. */
+						XwaNetworkSession_CopyPlayerNames(
+							nameMessage, g_frontState.netPlayers[playerIndex].sessionName, 13,
+							g_frontState.netPlayers[playerIndex].playerName, 13);
+						continue;
+#endif
 						strcpy(g_frontState.netPlayers[playerIndex].sessionName, nameMessage->names);
 						strcpy(g_frontState.netPlayers[playerIndex].playerName,
 							   &nameMessage
@@ -3683,13 +3653,13 @@ int Net_CompareSessionEnumEntriesByName(const NetSessionEnumEntry* lhs, const Ne
 // FUNCTION: XWA 0x52EFE0
 int Net_GetHostPlayerId(void) {
 #ifdef XWA_MODERN
-	/* TODO: The original returns g_frontState.netHostPlayerId. Check what the callers
-	   need without a network session before doing the same here: skirmish
-	   gives the first roster player ID 1 and doesn't set the host ID. */
-	return g_mpRoster[0].playerId;
-#else
-	return g_frontState.netHostPlayerId;
+	/* Without a network session, skirmish gives the first player ID 1 and
+	   doesn't set the host ID. */
+	if (g_frontState.netDirectPlay == NULL) {
+		return g_mpRoster[0].playerId;
+	}
 #endif
+	return g_frontState.netHostPlayerId;
 }
 
 // FUNCTION: XWA 0x52F170

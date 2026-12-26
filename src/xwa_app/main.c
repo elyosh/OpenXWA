@@ -669,6 +669,7 @@ int main(int argc, char** argv) {
 		host_config.input_options.mouse_sensitivity, host_config.input_options.mouse_invert_y ? "yes" : "no");
 
 	XwaPort_SetCommandLine(launch.game_command_line);
+	XwaPort_SetLobbyUrl(host_config.lobby_url);
 	XwaModernFlightTiming_Configure(host_config.flight_simulation_step_ticks);
 	XwaFilmState_Configure(selected_mod);
 	XwaFilmBenchmark_Configure(launch.play_film, launch.benchmark_out, launch.record_audio,

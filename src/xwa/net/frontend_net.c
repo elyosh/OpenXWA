@@ -34,6 +34,9 @@
 #include "xwa/util/memory.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/net/network_browser.h"
+#include "xwa_runtime/net/network_session.h"
+#include "xwa_runtime/net/network_task.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,7 +215,9 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 	int cursorY;
 	int packetType;
 	int clickedIndex;
+#ifndef XWA_MODERN
 	int hostPlayerId;
+#endif
 
 	g_unusedFrontendConcourseHostLatch = 0;
 	if (frameCounter == 0) {
@@ -222,6 +227,8 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 		DebugPrintf();
 #endif
 	}
+#ifndef XWA_MODERN
+	/* Only IPX has a list of games. The port has one for its TCP/IP games. */
 	if (g_gameConfig.networkType != NET_TRANSPORT_IPX) {
 		if (g_skipFrontendEntryMovie != 0) {
 			g_frontendMissionSessionMode = FRONTEND_MISSION_SESSION_NONE;
@@ -264,6 +271,7 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 		}
 		return FrontendNet_ConnectToSelectedGameScreen(frameCounter);
 	}
+#endif
 
 	if (frameCounter == 0) {
 		FrontendCursor_SetPos(415, 106);
@@ -333,10 +341,16 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 
 	FrontendDraw_RectAssign(&rect, 158, 52, 491, 68);
 	FrontendText_DrawCentered(12, g_frontendNetSelectedGameName, &rect, g_colorLightBlue);
+#ifdef XWA_MODERN
+	if (XwaNetworkBrowser_Update(frameCounter == 0)) {
+		FrontendNet_RefreshSessionList();
+	}
+#else
 	if (g_frontendLeftBarAnimState == 1 && g_frontendRightBarAnimState == 1 && frameCounter % 160 == 30 &&
 		g_frontendNetSelectedSessionIdx == -1) {
 		FrontendNet_RefreshSessionList();
 	}
+#endif
 	if (g_frontendNetSelectedSessionIdx != -1) {
 		while (1) {
 			packetType = FrontendNet_ProcessNetworkPackets();
@@ -491,12 +505,15 @@ int FrontendNet_JoinGameScreen(int frameCounter) {
 				strcpy(g_pilotData.multiplayerGameName,
 					   g_frontendNetSessionList[g_frontendNetSelectedSessionIdx].gameName);
 				g_missionSetupIsHost = 0;
+#ifndef XWA_MODERN
+				/* The port connects in the access screen, and asks to join then. */
 				hostPlayerId = Net_GetHostPlayerId();
 				g_frontendNetPacketScratch.packetType = NET_PACKET_JOIN_REQUEST;
 				*(uint32_t*)g_frontendNetPacketScratch.payload = FRONTEND_NET_VERSION;
 				memcpy(&g_frontendNetPacketScratch.payload[4], g_gameConfig.password,
 					   sizeof(g_gameConfig.password));
 				Net_SendPacketAndFlush(hostPlayerId, &g_frontendNetPacketScratch, 24);
+#endif
 				g_frontendNetJoinPendingTransition = FRONTEND_NET_JOIN_TRANSITION_ACCESS;
 				g_frontendLeftBarAnimState = 2;
 				g_frontendRightBarAnimState = 2;
@@ -518,8 +535,14 @@ int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
 	int packetType;
 	int retry;
 	int cancelPressed;
+#ifdef XWA_MODERN
+	int connected;
+#endif
 
 	if (frameCounter == 0) {
+#ifdef XWA_MODERN
+		XwaNetworkTask_BeginJoin(&g_frontendNetSessionList[g_frontendNetSelectedSessionIdx].sessionGuid);
+#endif
 		g_accessAlliancePendingTransition = ACCESS_ALLIANCE_TRANSITION_NONE;
 		g_frontendRightBarAnimState = 0;
 		FrontImage_SetSpriteFrame("rightbar1", 0);
@@ -560,16 +583,37 @@ int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
 
 	FrontendDraw_RectAssign(&rect, 65, 60, 575, 420);
 	FrontendText_DrawCentered(15, FrontendString_Get(STR_ACCESSING), &rect, g_colorLightBlue);
+#ifdef XWA_MODERN
+	connected = XwaNetworkTask_UpdateJoin();
+	if (connected == 0) {
+		g_skipFrontendEntryMovie = 1;
+		g_frontendRightBarAnimState = 2;
+		g_accessAlliancePendingTransition = ACCESS_ALLIANCE_TRANSITION_JOIN_GAME;
+		FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+	}
+	while (connected == 1) {
+#else
 	while (1) {
+#endif
 		packetType = FrontendNet_ProcessNetworkPackets();
 		if (packetType == NET_PACKET_NONE) {
 			break;
 		}
+#ifdef XWA_MODERN
+		/* Only the host can admit or refuse the player. */
+		if (g_frontendNetPacketSenderPlayerId != Net_GetHostPlayerId()) {
+			continue;
+		}
+#endif
 		if (packetType == NET_PACKET_GAME_FULL || packetType == NET_PACKET_VERSION_MISMATCH ||
 			packetType == NET_PACKET_PASSWORD_REQUIRED || packetType == NET_PACKET_ROSTER_LOCKED ||
 			packetType == NET_PACKET_HOST_CANCELLED || packetType == NET_PACKET_FRONTEND_GAME_STARTED ||
 			packetType == NET_PACKET_STATE_ENTER_BRIEFING) {
+#ifdef XWA_MODERN
+			XwaNetworkSession_Reject();
+#else
 			Net_ShutdownDirectPlaySessionNoJoinAbort();
+#endif
 			retry = 0;
 			switch (packetType) {
 				case NET_PACKET_GAME_FULL:
@@ -583,6 +627,11 @@ int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
 													 FrontendString_Get(STR_WRONG_VERSION3), NULL, NULL);
 					break;
 				case NET_PACKET_PASSWORD_REQUIRED:
+#ifdef XWA_MODERN
+					/* The player types it over several frames. */
+					XwaNetworkTask_AskPassword();
+					return 0;
+#endif
 					if (FrontendDialog_EditLabeledText(FrontendString_Get(STR_WRONG_PASSWORD1),
 													   g_gameConfig.password, sizeof(g_gameConfig.password),
 													   NULL, FrontendString_Get(STR_OKAY),
@@ -631,10 +680,12 @@ int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
 												  63);
 					}
 				}
+#ifndef XWA_MODERN
 			} else if (g_gameConfig.networkType != NET_TRANSPORT_IPX) {
 				g_frontendRightBarAnimState = 2;
 				g_accessAlliancePendingTransition = ACCESS_ALLIANCE_TRANSITION_MULTIPLAYER_SETUP;
 				FrontendSound_PlayUISound("panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume, 63);
+#endif
 			} else {
 				g_skipFrontendEntryMovie = 1;
 				g_frontendRightBarAnimState = 2;
@@ -664,7 +715,12 @@ int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
 			&rect, "back", "back", (void*)FrontendString_Get(STR_CANCEL), g_colorPaleBlue, g_colorLightBlue,
 			8, "buttonsound");
 	}
+#ifdef XWA_MODERN
+	/* The connection has its own time limit. */
+	if (cancelPressed) {
+#else
 	if (cancelPressed || frameCounter == 480) {
+#endif
 		Net_ShutdownDirectPlaySessionNoJoinAbort();
 		g_skipFrontendEntryMovie = 1;
 		g_frontendRightBarAnimState = 2;
@@ -809,6 +865,9 @@ int FrontendNet_HostGameScreen(int frameCounter) {
 	char localPlayerInfo[2];
 	NetSerialPortSettings serialSettings;
 	FrontendRect rect;
+#ifdef XWA_MODERN
+	int connected;
+#endif
 
 	if (frameCounter == 0) {
 		g_unusedFrontendConcourseHostLatch = 1;
@@ -842,6 +901,12 @@ int FrontendNet_HostGameScreen(int frameCounter) {
 		}
 		FrontendDisplay_DisableOffscreenRestore();
 	} else {
+#ifdef XWA_MODERN
+		connected = XwaNetworkTask_Host();
+		if (connected == XWA_NETWORK_PENDING) {
+			return 0;
+		}
+#endif
 		switch (g_gameConfig.networkType) {
 			case NET_TRANSPORT_TCPIP:
 				break;
@@ -906,10 +971,14 @@ int FrontendNet_HostGameScreen(int frameCounter) {
 
 		localPlayerInfo[0] = (char)(g_pilotData.pilotRating + 1);
 		localPlayerInfo[1] = '\0';
+#ifdef XWA_MODERN
+		if (!connected) {
+#else
 		if (!Net_StartNetworkSession(g_frontendNetXwaDirectPlayAppGuid, localPlayerInfo, g_pilotData.name,
 									 g_missionSetupIsHost, g_pilotData.multiplayerGameName,
 									 (NetworkTransportType)g_gameConfig.networkType, 0, 0,
 									 g_frontendScratchBuffer, NULL)) {
+#endif
 			FrontendDisplay_UnlockBackBuffer();
 			FrontendCursor_HideOsCursor();
 			g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
@@ -1349,6 +1418,15 @@ int FrontendNet_ProcessNetworkPackets(void) {
 			}
 			break;
 		case NET_PACKET_PLAYER_ADMITTED:
+#ifdef XWA_MODERN
+			/* Only the host admits players. */
+			if (packetSize < 8 || senderPlayerId != Net_GetHostPlayerId() ||
+				(XwaNetworkSession_GetStatus().state == XWA_NETWORK_SESSION_ADMISSION &&
+				 !XwaNetworkSession_Admission(senderPlayerId, payload[0]))) {
+				packetType = NET_PACKET_NONE;
+				break;
+			}
+#endif
 			for (rosterIndex = 0; rosterIndex < 8; ++rosterIndex) {
 				if (g_mpRoster[rosterIndex].playerId != 0 &&
 					g_mpRoster[rosterIndex].playerId == Net_GetLocalPlayerId()) {
@@ -2045,6 +2123,18 @@ int FrontendNet_MakeSessionGuidKey(NetSessionGuid sessionGuid) {
 
 // FUNCTION: XWA 0x570700
 int FrontendNet_RefreshSessionList(void) {
+#ifdef XWA_MODERN
+	/* The lobby server gives the complete list, with the details of each game. */
+	g_frontendNetSessionCount =
+		XwaNetworkBrowser_ReadList(g_frontendNetSessionList, 32, &g_frontendNetSelectedSessionIdx);
+	if (g_frontendNetSelectedSessionIdx != -1) {
+		FrontendNet_ProbeSessionByIndex(g_frontendNetSelectedSessionIdx);
+	} else {
+		memset(g_frontendNetSelectedGameName, 0, sizeof(g_frontendNetSelectedGameName));
+		memset(g_briefingText, 0, 0x1000);
+	}
+	return g_frontendNetSessionCount;
+#else
 	NetSessionEnumEntry foundSessions[32];
 	unsigned int foundCount;
 	unsigned int foundIndex;
@@ -2120,6 +2210,7 @@ int FrontendNet_RefreshSessionList(void) {
 	}
 	FrontendNet_SortSessions();
 	return g_frontendNetSessionCount;
+#endif
 }
 
 // FUNCTION: XWA 0x570A70
@@ -2174,6 +2265,10 @@ int FrontendNet_SortSessions(void) {
 
 // FUNCTION: XWA 0x570C20
 int FrontendNet_ProbeAllSessions(void) {
+#ifdef XWA_MODERN
+	XwaNetworkBrowser_Refresh();
+	return g_frontendNetSessionCount;
+#else
 	int sessionIndex;
 
 	g_frontendNetSelectedSessionIdx = -1;
@@ -2188,10 +2283,16 @@ int FrontendNet_ProbeAllSessions(void) {
 	Net_ShutdownDirectPlaySession();
 	FrontendNet_SortSessions();
 	return g_frontendNetSessionCount;
+#endif
 }
 
 // FUNCTION: XWA 0x570C90
 int FrontendNet_ProbeSessionByIndex(int sessionIdx) {
+#ifdef XWA_MODERN
+	/* The port shows what the lobby server knows. The Join button connects. */
+	strcpy(g_frontendNetSelectedGameName, g_frontendNetSessionList[sessionIdx].gameName);
+	return XwaNetworkBrowser_ShowGame(&g_frontendNetSessionList[sessionIdx].sessionGuid);
+#else
 	uint16_t port;
 	char localPlayerInfo[2];
 	NetSerialPortSettings serialSettings;
@@ -2320,6 +2421,7 @@ answered:
 		g_frontendNetSessionList[sessionIdx].queryState = 0;
 	}
 	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x57E850

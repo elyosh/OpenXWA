@@ -33,6 +33,23 @@ typedef struct NetPlayerNameMessage {
 	char names[512 - sizeof(DPMSG_SETPLAYERORGROUPNAME)];
 } NetPlayerNameMessage;
 
+/* The first packet that the host sends to a new player: the state of the reliable queue for each player. */
+typedef struct NetRosterPeerRecord {
+	int32_t directPlayId;
+	uint8_t prevRecvSeqChannelA;
+	uint8_t prevRecvSeqChannelB;
+	uint8_t recvSeqChannelA;
+	uint8_t recvSeqChannelB;
+} NetRosterPeerRecord;
+
+typedef struct NetRosterSyncPacket {
+	uint32_t packetType;
+	uint32_t unused;
+	uint32_t peerCount;
+	uint32_t hostTimestamp;
+	NetRosterPeerRecord peers[40];
+} NetRosterSyncPacket;
+
 typedef char xwa_net_player_info_size[(sizeof(NetPlayerInfo) == 0x28) ? 1 : -1];
 typedef char xwa_net_player_connection_stats_size[(sizeof(NetPlayerConnectionStats) == 0x18) ? 1 : -1];
 

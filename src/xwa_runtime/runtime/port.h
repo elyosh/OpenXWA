@@ -71,6 +71,10 @@ int XwaPort_UpdateAvailable(void);
  * XwaPort_Init. */
 void XwaPort_SetModName(const char* name);
 const char* XwaPort_ModName(void);
+/* The host sets the address of the lobby server, which lists the multiplayer
+ * games. It can be called before XwaPort_Init. */
+void XwaPort_SetLobbyUrl(const char* url);
+const char* XwaPort_LobbyUrl(void);
 /* Whether the game is in a network session, where the other players don't
  * wait. */
 int XwaPort_InNetworkSession(void);

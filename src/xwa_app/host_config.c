@@ -337,6 +337,26 @@ static int host_config_option_sections(const AeronConfigFile* config, int requir
 	return 1;
 }
 
+static int host_config_lobby_url(const AeronConfigFile* config, int required, XwaHostConfig* out, char* error,
+								 size_t error_size) {
+	const char* key = "network.lobby_url";
+	const AeronConfigNode* node = AeronConfigFile_GetNode(config, key);
+	if (!node) {
+		if (required) {
+			return host_config_error(error, error_size, "missing required remaster/config.yaml setting '%s'",
+									 key);
+		}
+		return 1;
+	}
+	const char* url = AeronConfigNode_String(node, NULL);
+	if (!url || !url[0] || strlen(url) >= sizeof out->lobby_url) {
+		return host_config_error(error, error_size, "invalid 'network.lobby_url': expected %s",
+								 "a non-empty address shorter than 512 bytes");
+	}
+	snprintf(out->lobby_url, sizeof out->lobby_url, "%s", url);
+	return 1;
+}
+
 static int host_config_remaster_options(const AeronConfigFile* config, int required, XwaHostConfig* out,
 										char* error, size_t error_size) {
 	return host_config_model_smoothing(config, required, &out->model_smooth_angle_degrees, error,
@@ -351,6 +371,7 @@ static int host_config_remaster_options(const AeronConfigFile* config, int requi
 		   host_config_prefer_original(config, required, "assets.prefer_original_movies",
 									   &out->prefer_original_movies, error, error_size) &&
 		   host_config_environment_maps(config, required, out, error, error_size) &&
+		   host_config_lobby_url(config, required, out, error, error_size) &&
 		   host_config_sun_max_radiance(config, required, &out->environment_maps_sun_max_radiance, error,
 										error_size) &&
 		   host_config_captured_lighting(config, required, out, error, error_size);
@@ -1102,6 +1123,7 @@ int XwaHostConfig_Load(AeronVfs* vfs, XwaHostConfig* out, char* error, size_t er
 		const AeronConfigNode* environment_maps = AeronConfigFile_GetNode(config, "environment_maps");
 		const AeronConfigNode* video = AeronConfigFile_GetNode(config, "video");
 		const AeronConfigNode* input = AeronConfigFile_GetNode(config, "input");
+		const AeronConfigNode* network = AeronConfigFile_GetNode(config, "network");
 		if (!XwaInstallPaths_CheckVersion(config, path, error, error_size)) {
 			AeronConfigFile_Destroy(config);
 			return 0;
@@ -1125,6 +1147,10 @@ int XwaHostConfig_Load(AeronVfs* vfs, XwaHostConfig* out, char* error, size_t er
 		if (input && AeronConfigNode_Type(input) != AERON_CONFIG_MAP) {
 			AeronConfigFile_Destroy(config);
 			return host_config_error(error, error_size, "'input' must be a mapping in %s", path);
+		}
+		if (network && AeronConfigNode_Type(network) != AERON_CONFIG_MAP) {
+			AeronConfigFile_Destroy(config);
+			return host_config_error(error, error_size, "'network' must be a mapping in %s", path);
 		}
 	}
 	if (!host_config_upgrade_input(config, &out->input_upgraded, error, error_size)) {

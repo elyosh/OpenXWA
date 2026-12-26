@@ -8,6 +8,7 @@ extern "C" {
 extern int g_frontDialogSavedMouseX;
 extern int g_frontDialogSavedMouseY;
 extern int g_frontDialogEditMaxChars;
+extern int g_frontDialogLabeledEditMaxChars;
 extern char g_frontDialogCancelLabel[128];
 extern char g_frontDialogOkayLabel[128];
 extern char g_frontDialogText0[256];

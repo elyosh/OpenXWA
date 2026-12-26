@@ -2,6 +2,7 @@
 
 #include "aeron/aeron.h"
 #include "aeron/compat/ddraw.h"
+#include "aeron/compat/dplay_directory.h"
 #include "aeron/compat/host.h"
 #include "aeron/time.h"
 #include "aeron/vfs.h"
@@ -79,6 +80,7 @@
 #include "xwa_runtime/models/warhead_lock.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/render/render_device.h"
 #include "xwa_runtime/runtime/fatal_error.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
@@ -360,6 +362,14 @@ void XwaPort_SetModName(const char* name) {
 
 const char* XwaPort_ModName(void) { return g_xwaPortModName; }
 
+static char g_xwaPortLobbyUrl[AERON_DPLAY_DIRECTORY_URL_CAPACITY];
+
+void XwaPort_SetLobbyUrl(const char* url) {
+	snprintf(g_xwaPortLobbyUrl, sizeof g_xwaPortLobbyUrl, "%s", url ? url : "");
+}
+
+const char* XwaPort_LobbyUrl(void) { return g_xwaPortLobbyUrl; }
+
 int XwaPort_InNetworkSession(void) {
 	return g_frontState.netDirectPlay != NULL ||
 		   g_frontendMissionSessionMode == FRONTEND_MISSION_SESSION_NET_CLIENT ||
@@ -416,6 +426,12 @@ static void XwaPort_ReinitializeJoysticks(void) {
 	g_joystickActive = 0;
 	g_joyDeviceIndex = 0;
 	Joystick_InitDevices();
+}
+
+/* A session, or a connection that is being made, breaks when the frontend
+ * waits for the window to get the focus back. */
+static int XwaPort_NetworkRequiresProgress(void) {
+	return AeronDplay_IsActive() || XwaNetworkSession_IsConnecting();
 }
 
 static void XwaPort_TickBody(int32_t delta_us) {
@@ -582,7 +598,7 @@ static void XwaPort_TickBody(int32_t delta_us) {
 	g_xwaPortMouseCaptureSuspended = 0;
 	input = Aeron_InputSnapshot();
 	XwaInputBridge_UpdateFrontend(input);
-	if (input != 0 && !input->has_focus && g_xwaPortEverHadFocus) {
+	if (input != 0 && !input->has_focus && g_xwaPortEverHadFocus && !XwaPort_NetworkRequiresProgress()) {
 		g_xwaPortHadFocus = 0;
 		XwaFrontendTask_Pause();
 		XwaSnapshot_Commit();
@@ -603,11 +619,13 @@ static void XwaPort_TickBody(int32_t delta_us) {
 }
 
 void XwaPort_Tick(int32_t delta_us) {
+	AeronDplay_Update();
 	XwaMovieTask_ReapFinished();
 	/* The last tick's frame has been drawn, so videos closed during it can be freed. */
 	XwaFrontendVideo_StartTick();
 	const int movieTick = XwaMovieTask_IsActive();
 	XwaPort_TickBody(delta_us);
+	XwaNetworkSession_Service();
 	if (movieTick || XwaMovieTask_IsActive()) {
 		return;
 	}
@@ -624,6 +642,8 @@ void XwaPort_Tick(int32_t delta_us) {
 }
 
 void XwaPort_PausedFrame(void) {
+	AeronDplay_Update();
+	XwaNetworkSession_Service();
 	XwaPort_ApplyClassicFlightRenderingPolicy();
 	if (XwaFlightTask_IsActive()) {
 		AeronCompat_Update(1);
@@ -648,6 +668,9 @@ void XwaPort_Shutdown(void) {
 		XwaFlightTask_Shutdown();
 	}
 	XwaMovieTask_Shutdown();
+	Net_ShutdownDirectPlaySessionForQuit();
+	AeronDplay_Shutdown();
+	XwaNetworkSession_Shutdown();
 	/* As the original does when it quits (Frontend_SavePersistentState), but
 	   only once a pilot is loaded: before that, config.cfg may not be read
 	   yet, and writing it would lose the player's settings. */
@@ -695,7 +718,7 @@ int XwaPort_GetExitCode(void) {
 	return XwaFilmBenchmark_ExitCode();
 }
 
-uint64_t XwaPort_NextWakeDelayUs(void) {
+static uint64_t XwaPort_NextTaskDelayUs(void) {
 	if (XwaMovieTask_IsActive()) {
 		return XwaMovieTask_NextWakeDelayUs();
 	}
@@ -711,4 +734,10 @@ uint64_t XwaPort_NextWakeDelayUs(void) {
 	}
 
 	return XwaFrontendTask_NextWakeDelayUs();
+}
+
+uint64_t XwaPort_NextWakeDelayUs(void) {
+	const uint64_t task = XwaPort_NextTaskDelayUs();
+	const uint64_t network = AeronDplay_NextWakeDelayUs();
+	return network < task ? network : task;
 }

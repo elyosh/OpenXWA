@@ -1102,3 +1102,7 @@ mod_import:
   # corrections there, the importer computes them on this computer. Leave the
   # address empty to turn the download off.
   restored_textures_url: "https://aeron.totallyopen.org/openxwa/assets/textures/"
+network:
+  # Multiplayer games are listed on this lobby server. The players then connect
+  # to each other directly, or through a relay when that isn't possible.
+  lobby_url: "https://aeron.rgb-labs.io"

@@ -299,6 +299,8 @@ RUN mkdir -p /build/package/openxwa-linux-x86_64/licenses \
         /build/package/openxwa-linux-x86_64/licenses/Dear-ImGui.txt \
     && cp /src/aeron/third_party/slhdsa-c/LICENSE \
         /build/package/openxwa-linux-x86_64/licenses/slhdsa-c.txt \
+    && cp /src/aeron/third_party/libjuice/LICENSE \
+        /build/package/openxwa-linux-x86_64/licenses/libjuice.txt \
     && cp -L /opt/xwa-linux/lib/libSDL3.so.0 \
         /build/package/openxwa-linux-x86_64/lib/ \
     && cp -L /opt/xwa-linux/lib/libavcodec.so.62 \

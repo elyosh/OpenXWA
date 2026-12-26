@@ -36,7 +36,7 @@ char g_frontDialogCancelLabel[128];
 // GLOBAL: XWA 0x783660
 int g_frontDialogPanelColor;
 // GLOBAL: XWA 0x783448
-static int g_frontDialogLabeledEditMaxChars;
+int g_frontDialogLabeledEditMaxChars;
 // GLOBAL: XWA 0x783450
 char g_frontDialogOkayLabel[128];
 // GLOBAL: XWA 0x7834D0
@@ -579,7 +579,8 @@ int FrontendDialog_NetworkAbortErrorCallback(int frameState) {
 int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int maxChars,
 								   const char* promptText, const char* okayLabel, const char* cancelLabel) {
 #ifdef XWA_MODERN
-	/* The port can't wait for the answer inside this call. */
+	/* The port can't wait for the answer inside this call. It uses
+	   XwaModalDialog_BeginLabeledText (modal_dialogs.h). */
 	(void)titleText;
 	(void)inOutText;
 	(void)maxChars;

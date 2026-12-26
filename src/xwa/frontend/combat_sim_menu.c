@@ -408,14 +408,20 @@ int MultiplayerSetup_Update(int frameCounter) {
 	FrontendRect textRect;
 	int mouseX;
 	int mouseY;
+#ifndef XWA_MODERN
 	int x;
+#endif
 	int y;
 	int i;
 	int textWidth;
+#ifndef XWA_MODERN
 	int textColor;
+#endif
 	int pressed;
 	int result;
+#ifndef XWA_MODERN
 	uint8_t predictionRate;
+#endif
 	NetModemDeviceList* modems;
 #ifdef XWA_MODERN
 	static int entryMoviePending;
@@ -429,6 +435,10 @@ int MultiplayerSetup_Update(int frameCounter) {
 			return 0;
 		}
 		entryMoviePending = 0;
+		/* The only transport of the port. asyncFlag is the Internet setting,
+		   which shows the connection statistics. */
+		g_gameConfig.networkType = NET_TRANSPORT_TCPIP;
+		g_gameConfig.asyncFlag = 1;
 #else
 	if (frameCounter == 0) {
 		if (!g_skipFrontendEntryMovie) {
@@ -522,15 +532,22 @@ int MultiplayerSetup_Update(int frameCounter) {
 					FrontendSound_PlayUISound("settingsound", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume,
 											  63);
 				}
+#ifdef XWA_MODERN
+				/* The list of games needs no address, so it opens at once. */
+				g_multiplayerSetupPendingTransition = MULTIPLAYER_SETUP_PENDING_JOIN;
+				g_frontendRightBarAnimState = 2;
+#else
 				g_missionSetupActivePanel = MISSION_SETUP_PANEL_TEAM_ASSIGNMENT;
 				g_frontendSetupNeedsBaseRedraw = 1;
 				g_frontendRightBarAnimState = 4;
+#endif
 			}
 		} else {
 			FrontendDraw_RectAssign(&textRect, 360, 90, 550, 110);
 			FrontendText_DrawCentered(12, FrontendString_Get(STR_JOIN_GAME), &textRect, g_colorPaleBlue);
 		}
 
+#ifndef XWA_MODERN
 		FrontImage_GetResourceRect("igz", &rect);
 		x = 320 - ((rect.right - rect.left + 1) >> 1);
 		FrontendDraw_RectOffsetXY(&rect, x, 340);
@@ -555,6 +572,7 @@ int MultiplayerSetup_Update(int frameCounter) {
 									  g_colorPaleBlue);
 		}
 		FrontImage_DrawSprite("igz", x, 360);
+#endif
 
 		MultiplayerSetup_AnimateRightBar();
 		if (g_frontendRightBarAnimState == 1) {
@@ -771,6 +789,7 @@ int MultiplayerSetup_Update(int frameCounter) {
 				g_activeTextFieldId = 0;
 			}
 
+#ifndef XWA_MODERN
 			textWidth = FrontendText_MeasureWidth(FrontendString_Get(STR_NETWORK_MODEL), 12);
 			FrontendText_Draw(12, FrontendString_Get(STR_NETWORK_MODEL), 410, 280, g_colorLightBlue);
 			if (FrontendButton_DrawMenuButton(textWidth + 420, 280,
@@ -792,8 +811,10 @@ int MultiplayerSetup_Update(int frameCounter) {
 				predictionRate ^= 1;
 			}
 			g_gameConfig.serverUpdateRate = (predictionRate + 3) * 2;
+#endif
 		}
 
+#ifndef XWA_MODERN
 		FrontendDraw_RectAssign(&rect, 120, 351, 219, 425);
 		FrontendDraw_RectCopy(&textRect, &rect);
 		FrontendDraw_RectClipToBounds(&textRect);
@@ -881,6 +902,7 @@ int MultiplayerSetup_Update(int frameCounter) {
 				g_frontendSetupNeedsBaseRedraw = 1;
 			}
 		}
+#endif
 
 		MultiplayerSetup_AnimateRightBar();
 		if (g_frontendRightBarAnimState == 1) {
@@ -928,7 +950,9 @@ int MultiplayerSetup_DrawBaseScreen(void) {
 		FrontendDisplay_UnlockOffscreenSurface(1);
 	} else {
 		FrontImage_DrawSpriteOpaque("background", 0, 0);
+#ifndef XWA_MODERN
 		FrontImage_DrawSprite("settingbar", 57, 348);
+#endif
 		switch (g_gameConfig.networkType) {
 			case NET_TRANSPORT_IPX:
 				FrontImage_GetResourceRect("ipxbmp", &rect);
@@ -960,7 +984,9 @@ int MultiplayerSetup_DrawBaseScreen(void) {
 		}
 		FrontendDisplay_LockOffscreenSurface();
 		FrontImage_DrawSpriteOpaque("background", 0, 0);
+#ifndef XWA_MODERN
 		FrontImage_DrawSprite("settingbar", 57, 348);
+#endif
 		switch (g_gameConfig.networkType) {
 			case NET_TRANSPORT_IPX:
 				FrontImage_GetResourceRect("ipxbmp", &rect);

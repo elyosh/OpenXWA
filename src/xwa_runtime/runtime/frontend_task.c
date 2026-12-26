@@ -21,7 +21,9 @@
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/config/game_config_load.h"
+#include "xwa_runtime/frontend/modal_dialogs.h"
 #include "xwa_runtime/frontend/modal_screen.h"
+#include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/render/render_state_presets.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/timing/host_clock.h"
@@ -223,7 +225,10 @@ void XwaFrontendTask_Pause(void) {
 void XwaFrontendTask_ServiceFrameSystems(void) {
 	Joystick_UpdateState(0);
 	Joystick_UpdateState(1);
-	Net_PumpIncomingPackets();
+	/* While it connects, the session reads the packets itself. */
+	if (!XwaNetworkSession_IsConnecting()) {
+		Net_PumpIncomingPackets();
+	}
 	Music_Update();
 }
 
@@ -262,6 +267,7 @@ void XwaFrontendTask_Tick(void) {
 		if (result == 1 || result == 2) {
 			g_xwaFrontendShouldQuit = 1;
 		}
+		XwaModalDialog_OpenMessage();
 	}
 
 	/* Draw-then-present, matching the original RunMainLoop @0x53E760: the frame

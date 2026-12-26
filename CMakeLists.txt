@@ -60,6 +60,9 @@ set(AERON_BUILD_TOOLS ${XWA_BUILD_TOOLS})
 set(AERON_ENABLE_VIDEO ON)
 set(AERON_HOST_TOOLS_ONLY OFF)
 set(AERON_ENABLE_COMPAT ON)
+# DirectPlay for the multiplayer games. The list of games comes from a lobby
+# server.
+set(AERON_ENABLE_DPLAY ON)
 # The updater downloads new builds, and the mod importer downloads the
 # models' baked light and texture corrections (tools/mod_importer/download.c).
 set(AERON_ENABLE_HTTP ON)
@@ -353,6 +356,10 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/render/hud_target_marker.c
     src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
+    src/xwa_runtime/net/network_browser.c
+    src/xwa_runtime/net/network_metadata.c
+    src/xwa_runtime/net/network_session.c
+    src/xwa_runtime/net/network_task.c
     src/xwa_runtime/runtime/flight_pause_task.c
     src/xwa_runtime/runtime/flight_dialogs.c
     src/xwa_runtime/runtime/flight_modal.c
