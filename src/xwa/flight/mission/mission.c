@@ -10030,8 +10030,8 @@ int Mission_ComputeCraftLoadoutPointValue(int craftType, int warheadType, int be
 			}
 		}
 
-		loadoutPointValue = g_beamTypePointValue[beamType] +
-							g_countermeasureTypePointValue[countermeasureType] + loadoutPointValue;
+		loadoutPointValue +=
+			g_countermeasureTypePointValue[countermeasureType] + g_beamTypePointValue[beamType];
 	} else {
 		if ((objType < OBJ_CommSat1 || objType > OBJ_CommSat3) &&
 			(objType < OBJ_Probe || objType > OBJ_NavBuoy3))
