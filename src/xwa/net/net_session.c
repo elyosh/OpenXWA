@@ -12,18 +12,6 @@
 
 #include <string.h>
 
-#pragma pack(push, 1)
-/* A packet that is sent again because a peer missed it. */
-typedef struct NetSessionSequencedWirePacket {
-	uint16_t header;
-	uint8_t packetClass;
-	uint16_t payloadSize;
-	uint8_t payload[1019];
-} NetSessionSequencedWirePacket;
-#pragma pack(pop)
-
-typedef char net_session_sequenced_wire_packet_size[(sizeof(NetSessionSequencedWirePacket) == 1024) ? 1 : -1];
-
 // GLOBAL: XWA 0x9AFEE0
 NetSessionState g_netSession;
 // GLOBAL: XWA 0x718290

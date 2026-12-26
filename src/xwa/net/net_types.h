@@ -69,6 +69,16 @@ typedef struct NetSessionWirePacket {
 	uint8_t payload[1020];
 } NetSessionWirePacket;
 
+#pragma pack(push, 1)
+/* A packet that is sent again because a peer missed it. */
+typedef struct NetSessionSequencedWirePacket {
+	uint16_t header;
+	uint8_t packetClass;
+	uint16_t payloadSize;
+	uint8_t payload[1019];
+} NetSessionSequencedWirePacket;
+#pragma pack(pop)
+
 typedef struct NetReliablePeerSlot {
 	int32_t directPlayId;
 	int32_t prevRecvSeqDefault;
@@ -94,6 +104,8 @@ typedef char xwa_net_serial_port_settings_size[(sizeof(NetSerialPortSettings) ==
 typedef char xwa_net_pending_payload_size[(sizeof(NetPendingPayload) == 0x208) ? 1 : -1];
 typedef char xwa_net_queued_packet_size[(sizeof(NetQueuedPacket) == 0x210) ? 1 : -1];
 typedef char xwa_net_session_wire_packet_size[(sizeof(NetSessionWirePacket) == 1024) ? 1 : -1];
+typedef char
+	xwa_net_session_sequenced_wire_packet_size[(sizeof(NetSessionSequencedWirePacket) == 1024) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_size[(sizeof(NetReliablePeerSlot) == 0x238) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_packet_drop_count_offset
 	[(offsetof(NetReliablePeerSlot, packetDropCount) == 0x22C) ? 1 : -1];

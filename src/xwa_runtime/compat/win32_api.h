@@ -152,6 +152,7 @@ __declspec(dllimport) int __stdcall DeleteObject(void* object);
 __declspec(dllimport) int __stdcall DispatchMessageA(const MSG* message);
 __declspec(dllimport) int __stdcall DrawTextA(void* hdc, const char* text, int count, RECT* rect,
 											  unsigned int format);
+__declspec(dllimport) void __stdcall ExitProcess(unsigned int exitCode);
 __declspec(dllimport) int __stdcall ExtTextOutA(void* hdc, int x, int y, unsigned int options,
 												const RECT* rect, const char* text, unsigned int count,
 												const int* dx);
@@ -159,6 +160,7 @@ __declspec(dllimport) int __stdcall FindClose(void* findHandle);
 __declspec(dllimport) void* __stdcall FindFirstFileA(const char* fileName, WIN32_FIND_DATAA* findData);
 __declspec(dllimport) int __stdcall FindNextFileA(void* findHandle, WIN32_FIND_DATAA* findData);
 __declspec(dllimport) short __stdcall GetAsyncKeyState(int virtualKey);
+__declspec(dllimport) void* __stdcall GetCurrentProcess(void);
 __declspec(dllimport) void* __stdcall GetDC(void* hwnd);
 __declspec(dllimport) unsigned int __stdcall GetDriveTypeA(const char* rootPath);
 __declspec(dllimport) void* __stdcall GetForegroundWindow(void);
@@ -195,7 +197,9 @@ __declspec(dllimport) int __stdcall SetMapMode(void* hdc, int mode);
 __declspec(dllimport) int __stdcall SetRect(RECT* rect, int left, int top, int right, int bottom);
 __declspec(dllimport) int __stdcall SetTextCharacterExtra(void* hdc, int extra);
 __declspec(dllimport) int __stdcall SetTextColor(void* hdc, unsigned int color);
+__declspec(dllimport) int __stdcall SetWindowTextA(void* hwnd, const char* text);
 __declspec(dllimport) int __stdcall ShowCursor(int show);
+__declspec(dllimport) int __stdcall TerminateProcess(void* process, unsigned int exitCode);
 __declspec(dllimport) int __stdcall TranslateMessage(const MSG* message);
 __declspec(dllimport) int __stdcall VirtualProtect(void* address, unsigned int size, unsigned int newProtect,
 												   uint32_t* oldProtect);

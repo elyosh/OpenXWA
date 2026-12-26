@@ -27,6 +27,12 @@ typedef struct NetPlayerConnectionStats {
 	uint32_t latencySampleCount;
 } NetPlayerConnectionStats;
 
+/* DirectPlay's message for a name change. The two names follow the structure, the short one first. */
+typedef struct NetPlayerNameMessage {
+	DPMSG_SETPLAYERORGROUPNAME header;
+	char names[512 - sizeof(DPMSG_SETPLAYERORGROUPNAME)];
+} NetPlayerNameMessage;
+
 typedef char xwa_net_player_info_size[(sizeof(NetPlayerInfo) == 0x28) ? 1 : -1];
 typedef char xwa_net_player_connection_stats_size[(sizeof(NetPlayerConnectionStats) == 0x18) ? 1 : -1];
 

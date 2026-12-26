@@ -3,26 +3,33 @@
 #include "xwa/net/net.h"
 #include "aeron/byte_order.h"
 
+#include "xwa/assets/ui_string.h"
+#include "xwa/audio/cd_audio.h"
 #include "xwa/audio/music.h"
+#include "xwa/frontend/frontend_dialog.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
+#include "xwa/frontend/frontend_escape.h"
 #include "xwa/frontend/frontend_resources.h"
+#include "xwa/frontend/frontend_sound.h"
 #include "xwa/frontend/frontend_state.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/net/frontend_net.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
+#include "xwa/util/win32.h"
 #include "xwa_runtime/compat/win32_api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+// GLOBAL: XWA 0x7829D8
+int g_netActiveTransportType;
 #ifndef XWA_MODERN
 // GLOBAL: XWA 0x7829D0
 static uint8_t g_netSavedEnableAutoDialValue[5];
-// GLOBAL: XWA 0x7829D8
-int g_netActiveTransportType;
 // GLOBAL: XWA 0x7829DC
 int g_netSessionStartContinue;
 // GLOBAL: XWA 0x782DD4
@@ -68,15 +75,520 @@ typedef struct NetRosterSyncPacket {
 
 // FUNCTION: XWA 0x52C130
 int Net_PumpIncomingPackets(void) {
-	/*
-	 * Original 0x52C130 pumps IDirectPlay4::Receive, decodes the compact
-	 * reliable-packet stream, and queues packets into g_netSessionRecvQueue.
-	 * DirectPlay is a legacy platform boundary in the port; local delivery is
-	 * handled by NetSession_SendPacket and related helpers instead.
-	 *
-	 * TODO: Replace this boundary stub with Aeron-backed network ingress when
-	 * multiplayer transport is implemented.
-	 */
+	int wasBackBufferLocked;
+	int fromId;
+	int toId;
+	uint32_t wireSize;
+	uint32_t response[6];
+	NetSessionWirePacket wire;
+
+	wasBackBufferLocked = g_frontState.backBufferLocked;
+	FrontendDisplay_UnlockBackBuffer();
+	if (g_frontState.netDirectPlay != NULL) {
+		Net_SendSequenceKeepalives();
+		Net_UpdateKeepaliveSequences();
+		while (1) {
+			unsigned int packetType;
+			unsigned int peerSlot;
+			int sequence;
+			int isChannelA;
+			int isChannelB;
+			int hasSizeTrailer;
+			uint8_t* payload;
+			unsigned int payloadSize;
+
+			if (g_frontState.netRuntimeRecvQueueCount >= 1023) {
+				if (wasBackBufferLocked) {
+					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+				}
+				return 0;
+			}
+
+			wireSize = sizeof(wire);
+			if (g_frontState.netDirectPlay->lpVtbl->Receive(g_frontState.netDirectPlay, (DPID*)&fromId,
+															(DPID*)&toId, DPRECEIVE_ALL, &wire,
+															&wireSize) != 0) {
+				if (wasBackBufferLocked) {
+					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+				}
+				return 0;
+			}
+
+			if (fromId == 0) {
+				if (wireSize > 512) {
+					wireSize = 512;
+				}
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].directPlayId = 0;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payloadSize =
+					wireSize;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag = 0;
+				memcpy(g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload,
+					   &wire, wireSize);
+				++g_frontState.netRuntimeRecvQueueWriteIndex;
+				++g_frontState.netRuntimeRecvQueueCount;
+				if (g_frontState.netRuntimeRecvQueueWriteIndex >= 1024) {
+					g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+				}
+				continue;
+			}
+			if (toId != g_frontState.netRuntimeLocalPlayer.playerId) {
+				continue;
+			}
+
+			packetType = wire.header & 0x7f;
+			isChannelB = (wire.header & 0x80) != 0;
+			isChannelA = (wire.header & 0x8000) == 0;
+			sequence = (wire.header >> 8) & 0x7f;
+			payload = (uint8_t*)&wire.payloadSize;
+			if (packetType < NET_PACKET_RESYNC_CHECKSUMS || packetType >= NET_PACKET_PROBE_REQUEST) {
+				hasSizeTrailer = 1;
+				payloadSize = NetSession_ExitStub(packetType);
+				if (payloadSize == 0) {
+					payloadSize = wire.payloadSize;
+					payload = wire.payload;
+				}
+			} else {
+				hasSizeTrailer = 0;
+			}
+
+			if (packetType == NET_PACKET_PING) {
+				response[0] = NET_PACKET_PONG;
+				Net_SendPacketAndFlush(fromId, response, 4);
+				continue;
+			}
+
+			if (packetType == NET_PACKET_KEEPALIVE_ACK) {
+				const int32_t* values;
+				uint32_t sentTick;
+				uint32_t now;
+				uint32_t latencyMs;
+				uint32_t averageMs;
+				unsigned int statsIndex;
+
+				values = (const int32_t*)payload;
+				peerSlot = Net_AddSequence(fromId);
+				g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = GetTickCount();
+				sentTick = values[0];
+				now = GetTickCount() - 40;
+				if (now <= sentTick) {
+					latencyMs = 1;
+				} else {
+					latencyMs = now - sentTick;
+				}
+				for (statsIndex = 0; statsIndex < 40; ++statsIndex) {
+					if (g_netPlayerConnectionStats[statsIndex].playerId == fromId) {
+						if (latencyMs < 750) {
+							if (g_netPlayerConnectionStats[statsIndex].latencySampleCount > 0) {
+								averageMs = g_netPlayerConnectionStats[statsIndex].latencyTotalMs /
+											g_netPlayerConnectionStats[statsIndex].latencySampleCount;
+								if (latencyMs > averageMs &&
+									(latencyMs * 100 - averageMs * 100) / averageMs > 50) {
+									g_netPlayerConnectionStats[statsIndex].packetCount = values[1];
+									g_netPlayerConnectionStats[statsIndex].packetDropCount = values[2];
+									g_netPlayerConnectionStats[statsIndex].packetRetryCount = values[3];
+								} else {
+									g_netPlayerConnectionStats[statsIndex].latencyTotalMs += latencyMs;
+									g_netPlayerConnectionStats[statsIndex].packetCount = values[1];
+									g_netPlayerConnectionStats[statsIndex].packetDropCount = values[2];
+									g_netPlayerConnectionStats[statsIndex].packetRetryCount = values[3];
+									++g_netPlayerConnectionStats[statsIndex].latencySampleCount;
+								}
+							}
+						} else {
+							g_netPlayerConnectionStats[statsIndex].packetCount = values[1];
+							g_netPlayerConnectionStats[statsIndex].packetDropCount = values[2];
+							g_netPlayerConnectionStats[statsIndex].packetRetryCount = values[3];
+						}
+						break;
+					}
+				}
+				if (statsIndex >= 40) {
+					for (statsIndex = 0; statsIndex < 40; ++statsIndex) {
+						if (g_netPlayerConnectionStats[statsIndex].playerId == 0) {
+							if (latencyMs > 750) {
+								latencyMs = 750;
+							}
+							g_netPlayerConnectionStats[statsIndex].playerId = fromId;
+							g_netPlayerConnectionStats[statsIndex].latencyTotalMs = latencyMs;
+							g_netPlayerConnectionStats[statsIndex].packetCount = values[1];
+							g_netPlayerConnectionStats[statsIndex].packetDropCount = values[2];
+							g_netPlayerConnectionStats[statsIndex].packetRetryCount = values[3];
+							g_netPlayerConnectionStats[statsIndex].latencySampleCount = 1;
+							break;
+						}
+					}
+				}
+				continue;
+			}
+
+			if (packetType == NET_PACKET_WORLD_NACK) {
+				int worldTick;
+				int resendSequence;
+				int historyIndex;
+				unsigned int searched;
+
+				if (g_frontState.netExportRecvQueuePtr != NULL) {
+					memcpy(&worldTick, payload, sizeof(worldTick));
+					memcpy(&resendSequence, payload + 4, sizeof(resendSequence));
+					peerSlot = Net_AddSequence(fromId);
+					if ((unsigned int)g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount > 20) {
+						++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetDropCount;
+					}
+					historyIndex = g_frontState.netExportRecvQueueHighWater;
+					searched = 0;
+					while (searched < 256) {
+						if (g_frontState.netExportRecvQueuePtr[historyIndex].payloadSize != 0 &&
+							worldTick ==
+								(*(int*)&g_frontState.netExportRecvQueuePtr[historyIndex].payload[4] &
+								 0x7fffffff)) {
+							Net_SendSequencedDirectPlayPacket(
+								fromId, 0, g_frontState.netExportRecvQueuePtr[historyIndex].sequenceByte,
+								g_frontState.netExportRecvQueuePtr[historyIndex].payload,
+								g_frontState.netExportRecvQueuePtr[historyIndex].payloadSize);
+							break;
+						}
+						++searched;
+						++historyIndex;
+						if ((unsigned int)historyIndex >= 256) {
+							historyIndex = 0;
+						}
+					}
+					if (searched >= 256) {
+						response[0] = NET_PACKET_NOP;
+						Net_SendSequencedDirectPlayPacket(fromId, 0, resendSequence, response, 4);
+					}
+				}
+				continue;
+			}
+
+			if (packetType == NET_PACKET_NACK) {
+				int resendSequence;
+				int resendClass;
+				int historyIndex;
+				unsigned int searched;
+
+				memcpy(&resendSequence, payload, sizeof(resendSequence));
+				memcpy(&resendClass, payload + 4, sizeof(resendClass));
+				peerSlot = Net_AddSequence(fromId);
+				g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = GetTickCount();
+				if ((unsigned int)g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount > 20) {
+					++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetDropCount;
+				}
+				historyIndex = g_frontState.netRuntimeRecvHistoryCount;
+				searched = 0;
+				while (searched < 128) {
+					if (g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize != 0) {
+						if (resendClass == 0 || resendClass == 2) {
+							if (g_frontState.netRuntimeRecvHistory[historyIndex].sequenceByte ==
+									resendSequence &&
+								g_frontState.netRuntimeRecvHistory[historyIndex].packetClass == resendClass) {
+								Net_SendSequencedDirectPlayPacket(
+									fromId, resendClass, resendSequence,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payload,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize);
+								break;
+							}
+						} else if (g_frontState.netRuntimeRecvHistory[historyIndex].directPlayId == fromId &&
+								   g_frontState.netRuntimeRecvHistory[historyIndex].sequenceByte ==
+									   resendSequence &&
+								   g_frontState.netRuntimeRecvHistory[historyIndex].packetClass ==
+									   resendClass) {
+							Net_SendSequencedDirectPlayPacket(
+								fromId, resendClass, resendSequence,
+								g_frontState.netRuntimeRecvHistory[historyIndex].payload,
+								g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize);
+							break;
+						}
+					}
+					++searched;
+					++historyIndex;
+					if ((unsigned int)historyIndex >= 128) {
+						historyIndex = 0;
+					}
+				}
+				if (searched >= 128) {
+					response[0] = NET_PACKET_NOP;
+					Net_SendSequencedDirectPlayPacket(fromId, resendClass, resendSequence, response, 4);
+				}
+				continue;
+			}
+
+			if (packetType == NET_PACKET_KEEPALIVE) {
+				int nextBroadcast;
+				int nextGroup;
+				int nextDirected;
+				unsigned int historyIndex;
+				unsigned int searched;
+
+				memcpy(&nextBroadcast, payload, sizeof(nextBroadcast));
+				memcpy(&nextGroup, payload + 4, sizeof(nextGroup));
+				memcpy(&nextDirected, payload + 8, sizeof(nextDirected));
+				if (fromId == g_frontState.netHostPlayerId) {
+					peerSlot = Net_AddSequence(fromId);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = GetTickCount();
+					response[0] = NET_PACKET_KEEPALIVE_ACK;
+					memcpy(&response[1], payload + 12, sizeof(response[1]));
+					response[2] = g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+					response[3] = g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetDropCount;
+					response[4] = g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetRetryCount;
+					Net_SendDirectPlayPacket(g_frontState.netHostPlayerId, response, 20, 0);
+				}
+				if (nextBroadcast == (int)g_frontState.netRuntimeBroadcastSeqCounter) {
+					nextBroadcast = 128;
+				}
+				if (nextGroup == (int)g_frontState.netRuntimeGroupSeqCounter) {
+					nextGroup = 128;
+				}
+				peerSlot = Net_AddSequence(fromId);
+				if (peerSlot == g_frontState.netSequenceCount ||
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].sendSeq == nextDirected) {
+					nextDirected = 128;
+				}
+				historyIndex = g_frontState.netRuntimeRecvHistoryCount;
+				searched = 0;
+				while (searched < 128) {
+					if (nextBroadcast == 128 && nextGroup == 128 && nextDirected == 128) {
+						break;
+					}
+					if (g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize != 0) {
+						if (g_frontState.netRuntimeRecvHistory[historyIndex].packetClass == 0) {
+							if (g_frontState.netRuntimeRecvHistory[historyIndex].sequenceByte ==
+								nextBroadcast) {
+								Net_SendSequencedDirectPlayPacket(
+									fromId, 0, nextBroadcast,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payload,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize);
+								nextBroadcast = 128;
+							}
+						} else if (g_frontState.netRuntimeRecvHistory[historyIndex].packetClass == 2) {
+							if (g_frontState.netRuntimeRecvHistory[historyIndex].sequenceByte == nextGroup) {
+								Net_SendSequencedDirectPlayPacket(
+									fromId, 2, nextGroup,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payload,
+									g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize);
+								nextGroup = 128;
+							}
+						} else if (g_frontState.netRuntimeRecvHistory[historyIndex].directPlayId == fromId &&
+								   g_frontState.netRuntimeRecvHistory[historyIndex].sequenceByte ==
+									   nextDirected) {
+							Net_SendSequencedDirectPlayPacket(
+								fromId, 1, nextDirected,
+								g_frontState.netRuntimeRecvHistory[historyIndex].payload,
+								g_frontState.netRuntimeRecvHistory[historyIndex].payloadSize);
+							nextDirected = 128;
+						}
+					}
+					++searched;
+					++historyIndex;
+					if (historyIndex >= 128) {
+						historyIndex = 0;
+					}
+				}
+				continue;
+			}
+
+			peerSlot = Net_AddSequence(fromId);
+			g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = GetTickCount();
+			if (isChannelA && isChannelB) {
+				/* A packet that the sender sent again. The byte after the header gives its channel. */
+				NetSessionSequencedWirePacket* resent;
+				int packetClass;
+
+				resent = (NetSessionSequencedWirePacket*)&wire;
+				packetClass = resent->packetClass;
+				if (packetClass == 0) {
+					isChannelA = 1;
+					isChannelB = 0;
+				} else if (packetClass == 2) {
+					isChannelB = 1;
+					isChannelA = 0;
+				} else {
+					isChannelA = 0;
+					isChannelB = 0;
+				}
+				payload = (uint8_t*)&resent->payloadSize;
+				if (hasSizeTrailer) {
+					payloadSize = NetSession_ExitStub(packetType);
+					if (payloadSize == 0) {
+						payloadSize = resent->payloadSize;
+						payload = resent->payload;
+					}
+				} else {
+					payloadSize = wireSize - 2;
+				}
+				if (payloadSize > 508) {
+					payloadSize = 508;
+				}
+				memcpy(g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload,
+					   &packetType, sizeof(packetType));
+				memcpy(
+					&g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload[4],
+					payload, payloadSize);
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].directPlayId =
+					fromId;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payloadSize =
+					payloadSize + 4;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].aux = 0;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].meta0 = 0;
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag = 1;
+				peerSlot = Net_AddSequence(fromId);
+				if (isChannelA) {
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass =
+						0;
+					if (peerSlot < g_frontState.netSequenceCount && peerSlot < 40) {
+						unsigned int nextSequence;
+
+						nextSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelA + 1;
+						if (nextSequence > 127) {
+							nextSequence = 0;
+						}
+						if (sequence == (int)nextSequence) {
+							g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelA = nextSequence;
+						}
+					}
+				} else if (isChannelB) {
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass =
+						2;
+					if (peerSlot < g_frontState.netSequenceCount && peerSlot < 40) {
+						unsigned int nextSequence;
+
+						nextSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelB + 1;
+						if (nextSequence > 127) {
+							nextSequence = 0;
+						}
+						if (sequence == (int)nextSequence) {
+							g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelB = nextSequence;
+						}
+					}
+				} else {
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass =
+						1;
+					if (peerSlot < g_frontState.netSequenceCount && peerSlot < 40) {
+						unsigned int nextSequence;
+
+						nextSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqDefault + 1;
+						if (nextSequence > 127) {
+							nextSequence = 0;
+						}
+						if (sequence == (int)nextSequence) {
+							g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqDefault = nextSequence;
+						}
+					}
+				}
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].sequenceByte =
+					(uint8_t)sequence;
+				++g_frontState.netRuntimeRecvQueueWriteIndex;
+				++g_frontState.netRuntimeRecvQueueCount;
+				if (g_frontState.netRuntimeRecvQueueWriteIndex >= 1024) {
+					g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+				}
+				continue;
+			}
+
+			if (hasSizeTrailer && !Net_CheckAndRecordIncomingSequence(
+									  fromId, sequence == 0 ? 127 : sequence - 1, isChannelA, isChannelB)) {
+				uint32_t previousType;
+
+				/* The packet before this one is missing: take the copy at the end of this packet. */
+				if ((unsigned int)g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount > 20) {
+					++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetDropCount;
+				}
+				payload += payloadSize;
+				previousType = *payload++;
+				if (previousType != NET_PACKET_NOP) {
+					unsigned int previousSize;
+
+					previousSize = wireSize - (uint16_t)(payload - (uint8_t*)&wire);
+					if (previousSize > 508) {
+						previousSize = 508;
+					}
+					memcpy(
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload,
+						&previousType, sizeof(previousType));
+					memcpy(&g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+								.payload[4],
+						   payload, previousSize);
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+						.directPlayId = fromId;
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payloadSize =
+						previousSize + 4;
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].aux = 0;
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].meta0 = 0;
+					g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag =
+						0;
+					if (isChannelA) {
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+							.packetClass = 0;
+					} else if (isChannelB) {
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+							.packetClass = 2;
+					} else {
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+							.packetClass = 1;
+					}
+					if (sequence == 0) {
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+							.sequenceByte = 127;
+					} else {
+						g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex]
+							.sequenceByte = (uint8_t)(sequence - 1);
+					}
+					++g_frontState.netRuntimeRecvQueueWriteIndex;
+					++g_frontState.netRuntimeRecvQueueCount;
+					if (g_frontState.netRuntimeRecvQueueWriteIndex >= 1024) {
+						g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+					}
+				}
+			}
+
+			if (Net_CheckAndRecordIncomingSequence(fromId, sequence, isChannelA, isChannelB)) {
+				continue;
+			}
+			payload = (uint8_t*)&wire.payloadSize;
+			if (hasSizeTrailer) {
+				payloadSize = NetSession_ExitStub(packetType);
+				if (payloadSize == 0) {
+					payloadSize = wire.payloadSize;
+					payload = wire.payload;
+				}
+			} else {
+				payloadSize = wireSize - 2;
+			}
+			if (payloadSize > 508) {
+				payloadSize = 508;
+			}
+			memcpy(g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload,
+				   &packetType, sizeof(packetType));
+			memcpy(&g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payload[4],
+				   payload, payloadSize);
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].directPlayId =
+				fromId;
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].payloadSize =
+				payloadSize + 4;
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].aux = 0;
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].meta0 = 0;
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag = 0;
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].queuedFlag = 0;
+			if (isChannelA) {
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass = 0;
+			} else if (isChannelB) {
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass = 2;
+			} else {
+				g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].packetClass = 1;
+			}
+			g_frontState.netRuntimeRecvQueue[g_frontState.netRuntimeRecvQueueWriteIndex].sequenceByte =
+				(uint8_t)sequence;
+			++g_frontState.netRuntimeRecvQueueWriteIndex;
+			++g_frontState.netRuntimeRecvQueueCount;
+			if (g_frontState.netRuntimeRecvQueueWriteIndex >= 1024) {
+				g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+			}
+		}
+	}
+
+	if (wasBackBufferLocked) {
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+	}
 	return 0;
 }
 
@@ -934,7 +1446,51 @@ int Net_RestoreAutoDialRegistrySetting(void) {
 
 // FUNCTION: XWA 0x5305A0
 int Net_WaitForShutdownHandshakeAcks(void) {
-	/* TODO: Reimplement Net_WaitForShutdownHandshakeAcks @ 0x5305A0. */
+	uint32_t request[2];
+	int senderId;
+	unsigned int packetSize;
+	int ackedPlayerIds[32];
+	uint32_t startTick;
+	uint32_t lastSendTick;
+	uint32_t now;
+	int ackCount;
+	unsigned int ackIndex;
+	int* packet;
+
+	memset(ackedPlayerIds, 0, sizeof(ackedPlayerIds));
+	request[0] = NET_PACKET_PING;
+	Net_SendDirectPlayPacket(0, request, 4, 0);
+	now = startTick = GetTickCount();
+	lastSendTick = GetTickCount();
+	ackCount = 1;
+	while (now - startTick < 10000) {
+		now = GetTickCount();
+		if (now - lastSendTick > 1000) {
+			request[0] = NET_PACKET_PING;
+			Net_SendDirectPlayPacket(0, request, 4, 0);
+			lastSendTick = now;
+		}
+		packet = Net_GetNextAppPacket(&senderId, &packetSize);
+		if (packet != NULL && *packet == NET_PACKET_PONG) {
+			for (ackIndex = 0; ackIndex < 32; ++ackIndex) {
+				if (ackedPlayerIds[ackIndex] == senderId) {
+					break;
+				}
+			}
+			if (ackIndex >= 32) {
+				++ackCount;
+				for (ackIndex = 0; ackIndex < 32; ++ackIndex) {
+					if (ackedPlayerIds[ackIndex] == 0) {
+						ackedPlayerIds[ackIndex] = senderId;
+						break;
+					}
+				}
+			}
+		}
+		if (ackCount >= g_frontState.netPlayerCount) {
+			return 1;
+		}
+	}
 	return 0;
 }
 
@@ -1765,17 +2321,106 @@ void Net_ShutdownDirectPlaySession(void) {
 }
 
 // FUNCTION: XWA 0x52BBF0
-void Net_ShutdownDirectPlaySessionNoJoinAbort(void) {
-	/* TODO: Reimplement Net_ShutdownDirectPlaySessionNoJoinAbort @ 0x52BBF0. */
-}
+void Net_ShutdownDirectPlaySessionNoJoinAbort(void) { Net_ShutdownDirectPlaySessionEx(0, 0); }
 
 // FUNCTION: XWA 0x52BC00
 int Net_ShutdownDirectPlaySessionEx(int suppressRestart, int allowJoinAbortExit) {
-	(void)suppressRestart;
-	(void)allowJoinAbortExit;
+	int wasBackBufferLocked;
+	int peerSlot;
+#ifndef XWA_MODERN
+	uint32_t startTick;
+	void* process;
+#endif
 
-	/* TODO: Reimplement Net_ShutdownDirectPlaySessionEx @ 0x52BC00. */
-	return 0;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
+	FrontendDisplay_UnlockBackBuffer();
+	if (g_frontState.netDirectPlay != NULL) {
+#ifdef XWA_MODERN
+		(void)suppressRestart;
+		(void)allowJoinAbortExit;
+#else
+		if (g_netActiveTransportType == NET_TRANSPORT_TCPIP && allowJoinAbortExit != 0 &&
+			Net_WaitForShutdownHandshakeAcks() == 0) {
+			if (suppressRestart != 0) {
+				Music_Shutdown();
+				Frontend_SavePersistentState();
+				FrontendDisplay_Shutdown(0);
+				CDAudio_CloseDevice();
+				ExitProcess(0);
+			} else {
+				Music_Shutdown();
+				Frontend_SavePersistentState();
+				FrontendDisplay_Shutdown(0);
+				CDAudio_CloseDevice();
+				if (g_frontState.hWnd != NULL) {
+					SetWindowTextA(g_frontState.hWnd, "X-Wing Alliance - Exiting");
+				}
+				Win32_CreateProcessFromCommandLine("xwingalliance.exe skipintro");
+				ExitProcess(0);
+			}
+		}
+#endif
+		g_netActiveTransportType = NET_TRANSPORT_IPX;
+#ifndef XWA_MODERN
+		startTick = GetTickCount();
+#endif
+		g_frontState.netDirectPlay->lpVtbl->DestroyPlayer(g_frontState.netDirectPlay,
+														  g_frontState.netRuntimeLocalPlayer.playerId);
+#ifndef XWA_MODERN
+		if (GetTickCount() - startTick > 20000) {
+			if (suppressRestart == 0) {
+				FrontendDialog_ShowNetworkAbortError(FrontendString_Get(STR_NETWORK_ERROR_ABORT1),
+													 FrontendString_Get(STR_NETWORK_ERROR_ABORT2),
+													 FrontendString_Get(STR_NETWORK_ERROR_ABORT3),
+													 FrontendString_Get(STR_EXIT), NULL);
+			}
+			Music_Shutdown();
+			FrontendSound_ShutdownDirectSound();
+			CDAudio_CloseDevice();
+			process = GetCurrentProcess();
+			TerminateProcess(process, 0);
+		}
+#endif
+		if (g_frontState.netGroupDplayId != 0) {
+			g_frontState.netDirectPlay->lpVtbl->DestroyGroup(g_frontState.netDirectPlay,
+															 g_frontState.netGroupDplayId);
+			g_frontState.netGroupDplayId = 0;
+		}
+		g_frontState.netDirectPlay->lpVtbl->Close(g_frontState.netDirectPlay);
+		g_frontState.netDirectPlay->lpVtbl->Release(g_frontState.netDirectPlay);
+		g_frontState.netDirectPlay = NULL;
+	}
+
+	g_frontState.netRuntimeRecvQueueWriteIndex = 0;
+	g_frontState.netRuntimeRecvQueueReadIndex = 0;
+	g_frontState.netRuntimeRecvQueueCount = 0;
+	g_frontState.netRuntimeBroadcastSeqCounter = 0;
+	g_frontState.netRuntimeBroadcastPendingPayload.pendingFlush = 1;
+	g_frontState.netRuntimeGroupSeqCounter = 0;
+	g_frontState.netRuntimeGroupPendingPayload.pendingFlush = 1;
+	g_frontState.netSequenceCount = 0;
+	g_frontState.netReliableRetryLongTimeoutMode = 0;
+	for (peerSlot = 0; peerSlot < 40; ++peerSlot) {
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqDefault = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelA = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelB = 127;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].sendSeq = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].directPlayId = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastPiggybackType = NET_PACKET_NOP;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].piggybackLength = 1;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastActivityMs = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetDropCount = 0;
+		g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetRetryCount = 0;
+	}
+	if (wasBackBufferLocked) {
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x52BE20
@@ -1987,38 +2632,595 @@ int Net_HasQueuedJoinRequestOrBacklog(void) {
 
 // FUNCTION: XWA 0x52DED0
 int* Net_GetNextAppPacket(int* outSenderId, unsigned int* outPacketSize) {
-	(void)outSenderId;
-	(void)outPacketSize;
+	int wasBackBufferLocked;
+	int* packet;
 
-	/* TODO: Reimplement Net_GetNextAppPacket @ 0x52DED0. */
-	return NULL;
+	wasBackBufferLocked = g_frontState.backBufferLocked;
+	FrontendDisplay_UnlockBackBuffer();
+	while (1) {
+		packet = Net_DequeueIncomingPacket(outSenderId, outPacketSize);
+		if (packet == NULL || *outSenderId != 0) {
+			break;
+		}
+		Net_HandleFrontendRosterPacket(*packet, packet);
+	}
+	if (wasBackBufferLocked) {
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+	}
+	return packet;
 }
 
 // FUNCTION: XWA 0x52DF30
 void Net_HandleFrontendRosterPacket(int packetType, const void* packet) {
-	(void)packetType;
-	(void)packet;
+	const int* message;
+	const NetPlayerNameMessage* nameMessage;
+	uint32_t reply[128];
+	uint8_t* peerData;
+	unsigned int playerIndex;
+	unsigned int peerSlot;
 
-	/* TODO: Reimplement Net_HandleFrontendRosterPacket @ 0x52DF30. */
+	switch (packetType) {
+		case DPSYS_CREATEPLAYERORGROUP:
+			message = (const int*)packet;
+			if (g_frontState.netIsHost != 0) {
+				if (message[1] == DPPLAYERTYPE_PLAYER && message[2] != g_frontState.netHostPlayerId) {
+					g_frontState.netPlayerCount = 1;
+					Net_RefreshPlayerRoster();
+					reply[0] = NET_PACKET_SEQUENCE_STATUS;
+					reply[1] = g_frontState.netPlayerCount;
+					reply[2] = g_frontState.netSequenceCount;
+					reply[3] = GetTickCount();
+					peerData = (uint8_t*)&reply[4];
+					for (peerSlot = 0; peerSlot < g_frontState.netSequenceCount; ++peerSlot) {
+						*(int32_t*)peerData = g_frontState.netRuntimeReliablePeerSlots[peerSlot].directPlayId;
+						peerData += 4;
+						*peerData++ =
+							(uint8_t)g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA;
+						*peerData++ =
+							(uint8_t)g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB;
+						*peerData++ =
+							(uint8_t)g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelA;
+						*peerData++ =
+							(uint8_t)g_frontState.netRuntimeReliablePeerSlots[peerSlot].recvSeqChannelB;
+					}
+					Net_SendPacketAndFlush(message[2], reply, 8 * g_frontState.netSequenceCount + 16);
+				}
+			} else {
+				g_frontState.netPlayerCount = 1;
+				Net_RefreshPlayerRoster();
+			}
+			break;
+
+		case DPSYS_DESTROYPLAYERORGROUP:
+			message = (const int*)packet;
+			if (g_frontState.netIsHost != 0) {
+				if (message[1] == DPPLAYERTYPE_PLAYER) {
+					for (playerIndex = 0; playerIndex < (unsigned int)g_frontState.netPlayerCount;
+						 ++playerIndex) {
+						if (g_frontState.netPlayers[playerIndex].playerId == message[2]) {
+							if (g_frontState.netPlayers[playerIndex].readyFlag != 0) {
+								g_frontState.netReadyPlayerLeftThisFrame = 1;
+							}
+							break;
+						}
+					}
+					Net_ClearPlayerReadyFlagWithLockGuard(message[2]);
+					for (peerSlot = 0; peerSlot < g_frontState.netSequenceCount; ++peerSlot) {
+						if (g_frontState.netRuntimeReliablePeerSlots[peerSlot].directPlayId == message[2]) {
+							--g_frontState.netSequenceCount;
+							memcpy(&g_frontState.netRuntimeReliablePeerSlots[peerSlot],
+								   &g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount],
+								   sizeof(NetReliablePeerSlot));
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.directPlayId = 0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.prevRecvSeqDefault = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.prevRecvSeqChannelA = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.prevRecvSeqChannelB = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.recvSeqDefault = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.recvSeqChannelA = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.recvSeqChannelB = 127;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount].sendSeq =
+								0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.lastPiggybackType = NET_PACKET_NOP;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.piggybackLength = 1;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.lastKeepaliveMs = 0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.lastActivityMs = 0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.packetCount = 0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.packetDropCount = 0;
+							g_frontState.netRuntimeReliablePeerSlots[g_frontState.netSequenceCount]
+								.packetRetryCount = 0;
+							break;
+						}
+					}
+					for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+						if (g_netPlayerConnectionStats[playerIndex].playerId == message[2]) {
+							g_netPlayerConnectionStats[playerIndex].playerId = 0;
+							g_netPlayerConnectionStats[playerIndex].latencyTotalMs = 0;
+							g_netPlayerConnectionStats[playerIndex].packetCount = 0;
+							g_netPlayerConnectionStats[playerIndex].packetDropCount = 0;
+							g_netPlayerConnectionStats[playerIndex].packetRetryCount = 0;
+							g_netPlayerConnectionStats[playerIndex].latencySampleCount = 0;
+							break;
+						}
+					}
+				}
+			} else if (message[1] == DPPLAYERTYPE_PLAYER && message[2] == g_frontState.netHostPlayerId) {
+				reply[0] = NET_PACKET_HOST_CANCELLED;
+				Net_SendPacketAndFlush(g_frontState.netRuntimeLocalPlayer.playerId, reply, 4);
+			}
+			g_frontState.netPlayerCount = 1;
+			Net_RefreshPlayerRoster();
+			break;
+
+		case DPSYS_SETPLAYERORGROUPNAME:
+			nameMessage = (const NetPlayerNameMessage*)packet;
+			if (nameMessage->header.dwPlayerType == DPPLAYERTYPE_PLAYER) {
+				for (playerIndex = 0; playerIndex < (unsigned int)g_frontState.netPlayerCount;
+					 ++playerIndex) {
+					if (g_frontState.netPlayers[playerIndex].playerId == (int)nameMessage->header.dpId) {
+						strcpy(g_frontState.netPlayers[playerIndex].sessionName, nameMessage->names);
+						strcpy(g_frontState.netPlayers[playerIndex].playerName,
+							   &nameMessage
+									->names[strlen(g_frontState.netPlayers[playerIndex].sessionName) + 1]);
+						g_frontState.netPlayers[playerIndex].sessionName[12] = '\0';
+						g_frontState.netPlayers[playerIndex].playerName[12] = '\0';
+					}
+				}
+			}
+			break;
+	}
 }
 
 // FUNCTION: XWA 0x52E350
 int* Net_DequeueIncomingPacket(int* outSenderId, unsigned int* outPacketSize) {
-	(void)outSenderId;
-	(void)outPacketSize;
+	int queueIndex;
+	int remaining;
+	int expectedSequence;
+	int useChannel0;
+	int useChannel2;
+	int sequence;
+	unsigned int peerSlot;
+	int delta;
+	uint8_t lastSequences[40][3];
+	uint8_t scannedCounts[40];
+	uint8_t scanLimits[40];
+	char debugText[256];
+	uint32_t request[128];
 
-	/* TODO: Reimplement Net_DequeueIncomingPacket @ 0x52E350. */
+	Net_PumpIncomingPackets();
+	Net_SendSequenceKeepalives();
+	if (g_frontState.netRuntimeRecvQueueCount == 0) {
+		return NULL;
+	}
+
+	memset(scannedCounts, 0, sizeof(scannedCounts));
+	memset(scanLimits, 90, sizeof(scanLimits));
+	memset(lastSequences, 0, sizeof(lastSequences));
+	for (queueIndex = 0; queueIndex < (int)g_frontState.netSequenceCount; ++queueIndex) {
+		lastSequences[queueIndex][0] =
+			(uint8_t)g_frontState.netRuntimeReliablePeerSlots[queueIndex].prevRecvSeqChannelA;
+		lastSequences[queueIndex][1] =
+			(uint8_t)g_frontState.netRuntimeReliablePeerSlots[queueIndex].prevRecvSeqDefault;
+		lastSequences[queueIndex][2] =
+			(uint8_t)g_frontState.netRuntimeReliablePeerSlots[queueIndex].prevRecvSeqChannelB;
+	}
+
+	queueIndex = g_frontState.netRuntimeRecvQueueReadIndex;
+	remaining = g_frontState.netRuntimeRecvQueueCount;
+	while (remaining > 0) {
+		unsigned int peerCount;
+		unsigned int packetType;
+
+		if (g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId == 0) {
+			if (queueIndex == g_frontState.netRuntimeRecvQueueReadIndex) {
+				g_frontState.netRuntimeRecvScratchPacket = g_frontState.netRuntimeRecvQueue[queueIndex];
+				*outSenderId = g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId;
+				*outPacketSize = g_frontState.netRuntimeRecvQueue[queueIndex].payloadSize;
+				--g_frontState.netRuntimeRecvQueueCount;
+				++g_frontState.netRuntimeRecvQueueReadIndex;
+				if (g_frontState.netRuntimeRecvQueueReadIndex >= 1024) {
+					g_frontState.netRuntimeRecvQueueReadIndex = 0;
+				}
+				return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+			}
+			++queueIndex;
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+			--remaining;
+			continue;
+		}
+
+		sequence = g_frontState.netRuntimeRecvQueue[queueIndex].sequenceByte;
+		useChannel0 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 0;
+		useChannel2 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 2;
+		packetType = *(const uint32_t*)g_frontState.netRuntimeRecvQueue[queueIndex].payload;
+		peerCount = g_frontState.netSequenceCount;
+		peerSlot = Net_AddSequence(g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId);
+		if (peerSlot == peerCount && peerSlot < 40) {
+			lastSequences[peerSlot][0] = 127;
+			lastSequences[peerSlot][1] = 127;
+			lastSequences[peerSlot][2] = 127;
+		}
+
+		if (peerSlot < g_frontState.netSequenceCount) {
+			if (packetType < NET_PACKET_WORLD_NACK) {
+				/* A packet of the flight: drop it. */
+				if (g_frontState.netRuntimeRecvQueue[queueIndex].queuedFlag == 0) {
+					if (useChannel0) {
+						g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA = sequence;
+						lastSequences[peerSlot][0] = (uint8_t)sequence;
+					} else if (useChannel2) {
+						g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB = sequence;
+						lastSequences[peerSlot][2] = (uint8_t)sequence;
+					} else {
+						g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault = sequence;
+						lastSequences[peerSlot][1] = (uint8_t)sequence;
+					}
+				}
+				if (Net_RemoveIncomingPacketAtIndex(queueIndex)) {
+					++queueIndex;
+					if (queueIndex >= 1024) {
+						queueIndex = 0;
+					}
+				}
+				--remaining;
+				continue;
+			}
+			if (scannedCounts[peerSlot] > scanLimits[peerSlot]) {
+				++queueIndex;
+				if (queueIndex >= 1024) {
+					queueIndex = 0;
+				}
+				--remaining;
+				continue;
+			}
+			g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastKeepaliveMs = GetTickCount();
+			if (g_frontState.netRuntimeRecvQueue[queueIndex].queuedFlag == 0) {
+				++scannedCounts[peerSlot];
+			}
+			if (useChannel0) {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			} else if (useChannel2) {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			} else {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			}
+		}
+
+		delta = sequence - expectedSequence;
+		if (peerSlot < g_frontState.netSequenceCount && (delta < -28 || (delta >= 0 && delta < 100))) {
+			if (expectedSequence == sequence) {
+				g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastActivityMs = GetTickCount();
+				if (useChannel0) {
+					sprintf(debugText, "(RB %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA = sequence;
+				} else if (useChannel2) {
+					sprintf(debugText, "(RG %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB = sequence;
+				} else {
+					sprintf(debugText, "(RS %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault = sequence;
+				}
+				++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+				g_frontState.netRuntimeRecvScratchPacket = g_frontState.netRuntimeRecvQueue[queueIndex];
+				Net_RemoveIncomingPacketAtIndex(queueIndex);
+				*outSenderId = g_frontState.netRuntimeRecvScratchPacket.directPlayId;
+				*outPacketSize = g_frontState.netRuntimeRecvScratchPacket.payloadSize;
+				return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+			}
+
+			if (g_frontState.netRuntimeRecvQueue[queueIndex].queuedFlag == 0) {
+				int channel;
+				int missingSequence;
+				int firstMissingSequence;
+				int missingCount;
+				int requestSent;
+				int foundIndex;
+
+				channel = useChannel0 ? 0 : (useChannel2 ? 2 : 1);
+				missingSequence = lastSequences[peerSlot][channel] + 1;
+				lastSequences[peerSlot][channel] = (uint8_t)sequence;
+				if (missingSequence > 127) {
+					missingSequence = 0;
+				}
+				missingCount = sequence - missingSequence;
+				if (missingCount < 0) {
+					missingCount += 128;
+				}
+				requestSent = 0;
+				firstMissingSequence = missingSequence;
+				if (scanLimits[peerSlot] < missingCount) {
+					scanLimits[peerSlot] = 0;
+				} else {
+					scanLimits[peerSlot] -= (uint8_t)missingCount;
+				}
+				while (missingSequence != sequence) {
+					foundIndex = Net_FindQueuedSequencedPacket(queueIndex, missingSequence, useChannel0,
+															   useChannel2, peerSlot);
+					if (foundIndex < 1024 && foundIndex >= 0) {
+						if (missingSequence == expectedSequence) {
+							g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastActivityMs =
+								GetTickCount();
+							g_frontState.netRuntimeRecvScratchPacket =
+								g_frontState.netRuntimeRecvQueue[foundIndex];
+							if (useChannel0) {
+								sprintf(debugText, "(ROOB %u) ", expectedSequence);
+								g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA =
+									expectedSequence;
+							} else if (useChannel2) {
+								sprintf(debugText, "(ROOG %u) ", expectedSequence);
+								g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB =
+									expectedSequence;
+							} else {
+								sprintf(debugText, "(ROOS %u) ", expectedSequence);
+								g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault =
+									expectedSequence;
+							}
+							++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+							*outSenderId = g_frontState.netRuntimeRecvScratchPacket.directPlayId;
+							*outPacketSize = g_frontState.netRuntimeRecvScratchPacket.payloadSize;
+							if (missingCount <= 1) {
+								g_frontState.netRuntimeRecvQueue[queueIndex].meta0 = 0;
+								g_frontState.netRuntimeRecvQueue[queueIndex].aux = 0;
+							}
+							Net_RemoveIncomingPacketAtIndex(foundIndex);
+							return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+						}
+						--missingCount;
+					} else if (g_frontState.netRuntimeRecvQueue[queueIndex].meta0 == 0) {
+						sprintf(debugText, "(RP %d) ", missingSequence);
+						if ((unsigned int)g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount >
+							20) {
+							++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetRetryCount;
+						}
+						channel = useChannel0 ? 0 : (useChannel2 ? 2 : 1);
+						request[0] = NET_PACKET_NACK;
+						request[1] = missingSequence;
+						request[2] = channel;
+						Net_SendDirectPlayPacket(g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId,
+												 request, 12, 1);
+						requestSent = 1;
+					} else {
+						uint32_t now;
+						uint32_t retryDelayMs;
+						unsigned int retryLimit;
+
+						now = GetTickCount();
+						if (g_frontState.netReliableRetryLongTimeoutMode == 1) {
+							retryDelayMs = 20000;
+							retryLimit = 0;
+						} else {
+							retryLimit = 20;
+							retryDelayMs = 1000;
+						}
+						if (now - (uint32_t)g_frontState.netRuntimeRecvQueue[queueIndex].aux > retryDelayMs) {
+							if (g_frontState.netRuntimeRecvQueue[queueIndex].meta0 <= retryLimit) {
+								sprintf(debugText, "(RP %d) ", missingSequence);
+								channel = useChannel0 ? 0 : (useChannel2 ? 2 : 1);
+								request[0] = NET_PACKET_NACK;
+								request[1] = missingSequence;
+								request[2] = channel;
+								Net_SendDirectPlayPacket(
+									g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId, request, 12,
+									1);
+								requestSent = 1;
+							} else {
+								/* The sender did not answer: continue with the next packet that is here. */
+								g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastActivityMs =
+									GetTickCount();
+								missingSequence = firstMissingSequence;
+								for (;;) {
+									foundIndex = Net_FindQueuedSequencedPacket(
+										queueIndex, missingSequence, useChannel0, useChannel2, peerSlot);
+									if (foundIndex >= 0 && foundIndex <= 1024) {
+										g_frontState.netRuntimeRecvScratchPacket =
+											g_frontState.netRuntimeRecvQueue[foundIndex];
+										Net_RemoveIncomingPacketAtIndex(foundIndex);
+										if (useChannel0) {
+											sprintf(debugText, "(ROOB %u) ", expectedSequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqChannelA = missingSequence;
+										} else if (useChannel2) {
+											sprintf(debugText, "(ROOG %u) ", expectedSequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqChannelB = missingSequence;
+										} else {
+											sprintf(debugText, "(ROOS %u) ", expectedSequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqDefault = missingSequence;
+										}
+										++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+										*outSenderId = g_frontState.netRuntimeRecvScratchPacket.directPlayId;
+										*outPacketSize = g_frontState.netRuntimeRecvScratchPacket.payloadSize;
+										return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+									}
+									if (missingSequence == sequence) {
+										if (useChannel0) {
+											sprintf(debugText, "(ROOB %u) ", sequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqChannelA = sequence;
+										} else if (useChannel2) {
+											sprintf(debugText, "(ROOG %u) ", sequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqChannelB = sequence;
+										} else {
+											sprintf(debugText, "(ROOS %u) ", sequence);
+											g_frontState.netRuntimeReliablePeerSlots[peerSlot]
+												.prevRecvSeqDefault = sequence;
+										}
+										++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+										g_frontState.netRuntimeRecvScratchPacket =
+											g_frontState.netRuntimeRecvQueue[queueIndex];
+										Net_RemoveIncomingPacketAtIndex(queueIndex);
+										*outSenderId = g_frontState.netRuntimeRecvScratchPacket.directPlayId;
+										*outPacketSize = g_frontState.netRuntimeRecvScratchPacket.payloadSize;
+										return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+									}
+									if (++missingSequence > 127) {
+										missingSequence = 0;
+									}
+								}
+							}
+						}
+					}
+					if (++missingSequence > 127) {
+						missingSequence = 0;
+					}
+				}
+				if (missingCount <= 0) {
+					g_frontState.netRuntimeRecvQueue[queueIndex].meta0 = 0;
+					g_frontState.netRuntimeRecvQueue[queueIndex].aux = 0;
+				} else if (requestSent == 1) {
+					++g_frontState.netRuntimeRecvQueue[queueIndex].meta0;
+					g_frontState.netRuntimeRecvQueue[queueIndex].aux = GetTickCount();
+				}
+			} else if (queueIndex == g_frontState.netRuntimeRecvQueueReadIndex) {
+				if (Net_RemoveIncomingPacketAtIndex(queueIndex)) {
+					++queueIndex;
+					if (queueIndex >= 1024) {
+						queueIndex = 0;
+					}
+				}
+				--remaining;
+				continue;
+			}
+			++queueIndex;
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+			--remaining;
+			continue;
+		}
+		if (Net_RemoveIncomingPacketAtIndex(queueIndex)) {
+			++queueIndex;
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+		}
+		--remaining;
+	}
+
+	if (g_frontState.netRuntimeRecvQueueCount < 1023) {
+		return NULL;
+	}
+
+	/* The queue is full: accept the first packet that waits for a missing one. */
+	queueIndex = g_frontState.netRuntimeRecvQueueReadIndex;
+	remaining = g_frontState.netRuntimeRecvQueueCount;
+	while (remaining > 0) {
+		if (g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId == 0) {
+			++queueIndex;
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+			--remaining;
+			continue;
+		}
+
+		sequence = g_frontState.netRuntimeRecvQueue[queueIndex].sequenceByte;
+		useChannel0 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 0;
+		useChannel2 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 2;
+		peerSlot = Net_AddSequence(g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId);
+		if (peerSlot < g_frontState.netSequenceCount && peerSlot < 40) {
+			if (useChannel0) {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			} else if (useChannel2) {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			} else {
+				expectedSequence = g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault + 1;
+				if (expectedSequence > 127) {
+					expectedSequence = 0;
+				}
+			}
+		}
+
+		delta = sequence - expectedSequence;
+		if (peerSlot < g_frontState.netSequenceCount && (delta < -27 || (delta >= 0 && delta < 100))) {
+			if (g_frontState.netRuntimeRecvQueue[queueIndex].meta0 != 0) {
+				if (useChannel0) {
+					sprintf(debugText, "(ROOB %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelA = sequence;
+				} else if (useChannel2) {
+					sprintf(debugText, "(ROOG %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqChannelB = sequence;
+				} else {
+					sprintf(debugText, "(ROOS %u) ", sequence);
+					g_frontState.netRuntimeReliablePeerSlots[peerSlot].prevRecvSeqDefault = sequence;
+				}
+				++g_frontState.netRuntimeReliablePeerSlots[peerSlot].packetCount;
+				g_frontState.netRuntimeRecvScratchPacket = g_frontState.netRuntimeRecvQueue[queueIndex];
+				Net_RemoveIncomingPacketAtIndex(queueIndex);
+				*outSenderId = g_frontState.netRuntimeRecvScratchPacket.directPlayId;
+				*outPacketSize = g_frontState.netRuntimeRecvScratchPacket.payloadSize;
+				return (int*)g_frontState.netRuntimeRecvScratchPacket.payload;
+			}
+			++queueIndex;
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+		} else {
+			if (Net_RemoveIncomingPacketAtIndex(queueIndex)) {
+				++queueIndex;
+			}
+			if (queueIndex >= 1024) {
+				queueIndex = 0;
+			}
+		}
+		--remaining;
+	}
 	return NULL;
 }
 
 // FUNCTION: XWA 0x52EF80
 int* Net_WaitForAppPacket(int* outSenderId, unsigned int* outPacketSize, int timeoutSeconds) {
-	(void)outSenderId;
-	(void)outPacketSize;
-	(void)timeoutSeconds;
+	uint32_t timeoutMs;
+	uint32_t startTick;
+	int senderId;
+	unsigned int packetSize;
+	int* packet;
 
-	/* TODO: Reimplement Net_WaitForAppPacket @ 0x52EF80. */
-	return NULL;
+	timeoutMs = timeoutSeconds * 1000;
+	startTick = GetTickCount();
+	while (1) {
+		if (GetTickCount() - startTick > timeoutMs) {
+			return NULL;
+		}
+		packet = Net_GetNextAppPacket(&senderId, &packetSize);
+		if (packet != NULL) {
+			break;
+		}
+	}
+	*outSenderId = senderId;
+	*outPacketSize = packetSize;
+	return packet;
 }
 
 // FUNCTION: XWA 0x52CEE0
