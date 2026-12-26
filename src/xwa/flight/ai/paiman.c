@@ -3461,62 +3461,43 @@ bool paiman_UpdateBoardOrPickupAutopilot(unsigned int playerIdx) {
 
 // FUNCTION: XWA 0x4B2360
 void paiman_TransferObjectToAiTeam(unsigned int objectIdx, CraftData* craft, uint8_t ownerFlag) {
-	MobileObject* objectMobj;
-	MobileObject* aiMobj;
-	ObjectRecord* object;
-	ObjectRecord* aiObject;
-	unsigned int aiObjIdx;
-	uint8_t oldTeam;
+	int flightGroupIdx;
 	int8_t aiTeam;
-	uint8_t owningTeam;
-	uint8_t specialCargoCraft;
-	unsigned int previousOwnerFgIdx;
-	uint8_t flightGroupIdx;
 
-	aiObjIdx = g_paiContext.aiObjIdx;
-	object = &g_objectTable[objectIdx];
-	aiObject = &g_objectTable[aiObjIdx];
-	flightGroupIdx = object->flightGroupIdx;
-	aiMobj = aiObject->mobj;
-	objectMobj = object->mobj;
-	aiTeam = (int8_t)aiMobj->team;
-	oldTeam = objectMobj->team;
+	flightGroupIdx = g_objectTable[objectIdx].flightGroupIdx;
+	aiTeam = (int8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->team;
 
-	if (oldTeam != aiTeam) {
-		owningTeam = g_missionFlightGroups[flightGroupIdx].fg.team;
-		if (owningTeam == aiTeam) {
-			specialCargoCraft = g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft;
+	if (g_objectTable[objectIdx].mobj->team != aiTeam) {
+		if (g_missionFlightGroups[flightGroupIdx].fg.team == aiTeam) {
 			--g_missionFgStats[flightGroupIdx].outcomeCount[6];
-			if (specialCargoCraft == craft->waveNumber) {
+			if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 				g_missionFgStats[flightGroupIdx].specialCargoOutcome[6] = 0;
 			}
 			craft->wasCaptured = 0;
 		} else {
-			if (owningTeam == oldTeam) {
-				specialCargoCraft = g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft;
+			if (g_missionFlightGroups[flightGroupIdx].fg.team == g_objectTable[objectIdx].mobj->team) {
 				++g_missionFgStats[flightGroupIdx].outcomeCount[6];
-				if (specialCargoCraft == craft->waveNumber) {
+				if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 					g_missionFgStats[flightGroupIdx].specialCargoOutcome[6] = 1;
 				}
 				if ((int8_t)craft->iffVisibility[aiTeam] < 1) {
 					++g_missionFgStats[flightGroupIdx].outcomeCount[8];
 					++g_missionFgStats[flightGroupIdx].teamInspected[aiTeam];
-					if (specialCargoCraft == craft->waveNumber) {
+					if (g_missionFlightGroups[flightGroupIdx].fg.specialCargoCraft == craft->waveNumber) {
 						g_missionFgStats[flightGroupIdx].specialCargoOutcome[8] = 1;
 						++g_missionFgStats[flightGroupIdx].teamSpecialCargoInspected[aiTeam];
 					}
 					craft->iffVisibility[aiTeam] = 1;
-					aiObjIdx = g_paiContext.aiObjIdx;
 				}
 			} else {
-				previousOwnerFgIdx = (uint8_t)craft->wasCaptured & 0x7fu;
-				--g_missionFlightRuntimeState
-					  .teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
-									 [g_missionFlightGroups[previousOwnerFgIdx].fg.team][flightGroupIdx];
+				--g_missionFlightRuntimeState.teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
+															[g_missionFlightGroups[craft->wasCaptured & 0x7f]
+																 .fg.team][flightGroupIdx];
 			}
 
-			++g_missionFlightRuntimeState.teamFgCounters[TEAM_FG_COUNTER_TRANSFER]
-														[g_objectTable[aiObjIdx].mobj->team][flightGroupIdx];
+			++g_missionFlightRuntimeState
+				  .teamFgCounters[TEAM_FG_COUNTER_TRANSFER][g_objectTable[g_paiContext.aiObjIdx].mobj->team]
+								 [flightGroupIdx];
 			craft->wasCaptured = (char)((uint8_t)g_paiContext.curOrderCoord.flightGroupIdx | ownerFlag);
 		}
 	}
