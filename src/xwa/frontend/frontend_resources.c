@@ -24,6 +24,11 @@
 #include "xwa/util/debug.h"
 #include "xwa/util/memory.h"
 
+#ifdef XWA_MODERN
+#include "xwa_runtime/config/game_config_load.h"
+#endif
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -150,8 +155,13 @@ int Frontend_LoadResources(void) {
 		g_cursorBitmap = 0;
 	}
 
-	g_cursorBitmap = (unsigned char*)Mem_Alloc((size_t)(2 * (rect.bottom + 1) * (rect.right + 1)));
+	g_cursorBitmap = (unsigned char*)Mem_Alloc((size_t)(2 * (rect.right + 1) * (rect.bottom + 1)));
 	FrontendCursor_SetImageResourceForCurrentTheme("cursor", g_cursorBitmap);
+#ifndef XWA_MODERN
+	/* Leftover debug output that nothing reads. A pointer doesn't fit "%x" on
+	   64-bit computers. */
+	sprintf(g_frontendScratchBuffer, "%x\n", &g_pilotData);
+#endif
 	memset(&g_pilotData, 0, sizeof(g_pilotData));
 	FrontendString_LoadTable("fronttxt.txt");
 	ShipList_Load();
@@ -183,6 +193,13 @@ int Frontend_LoadResources(void) {
 	}
 
 	DebugPrintf(0);
+	/* The default taunts come from fronttxt.txt, which wasn't loaded yet when the
+	   config was loaded at startup. */
+#ifdef XWA_MODERN
+	XwaGameConfig_Load();
+#else
+	Config_Load();
+#endif
 	Pilot_ParseCommandLine(g_cmdLine);
 	return 0;
 }
