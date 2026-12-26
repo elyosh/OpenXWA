@@ -17465,9 +17465,9 @@ void Mfd_BuildScratchCraftListName(uint16_t objectIdx, int viewerPlayerIdx, char
 void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	uint16_t paneWidth;
 	uint16_t paneHeight;
-	int shouldRedraw;
-	int lineStep;
-	int y;
+	int16_t shouldRedraw;
+	uint16_t lineStep;
+	uint16_t y;
 	int row;
 
 	shouldRedraw = 0;
@@ -17477,17 +17477,19 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	if (g_useHardware3D) {
 		if (mfdSide == 1) {
 			FlightText_SetRenderOffset((int16_t)g_hudMfdTextInsetX,
-									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+									   (int16_t)((uint16_t)g_screenHeight - g_hudMfdPaneHeight));
 		} else {
-			FlightText_SetRenderOffset((int16_t)(g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
-									   (int16_t)(g_screenHeight - g_hudMfdPaneHeight));
+			FlightText_SetRenderOffset(
+				(int16_t)((uint16_t)g_screenWidth - g_hudMfdTextInsetX - g_hudMfdPaneWidth),
+				(int16_t)((uint16_t)g_screenHeight - g_hudMfdPaneHeight));
 		}
 	} else {
-		FlightSw_SetRenderTarget(mfdSurface, paneWidth, paneHeight, paneWidth * g_flight16bppBytesPerPixel);
+		FlightSw_SetRenderTarget(mfdSurface, g_hudMfdPaneWidth, g_hudMfdPaneHeight,
+								 g_hudMfdPaneWidth * g_flight16bppBytesPerPixel);
 	}
 
 	FlightText_SetFontTier(0);
-	lineStep = (uint8_t)g_flightFontLineHeight + 2;
+	lineStep = g_flightFontLineHeight + 2;
 	FlightText_SetColor(0x43u);
 	FlightText_SetFontTier(0);
 	FlightText_SetClipRect(0, 0, paneWidth, paneHeight);
@@ -17522,13 +17524,10 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 
 		y = 10;
 		for (row = 0; row < 7; ++row) {
-			uint16_t rightColumnX;
-
-			FlightText_SetCursor(0, (int16_t)y);
+			FlightText_SetCursor(0, y);
 			FlightText_SetScratch(g_strMapStrings[row]);
 			FlightText_DrawString(g_strMapStrings[row]);
-			rightColumnX = (uint16_t)(FlightText_MeasureStringWidth(g_strMapStrings[6]) + 5u);
-			FlightText_SetCursor((int16_t)rightColumnX, (int16_t)y);
+			FlightText_SetCursor((int16_t)(FlightText_MeasureStringWidth(g_strMapStrings[6]) + 5), y);
 			FlightText_DrawString(g_strMapStrings[row + 7]);
 			y += lineStep;
 		}
@@ -17539,19 +17538,18 @@ void Mfd_DrawMapLegendPage(int mfdSide, void* mfdSurface) {
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(0, 0);
 	} else {
-		uint16_t srcPitchBytes;
-		uint16_t dstY;
-
 		FlightSw_SetRenderTarget(NULL, 320, 200u, 0);
-		srcPitchBytes = (uint16_t)(g_flight16bppBytesPerPixel * g_hudMfdPaneWidth);
-		dstY = (uint16_t)(g_screenHeight - g_hudMfdPaneHeight);
 		if (mfdSide == 1) {
-			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u, dstY, paneWidth,
-								  paneHeight, srcPitchBytes);
+			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0, 5u,
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), g_hudMfdPaneWidth,
+								  g_hudMfdPaneHeight,
+								  (uint16_t)(g_hudMfdPaneWidth * (uint16_t)g_flight16bppBytesPerPixel));
 		} else {
 			Blit16ToFlightSurface(mfdSurface, g_flightColorEscapeBypassChar, 0, 0,
-								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth), dstY, paneWidth, paneHeight,
-								  srcPitchBytes);
+								  (uint16_t)(g_screenWidth - g_hudMfdPaneWidth),
+								  (uint16_t)(g_screenHeight - g_hudMfdPaneHeight), g_hudMfdPaneWidth,
+								  g_hudMfdPaneHeight,
+								  (uint16_t)(g_hudMfdPaneWidth * (uint16_t)g_flight16bppBytesPerPixel));
 		}
 	}
 }
