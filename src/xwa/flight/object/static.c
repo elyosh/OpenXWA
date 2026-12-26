@@ -400,25 +400,21 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 	regionIdx = g_objectTable[mineIdx].regionIdx;
 
 	targetRef = paifight_FindNearestMatchingTargetFromOrigin(
-		(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-			.fg.orders[4 * regionIdx]
-			.target1Type,
+		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target1Type,
 		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target1,
 		(int16_t)g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target1OrTarget2,
-		(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
-			.fg.orders[4 * regionIdx]
-			.target2Type,
+		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target2Type,
 		g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target2, 0);
 	if (targetRef == 0xffffu) {
 		targetRef = paifight_FindNearestMatchingTargetFromOrigin(
-			(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
+			g_missionFlightGroups[flightGroupIdx]
 				.fg.orders[4 * regionIdx]
 				.secondaryTargetTypes[XWA_ORDER_TARGET_3],
 			g_missionFlightGroups[flightGroupIdx]
 				.fg.orders[4 * regionIdx]
 				.secondaryTargets[XWA_ORDER_TARGET_3],
 			(int16_t)g_missionFlightGroups[flightGroupIdx].fg.orders[4 * regionIdx].target3OrTarget4,
-			(MissionTriggerVariableType)g_missionFlightGroups[flightGroupIdx]
+			g_missionFlightGroups[flightGroupIdx]
 				.fg.orders[4 * regionIdx]
 				.secondaryTargetTypes[XWA_ORDER_TARGET_4],
 			g_missionFlightGroups[flightGroupIdx]
@@ -538,9 +534,8 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 	}
 
 	{
-		ObjectTypeId projectileType;
+		uint16_t projectileType;
 		uint16_t projectileObjIdx;
-		unsigned int projectileTypeIdx;
 		WarheadGuidanceState* guidance;
 
 		projectileObjIdx = Object_AllocSlotForGenus(GENUS_NpcProjectile);
@@ -560,7 +555,6 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 		}
 
 		g_objectTable[projectileObjIdx].objectType = projectileType;
-		projectileTypeIdx = (unsigned int)(projectileType - OBJ_LaserRebel);
 		g_objectTable[projectileObjIdx].mobj->framesAlive = 1;
 		g_objectTable[projectileObjIdx].mobj->sourceObjIdx = (int16_t)mineObjIdx;
 		g_objectTable[projectileObjIdx].mobj->sourceObjectType = 0;
@@ -574,25 +568,29 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 		g_objectTable[projectileObjIdx].mobj->moveVectorDirty = 1;
 #ifdef XWA_MODERN
 		g_objectTable[projectileObjIdx].mobj->speed =
-			(uint16_t)((uint16_t)XwaWeaponStats_Value(mineObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
-													  g_projectileSpeedByType[projectileTypeIdx]) >>
+			(uint16_t)((uint16_t)XwaWeaponStats_Value(
+						   mineObjIdx, projectileType, XWA_WEAPON_STAT_SPEED,
+						   g_projectileSpeedByType[projectileType - OBJ_LaserRebel]) >>
 					   1);
 		g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
-			2 * (uint16_t)(236u * (uint16_t)XwaWeaponStats_Value(
-									  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_SECONDS,
-									  g_projectileLifetimeSecondsByType[projectileTypeIdx]) +
-						   MATH2_fraction((uint16_t)XwaWeaponStats_Value(
-											  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_FRACTION,
-											  g_projectileLifetimeFracQ16ByType[projectileTypeIdx]),
-										  236u));
-		g_objectTable[projectileObjIdx].mobj->damageAmount = XwaWeaponStats_Value(
-			mineObjIdx, projectileType, XWA_WEAPON_STAT_POWER, g_projectileDamageByType[projectileTypeIdx]);
+			2 *
+			(uint16_t)(236u * (uint16_t)XwaWeaponStats_Value(
+								  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_SECONDS,
+								  g_projectileLifetimeSecondsByType[projectileType - OBJ_LaserRebel]) +
+					   MATH2_fraction((uint16_t)XwaWeaponStats_Value(
+										  mineObjIdx, projectileType, XWA_WEAPON_STAT_DURATION_FRACTION,
+										  g_projectileLifetimeFracQ16ByType[projectileType - OBJ_LaserRebel]),
+									  236u));
+		g_objectTable[projectileObjIdx].mobj->damageAmount =
+			XwaWeaponStats_Value(mineObjIdx, projectileType, XWA_WEAPON_STAT_POWER,
+								 g_projectileDamageByType[projectileType - OBJ_LaserRebel]);
 #else
 		g_objectTable[projectileObjIdx].mobj->speed =
-			(uint16_t)(g_projectileSpeedByType[projectileTypeIdx] >> 1);
+			(uint16_t)(g_projectileSpeedByType[projectileType - OBJ_LaserRebel] >> 1);
 		g_objectTable[projectileObjIdx].mobj->lifetimeTimer =
 			2 * laser_GetProjectileLifetimeTicks(projectileType);
-		g_objectTable[projectileObjIdx].mobj->damageAmount = g_projectileDamageByType[projectileTypeIdx];
+		g_objectTable[projectileObjIdx].mobj->damageAmount =
+			g_projectileDamageByType[projectileType - OBJ_LaserRebel];
 #endif
 
 		FVIEW_calcrotatemove((int16_t)projectilePitch, (int16_t)projectileYaw,
@@ -605,9 +603,12 @@ void laser_UpdateMineWeaponFire(int mineObjIdx) {
 			int offsetY;
 			int offsetZ;
 
-			offsetX = Math_MulQ15(g_fviewMoveX_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetY = Math_MulQ15(g_fviewMoveY_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
-			offsetZ = Math_MulQ15(g_fviewMoveZ_Q15, g_projectileLaunchOffsetByType[projectileTypeIdx]);
+			offsetX = Math_MulQ15(g_fviewMoveX_Q15,
+								  g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
+			offsetY = Math_MulQ15(g_fviewMoveY_Q15,
+								  g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
+			offsetZ = Math_MulQ15(g_fviewMoveZ_Q15,
+								  g_projectileLaunchOffsetByType[projectileType - OBJ_LaserRebel]);
 			g_objectTable[projectileObjIdx].world_x = mineX + offsetX;
 			g_objectTable[projectileObjIdx].world_y = mineY + offsetY;
 			g_objectTable[projectileObjIdx].world_z = mineZ + offsetZ;

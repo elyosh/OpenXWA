@@ -41,10 +41,9 @@ int16_t paifight_FindNearestUninspectedOrderTarget(uint16_t target1Type, uint16_
 int16_t paifight_FindInspectOrderTargetFromOrder(uint8_t orderSlot, uint8_t regionIdx);
 int16_t paifight_CountRemainingOrderTargets(uint16_t target1Type, uint16_t target1, int16_t targetRelationOp,
 											uint16_t target2Type, uint16_t target2);
-int16_t paifight_FindNearestMatchingTargetFromOrigin(MissionTriggerVariableType target1Type, uint16_t target1,
-													 int16_t target1OrTarget2,
-													 MissionTriggerVariableType target2Type, uint16_t target2,
-													 int16_t requireClearSweep);
+int16_t paifight_FindNearestMatchingTargetFromOrigin(uint16_t target1Type, uint16_t target1,
+													 int16_t target1OrTarget2, uint16_t target2Type,
+													 uint16_t target2, int16_t requireClearSweep);
 int16_t paifight_FindNearestAttackerOfMatchingTarget(uint16_t target1Type, uint16_t target1,
 													 int16_t targetOrMode, uint16_t target2Type,
 													 uint16_t target2);

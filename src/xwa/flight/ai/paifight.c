@@ -529,15 +529,14 @@ char paifight_scanforplayerinspecttypeorder(void) {
 }
 
 // FUNCTION: XWA 0x4AA790
-int16_t paifight_FindNearestMatchingTargetFromOrigin(MissionTriggerVariableType target1Type, uint16_t target1,
-													 int16_t target1OrTarget2,
-													 MissionTriggerVariableType target2Type, uint16_t target2,
-													 int16_t requireClearSweep) {
+int16_t paifight_FindNearestMatchingTargetFromOrigin(uint16_t target1Type, uint16_t target1,
+													 int16_t target1OrTarget2, uint16_t target2Type,
+													 uint16_t target2, int16_t requireClearSweep) {
 	uint32_t bestRangeScore;
 	uint16_t bestObjIdx;
 	uint16_t objectIdx;
 
-	if ((uint16_t)target1Type == 0 && (uint16_t)target2Type == 0) {
+	if (target1Type == 0 && target2Type == 0) {
 		return -1;
 	}
 
