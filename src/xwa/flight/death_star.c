@@ -2479,36 +2479,28 @@ void DeathStar_ResizeActiveSegmentSlots(uint16_t activeSegmentCount) {
 
 // FUNCTION: XWA 0x4270D0
 void DeathStar_UpdateActiveSegmentWindow(int16_t centerSegmentIdx) {
-	uint16_t activeSegmentCount;
-	uint16_t halfActiveSegmentCount;
-	int objectIdx;
-	int slotIdx;
-	int segmentSetIdx;
 	int16_t startSegmentIdx;
+	uint16_t slotIdx;
 
-	activeSegmentCount = (uint16_t)g_deathStarActiveSegmentCount;
-	halfActiveSegmentCount = activeSegmentCount >> 1;
-	startSegmentIdx = (int16_t)(centerSegmentIdx - halfActiveSegmentCount);
-	segmentSetIdx = g_deathStarSegmentSetIdx;
-
-	if (segmentSetIdx == 1 && centerSegmentIdx == g_deathStarSegmentSets[1].count - 7) {
-		startSegmentIdx = (int16_t)(centerSegmentIdx - 2);
+	startSegmentIdx = centerSegmentIdx - (g_deathStarActiveSegmentCount >> 1);
+	if (g_deathStarSegmentSetIdx == 1 && centerSegmentIdx == g_deathStarSegmentSets[1].count - 7) {
+		startSegmentIdx = centerSegmentIdx - 2;
 	}
 	if (startSegmentIdx < 0) {
 		startSegmentIdx = 0;
 	}
-
-	if (startSegmentIdx > g_deathStarSegmentSets[segmentSetIdx].count - activeSegmentCount) {
-		startSegmentIdx = g_deathStarSegmentSets[segmentSetIdx].count - activeSegmentCount;
+	if (startSegmentIdx >
+		g_deathStarSegmentSets[g_deathStarSegmentSetIdx].count - g_deathStarActiveSegmentCount) {
+		startSegmentIdx =
+			g_deathStarSegmentSets[g_deathStarSegmentSetIdx].count - g_deathStarActiveSegmentCount;
 	}
 
-	slotIdx = 0;
-	while ((uint16_t)slotIdx < (uint16_t)g_deathStarActiveSegmentCount) {
+	for (slotIdx = 0; slotIdx < g_deathStarActiveSegmentCount; ++slotIdx) {
 		const DeathStarSegmentDef* segment;
+		int objectIdx;
 
-		segmentSetIdx = g_deathStarSegmentSetIdx;
-		segment = &g_deathStarSegmentSets[segmentSetIdx].segments[(uint16_t)slotIdx + startSegmentIdx];
-		objectIdx = g_deathStarActiveSegmentObjIdx[(uint16_t)slotIdx];
+		segment = &g_deathStarSegmentSets[g_deathStarSegmentSetIdx].segments[startSegmentIdx + slotIdx];
+		objectIdx = g_deathStarActiveSegmentObjIdx[slotIdx];
 
 		g_objectTable[objectIdx].objectType = (ObjectTypeId)segment->objectType;
 		g_objectTable[objectIdx].world_x = segment->worldX;
@@ -2516,9 +2508,7 @@ void DeathStar_UpdateActiveSegmentWindow(int16_t centerSegmentIdx) {
 		g_objectTable[objectIdx].world_z = segment->worldZ;
 		g_objectTable[objectIdx].yaw = segment->yaw;
 		g_objectTable[objectIdx].pitch = segment->pitch;
-		g_deathStarActiveSegmentIdx[(uint16_t)slotIdx] = slotIdx + startSegmentIdx;
-
-		++slotIdx;
+		g_deathStarActiveSegmentIdx[slotIdx] = startSegmentIdx + slotIdx;
 	}
 }
 
