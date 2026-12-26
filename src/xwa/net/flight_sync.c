@@ -181,69 +181,60 @@ void FlightSync_CaptureRemotePlayerRenderSamples(void) {
 	}
 
 	for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
-		PlayerData* player;
-		RemotePlayerRenderSample* sample;
 		int previousValid;
 		ObjectRecord* obj;
-		MobileObject* mobj;
 
-		player = &g_players[playerIdx];
-		sample = &g_remotePlayerRenderSamples[playerIdx];
-		previousValid = sample->valid;
-		sample->valid = 0;
+		previousValid = g_remotePlayerRenderSamples[playerIdx].valid;
+		g_remotePlayerRenderSamples[playerIdx].valid = 0;
 
-		if (!player->connectedFlag || playerIdx == g_localPlayer || player->objectIndex == 0xffff) {
+		if (!g_players[playerIdx].connectedFlag || playerIdx == g_localPlayer ||
+			g_players[playerIdx].objectIndex == 0xffff) {
 			continue;
 		}
 
-		obj = &g_objectTable[player->objectIndex];
-		if (obj->objectType == OBJ_None) {
-			continue;
-		}
-
-		mobj = obj->mobj;
-		if (mobj == NULL) {
+		obj = &g_objectTable[g_players[playerIdx].objectIndex];
+		if (obj->objectType == OBJ_None || obj->mobj == NULL) {
 			continue;
 		}
 
 		if (!previousValid) {
-			sample->roll = (int16_t)obj->roll;
-			sample->pitch = (int16_t)obj->pitch;
-			sample->yaw = (int16_t)obj->yaw;
+			g_remotePlayerRenderSamples[playerIdx].roll = obj->roll;
+			g_remotePlayerRenderSamples[playerIdx].pitch = obj->pitch;
+			g_remotePlayerRenderSamples[playerIdx].yaw = obj->yaw;
 		}
 
-		sample->valid = 1;
-		sample->objectSignature = obj->objectSignature;
-		sample->worldX = obj->world_x;
-		sample->worldY = obj->world_y;
-		sample->worldZ = obj->world_z;
-		sample->rollDelta = (int)obj->roll - (uint16_t)sample->roll;
-		sample->pitchDelta = (int)obj->pitch - (uint16_t)sample->pitch;
-		sample->yawDelta = (int)obj->yaw - (uint16_t)sample->yaw;
-		sample->roll = (int16_t)obj->roll;
-		sample->pitch = (int16_t)obj->pitch;
-		sample->yaw = (int16_t)obj->yaw;
+		g_remotePlayerRenderSamples[playerIdx].valid = 1;
+		g_remotePlayerRenderSamples[playerIdx].objectSignature = obj->objectSignature;
+		g_remotePlayerRenderSamples[playerIdx].worldX = obj->world_x;
+		g_remotePlayerRenderSamples[playerIdx].worldY = obj->world_y;
+		g_remotePlayerRenderSamples[playerIdx].worldZ = obj->world_z;
+		g_remotePlayerRenderSamples[playerIdx].rollDelta =
+			obj->roll - (uint16_t)g_remotePlayerRenderSamples[playerIdx].roll;
+		g_remotePlayerRenderSamples[playerIdx].pitchDelta =
+			obj->pitch - (uint16_t)g_remotePlayerRenderSamples[playerIdx].pitch;
+		g_remotePlayerRenderSamples[playerIdx].yawDelta =
+			obj->yaw - (uint16_t)g_remotePlayerRenderSamples[playerIdx].yaw;
+		g_remotePlayerRenderSamples[playerIdx].roll = obj->roll;
+		g_remotePlayerRenderSamples[playerIdx].pitch = obj->pitch;
+		g_remotePlayerRenderSamples[playerIdx].yaw = obj->yaw;
 
-		if (mobj->moveVectorDirty) {
+		if (obj->mobj->moveVectorDirty) {
 			FVIEW_calcrotatemove(obj->pitch, obj->yaw, obj);
 		}
 
-		sample->moveX = mobj->moveX;
-		sample->moveY = mobj->moveY;
-		sample->moveZ = mobj->moveZ;
-		sample->speedMagnitude = mobj->speed;
-		sample->simStateTimestamp = mobj->simStateTimestamp;
+		g_remotePlayerRenderSamples[playerIdx].moveX = obj->mobj->moveX;
+		g_remotePlayerRenderSamples[playerIdx].moveY = obj->mobj->moveY;
+		g_remotePlayerRenderSamples[playerIdx].moveZ = obj->mobj->moveZ;
+		g_remotePlayerRenderSamples[playerIdx].speedMagnitude = obj->mobj->speed;
+		g_remotePlayerRenderSamples[playerIdx].simStateTimestamp = obj->mobj->simStateTimestamp;
 
 		if (g_remotePlayerSavedRenderPoses[playerIdx].valid) {
-			RemotePlayerRenderSample* saved;
-
-			saved = &g_remotePlayerSavedRenderPoses[playerIdx];
-			obj->roll = (uint16_t)saved->roll;
-			obj->pitch = (uint16_t)saved->pitch;
-			obj->yaw = (uint16_t)saved->yaw;
-			obj->world_x = saved->worldX;
-			obj->world_y = saved->worldY;
-			obj->world_z = saved->worldZ;
+			obj->roll = g_remotePlayerSavedRenderPoses[playerIdx].roll;
+			obj->pitch = g_remotePlayerSavedRenderPoses[playerIdx].pitch;
+			obj->yaw = g_remotePlayerSavedRenderPoses[playerIdx].yaw;
+			obj->world_x = g_remotePlayerSavedRenderPoses[playerIdx].worldX;
+			obj->world_y = g_remotePlayerSavedRenderPoses[playerIdx].worldY;
+			obj->world_z = g_remotePlayerSavedRenderPoses[playerIdx].worldZ;
 		}
 	}
 }
