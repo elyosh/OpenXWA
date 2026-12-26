@@ -78,28 +78,21 @@ char RenderScene_EffectsPass(void) {
 
 // FUNCTION: XWA 0x448660
 void RenderScene_End3D(void) {
-	int totalMemory;
-	int availableMemory;
-	int frameTriCount;
-	uint8_t dumpRequested;
 	char debugLine[96];
 
 	if (!g_std3DStartScenePending) {
-		frameTriCount = g_frameTriCount;
+		g_flightRenderStatVertCount = g_frameVertCount;
+		g_flightRenderStatTriCount = g_frameTriCount;
 		g_flightRenderStatStateChanges = g_frameStateChanges;
 		g_flightRenderStatTexSwitches = g_frameTexSwitches;
 		g_flightRenderStatBytesCached = g_frameBytesCached;
 		g_flightRenderStatBytesPurged = g_frameBytesPurged;
-		g_flightRenderStatVertCount = g_frameVertCount;
-		g_flightRenderStatTriCount = frameTriCount;
-		totalMemory = (int)g_pStd3DCurDevice->totalMemory;
-		availableMemory = (int)g_pStd3DCurDevice->availableMemory;
+		g_flightRenderStatTexMemUsedBytes =
+			g_pStd3DCurDevice->totalMemory - g_pStd3DCurDevice->availableMemory;
 		g_flightRenderStatTexCreateFailed = g_bTexCreateFailed;
 		g_flightRenderStatTexCacheOverflow = g_bTexCacheOverflow;
-		dumpRequested = g_flightRenderStatsDumpRequested;
-		g_flightRenderStatTexMemUsedBytes = totalMemory - availableMemory;
-		if (dumpRequested) {
-			sprintf(debugLine, "sceneNumVerts = %d sceneNumTris = %d \n", g_frameVertCount, frameTriCount);
+		if (g_flightRenderStatsDumpRequested) {
+			sprintf(debugLine, "sceneNumVerts = %d sceneNumTris = %d \n", g_frameVertCount, g_frameTriCount);
 			OutputDebugStringA(debugLine);
 			sprintf(debugLine, "sceneNumTexChanges = %d sceneNumStateChanges = %d \n", g_frameTexSwitches,
 					g_frameStateChanges);
