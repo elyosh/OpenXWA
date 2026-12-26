@@ -1838,7 +1838,11 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 #ifdef XWA_MODERN
 	/* The original also counts the players who are still connecting. With several of them, the size
 	   is larger than the packet. */
-	packetSize = (int)(writePtr + sizeof(g_combatSimSlots) - (uint8_t*)&g_frontendNetPacketScratch);
+	writePtr += sizeof(g_combatSimSlots);
+	/* The original doesn't send these two, so each computer used its own. */
+	*writePtr++ = g_gameConfig.craftJumping;
+	*writePtr++ = g_gameConfig.aiOpponents;
+	packetSize = (int)(writePtr - (uint8_t*)&g_frontendNetPacketScratch);
 #endif
 	return Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, (unsigned int)packetSize);
 }
@@ -1881,7 +1885,14 @@ int MissionSetup_BroadcastGameConfigPacket(void) {
 	payload[15] = g_gameConfig.goalType;
 	payload[16] = g_gameConfig.timeLimit;
 	memcpy(&payload[17], &g_gameConfig.randomSeed, sizeof(g_gameConfig.randomSeed));
+#ifdef XWA_MODERN
+	/* The original doesn't send these two, so each computer used its own. */
+	payload[21] = g_gameConfig.craftJumping;
+	payload[22] = g_gameConfig.aiOpponents;
+	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 27u);
+#else
 	Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, 0x19u);
+#endif
 	return 1;
 }
 

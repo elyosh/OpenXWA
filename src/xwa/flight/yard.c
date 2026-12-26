@@ -1384,12 +1384,13 @@ void Yard_UpdateCompactorCycle(int deltaTicks) {
 // FUNCTION: XWA 0x51B010
 int Yard_SpawnRubbleChunkAtWorldPos(int rubbleSlot, int worldX, int worldY, int worldZ) {
 	int yaw;
+	int pitch;
 	int objIdx;
 
 	yaw = (GameRand() & 0xffff) % 0x2000 + 0x7000;
-	objIdx =
-		Yard_SpawnObjectAtWorldPos((ObjectTypeId)(OBJ_Junk01 + (GameRand() & 0xffff) % 9), worldX, worldY,
-								   worldZ, (int16_t)yaw, (int16_t)((GameRand() & 0xffff) % 0x2000 + 0x3000));
+	pitch = (GameRand() & 0xffff) % 0x2000 + 0x3000;
+	objIdx = Yard_SpawnObjectAtWorldPos((ObjectTypeId)(OBJ_Junk01 + (GameRand() & 0xffff) % 9), worldX,
+										worldY, worldZ, (int16_t)yaw, (int16_t)pitch);
 
 	g_yardContext.rubbleChunkStates[rubbleSlot].objectIdx = objIdx;
 	if (objIdx != 0xffff) {

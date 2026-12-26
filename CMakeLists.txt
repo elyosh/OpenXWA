@@ -244,6 +244,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/config/modern_target_readout_options.c
     src/xwa_runtime/config/option_section.c
     src/xwa_runtime/config/pilot_folder.c
+    src/xwa_runtime/hooks/orientation_fixed.c
     src/xwa_runtime/hooks/orientation_hook.c
     src/xwa_runtime/frontend/awards.c
     src/xwa_runtime/frontend/cbm_file.c
@@ -913,14 +914,12 @@ if(XWA_BUILD_MOD_IMPORTER)
     target_link_libraries(xwa PRIVATE xwa_mod_import_lib)
 endif()
 
-# Replacement-model simulation data and the single-precision AI arrival test
-# must be bit-identical across compilers.
+# The simulation must give the same results on all computers. The compiler must
+# not merge a multiplication and an addition, which rounds differently.
 if(MSVC)
-    set_source_files_properties(src/xwa_runtime/models/opt_synth.c src/xwa_runtime/models/craft_hyperspace.c
-        PROPERTIES COMPILE_OPTIONS "/fp:precise")
+    target_compile_options(xwa_core PRIVATE /fp:precise)
 else()
-    set_source_files_properties(src/xwa_runtime/models/opt_synth.c src/xwa_runtime/models/craft_hyperspace.c
-        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    target_compile_options(xwa_core PRIVATE -ffp-contract=off)
 endif()
 
 if(MSVC)

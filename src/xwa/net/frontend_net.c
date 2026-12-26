@@ -1214,6 +1214,12 @@ int FrontendNet_ProcessNetworkPackets(void) {
 				}
 			}
 			memcpy(g_combatSimSlots, data, sizeof(g_combatSimSlots));
+#ifdef XWA_MODERN
+			if (rosterIndex < 8) {
+				g_gameConfig.craftJumping = data[sizeof(g_combatSimSlots)];
+				g_gameConfig.aiOpponents = data[sizeof(g_combatSimSlots) + 1];
+			}
+#endif
 			if (packetType == NET_PACKET_STATE_CLEAR_READY) {
 				memset(g_mpRosterReadyFlags, 0, sizeof(g_mpRosterReadyFlags));
 			}
@@ -1575,6 +1581,10 @@ int FrontendNet_ProcessNetworkPackets(void) {
 				g_gameConfig.goalType = data[15];
 				g_gameConfig.timeLimit = data[16];
 				memcpy(&g_gameConfig.randomSeed, &data[17], sizeof(g_gameConfig.randomSeed));
+#ifdef XWA_MODERN
+				g_gameConfig.craftJumping = data[21];
+				g_gameConfig.aiOpponents = data[22];
+#endif
 			}
 			break;
 		case NET_PACKET_BRIEFING_ENTERED:

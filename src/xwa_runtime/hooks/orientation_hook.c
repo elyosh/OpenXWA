@@ -1,5 +1,6 @@
 #include "xwa_runtime/hooks/orientation_hook.h"
 
+#include "xwa/flight/flight.h"
 #include "xwa/flight/object/object.h"
 
 #include <math.h>
@@ -10,12 +11,6 @@
 #define XWA_ORIENTATION_BAM_TO_RAD (XWA_ORIENTATION_PI / 32768.0f)
 #define XWA_ORIENTATION_RAD_TO_BAM (32768.0f / XWA_ORIENTATION_PI)
 #define XWA_ORIENTATION_GIMBAL_EPSILON 1.0e-5f
-
-typedef struct XwaOrientationAngles {
-	Q16Angle yaw;
-	Q16Angle pitch;
-	Q16Angle roll;
-} XwaOrientationAngles;
 
 static float XwaOrientation_ClampRadians(float angle) { return atan2f(sinf(angle), cosf(angle)); }
 
@@ -200,7 +195,11 @@ void XwaOrientation_TurnObject(uint16_t objectIdx, int pitchDeltaQ16, int negYaw
 	angles.yaw = object->yaw;
 	angles.pitch = object->pitch;
 	angles.roll = object->roll;
-	angles = XwaOrientation_ApplyPitchYaw(angles, pitchDeltaQ16, negYawDeltaQ16);
+	if (g_flightPlayerCount > 1) {
+		angles = XwaOrientation_ApplyPitchYawFixed(angles, pitchDeltaQ16, negYawDeltaQ16);
+	} else {
+		angles = XwaOrientation_ApplyPitchYaw(angles, pitchDeltaQ16, negYawDeltaQ16);
+	}
 
 	object->yaw = angles.yaw;
 	object->pitch = angles.pitch;

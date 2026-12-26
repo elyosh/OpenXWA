@@ -884,12 +884,23 @@ void FlightView_UpdatePlayerCamera(int playerIdx) {
 					ObjectRecord* focusObj;
 
 					focusObj = &g_objectTable[g_players[playerIdx].viewState.cameraFocusObjIdx];
+#ifdef XWA_MODERN
+					/* The original uses the local player's view for the camera of any player, so the
+					   computers don't have the same data. */
+					trig2_ctop(focusObj->world_x - g_players[playerIdx].viewState.savedTargetX,
+							   focusObj->world_y - g_players[playerIdx].viewState.savedTargetY,
+							   focusObj->world_z - g_players[playerIdx].viewState.savedTargetZ);
+					g_players[playerIdx].viewState.viewRoll = 0;
+					g_players[playerIdx].viewState.viewPitch = targetPitch;
+					g_players[playerIdx].viewState.viewYaw = trig2_xyangle;
+#else
 					trig2_ctop(focusObj->world_x - g_players[g_localPlayer].viewState.savedTargetX,
 							   focusObj->world_y - g_players[g_localPlayer].viewState.savedTargetY,
 							   focusObj->world_z - g_players[g_localPlayer].viewState.savedTargetZ);
 					g_players[g_localPlayer].viewState.viewRoll = 0;
 					g_players[g_localPlayer].viewState.viewPitch = targetPitch;
 					g_players[g_localPlayer].viewState.viewYaw = trig2_xyangle;
+#endif
 					FVIEW_BuildCameraOrient(g_players[playerIdx].viewState.viewRoll,
 											(int16_t)g_players[playerIdx].viewState.viewPitch,
 											(int16_t)g_players[playerIdx].viewState.viewYaw, 0, 0, 0, NULL,

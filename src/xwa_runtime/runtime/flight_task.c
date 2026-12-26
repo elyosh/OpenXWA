@@ -1589,10 +1589,13 @@ static void XwaFlightTask_TickPhases(int now) {
 				g_flightLocatePlayersEnabled = g_gameConfig.locatePlayers;
 				g_playerFlightGroupWaveMode = 1;
 				g_missionTimeLimitActive = 0xffu;
-				g_teamVictoryTimeLimitMinutes = (unsigned int)g_pilotData.numHumanPlayersLastMission <= 1u
-													? 1
-													: g_gameConfig.lastTeamTimeLimit;
-				g_aiOpponentsEnabled = g_provingGroundsModeActive ? g_gameConfig.aiOpponents : 1;
+				if ((unsigned int)g_pilotData.numHumanPlayersLastMission <= 1u) {
+					g_teamVictoryTimeLimitMinutes = 1;
+					g_aiOpponentsEnabled = 1;
+				} else {
+					g_teamVictoryTimeLimitMinutes = g_gameConfig.lastTeamTimeLimit;
+					g_aiOpponentsEnabled = g_provingGroundsModeActive ? g_gameConfig.aiOpponents : 1;
+				}
 				g_craftImpactBounceEnabled = 1;
 				Math_SeedRandom(g_gameConfig.randomSeed);
 				GameRand_SetSavedSeed(0xACEDu);

@@ -4982,6 +4982,12 @@ static char paiman_intohyperspacemaneuver(void) {
 			g_paiContext.aiController->maneuverPhase = 1;
 			playerOwnerIdx = g_objectTable[g_paiContext.aiObjIdx].playerOwnerIdx;
 			if (playerOwnerIdx != -1) {
+#ifdef XWA_MODERN
+				/* The original clears these only on the computer of the player who jumps. */
+				g_players[playerOwnerIdx].padlockActive = 0;
+				g_players[playerOwnerIdx].lookYawOffset = 0;
+				g_players[playerOwnerIdx].lookPitchOffset = 0;
+#endif
 				if (playerOwnerIdx == g_localPlayer) {
 					g_players[g_localPlayer].padlockActive = 0;
 					g_players[g_localPlayer].lookYawOffset = 0;
