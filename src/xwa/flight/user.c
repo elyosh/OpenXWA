@@ -5011,20 +5011,20 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 
 	playerIff = (uint16_t)g_players[playerIdx].playerIff;
 	bestActionableDistance = UINT32_MAX;
-	bestFallbackDistance = UINT32_MAX;
 	bestActionableObjIdx = 0xffffu;
+	bestFallbackDistance = UINT32_MAX;
 	bestFallbackObjIdx = 0xffffu;
 
 	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
-		ObjectTypeId objectType;
+		uint16_t objectType;
 		unsigned int flightGroupIdx;
 		int goalMatches;
-		int goalIdx;
+		unsigned int goalIdx;
 		unsigned int triggerCondition;
 
 		objectType = g_objectTable[objIdx].objectType;
 		if (objectType == OBJ_None || objIdx == (uint32_t)g_players[playerIdx].objectIndex ||
-			(g_objectTypes[(uint16_t)objectType].flags & 3u) == 0) {
+			(g_objectTypes[objectType].flags & 3u) == 0) {
 			continue;
 		}
 
@@ -5044,11 +5044,11 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 
 		goalMatches = 0;
 		for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
-			const XwaFlightGroupGoalPayload* goal;
-
-			goal = &g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload;
-			if (goal->enabledForTeam[playerIff] != 0 && goal->condition == (uint8_t)goalCondType &&
-				goal->points >= 0 &&
+			if (g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] !=
+					0 &&
+				g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.argument ==
+					(uint8_t)goalCondType &&
+				g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0 &&
 				g_missionFgStats[flightGroupIdx].goalState[8 * playerIff + goalIdx] == 4) {
 				goalMatches = 1;
 			}
@@ -5132,12 +5132,12 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 	}
 
 	for (objIdx = g_objScanStart; objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
-		ObjectTypeId objectType;
+		uint16_t objectType;
 		unsigned int flightGroupIdx;
-		int goalIdx;
+		unsigned int goalIdx;
 
 		objectType = g_objectTable[objIdx].objectType;
-		if (objectType == OBJ_None || (g_objectTypes[(uint16_t)objectType].flags & 3u) == 0) {
+		if (objectType == OBJ_None || (g_objectTypes[objectType].flags & 3u) == 0) {
 			continue;
 		}
 
@@ -5148,11 +5148,11 @@ int16_t Player_FindNearestObjective(int goalCondType, int playerIdx) {
 		}
 
 		for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
-			const XwaFlightGroupGoalPayload* goal;
-
-			goal = &g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload;
-			if (goal->enabledForTeam[playerIff] != 0 && goal->condition == (uint8_t)goalCondType &&
-				goal->points >= 0 &&
+			if (g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.enabledForTeam[playerIff] !=
+					0 &&
+				g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.argument ==
+					(uint8_t)goalCondType &&
+				g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.points >= 0 &&
 				g_missionFgStats[flightGroupIdx].goalState[8 * playerIff + goalIdx] == 4) {
 				Player_ComputePolarToObjectRef(playerIdx, objIdx);
 				if ((uint32_t)trig2_polardistance < bestActionableDistance) {
