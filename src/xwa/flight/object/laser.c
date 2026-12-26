@@ -1504,12 +1504,11 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 	ModelDefIndex modelIndex;
 	uint16_t firstSlot;
 	uint16_t lastSlot;
-	int remainingShots;
+	uint16_t remainingShots;
 	uint16_t firedCount;
 	uint16_t projectileTypeId;
 	uint16_t slotIdx;
-	int16_t slotStep;
-	int firingPlayerIdx;
+	uint16_t slotStep;
 
 	firstSlot = 0;
 	lastSlot = 0;
@@ -1536,7 +1535,6 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 		return;
 	}
 
-	firingPlayerIdx = playerIdx;
 	firedCount = 0;
 #ifdef XWA_MODERN
 	switch (XwaWeaponStats_LaserLink(shooterObjIdx, g_curCraft->laserLinkMode[laserGroupIdx])) {
@@ -1550,67 +1548,62 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 			remainingShots = (uint16_t)(lastSlot - firstSlot + 1);
 			break;
 		case 0:
-		case 1: {
-			uint8_t groupFirst;
-			uint8_t groupLast;
-			uint8_t curSlot;
-
-			groupFirst = g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
-			groupLast = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] < groupFirst ||
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+		case 1:
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] <
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] ||
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+					g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			curSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
-			firstSlot = curSlot;
-			lastSlot = curSlot;
-			g_curCraft->laserLinkNextSlot[laserGroupIdx] = (uint8_t)(curSlot + 1u);
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+			firstSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			lastSlot = firstSlot;
+			++g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+				g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
 			remainingShots = 1;
 			slotStep = 1;
-			if (firingPlayerIdx != -1 &&
+			if (playerIdx != -1 &&
 				g_modelDefs[g_curCraft->modelDefIndex].laserGroupWeaponKind[laserGroupIdx] == 4 &&
 				g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[firstSlot].z < -64) {
 				if (g_curCraft->carriedObjectIndex != 0xffffu) {
 					return;
 				}
-				if (g_players[firingPlayerIdx].inputDisabledFlag != 0 &&
-					g_players[firingPlayerIdx].inputDisabledFlag != 5) {
+				if (g_players[playerIdx].inputDisabledFlag != 0 &&
+					g_players[playerIdx].inputDisabledFlag != 5) {
 					return;
 				}
 			}
 			break;
-		}
-		case 2: {
-			uint8_t groupFirst;
-			uint8_t groupLast;
-			uint8_t curSlot;
-
-			groupFirst = g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
-			groupLast = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] < groupFirst ||
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+		case 2:
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] <
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] ||
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+					g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			curSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
-			firstSlot = curSlot;
-			g_curCraft->laserLinkNextSlot[laserGroupIdx] = (uint8_t)(curSlot ^ 1u);
-			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] > groupLast) {
-				g_curCraft->laserLinkNextSlot[laserGroupIdx] = groupFirst;
+			firstSlot = g_curCraft->laserLinkNextSlot[laserGroupIdx];
+			g_curCraft->laserLinkNextSlot[laserGroupIdx] ^= 1;
+			if (g_curCraft->laserLinkNextSlot[laserGroupIdx] >
+				g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx]) {
+				g_curCraft->laserLinkNextSlot[laserGroupIdx] =
+					g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx];
 			}
-			lastSlot = groupLast;
+			lastSlot = g_modelDefs[modelIndex].laserGroupLastSlot[laserGroupIdx];
+			remainingShots =
+				(uint16_t)((lastSlot - g_modelDefs[modelIndex].laserGroupFirstSlot[laserGroupIdx] + 1) / 2);
 			slotStep = 2;
-			remainingShots = (groupLast - groupFirst + 1) / 2;
 			break;
-		}
 		default:
 			break;
 	}
 
 	if (g_objectTable[shooterObjIdx].objectType == OBJ_CorellianTransportGunner) {
-		if (g_players[firingPlayerIdx].gunnerHardpointToggle > 0) {
+		if (g_players[playerIdx].gunnerHardpointToggle > 0) {
 			++firstSlot;
 		} else {
 			--lastSlot;
@@ -1618,8 +1611,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 	}
 
 	projectileTypeId = updateFireDelay;
-	slotIdx = firstSlot;
-	while (slotIdx <= lastSlot) {
+	for (slotIdx = firstSlot; slotIdx <= lastSlot; slotIdx = (uint16_t)(slotIdx + slotStep)) {
 		if (g_curCraft->warheadData[slotIdx].weaponType != 0) {
 			int8_t laserCharge;
 
@@ -1645,24 +1637,23 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 				}
 #endif
 #ifdef XWA_MODERN
-				projectileObjIdx =
-					XwaWeaponRates_CanFire(shooterObjIdx, slotIdx, 1)
-						? laser_createprojectile(shooterObjIdx, slotIdx, (ObjectTypeId)projectileTypeId,
-												 firingPlayerIdx)
-						: 0xffff;
+				projectileObjIdx = XwaWeaponRates_CanFire(shooterObjIdx, slotIdx, 1)
+									   ? laser_createprojectile(shooterObjIdx, slotIdx,
+																(ObjectTypeId)projectileTypeId, playerIdx)
+									   : 0xffff;
 #else
-				projectileObjIdx = laser_createprojectile(shooterObjIdx, slotIdx,
-														  (ObjectTypeId)projectileTypeId, firingPlayerIdx);
+				projectileObjIdx =
+					laser_createprojectile(shooterObjIdx, slotIdx, (ObjectTypeId)projectileTypeId, playerIdx);
 #endif
 				if (projectileObjIdx != 0xffff) {
 					WarheadGuidanceState* guidance;
 
-					if (firingPlayerIdx == g_localPlayer) {
+					if (playerIdx == g_localPlayer) {
 						ForceFeedback_PlayLaserFireEffect();
 					}
 					if (g_missionFlightGroups[g_objectTable[shooterObjIdx].flightGroupIdx].fg.status1 != 21 &&
 						g_missionFlightGroups[g_objectTable[shooterObjIdx].flightGroupIdx].fg.status2 != 21) {
-						if (firingPlayerIdx != -1) {
+						if (playerIdx != -1) {
 #ifdef XWA_MODERN
 							int dechargeRate;
 
@@ -1699,7 +1690,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 						}
 					}
 
-					if ((uint16_t)remainingShots >= 2u) {
+					if (remainingShots >= 2) {
 						if ((firedCount & 1u) == 0) {
 							fsfx_triggerweaponsfx((unsigned int)projectileObjIdx,
 												  (unsigned int)g_localPlayer);
@@ -1712,11 +1703,11 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 					}
 
 					guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
-					if (firingPlayerIdx != -1) {
-						guidance->targetObjIdx = (uint16_t)g_players[firingPlayerIdx].currentTargetObjectIdx;
-						if (g_players[firingPlayerIdx].currentTargetObjectIdx != 0xffffu) {
+					if (playerIdx != -1) {
+						guidance->targetObjIdx = (uint16_t)g_players[playerIdx].currentTargetObjectIdx;
+						if (g_players[playerIdx].currentTargetObjectIdx != 0xffffu) {
 							guidance->targetSignature =
-								g_objectTable[(uint16_t)g_players[firingPlayerIdx].currentTargetObjectIdx]
+								g_objectTable[(uint16_t)g_players[playerIdx].currentTargetObjectIdx]
 									.objectSignature;
 						} else {
 							guidance->targetSignature = 0;
@@ -1730,34 +1721,29 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 							guidance->targetSignature = 0;
 						}
 					}
-					guidance->sourcePlayerIdx = (int8_t)firingPlayerIdx;
+					guidance->sourcePlayerIdx = (int8_t)playerIdx;
 					++firedCount;
 				}
 			}
 		}
 
 		--remainingShots;
-		if ((uint16_t)remainingShots == 0) {
+		if (remainingShots == 0) {
 			break;
 		}
-		slotIdx = (uint16_t)(slotIdx + (uint16_t)slotStep);
 	}
 
 	if (projectileTypeId == OBJ_LaserIon || projectileTypeId == OBJ_LaserIonTurbo) {
 		g_curCraft->ionShotsFiredCount = (uint16_t)(g_curCraft->ionShotsFiredCount + firedCount);
-		if (firingPlayerIdx != -1) {
-			uint16_t* statsShotsFired;
-
-			statsShotsFired = &g_players[firingPlayerIdx].missionStats.ionShotsFired;
-			*statsShotsFired = (uint16_t)(*statsShotsFired + firedCount);
+		if (playerIdx != -1) {
+			g_players[playerIdx].missionStats.ionShotsFired =
+				(uint16_t)(g_players[playerIdx].missionStats.ionShotsFired + firedCount);
 		}
 	} else {
 		g_curCraft->laserShotsFiredCount = (uint16_t)(g_curCraft->laserShotsFiredCount + firedCount);
-		if (firingPlayerIdx != -1) {
-			uint16_t* statsShotsFired;
-
-			statsShotsFired = &g_players[firingPlayerIdx].missionStats.laserShotsFired;
-			*statsShotsFired = (uint16_t)(*statsShotsFired + firedCount);
+		if (playerIdx != -1) {
+			g_players[playerIdx].missionStats.laserShotsFired =
+				(uint16_t)(g_players[playerIdx].missionStats.laserShotsFired + firedCount);
 		}
 	}
 
@@ -1769,7 +1755,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 		{
 			const int cooldown = XwaWeaponRates_Cooldown(shooterObjIdx, projectileTypeId);
 
-			if (firingPlayerIdx != -1) {
+			if (playerIdx != -1) {
 				g_curCraft->laserFireCooldownTicks[0] =
 					(uint16_t)(g_curCraft->laserFireCooldownTicks[0] + cooldown * firedCount + 2);
 				g_curCraft->laserLastFireTimestamp[0] += cooldown * firedCount + 2;
@@ -1780,7 +1766,7 @@ void laser_firelasersystem(unsigned int shooterObjIdx, int laserGroupIdx, int pl
 			}
 		}
 #else
-		if (firingPlayerIdx != -1) {
+		if (playerIdx != -1) {
 			g_curCraft->laserFireCooldownTicks[0] =
 				(uint16_t)(g_curCraft->laserFireCooldownTicks[0] + 47 * firedCount + 2);
 			g_curCraft->laserLastFireTimestamp[0] += 47 * firedCount + 2;
