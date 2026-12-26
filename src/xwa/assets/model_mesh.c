@@ -2476,8 +2476,8 @@ int ModelMesh_CountEngineGlows(int objectType, int meshIndex) {
 }
 
 // FUNCTION: XWA 0x4885B0
-OptNode* ModelMesh_FindNthEngineGlowNodeRecursive(OptNode* node, OptimizedPolyObject* model,
-												  int engineGlowIndex) {
+extern __inline OptNode* ModelMesh_FindNthEngineGlowNodeRecursive(OptNode* node, OptimizedPolyObject* model,
+																  int engineGlowIndex) {
 	OptNode* resolvedNode;
 	int i;
 
@@ -2508,103 +2508,53 @@ OptNode* ModelMesh_FindNthEngineGlowNodeRecursive(OptNode* node, OptimizedPolyOb
 
 // FUNCTION: XWA 0x488790
 OptEngineGlow* ModelMesh_GetEngineGlowParam(int objectType, int meshIndex, int engineGlowIndex) {
-	uint16_t modelHandle;
 	OptimizedPolyObject* model;
 	OptNode** rootNodes;
 	OptNode* rootNode;
 	OptNode* engineGlowNode;
 	OptEngineGlow* param;
-	int childIndex;
 
 	param = 0;
 	if (g_flightRenderToFrontend) {
-		modelHandle = g_loadedModels[0];
-		if (modelHandle) {
-			model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
-
+		if (g_loadedModels[0]) {
+			model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[0]);
 			OptModel_AdjustOptimizedPolyObjectPointers(model);
-
 			rootNodes = model->rootNodes;
-			if (rootNodes[0]->nodeType == OPT_TEXTURE || rootNodes[0]->nodeType == OPT_TEXTURE_REF) {
+			rootNode = rootNodes[0];
+			if (rootNode->nodeType == OPT_TEXTURE || rootNode->nodeType == OPT_TEXTURE_REF) {
 				++meshIndex;
 			}
 			if (meshIndex >= model->rootNodeCount) {
 				meshIndex = model->rootNodeCount - 1;
 			}
-
 			rootNode = rootNodes[meshIndex];
 			g_optEngineGlowSearchIndex = 0;
-			rootNode = OptModel_ResolveNodeRef(rootNode, model);
-			if (!rootNode) {
-				engineGlowNode = 0;
-			} else {
-				if (rootNode->nodeType == OPT_ENGINEGLOW) {
-					if (g_optEngineGlowSearchIndex == engineGlowIndex) {
-						engineGlowNode = rootNode;
-					} else {
-						++g_optEngineGlowSearchIndex;
-					}
-				}
-
-				for (childIndex = 0; childIndex < rootNode->childCount; ++childIndex) {
-					engineGlowNode = ModelMesh_FindNthEngineGlowNodeRecursive(rootNode->pChildren[childIndex],
-																			  model, engineGlowIndex);
-					if (engineGlowNode) {
-						break;
-					}
-				}
-			}
-
+			engineGlowNode = ModelMesh_FindNthEngineGlowNodeRecursive(rootNode, model, engineGlowIndex);
 			if (engineGlowNode) {
 				param = (OptEngineGlow*)engineGlowNode->param2;
 			}
-
 			Memory_UnlockHandle(g_loadedModels[0]);
-			return param;
 		}
 	} else if (g_objectTypes[objectType].assetFlags & 1) {
-		modelHandle = g_loadedModels[objectType];
-		model = (OptimizedPolyObject*)Memory_LockHandle(modelHandle);
-
+		model = (OptimizedPolyObject*)Memory_LockHandle(g_loadedModels[objectType]);
 		OptModel_AdjustOptimizedPolyObjectPointers(model);
-
 		rootNodes = model->rootNodes;
-		if (rootNodes[0]->nodeType == OPT_TEXTURE || rootNodes[0]->nodeType == OPT_TEXTURE_REF) {
+		rootNode = rootNodes[0];
+		if (rootNode->nodeType == OPT_TEXTURE || rootNode->nodeType == OPT_TEXTURE_REF) {
 			++meshIndex;
 		}
 		if (meshIndex >= model->rootNodeCount) {
 			meshIndex = model->rootNodeCount - 1;
 		}
-
 		rootNode = rootNodes[meshIndex];
 		g_optEngineGlowSearchIndex = 0;
-		rootNode = OptModel_ResolveNodeRef(rootNode, model);
-		if (!rootNode) {
-			engineGlowNode = 0;
-		} else {
-			if (rootNode->nodeType == OPT_ENGINEGLOW) {
-				if (g_optEngineGlowSearchIndex == engineGlowIndex) {
-					engineGlowNode = rootNode;
-				} else {
-					++g_optEngineGlowSearchIndex;
-				}
-			}
-
-			for (childIndex = 0; childIndex < rootNode->childCount; ++childIndex) {
-				engineGlowNode = ModelMesh_FindNthEngineGlowNodeRecursive(rootNode->pChildren[childIndex],
-																		  model, engineGlowIndex);
-				if (engineGlowNode) {
-					break;
-				}
-			}
-		}
-
+		engineGlowNode = ModelMesh_FindNthEngineGlowNodeRecursive(rootNode, model, engineGlowIndex);
 		if (engineGlowNode) {
 			param = (OptEngineGlow*)engineGlowNode->param2;
 		}
-
 		Memory_UnlockHandle(g_loadedModels[objectType]);
 	}
+
 	return param;
 }
 
