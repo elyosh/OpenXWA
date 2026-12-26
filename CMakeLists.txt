@@ -221,6 +221,7 @@ set(XWA_RECOVERED_SOURCES
     src/xwa/util/random.c
     src/xwa/util/string.c
     src/xwa/util/time.c
+    src/xwa/util/win32.c
 )
 
 set(XWA_RUNTIME_SOURCES

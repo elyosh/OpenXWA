@@ -1252,6 +1252,25 @@ void FrontendDisplay_FlipDirectDrawToGDISurface(void) {
 	}
 }
 
+// FUNCTION: XWA 0x540170
+int FrontendDisplay_DrawGdiTextOnSecondaryDisplay(const FrontendRect* unusedRect, const char* text,
+												  const char* overlayText) {
+	(void)unusedRect;
+	(void)text;
+	(void)overlayText;
+
+	/* TODO: Reimplement FrontendDisplay_DrawGdiTextOnSecondaryDisplay @ 0x540170. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x5402C0
+int FrontendDisplay_ClearSecondaryDisplayGdi(const FrontendRect* unusedRect) {
+	(void)unusedRect;
+
+	/* TODO: Reimplement FrontendDisplay_ClearSecondaryDisplayGdi @ 0x5402C0. */
+	return 0;
+}
+
 // FUNCTION: XWA 0x53E710
 int FrontendDisplay_ShowGameMessageBox(const char* message) {
 	int wasLocked;

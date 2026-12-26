@@ -73,6 +73,8 @@ int NetSession_StubReturnTrue();
 int NetSession_ExitStub(int packetType);
 int NetSession_GetPlayerCount(void);
 char* NetSession_GetPlayerName(int playerSlot);
+int NetSession_BroadcastPlayerRoster(int toPlayerId);
+int NetSession_AddPlayerToGroup(const SessionPlayerInfo* playerInfo);
 SessionPlayerInfo* NetSession_GetPlayerRoster(int* outCount);
 int NetSession_FindPlayerSlotByDpid(int dpid);
 int NetSession_CountActivePlayers(void);
@@ -81,6 +83,7 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 							   int inProgressLaunch);
 void NetSession_HandleHandshakePacket(int packetOpcode, const int* packet);
 void NetSession_Shutdown(void);
+int NetSession_EnumeratePlayers(void);
 
 #ifdef __cplusplus
 }

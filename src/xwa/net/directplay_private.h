@@ -1,6 +1,7 @@
 #ifndef XWA_NET_DIRECTPLAY_PRIVATE_H
 #define XWA_NET_DIRECTPLAY_PRIVATE_H
 
+#include "aeron/compat/dplay.h"
 #include "aeron/compat/win_types.h"
 #include "xwa/net/net_types.h"
 
@@ -9,17 +10,6 @@ extern "C" {
 #endif
 
 typedef struct XwaDirectPlay4 XwaDirectPlay4;
-
-typedef struct XwaDirectPlayName {
-	uint32_t size;
-	uint32_t flags;
-	const char* shortName;
-	const char* longName;
-} XwaDirectPlayName;
-
-typedef int(AERON_DXAPI* XwaDirectPlayEnumPlayersCallback)(int32_t playerId, uint32_t playerType,
-														   const XwaDirectPlayName* name, uint32_t flags,
-														   void* context);
 
 typedef struct XwaDirectPlay4Vtbl {
 	void* reserved0[2];
@@ -34,8 +24,7 @@ typedef struct XwaDirectPlay4Vtbl {
 	HRESULT(AERON_DXAPI* DestroyPlayer)(XwaDirectPlay4* self, int32_t playerId);
 	void* reserved10[2];
 	HRESULT(AERON_DXAPI* EnumPlayers)(XwaDirectPlay4* self, GUID* sessionInstance,
-									  XwaDirectPlayEnumPlayersCallback callback, void* context,
-									  uint32_t flags);
+									  DPEnumPlayersCallback2 callback, void* context, uint32_t flags);
 	void* reserved13;
 	HRESULT(AERON_DXAPI* GetCaps)(XwaDirectPlay4* self, void* caps, uint32_t flags);
 	void* reserved15[10];
@@ -44,7 +33,7 @@ typedef struct XwaDirectPlay4Vtbl {
 	HRESULT(AERON_DXAPI* Send)(XwaDirectPlay4* self, int32_t fromPlayerId, int32_t toPlayerId, uint32_t flags,
 							   void* data, uint32_t dataSize);
 	void* reservedAfterSend[3];
-	HRESULT(AERON_DXAPI* SetPlayerName)(XwaDirectPlay4* self, uint32_t playerId, XwaDirectPlayName* name,
+	HRESULT(AERON_DXAPI* SetPlayerName)(XwaDirectPlay4* self, uint32_t playerId, DPNAME* name,
 										uint32_t flags);
 } XwaDirectPlay4Vtbl;
 

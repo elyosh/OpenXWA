@@ -29,11 +29,45 @@ GUID g_frontendNetXwaDirectPlayAppGuid;
 // GLOBAL: XWA 0x9EB600
 FrontendNetPacket g_frontendNetPacketScratch;
 
+// FUNCTION: XWA 0x56D9C0
+int FrontendNet_DrawJoinGameList(int frameCounter) {
+	(void)frameCounter;
+
+	/* TODO: Reimplement FrontendNet_DrawJoinGameList @ 0x56D9C0. */
+	return 0;
+}
+
 // FUNCTION: XWA 0x56DDB0
 int FrontendNet_JoinGameScreen(int frameCounter) {
 	(void)frameCounter;
 
 	/* TODO: Reimplement FrontendNet_JoinGameScreen @ 0x56DDB0. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x56E7D0
+int FrontendNet_AccessAllianceNetworkScreen(int frameCounter) {
+	(void)frameCounter;
+
+	/* TODO: Reimplement FrontendNet_AccessAllianceNetworkScreen @ 0x56E7D0. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x56ED70
+int FrontendNet_AnimateAccessAllianceRightBar(void) {
+	/* TODO: Reimplement FrontendNet_AnimateAccessAllianceRightBar @ 0x56ED70. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x56EF30
+int FrontendNet_DrawJoinGameMissionBriefing(void) {
+	/* TODO: Reimplement FrontendNet_DrawJoinGameMissionBriefing @ 0x56EF30. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x56F180
+int FrontendNet_DrawJoinGamePlayerRoster(void) {
+	/* TODO: Reimplement FrontendNet_DrawJoinGamePlayerRoster @ 0x56F180. */
 	return 0;
 }
 
@@ -79,6 +113,64 @@ int FrontendNet_UpdateAndDrawPanel(int frameCounter) {
 	(void)frameCounter;
 
 	/* TODO: Reimplement FrontendNet_UpdateAndDrawPanel @ 0x56F2D0. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x56FD20
+int FrontendNet_ConnectToSelectedGameScreen(int frameCounter) {
+	(void)frameCounter;
+
+	/* TODO: Reimplement FrontendNet_ConnectToSelectedGameScreen @ 0x56FD20. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570310
+int FrontendNet_DrawJoinGameSidebarsAndQueryAll(void) {
+	/* TODO: Reimplement FrontendNet_DrawJoinGameSidebarsAndQueryAll @ 0x570310. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x5706D0
+int FrontendNet_MakeSessionGuidKey(NetSessionGuid sessionGuid) {
+	(void)sessionGuid;
+
+	/* TODO: Reimplement FrontendNet_MakeSessionGuidKey @ 0x5706D0. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570700
+int FrontendNet_RefreshSessionList(void) {
+	/* TODO: Reimplement FrontendNet_RefreshSessionList @ 0x570700. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570A70
+int FrontendNet_CompareSessionListEntries(const FrontendNetSessionEntry* lhs,
+										  const FrontendNetSessionEntry* rhs) {
+	(void)lhs;
+	(void)rhs;
+
+	/* TODO: Reimplement FrontendNet_CompareSessionListEntries @ 0x570A70. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570B10
+int FrontendNet_SortSessions(void) {
+	/* TODO: Reimplement FrontendNet_SortSessions @ 0x570B10. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570C20
+int FrontendNet_ProbeAllSessions(void) {
+	/* TODO: Reimplement FrontendNet_ProbeAllSessions @ 0x570C20. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x570C90
+int FrontendNet_ProbeSessionByIndex(int sessionIdx) {
+	(void)sessionIdx;
+
+	/* TODO: Reimplement FrontendNet_ProbeSessionByIndex @ 0x570C90. */
 	return 0;
 }
 

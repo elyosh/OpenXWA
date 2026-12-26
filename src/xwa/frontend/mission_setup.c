@@ -1431,6 +1431,12 @@ int MissionSetup_FreeBattleSprites(void) {
 	return 1;
 }
 
+// FUNCTION: XWA 0x55E010
+int MultiplayerSetup_LoadTransportSprites(void) {
+	/* TODO: Reimplement MultiplayerSetup_LoadTransportSprites @ 0x55E010. */
+	return 0;
+}
+
 // FUNCTION: XWA 0x55E0F0
 int MultiplayerSetup_FreeTransportSprites(void) {
 	FrontImage_FreeResourceByName("ipxbmp");

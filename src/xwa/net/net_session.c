@@ -1443,6 +1443,22 @@ char* NetSession_GetPlayerName(int playerSlot) {
 	return g_emptyString;
 }
 
+// FUNCTION: XWA 0x49E450
+int NetSession_BroadcastPlayerRoster(int toPlayerId) {
+	(void)toPlayerId;
+
+	/* TODO: Reimplement NetSession_BroadcastPlayerRoster @ 0x49E450. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x49E5B0
+int NetSession_AddPlayerToGroup(const SessionPlayerInfo* playerInfo) {
+	(void)playerInfo;
+
+	/* TODO: Reimplement NetSession_AddPlayerToGroup @ 0x49E5B0. */
+	return 0;
+}
+
 // FUNCTION: XWA 0x49C930
 SessionPlayerInfo* NetSession_GetPlayerRoster(int* outCount) {
 	*outCount = g_netSession.playerCount;
@@ -1476,8 +1492,8 @@ int NetSession_CountActivePlayers(void) {
 }
 
 // FUNCTION: XWA 0x49BA80
-int AERON_DXAPI NetSession_EnumPlayersCallback(int32_t dplayId, uint32_t playerType,
-											   const XwaDirectPlayName* name, uint32_t flags, void* context) {
+int AERON_DXAPI NetSession_EnumPlayersCallback(DPID dplayId, uint32_t playerType, const DPNAME* name,
+											   uint32_t flags, void* context) {
 	(void)flags;
 	(void)context;
 
@@ -1486,8 +1502,8 @@ int AERON_DXAPI NetSession_EnumPlayersCallback(int32_t dplayId, uint32_t playerT
 			return 0;
 		}
 		if (PilotData_HasNetworkPlayerDpid(dplayId)) {
-			strncpy(g_netSession.players[g_netSession.playerCount].sessionName, name->longName, 16);
-			strncpy(g_netSession.players[g_netSession.playerCount].playerName, name->shortName, 16);
+			strncpy(g_netSession.players[g_netSession.playerCount].sessionName, name->lpszLongNameA, 16);
+			strncpy(g_netSession.players[g_netSession.playerCount].playerName, name->lpszShortNameA, 16);
 			g_netSession.players[g_netSession.playerCount].sessionName[15] = '\0';
 			g_netSession.players[g_netSession.playerCount].playerName[15] = '\0';
 			g_netSession.players[g_netSession.playerCount].directPlayId = dplayId;
@@ -1751,4 +1767,10 @@ void NetSession_Shutdown(void) {
 	/* TODO: Reimplement NetSession_Shutdown @ 0x49B9D0. */
 	g_frontState.netPlayerCount = 0;
 	g_netSession.playerCount = 0;
+}
+
+// FUNCTION: XWA 0x49BA60
+int NetSession_EnumeratePlayers(void) {
+	/* TODO: Reimplement NetSession_EnumeratePlayers @ 0x49BA60. */
+	return 0;
 }

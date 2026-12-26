@@ -39,9 +39,6 @@ int g_combatSimMenuTranslucentFillColor;
 // GLOBAL: XWA 0x782FFC
 int g_combatSimMenuPendingTransition;
 
-int MultiplayerSetup_Update(int frameCounter);
-int MultiplayerSetup_Exit(int frameCounter);
-
 // FUNCTION: XWA 0x53B500
 int CombatSimMenu_Update(int frameCounter) {
 	FrontendRect rect;
@@ -385,6 +382,18 @@ int MultiplayerSetup_Update(int frameCounter) {
 	/* TODO: Dependency stub for CombatSimMenu_Update. Reimplement MultiplayerSetup_Update @ 0x53C120. */
 	/* TODO: the check of g_frontendMissionLoaded at 0x53C6C6 reads XwaFamilyMissions_MissionLoaded()
 	   under XWA_MODERN, as the other family room checks do. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x53D7B0
+int MultiplayerSetup_DrawBaseScreen(void) {
+	/* TODO: Reimplement MultiplayerSetup_DrawBaseScreen @ 0x53D7B0. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x53DBE0
+int MultiplayerSetup_AnimateRightBar(void) {
+	/* TODO: Reimplement MultiplayerSetup_AnimateRightBar @ 0x53DBE0. */
 	return 0;
 }
 

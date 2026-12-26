@@ -425,6 +425,49 @@ int FrontendDialog_EditTextCallback(int frameState) {
 	return accepted != 0;
 }
 
+// FUNCTION: XWA 0x55A090
+int FrontendDialog_ShowNetworkAbortError(const char* line1, const char* line2, const char* line3,
+										 const char* okayLabel, const char* cancelLabel) {
+	(void)line1;
+	(void)line2;
+	(void)line3;
+	(void)okayLabel;
+	(void)cancelLabel;
+
+	/* TODO: Reimplement FrontendDialog_ShowNetworkAbortError @ 0x55A090. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x55A250
+int FrontendDialog_NetworkAbortErrorCallback(int frameState) {
+	(void)frameState;
+
+	/* TODO: Reimplement FrontendDialog_NetworkAbortErrorCallback @ 0x55A250. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x55A810
+int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int maxChars,
+								   const char* promptText, const char* okayLabel, const char* cancelLabel) {
+	(void)titleText;
+	(void)inOutText;
+	(void)maxChars;
+	(void)promptText;
+	(void)okayLabel;
+	(void)cancelLabel;
+
+	/* TODO: Reimplement FrontendDialog_EditLabeledText @ 0x55A810. */
+	return 0;
+}
+
+// FUNCTION: XWA 0x55A9F0
+int FrontendDialog_EditLabeledTextCallback(int frameState) {
+	(void)frameState;
+
+	/* TODO: Reimplement FrontendDialog_EditLabeledTextCallback @ 0x55A9F0. */
+	return 0;
+}
+
 // FUNCTION: XWA 0x55AF90
 int FrontendDialog_DeathStarTourOutcomeCallback(int frameState) {
 	FrontendRect rect;

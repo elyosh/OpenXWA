@@ -17,6 +17,34 @@ typedef enum NetworkTransportType {
 	NET_TRANSPORT_SERIAL = 3,
 } NetworkTransportType;
 
+/* GUID with the last eight bytes as two integers, as the session list code uses them. */
+typedef struct NetSessionGuid {
+	unsigned int data1;
+	unsigned short data2;
+	unsigned short data3;
+	unsigned int data4[2];
+} NetSessionGuid;
+
+typedef struct NetSessionEnumEntry {
+	char sessionName[32];
+	NetSessionGuid sessionGuid;
+} NetSessionEnumEntry;
+
+typedef struct NetModemDeviceList {
+	char names[8][128];
+	uint8_t count;
+	uint8_t selectedIndex;
+} NetModemDeviceList;
+
+/* Indexes of the choices in the serial port settings, not their values. */
+typedef struct NetSerialPortSettings {
+	uint8_t comPort;
+	uint8_t baudRate;
+	uint8_t stopBits;
+	uint8_t parity;
+	uint8_t flowControl;
+} NetSerialPortSettings;
+
 typedef struct NetPendingPayload {
 	uint8_t payload[512];
 	int32_t payloadLength;
@@ -53,6 +81,9 @@ typedef struct NetReliablePeerSlot {
 	uint32_t lastKeepaliveMs;
 } NetReliablePeerSlot;
 
+typedef char xwa_net_session_guid_size[(sizeof(NetSessionGuid) == 0x10) ? 1 : -1];
+typedef char xwa_net_modem_device_list_size[(sizeof(NetModemDeviceList) == 0x402) ? 1 : -1];
+typedef char xwa_net_serial_port_settings_size[(sizeof(NetSerialPortSettings) == 5) ? 1 : -1];
 typedef char xwa_net_pending_payload_size[(sizeof(NetPendingPayload) == 0x208) ? 1 : -1];
 typedef char xwa_net_queued_packet_size[(sizeof(NetQueuedPacket) == 0x210) ? 1 : -1];
 typedef char xwa_net_reliable_peer_slot_size[(sizeof(NetReliablePeerSlot) == 0x238) ? 1 : -1];

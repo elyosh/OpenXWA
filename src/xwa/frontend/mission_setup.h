@@ -336,6 +336,7 @@ int MissionSetup_LoadShipBmpForCraftType(int craftType);
 int MissionSetup_UnloadShipBmp(void);
 int MissionSetup_LoadBattleSprites(void);
 int MissionSetup_FreeBattleSprites(void);
+int MultiplayerSetup_LoadTransportSprites(void);
 int MultiplayerSetup_FreeTransportSprites(void);
 int MissionSetup_DrawBackgroundAndPreview(int drawToCurrentSurface);
 int MissionSetup_BroadcastLobbySelection(void);

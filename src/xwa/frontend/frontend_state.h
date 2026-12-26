@@ -159,10 +159,10 @@ typedef struct FrontendGlobalState {
 	int glyphGradientLut[32];
 	int frameIntervalMs;
 	int frameCounter;
-	struct XwaDirectPlay4* netTempDirectPlay;
-	void* netDirectPlay;
+	IDirectPlay* netTempDirectPlay;
+	struct XwaDirectPlay4* netDirectPlay;
 	struct XwaDirectPlay4* netUnusedComInterface;
-	void* netDirectPlayAddressFactory;
+	struct XwaDirectPlayLobby3* netDirectPlayLobby;
 	uint8_t unknownNetState_2B375[4];
 	GUID netAppGuid;
 	GUID netJoinedSessionGuid;
@@ -191,11 +191,9 @@ typedef struct FrontendGlobalState {
 	uint32_t netSequenceCount;
 	NetQueuedPacket* netExportRecvQueuePtr;
 	int netExportRecvQueueHighWater;
-	char netModemDeviceNames[1024];
-	uint8_t netModemDeviceCount;
-	uint8_t netSelectedModemDeviceIndex;
+	NetModemDeviceList netModemDevices;
 	unsigned short networkPort;
-	uint8_t netSerialPortSettings[5];
+	NetSerialPortSettings netSerialPortSettings;
 	int* uiStringOffsets;
 	char* uiStringData;
 	int uiStringCount;

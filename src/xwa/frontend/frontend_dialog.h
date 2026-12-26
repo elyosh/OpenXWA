@@ -26,6 +26,12 @@ int FrontendDialog_HasNetworkDismissPacket(void);
 int FrontendDialog_PromptForPilotName(char* outName);
 int FrontendDialog_EditText(char* text, unsigned int maxChars, const char* promptText);
 int FrontendDialog_EditTextCallback(int frameState);
+int FrontendDialog_ShowNetworkAbortError(const char* line1, const char* line2, const char* line3,
+										 const char* okayLabel, const char* cancelLabel);
+int FrontendDialog_NetworkAbortErrorCallback(int frameState);
+int FrontendDialog_EditLabeledText(const char* titleText, char* inOutText, int maxChars,
+								   const char* promptText, const char* okayLabel, const char* cancelLabel);
+int FrontendDialog_EditLabeledTextCallback(int frameState);
 int FrontendDialog_ShowDeathStarTourOutcome(void);
 
 #ifdef __cplusplus

@@ -68,6 +68,9 @@ int FrontendDisplay_DetachExternalSurfaces(void);
 int FrontendDisplay_SetPalette(void);
 int FrontendDisplay_PresentFrame(void);
 void FrontendDisplay_FlipDirectDrawToGDISurface(void);
+int FrontendDisplay_DrawGdiTextOnSecondaryDisplay(const FrontendRect* unusedRect, const char* text,
+												  const char* overlayText);
+int FrontendDisplay_ClearSecondaryDisplayGdi(const FrontendRect* unusedRect);
 int FrontendDisplay_ReportDirectDrawInitFailure(void* hWnd, int stage);
 int FrontendDisplay_ShowGameMessageBox(const char* message);
 #ifndef XWA_MODERN
