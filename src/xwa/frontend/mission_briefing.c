@@ -2545,7 +2545,12 @@ int MissionBriefing_Update(int frameCounter) {
 	}
 
 	if (g_frontendMissionSessionMode != FRONTEND_MISSION_SESSION_SINGLEPLAYER && g_teamCount > 1) {
+#ifdef XWA_MODERN
+		/* The original draws the countdown at x 507 to 562, where the button bar then covers it. */
+		FrontendDraw_RectAssign(&rect, 433, 452, 488, 464);
+#else
 		FrontendDraw_RectAssign(&rect, 507, 452, 562, 464);
+#endif
 		Frontend_FormatSecondsToClockString((unsigned int)(g_missionBriefingLaunchCountdownMs / 1000));
 		FrontendText_DrawCentered(12, g_frontendScratchBuffer, &rect, 0xffff);
 	}
