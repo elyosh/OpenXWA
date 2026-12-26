@@ -1624,6 +1624,9 @@ HRESULT Net_BuildDirectPlayAddress(NetworkTransportType networkType, const char*
 				break;
 		}
 		switch (g_frontState.netSerialPortSettings.stopBits) {
+			case 0:
+				comPortAddress.dwStopBits = 0;
+				break;
 			case 1:
 				comPortAddress.dwStopBits = 1;
 				break;
@@ -1635,6 +1638,9 @@ HRESULT Net_BuildDirectPlayAddress(NetworkTransportType networkType, const char*
 				break;
 		}
 		switch (g_frontState.netSerialPortSettings.parity) {
+			case 0:
+				comPortAddress.dwParity = 0;
+				break;
 			case 1:
 				comPortAddress.dwParity = 1;
 				break;
@@ -1649,6 +1655,9 @@ HRESULT Net_BuildDirectPlayAddress(NetworkTransportType networkType, const char*
 				break;
 		}
 		switch (g_frontState.netSerialPortSettings.flowControl) {
+			case 0:
+				comPortAddress.dwFlowControl = 0;
+				break;
 			case 1:
 				comPortAddress.dwFlowControl = 3;
 				break;
@@ -1805,7 +1814,7 @@ int Net_JoinDirectPlaySession(const char* sessionName, const GUID* sessionInstan
 	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
 	sessionDesc.guidInstance = *matchedGuid;
 	startTick = lastMusicTick = GetTickCount();
-	for (;;) {
+	while (1) {
 		result = g_frontState.netDirectPlay->lpVtbl->Open(g_frontState.netDirectPlay, &sessionDesc,
 														  DPOPEN_JOIN | DPOPEN_RETURNSTATUS);
 		FrontendDisplay_PumpMessagesUntilAppActive();
@@ -1853,12 +1862,12 @@ const GUID* Net_FindSessionByInstanceGuid(const GUID* sessionInstanceGuid) {
 	unsigned int lastMusicTick;
 	unsigned int now;
 
+	g_netMatchedSessionFound = 0;
 	memset(&sessionDesc, 0, sizeof(sessionDesc));
 	sessionDesc.dwSize = sizeof(sessionDesc);
 	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
-	g_netMatchedSessionFound = 0;
 	startTick = lastMusicTick = GetTickCount();
-	for (;;) {
+	while (1) {
 		result = g_frontState.netDirectPlay->lpVtbl->EnumSessions(
 			g_frontState.netDirectPlay, &sessionDesc, 0, Net_EnumSessionsMatchInstanceGuidCallback,
 			(void*)sessionInstanceGuid, DPENUMSESSIONS_AVAILABLE | DPENUMSESSIONS_RETURNSTATUS);
@@ -1922,13 +1931,13 @@ const GUID* Net_FindSessionByName(const char* sessionName) {
 	unsigned int lastMusicTick;
 	unsigned int now;
 
+	g_netMatchedSessionFound = 0;
 	memset(&sessionDesc, 0, sizeof(sessionDesc));
 	sessionDesc.dwSize = sizeof(sessionDesc);
-	g_netMatchedSessionFound = 0;
 	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
 	lastMusicTick = GetTickCount();
 	startTick = 0;
-	for (;;) {
+	while (1) {
 		result = g_frontState.netDirectPlay->lpVtbl->EnumSessions(
 			g_frontState.netDirectPlay, &sessionDesc, 0, Net_EnumSessionsMatchNameCallback,
 			(void*)sessionName,
