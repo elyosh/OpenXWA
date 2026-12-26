@@ -1634,185 +1634,163 @@ char paifight_escorttargetorder(void) {
 
 // FUNCTION: XWA 0x4AAC20
 char paifight_followleadatkorder(void) {
-	AiController* leaderAi;
-	PlanRecord* plan;
 	int leaderObjIdx;
 	int leaderPlayerOwnerIdx;
+	int leaderPlayerIdx;
+	AiController* leaderAi;
 	uint16_t leaderManeuverMode;
+	uint16_t planId;
 	uint16_t targetObjIdx;
-	uint32_t craftSlotEnd;
+	uint16_t targetFlightGroupIdx;
+	uint16_t scanObjIdx;
 
 	leaderObjIdx = g_paiContext.aiLeaderObjIdx;
 	leaderPlayerOwnerIdx = g_objectTable[leaderObjIdx].playerOwnerIdx;
 	leaderAi = pai_GetEffectiveAIController(g_paiContext.aiTargetCraft);
 	leaderManeuverMode = leaderAi->maneuverMode;
-	plan = &g_planTable[g_paiContext.aiController->currentPlanId];
-	if (strcmp(plan->name, "disableldr1pln") == 0) {
+	planId = g_paiContext.aiController->currentPlanId;
+	if (strcmp(g_planTable[planId].name, "disableldr1pln") == 0) {
 		g_paiContext.aiRequireLiveOrderTarget = 1;
 	} else {
 		g_paiContext.aiRequireLiveOrderTarget = 0;
 	}
 
-	if (leaderManeuverMode == 12 || leaderManeuverMode == 23 || leaderPlayerOwnerIdx != -1) {
+	if (leaderManeuverMode != 12 && leaderManeuverMode != 23 && leaderPlayerOwnerIdx == -1) {
+		return 0;
+	}
 
-		targetObjIdx = g_paiContext.aiController->candidateTargetIdx;
-		if (targetObjIdx != 0xffffu && targetObjIdx != 251u) {
-			if (pai_IsObjectTargetable(targetObjIdx)) {
-				if (leaderPlayerOwnerIdx == -1) {
-					g_paiContext.aiController->targetObjIdx = targetObjIdx;
-					g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
-					g_paiContext.aiController->hasLiveTarget = 1;
-					return 1;
-				}
-
+	targetObjIdx = g_paiContext.aiController->candidateTargetIdx;
+	if (targetObjIdx != 0xffffu && targetObjIdx != 251u) {
+		if (pai_IsObjectTargetable(targetObjIdx)) {
+			if (leaderPlayerOwnerIdx != -1) {
 				pai_ObjectRefUpdateApproxRangeScore(g_paiContext.aiObjIdx, targetObjIdx);
-				if ((uint32_t)g_targetRangeScore <= 0x50000u) {
-					g_paiContext.aiController->targetObjIdx = targetObjIdx;
-					g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
-					g_paiContext.aiController->hasLiveTarget = 1;
-					return 1;
+				if ((uint32_t)g_targetRangeScore > 0x50000u) {
+					return 0;
 				}
-				return 0;
 			}
 
-			g_paiContext.aiController->candidateTargetIdx = 0xffffu;
+			g_paiContext.aiController->targetObjIdx = targetObjIdx;
+			g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
+			g_paiContext.aiController->hasLiveTarget = 1;
+			return 1;
 		}
 
-		craftSlotEnd = g_activeRegionCraftObjectSlotEnd;
-		if (leaderPlayerOwnerIdx == -1) {
-			targetObjIdx = leaderAi->targetObjIdx;
-		} else {
-			uint16_t scanObjIdx;
+		g_paiContext.aiController->candidateTargetIdx = 0xffffu;
+	}
 
-			targetObjIdx = 0xffffu;
-			scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
-			while ((uint32_t)scanObjIdx < craftSlotEnd) {
-				if (g_objectTable[scanObjIdx].objectType != OBJ_None) {
-					CraftData* craft;
+	targetObjIdx = 0xffffu;
+	leaderPlayerIdx = g_objectTable[leaderObjIdx].playerOwnerIdx;
+	if (leaderPlayerIdx == -1) {
+		targetObjIdx = leaderAi->targetObjIdx;
+	} else {
+		for (scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+			 scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
+			if (g_objectTable[scanObjIdx].objectType != OBJ_None) {
+				CraftData* craft;
 
-					craft = g_objectTable[scanObjIdx].mobj->pCraft;
-					if ((!g_paiContext.aiRequireLiveOrderTarget || craft->workingSubsystems) &&
-						scanObjIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
-						g_objectTable[craft->lastAttackerObjIdx].playerOwnerIdx == leaderPlayerOwnerIdx) {
-						if (Object_IsHostileToTeam(scanObjIdx, g_objectTable[leaderObjIdx].mobj->team)) {
-							targetObjIdx = scanObjIdx;
-						}
-						craftSlotEnd = g_activeRegionCraftObjectSlotEnd;
-					}
+				craft = g_objectTable[scanObjIdx].mobj->pCraft;
+				if ((!g_paiContext.aiRequireLiveOrderTarget || craft->workingSubsystems) &&
+					scanObjIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx &&
+					g_objectTable[craft->lastAttackerObjIdx].playerOwnerIdx == leaderPlayerIdx &&
+					Object_IsHostileToTeam(scanObjIdx, g_objectTable[leaderObjIdx].mobj->team)) {
+					targetObjIdx = scanObjIdx;
 				}
-
-				++scanObjIdx;
 			}
 		}
 
 		if (targetObjIdx == 0xffffu) {
-			return 0;
-		}
-
-		if (g_objectTable[targetObjIdx].mobj != NULL) {
-			uint8_t targetFlightGroupIdx;
-			uint16_t candidateObjIdx;
-			uint16_t scanCounter;
-
-			if (g_objectTable[targetObjIdx].mobj->pCraft == NULL) {
-				return 0;
-			}
-
-			targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
-			candidateObjIdx = (uint16_t)(targetObjIdx + g_curCraft->waveNumber);
-			if ((uint32_t)candidateObjIdx >= craftSlotEnd) {
-				candidateObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
-			}
-
-			scanCounter = (uint16_t)g_activeRegionObjectSlotStart;
-			if ((uint32_t)scanCounter >= craftSlotEnd) {
-				return 0;
-			}
-
-			while (1) {
-				ObjectRecord* candidateObject;
-				CraftData* candidateCraft;
-
-				candidateObject = &g_objectTable[candidateObjIdx];
-				candidateCraft = candidateObject->mobj->pCraft;
-				if (candidateCraft != NULL &&
-					(!g_paiContext.aiRequireLiveOrderTarget || candidateCraft->workingSubsystems) &&
-					scanCounter != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx) {
-					if (candidateObject->objectType != OBJ_None &&
-						candidateObject->flightGroupIdx == targetFlightGroupIdx &&
-						pai_IsObjectTargetableNearCurrentPoint(g_paiContext.aiObjIdx, candidateObjIdx, 1)) {
-						if ((strcmp(plan->name, "capfreeldr1pln") != 0 &&
-							 strcmp(plan->name, "disableldr1pln") != 0 &&
-							 strcmp(plan->name, "kamikaze1pln") != 0) ||
-							pai_CurrentOrderTargetsMatchObject(candidateObjIdx)) {
-							g_paiContext.aiController->targetObjIdx = candidateObjIdx;
-							g_paiContext.aiController->targetSignature =
-								g_objectTable[candidateObjIdx].objectSignature;
-							g_paiContext.aiController->hasLiveTarget = 1;
-							return 1;
-						}
-					}
-				}
-
-				++candidateObjIdx;
-				if ((uint32_t)candidateObjIdx >= craftSlotEnd) {
-					candidateObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
-				}
-
-				++scanCounter;
-				if ((uint32_t)scanCounter >= craftSlotEnd) {
-					return 0;
-				}
-			}
-		} else {
-			uint8_t targetFlightGroupIdx;
-			uint16_t candidateObjIdx;
-			uint16_t scanCount;
-
-			targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
-			candidateObjIdx = (uint16_t)(targetObjIdx + 1u);
-			if ((uint32_t)candidateObjIdx >= g_regionStaticObjectSlotEnd) {
-				candidateObjIdx = (uint16_t)g_objScanStart;
-			}
-
-			scanCount = (uint16_t)g_objScanStart;
-			if ((uint32_t)scanCount >= g_regionStaticObjectSlotEnd) {
-				return 0;
-			}
-
-			while (1) {
-				if ((!g_paiContext.aiRequireLiveOrderTarget ||
-					 g_objectTable[candidateObjIdx].typeSpecificWord) &&
-					candidateObjIdx != (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx) {
-					ObjectRecord* candidateObject;
-
-					candidateObject = &g_objectTable[candidateObjIdx];
-					if (candidateObject->objectType != OBJ_None &&
-						candidateObject->flightGroupIdx == targetFlightGroupIdx) {
-						if (pai_IsObjectTargetableNearCurrentPoint(g_paiContext.aiObjIdx, candidateObjIdx,
-																   1) &&
-							pai_CurrentOrderTargetsMatchObject(candidateObjIdx)) {
-							g_paiContext.aiController->targetObjIdx = candidateObjIdx;
-							g_paiContext.aiController->targetSignature =
-								g_objectTable[candidateObjIdx].objectSignature;
-							g_paiContext.aiController->hasLiveTarget = 1;
-							return 1;
-						}
-					}
-
-					++candidateObjIdx;
-					if ((uint32_t)candidateObjIdx >= g_regionStaticObjectSlotEnd) {
-						candidateObjIdx = (uint16_t)g_objScanStart;
-					}
-				}
-
-				++scanCount;
-				if ((uint32_t)scanCount >= g_regionStaticObjectSlotEnd) {
-					return 0;
-				}
+			/* The original also walks the static objects here, but never picks one of them. */
+			for (scanObjIdx = (uint16_t)g_objScanStart; scanObjIdx < g_regionStaticObjectSlotEnd;
+				 ++scanObjIdx) {
 			}
 		}
 	}
+
+	if (targetObjIdx == 0xffffu) {
+		return 0;
+	}
+
+	if (g_objectTable[targetObjIdx].mobj != NULL) {
+		if (g_objectTable[targetObjIdx].mobj->pCraft == NULL) {
+			return 0;
+		}
+
+		targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
+		targetObjIdx += g_curCraft->waveNumber;
+		if (targetObjIdx >= g_activeRegionCraftObjectSlotEnd) {
+			targetObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+		}
+
+		for (scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+			 scanObjIdx < g_activeRegionCraftObjectSlotEnd; ++scanObjIdx) {
+			CraftData* craft;
+
+			craft = g_objectTable[targetObjIdx].mobj->pCraft;
+			if (craft == NULL) {
+				++targetObjIdx;
+				if (targetObjIdx >= g_activeRegionCraftObjectSlotEnd) {
+					targetObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+				}
+				continue;
+			}
+
+			if ((g_paiContext.aiRequireLiveOrderTarget && !craft->workingSubsystems) ||
+				scanObjIdx == (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx) {
+				++targetObjIdx;
+				if (targetObjIdx >= g_activeRegionCraftObjectSlotEnd) {
+					targetObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+				}
+				continue;
+			}
+
+			if (g_objectTable[targetObjIdx].objectType != OBJ_None &&
+				targetFlightGroupIdx == g_objectTable[targetObjIdx].flightGroupIdx &&
+				pai_IsObjectTargetableNearCurrentPoint(g_paiContext.aiObjIdx, targetObjIdx, 1) &&
+				((strcmp(g_planTable[planId].name, "capfreeldr1pln") != 0 &&
+				  strcmp(g_planTable[planId].name, "disableldr1pln") != 0 &&
+				  strcmp(g_planTable[planId].name, "kamikaze1pln") != 0) ||
+				 pai_CurrentOrderTargetsMatchObject(targetObjIdx))) {
+				g_paiContext.aiController->targetObjIdx = targetObjIdx;
+				g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
+				g_paiContext.aiController->hasLiveTarget = 1;
+				return 1;
+			}
+
+			++targetObjIdx;
+			if (targetObjIdx >= g_activeRegionCraftObjectSlotEnd) {
+				targetObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
+			}
+		}
+	} else {
+		targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
+		++targetObjIdx;
+		if (targetObjIdx >= g_regionStaticObjectSlotEnd) {
+			targetObjIdx = (uint16_t)g_objScanStart;
+		}
+
+		for (scanObjIdx = (uint16_t)g_objScanStart; scanObjIdx < g_regionStaticObjectSlotEnd; ++scanObjIdx) {
+			if ((g_paiContext.aiRequireLiveOrderTarget && !g_objectTable[targetObjIdx].typeSpecificWord) ||
+				targetObjIdx == (uint16_t)g_curCraft->playerCommandAvoidTargetObjIdx) {
+				continue;
+			}
+
+			if (g_objectTable[targetObjIdx].objectType != OBJ_None &&
+				targetFlightGroupIdx == g_objectTable[targetObjIdx].flightGroupIdx &&
+				pai_IsObjectTargetableNearCurrentPoint(g_paiContext.aiObjIdx, targetObjIdx, 1) &&
+				pai_CurrentOrderTargetsMatchObject(targetObjIdx)) {
+				g_paiContext.aiController->targetObjIdx = targetObjIdx;
+				g_paiContext.aiController->targetSignature = g_objectTable[targetObjIdx].objectSignature;
+				g_paiContext.aiController->hasLiveTarget = 1;
+				return 1;
+			}
+
+			++targetObjIdx;
+			if (targetObjIdx >= g_regionStaticObjectSlotEnd) {
+				targetObjIdx = (uint16_t)g_objScanStart;
+			}
+		}
+	}
+
 	return 0;
 }
 
