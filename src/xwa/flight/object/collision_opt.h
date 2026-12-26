@@ -52,7 +52,7 @@ extern const uint16_t g_warheadLeadErrorModulusByAiLevel[6];
 extern const uint16_t g_warheadFireChanceThresholdByAiLevel[6];
 extern const uint8_t g_projectileRequiredIffByShooterIff[8];
 
-int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetObjIdx);
+int collide_CheckSweptModelCollision(uint16_t sourceObjIdx, uint16_t targetObjIdx);
 void collide_TransformSweepToModelLocal(ObjectRecord* targetObj, int* worldEnd, int* worldStart);
 void collide_TestSweepAgainstModelMeshes(unsigned int sourceObjIdx, unsigned int targetObjIdx,
 										 OptimizedPolyObject* model);

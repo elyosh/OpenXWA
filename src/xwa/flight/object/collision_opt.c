@@ -133,7 +133,7 @@ Vec3f g_collideSweepLocalStart;
 Vec3f g_collideSweepLocalEnd;
 
 // FUNCTION: XWA 0x4DE9B0
-int collide_CheckSweptModelCollision(unsigned int sourceObjIdx, uint16_t targetObjIdx) {
+int collide_CheckSweptModelCollision(uint16_t sourceObjIdx, uint16_t targetObjIdx) {
 	ObjectRecord* targetObj;
 	MemoryHandle modelHandle;
 	OptimizedPolyObject* model;
@@ -908,23 +908,25 @@ int collide_PointInFacePolygon(const float* faceNormal, const float* vertexBase,
 // FUNCTION: XWA 0x4E0100
 unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsigned int damageAmount,
 								   uint16_t sourceObjIdx) {
-	uint16_t componentIdx;
-	unsigned int relatedObjIdx;
 	int playerIdx;
+	int totalShield;
+	int liveShieldGeneratorCount;
 
-	componentIdx = componentId - 1;
-	if (g_curCraft->componentHp[componentIdx] == 0) {
+	--componentId;
+	if (g_curCraft->componentHp[componentId] == 0) {
 		return damageAmount;
 	}
 
-	if (g_curCraft->componentHp[componentIdx] == 0xffu &&
+	if (g_curCraft->componentHp[componentId] == 0xffu &&
 		(g_objectTable[objIdx].objectType != OBJ_SuperStarDestroyer ||
-		 ModelMesh_GetObjectTypeMeshType(OBJ_SuperStarDestroyer, componentIdx) != MESH_Bridge)) {
+		 ModelMesh_GetObjectTypeMeshType(OBJ_SuperStarDestroyer, componentId) != MESH_Bridge)) {
 		return damageAmount;
 	}
 
-	if (g_curCraft->shieldFront + g_curCraft->shieldRear > 0) {
-		if (ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType, componentIdx) == MESH_Hatch) {
+	totalShield = g_curCraft->shieldRear;
+	totalShield += g_curCraft->shieldFront;
+	if (totalShield > 0) {
+		if (ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType, componentId) == MESH_Hatch) {
 			return damageAmount;
 		}
 
@@ -953,9 +955,8 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 	}
 
 	if (g_missionFormatVersion >= 14 && g_objectTable[objIdx].objectType == OBJ_SuperStarDestroyer &&
-		ModelMesh_GetObjectTypeMeshType(OBJ_SuperStarDestroyer, componentIdx) == MESH_Bridge) {
+		ModelMesh_GetObjectTypeMeshType(OBJ_SuperStarDestroyer, componentId) == MESH_Bridge) {
 		int meshCount;
-		int liveShieldGeneratorCount;
 		int meshIdx;
 
 		meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[objIdx].objectType);
@@ -974,25 +975,13 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 		}
 
 		if (g_objectTable[sourceObjIdx].objectType == OBJ_Corvette2) {
-			int hullMax;
-			int hullDamage;
-			int componentHp;
-
-			hullMax = g_curCraft->hullMax;
-			hullDamage = g_curCraft->hullDamage;
-			componentHp = g_curCraft->componentHp[componentIdx];
-			damageAmount =
-				(unsigned int)(hullMax - 5 * (int)((uint32_t)hullMax / 100u) - hullDamage + 16 * componentHp);
+			damageAmount = 16 * g_curCraft->componentHp[componentId];
+			damageAmount +=
+				g_curCraft->hullMax - 5 * ((unsigned int)g_curCraft->hullMax / 100) - g_curCraft->hullDamage;
 		} else if (g_objectTable[sourceObjIdx].objectType == OBJ_AWing &&
 				   g_objectTable[sourceObjIdx].mobj->pCraft->craftState == CRAFT_STATE_DYING) {
-			int hullMax;
-			int hullDamage;
-			int componentHp;
-
-			hullMax = g_curCraft->hullMax;
-			hullDamage = g_curCraft->hullDamage;
-			componentHp = g_curCraft->componentHp[componentIdx];
-			damageAmount = (unsigned int)(hullMax - hullDamage + 16 * componentHp);
+			damageAmount = 16 * g_curCraft->componentHp[componentId];
+			damageAmount += g_curCraft->hullMax - g_curCraft->hullDamage;
 		} else {
 			return damageAmount;
 		}
@@ -1001,32 +990,27 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 	{
 		int remainingHp;
 
-		remainingHp = (16 * g_curCraft->componentHp[componentIdx] - (int)damageAmount) >> 4;
+		remainingHp = 16 * g_curCraft->componentHp[componentId];
+		remainingHp -= damageAmount;
+		remainingHp >>= 4;
 		if (remainingHp <= 0) {
 			remainingHp = 0;
 		}
-		g_curCraft->componentHp[componentIdx] = (uint8_t)remainingHp;
+		g_curCraft->componentHp[componentId] = (uint8_t)remainingHp;
 	}
 
 	damageAmount = 0;
-	if (g_curCraft->componentHp[componentIdx] != 0) {
-		return damageAmount;
-	}
-
-	relatedObjIdx = objIdx;
-
-	{
-		if (ModelMesh_GetObjectTypeMeshType(g_objectTable[relatedObjIdx].objectType, componentIdx) ==
+	if (g_curCraft->componentHp[componentId] == 0) {
+		if (ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType, componentId) ==
 			MESH_ShieldGenerator) {
-			int liveShieldGeneratorCount;
 			int meshCount;
 			int meshIdx;
 
+			meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[objIdx].objectType);
 			liveShieldGeneratorCount = 0;
-			meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[relatedObjIdx].objectType);
 			for (meshIdx = 0; meshIdx < meshCount; ++meshIdx) {
-				if (meshIdx != componentIdx &&
-					ModelMesh_GetObjectTypeMeshType(g_objectTable[relatedObjIdx].objectType, meshIdx) ==
+				if (componentId != meshIdx &&
+					ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType, meshIdx) ==
 						MESH_ShieldGenerator &&
 					g_curCraft->componentHp[meshIdx] != 0) {
 					++liveShieldGeneratorCount;
@@ -1038,31 +1022,31 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 			}
 		}
 
-		if (g_objectTable[relatedObjIdx].objectType == OBJ_ImperialResearchCenter &&
-			ModelMesh_GetObjectTypeMeshType(OBJ_ImperialResearchCenter, componentIdx) ==
+		if (g_objectTable[objIdx].objectType == OBJ_ImperialResearchCenter &&
+			ModelMesh_GetObjectTypeMeshType(OBJ_ImperialResearchCenter, componentId) ==
 				MESH_EnergyGenerator) {
 			g_curCraft->shieldFront = 0;
-			damageAmount = (unsigned int)(g_curCraft->hullMax - g_curCraft->hullDamage +
-										  16 * g_curCraft->componentHp[componentIdx]);
+			damageAmount = 16 * g_curCraft->componentHp[componentId];
+			damageAmount += g_curCraft->hullMax - g_curCraft->hullDamage;
 		}
 
-		if (!ModelMesh_IsObjectTypeMeshDamageable(g_objectTable[relatedObjIdx].objectType, componentIdx)) {
+		if (!ModelMesh_IsObjectTypeMeshDamageable(g_objectTable[objIdx].objectType, componentId)) {
 			return damageAmount;
 		}
 
-		g_curCraft->componentState[componentIdx] = 4;
+		g_curCraft->componentState[componentId] = 4;
 		for (playerIdx = 0; playerIdx < 8; ++playerIdx) {
 			PlayerData* player;
 
 			player = &g_players[playerIdx];
 			if (player->connectedFlag != 0 && objIdx == (uint16_t)player->currentTargetObjectIdx &&
-				componentIdx == (uint16_t)player->selectedTargetComponent) {
+				componentId == (uint16_t)player->selectedTargetComponent) {
 				MeshType oldMeshType;
 				int meshCount;
 
-				oldMeshType = ModelMesh_GetObjectTypeMeshType(g_objectTable[relatedObjIdx].objectType,
-															  player->selectedTargetComponent);
-				meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[relatedObjIdx].objectType);
+				oldMeshType = ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType,
+															  (uint16_t)player->selectedTargetComponent);
+				meshCount = ModelMesh_GetObjectTypeMeshCount(g_objectTable[objIdx].objectType);
 
 				do {
 					++player->selectedTargetComponent;
@@ -1071,16 +1055,16 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 					}
 
 					if (g_curCraft->componentState[(uint16_t)player->selectedTargetComponent] == 0 &&
-						Craft_IsSelectableDamageComponentMesh(g_objectTable[relatedObjIdx].objectType,
+						Craft_IsSelectableDamageComponentMesh(g_objectTable[objIdx].objectType,
 															  (uint16_t)player->selectedTargetComponent) &&
-						ModelMesh_GetObjectTypeMeshType(g_objectTable[relatedObjIdx].objectType,
+						ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType,
 														(uint16_t)player->selectedTargetComponent) ==
 							oldMeshType) {
 						break;
 					}
-				} while ((uint16_t)player->selectedTargetComponent != componentIdx);
+				} while ((uint16_t)player->selectedTargetComponent != componentId);
 
-				if ((uint16_t)player->selectedTargetComponent == componentIdx) {
+				if ((uint16_t)player->selectedTargetComponent == componentId) {
 					do {
 						++player->selectedTargetComponent;
 						if ((uint16_t)player->selectedTargetComponent >= meshCount) {
@@ -1089,11 +1073,11 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 
 						if (g_curCraft->componentState[(uint16_t)player->selectedTargetComponent] == 0 &&
 							Craft_IsSelectableDamageComponentMesh(
-								g_objectTable[relatedObjIdx].objectType,
+								g_objectTable[objIdx].objectType,
 								(uint16_t)player->selectedTargetComponent)) {
 							break;
 						}
-					} while ((uint16_t)player->selectedTargetComponent != componentIdx);
+					} while ((uint16_t)player->selectedTargetComponent != componentId);
 				}
 			}
 		}
@@ -1107,18 +1091,18 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 			/* The component's explosion: its record, or without a slot, an unplaced explosion. The centre is
 			   in the model's axes. */
 			XwaEffectRecords_InitRecord(&modernRecord, XWA_EFFECT_CAUSE_COMPONENT_DESTROYED);
-			XwaEffectRecords_SetSource(&modernRecord, relatedObjIdx);
+			XwaEffectRecords_SetSource(&modernRecord, objIdx);
 			modernRecord.weapon_type = XwaEffectRecords_DamageWeapon();
-			modernRecord.component = componentIdx;
-			modernRecord.model_type = g_objectTable[relatedObjIdx].objectType;
+			modernRecord.component = componentId;
+			modernRecord.model_type = g_objectTable[objIdx].objectType;
 			modernRecord.source_length =
-				ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
+				ModelMesh_GetComponentMaxExtent(g_objectTable[objIdx].objectType, componentId);
 			modernRecord.local_position[0] =
-				(float)ModelMesh_GetCenterX(g_objectTable[relatedObjIdx].objectType, componentIdx);
+				(float)ModelMesh_GetCenterX(g_objectTable[objIdx].objectType, componentId);
 			modernRecord.local_position[1] =
-				(float)ModelMesh_GetCenterY(g_objectTable[relatedObjIdx].objectType, componentIdx);
+				(float)ModelMesh_GetCenterY(g_objectTable[objIdx].objectType, componentId);
 			modernRecord.local_position[2] =
-				(float)ModelMesh_GetCenterZ(g_objectTable[relatedObjIdx].objectType, componentIdx);
+				(float)ModelMesh_GetCenterZ(g_objectTable[objIdx].objectType, componentId);
 			modernRecord.flags |= XWA_EXPLOSION_RECORD_HAS_POINT;
 			record = &modernRecord;
 #endif
@@ -1132,19 +1116,21 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 			if (explosionObjIdx != 0xffffu) {
 				int centerY;
 				int centerX;
+#ifdef XWA_MODERN
 				int sfxSlot;
+#endif
 
-				g_objectTable[explosionObjIdx].world_x = g_objectTable[relatedObjIdx].world_x;
-				g_objectTable[explosionObjIdx].world_y = g_objectTable[relatedObjIdx].world_y;
-				g_objectTable[explosionObjIdx].world_z = g_objectTable[relatedObjIdx].world_z;
+				g_objectTable[explosionObjIdx].world_x = g_objectTable[objIdx].world_x;
+				g_objectTable[explosionObjIdx].world_y = g_objectTable[objIdx].world_y;
+				g_objectTable[explosionObjIdx].world_z = g_objectTable[objIdx].world_z;
 
-				centerX = ModelMesh_GetCenterX(g_objectTable[relatedObjIdx].objectType, componentIdx);
-				centerY = ModelMesh_GetCenterY(g_objectTable[relatedObjIdx].objectType, componentIdx);
-				g_rotatedY = ModelMesh_GetCenterZ(g_objectTable[relatedObjIdx].objectType, componentIdx);
+				centerX = ModelMesh_GetCenterX(g_objectTable[objIdx].objectType, componentId);
+				centerY = ModelMesh_GetCenterY(g_objectTable[objIdx].objectType, componentId);
+				g_rotatedY = ModelMesh_GetCenterZ(g_objectTable[objIdx].objectType, componentId);
 				g_rotatedX = centerX;
 				g_rotatedZ = -centerY;
-				pai_RotateLocalVectorToWorldScratch(&g_objectTable[relatedObjIdx], centerX, g_rotatedY,
-													-centerY);
+				pai_RotateLocalVectorToWorldScratch(&g_objectTable[objIdx], g_rotatedX, g_rotatedY,
+													g_rotatedZ);
 				g_objectTable[explosionObjIdx].world_x += g_rotatedX;
 				g_objectTable[explosionObjIdx].world_y += g_rotatedY;
 				g_objectTable[explosionObjIdx].world_z += g_rotatedZ;
@@ -1157,21 +1143,23 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 				g_objectTable[explosionObjIdx].mobj->framesAlive = 0;
 				g_objectTable[explosionObjIdx].mobj->lifetimeTimer = 0;
 				g_objectTable[explosionObjIdx].mobj->sourceObjIdx = -1;
-				g_objectTable[explosionObjIdx].mobj->speed = g_objectTable[relatedObjIdx].mobj->speed;
-				g_objectTable[explosionObjIdx].pitch = g_objectTable[relatedObjIdx].pitch;
-				g_objectTable[explosionObjIdx].yaw = g_objectTable[relatedObjIdx].yaw;
+				g_objectTable[explosionObjIdx].mobj->speed = g_objectTable[objIdx].mobj->speed;
+				g_objectTable[explosionObjIdx].pitch = g_objectTable[objIdx].pitch;
+				g_objectTable[explosionObjIdx].yaw = g_objectTable[objIdx].yaw;
 				g_objectTable[explosionObjIdx].roll = 0;
 				g_objectTable[explosionObjIdx].angleD = 0;
 				g_objectTable[explosionObjIdx].mobj->orientMatrixDirty = 1;
 				g_objectTable[explosionObjIdx].mobj->moveVectorDirty = 1;
-				sfxSlot = fsfx_PickRandomSmallExplosionSfx();
 #ifdef XWA_MODERN
+				sfxSlot = fsfx_PickRandomSmallExplosionSfx();
 				sfxSlot = XwaCraftSounds_Explosion(explosionObjIdx, sfxSlot);
-#endif
 				fsfx_PlaySound(sfxSlot, explosionObjIdx, (unsigned int)g_localPlayer);
+#else
+				fsfx_PlaySound(fsfx_PickRandomSmallExplosionSfx(), explosionObjIdx, g_localPlayer);
+#endif
 				ForceFeedback_PlayProximityEffectForObject(1, explosionObjIdx);
 				g_objectTable[explosionObjIdx].mobj->instanceExtent =
-					ModelMesh_GetComponentMaxExtent(g_objectTable[relatedObjIdx].objectType, componentIdx);
+					ModelMesh_GetComponentMaxExtent(g_objectTable[objIdx].objectType, componentId);
 #ifdef XWA_MODERN
 				record = XwaEffectRecords_SetExplosion(explosionObjIdx, &modernRecord);
 				if (record == NULL) {
@@ -1184,83 +1172,77 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 					int minY;
 					int maxX;
 					int maxY;
+					int maxZ;
 
-					g_savedCollisionSegmentStartWorldY = g_collisionSegmentStartWorldY;
 					g_savedCollisionSegmentStartWorldX = g_collisionSegmentStartWorldX;
+					g_savedCollisionSegmentStartWorldY = g_collisionSegmentStartWorldY;
 					g_savedCollisionSegmentStartWorldZ = g_collisionSegmentStartWorldZ;
-					g_savedCollisionProbeWorldY = g_collisionProbeWorldY;
 					g_savedCollisionProbeWorldX = g_collisionProbeWorldX;
+					g_savedCollisionProbeWorldY = g_collisionProbeWorldY;
 					g_savedCollisionProbeWorldZ = g_collisionProbeWorldZ;
-					g_savedCollisionSweepStartY = g_collisionSweepStartY;
 					g_savedCollisionSweepStartX = g_collisionSweepStartX;
+					g_savedCollisionSweepStartY = g_collisionSweepStartY;
 					g_savedCollisionSweepStartZ = g_collisionSweepStartZ;
-					g_savedCollisionSweepEndY = g_collisionSweepEndY;
 					g_savedCollisionSweepEndX = g_collisionSweepEndX;
+					g_savedCollisionSweepEndY = g_collisionSweepEndY;
 					g_savedCollisionSweepEndZ = g_collisionSweepEndZ;
-					g_savedCollisionHitOffsetY = g_collisionHitOffsetY;
 					g_savedCollisionHitOffsetX = g_collisionHitOffsetX;
+					g_savedCollisionHitOffsetY = g_collisionHitOffsetY;
 					g_savedCollisionHitOffsetZ = g_collisionHitOffsetZ;
 
-					minX = ModelMesh_GetBoundsMinX(g_objectTable[relatedObjIdx].objectType, componentIdx);
-					minY = ModelMesh_GetBoundsMinY(g_objectTable[relatedObjIdx].objectType, componentIdx);
-					g_rotatedY =
-						ModelMesh_GetBoundsMinZ(g_objectTable[relatedObjIdx].objectType, componentIdx);
+					minX = ModelMesh_GetBoundsMinX(g_objectTable[objIdx].objectType, componentId);
+					minY = ModelMesh_GetBoundsMinY(g_objectTable[objIdx].objectType, componentId);
+					g_rotatedY = ModelMesh_GetBoundsMinZ(g_objectTable[objIdx].objectType, componentId);
 					g_rotatedX = minX;
 					g_rotatedZ = -minY;
-					pai_RotateLocalVectorToWorldScratch(&g_objectTable[relatedObjIdx], minX, g_rotatedY,
-														-minY);
-					g_collisionSegmentStartWorldX = g_rotatedX + g_objectTable[relatedObjIdx].world_x;
-					g_collisionSegmentStartWorldY = g_rotatedY + g_objectTable[relatedObjIdx].world_y;
-					g_collisionSegmentStartWorldZ = g_rotatedZ + g_objectTable[relatedObjIdx].world_z;
+					pai_RotateLocalVectorToWorldScratch(&g_objectTable[objIdx], g_rotatedX, g_rotatedY,
+														g_rotatedZ);
+					g_collisionSegmentStartWorldX = g_rotatedX + g_objectTable[objIdx].world_x;
+					g_collisionSegmentStartWorldY = g_rotatedY + g_objectTable[objIdx].world_y;
+					g_collisionSegmentStartWorldZ = g_rotatedZ + g_objectTable[objIdx].world_z;
 
-					maxX = ModelMesh_GetBoundsMaxX(g_objectTable[relatedObjIdx].objectType, componentIdx);
-					maxY = ModelMesh_GetBoundsMaxY(g_objectTable[relatedObjIdx].objectType, componentIdx);
-					g_rotatedY =
-						ModelMesh_GetBoundsMaxZ(g_objectTable[relatedObjIdx].objectType, componentIdx);
+					maxX = ModelMesh_GetBoundsMaxX(g_objectTable[objIdx].objectType, componentId);
+					maxY = ModelMesh_GetBoundsMaxY(g_objectTable[objIdx].objectType, componentId);
+					maxZ = ModelMesh_GetBoundsMaxZ(g_objectTable[objIdx].objectType, componentId);
 					g_rotatedX = maxX;
+					g_rotatedY = maxZ;
 					g_rotatedZ = -maxY;
-					pai_RotateLocalVectorToWorldScratch(&g_objectTable[relatedObjIdx], maxX, g_rotatedY,
-														-maxY);
-					g_collisionProbeWorldX = g_rotatedX + g_objectTable[relatedObjIdx].world_x;
-					g_collisionProbeWorldY = g_rotatedY + g_objectTable[relatedObjIdx].world_y;
-					g_collisionProbeWorldZ = g_rotatedZ + g_objectTable[relatedObjIdx].world_z;
+					pai_RotateLocalVectorToWorldScratch(&g_objectTable[objIdx], g_rotatedX, g_rotatedY,
+														g_rotatedZ);
+					g_collisionProbeWorldX = g_rotatedX + g_objectTable[objIdx].world_x;
+					g_collisionProbeWorldY = g_rotatedY + g_objectTable[objIdx].world_y;
+					g_collisionProbeWorldZ = g_rotatedZ + g_objectTable[objIdx].world_z;
 
 					if (collide_CheckSweptModelCollision(objIdx, objIdx) > 0) {
 						float maxBoundsSize;
 
-						maxBoundsSize = (float)ModelMesh_GetBoundsSizeX(
-							g_objectTable[relatedObjIdx].objectType, componentIdx);
-						if ((float)ModelMesh_GetBoundsSizeY(g_objectTable[relatedObjIdx].objectType,
-															componentIdx) < maxBoundsSize) {
-							maxBoundsSize = (float)ModelMesh_GetBoundsSizeX(
-								g_objectTable[relatedObjIdx].objectType, componentIdx);
-						} else {
-							maxBoundsSize = (float)ModelMesh_GetBoundsSizeY(
-								g_objectTable[relatedObjIdx].objectType, componentIdx);
-						}
-						if ((float)ModelMesh_GetBoundsSizeZ(g_objectTable[relatedObjIdx].objectType,
-															componentIdx) < maxBoundsSize) {
-							maxBoundsSize = (float)ModelMesh_GetBoundsSizeX(
-								g_objectTable[relatedObjIdx].objectType, componentIdx);
-							if ((float)ModelMesh_GetBoundsSizeY(g_objectTable[relatedObjIdx].objectType,
-																componentIdx) < maxBoundsSize) {
-								maxBoundsSize = (float)ModelMesh_GetBoundsSizeX(
-									g_objectTable[relatedObjIdx].objectType, componentIdx);
-							} else {
-								maxBoundsSize = (float)ModelMesh_GetBoundsSizeY(
-									g_objectTable[relatedObjIdx].objectType, componentIdx);
-							}
-						} else {
-							maxBoundsSize = (float)ModelMesh_GetBoundsSizeZ(
-								g_objectTable[relatedObjIdx].objectType, componentIdx);
-						}
+						maxBoundsSize =
+							((float)ModelMesh_GetBoundsSizeX(g_objectTable[objIdx].objectType, componentId) >
+									 (float)ModelMesh_GetBoundsSizeY(g_objectTable[objIdx].objectType,
+																	 componentId)
+								 ? (float)ModelMesh_GetBoundsSizeX(g_objectTable[objIdx].objectType,
+																   componentId)
+								 : (float)ModelMesh_GetBoundsSizeY(g_objectTable[objIdx].objectType,
+																   componentId)) >
+									(float)ModelMesh_GetBoundsSizeZ(g_objectTable[objIdx].objectType,
+																	componentId)
+								? ((float)ModelMesh_GetBoundsSizeX(g_objectTable[objIdx].objectType,
+																   componentId) >
+										   (float)ModelMesh_GetBoundsSizeY(g_objectTable[objIdx].objectType,
+																		   componentId)
+									   ? (float)ModelMesh_GetBoundsSizeX(g_objectTable[objIdx].objectType,
+																		 componentId)
+									   : (float)ModelMesh_GetBoundsSizeY(g_objectTable[objIdx].objectType,
+																		 componentId))
+								: (float)ModelMesh_GetBoundsSizeZ(g_objectTable[objIdx].objectType,
+																  componentId);
 
 #ifdef XWA_MODERN
 						/* The swept test found the component's surface: the explosion's point and normal,
 						   before the classic code tests whether the craft was drawn. */
 						XwaEffectRecords_SetPointFromHit(record);
 #endif
-						if (g_objRenderState[relatedObjIdx].drawnThisFrame) {
+						if (g_objRenderState[objIdx].drawnThisFrame) {
 							ParticleEffect* effect;
 
 							Particle_AttachEffectToObject(11, objIdx, &g_glowMarkPlaneScratch.center,
@@ -1296,37 +1278,37 @@ unsigned int Craft_DamageComponent(uint16_t objIdx, uint16_t componentId, unsign
 				}
 			}
 		}
-	}
 
-	if (sourceObjIdx != g_players[g_localPlayer].objectIndex) {
-		return damageAmount;
-	}
+		if (sourceObjIdx != g_players[g_localPlayer].objectIndex) {
+			return damageAmount;
+		}
 
-	switch (ModelMesh_GetObjectTypeMeshType(g_objectTable[relatedObjIdx].objectType, componentIdx)) {
-		case MESH_ShieldGenerator:
-			fsfx_speakorderack(g_localPlayer, -1, 40, 3, relatedObjIdx, 0xffffu);
-			break;
+		switch (ModelMesh_GetObjectTypeMeshType(g_objectTable[objIdx].objectType, componentId)) {
+			case MESH_ShieldGenerator:
+				fsfx_speakorderack(g_localPlayer, -1, 40, 3, objIdx, 0xffffu);
+				break;
 
-		case MESH_GunTurret:
-		case MESH_SmallGun:
-		case MESH_RotaryGunTurret:
-			fsfx_speakorderack(g_localPlayer, -1, 40, 2, relatedObjIdx, 0x4000u);
-			break;
+			case MESH_GunTurret:
+			case MESH_SmallGun:
+			case MESH_RotaryGunTurret:
+				fsfx_speakorderack(g_localPlayer, -1, 40, 2, objIdx, 0x4000u);
+				break;
 
-		case MESH_Launcher:
-		case MESH_RotaryLauncher:
-			fsfx_speakorderack(g_localPlayer, -1, 40, 1, relatedObjIdx, 0xffffu);
-			break;
+			case MESH_Launcher:
+			case MESH_RotaryLauncher:
+				fsfx_speakorderack(g_localPlayer, -1, 40, 1, objIdx, 0xffffu);
+				break;
 
-		case MESH_CommunicationSystem:
-		case MESH_BeamSystem:
-		case MESH_RotaryCommSystem:
-		case MESH_RotaryBeamSystem:
-			fsfx_speakorderack(g_localPlayer, -1, 40, 4, relatedObjIdx, 0xffffu);
-			break;
+			case MESH_CommunicationSystem:
+			case MESH_BeamSystem:
+			case MESH_RotaryCommSystem:
+			case MESH_RotaryBeamSystem:
+				fsfx_speakorderack(g_localPlayer, -1, 40, 4, objIdx, 0xffffu);
+				break;
 
-		default:
-			break;
+			default:
+				break;
+		}
 	}
 
 	return damageAmount;
