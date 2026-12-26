@@ -699,6 +699,14 @@ int MissionDebrief_Update(int frameCounter) {
 				}
 				if (result == NET_PACKET_HOST_CANCELLED) {
 					Net_ShutdownDirectPlaySession();
+#ifdef XWA_MODERN
+					/* The original returns to the concourse without a message. */
+					if (!Net_IsHost()) {
+						FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_HOST_QUIT1),
+														 FrontendString_Get(STR_HOST_QUIT2),
+														 FrontendString_Get(STR_HOST_QUIT3), NULL, NULL);
+					}
+#endif
 					g_frontendLeftBarAnimState = 2;
 					g_frontendRightBarAnimState = 2;
 					g_debriefAction = 1;
