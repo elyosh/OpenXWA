@@ -2270,8 +2270,10 @@ void paifight_BuildGunnerTargetCandidateSet(uint16_t target1Type, uint16_t targe
 			}
 
 			if ((uint16_t)matchesTarget1) {
-				if ((!g_paiContext.aiRequireLiveOrderTarget ||
-					 g_objectTable[objectIdx].mobj->pCraft->workingSubsystems) &&
+				CraftData* craft;
+
+				craft = g_objectTable[objectIdx].mobj->pCraft;
+				if ((!g_paiContext.aiRequireLiveOrderTarget || craft->workingSubsystems) &&
 					pai_IsObjectTargetable(objectIdx)) {
 					g_paifightGunnerTargetCandidateSet[2u * objectIdx + candidateSetIdx] = 1;
 				}
