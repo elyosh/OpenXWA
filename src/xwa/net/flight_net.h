@@ -7,6 +7,46 @@
 extern "C" {
 #endif
 
+#pragma pack(push, 1)
+typedef struct FlightNetOptionsWire {
+	uint32_t flightResolutionMode;
+	uint32_t pilotRating;
+	int32_t cockpitLookAvailable;
+	int32_t cockpitToggleAvailable;
+	uint32_t throttlePreset0;
+	uint32_t laserPreset0;
+	uint32_t shieldPreset0;
+	uint32_t beamPreset0;
+	uint32_t throttlePreset1;
+	uint32_t laserPreset1;
+	uint32_t shieldPreset1;
+	uint32_t beamPreset1;
+	uint32_t yawRollSwap;
+} FlightNetOptionsWire;
+
+typedef struct FlightNetOptionsPacket {
+	uint32_t packetType;
+	FlightNetOptionsWire options;
+} FlightNetOptionsPacket;
+
+typedef struct FlightNetRosterOptionsPacket {
+	uint32_t packetType;
+	uint32_t newNet;
+	FlightNetOptionsWire options[8];
+} FlightNetRosterOptionsPacket;
+
+typedef struct FlightNetTauntPacket {
+	uint32_t packetType;
+	uint32_t playerIdx;
+	char taunts[280];
+} FlightNetTauntPacket;
+#pragma pack(pop)
+
+typedef char flight_net_options_wire_size[(sizeof(FlightNetOptionsWire) == 52) ? 1 : -1];
+typedef char flight_net_options_packet_size[(sizeof(FlightNetOptionsPacket) == 56) ? 1 : -1];
+typedef char flight_net_roster_options_packet_size[(sizeof(FlightNetRosterOptionsPacket) == 424) ? 1 : -1];
+typedef char flight_net_taunt_packet_size[(sizeof(FlightNetTauntPacket) == 288) ? 1 : -1];
+
 extern int g_flightNetResyncPlayerDplayId;
 extern int g_playerAbortFlags[8];
 extern int g_pingIndicator;

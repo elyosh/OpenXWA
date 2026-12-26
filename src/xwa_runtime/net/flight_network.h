@@ -20,6 +20,18 @@ enum { XWA_FLIGHT_NETWORK_SETUP = 3 };
 int XwaFlightNetwork_BeginSession(int in_progress);
 int XwaFlightNetwork_Session(void);
 
+/* Before the first frame, the players send each other their options and
+ * taunts, then all of them start at the same time. These replace the waiting
+ * loops of FlightNet_SyncPlayerOptionsAndTaunts @ 0x4EB090 and
+ * FlightNet_WaitForMissionStart @ 0x4EBA20, which call XwaFlightNetwork_Options
+ * and XwaFlightNetwork_BeginStart. Call XwaFlightNetwork_Options and
+ * XwaFlightNetwork_Start on each frame. They return XWA_NETWORK_PENDING while
+ * they wait, then 1, or 0 if the flight can't start. As in the original, they
+ * fail when no packet arrives for 60 seconds. */
+int XwaFlightNetwork_Options(void);
+int XwaFlightNetwork_BeginStart(void);
+int XwaFlightNetwork_Start(void);
+
 #ifdef __cplusplus
 }
 #endif

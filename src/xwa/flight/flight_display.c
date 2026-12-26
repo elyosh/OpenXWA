@@ -22,6 +22,7 @@
 #ifdef XWA_MODERN
 #include "xwa/util/time.h"
 #include "xwa_runtime/runtime/flight_modal.h"
+#include "xwa_runtime/snapshot/snapshot_hud.h"
 #else
 #include "xwa_runtime/compat/win32_mmsystem.h"
 #endif
@@ -1024,6 +1025,9 @@ void FlightAlert_DrawBox(int verticalMode, char* line1, char* line2, uint8_t bgC
 	unsigned int boxY;
 	int textLine;
 	int lineHeight;
+#ifdef XWA_MODERN
+	int paneUpdate;
+#endif
 
 	FlightText_SetFontTier(0);
 	boxWidth = (int)((unsigned int)(g_surfaceWidth - g_flightRenderModeId) >> 1);
@@ -1036,6 +1040,11 @@ void FlightAlert_DrawBox(int verticalMode, char* line1, char* line2, uint8_t bgC
 		return;
 	}
 
+#ifdef XWA_MODERN
+	/* The HD HUD shows the text of the box as a system message, at the place of the box. */
+	paneUpdate = XwaSnapshotHud_BeginPaneUpdate(XWA_HUD_PANE_MESSAGE_SYSTEM);
+	XwaSnapshotHud_PushPane(XWA_HUD_PANE_MESSAGE_SYSTEM, (int)boxX, (int)boxY, boxWidth, boxHeight);
+#endif
 	FlightText_SetColor(0x2fu);
 	FlightText_SetBackgroundColor((uint32_t)bgColor + 2u);
 	g_flightTextShadowEnabled = 1;
@@ -1071,6 +1080,12 @@ void FlightAlert_DrawBox(int verticalMode, char* line1, char* line2, uint8_t bgC
 		FlightText_SetCursor((int16_t)(boxX + lineHeight), (int16_t)(boxY + (textLine + 1) * lineHeight));
 		FlightText_DrawStringCentered(line2);
 	}
+#ifdef XWA_MODERN
+	XwaSnapshotHud_PopPane();
+	if (paneUpdate) {
+		XwaSnapshotHud_EndClassicFrame();
+	}
+#endif
 
 	FlightSurface_Unlock();
 	if (g_useHardware3D) {

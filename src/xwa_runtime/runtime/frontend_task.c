@@ -26,6 +26,8 @@
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/render/render_state_presets.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
+#include "xwa_runtime/runtime/frontend_launch.h"
+#include "xwa_runtime/snapshot/snapshot.h"
 #include "xwa_runtime/timing/host_clock.h"
 
 #include <string.h>
@@ -275,7 +277,17 @@ void XwaFrontendTask_Tick(void) {
 	   update renders into the back buffer, then PresentFrame composites and
 	   submits it via the DirectDraw shim. */
 	FrontendFileStream_ServiceSlots();
-	FrontendDisplay_PresentFrame();
+	if (XwaFrontendLaunch_IsPending()) {
+		/* The original starts the flight inside this frame, so it never shows
+		   it. The image before it stays on screen while the players wait for
+		   each other. */
+		if (g_frontState.backBufferLocked) {
+			FrontendDisplay_UnlockBackBuffer();
+		}
+		XwaSnapshot_RetainFrame();
+	} else {
+		FrontendDisplay_PresentFrame();
+	}
 	FrontendDisplay_ClearPresentFrameReady();
 }
 

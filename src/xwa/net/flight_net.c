@@ -16,6 +16,7 @@
 #include "xwa/util/time.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/input/flight_controls.h"
+#include "xwa_runtime/net/flight_network.h"
 #endif
 
 #include <stddef.h>
@@ -44,49 +45,12 @@ int g_playerConnected[8];
 char g_playerTauntText[8][280];
 
 #pragma pack(push, 1)
-typedef struct FlightNetOptionsWire {
-	uint32_t flightResolutionMode;
-	uint32_t pilotRating;
-	int32_t cockpitLookAvailable;
-	int32_t cockpitToggleAvailable;
-	uint32_t throttlePreset0;
-	uint32_t laserPreset0;
-	uint32_t shieldPreset0;
-	uint32_t beamPreset0;
-	uint32_t throttlePreset1;
-	uint32_t laserPreset1;
-	uint32_t shieldPreset1;
-	uint32_t beamPreset1;
-	uint32_t yawRollSwap;
-} FlightNetOptionsWire;
-
-typedef struct FlightNetOptionsPacket {
-	uint32_t packetType;
-	FlightNetOptionsWire options;
-} FlightNetOptionsPacket;
-
-typedef struct FlightNetRosterOptionsPacket {
-	uint32_t packetType;
-	uint32_t newNet;
-	FlightNetOptionsWire options[8];
-} FlightNetRosterOptionsPacket;
-
-typedef struct FlightNetTauntPacket {
-	uint32_t packetType;
-	uint32_t playerIdx;
-	char taunts[280];
-} FlightNetTauntPacket;
-
 typedef struct FlightNetWorldStateChunkRecord {
 	int32_t worldOffset;
 	int32_t dataSize;
 } FlightNetWorldStateChunkRecord;
 #pragma pack(pop)
 
-typedef char flight_net_options_wire_size[(sizeof(FlightNetOptionsWire) == 52) ? 1 : -1];
-typedef char flight_net_options_packet_size[(sizeof(FlightNetOptionsPacket) == 56) ? 1 : -1];
-typedef char flight_net_roster_options_packet_size[(sizeof(FlightNetRosterOptionsPacket) == 424) ? 1 : -1];
-typedef char flight_net_taunt_packet_size[(sizeof(FlightNetTauntPacket) == 288) ? 1 : -1];
 typedef char flight_net_world_state_chunk_record_size[(sizeof(FlightNetWorldStateChunkRecord) == 8) ? 1 : -1];
 
 // FUNCTION: XWA 0x4EB010
@@ -116,6 +80,7 @@ extern __inline char* FlightNet_GetStatusPlayerName(void) {
 
 // FUNCTION: XWA 0x4EB090
 int FlightNet_SyncPlayerOptionsAndTaunts(void) {
+#ifndef XWA_MODERN
 	int senderDpid;
 	int outAux;
 	int stillLoadingAltText;
@@ -129,8 +94,13 @@ int FlightNet_SyncPlayerOptionsAndTaunts(void) {
 	stillLoadingAltText = 1;
 	lastStillLoadingUiTime = 0;
 	hostDpid = NetSession_GetHostDplayId();
+#endif
 
 	if (g_activeFlightPlayerCount > 1) {
+#ifdef XWA_MODERN
+		/* The port exchanges the options without waiting inside the call. */
+		return XwaFlightNetwork_Options();
+#else
 		int receivedTauntCount;
 		const int* packet;
 
@@ -168,12 +138,7 @@ int FlightNet_SyncPlayerOptionsAndTaunts(void) {
 			g_players[g_localPlayer].laserPreset[1] = g_gameConfig.presetLaser[1];
 			g_players[g_localPlayer].shieldPreset[1] = g_gameConfig.presetShield[1];
 			g_players[g_localPlayer].beamPreset[1] = g_gameConfig.presetBeam[1];
-#ifdef XWA_MODERN
-			/* The index is the player count here, not a player. With eight players
-			   the original writes past the end of the table. */
-			if (playerIdx < XWA_PLAYER_COUNT)
-#endif
-				g_players[playerIdx].yawRollSwap = 1;
+			g_players[playerIdx].yawRollSwap = 1;
 
 			FlightAlert_SaveBoxBackground();
 			FlightAlert_DrawBox(1, g_strDiskIoMessages[32], NULL, 0x30u);
@@ -375,6 +340,7 @@ int FlightNet_SyncPlayerOptionsAndTaunts(void) {
 			}
 		}
 		FlightAlert_RestoreBoxBackground();
+#endif
 	} else {
 		g_players[0].network.flightResolutionMode = (uint16_t)g_flightResolutionMode;
 		g_players[0].pilotRating = (uint16_t)g_pilotData.pilotRating;
@@ -469,6 +435,7 @@ found:
 
 // FUNCTION: XWA 0x4EBA20
 int FlightNet_WaitForMissionStart(void) {
+#ifndef XWA_MODERN
 	int stillLoadingAltText;
 	int activePlayerCount;
 	int senderDpid;
@@ -477,9 +444,12 @@ int FlightNet_WaitForMissionStart(void) {
 	char line1[256];
 
 	stillLoadingAltText = 1;
+#endif
 	memset(g_flightNetLastInputDeltaCodeByPlayer, 0, sizeof(g_flightNetLastInputDeltaCodeByPlayer));
 	memset(g_flightNetPeerSilenceTicks, 0, sizeof(g_flightNetPeerSilenceTicks));
+#ifndef XWA_MODERN
 	lastStillLoadingUiTime = 0;
+#endif
 	g_lastFrameTime = 0;
 	g_lastKeyframeTime = 0;
 	g_flightNetResyncPlayerDplayId = 0;
@@ -502,6 +472,9 @@ int FlightNet_WaitForMissionStart(void) {
 		return 1;
 	}
 
+#ifdef XWA_MODERN
+	return XwaFlightNetwork_BeginStart();
+#else
 	activePlayerCount = NetSession_CountActivePlayers();
 	{
 		int hostDpid;
@@ -622,6 +595,7 @@ int FlightNet_WaitForMissionStart(void) {
 			return 1;
 		}
 	}
+#endif
 }
 
 // FUNCTION: XWA 0x4EBEE0
