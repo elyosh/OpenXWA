@@ -9970,9 +9970,9 @@ int Mission_ApplyFlightGroupGoalScore(int16_t eventCondition, uint16_t flightGro
 		return 0;
 	}
 
-	scoreDeltaTotal = 0;
 	missionTimeSeconds = g_missionElapsedClock.time[2] +
 						 60 * (g_missionElapsedClock.time[1] + 60 * g_missionElapsedClock.time[0]);
+	scoreDeltaTotal = 0;
 	for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
 		int scoreDelta;
 		int scoreTenth;
