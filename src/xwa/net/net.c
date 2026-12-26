@@ -3,24 +3,30 @@
 #include "xwa/net/net.h"
 #include "aeron/byte_order.h"
 
+#include "xwa/audio/music.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_draw.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_state.h"
-#include "xwa/net/directplay_private.h"
 #include "xwa/net/frontend_net.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #ifndef XWA_MODERN
+// GLOBAL: XWA 0x7829D0
+static uint8_t g_netSavedEnableAutoDialValue[5];
 // GLOBAL: XWA 0x7829D8
 int g_netActiveTransportType;
 // GLOBAL: XWA 0x7829DC
 int g_netSessionStartContinue;
+// GLOBAL: XWA 0x782DD4
+static int g_netAutoDialRegistryChanged;
+#endif
 // GLOBAL: XWA 0x5AB8D0
 const GUID g_netXwaDirectPlayAppGuid = {
 	0x09438c20u,
@@ -28,16 +34,20 @@ const GUID g_netXwaDirectPlayAppGuid = {
 	0x11cfu,
 	{ 0x86u, 0x81u, 0x11u, 0xaau, 0x15u, 0x3du, 0x4eu, 0x58u },
 };
-#endif
+// GLOBAL: XWA 0x7829E0
+static GUID g_netMatchedSessionInstanceGuid;
+// GLOBAL: XWA 0x7829F8
+static GUID g_netDirectPlayServiceProviderGuidScratch;
+// GLOBAL: XWA 0x782DC8
+static int g_netEnumSessionCount;
+// GLOBAL: XWA 0x782DCC
+static int g_netMatchedSessionFound;
+// GLOBAL: XWA 0x782DD0
+static int g_netEnumSessionCapacity;
 // GLOBAL: XWA 0x782A08
 NetPlayerConnectionStats g_netPlayerConnectionStats[40];
 
 #ifndef XWA_MODERN
-typedef struct NetDirectPlayCaps {
-	uint32_t size;
-	uint32_t fields[9];
-} NetDirectPlayCaps;
-
 typedef struct NetRosterPeerRecord {
 	int32_t directPlayId;
 	uint8_t prevRecvSeqChannelA;
@@ -139,7 +149,7 @@ int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const cha
 		uint32_t ackPacket[6];
 		char displaySessionName[32];
 		char serialSessionName[32] = "Direct serial game.";
-		NetDirectPlayCaps caps;
+		DPCAPS caps;
 		NetReliablePeerSlot savedHostPeer;
 		char errorText[256];
 		g_netSessionStartContinue = 1;
@@ -277,7 +287,7 @@ int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const cha
 				continue;
 			}
 			memset(&caps, 0, sizeof(caps));
-			caps.size = sizeof(caps);
+			caps.dwSize = sizeof(caps);
 			g_frontState.netDirectPlay->lpVtbl->GetCaps(g_frontState.netDirectPlay, &caps, 0);
 
 			localPlayerId = Net_CreateDirectPlayPlayer(localPlayerInfo, localPlayerName);
@@ -467,10 +477,7 @@ int Net_GetPlayerCount(void) {
 }
 
 // FUNCTION: XWA 0x52DD70
-int Net_DidReadyPlayerLeaveThisFrame(void) {
-	/* TODO: Reimplement Net_DidReadyPlayerLeaveThisFrame @ 0x52DD70. */
-	return 0;
-}
+int Net_DidReadyPlayerLeaveThisFrame(void) { return g_frontState.netReadyPlayerLeftThisFrame; }
 
 // FUNCTION: XWA 0x52F1B0
 int Net_CountReadyPlayers(void) {
@@ -488,11 +495,17 @@ int Net_CountReadyPlayers(void) {
 }
 
 // FUNCTION: XWA 0x52F1D0
-void Net_ClearPlayerReadyFlags(void) { /* TODO: Reimplement Net_ClearPlayerReadyFlags @ 0x52F1D0. */ }
+void Net_ClearPlayerReadyFlags(void) {
+	int playerIndex;
+
+	for (playerIndex = 0; playerIndex < 32; ++playerIndex) {
+		g_frontState.netPlayers[playerIndex].readyFlag = 0;
+	}
+}
 
 // FUNCTION: XWA 0x52F1F0
 int NetSession_ImportRuntimeState(
-	struct XwaDirectPlay4** dplayInterfaceOut, GUID* appGuidOut, GUID* sessionGuidOut, int* groupIdOut,
+	IDirectPlay4A** dplayInterfaceOut, GUID* appGuidOut, GUID* sessionGuidOut, int* groupIdOut,
 	int* hostPlayerIdOut, NetPlayerInfo* localPlayerOut, NetQueuedPacket* recvQueueOut, int* recvQueueReadOut,
 	int* recvQueueCountOut, int* recvQueueWriteOut, NetReliablePeerSlot* reliablePeerSlotsOut,
 	unsigned int* reliablePeerSlotCountOut, int* broadcastSeqCounterOut, uint8_t* broadcastPayloadOut,
@@ -528,7 +541,7 @@ int NetSession_ImportRuntimeState(
 
 // FUNCTION: XWA 0x52F3D0
 int NetSession_ExportRuntimeState(
-	struct XwaDirectPlay4** dplayInterface, const GUID* appGuid, const GUID* sessionGuid, const int* groupId,
+	IDirectPlay4A** dplayInterface, const GUID* appGuid, const GUID* sessionGuid, const int* groupId,
 	const int* hostPlayerId, const NetPlayerInfo* localPlayer, const NetQueuedPacket* recvQueue,
 	const int* recvQueueRead, const int* recvQueueCount, const int* recvQueueWrite,
 	const NetReliablePeerSlot* reliablePeerSlots, const unsigned int* reliablePeerSlotCount,
@@ -591,11 +604,18 @@ unsigned int Net_GetAverageLatencyMs(int playerId) {
 
 // FUNCTION: XWA 0x52FB00
 int Net_SetPlayerLatencyMs(int playerId, int latencyMs) {
-	(void)playerId;
-	(void)latencyMs;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_SetPlayerLatencyMs @ 0x52FB00. */
-	return 0;
+	for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+		if (g_netPlayerConnectionStats[playerIndex].playerId == playerId ||
+			g_netPlayerConnectionStats[playerIndex].playerId == 0) {
+			g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+			g_netPlayerConnectionStats[playerIndex].latencyTotalMs = latencyMs;
+			g_netPlayerConnectionStats[playerIndex].latencySampleCount = 1;
+			return 1;
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x52FD10
@@ -731,41 +751,139 @@ int Net_GetPlayerPacketRetryCount(int playerId) {
 
 // FUNCTION: XWA 0x530260
 int Net_SetPlayerPacketCount(int playerId, int packetCount) {
-	(void)playerId;
-	(void)packetCount;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_SetPlayerPacketCount @ 0x530260. */
-	return 0;
+	for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+		if (g_netPlayerConnectionStats[playerIndex].playerId == playerId) {
+			g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+			g_netPlayerConnectionStats[playerIndex].packetCount = packetCount;
+			break;
+		}
+	}
+	if (playerIndex == 40) {
+		for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+			if (g_netPlayerConnectionStats[playerIndex].playerId == 0) {
+				g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+				g_netPlayerConnectionStats[playerIndex].latencyTotalMs = 1;
+				g_netPlayerConnectionStats[playerIndex].packetCount = packetCount;
+				g_netPlayerConnectionStats[playerIndex].packetDropCount = 0;
+				g_netPlayerConnectionStats[playerIndex].packetRetryCount = 0;
+				break;
+			}
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x530300
 int Net_SetPlayerPacketDropCount(int playerId, int packetDropCount) {
-	(void)playerId;
-	(void)packetDropCount;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_SetPlayerPacketDropCount @ 0x530300. */
-	return 0;
+	for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+		if (g_netPlayerConnectionStats[playerIndex].playerId == playerId) {
+			g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+			g_netPlayerConnectionStats[playerIndex].packetDropCount = packetDropCount;
+			break;
+		}
+	}
+	if (playerIndex == 40) {
+		for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+			if (g_netPlayerConnectionStats[playerIndex].playerId == 0) {
+				g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+				g_netPlayerConnectionStats[playerIndex].latencyTotalMs = 1;
+				g_netPlayerConnectionStats[playerIndex].packetCount = 0;
+				g_netPlayerConnectionStats[playerIndex].packetDropCount = packetDropCount;
+				g_netPlayerConnectionStats[playerIndex].packetRetryCount = 0;
+				break;
+			}
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x5303A0
 int Net_SetPlayerPacketRetryCount(int playerId, int packetRetryCount) {
-	(void)playerId;
-	(void)packetRetryCount;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_SetPlayerPacketRetryCount @ 0x5303A0. */
-	return 0;
+	for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+		if (g_netPlayerConnectionStats[playerIndex].playerId == playerId) {
+			g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+			g_netPlayerConnectionStats[playerIndex].packetRetryCount = packetRetryCount;
+			break;
+		}
+	}
+	if (playerIndex == 40) {
+		for (playerIndex = 0; playerIndex < 40; ++playerIndex) {
+			if (g_netPlayerConnectionStats[playerIndex].playerId == 0) {
+				g_netPlayerConnectionStats[playerIndex].playerId = playerId;
+				g_netPlayerConnectionStats[playerIndex].latencyTotalMs = 1;
+				g_netPlayerConnectionStats[playerIndex].packetCount = 0;
+				g_netPlayerConnectionStats[playerIndex].packetDropCount = 0;
+				g_netPlayerConnectionStats[playerIndex].packetRetryCount = packetRetryCount;
+				break;
+			}
+		}
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x530440
 int Net_DisableAutoDialRegistrySetting(void) {
-	/* TODO: Reimplement Net_DisableAutoDialRegistrySetting @ 0x530440. */
+#ifdef XWA_MODERN
 	return 0;
+#else
+	void* registryKey;
+	unsigned int dataSize;
+	unsigned int disabledValue;
+
+	g_netAutoDialRegistryChanged = 0;
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", 0,
+					  KEY_ALL_ACCESS, &registryKey) != 0) {
+		return 0;
+	}
+	dataSize = sizeof(g_netSavedEnableAutoDialValue);
+	if (RegQueryValueExA(registryKey, "EnableAutodial", NULL, NULL, g_netSavedEnableAutoDialValue,
+						 &dataSize) != 0) {
+		RegCloseKey(registryKey);
+		return 0;
+	}
+	if (g_netSavedEnableAutoDialValue[0] == 0) {
+		RegCloseKey(registryKey);
+		return 0;
+	}
+	disabledValue = 0;
+	if (RegSetValueExA(registryKey, "EnableAutodial", 0, REG_BINARY, &disabledValue, 4) != 0) {
+		RegCloseKey(registryKey);
+		return 0;
+	}
+	g_netAutoDialRegistryChanged = 1;
+	RegCloseKey(registryKey);
+	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x530520
 int Net_RestoreAutoDialRegistrySetting(void) {
-	/* TODO: Reimplement Net_RestoreAutoDialRegistrySetting @ 0x530520. */
+#ifdef XWA_MODERN
 	return 0;
+#else
+	void* registryKey;
+
+	if (!g_netAutoDialRegistryChanged) {
+		return 0;
+	}
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", 0,
+					  KEY_ALL_ACCESS, &registryKey) != 0) {
+		return 0;
+	}
+	if (RegSetValueExA(registryKey, "EnableAutodial", 0, REG_BINARY, g_netSavedEnableAutoDialValue, 4) != 0) {
+		RegCloseKey(registryKey);
+		return 0;
+	}
+	g_netAutoDialRegistryChanged = 0;
+	RegCloseKey(registryKey);
+	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x5305A0
@@ -776,7 +894,7 @@ int Net_WaitForShutdownHandshakeAcks(void) {
 
 // FUNCTION: XWA 0x5306C0
 HRESULT Net_BuildDirectPlayAddress(NetworkTransportType networkType, const char* address,
-								   struct XwaDirectPlayLobby3* directPlayLobby, void** outConnectionBuffer,
+								   IDirectPlayLobby3A* directPlayLobby, void** outConnectionBuffer,
 								   uint32_t* outConnectionBufferSize) {
 	(void)networkType;
 	(void)address;
@@ -805,10 +923,19 @@ int Net_OpenDirectPlaySession(GUID appGuid, int isHost, const char* sessionName,
 
 // FUNCTION: XWA 0x530EE0
 int Net_HostDirectPlaySession(const char* sessionName) {
-	(void)sessionName;
+	DPSESSIONDESC2 sessionDesc;
+	HRESULT result;
 
-	/* TODO: Reimplement Net_HostDirectPlaySession @ 0x530EE0. */
-	return 0;
+	memset(&sessionDesc, 0, sizeof(sessionDesc));
+	sessionDesc.dwSize = sizeof(sessionDesc);
+	sessionDesc.dwFlags = DPSESSION_KEEPALIVE;
+	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
+	sessionDesc.dwMaxPlayers = 32;
+	sessionDesc.lpszSessionNameA = (char*)sessionName;
+
+	result =
+		g_frontState.netDirectPlay->lpVtbl->Open(g_frontState.netDirectPlay, &sessionDesc, DPOPEN_CREATE);
+	return result == 0;
 }
 
 // FUNCTION: XWA 0x530F60
@@ -820,58 +947,167 @@ int Net_JoinDirectPlaySession(const char* sessionName, const GUID* sessionInstan
 	return 0;
 }
 
+#ifndef XWA_MODERN
 // FUNCTION: XWA 0x531110
 const GUID* Net_FindSessionByInstanceGuid(const GUID* sessionInstanceGuid) {
-	(void)sessionInstanceGuid;
+	DPSESSIONDESC2 sessionDesc;
+	HRESULT result;
+	unsigned int startTick;
+	unsigned int lastMusicTick;
+	unsigned int now;
 
-	/* TODO: Reimplement Net_FindSessionByInstanceGuid @ 0x531110. */
-	return NULL;
+	memset(&sessionDesc, 0, sizeof(sessionDesc));
+	sessionDesc.dwSize = sizeof(sessionDesc);
+	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
+	g_netMatchedSessionFound = 0;
+	startTick = lastMusicTick = GetTickCount();
+	for (;;) {
+		result = g_frontState.netDirectPlay->lpVtbl->EnumSessions(
+			g_frontState.netDirectPlay, &sessionDesc, 0, Net_EnumSessionsMatchInstanceGuidCallback,
+			(void*)sessionInstanceGuid, DPENUMSESSIONS_AVAILABLE | DPENUMSESSIONS_RETURNSTATUS);
+		FrontendDisplay_PumpMessagesUntilAppActive();
+		if (result == 0) {
+			if (g_netMatchedSessionFound) {
+				break;
+			}
+		} else if (result != DPERR_CONNECTING) {
+			return NULL;
+		}
+		if (GetAsyncKeyState(VK_ESCAPE) & 0x80000000) {
+			g_netSessionStartContinue = 0;
+			return NULL;
+		}
+		now = GetTickCount();
+		if ((int)(now - lastMusicTick) > 125) {
+			Music_Update();
+			lastMusicTick = now;
+		}
+		if ((int)(now - startTick) > 10000) {
+			return NULL;
+		}
+	}
+	return &g_netMatchedSessionInstanceGuid;
 }
+#endif
 
 // FUNCTION: XWA 0x531210
 int AERON_DXAPI Net_EnumSessionsMatchInstanceGuidCallback(const DPSESSIONDESC2* sessionDesc,
 														  uint32_t* timeoutMs, uint32_t flags,
 														  void* context) {
-	(void)sessionDesc;
-	(void)timeoutMs;
-	(void)flags;
-	(void)context;
+	const GUID* sessionGuid;
+	unsigned int byteIndex;
 
-	/* TODO: Reimplement Net_EnumSessionsMatchInstanceGuidCallback @ 0x531210. */
-	return 0;
+	(void)timeoutMs;
+
+	if (sessionDesc == NULL || (flags & DPESC_TIMEDOUT) != 0) {
+		return 0;
+	}
+	sessionGuid = &sessionDesc->guidInstance;
+	for (byteIndex = 0; byteIndex < sizeof(GUID); ++byteIndex) {
+		if (((const uint8_t*)context)[byteIndex] != ((const uint8_t*)sessionGuid)[byteIndex]) {
+			break;
+		}
+	}
+	if (byteIndex == sizeof(GUID)) {
+		g_netMatchedSessionInstanceGuid = *sessionGuid;
+		g_netMatchedSessionFound = 1;
+		return 0;
+	}
+	return 1;
 }
 
+#ifndef XWA_MODERN
 // FUNCTION: XWA 0x531280
 const GUID* Net_FindSessionByName(const char* sessionName) {
-	(void)sessionName;
+	DPSESSIONDESC2 sessionDesc;
+	HRESULT result;
+	unsigned int startTick;
+	unsigned int lastMusicTick;
+	unsigned int now;
 
-	/* TODO: Reimplement Net_FindSessionByName @ 0x531280. */
-	return NULL;
+	memset(&sessionDesc, 0, sizeof(sessionDesc));
+	sessionDesc.dwSize = sizeof(sessionDesc);
+	g_netMatchedSessionFound = 0;
+	sessionDesc.guidApplication = g_netXwaDirectPlayAppGuid;
+	lastMusicTick = GetTickCount();
+	startTick = 0;
+	for (;;) {
+		result = g_frontState.netDirectPlay->lpVtbl->EnumSessions(
+			g_frontState.netDirectPlay, &sessionDesc, 0, Net_EnumSessionsMatchNameCallback,
+			(void*)sessionName,
+			DPENUMSESSIONS_AVAILABLE | DPENUMSESSIONS_ASYNC | DPENUMSESSIONS_RETURNSTATUS);
+		if (startTick == 0) {
+			startTick = GetTickCount();
+		}
+		FrontendDisplay_PumpMessagesUntilAppActive();
+		if (result == 0) {
+			if (g_netMatchedSessionFound) {
+				return &g_netMatchedSessionInstanceGuid;
+			}
+		} else if (result != DPERR_CONNECTING) {
+			break;
+		}
+		if (GetAsyncKeyState(VK_ESCAPE) & 0x80000000) {
+			g_netSessionStartContinue = 0;
+			break;
+		}
+		now = GetTickCount();
+		if ((int)(now - lastMusicTick) > 125) {
+			Music_Update();
+			lastMusicTick = now;
+		}
+		if ((int)(now - startTick) > 60000) {
+			break;
+		}
+	}
+	if (!g_netMatchedSessionFound) {
+		g_frontState.netDirectPlay->lpVtbl->EnumSessions(g_frontState.netDirectPlay, &sessionDesc, 0,
+														 Net_EnumSessionsMatchNameCallback,
+														 (void*)sessionName, DPENUMSESSIONS_STOPASYNC);
+		return NULL;
+	}
+	return &g_netMatchedSessionInstanceGuid;
 }
+#endif
 
 // FUNCTION: XWA 0x5313A0
 int AERON_DXAPI Net_EnumSessionsMatchNameCallback(const DPSESSIONDESC2* sessionDesc, uint32_t* timeoutMs,
 												  uint32_t flags, void* context) {
-	(void)sessionDesc;
 	(void)timeoutMs;
-	(void)flags;
-	(void)context;
 
-	/* TODO: Reimplement Net_EnumSessionsMatchNameCallback @ 0x5313A0. */
-	return 0;
+	if ((flags & DPESC_TIMEDOUT) != 0) {
+		return 0;
+	}
+	if (sessionDesc != NULL && strcmp(sessionDesc->lpszSessionNameA, (const char*)context) == 0) {
+		g_netMatchedSessionInstanceGuid = sessionDesc->guidInstance;
+		g_netMatchedSessionFound = 1;
+	}
+	return 1;
 }
 
+#ifndef XWA_MODERN
 // FUNCTION: XWA 0x531430
 int AERON_DXAPI Net_EnumModemAddressElementCallback(const GUID* dataTypeGuid, uint32_t dataSize,
 													const void* data, void* context) {
-	(void)dataTypeGuid;
+	const char* deviceName;
+	int deviceCount;
+
 	(void)dataSize;
-	(void)data;
 	(void)context;
 
-	/* TODO: Reimplement Net_EnumModemAddressElementCallback @ 0x531430. */
-	return 0;
+	deviceName = (const char*)data;
+	if (memcmp(dataTypeGuid, &DPAID_Modem, sizeof(GUID)) == 0) {
+		deviceCount = 0;
+		while (lstrlenA(deviceName) != 0 && deviceCount < 8) {
+			strcpy(g_frontState.netModemDevices.names[deviceCount], deviceName);
+			++deviceCount;
+			deviceName += lstrlenA(deviceName) + 1;
+		}
+		g_frontState.netModemDevices.count = (uint8_t)deviceCount;
+	}
+	return 1;
 }
+#endif
 
 // FUNCTION: XWA 0x5314C0
 HRESULT Net_EnumerateModemDevices(void) {
@@ -880,17 +1116,14 @@ HRESULT Net_EnumerateModemDevices(void) {
 }
 
 // FUNCTION: XWA 0x531640
-NetModemDeviceList* Net_GetModemDeviceNames(void) {
-	/* TODO: Reimplement Net_GetModemDeviceNames @ 0x531640. */
-	return NULL;
-}
+NetModemDeviceList* Net_GetModemDeviceNames(void) { return &g_frontState.netModemDevices; }
 
 // FUNCTION: XWA 0x531650
 int Net_SetSelectedModemDevice(unsigned int selectedIndex) {
-	(void)selectedIndex;
-
-	/* TODO: Reimplement Net_SetSelectedModemDevice @ 0x531650. */
-	return 0;
+	if (selectedIndex < g_frontState.netModemDevices.count) {
+		g_frontState.netModemDevices.selectedIndex = (uint8_t)selectedIndex;
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x52F0B0
@@ -929,17 +1162,31 @@ int Net_MarkPlayerReadyNoLock(int playerId) {
 
 // FUNCTION: XWA 0x52F040
 void Net_ClearPlayerReadyFlag(int playerId) {
-	(void)playerId;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_ClearPlayerReadyFlag @ 0x52F040. */
+	for (playerIndex = 0; playerIndex < 32; ++playerIndex) {
+		if (g_frontState.netPlayers[playerIndex].playerId == playerId) {
+			break;
+		}
+	}
+	if (playerIndex != 32) {
+		g_frontState.netPlayers[playerIndex].readyFlag = 0;
+	}
 }
 
 // FUNCTION: XWA 0x52F070
 int Net_IsPlayerReady(int playerId) {
-	(void)playerId;
+	int playerIndex;
 
-	/* TODO: Reimplement Net_IsPlayerReady @ 0x52F070. */
-	return 0;
+	for (playerIndex = 0; playerIndex < g_frontState.netPlayerCount; ++playerIndex) {
+		if (g_frontState.netPlayers[playerIndex].playerId == playerId) {
+			break;
+		}
+	}
+	if (playerIndex == g_frontState.netPlayerCount) {
+		return 0;
+	}
+	return g_frontState.netPlayers[playerIndex].readyFlag;
 }
 
 // FUNCTION: XWA 0x52F0F0
@@ -1128,38 +1375,101 @@ int Net_ShutdownDirectPlaySessionEx(int suppressRestart, int allowJoinAbortExit)
 
 // FUNCTION: XWA 0x52BE20
 int Net_RefreshPlayerRoster(void) {
-	/* TODO: Reimplement Net_RefreshPlayerRoster @ 0x52BE20. */
-	return 0;
+	int wasBackBufferLocked;
+	int playerIndex;
+	int oldPlayerIndex;
+	NetPlayerInfo oldPlayers[32];
+
+	if (g_frontState.netDirectPlay == NULL) {
+		return 0;
+	}
+	wasBackBufferLocked = g_frontState.backBufferLocked;
+	FrontendDisplay_UnlockBackBuffer();
+	memcpy(oldPlayers, g_frontState.netPlayers, sizeof(oldPlayers));
+	memset(&g_frontState.netPlayers[1], 0, sizeof(g_frontState.netPlayers) - sizeof(NetPlayerInfo));
+	g_frontState.netPlayerCount = 1;
+	g_frontState.netDirectPlay->lpVtbl->EnumPlayers(g_frontState.netDirectPlay, NULL, Net_EnumPlayersCallback,
+													NULL, 0);
+	for (playerIndex = 0; playerIndex < g_frontState.netPlayerCount; ++playerIndex) {
+		for (oldPlayerIndex = 0; oldPlayerIndex < 32; ++oldPlayerIndex) {
+			if (oldPlayers[oldPlayerIndex].playerId == g_frontState.netPlayers[playerIndex].playerId) {
+				g_frontState.netPlayers[playerIndex].readyFlag = oldPlayers[oldPlayerIndex].readyFlag;
+				break;
+			}
+		}
+	}
+	if (wasBackBufferLocked) {
+		g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
+	}
+	return 1;
 }
 
 // FUNCTION: XWA 0x52BEF0
 int AERON_DXAPI Net_EnumPlayersCallback(DPID playerId, uint32_t playerType, const DPNAME* name,
 										uint32_t flags, void* context) {
-	(void)playerId;
-	(void)playerType;
-	(void)name;
 	(void)flags;
 	(void)context;
 
-	/* TODO: Reimplement Net_EnumPlayersCallback @ 0x52BEF0. */
-	return 0;
+	if (g_frontState.netPlayerCount >= 32) {
+		return 0;
+	}
+	if (playerType == 0) {
+		return 1;
+	}
+	if ((int32_t)playerId == g_frontState.netPlayers[0].playerId) {
+		return 1;
+	}
+	strncpy(g_frontState.netPlayers[g_frontState.netPlayerCount].playerName, name->lpszLongNameA, 16);
+	strncpy(g_frontState.netPlayers[g_frontState.netPlayerCount].sessionName, name->lpszShortNameA, 16);
+	g_frontState.netPlayers[g_frontState.netPlayerCount].playerName[15] = '\0';
+	g_frontState.netPlayers[g_frontState.netPlayerCount].sessionName[15] = '\0';
+	g_frontState.netPlayers[g_frontState.netPlayerCount].playerId = playerId;
+	g_frontState.netPlayers[g_frontState.netPlayerCount].readyFlag = 0;
+	++g_frontState.netPlayerCount;
+	return 1;
 }
 
 // FUNCTION: XWA 0x52BFC0
 int Net_CreateDirectPlayPlayer(const char* longPlayerInfo, const char* shortPlayerName) {
-	(void)longPlayerInfo;
-	(void)shortPlayerName;
+	int attemptsLeft;
+	DPID playerId;
+	DPNAME playerName;
 
-	/* TODO: Reimplement Net_CreateDirectPlayPlayer @ 0x52BFC0. */
-	return 0;
+	attemptsLeft = 5;
+	memset(&playerName, 0, sizeof(playerName));
+	playerName.dwSize = sizeof(playerName);
+	playerName.lpszShortNameA = (char*)shortPlayerName;
+	playerName.lpszLongNameA = (char*)longPlayerInfo;
+	for (; attemptsLeft != 0; --attemptsLeft) {
+		if (g_frontState.netDirectPlay->lpVtbl->CreatePlayer(g_frontState.netDirectPlay, &playerId,
+															 &playerName, NULL, NULL, 0, 0) == 0) {
+			break;
+		}
+	}
+	if (attemptsLeft == 0) {
+		return 0;
+	}
+	return playerId;
 }
 
 // FUNCTION: XWA 0x52C030
 const GUID* Net_GetDirectPlayServiceProviderGuid(NetworkTransportType networkType) {
-	(void)networkType;
-
-	/* TODO: Reimplement Net_GetDirectPlayServiceProviderGuid @ 0x52C030. */
-	return NULL;
+	switch (networkType) {
+		case NET_TRANSPORT_IPX:
+			g_netDirectPlayServiceProviderGuidScratch = DPSPGUID_IPX;
+			return &g_netDirectPlayServiceProviderGuidScratch;
+		case NET_TRANSPORT_TCPIP:
+			g_netDirectPlayServiceProviderGuidScratch = DPSPGUID_TCPIP;
+			return &g_netDirectPlayServiceProviderGuidScratch;
+		case NET_TRANSPORT_MODEM:
+			g_netDirectPlayServiceProviderGuidScratch = DPSPGUID_MODEM;
+			return &g_netDirectPlayServiceProviderGuidScratch;
+		case NET_TRANSPORT_SERIAL:
+			g_netDirectPlayServiceProviderGuidScratch = DPSPGUID_SERIAL;
+			return &g_netDirectPlayServiceProviderGuidScratch;
+		default:
+			return NULL;
+	}
 }
 
 // FUNCTION: XWA 0x52BBD0
@@ -1481,22 +1791,27 @@ int Net_EnumerateAppSessions(GUID appGuid, NetSessionEnumEntry* outSessions, int
 // FUNCTION: XWA 0x52DC70
 int AERON_DXAPI Net_EnumerateAppSessionsCallback(const DPSESSIONDESC2* sessionDesc, uint32_t* timeoutMs,
 												 uint32_t flags, void* context) {
-	(void)sessionDesc;
-	(void)timeoutMs;
-	(void)flags;
-	(void)context;
+	NetSessionEnumEntry* outSessions;
 
-	/* TODO: Reimplement Net_EnumerateAppSessionsCallback @ 0x52DC70. */
+	(void)timeoutMs;
+
+	outSessions = (NetSessionEnumEntry*)context;
+	if (sessionDesc == NULL || (flags & DPESC_TIMEDOUT) != 0) {
+		return 0;
+	}
+	if (g_netEnumSessionCount < g_netEnumSessionCapacity) {
+		strncpy(outSessions[g_netEnumSessionCount].sessionName, sessionDesc->lpszSessionNameA, 32);
+		outSessions[g_netEnumSessionCount].sessionName[31] = '\0';
+		memcpy(&outSessions[g_netEnumSessionCount].sessionGuid, &sessionDesc->guidInstance, sizeof(GUID));
+		++g_netEnumSessionCount;
+		return 1;
+	}
 	return 0;
 }
 
 // FUNCTION: XWA 0x52DD00
 int Net_CompareSessionEnumEntriesByName(const NetSessionEnumEntry* lhs, const NetSessionEnumEntry* rhs) {
-	(void)lhs;
-	(void)rhs;
-
-	/* TODO: Reimplement Net_CompareSessionEnumEntriesByName @ 0x52DD00. */
-	return 0;
+	return strcmp(lhs->sessionName, rhs->sessionName);
 }
 
 // FUNCTION: XWA 0x52EFE0
@@ -1598,27 +1913,93 @@ int Net_CheckAndRecordIncomingSequence(int playerId, int sequenceId, int useChan
 // FUNCTION: XWA 0x52F910
 int Net_FindQueuedSequencedPacket(int unusedQueueIndex, int sequenceId, int useChannel0, int useChannel2,
 								  int sequenceEntryIndex) {
-	(void)unusedQueueIndex;
-	(void)sequenceId;
-	(void)useChannel0;
-	(void)useChannel2;
-	(void)sequenceEntryIndex;
+	unsigned int remaining;
+	unsigned int queueIndex;
+	int senderId;
+	int packetSequence;
+	int isChannel0;
+	int isChannel2;
+	unsigned int slot;
 
-	/* TODO: Reimplement Net_FindQueuedSequencedPacket @ 0x52F910. */
-	return 0;
+	(void)unusedQueueIndex;
+
+	queueIndex = g_frontState.netRuntimeRecvQueueReadIndex;
+	for (remaining = g_frontState.netRuntimeRecvQueueCount; remaining > 0; --remaining) {
+		if (g_frontState.netRuntimeRecvQueue[queueIndex].queuedFlag != 0) {
+			senderId = g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId;
+			packetSequence = g_frontState.netRuntimeRecvQueue[queueIndex].sequenceByte;
+			isChannel0 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 0;
+			isChannel2 = g_frontState.netRuntimeRecvQueue[queueIndex].packetClass == 2;
+			for (slot = 0; slot < g_frontState.netSequenceCount; ++slot) {
+				if (g_frontState.netRuntimeReliablePeerSlots[slot].directPlayId == senderId) {
+					break;
+				}
+			}
+			if (slot == (unsigned int)sequenceEntryIndex) {
+				if (useChannel0) {
+					if (isChannel0 && packetSequence == sequenceId) {
+						return queueIndex;
+					}
+				} else if (useChannel2) {
+					if (isChannel2 && packetSequence == sequenceId) {
+						return queueIndex;
+					}
+				} else if (!isChannel0 && !isChannel2 && packetSequence == sequenceId) {
+					return queueIndex;
+				}
+			}
+		}
+		if (++queueIndex >= 1024) {
+			queueIndex = 0;
+		}
+	}
+	return -1;
 }
 
 // FUNCTION: XWA 0x52F9E0
 int Net_RemoveIncomingPacketAtIndex(unsigned int queueIndex) {
-	(void)queueIndex;
+	unsigned int nextIndex;
+	unsigned int endIndex;
 
-	/* TODO: Reimplement Net_RemoveIncomingPacketAtIndex @ 0x52F9E0. */
+	if (queueIndex == (unsigned int)g_frontState.netRuntimeRecvQueueReadIndex) {
+		++g_frontState.netRuntimeRecvQueueReadIndex;
+		--g_frontState.netRuntimeRecvQueueCount;
+		if (g_frontState.netRuntimeRecvQueueReadIndex >= 1024) {
+			g_frontState.netRuntimeRecvQueueReadIndex = 0;
+		}
+		return 1;
+	}
+
+	nextIndex = queueIndex + 1;
+	if (nextIndex >= 1024) {
+		nextIndex = 0;
+	}
+	endIndex = g_frontState.netRuntimeRecvQueueReadIndex + g_frontState.netRuntimeRecvQueueCount;
+	if (endIndex >= 1024) {
+		endIndex -= 1024;
+	}
+	while (nextIndex != endIndex) {
+		memcpy(&g_frontState.netRuntimeRecvQueue[queueIndex], &g_frontState.netRuntimeRecvQueue[nextIndex],
+			   sizeof(NetQueuedPacket));
+		if (++queueIndex >= 1024) {
+			queueIndex = 0;
+		}
+		if (++nextIndex >= 1024) {
+			nextIndex = 0;
+		}
+	}
+	--g_frontState.netRuntimeRecvQueueCount;
+	if (g_frontState.netRuntimeRecvQueueWriteIndex == 0) {
+		g_frontState.netRuntimeRecvQueueWriteIndex = 1023;
+	} else {
+		--g_frontState.netRuntimeRecvQueueWriteIndex;
+	}
 	return 0;
 }
 
 // FUNCTION: XWA 0x52FB50
 int Net_SetPlayerNameWithLockGuard(int playerId, const char* longName, const char* shortName) {
-	XwaDirectPlay4* dplay;
+	IDirectPlay4A* dplay;
 	DPNAME name;
 	int wasBackBufferLocked;
 	HRESULT result;

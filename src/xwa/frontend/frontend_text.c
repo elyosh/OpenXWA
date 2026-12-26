@@ -16,6 +16,7 @@
 #include "xwa/frontend/frontend_scratch.h"
 #include "xwa/frontend/frontend_state.h"
 #include "xwa/util/memory.h"
+#include "xwa_runtime/compat/win32_api.h"
 
 #include "aeron/byte_order.h"
 #include "aeron/log.h"
@@ -25,144 +26,8 @@
 #include <string.h>
 
 #ifndef XWA_MODERN
-typedef struct FrontendTextSize {
-	int cx;
-	int cy;
-} FrontendTextSize;
-
-typedef struct FrontendTextWinRect {
-	int left;
-	int top;
-	int right;
-	int bottom;
-} FrontendTextWinRect;
-
-typedef void* FrontendTextHdc;
-typedef void* FrontendTextGdiObject;
-typedef void* FrontendTextHfont;
-
-typedef HRESULT(AERON_DXAPI* FrontendTextSurfaceGetDcFunc)(IDirectDrawSurface*, FrontendTextHdc*);
-typedef HRESULT(AERON_DXAPI* FrontendTextSurfaceReleaseDcFunc)(IDirectDrawSurface*, FrontendTextHdc);
-
-#if defined(_WIN32)
-__declspec(dllimport) FrontendTextHfont __stdcall
-CreateFontA(int height, int width, int escapement, int orientation, int weight, unsigned int italic,
-			unsigned int underline, unsigned int strikeOut, unsigned int charSet,
-			unsigned int outputPrecision, unsigned int clipPrecision, unsigned int quality,
-			unsigned int pitchAndFamily, const char* faceName);
-__declspec(dllimport) int __stdcall DeleteObject(FrontendTextGdiObject object);
-__declspec(dllimport) int __stdcall ExtTextOutA(FrontendTextHdc hdc, int x, int y, unsigned int options,
-												const FrontendTextWinRect* rect, const char* text,
-												unsigned int count, const int* dx);
-__declspec(dllimport) FrontendTextHdc __stdcall GetDC(void* hwnd);
-__declspec(dllimport) int __stdcall GetTextExtentPoint32A(FrontendTextHdc hdc, const char* text, int count,
-														  FrontendTextSize* size);
-__declspec(dllimport) int __stdcall ReleaseDC(void* hwnd, FrontendTextHdc hdc);
-__declspec(dllimport) FrontendTextGdiObject __stdcall SelectObject(FrontendTextHdc hdc,
-																   FrontendTextGdiObject object);
-__declspec(dllimport) int __stdcall SetBkColor(FrontendTextHdc hdc, unsigned int color);
-__declspec(dllimport) int __stdcall SetBkMode(FrontendTextHdc hdc, int mode);
-__declspec(dllimport) int __stdcall SetMapMode(FrontendTextHdc hdc, int mode);
-__declspec(dllimport) int __stdcall SetRect(FrontendTextWinRect* rect, int left, int top, int right,
-											int bottom);
-__declspec(dllimport) int __stdcall SetTextCharacterExtra(FrontendTextHdc hdc, int extra);
-__declspec(dllimport) int __stdcall SetTextColor(FrontendTextHdc hdc, unsigned int color);
-#else
-static FrontendTextHfont CreateFontA(int height, int width, int escapement, int orientation, int weight,
-									 unsigned int italic, unsigned int underline, unsigned int strikeOut,
-									 unsigned int charSet, unsigned int outputPrecision,
-									 unsigned int clipPrecision, unsigned int quality,
-									 unsigned int pitchAndFamily, const char* faceName) {
-	(void)height;
-	(void)width;
-	(void)escapement;
-	(void)orientation;
-	(void)weight;
-	(void)italic;
-	(void)underline;
-	(void)strikeOut;
-	(void)charSet;
-	(void)outputPrecision;
-	(void)clipPrecision;
-	(void)quality;
-	(void)pitchAndFamily;
-	(void)faceName;
-	return NULL;
-}
-static int DeleteObject(FrontendTextGdiObject object) {
-	(void)object;
-	return 0;
-}
-static int ExtTextOutA(FrontendTextHdc hdc, int x, int y, unsigned int options,
-					   const FrontendTextWinRect* rect, const char* text, unsigned int count, const int* dx) {
-	(void)hdc;
-	(void)x;
-	(void)y;
-	(void)options;
-	(void)rect;
-	(void)text;
-	(void)count;
-	(void)dx;
-	return 0;
-}
-static FrontendTextHdc GetDC(void* hwnd) {
-	(void)hwnd;
-	return NULL;
-}
-static int GetTextExtentPoint32A(FrontendTextHdc hdc, const char* text, int count, FrontendTextSize* size) {
-	(void)hdc;
-	(void)text;
-	(void)count;
-	if (size != NULL) {
-		size->cx = 0;
-		size->cy = 0;
-	}
-	return 0;
-}
-static int ReleaseDC(void* hwnd, FrontendTextHdc hdc) {
-	(void)hwnd;
-	(void)hdc;
-	return 0;
-}
-static FrontendTextGdiObject SelectObject(FrontendTextHdc hdc, FrontendTextGdiObject object) {
-	(void)hdc;
-	return object;
-}
-static int SetBkColor(FrontendTextHdc hdc, unsigned int color) {
-	(void)hdc;
-	(void)color;
-	return 0;
-}
-static int SetBkMode(FrontendTextHdc hdc, int mode) {
-	(void)hdc;
-	(void)mode;
-	return 0;
-}
-static int SetMapMode(FrontendTextHdc hdc, int mode) {
-	(void)hdc;
-	(void)mode;
-	return 0;
-}
-static int SetRect(FrontendTextWinRect* rect, int left, int top, int right, int bottom) {
-	if (rect != NULL) {
-		rect->left = left;
-		rect->top = top;
-		rect->right = right;
-		rect->bottom = bottom;
-	}
-	return 1;
-}
-static int SetTextCharacterExtra(FrontendTextHdc hdc, int extra) {
-	(void)hdc;
-	(void)extra;
-	return 0;
-}
-static int SetTextColor(FrontendTextHdc hdc, unsigned int color) {
-	(void)hdc;
-	(void)color;
-	return 0;
-}
-#endif
+typedef HRESULT(AERON_DXAPI* FrontendTextSurfaceGetDcFunc)(IDirectDrawSurface*, void**);
+typedef HRESULT(AERON_DXAPI* FrontendTextSurfaceReleaseDcFunc)(IDirectDrawSurface*, void*);
 #endif
 
 enum {
@@ -316,20 +181,20 @@ int FrontendText_LoadFont(int pointSize) {
 	char fileName[1024];
 	int slotIndex;
 #ifndef XWA_MODERN
-	FrontendTextHdc hdc;
-	FrontendTextHfont fontHandle;
+	void* hdc;
+	void* fontHandle;
 	int glyphOffsetIndex;
 	size_t glyphBlobCapacity;
 	int wasBackBufferLocked;
 	char* glyphWrite;
-	FrontendTextGdiObject oldFont;
-	FrontendTextGdiObject selectedFont;
+	void* oldFont;
+	void* selectedFont;
 	unsigned int rowSize;
-	FrontendTextSize glyphSize;
+	SIZE glyphSize;
 	int newGlyphEnd;
-	FrontendTextWinRect surfaceRect;
-	FrontendTextWinRect textRect;
-	FrontendTextHdc screenDc;
+	RECT surfaceRect;
+	RECT textRect;
+	void* screenDc;
 	char glyphChars[2];
 	unsigned char* rowPixels;
 	unsigned char* glyphHeight;

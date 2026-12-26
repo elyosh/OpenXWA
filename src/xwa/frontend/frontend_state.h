@@ -2,6 +2,7 @@
 #define XWA_FRONTEND_FRONTEND_STATE_H
 
 #include "aeron/compat/ddraw.h"
+#include "aeron/compat/dplay.h"
 #include "aeron/compat/dsound.h"
 #include "aeron/compat/mmsystem.h"
 #include "xwa/audio/cd_audio.h"
@@ -160,9 +161,9 @@ typedef struct FrontendGlobalState {
 	int frameIntervalMs;
 	int frameCounter;
 	IDirectPlay* netTempDirectPlay;
-	struct XwaDirectPlay4* netDirectPlay;
-	struct XwaDirectPlay4* netUnusedComInterface;
-	struct XwaDirectPlayLobby3* netDirectPlayLobby;
+	IDirectPlay4A* netDirectPlay;
+	IDirectPlay4A* netUnusedComInterface;
+	IDirectPlayLobby3A* netDirectPlayLobby;
 	uint8_t unknownNetState_2B375[4];
 	GUID netAppGuid;
 	GUID netJoinedSessionGuid;

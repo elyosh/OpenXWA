@@ -1255,20 +1255,75 @@ void FrontendDisplay_FlipDirectDrawToGDISurface(void) {
 // FUNCTION: XWA 0x540170
 int FrontendDisplay_DrawGdiTextOnSecondaryDisplay(const FrontendRect* unusedRect, const char* text,
 												  const char* overlayText) {
+#ifdef XWA_MODERN
 	(void)unusedRect;
 	(void)text;
 	(void)overlayText;
-
-	/* TODO: Reimplement FrontendDisplay_DrawGdiTextOnSecondaryDisplay @ 0x540170. */
 	return 0;
+#else
+	void* screenDc;
+	void* font;
+	void* oldFont;
+	FrontendRect screenRect;
+
+	(void)unusedRect;
+
+	if (!g_frontState.secondaryDirectDrawActive) {
+		return 0;
+	}
+	screenDc = CreateDCA("DISPLAY", NULL, NULL, NULL);
+	if (screenDc == NULL) {
+		return 0;
+	}
+	FrontendDraw_RectAssign(&screenRect, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+	font = CreateFontA(-12, 0, 0, 0, 400, 0, 0, 0, 0, 4, 0, 3, 18, "times new roman");
+	if (font == NULL) {
+		DeleteDC(screenDc);
+		return 0;
+	}
+	oldFont = SelectObject(screenDc, font);
+	SetMapMode(screenDc, MM_TEXT);
+	SetTextCharacterExtra(screenDc, 0);
+	SetTextColor(screenDc, 0xFFFFFF);
+	SetBkColor(screenDc, 0);
+	SetBkMode(screenDc, OPAQUE);
+	DrawTextA(screenDc, text, strlen(text), (RECT*)&screenRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+	if (overlayText != NULL) {
+		SetTextColor(screenDc, 0x0000FF);
+		DrawTextA(screenDc, overlayText, -1, (RECT*)&screenRect, DT_CENTER | DT_SINGLELINE);
+		DrawTextA(screenDc, overlayText, -1, (RECT*)&screenRect, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
+	}
+	SelectObject(screenDc, oldFont);
+	DeleteObject(font);
+	DeleteDC(screenDc);
+	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x5402C0
 int FrontendDisplay_ClearSecondaryDisplayGdi(const FrontendRect* unusedRect) {
+#ifdef XWA_MODERN
+	(void)unusedRect;
+	return 0;
+#else
+	void* screenDc;
+	FrontendRect screenRect;
+
 	(void)unusedRect;
 
-	/* TODO: Reimplement FrontendDisplay_ClearSecondaryDisplayGdi @ 0x5402C0. */
-	return 0;
+	if (!g_frontState.secondaryDirectDrawActive) {
+		return 0;
+	}
+	screenDc = CreateDCA("DISPLAY", NULL, NULL, NULL);
+	if (screenDc == NULL) {
+		return 0;
+	}
+	SelectObject(screenDc, GetStockObject(BLACK_BRUSH));
+	FrontendDraw_RectAssign(&screenRect, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+	Rectangle(screenDc, screenRect.left, screenRect.top, screenRect.right, screenRect.bottom);
+	DeleteDC(screenDc);
+	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x53E710
@@ -1348,6 +1403,24 @@ int FrontendDisplay_SetFrameRate(int fps) {
 }
 
 #ifndef XWA_MODERN
+/* Handles the window messages, and waits while another program is in front. */
+// FUNCTION: XWA 0x540A80
+int FrontendDisplay_PumpMessagesUntilAppActive(void) {
+	MSG message;
+
+	for (;;) {
+		if (PeekMessageA(&message, NULL, 0, 0, 0)) {
+			if (!GetMessageA(&message, NULL, 0, 0)) {
+				return message.wParam;
+			}
+			TranslateMessage(&message);
+			DispatchMessageA(&message);
+		} else if (g_frontState.appActive) {
+			return 1;
+		}
+	}
+}
+
 /* Waits for the time of the next frame, shows the last frame, then draws the
    new one. Returns 1 when the screen is done, 2 when the window has closed, and
    0 otherwise. The port runs its frames in xwa_runtime. */

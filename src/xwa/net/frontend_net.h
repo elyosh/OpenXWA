@@ -9,6 +9,11 @@
 extern "C" {
 #endif
 
+enum {
+	/* The hosts and the players must have the same version. */
+	FRONTEND_NET_VERSION = 0x302E32,
+};
+
 typedef struct MpRosterEntry {
 	char name[14];
 	int32_t playerId;

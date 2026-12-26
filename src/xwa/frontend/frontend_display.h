@@ -86,6 +86,7 @@ int FrontendDisplay_GetReactivatedFlag(void);
 int FrontendDisplay_SetDirtyRectBlitEnabled(unsigned char enabled);
 int FrontendDisplay_SetFrameRate(int fps);
 #ifndef XWA_MODERN
+int FrontendDisplay_PumpMessagesUntilAppActive(void);
 int FrontendDisplay_RunFrame(void);
 #endif
 int FrontendDisplay_GetFrameCounter(void);

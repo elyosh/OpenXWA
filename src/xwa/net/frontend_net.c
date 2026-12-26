@@ -1,3 +1,4 @@
+// FLAGS: XWA /O2 /G6
 #include "xwa/net/frontend_net.h"
 
 #include "xwa/frontend/frontend_image.h"
@@ -132,10 +133,8 @@ int FrontendNet_DrawJoinGameSidebarsAndQueryAll(void) {
 
 // FUNCTION: XWA 0x5706D0
 int FrontendNet_MakeSessionGuidKey(NetSessionGuid sessionGuid) {
-	(void)sessionGuid;
-
-	/* TODO: Reimplement FrontendNet_MakeSessionGuidKey @ 0x5706D0. */
-	return 0;
+	return (sessionGuid.data2 << 16) + sessionGuid.data4[1] + sessionGuid.data1 + sessionGuid.data4[0] +
+		   sessionGuid.data3;
 }
 
 // FUNCTION: XWA 0x570700
@@ -147,11 +146,19 @@ int FrontendNet_RefreshSessionList(void) {
 // FUNCTION: XWA 0x570A70
 int FrontendNet_CompareSessionListEntries(const FrontendNetSessionEntry* lhs,
 										  const FrontendNetSessionEntry* rhs) {
-	(void)lhs;
-	(void)rhs;
+	int result;
 
-	/* TODO: Reimplement FrontendNet_CompareSessionListEntries @ 0x570A70. */
-	return 0;
+	result = (rhs->version == FRONTEND_NET_VERSION) - (lhs->version == FRONTEND_NET_VERSION);
+	if (result == 0) {
+		result = (rhs->queryState == 0) - (lhs->queryState == 0);
+		if (result == 0) {
+			result = (rhs->playersNeeded > 0) - (lhs->playersNeeded > 0);
+			if (result == 0) {
+				result = strcmp(lhs->gameName, rhs->gameName);
+			}
+		}
+	}
+	return result;
 }
 
 // FUNCTION: XWA 0x570B10
@@ -196,6 +203,23 @@ int MpRoster_CompactActiveEntries(void) {
 
 // FUNCTION: XWA 0x57E7F0
 int CombatSim_ClearDisconnectedSlotOwners(void) {
-	/* TODO: Reimplement CombatSim_ClearDisconnectedSlotOwners @ 0x57E7F0. */
+	NetPlayerInfo* players;
+	int playerCount;
+	int slotIndex;
+	int playerIndex;
+
+	players = Net_GetPlayerRoster(&playerCount);
+	for (slotIndex = 0; slotIndex < 16; ++slotIndex) {
+		if (g_combatSimSlots[slotIndex].ownerPlayerId != 0) {
+			for (playerIndex = 0; playerIndex < playerCount; ++playerIndex) {
+				if (players[playerIndex].playerId == g_combatSimSlots[slotIndex].ownerPlayerId) {
+					break;
+				}
+			}
+			if (playerIndex >= playerCount) {
+				g_combatSimSlots[slotIndex].ownerPlayerId = 0;
+			}
+		}
+	}
 	return 1;
 }

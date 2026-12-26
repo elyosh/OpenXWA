@@ -4,7 +4,6 @@
 #include "xwa/flight/flight.h"
 #include "xwa/flight/mission/mission.h"
 #include "xwa/frontend/frontend_state.h"
-#include "xwa/net/directplay_private.h"
 #include "xwa/net/net.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_reliable.h"
@@ -417,8 +416,9 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 			}
 
 			wireSize = sizeof(wire);
-			if (g_netSession.dplayInterface->lpVtbl->Receive(g_netSession.dplayInterface, &fromId, &toId, 1,
-															 &wire, &wireSize) != 0) {
+			if (g_netSession.dplayInterface->lpVtbl->Receive(g_netSession.dplayInterface, (DPID*)&fromId,
+															 (DPID*)&toId, DPRECEIVE_ALL, &wire,
+															 &wireSize) != 0) {
 				break;
 			}
 
@@ -1453,10 +1453,8 @@ int NetSession_BroadcastPlayerRoster(int toPlayerId) {
 
 // FUNCTION: XWA 0x49E5B0
 int NetSession_AddPlayerToGroup(const SessionPlayerInfo* playerInfo) {
-	(void)playerInfo;
-
-	/* TODO: Reimplement NetSession_AddPlayerToGroup @ 0x49E5B0. */
-	return 0;
+	return g_netSession.dplayInterface->lpVtbl->AddPlayerToGroup(
+		g_netSession.dplayInterface, g_netSession.groupDplayId, playerInfo->directPlayId);
 }
 
 // FUNCTION: XWA 0x49C930
@@ -1771,6 +1769,7 @@ void NetSession_Shutdown(void) {
 
 // FUNCTION: XWA 0x49BA60
 int NetSession_EnumeratePlayers(void) {
-	/* TODO: Reimplement NetSession_EnumeratePlayers @ 0x49BA60. */
-	return 0;
+	g_netSession.dplayInterface->lpVtbl->EnumPlayers(g_netSession.dplayInterface, NULL,
+													 NetSession_EnumPlayersCallback, NULL, 0);
+	return 1;
 }

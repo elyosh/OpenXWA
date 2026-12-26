@@ -11,9 +11,6 @@
 extern "C" {
 #endif
 
-struct XwaDirectPlay4;
-struct XwaDirectPlayLobby3;
-
 typedef struct NetPlayerInfo {
 	char playerName[16];
 	char sessionName[16];
@@ -45,7 +42,7 @@ int Net_StartNetworkSession(GUID appGuid, const char* localPlayerInfo, const cha
 int Net_CountReadyPlayers(void);
 void Net_ClearPlayerReadyFlags(void);
 int NetSession_ImportRuntimeState(
-	struct XwaDirectPlay4** dplayInterfaceOut, GUID* appGuidOut, GUID* sessionGuidOut, int* groupIdOut,
+	IDirectPlay4A** dplayInterfaceOut, GUID* appGuidOut, GUID* sessionGuidOut, int* groupIdOut,
 	int* hostPlayerIdOut, NetPlayerInfo* localPlayerOut, NetQueuedPacket* recvQueueOut, int* recvQueueReadOut,
 	int* recvQueueCountOut, int* recvQueueWriteOut, NetReliablePeerSlot* reliablePeerSlotsOut,
 	unsigned int* reliablePeerSlotCountOut, int* broadcastSeqCounterOut, uint8_t* broadcastPayloadOut,
@@ -53,7 +50,7 @@ int NetSession_ImportRuntimeState(
 	uint8_t* groupPayloadOut, int* groupPayloadLengthOut, int* groupPendingFlushOut,
 	NetQueuedPacket* sentHistoryOut, int* sentHistoryWriteIndexOut);
 int NetSession_ExportRuntimeState(
-	struct XwaDirectPlay4** dplayInterface, const GUID* appGuid, const GUID* sessionGuid, const int* groupId,
+	IDirectPlay4A** dplayInterface, const GUID* appGuid, const GUID* sessionGuid, const int* groupId,
 	const int* hostPlayerId, const NetPlayerInfo* localPlayer, const NetQueuedPacket* recvQueue,
 	const int* recvQueueRead, const int* recvQueueCount, const int* recvQueueWrite,
 	const NetReliablePeerSlot* reliablePeerSlots, const unsigned int* reliablePeerSlotCount,
@@ -75,7 +72,7 @@ int Net_DisableAutoDialRegistrySetting(void);
 int Net_RestoreAutoDialRegistrySetting(void);
 int Net_WaitForShutdownHandshakeAcks(void);
 HRESULT Net_BuildDirectPlayAddress(NetworkTransportType networkType, const char* address,
-								   struct XwaDirectPlayLobby3* directPlayLobby, void** outConnectionBuffer,
+								   IDirectPlayLobby3A* directPlayLobby, void** outConnectionBuffer,
 								   uint32_t* outConnectionBufferSize);
 int Net_OpenDirectPlaySession(GUID appGuid, int isHost, const char* sessionName,
 							  NetworkTransportType networkType, const char* connectionAddress,

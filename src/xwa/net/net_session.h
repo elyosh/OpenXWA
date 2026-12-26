@@ -1,6 +1,7 @@
 #ifndef XWA_NET_NET_SESSION_H
 #define XWA_NET_NET_SESSION_H
 
+#include "aeron/compat/dplay.h"
 #include "xwa/net/net_types.h"
 
 #include <stdint.h>
@@ -18,7 +19,7 @@ typedef struct SessionPlayerInfo {
 
 typedef struct NetSessionState {
 	int32_t field_00;
-	struct XwaDirectPlay4* dplayInterface;
+	IDirectPlay4A* dplayInterface;
 	int32_t field_08;
 	NetworkTransportType networkType;
 	GUID appGuid;

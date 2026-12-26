@@ -1433,8 +1433,16 @@ int MissionSetup_FreeBattleSprites(void) {
 
 // FUNCTION: XWA 0x55E010
 int MultiplayerSetup_LoadTransportSprites(void) {
-	/* TODO: Reimplement MultiplayerSetup_LoadTransportSprites @ 0x55E010. */
-	return 0;
+	SpriteResource_LoadGroup(15230);
+	FrontImage_RegisterAtlasSprite("ipxbmp", 15230, 1000, 1);
+	FrontImage_RegisterAtlasSprite("tcpipbmp", 15230, 1100, 1);
+	FrontImage_RegisterAtlasSprite("modembmp", 15230, 1200, 1);
+	FrontImage_RegisterAtlasSprite("serialbmp", 15230, 1300, 1);
+	FrontImage_RegisterAtlasSprite("sipxbmp", 15230, 1001, 1);
+	FrontImage_RegisterAtlasSprite("stcpipbmp", 15230, 1101, 1);
+	FrontImage_RegisterAtlasSprite("smodembmp", 15230, 1201, 1);
+	FrontImage_RegisterAtlasSprite("sserialbmp", 15230, 1301, 1);
+	return 1;
 }
 
 // FUNCTION: XWA 0x55E0F0
