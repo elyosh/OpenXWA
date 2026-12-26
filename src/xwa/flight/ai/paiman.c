@@ -2580,7 +2580,7 @@ void paiman_initspeedawaymaneuver(void) {
 
 // FUNCTION: XWA 0x4B0190
 static char paiman_escortmaneuver(void) {
-	int16_t escortTargetFG;
+	uint16_t escortTargetFG;
 	unsigned int targetObjIdx;
 	uint16_t scanObjIdx;
 	CraftData* targetCraft;
@@ -2590,6 +2590,7 @@ static char paiman_escortmaneuver(void) {
 	uint16_t targetSpeed;
 	uint16_t selfSpeed;
 	uint16_t oldThrottle;
+	unsigned int newThrottle;
 	Q16Angle* selfPitchPtr;
 	uint16_t targetPitch;
 	uint16_t pitchDelta;
@@ -2601,18 +2602,14 @@ static char paiman_escortmaneuver(void) {
 	escortTargetFG = (uint8_t)g_paiContext.aiController->escortTargetFG;
 	targetObjIdx = 0xffffu;
 	g_paiContext.aiController->targetObjIdx = (uint16_t)-1;
-	scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart;
-	if ((unsigned int)scanObjIdx < g_activeRegionCraftObjectSlotEnd) {
-		while (1) {
-			if (g_objectTable[scanObjIdx].objectType != OBJ_None &&
-				(uint16_t)g_objectTable[scanObjIdx].flightGroupIdx == escortTargetFG &&
-				g_objectTable[scanObjIdx].mobj->pCraft->leader_obj_idx == -1) {
+	for (scanObjIdx = (uint16_t)g_activeRegionObjectSlotStart; scanObjIdx < g_activeRegionCraftObjectSlotEnd;
+		 ++scanObjIdx) {
+		if (g_objectTable[scanObjIdx].objectType != OBJ_None) {
+			targetCraft = g_objectTable[scanObjIdx].mobj->pCraft;
+			if (g_objectTable[scanObjIdx].flightGroupIdx == escortTargetFG &&
+				targetCraft->leader_obj_idx == -1) {
 				targetObjIdx = scanObjIdx;
 				g_paiContext.aiController->targetObjIdx = scanObjIdx;
-				break;
-			}
-			++scanObjIdx;
-			if ((unsigned int)scanObjIdx >= g_activeRegionCraftObjectSlotEnd) {
 				break;
 			}
 		}
@@ -2622,9 +2619,10 @@ static char paiman_escortmaneuver(void) {
 		pai_ObjectRefDirectionToObjectRef(targetObjIdx, g_paiContext.aiObjIdx);
 		targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
 		targetAi = pai_GetEffectiveAIController(targetCraft);
-		escortRange = 0x8000u;
 		if (g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType].maxBoundsExtent >= 3000) {
 			escortRange = 0x20000u;
+		} else {
+			escortRange = 0x8000u;
 		}
 
 		if ((unsigned int)trig2_polardistance <= escortRange && targetCraft->workingSubsystems != 0) {
@@ -2642,15 +2640,15 @@ static char paiman_escortmaneuver(void) {
 			selfSpeed = g_objectTable[g_paiContext.aiObjIdx].mobj->speed;
 			if (targetSpeed > selfSpeed) {
 				oldThrottle = g_curCraft->throttleSpeed;
-				g_curCraft->throttleSpeed =
-					(uint16_t)(oldThrottle + (uint16_t)(50 * targetSpeed - 50 * selfSpeed));
+				newThrottle = oldThrottle + ((50 * targetSpeed - 50 * selfSpeed) & 0xffffu);
+				g_curCraft->throttleSpeed = (uint16_t)newThrottle;
 				if (g_curCraft->throttleSpeed < oldThrottle) {
 					g_curCraft->throttleSpeed = (uint16_t)-1;
 				}
 			} else if (targetSpeed < selfSpeed) {
 				oldThrottle = g_curCraft->throttleSpeed;
-				g_curCraft->throttleSpeed =
-					(uint16_t)(oldThrottle - (uint16_t)(50 * selfSpeed - 50 * targetSpeed));
+				newThrottle = oldThrottle - ((50 * selfSpeed - 50 * targetSpeed) & 0xffffu);
+				g_curCraft->throttleSpeed = (uint16_t)newThrottle;
 				if (g_curCraft->throttleSpeed > oldThrottle) {
 					g_curCraft->throttleSpeed = 0;
 				}
@@ -2710,13 +2708,9 @@ static char paiman_escortmaneuver(void) {
 								 g_aiCourseOrderLocalOffsetYByVar[variable1],
 								 g_aiCourseOrderLocalOffsetZByVar[variable1]);
 			if (g_objectTypes[(uint16_t)g_objectTable[targetObjIdx].objectType].maxBoundsExtent >= 3000) {
-				int rotatedZ = g_rotatedZ;
-				int rotatedY = g_rotatedY;
-				int rotatedX = g_rotatedX;
-
-				g_rotatedX = rotatedX * 16;
-				g_rotatedY = rotatedY * 16;
-				g_rotatedZ = rotatedZ * 16;
+				g_rotatedX <<= 4;
+				g_rotatedY <<= 4;
+				g_rotatedZ <<= 4;
 			}
 
 			if (g_objectTable[targetObjIdx].playerOwnerIdx == -1 ||
