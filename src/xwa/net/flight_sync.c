@@ -701,22 +701,22 @@ void FlightSync_HandleWorldChecksumPacket(int senderDpid, const int* packet) {
 
 	mismatch = 0;
 	if (playerSlot != g_localPlayer) {
+		const int* packetPeerChecksum;
 		int checksumIndex;
 		int packetPeerChecksumSum;
 		int localPeerChecksumSum;
 
-		packetPeerChecksumSum = 0;
+		packetPeerChecksum = packet + 18;
+		packet += 2;
 		localPeerChecksumSum = 0;
+		packetPeerChecksumSum = 0;
 		for (checksumIndex = 0; checksumIndex < 16; ++checksumIndex) {
-			int packetChecksum;
-
-			packetPeerChecksumSum += packet[18 + checksumIndex];
+			packetPeerChecksumSum += packetPeerChecksum[checksumIndex];
 			localPeerChecksumSum += (int)peerChecksum[checksumIndex];
-			packetChecksum = packet[2 + checksumIndex];
-			if (packetChecksum != (int)g_worldChecksum[checksumIndex]) {
+			if (packet[checksumIndex] != (int)g_worldChecksum[checksumIndex]) {
 				DebugPrintfChannel(
 					0x20000, "Player %d checksum[%d] (%lx) is different from world checksum[%d] (%lx).\n",
-					playerSlot, checksumIndex, (unsigned long)packetChecksum, checksumIndex,
+					playerSlot, checksumIndex, (unsigned long)packet[checksumIndex], checksumIndex,
 					(unsigned long)g_worldChecksum[checksumIndex]);
 				mismatch = 1;
 			}
@@ -736,7 +736,11 @@ void FlightSync_HandleWorldChecksumPacket(int senderDpid, const int* packet) {
 		int playerIdx;
 		int aggregateStatus;
 
-		g_flightNetWorldChecksumPeerStatus[playerSlot] = mismatch == 1 ? 2 : 1;
+		if (mismatch == 1) {
+			g_flightNetWorldChecksumPeerStatus[playerSlot] = 2;
+		} else {
+			g_flightNetWorldChecksumPeerStatus[playerSlot] = 1;
+		}
 		aggregateStatus = 3;
 		for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
 			if (g_players[playerIdx].connectedFlag) {
