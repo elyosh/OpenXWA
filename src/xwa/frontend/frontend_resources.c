@@ -72,7 +72,11 @@ int ErrorText_LoadLine(int lineId, char* buffer) {
 	char fileLine[256];
 	int i;
 
+#ifdef XWA_MODERN
 	stream = File_Open(AERON_VFS_ROOT_ASSET, "xwaerr.txt", "r");
+#else
+	stream = fopen("xwaerr.txt", "r");
+#endif
 	if (stream == NULL) {
 		return 0;
 	}
