@@ -2286,32 +2286,32 @@ void paifight_BuildGunnerTargetCandidateSet(uint16_t target1Type, uint16_t targe
 // FUNCTION: XWA 0x4A75B0
 char paifight_fightershootorder(void) {
 	uint16_t targetObjIdx;
-	uint32_t targetComponent;
+	uint16_t targetComponent;
 	uint32_t maxLaserRange;
-	PlanRecord* plan;
+	uint16_t planId;
 	bool isDisablePlan;
 	uint16_t yawDelta;
 	uint16_t pitchDelta;
 	uint16_t aimThreshold;
 	uint16_t laserLinkMode;
-	uint8_t laserLinkModeHi;
-	uint8_t classLinkMode;
+	uint16_t laserLinkModeHi;
+	uint16_t classLinkMode;
 	ModelGenusId targetGenus;
 	int16_t desiredWarheadClass;
-	int16_t maxWarheadShots;
+	uint16_t maxWarheadShots;
 	uint16_t maxComponentHits;
 	uint32_t fireRangeLimit;
 	char acceptAnyWarhead;
 	char hasUsableWarhead;
 	CraftData* targetCraft;
 	uint32_t durabilityScore;
-	uint32_t pendingWarheadDamage;
+	int pendingWarheadDamage;
 	int16_t pendingIonPulseScore;
 	int componentHitCount;
 	int homingWarheadCount;
 	uint16_t cannonClassIdx;
-	uint32_t projectileObjIdx;
-	uint16_t warheadLauncherCount;
+	uint8_t cannonClassCount;
+	uint16_t projectileObjIdx;
 	uint16_t launcherIdx;
 	uint16_t warheadSlot;
 
@@ -2321,126 +2321,124 @@ char paifight_fightershootorder(void) {
 
 	targetObjIdx = g_paiContext.aiController->targetObjIdx;
 	targetComponent = g_paiContext.aiController->targetComponent;
-	if (!pai_IsObjectTargetable(targetObjIdx)) {
-		goto clear_laser_link_modes;
-	}
-
+	if (pai_IsObjectTargetable(targetObjIdx)) {
 #ifdef XWA_MODERN
-	/* With laser ranges in the mod, the range follows the flight group's rank. */
-	if (!XwaAiAttack_LaserRange(g_paiContext.aiObjIdx,
-								g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI,
-								&maxLaserRange)) {
-		maxLaserRange = g_aiFighterShootMaxRangeBySkill[g_paiContext.aiSkillTier];
-	}
+		/* With laser ranges in the mod, the range follows the flight group's rank. */
+		if (!XwaAiAttack_LaserRange(
+				g_paiContext.aiObjIdx,
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.groupAI,
+				&maxLaserRange)) {
+			maxLaserRange = g_aiFighterShootMaxRangeBySkill[g_paiContext.aiSkillTier];
+		}
 #else
-	maxLaserRange = g_aiFighterShootMaxRangeBySkill[g_paiContext.aiSkillTier];
+		maxLaserRange = g_aiFighterShootMaxRangeBySkill[g_paiContext.aiSkillTier];
 #endif
-	plan = &g_planTable[g_paiContext.aiController->currentPlanId];
-	if (strcmp(plan->name, "disableldr1pln") == 0) {
-		isDisablePlan = true;
-	} else {
-		isDisablePlan =
-			strcmp(g_planTable[g_paiContext.aiController->currentPlanId].name, "playerdisableldr2pln") == 0;
-	}
-
-	if ((uint32_t)targetObjIdx >= g_regionMainObjectSlotStart && targetObjIdx < g_regionMainObjectSlotEnd) {
-		ObjectRecord* targetObj;
-		MobileObject* targetMobj;
-
-		targetObj = &g_objectTable[targetObjIdx];
-		targetMobj = targetObj->mobj;
-		if (targetMobj != NULL) {
-			if (targetMobj->speed > 25u) {
-				uint16_t targetYawDelta;
-
-				targetYawDelta = (uint16_t)(g_objectTable[g_paiContext.aiObjIdx].yaw - targetObj->yaw);
-				if (targetYawDelta >= 0x8000u) {
-					targetYawDelta = (uint16_t)(0u - targetYawDelta);
-				}
-				if (targetYawDelta < 0x2000u) {
-					maxLaserRange -= 0x4000u;
-				} else if (targetYawDelta < 0x5000u) {
-					maxLaserRange -= 0x2000u;
-				}
-			}
-			if (targetObj->genusId == GENUS_Platform || targetObj->genusId == GENUS_Starship) {
-				maxLaserRange += 0x6000u;
-			}
-		}
-	}
-
-	pai_CalcAnglesToAimPoint();
-	yawDelta = (uint16_t)(trig2_xyangle - g_objectTable[g_paiContext.aiObjIdx].yaw);
-	if (yawDelta >= 0x8000u) {
-		yawDelta = (uint16_t)(0u - yawDelta);
-	}
-	pitchDelta = (uint16_t)(targetPitch - g_objectTable[g_paiContext.aiObjIdx].pitch);
-	if (pitchDelta >= 0x8000u) {
-		pitchDelta = (uint16_t)(0u - pitchDelta);
-	}
-
-	laserLinkModeHi = 0;
-	aimThreshold = g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR ? 0x0800u : 0x3000u;
-	if (yawDelta >= aimThreshold || pitchDelta >= aimThreshold ||
-		(uint32_t)trig2_polardistance >= maxLaserRange) {
-		laserLinkMode = 0;
-	} else {
-		if ((int)trig2_polardistance < 0x2000) {
-			laserLinkMode = 3;
+		planId = g_paiContext.aiController->currentPlanId;
+		if (strcmp(g_planTable[planId].name, "disableldr1pln") == 0) {
+			isDisablePlan = true;
+		} else if (strcmp(g_planTable[planId].name, "playerdisableldr2pln") == 0) {
+			isDisablePlan = true;
 		} else {
-			laserLinkMode = (uint16_t)(((int)trig2_polardistance < 0x4000) + 1);
+			isDisablePlan = false;
 		}
-#ifdef XWA_MODERN
-		laserLinkMode = (uint16_t)XwaWeaponStats_LaserLink(g_paiContext.aiObjIdx, laserLinkMode);
-#endif
-		laserLinkModeHi = g_aiFighterShootLinkSlot3ValueBySkill[g_paiContext.aiSkillTier];
-	}
 
-	g_curCraft->laserConvergeLevel = 0;
-	if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
-		g_objectTable[g_paiContext.aiObjIdx].objectType == OBJ_EscortShuttle) {
-		ModelGenusId targetLaserGenus;
+		if (targetObjIdx >= g_regionMainObjectSlotStart && targetObjIdx < g_regionMainObjectSlotEnd) {
+			if (g_objectTable[targetObjIdx].mobj != NULL) {
+				if (g_objectTable[targetObjIdx].mobj->speed > 25u) {
+					uint16_t targetYawDelta;
 
-		targetLaserGenus = g_objectTable[targetObjIdx].genusId;
-		switch (targetLaserGenus) {
-			case GENUS_Fighter:
-			case GENUS_Transport:
-			case GENUS_Utility:
-			case GENUS_Mine:
-			case GENUS_SatelliteBuoy:
-			case GENUS_PilotDroid:
-			case GENUS_WeaponEmplacement: {
-				uint8_t convergeMode;
-
-				convergeMode = g_modelDefs[g_curCraft->modelDefIndex].laserConvergeMode;
-#ifdef XWA_MODERN
-				if (XwaMissionSettings_NoAiLaserConvergence()) {
-					convergeMode = 0;
+					targetYawDelta = (uint16_t)(g_objectTable[g_paiContext.aiObjIdx].yaw -
+												g_objectTable[targetObjIdx].yaw);
+					if (targetYawDelta >= 0x8000u) {
+						targetYawDelta = (uint16_t)(0u - targetYawDelta);
+					}
+					if (targetYawDelta < 0x2000u) {
+						maxLaserRange -= 0x4000u;
+					} else if (targetYawDelta < 0x5000u) {
+						maxLaserRange -= 0x2000u;
+					}
 				}
-#endif
-				if (convergeMode == 1) {
-					g_curCraft->laserConvergeLevel = 2;
-				} else if (convergeMode == 2) {
-					g_curCraft->laserConvergeLevel = 4;
+				if (g_objectTable[targetObjIdx].genusId == GENUS_Platform ||
+					g_objectTable[targetObjIdx].genusId == GENUS_Starship) {
+					maxLaserRange += 0x6000u;
 				}
-				break;
 			}
-			default:
-				break;
 		}
-	}
 
-	if (g_curCraft->cannonClassCount != 0) {
-		uint16_t remainingCannonClasses;
+		pai_CalcAnglesToAimPoint();
+		yawDelta = (uint16_t)(trig2_xyangle - g_objectTable[g_paiContext.aiObjIdx].yaw);
+		if (yawDelta >= 0x8000u) {
+			yawDelta = (uint16_t)(0u - yawDelta);
+		}
+		pitchDelta = (uint16_t)(targetPitch - g_objectTable[g_paiContext.aiObjIdx].pitch);
+		if (pitchDelta >= 0x8000u) {
+			pitchDelta = (uint16_t)(0u - pitchDelta);
+		}
 
-		cannonClassIdx = 0;
-		remainingCannonClasses = g_curCraft->cannonClassCount;
-		do {
+		aimThreshold = g_missionHeader.body.missionType != XWA_MISSION_TYPE_DEATH_STAR ? 0x0800u : 0x3000u;
+		laserLinkModeHi = 0;
+		if (yawDelta >= aimThreshold || pitchDelta >= aimThreshold ||
+			(uint32_t)trig2_polardistance >= maxLaserRange) {
+			laserLinkMode = 0;
+		} else {
+			if ((int)trig2_polardistance < 0x2000) {
+				laserLinkMode = 3;
+			} else {
+				laserLinkMode = (uint16_t)(((int)trig2_polardistance < 0x4000) + 1);
+			}
+#ifdef XWA_MODERN
+			laserLinkMode = (uint16_t)XwaWeaponStats_LaserLink(g_paiContext.aiObjIdx, laserLinkMode);
+#endif
+			laserLinkModeHi = g_aiFighterShootLinkSlot3ValueBySkill[g_paiContext.aiSkillTier];
+		}
+
+		g_curCraft->laserConvergeLevel = 0;
+		if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
+			g_objectTable[g_paiContext.aiObjIdx].objectType == OBJ_EscortShuttle) {
+			ModelGenusId targetLaserGenus;
+
+			targetLaserGenus = g_objectTable[targetObjIdx].genusId;
+			switch (targetLaserGenus) {
+				case GENUS_Fighter:
+				case GENUS_Transport:
+				case GENUS_Utility:
+				case GENUS_Mine:
+				case GENUS_SatelliteBuoy:
+				case GENUS_PilotDroid:
+				case GENUS_WeaponEmplacement: {
+					uint8_t convergeMode;
+
+					convergeMode = g_modelDefs[g_curCraft->modelDefIndex].laserConvergeMode;
+#ifdef XWA_MODERN
+					if (XwaMissionSettings_NoAiLaserConvergence()) {
+						convergeMode = 0;
+					}
+#endif
+					if (convergeMode == 1) {
+						g_curCraft->laserConvergeLevel = 2;
+					} else if (convergeMode == 2) {
+						g_curCraft->laserConvergeLevel = 4;
+					}
+					break;
+				}
+				default:
+					break;
+			}
+		}
+
+		cannonClassCount = g_curCraft->cannonClassCount;
+#ifdef XWA_MODERN
+		/* The original leaves this unset until a cannon class sets it. */
+		classLinkMode = 0;
+#endif
+		for (cannonClassIdx = 0; cannonClassIdx < cannonClassCount; ++cannonClassIdx) {
 			if (laserLinkMode == 0) {
 				classLinkMode = 0;
 			} else if (g_curCraft->laserProjectileTypeId[cannonClassIdx] != OBJ_LaserIon) {
-				if (!g_paiContext.aiController->hasLiveTarget || !isDisablePlan) {
-					classLinkMode = (uint8_t)laserLinkMode;
+				if (!g_paiContext.aiController->hasLiveTarget) {
+					classLinkMode = laserLinkMode;
+				} else if (!isDisablePlan) {
+					classLinkMode = laserLinkMode;
 				} else {
 					classLinkMode = 0;
 #ifdef XWA_MODERN
@@ -2448,38 +2446,37 @@ char paifight_fightershootorder(void) {
 					   disables its target. */
 					if (!XwaWeaponStats_LinkingRule(
 							g_paiContext.aiObjIdx, XWA_WEAPON_LINKING_PREVENT_AI_LASERS_ION_WHEN_DISABLING) &&
-						targetObjIdx >= (uint16_t)g_activeRegionObjectSlotStart &&
-						(uint32_t)targetObjIdx < g_activeRegionCraftObjectSlotEnd) {
+						targetObjIdx >= g_activeRegionObjectSlotStart &&
+						targetObjIdx < g_activeRegionCraftObjectSlotEnd) {
 #else
-					if (targetObjIdx >= (uint16_t)g_activeRegionObjectSlotStart &&
-						(uint32_t)targetObjIdx < g_activeRegionCraftObjectSlotEnd) {
+					if (targetObjIdx >= g_activeRegionObjectSlotStart &&
+						targetObjIdx < g_activeRegionCraftObjectSlotEnd) {
 #endif
-						uint32_t pendingShieldDamage;
+						int pendingShieldDamage;
 
+						targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
 						pendingShieldDamage = 0;
 						for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
-							 projectileObjIdx < (uint16_t)g_projectileObjectSlotEnd; ++projectileObjIdx) {
-							ObjectRecord* projectileObj;
-
-							projectileObj = &g_objectTable[projectileObjIdx];
-							if (projectileObj->objectType != OBJ_None &&
-								(projectileObj->genusId == GENUS_PlayerProjectile ||
-								 projectileObj->genusId == GENUS_NpcProjectile) &&
-								projectileObj->mobj->pWarheadGuidance->targetObjIdx == targetObjIdx) {
+							 projectileObjIdx < g_projectileObjectSlotEnd; ++projectileObjIdx) {
+							if (g_objectTable[projectileObjIdx].objectType != OBJ_None &&
+								(g_objectTable[projectileObjIdx].genusId == GENUS_PlayerProjectile ||
+								 g_objectTable[projectileObjIdx].genusId == GENUS_NpcProjectile) &&
+								g_objectTable[projectileObjIdx].mobj->pWarheadGuidance->targetObjIdx ==
+									targetObjIdx) {
 								uint32_t damage;
 								ModelGenusId pendingTargetGenus;
 
 								pendingTargetGenus = g_objectTable[targetObjIdx].genusId;
 #ifdef XWA_MODERN
 								damage = (uint32_t)XwaWeaponStats_Value(
-									projectileObj->mobj->sourceObjIdx, projectileObj->objectType,
-									XWA_WEAPON_STAT_POWER,
-									g_projectileDamageByType[(uint16_t)projectileObj->objectType -
+									g_objectTable[projectileObjIdx].mobj->sourceObjIdx,
+									g_objectTable[projectileObjIdx].objectType, XWA_WEAPON_STAT_POWER,
+									g_projectileDamageByType[g_objectTable[projectileObjIdx].objectType -
 															 OBJ_LaserRebel]);
 #else
-								damage =
-									(uint32_t)g_projectileDamageByType[(uint16_t)projectileObj->objectType -
-																	   OBJ_LaserRebel];
+								damage = (uint32_t)
+									g_projectileDamageByType[g_objectTable[projectileObjIdx].objectType -
+															 OBJ_LaserRebel];
 #endif
 								if (pendingTargetGenus == GENUS_Starship ||
 									pendingTargetGenus == GENUS_Platform) {
@@ -2489,392 +2486,388 @@ char paifight_fightershootorder(void) {
 									pendingTargetGenus == GENUS_Container) {
 									damage >>= 2;
 								}
-								pendingShieldDamage += damage;
+								pendingShieldDamage += (int)damage;
 							}
 						}
 
-						if (g_objectTable[targetObjIdx].mobj->pCraft->shieldFront != 0 &&
-							pendingShieldDamage <
-								(uint32_t)g_objectTable[targetObjIdx].mobj->pCraft->shieldFront) {
-							classLinkMode = (uint8_t)laserLinkMode;
+						if (targetCraft->shieldFront != 0 && pendingShieldDamage < targetCraft->shieldFront) {
+							classLinkMode = laserLinkMode;
 							laserLinkModeHi = 1;
 						}
 					}
 				}
 			} else {
-				classLinkMode = 0;
-				if (g_paiContext.aiController->hasLiveTarget && isDisablePlan) {
-					if (g_paiContext.aiController->hasLiveTarget == 1) {
-						/* Disable plans keep ion cannons active after the target's shields collapse. */
-						classLinkMode = (uint8_t)laserLinkMode;
-					}
-#ifdef XWA_MODERN
-				} else if (!XwaWeaponStats_LinkingRule(
-							   g_paiContext.aiObjIdx, XWA_WEAPON_LINKING_PREVENT_AI_ION_WHEN_NOT_DISABLING) &&
-						   (!g_paiContext.aiController->hasLiveTarget ||
-							g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) &&
-#else
-				} else if ((!g_paiContext.aiController->hasLiveTarget ||
-							g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH) &&
-#endif
-						   targetObjIdx >= (uint16_t)g_activeRegionObjectSlotStart &&
-						   (uint32_t)targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
-						   g_objectTable[targetObjIdx].mobj->pCraft->shieldFront != 0) {
-					classLinkMode = (uint8_t)laserLinkMode;
-				}
-			}
-
-			g_curCraft->laserLinkMode[cannonClassIdx] = classLinkMode;
-			g_curCraft->laserLinkMode[cannonClassIdx + 3] = laserLinkModeHi;
-			++cannonClassIdx;
-			--remainingCannonClasses;
-		} while (remainingCannonClasses != 0);
-	}
-
-	if (targetObjIdx < (uint16_t)g_activeRegionObjectSlotStart ||
-		(uint32_t)targetObjIdx >= g_activeRegionCraftObjectSlotEnd ||
-		Object_HasActiveDecoyBeam(targetObjIdx)) {
-		return 0;
-	}
-
-	targetGenus = g_objectTable[targetObjIdx].genusId;
-	if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform || targetGenus == GENUS_Freighter ||
-		targetGenus == GENUS_Container || targetGenus == GENUS_WeaponEmplacement ||
-		(targetGenus == GENUS_Transport && g_missionFormatVersion >= 14)) {
-		desiredWarheadClass = 2;
-#ifdef XWA_MODERN
-		maxWarheadShots = (int16_t)XwaWeaponRates_AiTorpedoesPerPass(g_paiContext.aiObjIdx, 6);
-		maxComponentHits = (uint16_t)XwaWeaponRates_AiTorpedoesPerTarget(g_paiContext.aiObjIdx, 16);
-#else
-		maxWarheadShots = 6;
-		maxComponentHits = 16;
-#endif
-#ifdef XWA_MODERN
-		fireRangeLimit =
-			g_paiContext.aiSkillTier != 2
-				? (uint32_t)XwaWarheadLock_Value(g_paiContext.aiObjIdx, XWA_WARHEAD_LOCK_AI_RANGE_BIG, 203610)
-				: (uint32_t)XwaWarheadLock_Value(g_paiContext.aiObjIdx,
-												 XWA_WARHEAD_LOCK_AI_RANGE_BIG_TOP_TIER, 244332);
-#else
-		fireRangeLimit = g_paiContext.aiSkillTier != 2 ? 203610u : 244332u;
-#endif
-	} else {
-		maxComponentHits = 2;
-		desiredWarheadClass = 1;
-		maxWarheadShots = 1;
-#ifdef XWA_MODERN
-		fireRangeLimit =
-			(uint32_t)XwaWarheadLock_Value(g_paiContext.aiObjIdx, XWA_WARHEAD_LOCK_AI_RANGE_SMALL, 101805);
-#else
-		fireRangeLimit = 101805u;
-#endif
-	}
-
-	acceptAnyWarhead = 0;
-	if (strcmp(plan->name, "capfreeldr1pln") == 0) {
-		const XwaOrder* order;
-
-		order =
-			&g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
-				 .fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot];
-		if (order->variable3 == 1) {
-			acceptAnyWarhead = 1;
-		} else if (order->variable3 == 2) {
-			desiredWarheadClass = 0;
-		}
-	}
-
-	hasUsableWarhead = 0;
-	warheadLauncherCount = g_curCraft->warheadLauncherCount;
-	for (launcherIdx = 0; launcherIdx < warheadLauncherCount; ++launcherIdx) {
-		ObjectTypeId warheadType;
-
-		warheadType = (ObjectTypeId)g_curCraft->warheadSlotTypeIds[launcherIdx];
-		if (g_projectileWarheadClassByType[(uint16_t)warheadType - OBJ_LaserRebel] == desiredWarheadClass ||
-			acceptAnyWarhead ||
-			(g_missionFormatVersion >= 14 && warheadType == OBJ_WarheadMagPulse &&
-			 desiredWarheadClass == 2)) {
-			uint16_t firstSlot;
-			uint16_t lastSlot;
-
-			firstSlot = g_modelDefs[g_curCraft->modelDefIndex].warheadLauncherFirstSlot[launcherIdx];
-			lastSlot = g_modelDefs[g_curCraft->modelDefIndex].warheadLauncherLastSlot[launcherIdx];
-			for (warheadSlot = firstSlot; warheadSlot <= lastSlot; ++warheadSlot) {
-				if (g_curCraft->warheadData[warheadSlot].count != 0) {
-					hasUsableWarhead = 1;
-					break;
-				}
-			}
-
-			++firstSlot;
-			warheadSlot = (uint16_t)firstSlot;
-		}
-	}
-	if (!hasUsableWarhead) {
-		g_curCraft->warheadLockTicks = 0;
-		return 0;
-	}
-
-	{
-		uint16_t remainingSystemStrength;
-
-		targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
-		durabilityScore = (uint32_t)targetCraft->shieldFront;
-		pendingWarheadDamage = 0;
-		pendingIonPulseScore = 0;
-#ifdef XWA_MODERN
-		remainingSystemStrength =
-			(uint16_t)(XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_SYSTEM_STRENGTH,
-											  g_modelDefs[g_curCraft->modelDefIndex].systemStrength) -
-					   g_curCraft->subsystemDamage);
-#else
-		remainingSystemStrength =
-			(uint16_t)(g_modelDefs[g_curCraft->modelDefIndex].systemStrength - g_curCraft->subsystemDamage);
-#endif
-		componentHitCount = 0;
-		if (isDisablePlan) {
-			for (launcherIdx = 0; launcherIdx < warheadLauncherCount; ++launcherIdx) {
-				ObjectTypeId warheadType;
-
-				warheadType = (ObjectTypeId)g_curCraft->warheadSlotTypeIds[launcherIdx];
-				if (g_projectileWarheadClassByType[(uint16_t)warheadType - OBJ_LaserRebel] ==
-						desiredWarheadClass ||
-					(g_missionFormatVersion >= 14 && warheadType == OBJ_WarheadMagPulse &&
-					 desiredWarheadClass == 2)) {
-					uint32_t damage;
-
-#ifdef XWA_MODERN
-					damage = (uint32_t)XwaWeaponStats_Value(
-						g_paiContext.aiObjIdx, warheadType, XWA_WEAPON_STAT_POWER,
-						g_projectileDamageByType[(uint16_t)warheadType - OBJ_LaserRebel]);
-#else
-					damage = (uint32_t)g_projectileDamageByType[(uint16_t)warheadType - OBJ_LaserRebel];
-#endif
-					if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform) {
-						damage >>= 4;
-					}
-					if (targetGenus == GENUS_Freighter || targetGenus == GENUS_Container) {
-						damage >>= 2;
-					}
-					if (warheadType == OBJ_WarheadIonPulse) {
-						pendingIonPulseScore = (int16_t)(pendingIonPulseScore + 5);
+				if (g_paiContext.aiController->hasLiveTarget &&
+					(isDisablePlan || g_missionHeader.body.missionType != XWA_MISSION_TYPE_SKIRMISH)) {
+					if (!isDisablePlan || g_paiContext.aiController->hasLiveTarget != 1) {
+						classLinkMode = 0;
 					} else {
-						if (targetGenus <= GENUS_Transport) {
+						/* Disable plans keep ion cannons active after the target's shields collapse. */
+						classLinkMode = laserLinkMode;
+					}
+#ifdef XWA_MODERN
+				} else if (XwaWeaponStats_LinkingRule(g_paiContext.aiObjIdx,
+													  XWA_WEAPON_LINKING_PREVENT_AI_ION_WHEN_NOT_DISABLING)) {
+					classLinkMode = 0;
+#endif
+				} else if (targetObjIdx >= g_activeRegionObjectSlotStart &&
+						   targetObjIdx < g_activeRegionCraftObjectSlotEnd &&
+						   g_objectTable[targetObjIdx].mobj->pCraft->shieldFront != 0) {
+					/* When the target has no shields, the ion cannons keep the mode
+					   of the previous cannon class. */
+					classLinkMode = laserLinkMode;
+				}
+			}
+
+			g_curCraft->laserLinkMode[cannonClassIdx] = (uint8_t)classLinkMode;
+			g_curCraft->laserLinkMode[cannonClassIdx + 3] = (uint8_t)laserLinkModeHi;
+		}
+
+		if (targetObjIdx < g_activeRegionObjectSlotStart ||
+			targetObjIdx >= g_activeRegionCraftObjectSlotEnd || Object_HasActiveDecoyBeam(targetObjIdx)) {
+			return 0;
+		}
+
+		targetGenus = g_objectTable[targetObjIdx].genusId;
+		if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform ||
+			targetGenus == GENUS_Freighter || targetGenus == GENUS_Container ||
+			targetGenus == GENUS_WeaponEmplacement ||
+			(targetGenus == GENUS_Transport && g_missionFormatVersion >= 14)) {
+			desiredWarheadClass = 2;
+#ifdef XWA_MODERN
+			maxWarheadShots = (uint16_t)XwaWeaponRates_AiTorpedoesPerPass(g_paiContext.aiObjIdx, 6);
+			maxComponentHits = (uint16_t)XwaWeaponRates_AiTorpedoesPerTarget(g_paiContext.aiObjIdx, 16);
+#else
+			maxWarheadShots = 6;
+			maxComponentHits = 16;
+#endif
+#ifdef XWA_MODERN
+			fireRangeLimit = g_paiContext.aiSkillTier != 2
+								 ? (uint32_t)XwaWarheadLock_Value(g_paiContext.aiObjIdx,
+																  XWA_WARHEAD_LOCK_AI_RANGE_BIG, 203610)
+								 : (uint32_t)XwaWarheadLock_Value(
+									   g_paiContext.aiObjIdx, XWA_WARHEAD_LOCK_AI_RANGE_BIG_TOP_TIER, 244332);
+#else
+			fireRangeLimit = g_paiContext.aiSkillTier != 2 ? 203610u : 244332u;
+#endif
+		} else {
+			maxComponentHits = 2;
+			desiredWarheadClass = 1;
+			maxWarheadShots = 1;
+#ifdef XWA_MODERN
+			fireRangeLimit = (uint32_t)XwaWarheadLock_Value(g_paiContext.aiObjIdx,
+															XWA_WARHEAD_LOCK_AI_RANGE_SMALL, 101805);
+#else
+			fireRangeLimit = 101805u;
+#endif
+		}
+
+		acceptAnyWarhead = 0;
+		if (strcmp(g_planTable[planId].name, "capfreeldr1pln") == 0) {
+			uint8_t capturePlanWarheads;
+
+			capturePlanWarheads =
+				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+					.fg
+					.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
+					.variable3;
+			if (capturePlanWarheads == 1) {
+				acceptAnyWarhead = 1;
+			} else if (capturePlanWarheads == 2) {
+				desiredWarheadClass = 0;
+			}
+		}
+
+		hasUsableWarhead = 0;
+		for (launcherIdx = 0; launcherIdx < g_curCraft->warheadLauncherCount; ++launcherIdx) {
+			uint16_t warheadType;
+
+			warheadType = g_curCraft->warheadSlotTypeIds[launcherIdx];
+			if (g_projectileWarheadClassByType[warheadType - OBJ_LaserRebel] == desiredWarheadClass ||
+				acceptAnyWarhead ||
+				(g_missionFormatVersion >= 14 && warheadType == OBJ_WarheadMagPulse &&
+				 desiredWarheadClass == 2)) {
+				uint16_t lastSlot;
+
+				lastSlot = g_modelDefs[g_curCraft->modelDefIndex].warheadLauncherLastSlot[launcherIdx];
+				for (warheadSlot =
+						 g_modelDefs[g_curCraft->modelDefIndex].warheadLauncherFirstSlot[launcherIdx];
+					 warheadSlot <= lastSlot; ++warheadSlot) {
+					if (g_curCraft->warheadData[warheadSlot].count != 0) {
+						hasUsableWarhead = 1;
+						break;
+					}
+				}
+			}
+		}
+		if (!hasUsableWarhead) {
+			g_curCraft->warheadLockTicks = 0;
+			return 0;
+		}
+
+		{
+			int16_t remainingSystemStrength;
+
+			targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
+			durabilityScore = (uint32_t)targetCraft->shieldFront;
+			pendingWarheadDamage = 0;
+			pendingIonPulseScore = 0;
+#ifdef XWA_MODERN
+			remainingSystemStrength =
+				(int16_t)(XwaStatsProfiles_Value(g_paiContext.aiObjIdx, XWA_STATS_SYSTEM_STRENGTH,
+												 g_modelDefs[g_curCraft->modelDefIndex].systemStrength) -
+						  g_curCraft->subsystemDamage);
+#else
+			remainingSystemStrength = (int16_t)(g_modelDefs[g_curCraft->modelDefIndex].systemStrength -
+												g_curCraft->subsystemDamage);
+#endif
+			if (isDisablePlan) {
+				for (launcherIdx = 0; launcherIdx < g_curCraft->warheadLauncherCount; ++launcherIdx) {
+					uint16_t warheadType;
+
+					warheadType = g_curCraft->warheadSlotTypeIds[launcherIdx];
+					if (g_projectileWarheadClassByType[warheadType - OBJ_LaserRebel] == desiredWarheadClass ||
+						(g_missionFormatVersion >= 14 && warheadType == OBJ_WarheadMagPulse &&
+						 desiredWarheadClass == 2)) {
+						uint32_t damage;
+
+#ifdef XWA_MODERN
+						damage = (uint32_t)XwaWeaponStats_Value(
+							g_paiContext.aiObjIdx, warheadType, XWA_WEAPON_STAT_POWER,
+							g_projectileDamageByType[warheadType - OBJ_LaserRebel]);
+#else
+						damage = (uint32_t)g_projectileDamageByType[warheadType - OBJ_LaserRebel];
+#endif
+						if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform) {
+							damage >>= 4;
+						}
+						if (targetGenus == GENUS_Freighter || targetGenus == GENUS_Container) {
+							damage >>= 2;
+						}
+						if (warheadType != OBJ_WarheadIonPulse &&
+							(targetGenus == GENUS_Transport || targetGenus == GENUS_Fighter)) {
 							durabilityScore = 0;
 						}
-						pendingWarheadDamage += damage;
-					}
-				}
-			}
-		} else {
-			durabilityScore += (uint32_t)(targetCraft->hullMax - targetCraft->hullDamage);
-		}
-
-		for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
-			 projectileObjIdx < (uint16_t)g_projectileObjectSlotEnd; ++projectileObjIdx) {
-			ObjectRecord* projectileObj;
-
-			projectileObj = &g_objectTable[projectileObjIdx];
-			if (projectileObj->objectType != OBJ_None && (projectileObj->genusId == GENUS_PlayerProjectile ||
-														  projectileObj->genusId == GENUS_NpcProjectile)) {
-				WarheadGuidanceState* guidance;
-
-				guidance = projectileObj->mobj->pWarheadGuidance;
-				if (guidance->targetObjIdx == targetObjIdx) {
-					uint32_t damage;
-
-#ifdef XWA_MODERN
-					damage = (uint32_t)XwaWeaponStats_Value(
-						projectileObj->mobj->sourceObjIdx, projectileObj->objectType, XWA_WEAPON_STAT_POWER,
-						g_projectileDamageByType[(uint16_t)projectileObj->objectType - OBJ_LaserRebel]);
-#else
-					damage = (uint32_t)
-						g_projectileDamageByType[(uint16_t)projectileObj->objectType - OBJ_LaserRebel];
-#endif
-					if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform) {
-						damage >>= 4;
-					}
-					if (targetGenus == GENUS_Freighter || targetGenus == GENUS_Container) {
-						damage >>= 2;
-					}
-					pendingWarheadDamage += damage;
-					if (projectileObj->objectType == OBJ_WarheadIonPulse) {
-						pendingIonPulseScore = (int16_t)(pendingIonPulseScore + 30);
-					}
-					if (guidance->targetComponentIdx == targetComponent && targetComponent != 0xffffu &&
-						targetCraft->componentHp[targetComponent] != 0xffu) {
-						++componentHitCount;
-					}
-				}
-			}
-		}
-
-		if (pendingWarheadDamage >= durabilityScore &&
-			(!isDisablePlan || pendingIonPulseScore == 0 ||
-			 pendingIonPulseScore >= (int16_t)remainingSystemStrength)) {
-			g_curCraft->warheadLockTicks =
-				(uint16_t)(g_curCraft->warheadLockTicks - (uint16_t)g_paiContext.aiController->thinkInterval);
-			goto clamp_negative_lock_ticks;
-		}
-	}
-
-	homingWarheadCount = 0;
-	for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
-		 projectileObjIdx < (uint16_t)g_projectileObjectSlotEnd; ++projectileObjIdx) {
-		ObjectRecord* projectileObj;
-
-		projectileObj = &g_objectTable[projectileObjIdx];
-		if (projectileObj->objectType != OBJ_None &&
-#ifdef XWA_MODERN
-			(laser_GetProjectileWarheadClass(projectileObj->objectType) == desiredWarheadClass ||
-#else
-			(g_projectileWarheadClassByType[(uint16_t)projectileObj->objectType - OBJ_LaserRebel] ==
-				 desiredWarheadClass ||
-#endif
-			 (g_missionFormatVersion >= 14 && projectileObj->objectType == OBJ_WarheadMagPulse &&
-			  desiredWarheadClass == 2))) {
-			WarheadGuidanceState* guidance;
-
-			guidance = projectileObj->mobj->pWarheadGuidance;
-			if (guidance->homingTier != 0 && guidance->targetObjIdx == targetObjIdx) {
-				++homingWarheadCount;
-				if (g_missionFormatVersion >= 14 && projectileObj->objectType == OBJ_WarheadMagPulse &&
-					desiredWarheadClass == 2) {
-					homingWarheadCount += 7;
-				}
-			}
-		}
-	}
-
-	if ((uint16_t)homingWarheadCount >= maxComponentHits || componentHitCount >= 3 ||
-		g_paiContext.aiController->maneuverMode != 23 || g_curCraft->weaponFireInhibitTimer != 0 ||
-		g_curCraft->beamEffectAccum[2] != 0 ||
-		g_curCraft->aiFlight.maneuverCounter >= (uint16_t)maxWarheadShots) {
-		g_curCraft->warheadLockTicks =
-			(uint16_t)(g_curCraft->warheadLockTicks - (uint16_t)g_paiContext.aiController->thinkInterval);
-		goto clamp_negative_lock_ticks;
-	}
-
-	if (yawDelta >= 0x300u || pitchDelta >= 0x300u || (uint32_t)trig2_polardistance >= fireRangeLimit) {
-		g_curCraft->warheadLockTicks =
-			(uint16_t)(g_curCraft->warheadLockTicks - (uint16_t)g_paiContext.aiController->thinkInterval);
-		goto clamp_negative_lock_ticks;
-	}
-
-	if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform || targetGenus == GENUS_Freighter ||
-		targetGenus == GENUS_Container || (targetGenus == GENUS_Transport && g_missionFormatVersion >= 14)) {
-		if (Object_IsHostileToTeam((uint16_t)g_paiContext.aiObjIdx,
-								   (uint16_t)g_players[g_localPlayer].playerIff)) {
-			if (!g_fsfxEnemyWarheadAttackCalloutPlayed) {
-				fsfx_speakorderack(g_localPlayer, -1, 34, 4, 0xffffu, 0xc000u);
-				g_fsfxEnemyWarheadAttackCalloutPlayed = 1;
-			}
-		} else {
-			fsfx_speakorderack(g_localPlayer, g_paiContext.aiObjIdx, 9, -1, 0xffffu, 0xffffu);
-		}
-	}
-
-	{
-		uint16_t lockThreshold;
-
-#ifdef XWA_MODERN
-		lockThreshold = (uint16_t)((unsigned int)XwaWarheadLock_Value(
-									   g_paiContext.aiObjIdx, XWA_WARHEAD_LOCK_AI_TICKS_PER_TIER, 472) *
-								   (g_paiContext.aiSkillTier + 1u));
-#else
-		lockThreshold = (uint16_t)(472u * (g_paiContext.aiSkillTier + 1u));
-#endif
-		if (g_paiContext.aiSkillTier == 2) {
-			g_curCraft->warheadLockTicks =
-				(uint16_t)(g_curCraft->warheadLockTicks + (uint16_t)g_paiContext.aiController->thinkInterval);
-			if ((uint32_t)g_curCraft->hullDamage >= (uint32_t)g_curCraft->systemDamageHullThreshold) {
-				lockThreshold >>= 1;
-			}
-		} else {
-			g_curCraft->warheadLockTicks =
-				(uint16_t)(g_curCraft->warheadLockTicks +
-						   MATH2_fraction((uint16_t)g_paiContext.aiController->thinkInterval, 0xc000u));
-		}
-
-		if ((int16_t)g_curCraft->warheadLockTicks >= (int)lockThreshold) {
-			CraftData* firingCraft;
-			uint16_t invalidComponent;
-
-			firingCraft = g_curCraft;
-			invalidComponent = 0xffffu;
-			for (launcherIdx = 0; launcherIdx < firingCraft->warheadLauncherCount; ++launcherIdx) {
-				ObjectTypeId warheadType;
-
-				warheadType = (ObjectTypeId)firingCraft->warheadSlotTypeIds[launcherIdx];
-				if (firingCraft->warheadLauncherCooldownTicks[launcherIdx] == 0 &&
-					(g_projectileWarheadClassByType[(uint16_t)warheadType - OBJ_LaserRebel] ==
-						 desiredWarheadClass ||
-					 acceptAnyWarhead ||
-					 (g_missionFormatVersion >= 14 && warheadType == OBJ_WarheadMagPulse &&
-					  desiredWarheadClass == 2 &&
-					  (targetObjIdx == invalidComponent ||
-					   g_objectTable[targetObjIdx].mobj->pCraft->weaponFireInhibitTimer == 0 ||
-					   g_objectTable[targetObjIdx].mobj->pCraft->weaponFireInhibitTimer < 0x49cu)))) {
-					uint16_t firstSlot;
-
-#ifdef XWA_MODERN
-					if ((!XwaMissionSettings_NoTopAiDualWarheads() && g_paiContext.aiSkillTier == 2 &&
-						 (uint32_t)firingCraft->hullDamage >=
-							 (uint32_t)firingCraft->systemDamageHullThreshold &&
-						 !isDisablePlan) ||
-						g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-#else
-					if ((g_paiContext.aiSkillTier == 2 &&
-						 (uint32_t)firingCraft->hullDamage >=
-							 (uint32_t)firingCraft->systemDamageHullThreshold &&
-						 !isDisablePlan) ||
-						g_missionHeader.body.missionType == XWA_MISSION_TYPE_DEATH_STAR) {
-#endif
-						firingCraft->warheadLauncherFlags[launcherIdx] = 3;
-					} else {
-						firstSlot =
-							g_modelDefs[firingCraft->modelDefIndex].warheadLauncherFirstSlot[launcherIdx];
-						if (firingCraft->warheadData[firstSlot].count >=
-							firingCraft->warheadData[firstSlot + 1].count) {
-							firingCraft->warheadLauncherFlags[launcherIdx] = 1;
+						if (warheadType == OBJ_WarheadIonPulse) {
+							pendingIonPulseScore += 5;
 						} else {
-							firingCraft->warheadLauncherFlags[launcherIdx] = 0x81u;
+							pendingWarheadDamage += (int)damage;
 						}
 					}
+				}
+			} else {
+				durabilityScore += (uint32_t)(targetCraft->hullMax - targetCraft->hullDamage);
+			}
 
-					if (g_paiContext.aiController->targetComponent == invalidComponent) {
-						g_paiContext.aiController->targetComponent =
-							paifight_SelectTargetComponentMesh(targetObjIdx);
-					}
-					laser_firerocketsystem(g_paiContext.aiObjIdx, launcherIdx);
-					++g_curCraft->aiFlight.maneuverCounter;
+			componentHitCount = 0;
+			for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
+				 projectileObjIdx < g_projectileObjectSlotEnd; ++projectileObjIdx) {
+				if (g_objectTable[projectileObjIdx].objectType != OBJ_None &&
+					(g_objectTable[projectileObjIdx].genusId == GENUS_PlayerProjectile ||
+					 g_objectTable[projectileObjIdx].genusId == GENUS_NpcProjectile)) {
+					WarheadGuidanceState* guidance;
+
+					guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
+					if (guidance->targetObjIdx == targetObjIdx) {
+						uint32_t damage;
+
 #ifdef XWA_MODERN
-					if (!XwaMissionSettings_AiWarheadsAttackOnHit()) {
-						targetCraft->attackedByTeam[g_objectTable[g_paiContext.aiObjIdx].mobj->team] = 1;
-					}
+						damage = (uint32_t)XwaWeaponStats_Value(
+							g_objectTable[projectileObjIdx].mobj->sourceObjIdx,
+							g_objectTable[projectileObjIdx].objectType, XWA_WEAPON_STAT_POWER,
+							g_projectileDamageByType[g_objectTable[projectileObjIdx].objectType -
+													 OBJ_LaserRebel]);
 #else
-					targetCraft->attackedByTeam[g_objectTable[g_paiContext.aiObjIdx].mobj->team] = 1;
+						damage =
+							(uint32_t)g_projectileDamageByType[g_objectTable[projectileObjIdx].objectType -
+															   OBJ_LaserRebel];
 #endif
-					firingCraft = g_curCraft;
+						if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform) {
+							damage >>= 4;
+						}
+						if (targetGenus == GENUS_Freighter || targetGenus == GENUS_Container) {
+							damage >>= 2;
+						}
+						pendingWarheadDamage += (int)damage;
+						if (g_objectTable[projectileObjIdx].objectType == OBJ_WarheadIonPulse) {
+							pendingIonPulseScore = (int16_t)(pendingIonPulseScore + 30);
+						}
+						if (guidance->targetComponentIdx == targetComponent && targetComponent != 0xffffu &&
+							targetCraft->componentHp[targetComponent] != 0xffu) {
+							++componentHitCount;
+						}
+					}
 				}
 			}
+
+			if ((uint32_t)pendingWarheadDamage >= durabilityScore &&
+				(!isDisablePlan || pendingIonPulseScore == 0 ||
+				 pendingIonPulseScore >= remainingSystemStrength)) {
+				g_curCraft->warheadLockTicks -= (uint16_t)g_paiContext.aiController->thinkInterval;
+			} else {
+				homingWarheadCount = 0;
+				for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
+					 projectileObjIdx < g_projectileObjectSlotEnd; ++projectileObjIdx) {
+					if (g_objectTable[projectileObjIdx].objectType != OBJ_None &&
+#ifdef XWA_MODERN
+						(laser_GetProjectileWarheadClass(g_objectTable[projectileObjIdx].objectType) ==
+							 desiredWarheadClass ||
+#else
+						(g_projectileWarheadClassByType[g_objectTable[projectileObjIdx].objectType -
+														OBJ_LaserRebel] == desiredWarheadClass ||
+#endif
+						 (g_missionFormatVersion >= 14 &&
+						  g_objectTable[projectileObjIdx].objectType == OBJ_WarheadMagPulse &&
+						  desiredWarheadClass == 2))) {
+						WarheadGuidanceState* guidance;
+
+						guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
+						if (guidance->homingTier != 0 && guidance->targetObjIdx == targetObjIdx) {
+							++homingWarheadCount;
+							if (g_missionFormatVersion >= 14 &&
+								g_objectTable[projectileObjIdx].objectType == OBJ_WarheadMagPulse &&
+								desiredWarheadClass == 2) {
+								homingWarheadCount += 7;
+							}
+						}
+					}
+				}
+
+				if ((uint16_t)homingWarheadCount < maxComponentHits && componentHitCount < 3 &&
+					g_paiContext.aiController->maneuverMode == 23 &&
+					g_curCraft->weaponFireInhibitTimer == 0 && g_curCraft->beamEffectAccum[2] == 0 &&
+					g_curCraft->aiFlight.maneuverCounter < maxWarheadShots) {
+					if (yawDelta < 0x300u && pitchDelta < 0x300u &&
+						(uint32_t)trig2_polardistance < fireRangeLimit) {
+						if (targetGenus == GENUS_Starship || targetGenus == GENUS_Platform ||
+							targetGenus == GENUS_Freighter || targetGenus == GENUS_Container ||
+							(targetGenus == GENUS_Transport && g_missionFormatVersion >= 14)) {
+							if (Object_IsHostileToTeam((uint16_t)g_paiContext.aiObjIdx,
+													   (uint16_t)g_players[g_localPlayer].playerIff)) {
+								if (!g_fsfxEnemyWarheadAttackCalloutPlayed) {
+									fsfx_speakorderack(g_localPlayer, -1, 34, 4, 0xffffu, 0xc000u);
+									g_fsfxEnemyWarheadAttackCalloutPlayed = 1;
+								}
+							} else {
+								fsfx_speakorderack(g_localPlayer, g_paiContext.aiObjIdx, 9, -1, 0xffffu,
+												   0xffffu);
+							}
+						}
+
+						{
+							uint16_t lockThreshold;
+
+#ifdef XWA_MODERN
+							lockThreshold = (uint16_t)((unsigned int)XwaWarheadLock_Value(
+														   g_paiContext.aiObjIdx,
+														   XWA_WARHEAD_LOCK_AI_TICKS_PER_TIER, 472) *
+													   (g_paiContext.aiSkillTier + 1u));
+#else
+							lockThreshold = (uint16_t)(472u * (g_paiContext.aiSkillTier + 1u));
+#endif
+							if (g_paiContext.aiSkillTier == 2) {
+								g_curCraft->warheadLockTicks =
+									(uint16_t)(g_curCraft->warheadLockTicks +
+											   (uint16_t)g_paiContext.aiController->thinkInterval);
+								if ((uint32_t)g_curCraft->hullDamage >=
+									(uint32_t)g_curCraft->systemDamageHullThreshold) {
+									lockThreshold >>= 1;
+								}
+							} else {
+								g_curCraft->warheadLockTicks =
+									(uint16_t)(g_curCraft->warheadLockTicks +
+											   MATH2_fraction(
+												   (uint16_t)g_paiContext.aiController->thinkInterval,
+												   0xc000u));
+							}
+
+							if ((int16_t)g_curCraft->warheadLockTicks >= (int)lockThreshold) {
+								for (launcherIdx = 0; launcherIdx < g_curCraft->warheadLauncherCount;
+									 ++launcherIdx) {
+									if (g_curCraft->warheadLauncherCooldownTicks[launcherIdx] == 0) {
+										uint16_t warheadType;
+
+										warheadType = g_curCraft->warheadSlotTypeIds[launcherIdx];
+										if (g_projectileWarheadClassByType[warheadType - OBJ_LaserRebel] ==
+												desiredWarheadClass ||
+											acceptAnyWarhead ||
+											(g_missionFormatVersion >= 14 &&
+											 warheadType == OBJ_WarheadMagPulse && desiredWarheadClass == 2 &&
+											 (targetObjIdx == 0xffffu ||
+											  g_objectTable[targetObjIdx]
+													  .mobj->pCraft->weaponFireInhibitTimer == 0 ||
+											  g_objectTable[targetObjIdx]
+													  .mobj->pCraft->weaponFireInhibitTimer < 0x49cu))) {
+											uint16_t firstSlot;
+
+#ifdef XWA_MODERN
+											if ((!XwaMissionSettings_NoTopAiDualWarheads() &&
+												 g_paiContext.aiSkillTier == 2 &&
+												 (uint32_t)g_curCraft->hullDamage >=
+													 (uint32_t)g_curCraft->systemDamageHullThreshold &&
+												 !isDisablePlan) ||
+												g_missionHeader.body.missionType ==
+													XWA_MISSION_TYPE_DEATH_STAR) {
+#else
+											if ((g_paiContext.aiSkillTier == 2 &&
+												 (uint32_t)g_curCraft->hullDamage >=
+													 (uint32_t)g_curCraft->systemDamageHullThreshold &&
+												 !isDisablePlan) ||
+												g_missionHeader.body.missionType ==
+													XWA_MISSION_TYPE_DEATH_STAR) {
+#endif
+												g_curCraft->warheadLauncherFlags[launcherIdx] = 3;
+											} else {
+												firstSlot = g_modelDefs[g_curCraft->modelDefIndex]
+																.warheadLauncherFirstSlot[launcherIdx];
+												if (g_curCraft->warheadData[firstSlot].count >=
+													g_curCraft->warheadData[firstSlot + 1].count) {
+													g_curCraft->warheadLauncherFlags[launcherIdx] = 1;
+												} else {
+													g_curCraft->warheadLauncherFlags[launcherIdx] = 0x81u;
+												}
+											}
+
+											if (g_paiContext.aiController->targetComponent == 0xffffu) {
+												g_paiContext.aiController->targetComponent =
+													paifight_SelectTargetComponentMesh(targetObjIdx);
+											}
+											laser_firerocketsystem(g_paiContext.aiObjIdx, launcherIdx);
+											++g_curCraft->aiFlight.maneuverCounter;
+#ifdef XWA_MODERN
+											if (!XwaMissionSettings_AiWarheadsAttackOnHit()) {
+												targetCraft->attackedByTeam
+													[g_objectTable[g_paiContext.aiObjIdx].mobj->team] = 1;
+											}
+#else
+											targetCraft->attackedByTeam[g_objectTable[g_paiContext.aiObjIdx]
+																			.mobj->team] = 1;
+#endif
+										}
+									}
+								}
+							}
+						}
+
+						for (cannonClassIdx = 0; cannonClassIdx < g_curCraft->cannonClassCount;
+							 ++cannonClassIdx) {
+							g_curCraft->laserLinkMode[cannonClassIdx] = 0;
+						}
+						return 0;
+					}
+					g_curCraft->warheadLockTicks -= (uint16_t)g_paiContext.aiController->thinkInterval;
+				} else {
+					g_curCraft->warheadLockTicks -= (uint16_t)g_paiContext.aiController->thinkInterval;
+				}
+			}
+			if ((int16_t)g_curCraft->warheadLockTicks < 0) {
+				g_curCraft->warheadLockTicks = 0;
+			}
 		}
-	}
-
-clear_laser_link_modes: {
-	CraftData* curCraft;
-
-	curCraft = g_curCraft;
-	for (cannonClassIdx = 0; cannonClassIdx < curCraft->cannonClassCount; ++cannonClassIdx) {
-		curCraft->laserLinkMode[cannonClassIdx] = 0;
-		curCraft = g_curCraft;
-	}
-}
-	return 0;
-
-clamp_negative_lock_ticks:
-	if ((int16_t)g_curCraft->warheadLockTicks < 0) {
-		g_curCraft->warheadLockTicks = 0;
+	} else {
+		for (cannonClassIdx = 0; cannonClassIdx < g_curCraft->cannonClassCount; ++cannonClassIdx) {
+			g_curCraft->laserLinkMode[cannonClassIdx] = 0;
+		}
 	}
 	return 0;
 }
