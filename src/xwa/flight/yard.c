@@ -4479,19 +4479,19 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 	int anyFinished = 0;        // v114
 	int maxFinishTime = 0;      // Block: latest finish time across players
 	int allFinishedGate = 1;    // v1
-	int nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											   g_missionElapsedClock.seconds);
+	int nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											   g_missionElapsedClock.time[2]);
 
 	(void)deltaTicks;
 
 	// Pre-start countdown audio/messages (only while clock minutes==0 and a fresh second elapsed).
-	if (g_yardContext.countdownSecondsRemaining > 0 && !g_missionElapsedClock.minutes &&
-		g_missionElapsedClock.seconds > 0 && !g_flightSimSideEffectsSuppressed) {
-		g_yardContext.countdownSecondsRemaining -= g_missionElapsedClock.seconds;
+	if (g_yardContext.countdownSecondsRemaining > 0 && !g_missionElapsedClock.time[1] &&
+		g_missionElapsedClock.time[2] > 0 && !g_flightSimSideEffectsSuppressed) {
+		g_yardContext.countdownSecondsRemaining -= g_missionElapsedClock.time[2];
 		if (g_yardContext.countdownSecondsRemaining < 0) {
 			g_yardContext.countdownSecondsRemaining = 0;
 		}
-		g_missionElapsedClock.seconds = 0;
+		g_missionElapsedClock.time[2] = 0;
 		if (g_yardContext.countdownSecondsRemaining > 5) {
 			msg_emitInFlightMessage(MSG_YARD_COUNTDOWN_GETREADY, g_localPlayer);
 		} else {
@@ -5572,9 +5572,9 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 					if (g_yardContext.playerChallengeStates[playerIdx].finished) {
 						if (!g_yardContext.playerChallengeStates[playerIdx].finishTimeSeconds) {
 							int playerIff;
-							int finishSec = Mission_GameTimeToSeconds(g_missionElapsedClock.hours,
-																	  g_missionElapsedClock.minutes,
-																	  g_missionElapsedClock.seconds);
+							int finishSec = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0],
+																	  g_missionElapsedClock.time[1],
+																	  g_missionElapsedClock.time[2]);
 							g_yardContext.playerChallengeStates[playerIdx].finishTimeSeconds = finishSec;
 							playerIff = (uint16_t)g_players[playerIdx].playerIff;
 							g_missionFlightRuntimeState.teamGoalStatus[playerIff][TEAM_GOAL_PRIMARY] = 1;
@@ -5622,7 +5622,7 @@ void Yard_UpdateChallengeProgressAndScoring(int deltaTicks) {
 	}
 	if (allFinishedGate && !g_flightSimSideEffectsSuppressed) {
 		int doneSeconds = Mission_GameTimeToSeconds(
-			g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
+			g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 		if (doneSeconds > maxFinishTime + 3) {
 			int slot;
 			YardHighScoreTable* table = Yard_LoadOrCreateHighScoreTable();

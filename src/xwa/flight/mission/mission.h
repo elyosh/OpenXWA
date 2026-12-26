@@ -23,9 +23,7 @@ typedef char xwa_mission_flight_group_size[(sizeof(XwaMissionFlightGroup) == 0xE
 
 typedef struct MissionClock {
 	uint8_t reserved[3]; // Unused by runtime code; retained for the original eight-byte layout.
-	uint8_t hours;
-	uint8_t minutes;
-	uint8_t seconds;
+	uint8_t time[3];     // Hours, minutes, seconds.
 	int16_t subsecondTicks;
 } MissionClock;
 

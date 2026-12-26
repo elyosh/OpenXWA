@@ -2019,13 +2019,13 @@ int Mission_ObjectMatchesTriggerVariableEx(uint16_t objectIdx, uint16_t variable
 			uint8_t elapsedMinutes;
 
 			triggerMinutes = (uint16_t)(5u * variable) / 60u;
-			elapsedMinutes = g_missionElapsedClock.minutes;
+			elapsedMinutes = g_missionElapsedClock.time[1];
 			if (triggerMinutes < elapsedMinutes) {
 				return 0;
 			}
 			if (triggerMinutes <= elapsedMinutes) {
 				triggerSeconds = (uint16_t)(5u * variable) % 60u;
-				return triggerSeconds >= g_missionElapsedClock.seconds;
+				return triggerSeconds >= g_missionElapsedClock.time[2];
 			}
 			return 1;
 		}
@@ -3126,8 +3126,8 @@ void Mission_UpdateLogic(void) {
 			g_maxConnectedPlayerCountThisMission = g_connectedPlayerCount;
 		}
 
-		missionElapsedSeconds = g_missionElapsedClock.seconds +
-								60 * (g_missionElapsedClock.minutes + 60 * g_missionElapsedClock.hours);
+		missionElapsedSeconds = g_missionElapsedClock.time[2] +
+								60 * (g_missionElapsedClock.time[1] + 60 * g_missionElapsedClock.time[0]);
 
 		{
 			uint16_t fgIdx;
@@ -4213,8 +4213,8 @@ extern __inline int Mission_GameTimeToSeconds(uint8_t hours, uint8_t minutes, ui
 
 // FUNCTION: XWA 0x511A60
 int Mission_GetElapsedClockSeconds(void) {
-	return Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-									 g_missionElapsedClock.seconds);
+	return Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+									 g_missionElapsedClock.time[2]);
 }
 
 // FUNCTION: XWA 0x511E10
@@ -5415,8 +5415,8 @@ short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter) {
 	int didSpawn;
 
 	// "mission clock is running" flag: nonzero once any elapsed time accrued.
-	missionRunning = (uint8_t)(g_missionElapsedClock.hours | g_missionElapsedClock.minutes |
-							   g_missionElapsedClock.seconds);
+	missionRunning = (uint8_t)(g_missionElapsedClock.time[0] | g_missionElapsedClock.time[1] |
+							   g_missionElapsedClock.time[2]);
 	arrivalMethod = g_missionFlightGroups[g_currentFlightGroupIdx].fg.arrivalMethod;
 
 	g_spawnOutOfHyperspaceFlag = 0;
@@ -6920,8 +6920,8 @@ ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint1
 			g_curCraft->aiController.pendingPlanId = g_builtinPlanIdByNameIndex[52];
 		} else if (g_spawnFromMothershipFlag) {
 			g_curCraft->aiController.pendingPlanId = g_builtinPlanIdByNameIndex[50];
-		} else if ((g_missionElapsedClock.hours | g_missionElapsedClock.minutes |
-					g_missionElapsedClock.seconds) != 0 ||
+		} else if ((g_missionElapsedClock.time[0] | g_missionElapsedClock.time[1] |
+					g_missionElapsedClock.time[2]) != 0 ||
 				   g_orderLeaderBuiltinPlanNameIndex[order] != 110) {
 			if (g_curCraft->leader_obj_idx == -1)
 				g_curCraft->aiController.pendingPlanId = leaderPlanId;
@@ -8640,18 +8640,18 @@ uint16_t Mission_Init(char* fileName) {
 	FlightLight_AddCurrentRegionBackdropLights();
 	g_teamVictoryTimeLimitStarted = 0;
 	g_missionElapsedClock.subsecondTicks = 0;
-	g_missionCountdownClock.hours = 0;
-	g_missionCountdownClock.minutes = 0;
+	g_missionCountdownClock.time[0] = 0;
+	g_missionCountdownClock.time[1] = 0;
 	g_missionCountdownClock.subsecondTicks = 0;
 	timeLimitActive = g_missionTimeLimitActive;
-	g_missionElapsedClock.hours = 0;
-	g_missionElapsedClock.minutes = 0;
-	g_missionElapsedClock.seconds = 0;
+	g_missionElapsedClock.time[0] = 0;
+	g_missionElapsedClock.time[1] = 0;
+	g_missionElapsedClock.time[2] = 0;
 	if (timeLimitActive != 0) {
 		if (timeLimitActive != 0xffu) {
-			g_missionCountdownClock.minutes = timeLimitActive;
+			g_missionCountdownClock.time[1] = timeLimitActive;
 		} else if (g_missionHeader.body.timeLimitMin != 0) {
-			g_missionCountdownClock.minutes = g_missionHeader.body.timeLimitMin;
+			g_missionCountdownClock.time[1] = g_missionHeader.body.timeLimitMin;
 			g_missionTimeLimitActive = g_missionHeader.body.timeLimitMin;
 		} else {
 			g_missionTimeLimitActive = 0;
@@ -8659,7 +8659,7 @@ uint16_t Mission_Init(char* fileName) {
 	} else {
 		g_missionTimeLimitActive = 0;
 	}
-	g_missionCountdownClock.seconds = 0;
+	g_missionCountdownClock.time[2] = 0;
 	return 1;
 }
 
@@ -9900,8 +9900,8 @@ void Mission_ApplyTeamGoalScoreAllEnabledTeams(int16_t eventCondition, uint16_t 
 			int teamIdx;
 			unsigned int timeLimitSeconds;
 
-			missionTimeSeconds = g_missionElapsedClock.seconds +
-								 60 * (g_missionElapsedClock.minutes + 60 * g_missionElapsedClock.hours);
+			missionTimeSeconds = g_missionElapsedClock.time[2] +
+								 60 * (g_missionElapsedClock.time[1] + 60 * g_missionElapsedClock.time[0]);
 			timeLimitSeconds = 5u * (unsigned int)goal->parameter;
 			if (timeLimitSeconds == 0 || missionTimeSeconds <= timeLimitSeconds) {
 				scoreTenths = goal->points;
@@ -9937,8 +9937,8 @@ void Mission_ApplyTeamGoalScoreForTeam(int eventCondition, uint16_t flightGroupI
 			unsigned int missionTimeSeconds;
 			unsigned int timeLimitSeconds;
 
-			missionTimeSeconds = g_missionElapsedClock.seconds +
-								 60 * (g_missionElapsedClock.minutes + 60u * g_missionElapsedClock.hours);
+			missionTimeSeconds = g_missionElapsedClock.time[2] +
+								 60 * (g_missionElapsedClock.time[1] + 60u * g_missionElapsedClock.time[0]);
 			timeLimitSeconds =
 				5u * g_missionFlightGroups[flightGroupIdx].fg.fgGoals[goalIdx].payload.parameter;
 			if (timeLimitSeconds == 0 || missionTimeSeconds <= timeLimitSeconds) {
@@ -9971,8 +9971,8 @@ int Mission_ApplyFlightGroupGoalScore(int16_t eventCondition, uint16_t flightGro
 	}
 
 	scoreDeltaTotal = 0;
-	missionTimeSeconds = g_missionElapsedClock.seconds +
-						 60 * (g_missionElapsedClock.minutes + 60 * g_missionElapsedClock.hours);
+	missionTimeSeconds = g_missionElapsedClock.time[2] +
+						 60 * (g_missionElapsedClock.time[1] + 60 * g_missionElapsedClock.time[0]);
 	for (goalIdx = 0; goalIdx < 8; ++goalIdx) {
 		int scoreDelta;
 		int scoreTenth;

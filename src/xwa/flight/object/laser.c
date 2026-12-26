@@ -447,7 +447,7 @@ void laser_weaponsfire(void) {
 								} else {
 									mask = groupAI == 3 ? 7 : 15;
 								}
-								chargeBudget = 100 * ((g_missionElapsedClock.seconds & mask) == mask);
+								chargeBudget = 100 * ((g_missionElapsedClock.time[2] & mask) == mask);
 							}
 						}
 

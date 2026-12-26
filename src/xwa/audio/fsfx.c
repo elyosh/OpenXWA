@@ -2945,8 +2945,8 @@ int fsfx_SpeakTacticalOfficerEvent(int voiceCategory, int messageId, unsigned in
 		{
 			int nowSeconds;
 
-			nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-												   g_missionElapsedClock.seconds);
+			nowSeconds = Mission_GameTimeToSeconds(
+				g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 			if (messageId != 89 && messageId != 93) {
 				int lastSpeakSeconds;
 

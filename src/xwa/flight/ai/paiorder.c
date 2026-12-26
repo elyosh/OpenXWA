@@ -2112,11 +2112,11 @@ char paiorder_stopgohomeorder(void) {
 		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin +
 					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockSec !=
 				0 &&
-			(g_missionElapsedClock.minutes >
+			(g_missionElapsedClock.time[1] >
 				 g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin ||
-			 (g_missionElapsedClock.minutes ==
+			 (g_missionElapsedClock.time[1] ==
 				  g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockMin &&
-			  g_missionElapsedClock.seconds >=
+			  g_missionElapsedClock.time[2] >=
 				  g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureClockSec))) {
 			departNow = 1;
 		}
@@ -2136,9 +2136,9 @@ char paiorder_stopgohomeorder(void) {
 			}
 
 			if (departNow == 1) {
-				g_curCraft->aiFlight.departClockHours = g_missionElapsedClock.hours;
-				g_curCraft->aiFlight.departClockMin = g_missionElapsedClock.minutes;
-				g_curCraft->aiFlight.departClockSec = g_missionElapsedClock.seconds;
+				g_curCraft->aiFlight.departClockHours = g_missionElapsedClock.time[0];
+				g_curCraft->aiFlight.departClockMin = g_missionElapsedClock.time[1];
+				g_curCraft->aiFlight.departClockSec = g_missionElapsedClock.time[2];
 
 				if (!g_curCraft->aiFlight.departTimerFlag) {
 					++g_missionFgStats[g_paiContext.curOrderCoord.flightGroupIdx].outcomeCount[22];
@@ -2163,12 +2163,12 @@ char paiorder_stopgohomeorder(void) {
 				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureDelaySeconds +
 				60u *
 					g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureDelayMinutes;
-			elapsedSeconds = 60u * (g_missionElapsedClock.minutes + 60u * g_missionElapsedClock.hours);
+			elapsedSeconds = 60u * (g_missionElapsedClock.time[1] + 60u * g_missionElapsedClock.time[0]);
 			elapsedSeconds -= 3600u * departureCraft->aiFlight.departClockHours;
 			elapsedSeconds -= departureCraft->aiFlight.departClockSec;
 			departureCraft = g_curCraft;
 			elapsedFinalSeconds = (int)elapsedSeconds - 60 * departureCraft->aiFlight.departClockMin;
-			elapsedFinalSeconds += g_missionElapsedClock.seconds;
+			elapsedFinalSeconds += g_missionElapsedClock.time[2];
 			if (departureDelaySeconds == 0 || (uint32_t)elapsedFinalSeconds >= departureDelaySeconds) {
 				if (g_objectTable[g_paiContext.aiObjIdx].genusId != GENUS_SatelliteBuoy) {
 					fsfx_SpeakTacticalOfficerEvent(4, 77, g_paiContext.aiObjIdx, 0xffffu);

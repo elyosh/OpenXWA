@@ -317,16 +317,17 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 	   turret, and at what mission time. A mission that doesn't set it keeps
 	   the stock test. */
 	if ((XwaMissionSettings_ForcePlayerInTurret() >= 0
-			 ? XwaMissionSettings_ForcePlayerInTurretAt(
-				   g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds)
+			 ? XwaMissionSettings_ForcePlayerInTurretAt(g_missionElapsedClock.time[0],
+														g_missionElapsedClock.time[1],
+														g_missionElapsedClock.time[2])
 			 : g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1 &&
-				   !g_missionElapsedClock.hours && !g_missionElapsedClock.minutes &&
-				   g_missionElapsedClock.seconds == 8u) &&
+				   !g_missionElapsedClock.time[0] && !g_missionElapsedClock.time[1] &&
+				   g_missionElapsedClock.time[2] == 8u) &&
 		!g_players[playerIdx].currentSeatIdx) {
 #else
 	if (g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1 &&
-		!g_missionElapsedClock.hours && !g_missionElapsedClock.minutes &&
-		g_missionElapsedClock.seconds == 8u && !g_players[playerIdx].currentSeatIdx) {
+		!g_missionElapsedClock.time[0] && !g_missionElapsedClock.time[1] &&
+		g_missionElapsedClock.time[2] == 8u && !g_players[playerIdx].currentSeatIdx) {
 #endif
 		g_currentActionKey = KEY_G;
 	}
@@ -3854,9 +3855,9 @@ void Flight_ProcessPlayerActions(unsigned int playerIdx) {
 							break;
 						}
 					} else if (craft->lastAttackerObjIdx == candidate &&
-							   (uint16_t)Mission_GameTimeToSeconds(g_missionElapsedClock.hours,
-																   g_missionElapsedClock.minutes,
-																   g_missionElapsedClock.seconds) -
+							   (uint16_t)Mission_GameTimeToSeconds(g_missionElapsedClock.time[0],
+																   g_missionElapsedClock.time[1],
+																   g_missionElapsedClock.time[2]) -
 									   craft->lastHitTimestamp <
 								   5) {
 						target = candidate;
@@ -6636,9 +6637,9 @@ int16_t Player_FindAttackerOfTarget(uint16_t targetObjIdx, int16_t playerObjIdx)
 					if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 						int nowSeconds;
 
-						nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours,
-															   g_missionElapsedClock.minutes,
-															   g_missionElapsedClock.seconds);
+						nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0],
+															   g_missionElapsedClock.time[1],
+															   g_missionElapsedClock.time[2]);
 						if ((uint16_t)nowSeconds - targetCraft->lastHitTimestamp < 5) {
 							qualifies = 1;
 						}
@@ -8168,8 +8169,8 @@ int Player_HandleCraftDestruction(unsigned int playerIdx) {
 		int seconds;
 		int penaltyUntilSeconds;
 
-		seconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											g_missionElapsedClock.seconds);
+		seconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											g_missionElapsedClock.time[2]);
 		Yard_SavePlayerRecoveryState(altViewObjectIdx);
 		penaltyUntilSeconds = g_yardContext.playerChallengeStates[playerIdx].penaltyUntilSeconds;
 		if (penaltyUntilSeconds > seconds)

@@ -182,6 +182,8 @@ int g_flight16bppBytesPerPixel = 2;
 int g_flightSoundInitStartTimeMs;
 // GLOBAL: XWA 0x6002E8
 char g_currentMissionFile[128];
+// GLOBAL: XWA 0x6003B8
+uint16_t g_messageLogWriteIndex = 0xffff;
 // GLOBAL: XWA 0x8BF388
 XwaFile* g_filmFile;
 // GLOBAL: XWA 0x7B329C
@@ -5868,13 +5870,13 @@ void Flight_UpdateTimers(void) {
 
 		g_missionElapsedClock.subsecondTicks += 236;
 
-		if (++g_missionElapsedClock.seconds >= 60u) {
-			g_missionElapsedClock.seconds = 0;
-			if (++g_missionElapsedClock.minutes >= 60u) {
-				g_missionElapsedClock.minutes = 0;
-				++g_missionElapsedClock.hours;
-				if (g_missionElapsedClock.hours >= 24u) {
-					g_missionElapsedClock.hours = 0;
+		if (++g_missionElapsedClock.time[2] >= 60u) {
+			g_missionElapsedClock.time[2] = 0;
+			if (++g_missionElapsedClock.time[1] >= 60u) {
+				g_missionElapsedClock.time[1] = 0;
+				++g_missionElapsedClock.time[0];
+				if (g_missionElapsedClock.time[0] >= 24u) {
+					g_missionElapsedClock.time[0] = 0;
 				}
 			}
 		}
@@ -5882,21 +5884,21 @@ void Flight_UpdateTimers(void) {
 		localPlayerIdx = (unsigned int)g_localPlayer;
 		missionType = g_missionHeader.body.missionType;
 
-		if (g_missionCountdownClock.minutes || g_missionCountdownClock.seconds) {
-			countdownTick = (int8_t)(g_missionCountdownClock.seconds - 1u);
-			g_missionCountdownClock.seconds = (uint8_t)countdownTick;
+		if (g_missionCountdownClock.time[1] || g_missionCountdownClock.time[2]) {
+			countdownTick = (int8_t)(g_missionCountdownClock.time[2] - 1u);
+			g_missionCountdownClock.time[2] = (uint8_t)countdownTick;
 			if (countdownTick == -1) {
-				--g_missionCountdownClock.minutes;
+				--g_missionCountdownClock.time[1];
 				countdownTick = 59;
-				g_missionCountdownClock.seconds = 59;
-				if ((int8_t)g_missionCountdownClock.minutes == -1) {
+				g_missionCountdownClock.time[2] = 59;
+				if ((int8_t)g_missionCountdownClock.time[1] == -1) {
 					countdownTick = 0;
-					g_missionCountdownClock.seconds = 0;
-					g_missionCountdownClock.minutes = 0;
+					g_missionCountdownClock.time[2] = 0;
+					g_missionCountdownClock.time[1] = 0;
 				}
 			}
 
-			if (g_missionTimeLimitActive && !g_missionCountdownClock.minutes && !countdownTick &&
+			if (g_missionTimeLimitActive && !g_missionCountdownClock.time[1] && !countdownTick &&
 				!g_flightSimSideEffectsSuppressed) {
 				for (playerIdx = 0; playerIdx < XWA_PLAYER_COUNT; ++playerIdx) {
 					if (g_players[playerIdx].connectedFlag) {
@@ -5917,20 +5919,20 @@ void Flight_UpdateTimers(void) {
 		}
 
 		if (g_missionTimeLimitActive) {
-			if (g_missionCountdownClock.minutes == 2 && g_missionCountdownClock.seconds == 0) {
+			if (g_missionCountdownClock.time[1] == 2 && g_missionCountdownClock.time[2] == 0) {
 				fsfx_PlaySound(59, 0xffffu, localPlayerIdx);
 				msg_emitInFlightMessage(MSG_TWO_MIN_WARNING, g_localPlayer);
 				localPlayerIdx = (unsigned int)g_localPlayer;
 			}
 
-			if (g_missionCountdownClock.minutes == 1 && g_missionCountdownClock.seconds == 0) {
+			if (g_missionCountdownClock.time[1] == 1 && g_missionCountdownClock.time[2] == 0) {
 				fsfx_PlaySound(128, 0xffffu, localPlayerIdx);
 				msg_emitInFlightMessage(MSG_ONE_MIN_WARNING, g_localPlayer);
 				localPlayerIdx = (unsigned int)g_localPlayer;
 			}
 
-			if (g_missionCountdownClock.minutes == 0) {
-				if (g_missionCountdownClock.seconds == 15) {
+			if (g_missionCountdownClock.time[1] == 0) {
+				if (g_missionCountdownClock.time[2] == 15) {
 					int playerObjectIdx;
 					int isFighterCraft;
 
@@ -5954,7 +5956,7 @@ void Flight_UpdateTimers(void) {
 					localPlayerIdx = (unsigned int)g_localPlayer;
 				}
 
-				if (g_missionCountdownClock.minutes == 0 && g_missionCountdownClock.seconds == 2) {
+				if (g_missionCountdownClock.time[1] == 0 && g_missionCountdownClock.time[2] == 2) {
 					msg_emitInFlightMessage(MSG_TIME_OUT, (int)localPlayerIdx);
 				}
 			}
@@ -5966,9 +5968,9 @@ void Flight_UpdateTimers(void) {
 			g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_PRIMARY] == 1 &&
 			g_missionFlightRuntimeState.teamGoalStatus[0][TEAM_GOAL_SECONDARY] == 0 &&
 			g_missionHeader.body.endMissionWhenComplete && !g_teamVictoryTimeLimitStarted) {
-			if (g_missionCountdownClock.minutes || g_missionCountdownClock.seconds > 10u) {
-				g_missionCountdownClock.minutes = 0;
-				g_missionCountdownClock.seconds = 10;
+			if (g_missionCountdownClock.time[1] || g_missionCountdownClock.time[2] > 10u) {
+				g_missionCountdownClock.time[1] = 0;
+				g_missionCountdownClock.time[2] = 10;
 			} else {
 				g_flightMissionEndPending = 1;
 			}
@@ -6000,8 +6002,8 @@ void Flight_UpdateTimers(void) {
 		imposeTimeLimitMessage = 0;
 		if (g_flightPlayerCount > 1 && g_teamVictoryTimeLimitMinutes && !g_teamVictoryTimeLimitStarted &&
 			(g_missionHeader.body.missionType == XWA_MISSION_TYPE_SKIRMISH || g_provingGroundsModeActive)) {
-			if ((uint8_t)g_missionCountdownClock.minutes > g_teamVictoryTimeLimitMinutes ||
-				(g_missionCountdownClock.minutes == 0 && g_missionCountdownClock.seconds == 0)) {
+			if ((uint8_t)g_missionCountdownClock.time[1] > g_teamVictoryTimeLimitMinutes ||
+				(g_missionCountdownClock.time[1] == 0 && g_missionCountdownClock.time[2] == 0)) {
 				uint8_t presentTeams[10];
 				int presentTeamCount;
 				unsigned int presentTeamIdx;
@@ -6042,8 +6044,8 @@ void Flight_UpdateTimers(void) {
 					(g_missionFlightRuntimeState.teamGoalStatus[presentTeamIdx][TEAM_GOAL_PRIMARY] == 1 ||
 					 g_missionFlightRuntimeState.teamGoalStatus[presentTeamIdx][TEAM_GOAL_PRIMARY] == 2 ||
 					 g_missionFlightRuntimeState.teamGoalStatus[presentTeamIdx][TEAM_GOAL_SECONDARY] == 1)) {
-					g_missionCountdownClock.seconds = 0;
-					g_missionCountdownClock.minutes = g_teamVictoryTimeLimitMinutes;
+					g_missionCountdownClock.time[2] = 0;
+					g_missionCountdownClock.time[1] = g_teamVictoryTimeLimitMinutes;
 					g_missionTimeLimitActive = g_teamVictoryTimeLimitMinutes;
 					g_teamVictoryTimeLimitStarted = 1;
 					imposeTimeLimitMessage = 1;
@@ -6051,8 +6053,8 @@ void Flight_UpdateTimers(void) {
 			}
 
 			if (completedChallengeOrSkirmishGoal) {
-				g_missionCountdownClock.seconds = 0;
-				g_missionCountdownClock.minutes = g_teamVictoryTimeLimitMinutes;
+				g_missionCountdownClock.time[2] = 0;
+				g_missionCountdownClock.time[1] = g_teamVictoryTimeLimitMinutes;
 				g_missionTimeLimitActive = g_teamVictoryTimeLimitMinutes;
 				g_teamVictoryTimeLimitStarted = 1;
 				imposeTimeLimitMessage = 1;

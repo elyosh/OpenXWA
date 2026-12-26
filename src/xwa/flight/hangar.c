@@ -1839,9 +1839,9 @@ void Hangar_LaunchPlayerCraft(void) {
 		craft->beamLevel = (uint8_t)g_hangarSavedBeamLevel;
 		craft->shieldRedirect = (uint8_t)g_hangarSavedShieldRedirect;
 		craft->laserRedirect = (uint8_t)g_hangarSavedLaserRedirect;
-		g_missionElapsedClock.hours = 0;
-		g_missionElapsedClock.minutes = 0;
-		g_missionElapsedClock.seconds = 0;
+		g_missionElapsedClock.time[0] = 0;
+		g_missionElapsedClock.time[1] = 0;
+		g_missionElapsedClock.time[2] = 0;
 		g_missionElapsedClock.subsecondTicks = 0;
 	} else {
 		ObjectRecord* sourceObj;

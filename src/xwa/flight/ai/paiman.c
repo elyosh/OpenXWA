@@ -549,9 +549,9 @@ void paiman_initparkmaneuver(void) {
 	   gear at once. */
 	XwaArticulation_AiParkStart(g_paiContext.aiObjIdx);
 #endif
-	elapsedHours = g_missionElapsedClock.hours;
-	elapsedMinutes = g_missionElapsedClock.minutes;
-	elapsedSeconds = g_missionElapsedClock.seconds;
+	elapsedHours = g_missionElapsedClock.time[0];
+	elapsedMinutes = g_missionElapsedClock.time[1];
+	elapsedSeconds = g_missionElapsedClock.time[2];
 	if ((uint8_t)(elapsedHours | elapsedMinutes | elapsedSeconds) != 0) {
 		pai_CalcAnglesToAimPoint();
 		if (trig2_polardistance < 2048) {

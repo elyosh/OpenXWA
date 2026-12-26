@@ -3650,15 +3650,15 @@ void collide_laserhitcraft(unsigned int projectileObjIdx, unsigned int targetObj
 					if (recordAttacker == 1) {
 						targetCraft->lastAttackerObjIdx = sourceRef;
 						targetCraft->lastHitTimestamp = (uint16_t)Mission_GameTimeToSeconds(
-							g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-							g_missionElapsedClock.seconds);
+							g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+							g_missionElapsedClock.time[2]);
 					}
 				}
 			}
 		} else if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
 			targetCraft->lastAttackerObjIdx = sourceRef;
 			targetCraft->lastHitTimestamp = (uint16_t)Mission_GameTimeToSeconds(
-				g_missionElapsedClock.hours, g_missionElapsedClock.minutes, g_missionElapsedClock.seconds);
+				g_missionElapsedClock.time[0], g_missionElapsedClock.time[1], g_missionElapsedClock.time[2]);
 		}
 
 		{

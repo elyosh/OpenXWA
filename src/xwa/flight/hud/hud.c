@@ -77,8 +77,6 @@ HudInFlightMessageRecord g_systemMessagePane;
 HudInFlightMessageRecord g_flightGroupMessagePane;
 // GLOBAL: XWA 0x7C9DC0
 HudInFlightMessageRecord g_readyMessagePaneQueue[11];
-// GLOBAL: XWA 0x6003B8
-uint16_t g_messageLogWriteIndex = 0xffff;
 // GLOBAL: XWA 0x782828
 uint16_t g_messageLogTotalCount;
 // GLOBAL: XWA 0x78282C
@@ -9018,15 +9016,15 @@ void Hud_UpdateHUDText(void) {
 		useElapsedClock = 1;
 	}
 	if (!g_missionTimeLimitActive || useElapsedClock) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.minutes, 2, 1);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[1], 2, 1);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.minutes, 2, 2);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[1], 2, 2);
 	}
 	g_flightDrawCharFn(':');
 	if (!g_missionTimeLimitActive || useElapsedClock) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.seconds, 2, 2);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[2], 2, 2);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.seconds, 2, 2);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[2], 2, 2);
 	}
 	if (g_useHardware3D) {
 		FlightText_SetRenderOffset(0, 0);
@@ -9059,8 +9057,8 @@ void Hud_UpdateHUDText(void) {
 		}
 		FlightText_SetFontTier(0);
 		FlightText_SetCursor(0, 0);
-		nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											   g_missionElapsedClock.seconds);
+		nowSeconds = Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											   g_missionElapsedClock.time[2]);
 		if (g_yardContext.playerChallengeStates[g_localPlayer].penaltyUntilSeconds > nowSeconds) {
 			FlightText_SetColor(0x43);
 			FlightText_DrawString(g_strHangarMiscStrings[HANGAR_MISC_YARD_HUD_PENALTY]);
@@ -10000,8 +9998,8 @@ void Hud_UpdateThreatIndicators(void) {
 				int currentSeconds;
 
 				currentSeconds =
-					Mission_GameTimeToSeconds(g_missionElapsedClock.hours, g_missionElapsedClock.minutes,
-											  g_missionElapsedClock.seconds);
+					Mission_GameTimeToSeconds(g_missionElapsedClock.time[0], g_missionElapsedClock.time[1],
+											  g_missionElapsedClock.time[2]);
 				if ((uint16_t)currentSeconds - localCraft->lastHitTimestamp < 5) {
 					laserThreatState = 1;
 				}
@@ -13839,14 +13837,14 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 	record.stateOrMessageId = (uint16_t)messageId;
 	if (g_missionTimeLimitActive) {
 		record.clockWord = g_missionCountdownClock.subsecondTicks;
-		record.clockTick = g_missionCountdownClock.seconds;
-		record.clockMinute = g_missionCountdownClock.minutes;
-		record.clockHour = g_missionCountdownClock.hours;
+		record.clockTick = g_missionCountdownClock.time[2];
+		record.clockMinute = g_missionCountdownClock.time[1];
+		record.clockHour = g_missionCountdownClock.time[0];
 	} else {
 		record.clockWord = (uint16_t)g_missionElapsedClock.subsecondTicks;
-		record.clockTick = g_missionElapsedClock.seconds;
-		record.clockMinute = g_missionElapsedClock.minutes;
-		record.clockHour = g_missionElapsedClock.hours;
+		record.clockTick = g_missionElapsedClock.time[2];
+		record.clockMinute = g_missionElapsedClock.time[1];
+		record.clockHour = g_missionElapsedClock.time[0];
 	}
 	record.ageTicks = 0;
 	record.showCount = 0;
@@ -13882,8 +13880,8 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 			value = g_msgArgTable[argIndex++];
 			started = 0;
 			while (width > 0u) {
-				uint16_t divisor;
 				uint16_t digit;
+				uint16_t divisor;
 				int16_t outChar;
 
 				if (textIndex >= 70u) {
@@ -13942,108 +13940,91 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 
 		g_messageLogRecords = (HudInFlightMessageRecord*)Memory_LockHandle(g_messageLogHandle);
 		Memory_UnlockHandle(g_messageLogHandle);
-		memcpy(&g_messageLogRecords[g_messageLogWriteIndex], &record, sizeof(record));
+		g_messageLogRecords[g_messageLogWriteIndex] = record;
 	}
 
 	if (paneTypeSigned != 3 && paneTypeSigned != 4 && paneTypeSigned != 7) {
 		if (paneTypeSigned == 8) {
-			memcpy(&g_flightGroupMessagePane, &record, sizeof(g_flightGroupMessagePane));
+			g_flightGroupMessagePane = record;
 			Hud_ShowFlightMessagePane(8, 0);
 			return;
 		}
 
-		if (g_readyMessagePaneQueue[0].stateOrMessageId != 0xffffu) {
+		if (g_readyMessagePaneQueue[0].stateOrMessageId == 0xffffu) {
+			g_readyMessagePaneQueue[0] = record;
+			Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+		} else {
 			switch (g_readyMessagePaneQueue[0].paneType) {
-				case 1:
-					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
-							--g_readyMessageQueueCount;
-						}
-						paneTypeSigned = 0;
-						break;
-					}
-					if (g_readyMessagePaneQueue[0].showCount < 2u &&
-						g_readyMessagePaneQueue[0].ageTicks == 0) {
-						uint8_t queueCount;
-						uint16_t dstIndex;
-
-						queueCount = g_readyMessageQueueCount;
-						dstIndex = (uint16_t)queueCount + 1u;
-						while (dstIndex > 0u) {
-							memcpy(&g_readyMessagePaneQueue[dstIndex], &g_readyMessagePaneQueue[dstIndex - 1],
-								   sizeof(g_readyMessagePaneQueue[0]));
-							--dstIndex;
-						}
-						++queueCount;
-						g_readyMessageQueueCount = queueCount;
-						if (queueCount >= 10u) {
-							g_readyMessageQueueCount = (uint8_t)(queueCount - 1u);
-						}
-					}
-					break;
 				case 2:
 				case 5:
 					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
 							--g_readyMessageQueueCount;
 						}
-						paneTypeSigned = 0;
-						break;
-					}
-					if (g_readyMessagePaneQueue[0].showCount < 2u &&
-						g_readyMessagePaneQueue[0].ageTicks == 0) {
-						uint8_t queueCount;
-						uint16_t dstIndex;
+					} else {
+						if (g_readyMessagePaneQueue[0].showCount < 2u &&
+							g_readyMessagePaneQueue[0].ageTicks == 0) {
+							uint16_t dstIndex;
 
-						queueCount = g_readyMessageQueueCount;
-						dstIndex = (uint16_t)queueCount + 1u;
-						while (dstIndex > 0u) {
-							memcpy(&g_readyMessagePaneQueue[dstIndex], &g_readyMessagePaneQueue[dstIndex - 1],
-								   sizeof(g_readyMessagePaneQueue[0]));
-							--dstIndex;
+							dstIndex = (uint16_t)(g_readyMessageQueueCount + 1);
+							while (dstIndex > 0u) {
+								g_readyMessagePaneQueue[dstIndex] = g_readyMessagePaneQueue[dstIndex - 1];
+								--dstIndex;
+							}
+							if (++g_readyMessageQueueCount >= 10u) {
+								--g_readyMessageQueueCount;
+							}
 						}
-						++queueCount;
-						g_readyMessageQueueCount = queueCount;
-						if (queueCount >= 10u) {
-							g_readyMessageQueueCount = (uint8_t)(queueCount - 1u);
-						}
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 					}
 					break;
-				case 4:
+				case 1:
 					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
-						int oldCount;
-
-						oldCount = g_readyMessageQueueCount++;
-						memcpy(&g_readyMessagePaneQueue[oldCount + 1], &record, sizeof(record));
-						if (g_readyMessageQueueCount >= 10u) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
 							--g_readyMessageQueueCount;
 						}
-						paneTypeSigned = 0;
-						break;
+					} else {
+						if (g_readyMessagePaneQueue[0].showCount < 2u &&
+							g_readyMessagePaneQueue[0].ageTicks == 0) {
+							uint16_t dstIndex;
+
+							dstIndex = (uint16_t)(g_readyMessageQueueCount + 1);
+							while (dstIndex > 0u) {
+								g_readyMessagePaneQueue[dstIndex] = g_readyMessagePaneQueue[dstIndex - 1];
+								--dstIndex;
+							}
+							if (++g_readyMessageQueueCount >= 10u) {
+								--g_readyMessageQueueCount;
+							}
+						}
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 					}
 					break;
 				case 3:
 				case 6:
 				case 7:
 				case 8:
+					g_readyMessagePaneQueue[0] = record;
+					Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+					break;
+				case 4:
+					if (paneTypeSigned == 2 || paneTypeSigned == 1) {
+						g_readyMessagePaneQueue[g_readyMessageQueueCount + 1] = record;
+						if (++g_readyMessageQueueCount >= 10u) {
+							--g_readyMessageQueueCount;
+						}
+					} else {
+						g_readyMessagePaneQueue[0] = record;
+						Hud_ShowFlightMessagePane(paneTypeSigned, 1);
+					}
 					break;
 				default:
-					paneTypeSigned = 0;
 					break;
 			}
-		}
-
-		if (paneTypeSigned != 0) {
-			memcpy(g_readyMessagePaneQueue, &record, sizeof(g_readyMessagePaneQueue[0]));
-			Hud_ShowFlightMessagePane(paneTypeSigned, 1);
 		}
 		g_pendingHudMessageVoiceSfxId = 0;
 		return;
@@ -14052,7 +14033,7 @@ void msg_emitInFlightMessage(int messageId, int playerIdx) {
 	if ((g_flightSystemMessagesEnabled || messageId == MSG_SYSTEMSGS_DISABLED) &&
 		(g_systemMessagePane.stateOrMessageId == 0xffffu || g_systemMessagePane.paneType != 4u ||
 		 paneTypeSigned == 7)) {
-		memcpy(&g_systemMessagePane, &record, sizeof(g_systemMessagePane));
+		g_systemMessagePane = record;
 		Hud_ShowFlightMessagePane(paneTypeSigned, 0);
 	}
 }
@@ -17625,15 +17606,15 @@ void Mfd_DrawFilmLeftStatusPage(void) {
 		useElapsedTime = 1;
 	}
 	if (!g_missionTimeLimitActive || useElapsedTime) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.minutes, 2u, 1u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[1], 2u, 1u);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.minutes, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[1], 2u, 2u);
 	}
 	g_flightDrawCharFn(':');
 	if (!g_missionTimeLimitActive || useElapsedTime) {
-		FlightText_DrawDecimalNumber(g_missionElapsedClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionElapsedClock.time[2], 2u, 2u);
 	} else {
-		FlightText_DrawDecimalNumber(g_missionCountdownClock.seconds, 2u, 2u);
+		FlightText_DrawDecimalNumber(g_missionCountdownClock.time[2], 2u, 2u);
 	}
 
 	if (g_pauseState == 3) {
