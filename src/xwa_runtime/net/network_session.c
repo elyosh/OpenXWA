@@ -407,9 +407,11 @@ void XwaNetworkSession_Reject(void) {
 }
 
 void XwaNetworkSession_HostLost(void) {
-	if (g_session.phase != SESSION_ESTABLISHED)
+	if (g_session.phase != SESSION_ESTABLISHED || g_session.flight)
 		g_session.lost = 1;
 }
+
+int XwaNetworkSession_IsLost(void) { return g_session.lost; }
 
 int XwaNetworkSession_IsConnecting(void) {
 	return g_session.phase > SESSION_IDLE && g_session.phase < SESSION_ADMISSION;
@@ -436,7 +438,7 @@ void XwaNetworkSession_Service(void) {
 	}
 	if (g_session.phase == SESSION_FAILED || g_session.phase == SESSION_IDLE || g_session.closing)
 		return;
-	if (g_session.lost) {
+	if (g_session.lost && !g_session.flight) {
 		XwaNetworkSession_Fail(AERON_DPLAY_DIRECTORY_ERROR_CONNECTION_FAILED);
 		return;
 	}
@@ -493,6 +495,13 @@ void XwaNetworkSession_EndFlight(void) {
 		return;
 	g_session.flight = 0;
 	Net_RefreshPlayerRoster();
+	if (g_session.lost) {
+		/* Tell the next screen, like Net_HandleFrontendRosterPacket does. */
+		uint32_t packet = NET_PACKET_HOST_CANCELLED;
+
+		g_session.lost = 0;
+		Net_SendPacketAndFlush(g_frontState.netRuntimeLocalPlayer.playerId, &packet, 4);
+	}
 }
 
 void XwaNetworkSession_Shutdown(void) {

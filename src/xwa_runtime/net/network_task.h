@@ -23,6 +23,9 @@ int XwaNetworkTask_UpdateJoin(void);
 /* The host refused the password. Asks for another one, and UpdateJoin then
  * connects again. */
 void XwaNetworkTask_AskPassword(void);
+/* Tells the player that the host chose a mission that this computer doesn't
+ * have. */
+void XwaNetworkTask_ShowMissingMission(void);
 /* Tells the player why a connection failed. */
 void XwaNetworkTask_ShowError(AeronDplayDirectoryError error);
 

@@ -1,5 +1,7 @@
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa/flight/hangar.h"
+#include "xwa_runtime/net/flight_network.h"
+#include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/film_state.h"
 #include "xwa_runtime/runtime/flight_modal.h"
@@ -80,6 +82,8 @@ enum {
 
 typedef enum XwaFlightTaskPhase {
 	XWA_FLIGHT_TASK_PHASE_INACTIVE = 0,
+	/* Waits for the other players (XwaFlightTask_WaitForPlayers). */
+	XWA_FLIGHT_TASK_PHASE_SESSION,
 	XWA_FLIGHT_TASK_PHASE_MAIN_LOOP_INIT,
 	XWA_FLIGHT_TASK_PHASE_LOADING,
 	XWA_FLIGHT_TASK_PHASE_MISSION_INSTANCE_INIT,
@@ -116,6 +120,7 @@ static uint32_t g_xwaFlightTaskLoadingStartTick;
 static int g_xwaFlightTaskLoadingHold;
 static uint64_t g_xwaFlightTaskNextWakeElapsedUs;
 static XwaFlightTaskPhase g_xwaFlightTaskLastLoggedPhase = XWA_FLIGHT_TASK_PHASE_INACTIVE;
+static const char* g_xwaFlightTaskFilmPath;
 static uint32_t g_xwaFlightTaskTickLogCount;
 static int g_xwaFlightTaskLastStepTargetTimestamp;
 static int g_xwaFlightTaskOverlayTargetTimestamp;
@@ -165,6 +170,8 @@ static const char* XwaFlightTask_PhaseName(XwaFlightTaskPhase phase) {
 	switch (phase) {
 		case XWA_FLIGHT_TASK_PHASE_INACTIVE:
 			return "inactive";
+		case XWA_FLIGHT_TASK_PHASE_SESSION:
+			return "session";
 		case XWA_FLIGHT_TASK_PHASE_MAIN_LOOP_INIT:
 			return "main-loop-init";
 		case XWA_FLIGHT_TASK_PHASE_LOADING:
@@ -1328,10 +1335,57 @@ void XwaFlightTask_FreeSurfaces(void) {
 	}
 }
 
+/* The part of the start that comes after the connection to the other players. */
+static int XwaFlightTask_InitDevices(void) {
+	int configIndex;
+
+	XwaFlightTask_ApplyFlightConfig();
+	XwaFlightTask_ApplyFlightResolution();
+	if (!FlightDisplay_Init()) {
+		NetSession_Shutdown();
+		return 0;
+	}
+	XwaFlightTask_StoreActualConfigAfterDisplayInit();
+	if (g_flightConfPowerVr) {
+		FlightText_SetHardwareGlyphDepth(0.000001f);
+	} else {
+		FlightText_SetHardwareGlyphDepth(1.0f);
+	}
+	if (g_useHardware3D) {
+		g_bilinearEnabled = Renderer_CanUseBilinearFiltering() && g_bilinearEnabled;
+		if (!g_bilinearEnabled && !g_explosionResLevel) {
+			g_explosionResLevel = 1;
+		}
+	}
+	XwaRenderStatePresets_Init();
+
+	DebugPrintf("Init Dinput\n");
+	if (g_flightConfDirectInput && !DInput_Init()) {
+		g_flightConfDirectInput = 0;
+	}
+	DebugPrintf("Init Dsound\n");
+	g_flightSoundInitStartTimeMs = (int)XwaTime_GetElapsedTicks();
+	Sound_Init_Sound_Engine(0);
+	strcpy(g_currentMissionFile, g_argMissionPath);
+	g_filmPlaybackMode = 0;
+	if (!XwaFlightTask_LoadFilmHeader(g_xwaFlightTaskFilmPath)) {
+		return 0;
+	}
+
+	configIndex = NetSession_GetPlayerCount() > 1;
+	(void)configIndex;
+	g_xwaFlightTaskActive = 1;
+	g_xwaFlightTaskPhase = XWA_FLIGHT_TASK_PHASE_MAIN_LOOP_INIT;
+	g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs();
+	g_xwaFlightTaskResult = 1;
+	XwaFlightTask_Log("init-complete");
+	return 1;
+}
+
 int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 	int numHumanPlayers;
 	int localId;
-	int configIndex;
+	int connected;
 
 	XwaFlightPauseTask_Shutdown();
 	g_xwaFlightTaskActive = 0;
@@ -1405,54 +1459,41 @@ int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath) {
 
 	numHumanPlayers = atoi(g_argNumPlayersStr);
 	localId = atoi(g_argLocalIdStr);
-	if (!NetSession_InitGameSession(sessionName, g_argPilotName, localId, g_argMpGameName,
-									(NetworkTransportType)g_gameConfig.networkType, numHumanPlayers,
-									inProgressLaunch)) {
+	connected = NetSession_InitGameSession(sessionName, g_argPilotName, localId, g_argMpGameName,
+										   (NetworkTransportType)g_gameConfig.networkType, numHumanPlayers,
+										   inProgressLaunch);
+	if (!connected) {
 		NetSession_Shutdown();
 		return 0;
 	}
+	g_xwaFlightTaskFilmPath = filmFilePath;
+	if (connected == XWA_NETWORK_PENDING) {
+		g_xwaFlightTaskActive = 1;
+		g_xwaFlightTaskPhase = XWA_FLIGHT_TASK_PHASE_SESSION;
+		g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs();
+		return 1;
+	}
+	return XwaFlightTask_InitDevices();
+}
 
-	XwaFlightTask_ApplyFlightConfig();
-	XwaFlightTask_ApplyFlightResolution();
-	if (!FlightDisplay_Init()) {
-		NetSession_Shutdown();
-		return 0;
-	}
-	XwaFlightTask_StoreActualConfigAfterDisplayInit();
-	if (g_flightConfPowerVr) {
-		FlightText_SetHardwareGlyphDepth(0.000001f);
-	} else {
-		FlightText_SetHardwareGlyphDepth(1.0f);
-	}
-	if (g_useHardware3D) {
-		g_bilinearEnabled = Renderer_CanUseBilinearFiltering() && g_bilinearEnabled;
-		if (!g_bilinearEnabled && !g_explosionResLevel) {
-			g_explosionResLevel = 1;
-		}
-	}
-	XwaRenderStatePresets_Init();
+int XwaFlightTask_IsWaitingForPlayers(void) {
+	return g_xwaFlightTaskActive && g_xwaFlightTaskPhase == XWA_FLIGHT_TASK_PHASE_SESSION;
+}
 
-	DebugPrintf("Init Dinput\n");
-	if (g_flightConfDirectInput && !DInput_Init()) {
-		g_flightConfDirectInput = 0;
-	}
-	DebugPrintf("Init Dsound\n");
-	g_flightSoundInitStartTimeMs = (int)XwaTime_GetElapsedTicks();
-	Sound_Init_Sound_Engine(0);
-	strcpy(g_currentMissionFile, g_argMissionPath);
-	g_filmPlaybackMode = 0;
-	if (!XwaFlightTask_LoadFilmHeader(filmFilePath)) {
-		return 0;
-	}
+int XwaFlightTask_WaitForPlayers(void) {
+	const int status = XwaFlightNetwork_Session();
 
-	configIndex = NetSession_GetPlayerCount() > 1;
-	(void)configIndex;
-	g_xwaFlightTaskActive = 1;
-	g_xwaFlightTaskPhase = XWA_FLIGHT_TASK_PHASE_MAIN_LOOP_INIT;
-	g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs();
-	g_xwaFlightTaskResult = 1;
-	XwaFlightTask_Log("init-complete");
-	return 1;
+	if (status == XWA_NETWORK_PENDING) {
+		g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs() + XWA_FLIGHT_FRAME_US;
+		return status;
+	}
+	g_xwaFlightTaskActive = 0;
+	g_xwaFlightTaskPhase = XWA_FLIGHT_TASK_PHASE_INACTIVE;
+	if (status == 1) {
+		return XwaFlightTask_InitDevices();
+	}
+	NetSession_Shutdown();
+	return status;
 }
 
 /* `now`: run the next frame without waiting for its wake time
@@ -2031,6 +2072,12 @@ int XwaFlightTask_Shutdown(void) {
 	if (!g_xwaFlightTaskActive && !g_xwaFlightTaskComplete) {
 		return g_xwaFlightTaskResult;
 	}
+	if (XwaFlightTask_IsWaitingForPlayers()) {
+		/* Only the network is ready at this point. */
+		NetSession_Shutdown();
+		g_xwaFlightTaskActive = 0;
+		return 0;
+	}
 
 	/* The original in-flight modals block until they close, but the port runs
 	 * them over several ticks, so quitting the game can end the session while
@@ -2097,7 +2144,8 @@ int XwaFlightTask_IsActive(void) { return g_xwaFlightTaskActive != 0; }
 int XwaFlightTask_IsComplete(void) { return g_xwaFlightTaskComplete != 0; }
 
 int XwaFlightTask_IsHoldingLoadingScreen(void) {
-	return g_xwaFlightTaskActive && !g_xwaFlightTaskComplete && g_xwaFlightTaskLoadingHold;
+	return XwaFlightTask_IsWaitingForPlayers() ||
+		   (g_xwaFlightTaskActive && !g_xwaFlightTaskComplete && g_xwaFlightTaskLoadingHold);
 }
 
 void XwaFlightTask_RequestHangarReadyLoop(void) { g_xwaHangarReadyLoopRequested = 1; }

@@ -35,6 +35,8 @@
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/net/network_browser.h"
+#include "xwa/frontend/frontend_state.h"
+#include "xwa_runtime/net/network_packets.h"
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/net/network_task.h"
 
@@ -1058,9 +1060,21 @@ int FrontendNet_ProcessNetworkPackets(void) {
 	int excessBytes;
 
 	Net_GetHostPlayerId();
+#ifdef XWA_MODERN
+	/* The original uses all packets without checks. */
+	do {
+		payload = Net_GetNextAppPacket(&senderPlayerId, &packetSize);
+	} while (payload != NULL && !XwaNetworkPackets_CheckFrontend(senderPlayerId, payload, packetSize));
+#else
 	payload = Net_GetNextAppPacket(&senderPlayerId, &packetSize);
+#endif
 	if (Net_DidReadyPlayerLeaveThisFrame()) {
 		MissionSetup_BroadcastStatePacket(0);
+#ifdef XWA_MODERN
+		/* The host also receives its own packet. If another packet arrives in the same frame, the
+		   original sends the state again for each packet that it reads, without end. */
+		g_frontState.netReadyPlayerLeftThisFrame = 0;
+#endif
 	}
 	if (payload == NULL) {
 		return 0;
@@ -1419,12 +1433,10 @@ int FrontendNet_ProcessNetworkPackets(void) {
 			break;
 		case NET_PACKET_PLAYER_ADMITTED:
 #ifdef XWA_MODERN
-			/* Only the host admits players. */
-			if (packetSize < 8 || senderPlayerId != Net_GetHostPlayerId() ||
-				(XwaNetworkSession_GetStatus().state == XWA_NETWORK_SESSION_ADMISSION &&
-				 !XwaNetworkSession_Admission(senderPlayerId, payload[0]))) {
-				packetType = NET_PACKET_NONE;
-				break;
+			if (payload[0] == Net_GetLocalPlayerId()) {
+				/* The original asks for the chat of a game when the player selects it in the list. */
+				g_frontendNetPacketScratch.packetType = NET_PACKET_CHAT_SYNC_REQUEST;
+				Net_SendPacketAndFlush(senderPlayerId, &g_frontendNetPacketScratch, 4);
 			}
 #endif
 			for (rosterIndex = 0; rosterIndex < 8; ++rosterIndex) {

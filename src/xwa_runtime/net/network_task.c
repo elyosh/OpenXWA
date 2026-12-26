@@ -16,6 +16,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/net/frontend_net.h"
 #include "xwa_runtime/frontend/modal_dialogs.h"
+#include "xwa_runtime/net/network_packets.h"
 #include "xwa_runtime/net/network_session.h"
 
 #include <string.h>
@@ -23,6 +24,7 @@
 static int s_hosting;
 static NetSessionGuid s_joinSession;
 static int s_askingPassword;
+static int s_missingMission;
 
 /* Draws the same screen as FrontendNet_AccessAllianceNetworkScreen, which the
  * original shows to a player who joins. Returns 1 if the player cancels. */
@@ -80,6 +82,11 @@ void XwaNetworkTask_BeginJoin(const NetSessionGuid* session) {
 
 	s_joinSession = *session;
 	s_askingPassword = 0;
+	/* The list screen has loaded the mission's number. */
+	s_missingMission = !XwaNetworkPackets_HasMission();
+	if (s_missingMission) {
+		return;
+	}
 	memcpy(&room, session, sizeof(room));
 	XwaNetworkSession_BeginJoin(info, g_pilotData.name, &room);
 }
@@ -98,6 +105,10 @@ int XwaNetworkTask_UpdateJoin(void) {
 		}
 		XwaNetworkTask_BeginJoin(&s_joinSession);
 	}
+	if (s_missingMission) {
+		XwaNetworkTask_ShowMissingMission();
+		return 0;
+	}
 	state = XwaNetworkSession_GetStatus().state;
 	if (state == XWA_NETWORK_SESSION_ADMISSION || state == XWA_NETWORK_SESSION_ESTABLISHED) {
 		return 1;
@@ -114,6 +125,11 @@ void XwaNetworkTask_AskPassword(void) {
 	XwaModalDialog_BeginLabeledText(FrontendString_Get(STR_WRONG_PASSWORD1), g_gameConfig.password,
 									sizeof(g_gameConfig.password), NULL, FrontendString_Get(STR_OKAY),
 									FrontendString_Get(STR_CANCEL));
+}
+
+void XwaNetworkTask_ShowMissingMission(void) {
+	XwaModalDialog_ShowMessage("The host chose a mission that you don't have.",
+							   "All players need the same game files and mods.", NULL);
 }
 
 void XwaNetworkTask_ShowError(AeronDplayDirectoryError error) {

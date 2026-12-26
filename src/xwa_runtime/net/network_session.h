@@ -52,9 +52,10 @@ void XwaNetworkSession_OnClose(void);
 int XwaNetworkSession_Admission(int sender, int player);
 /* The host refused the player. */
 void XwaNetworkSession_Reject(void);
-/* The connection to the host broke while joining. After that, the game's own
- * code handles it. */
+/* The connection to the host broke. The frontend's own code handles it after
+ * the player has joined. */
 void XwaNetworkSession_HostLost(void);
+int XwaNetworkSession_IsLost(void);
 void XwaNetworkSession_BeginFlight(void);
 void XwaNetworkSession_EndFlight(void);
 void XwaNetworkSession_Shutdown(void);

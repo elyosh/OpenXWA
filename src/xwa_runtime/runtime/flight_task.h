@@ -29,12 +29,19 @@ enum {
 #define XWA_FLIGHT_SCREEN_HUD_SCALE 1.44f
 
 int XwaFlightTask_Init(char* missionCmdLine, const char* filmFilePath);
+/* In a multiplayer game, the flight starts when all players have left the
+ * briefing. While IsWaitingForPlayers returns 1, call WaitForPlayers on each
+ * frame instead of XwaFlightTask_Tick. It returns XWA_NETWORK_PENDING, then 1
+ * when the flight can start. Any other value is the result of a flight that
+ * can't start. */
+int XwaFlightTask_IsWaitingForPlayers(void);
+int XwaFlightTask_WaitForPlayers(void);
 void XwaFlightTask_Tick(void);
 int XwaFlightTask_Shutdown(void);
 int XwaFlightTask_IsActive(void);
 int XwaFlightTask_IsComplete(void);
-/* True while the loading screen is kept visible after loading ends, to meet
- * the minimum loading-screen time. The task runs no frames during this time,
+/* True while the last image is kept on screen: before loading, to wait for the
+ * other players, and after loading, to meet the minimum loading-screen time. The task runs no frames during this time,
  * and presentation keeps showing the last loading image. */
 int XwaFlightTask_IsHoldingLoadingScreen(void);
 int XwaFlightTask_AreFrontendSurfacesAttached(void);

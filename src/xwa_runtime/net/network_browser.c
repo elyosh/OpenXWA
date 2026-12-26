@@ -2,7 +2,6 @@
 
 #include "aeron/aeron.h"
 #include "aeron/compat/dplay_directory.h"
-#include "xwa/assets/ui_string.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
 #include "xwa/frontend/briefing_script.h"
@@ -11,6 +10,7 @@
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/net/network_metadata.h"
+#include "xwa_runtime/net/network_packets.h"
 #include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/net/network_task.h"
 
@@ -146,7 +146,7 @@ static void XwaNetworkBrowser_LoadMission(const AeronDplayDirectoryMission* miss
 	}
 	g_browser.shown_mission = *mission;
 	g_frontendFirstVisibleLine = 0;
-	if (!mission->present || mission->directory > MISSION_DIRECTORY_MISSIONS_RESERVED) {
+	if (!mission->present || !XwaNetworkPackets_CheckDirectory(mission->directory)) {
 		g_selectedMissionListIndex = (unsigned int)g_missionCount;
 		memset(g_briefingText, 0, 0x1000);
 		return;
@@ -178,14 +178,14 @@ int XwaNetworkBrowser_ShowGame(const NetSessionGuid* session) {
 		}
 		memset(g_mpRoster, 0, sizeof(g_mpRoster));
 		for (int player = 0; player < game->players && player < 8; ++player) {
-			const int highest_rating = STR_JEDI_MASTER5_ABR - STR_TARGET_DRONE_ABR;
 			const int rating = game->roster[player].rating;
 
 			XwaNetworkMetadata_FromUtf8(g_mpRoster[player].name, sizeof(g_mpRoster[player].name),
 										game->roster[player].name);
 			/* The panel shows the entries that have a player ID. */
 			g_mpRoster[player].playerId = player + 1;
-			g_mpRoster[player].pilotRating = rating > highest_rating ? highest_rating : rating;
+			g_mpRoster[player].pilotRating =
+				rating > XWA_NETWORK_MAX_RATING ? XWA_NETWORK_MAX_RATING : rating;
 		}
 		XwaNetworkBrowser_LoadMission(&game->mission);
 		return 1;

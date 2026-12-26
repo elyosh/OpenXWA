@@ -51,6 +51,8 @@
 #include "xwa/net/net_session.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/tech_ratings.h"
+#include "xwa_runtime/net/network_packets.h"
+#include "xwa_runtime/net/network_task.h"
 #include "xwa_runtime/runtime/movie_task.h"
 #endif
 #include "xwa/util/memory.h"
@@ -1693,6 +1695,13 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	uint8_t* writePtr;
 	NetPlayerInfo* playerRoster;
 
+#ifdef XWA_MODERN
+	/* In the original, the clients also send their copy when they enter the debriefing. If it is old,
+	   a player can disappear from the host's list or come back. */
+	if (!Net_IsHost()) {
+		return 0;
+	}
+#endif
 	if (stateKind == 1) {
 		g_frontendNetPacketScratch.packetType = NET_PACKET_STATE_ENTER_BRIEFING;
 	} else if (stateKind == 2) {
@@ -1826,6 +1835,11 @@ int MissionSetup_BroadcastStatePacket(int stateKind) {
 	memcpy(writePtr, g_combatSimSlots, sizeof(g_combatSimSlots));
 	packetSize += (int)sizeof(g_combatSimSlots);
 
+#ifdef XWA_MODERN
+	/* The original also counts the players who are still connecting. With several of them, the size
+	   is larger than the packet. */
+	packetSize = (int)(writePtr + sizeof(g_combatSimSlots) - (uint8_t*)&g_frontendNetPacketScratch);
+#endif
 	return Net_SendPacketAndFlush(0, &g_frontendNetPacketScratch, (unsigned int)packetSize);
 }
 
@@ -8164,6 +8178,24 @@ int MissionSetup_Update(int frameCounter) {
 			if (!packetType) {
 				break;
 			}
+#ifdef XWA_MODERN
+			if ((packetType == NET_PACKET_STATE || packetType == NET_PACKET_STATE_ENTER_BRIEFING) &&
+				!Net_IsHost() && !XwaNetworkPackets_HasMission()) {
+				g_selectedMissionListIndex = 0;
+				g_skipFrontendEntryMovie = 1;
+				g_frontendNetPacketScratch.packetType = NET_PACKET_PLAYER_LEFT;
+				Net_SendPacketAndFlush(Net_GetHostPlayerId(), &g_frontendNetPacketScratch, 4u);
+				Net_ShutdownDirectPlaySession();
+				XwaNetworkTask_ShowMissingMission();
+				g_missionSetupPendingTransition = MISSION_SETUP_TRANSITION_JOIN_GAME;
+				g_frontendLeftBarAnimState = 2;
+				g_frontendRightBarAnimState = 2;
+				FrontendSound_PlayUISound((char*)"panelarm", 1, 0, 255, 12 * g_gameConfig.sfxDatapadVolume,
+										  63);
+				MissionSetup_DrawMissionTypeControls();
+				return 0;
+			}
+#endif
 			if (packetType == NET_PACKET_STATE) {
 				if (g_frontendNetPacketArg0 || g_frontendNetPacketArg1) {
 					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_SKIRMISH) {

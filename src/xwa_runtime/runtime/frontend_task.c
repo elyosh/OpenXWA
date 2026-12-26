@@ -251,6 +251,7 @@ void XwaFrontendTask_Tick(void) {
 
 	g_xwaFrontendNextFrameElapsedUs =
 		nowUs + XwaTime_GetLegacyTimerIntervalUs((uint32_t)g_frontState.frameIntervalMs);
+	g_frontState.netReadyPlayerLeftThisFrame = 0;
 	XwaFrontendTask_ServiceFrameSystems();
 	/* Original RunMainLoop also handled CDAudio resume/track-end work here. CD audio is intentionally
 	   not ported because it is not used by the original game frontend flow. */

@@ -356,8 +356,10 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/render/hud_target_marker.c
     src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
+    src/xwa_runtime/net/flight_network.c
     src/xwa_runtime/net/network_browser.c
     src/xwa_runtime/net/network_metadata.c
+    src/xwa_runtime/net/network_packets.c
     src/xwa_runtime/net/network_session.c
     src/xwa_runtime/net/network_task.c
     src/xwa_runtime/runtime/flight_pause_task.c

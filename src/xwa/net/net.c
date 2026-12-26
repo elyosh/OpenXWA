@@ -20,6 +20,7 @@
 #include "xwa/util/time.h"
 #include "xwa/util/win32.h"
 #include "xwa_runtime/compat/win32_api.h"
+#include "xwa_runtime/net/network_packets.h"
 #include "xwa_runtime/net/network_session.h"
 
 #include <stdio.h>
@@ -96,6 +97,11 @@ int Net_PumpIncomingPackets(void) {
 				}
 				return 0;
 			}
+#ifdef XWA_MODERN
+			if (fromId != 0 && !XwaNetworkPackets_CheckWire(&wire, wireSize)) {
+				continue;
+			}
+#endif
 
 			if (fromId == 0) {
 				if (wireSize > 512) {

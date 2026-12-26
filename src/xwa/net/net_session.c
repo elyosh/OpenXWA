@@ -9,6 +9,10 @@
 #include "xwa/net/net_reliable.h"
 #include "xwa/util/string.h"
 #include "xwa/util/time.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/net/flight_network.h"
+#include "xwa_runtime/net/network_session.h"
+#endif
 
 #include <string.h>
 
@@ -1532,6 +1536,13 @@ extern __inline void NetSession_HandleHandshakePacket(int packetOpcode, const in
 			if (packet[1] == 1) {
 				for (i = 0; i < g_netSession.playerCount; ++i) {
 					if (g_netSession.players[i].directPlayId == packet[2]) {
+#ifdef XWA_MODERN
+						/* The names come from another computer and may be too long. */
+						XwaNetworkSession_CopyPlayerNames((const NetPlayerNameMessage*)packet,
+														  g_netSession.players[i].playerName, 13,
+														  g_netSession.players[i].sessionName, 13);
+						break;
+#endif
 						strcpy(g_netSession.players[i].playerName, (const char*)packet + 28);
 						strcpy(g_netSession.players[i].sessionName,
 							   (const char*)packet + 28 + strlen(g_netSession.players[i].playerName) + 1);
@@ -1544,6 +1555,11 @@ extern __inline void NetSession_HandleHandshakePacket(int packetOpcode, const in
 			break;
 
 		case 5:
+#ifdef XWA_MODERN
+			if (packet[1] == DPPLAYERTYPE_PLAYER && packet[2] == g_netSession.hostDplayId) {
+				XwaNetworkSession_HostLost();
+			}
+#endif
 			if (g_netSession.localPlayerId == 0) {
 				break;
 			}
@@ -1706,12 +1722,14 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 							   int inProgressLaunch) {
 	char modemSessionName[32] = "Dial a New Number.";
 	DPCAPS caps;
+	int peerIndex;
+#ifndef XWA_MODERN
 	int senderDpid;
 	int outAux;
 	int* packet;
-	int peerIndex;
 	int remainingPlayers;
 	int receivedEntries;
+#endif
 
 	(void)mpGameName;
 	(void)modemSessionName;
@@ -1796,13 +1814,18 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 	g_netSession.playerCount = 0;
 	NetSession_EnumeratePlayers();
 	g_netSessionFlightHandshakeActive = 1;
+#ifndef XWA_MODERN
 	remainingPlayers = numHumanPlayers;
+#endif
 	timeGetTime();
 	g_netSessionScratchPacket[0] = NET_PACKET_STARTUP_READY;
 	NetSession_SendPacket(g_netSession.hostDplayId, g_netSessionScratchPacket, 4);
 	g_netSessionScratchPacket[0] = NET_PACKET_NOP;
 	NetSession_SendPacket(g_netSession.hostDplayId, g_netSessionScratchPacket, 4);
 
+#ifdef XWA_MODERN
+	return XwaFlightNetwork_BeginSession(inProgressLaunch);
+#else
 	if (g_netSession.localPlayerId != 0 && numHumanPlayers != 0) {
 		do {
 			packet = NetSession_WaitForGamePacket(&senderDpid, &outAux, 60);
@@ -1843,6 +1866,7 @@ int NetSession_InitGameSession(const char* sessionName, const char* pilotName, i
 		}
 	}
 	return 1;
+#endif
 }
 
 // FUNCTION: XWA 0x49B9D0

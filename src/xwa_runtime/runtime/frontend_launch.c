@@ -32,6 +32,7 @@
 #include "xwa/util/memory.h"
 #include "xwa/xwa_options.h"
 #include "xwa_runtime/frontend/family_missions.h"
+#include "xwa_runtime/net/network_session.h"
 #include "xwa_runtime/runtime/film_benchmark.h"
 #include "xwa_runtime/runtime/flight_task.h"
 
@@ -98,6 +99,7 @@ int XwaFrontendLaunch_Begin(void) {
 		return 0;
 	}
 	g_xwaFrontendLaunchPending = 0;
+	XwaNetworkSession_BeginFlight();
 
 	Config_Write();
 	Pilot_Save(0);
@@ -202,6 +204,7 @@ void XwaFrontendLaunch_Complete(int flightResult) {
 		Mem_Alloc((size_t)307200 * (size_t)(g_frontState.displayBpp >> 2));
 	FrontendDisplay_SelectPrimaryDirectDrawDevice();
 	FrontendDisplay_ReinitSurfaces();
+	XwaNetworkSession_EndFlight();
 	FrontendDisplay_SetWndProcMode(0);
 	FrontendFileStream_InitSlotBuffer(FRONTEND_FLIGHT_STREAM_SLOT, FRONTEND_FLIGHT_STREAM_TOTAL_BYTES,
 									  FRONTEND_FLIGHT_STREAM_INITIAL_FILL);

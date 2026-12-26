@@ -11,17 +11,20 @@
 #include "xwa/assets/opt_model.h"
 #include "xwa/assets/sprite_resource.h"
 #include "xwa/assets/string_table.h"
+#include "xwa/assets/ui_string.h"
 #include "xwa/audio/imuse/imhost.h"
 #include "xwa/config/game_config.h"
 #include "xwa/config/pilot.h"
 #include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
+#include "xwa/frontend/frontend_dialog.h"
 #include "xwa/frontend/frontend_display.h"
 #include "xwa/frontend/frontend_flight.h"
 #include "xwa/frontend/frontend_input.h"
 #include "xwa/frontend/frontend_mission_session.h"
 #include "xwa/frontend/frontend_resources.h"
 #include "xwa/frontend/frontend_state.h"
+#include "xwa/frontend/frontend_string.h"
 #include "xwa/frontend/mission_setup.h"
 #include "xwa/input/forcefeedback.h"
 #include "xwa/net/net.h"
@@ -434,6 +437,32 @@ static int XwaPort_NetworkRequiresProgress(void) {
 	return AeronDplay_IsActive() || XwaNetworkSession_IsConnecting();
 }
 
+/* One frame before the flight, while other players are still in the briefing.
+ * The last image of the frontend stays on screen. */
+static void XwaPort_WaitForPlayers(int32_t delta_us) {
+	int status;
+
+	Aeron_SetRelativeMouseMode(0);
+	XwaPort_SetHostCursorVisible(XwaInput_IsCaptured());
+	XwaInputBridge_UpdateFrontend(Aeron_InputSnapshot());
+	XwaTime_AdvanceHostClock(delta_us);
+	XwaSnapshot_SetSceneKind(XWA_SCENE_LOADING);
+	status = XwaFlightTask_WaitForPlayers();
+	if (status == XWA_NETWORK_PENDING || status == 1) {
+		XwaSnapshot_RetainFrame();
+		FrontendDisplay_ClearPresentFrameReady();
+	} else {
+		XwaPort_ApplyClassicFlightRenderingPolicy();
+		XwaFrontendLaunch_Complete(status);
+		if (!status && !Net_IsHost()) {
+			FrontendDialog_ShowConfirmDialog(FrontendString_Get(STR_HOST_QUIT1),
+											 FrontendString_Get(STR_HOST_QUIT2),
+											 FrontendString_Get(STR_HOST_QUIT3), NULL, NULL);
+		}
+	}
+	XwaSnapshot_Commit();
+}
+
 static void XwaPort_TickBody(int32_t delta_us) {
 	const AeronInputSnapshot* input;
 	int flightResult;
@@ -473,6 +502,11 @@ static void XwaPort_TickBody(int32_t delta_us) {
 		XwaSnapshot_SetSceneKind(XWA_SCENE_CUTSCENE);
 		XwaMovieTask_Tick();
 		XwaSnapshot_Commit();
+		return;
+	}
+
+	if (XwaFlightTask_IsWaitingForPlayers()) {
+		XwaPort_WaitForPlayers(delta_us);
 		return;
 	}
 
