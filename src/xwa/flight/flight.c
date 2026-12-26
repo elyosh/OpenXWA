@@ -1492,19 +1492,18 @@ void FlightObject_UpdateDebrisAndTransientAnimations(void) {
 //  3. Death Star superlaser warm-up / travel / hold sequencing and beam sweep damage
 //     for this region.
 void FlightObject_UpdateSpecialBehavior(void) {
-	uint32_t objIdx;
-	int16_t objectType;
-	int objectTypeIndex;
+	uint16_t objIdx;
+	uint16_t objectType;
+	uint32_t animObjIdx;
 
 #ifdef XWA_MODERN
 	/* S-foils and landing gear of articulated models, and the stock S-foils in
 	   the high-rate mode, move on every sim step; phase 1 skips them. The crew
 	   meshes' drawn angles follow phase 2's crew steps. */
-	for (objIdx = g_activeRegionObjectSlotStart; (uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd;
-		 ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
 		XwaArticulation_StepSFoils(objIdx);
 	}
-	for (objIdx = g_activeRegionObjectSlotStart; (uint16_t)objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
+	for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
 		XwaArticulation_StepCrewAngles(objIdx);
 	}
 #endif
@@ -1515,22 +1514,19 @@ void FlightObject_UpdateSpecialBehavior(void) {
 			g_flightGlobalCountdownTimers[11] = 14;
 		}
 		objIdx = g_activeRegionObjectSlotStart;
-		if ((uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd) {
+		if (objIdx < g_activeRegionCraftObjectSlotEnd) {
 			do {
-				MobileObject* mobj = g_objectTable[(uint16_t)objIdx].mobj;
-
-				if (mobj != NULL) {
-					objectType = g_objectTable[(uint16_t)objIdx].objectType;
-					if ((uint16_t)objectType != 0) {
-						g_curCraft = mobj->pCraft;
-						objectTypeIndex = (uint16_t)objectType;
+				if (g_objectTable[objIdx].mobj != NULL) {
+					objectType = g_objectTable[objIdx].objectType;
+					if (objectType != 0) {
+						g_curCraft = g_objectTable[objIdx].mobj->pCraft;
 
 #ifdef XWA_MODERN
 						if (XwaArticulation_StepsSFoils(objIdx)) {
 							/* Stepped above, every sim step. */
 						} else
 #endif
-							switch ((uint16_t)objectType) {
+							switch (objectType) {
 								case 1:
 								case 4:
 								case 12:
@@ -1538,112 +1534,99 @@ void FlightObject_UpdateSpecialBehavior(void) {
 								case 17:
 								case 50: {
 									uint16_t meshCount =
-										(uint16_t)ModelMesh_GetObjectTypeMeshCount(objectTypeIndex);
+										(uint16_t)ModelMesh_GetObjectTypeMeshCount(objectType);
 									int16_t anyRotated = 0;
-									int m;
-									int remainingMeshes;
+									uint16_t m;
 
-									if (meshCount > 0) {
-										m = 0;
-										remainingMeshes = meshCount;
-										do {
-											MeshType meshType =
-												ModelMesh_GetObjectTypeMeshType(objectTypeIndex, m);
+									for (m = 0; m < meshCount; ++m) {
+										MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, m);
 
-											// Falcon bridge fold (no completion accounting).
-											if (meshType == MESH_Bridge && objectType == 4 &&
-												(g_curCraft->sFoilState & 1)) {
-												uint8_t mr = g_curCraft->meshRotation[m];
-												if (g_curCraft->sFoilState & 2) {
-													if (mr < 0x40) {
-														g_curCraft->meshRotation[m] = (uint8_t)(mr + 2);
-													}
-												} else if (mr > 0) {
-													g_curCraft->meshRotation[m] = (uint8_t)(mr - 2);
-													if (g_curCraft->meshRotation[m] > 0x80) {
-														g_curCraft->meshRotation[m] = 0;
-													}
+										// Falcon bridge fold (no completion accounting).
+										if (meshType == MESH_Bridge && objectType == 4 &&
+											(g_curCraft->sFoilState & 1)) {
+											if (g_curCraft->sFoilState & 2) {
+												if (g_curCraft->meshRotation[m] < 0x40) {
+													g_curCraft->meshRotation[m] += 2;
+												}
+											} else if (g_curCraft->meshRotation[m] > 0) {
+												g_curCraft->meshRotation[m] -= 2;
+												if (g_curCraft->meshRotation[m] > 0x80) {
+													g_curCraft->meshRotation[m] = 0;
 												}
 											}
-											// Launcher arms (type 12).
-											if (meshType == MESH_Launcher && objectType == 12 &&
-												(g_curCraft->sFoilState & 1)) {
-												uint8_t mr = g_curCraft->meshRotation[m];
-												if (g_curCraft->sFoilState & 2) {
-													if (mr < 0x20) {
-														g_curCraft->meshRotation[m] = (uint8_t)(mr + 1);
-														anyRotated = 1;
-													}
-												} else if (mr > 0) {
-													g_curCraft->meshRotation[m] = (uint8_t)(mr - 1);
+										}
+										// Launcher arms (type 12).
+										if (meshType == MESH_Launcher && objectType == 12 &&
+											(g_curCraft->sFoilState & 1)) {
+											if (g_curCraft->sFoilState & 2) {
+												if (g_curCraft->meshRotation[m] < 0x20) {
+													++g_curCraft->meshRotation[m];
 													anyRotated = 1;
 												}
+											} else if (g_curCraft->meshRotation[m] > 0) {
+												--g_curCraft->meshRotation[m];
+												anyRotated = 1;
 											}
-											// Folding wings / rotary panels.
-											if (meshType == MESH_RotaryWing && (g_curCraft->sFoilState & 1)) {
-												if (g_curCraft->sFoilState & 2) {
-													if ((uint16_t)objectType == 1) {
-														int maxRotation =
-															ModelMesh_GetCenterZ(1, m) < 0 ? 12 : 8;
-														if (g_curCraft->meshRotation[m] < maxRotation) {
-															++g_curCraft->meshRotation[m];
-															anyRotated = 1;
-														}
-													} else if ((uint16_t)objectType == 4) {
-														if (g_curCraft->meshRotation[m] < 0x40u) {
-															g_curCraft->meshRotation[m] += 2;
-															anyRotated = 1;
-														}
-													} else if ((uint16_t)objectType == 50) {
-														if (g_curCraft->meshRotation[m] < 0x60u) {
-															g_curCraft->meshRotation[m] += 2;
-															anyRotated = 1;
-														}
-													} else if ((uint16_t)objectType == 17) {
-														if (g_curCraft->meshRotation[m] < 0x40u) {
-															g_curCraft->meshRotation[m] += 2;
-															anyRotated = 1;
-														}
-													} else if ((uint16_t)objectType == 12) {
-														if (g_curCraft->meshRotation[m] < 0x42u) {
-															g_curCraft->meshRotation[m] += 2;
-															anyRotated = 1;
-														}
+										}
+										// Folding wings / rotary panels.
+										if (meshType == MESH_RotaryWing && (g_curCraft->sFoilState & 1)) {
+											if (g_curCraft->sFoilState & 2) {
+												if (objectType == 1) {
+													uint16_t maxRotation =
+														ModelMesh_GetCenterZ(1, m) < 0 ? 12 : 8;
+													if (g_curCraft->meshRotation[m] < maxRotation) {
+														++g_curCraft->meshRotation[m];
+														anyRotated = 1;
 													}
-												} else {
-													if ((uint16_t)objectType == 1) {
-														if (g_curCraft->meshRotation[m] > 0) {
-															--g_curCraft->meshRotation[m];
-															anyRotated = 1;
-														}
-													} else if ((uint16_t)objectType == 4 ||
-															   (uint16_t)objectType == 50 ||
-															   (uint16_t)objectType == 17 ||
-															   (uint16_t)objectType == 12) {
-														if (g_curCraft->meshRotation[m] > 0) {
-															g_curCraft->meshRotation[m] -= 2;
-															anyRotated = 1;
-														}
+												} else if (objectType == 4) {
+													if (g_curCraft->meshRotation[m] < 0x40u) {
+														g_curCraft->meshRotation[m] += 2;
+														anyRotated = 1;
+													}
+												} else if (objectType == 50) {
+													if (g_curCraft->meshRotation[m] < 0x60u) {
+														g_curCraft->meshRotation[m] += 2;
+														anyRotated = 1;
+													}
+												} else if (objectType == 17) {
+													if (g_curCraft->meshRotation[m] < 0x40u) {
+														g_curCraft->meshRotation[m] += 2;
+														anyRotated = 1;
+													}
+												} else if (objectType == 12) {
+													if (g_curCraft->meshRotation[m] < 0x42u) {
+														g_curCraft->meshRotation[m] += 2;
+														anyRotated = 1;
+													}
+												}
+											} else {
+												if (objectType == 1) {
+													if (g_curCraft->meshRotation[m] > 0) {
+														--g_curCraft->meshRotation[m];
+														anyRotated = 1;
+													}
+												} else if (objectType == 4 || objectType == 50 ||
+														   objectType == 17 || objectType == 12) {
+													if (g_curCraft->meshRotation[m] > 0) {
+														g_curCraft->meshRotation[m] -= 2;
+														anyRotated = 1;
 													}
 												}
 											}
-											++m;
-										} while (--remainingMeshes != 0);
+										}
 									}
 
 									if (g_curCraft->sFoilState & 1) {
 										if (g_curCraft->sFoilState & 2) {
 											if (!anyRotated) {
 												g_curCraft->sFoilState = 2;
-												msg_emitInFlightMessage(
-													MSG_SFOILS_CLOSED,
-													g_objectTable[(uint16_t)objIdx].playerOwnerIdx);
+												msg_emitInFlightMessage(MSG_SFOILS_CLOSED,
+																		g_objectTable[objIdx].playerOwnerIdx);
 											}
 										} else if (!anyRotated) {
 											g_curCraft->sFoilState = 0;
-											msg_emitInFlightMessage(
-												MSG_SFOILS_OPEN,
-												g_objectTable[(uint16_t)objIdx].playerOwnerIdx);
+											msg_emitInFlightMessage(MSG_SFOILS_OPEN,
+																	g_objectTable[objIdx].playerOwnerIdx);
 										}
 									}
 									break;
@@ -1655,7 +1638,7 @@ void FlightObject_UpdateSpecialBehavior(void) {
 					}
 				}
 				++objIdx;
-			} while ((uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd);
+			} while (objIdx < g_activeRegionCraftObjectSlotEnd);
 		}
 	}
 
@@ -1664,473 +1647,484 @@ void FlightObject_UpdateSpecialBehavior(void) {
 		if (regionIdx == g_activeMissionRegionCount - 1) {
 			g_flightGlobalCountdownTimers[2] = 15;
 		}
-		for (objIdx = g_activeRegionObjectSlotStart; (uint16_t)objIdx < g_regionStaticObjectSlotEnd;
-			 ++objIdx) {
-			ModelGenusId genusId;
-			AiController* ai;
-			int doRotate;
-			int meshCount;
-			int m;
-			int remainingMeshes;
-
-			objectType = g_objectTable[(uint16_t)objIdx].objectType;
-			if ((uint16_t)objectType >= 0x178u && (uint16_t)objectType <= 0x195u) {
+		for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_regionStaticObjectSlotEnd; ++objIdx) {
+			objectType = g_objectTable[objIdx].objectType;
+			if (objectType >= 0x178 && objectType <= 0x195) {
 				continue;
 			}
 			// Slowly tumble loose crew/pilot objects (object types 223..228).
-			if ((uint16_t)objectType >= 0xDFu && (uint16_t)objectType <= 0xE4u) {
-				g_objectTable[(uint16_t)objIdx].roll +=
-					(Q16Angle)((15u * ((objIdx - g_regionStaticObjectSlotEnd) >> 4)) >> 4);
-				g_objectTable[(uint16_t)objIdx].pitch +=
-					(Q16Angle)((15u * ((objIdx - g_regionStaticObjectSlotEnd) >> 3)) >> 5);
-				g_objectTable[(uint16_t)objIdx].yaw +=
-					(Q16Angle)((60u - 15u * ((objIdx - g_regionStaticObjectSlotEnd) >> 4)) >> 4);
+			if (objectType >= 0xDF && objectType <= 0xE4) {
+				g_objectTable[objIdx].roll +=
+					(Q16Angle)((15 * ((objIdx - g_regionStaticObjectSlotEnd) >> 4)) >> 4);
+				g_objectTable[objIdx].pitch +=
+					(Q16Angle)((15 * ((objIdx - g_regionStaticObjectSlotEnd) >> 3)) >> 5);
+				g_objectTable[objIdx].yaw +=
+					(Q16Angle)((60 - 15 * ((objIdx - g_regionStaticObjectSlotEnd) >> 4)) >> 4);
 			}
 
-			if (g_objectTable[(uint16_t)objIdx].mobj == NULL) {
-				if (objectType != 0 && g_objectTypes[objectType].texLevels != NULL) {
-					uint16_t frame;
-					ObjectTypeInfo* modelInfo;
+			if (g_objectTable[objIdx].mobj != NULL) {
+				if (objectType != 0) {
+					CraftData* craft = g_objectTable[objIdx].mobj->pCraft;
 
-					frame = g_objectTable[(uint16_t)objIdx].typeSpecificByte[0];
-					g_flightObjectAnimFrameScratch = frame;
-					modelInfo = &g_objectTypes[g_objectTable[(uint16_t)objIdx].objectType];
-					if (g_flightObjectAnimFrameScratch != 0 && modelInfo->texLevels != NULL) {
-						if (g_flightObjectAnimFrameScratch == 0xffffu) {
-							frame = 0;
-						}
-						g_flightObjectAnimFrameScratch = (uint16_t)(frame + 1u);
-						if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
-							if ((modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0) {
-								g_flightObjectAnimFrameScratch = 1;
-							} else {
-								g_flightObjectAnimFrameScratch = 0;
-								g_objectTable[(uint16_t)objIdx].objectType = OBJ_None;
-								if (objIdx >= g_activeRegionObjectSlotStart &&
-									objIdx < g_activeRegionCraftObjectSlotEnd &&
-									g_objectTable[(uint16_t)objIdx].mobj != NULL &&
-									g_objectTable[(uint16_t)objIdx].mobj->pCraft != NULL) {
-									Craft_ClearEffectiveAiObjectLink(
-										g_objectTable[(uint16_t)objIdx].mobj->pCraft);
-								}
+					switch (g_objectTable[objIdx].genusId) {
+						case GENUS_Fighter:
+						case GENUS_Transport:
+						case GENUS_Utility:
+						case GENUS_Freighter:
+						case GENUS_Starship:
+						case GENUS_Platform:
+						case GENUS_Container:
+						case GENUS_PilotDroid:
+						case GENUS_WeaponEmplacement: {
+							uint16_t meshCount = (uint16_t)ModelMesh_GetObjectTypeMeshCount(objectType);
+							int doRotate;
+							int planId;
+							uint16_t m;
+
+							g_curCraft = g_objectTable[objIdx].mobj->pCraft;
+							planId = pai_GetEffectiveAIController(g_curCraft)->pendingPlanId;
+							doRotate = 0;
+							if (g_curCraft->workingSubsystems != 0 &&
+								strcmp(g_planTable[planId].name, "nullpln") != 0 &&
+								strcmp(g_planTable[planId].name, "stationaryldrpln") != 0 &&
+								strcmp(g_planTable[planId].name, "stationaryflwpln") != 0 &&
+								g_objectTable[objIdx].playerOwnerIdx == -1) {
+								doRotate = 1;
 							}
-						}
-					}
-					g_objectTable[(uint16_t)objIdx].typeSpecificByte[0] =
-						(uint8_t)g_flightObjectAnimFrameScratch;
-				}
-				continue;
-			}
-			if (objectType == 0) {
-				continue;
-			}
-			genusId = g_objectTable[(uint16_t)objIdx].genusId;
 
-			switch (genusId) {
-				case GENUS_Fighter:
-				case GENUS_Transport:
-				case GENUS_Utility:
-				case GENUS_Freighter:
-				case GENUS_Starship:
-				case GENUS_Platform:
-				case GENUS_Container:
-				case GENUS_PilotDroid:
-				case GENUS_WeaponEmplacement:
-					break;
-				case GENUS_Debris:
-				case GENUS_Explosion:
-					if (objectType != OBJ_NoAsset_222) {
-						uint16_t frame;
-						ObjectTypeInfo* modelInfo;
-
-						frame = g_objectTable[(uint16_t)objIdx].typeSpecificByte[0];
-						g_flightObjectAnimFrameScratch = frame;
-						modelInfo = &g_objectTypes[g_objectTable[(uint16_t)objIdx].objectType];
-						if (g_flightObjectAnimFrameScratch != 0 && modelInfo->texLevels != NULL) {
-							if (g_flightObjectAnimFrameScratch == 0xffffu) {
-								frame = 0;
-							}
-							g_flightObjectAnimFrameScratch = (uint16_t)(frame + 1u);
-							if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
-								if ((modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0) {
-									g_flightObjectAnimFrameScratch = 1;
-								}
-#ifdef XWA_MODERN
-								else if (genusId == GENUS_Explosion &&
-										 XwaEffectRecords_EndsByLifetime((uint16_t)objIdx)) {
-									/* Its effect's lifetime ends it (Object_UpdateLifetimeAndMovement). Until
-									   then the classic renderer shows the last image. */
-									g_flightObjectAnimFrameScratch = modelInfo->frameCount;
-								}
-#endif
-								else {
-									g_flightObjectAnimFrameScratch = 0;
-									g_objectTable[(uint16_t)objIdx].objectType = OBJ_None;
-									if (objIdx >= g_activeRegionObjectSlotStart &&
-										objIdx < g_activeRegionCraftObjectSlotEnd &&
-										g_objectTable[(uint16_t)objIdx].mobj != NULL &&
-										g_objectTable[(uint16_t)objIdx].mobj->pCraft != NULL) {
-										Craft_ClearEffectiveAiObjectLink(
-											g_objectTable[(uint16_t)objIdx].mobj->pCraft);
+							// Damaged craft eject crew/escape pods over time.
+							if (g_objectTable[objIdx].mobj->ejectionSpawnCount > 0) {
+								if (g_curCraft->craftState == CRAFT_STATE_DYING &&
+									objectType != OBJ_NoAsset_222 && !ModelMesh_HasFuselage(objectType) &&
+									g_objectTable[objIdx].genusId != 0) {
+									if (GameRand() < 0x800) {
+										FlightObject_SpawnEscapePodOrPilot(objIdx);
+										--g_objectTable[objIdx].mobj->ejectionSpawnCount;
 									}
+								} else if (g_curCraft->systemHitFlag && GameRand() < 0x800) {
+									FlightObject_SpawnEscapePodOrPilot(objIdx);
+									--g_objectTable[objIdx].mobj->ejectionSpawnCount;
 								}
 							}
-						}
-						g_objectTable[(uint16_t)objIdx].typeSpecificByte[0] =
-							(uint8_t)g_flightObjectAnimFrameScratch;
-					} else {
-						g_objectTable[(uint16_t)objIdx].typeSpecificByte[1] = 1;
-						if ((uint16_t)GameRand() < 0x800u) {
-							Object_SpawnEffectFragment((uint16_t)objIdx);
-						}
-					}
-					continue;
-				default:
-					continue;
-			}
 
-			// --- craft genus block ---
-			objectTypeIndex = (uint16_t)objectType;
-			meshCount = ModelMesh_GetObjectTypeMeshCount(objectTypeIndex);
-			g_curCraft = g_objectTable[(uint16_t)objIdx].mobj->pCraft;
-			ai = pai_GetEffectiveAIController(g_curCraft);
-			doRotate = 0;
-			if (g_curCraft->workingSubsystems != 0) {
-				const char* planName = g_planTable[ai->pendingPlanId].name;
-				if (strcmp(planName, "nullpln") != 0 && strcmp(planName, "stationaryldrpln") != 0 &&
-					strcmp(planName, "stationaryflwpln") != 0) {
-					if (g_objectTable[(uint16_t)objIdx].playerOwnerIdx == -1) {
-						doRotate = 1;
-					}
-				}
-			}
+							// Idle-spin or aim rotary gun turrets at their targets.
+							if (doRotate) {
+								int slot;
 
-			// Damaged craft eject crew/escape pods over time.
-			if (g_objectTable[(uint16_t)objIdx].mobj->ejectionSpawnCount != 0) {
-				if (g_curCraft->craftState != CRAFT_STATE_DYING || objectType == OBJ_NoAsset_222 ||
-					ModelMesh_HasFuselage(objectTypeIndex) || g_objectTable[(uint16_t)objIdx].genusId == 0) {
-					if (g_curCraft->systemHitFlag && (uint16_t)GameRand() < 0x800u) {
-						FlightObject_SpawnEscapePodOrPilot((uint16_t)objIdx);
-						--g_objectTable[(uint16_t)objIdx].mobj->ejectionSpawnCount;
-					}
-				} else if ((uint16_t)GameRand() < 0x800u) {
-					FlightObject_SpawnEscapePodOrPilot((uint16_t)objIdx);
-					--g_objectTable[(uint16_t)objIdx].mobj->ejectionSpawnCount;
-				}
-			}
+								for (slot = 0; slot < g_curCraft->laserSlotCount; ++slot) {
+									if (g_curCraft->warheadData[slot].weaponType >= 4) {
+										uint16_t meshIdx = g_modelDefs[g_curCraft->modelDefIndex]
+															   .weaponHardpoints[slot]
+															   .meshIdx;
 
-			// Idle-spin or aim rotary gun turrets at their targets.
-			if (doRotate && g_curCraft->laserSlotCount) {
-				int slot;
-				for (slot = 0; slot < g_curCraft->laserSlotCount; ++slot) {
-					int meshIdx;
+										if (g_curCraft->componentHp[meshIdx] != 0 &&
+											ModelMesh_GetObjectTypeMeshType(objectType, meshIdx) ==
+												MESH_RotaryGunTurret) {
+											if ((uint16_t)g_curCraft->warheadData[slot].turretTargetObjIdx !=
+												0xFFFF) {
+												OptRotationScale* rs =
+													ModelMesh_GetRotScaleData(objectType, meshIdx);
+												ObjectRecord* turretObject = &g_objectTable[objIdx];
+												int side, fwd, up, dirProj, upProj;
 
-					if (g_curCraft->warheadData[slot].weaponType < 4u) {
-						continue;
-					}
-					meshIdx = g_modelDefs[g_curCraft->modelDefIndex].weaponHardpoints[slot].meshIdx;
-					if (!g_curCraft->componentHp[meshIdx] ||
-						ModelMesh_GetObjectTypeMeshType(objectTypeIndex, meshIdx) != MESH_RotaryGunTurret) {
-						continue;
-					}
-					if (g_curCraft->warheadData[slot].turretTargetObjIdx == -1) {
-						uint8_t mr;
-
-#ifdef XWA_MODERN
-						if (XwaMissionSettings_NoTurretIdleSpin()) {
-							continue;
-						}
-#endif
-						mr = g_curCraft->meshRotation[meshIdx];
-						g_curCraft->meshRotation[meshIdx] = (mr & 1) ? (uint8_t)(mr + 4) : (uint8_t)(mr - 4);
-						if ((uint16_t)GameRand() < 0x600u) {
-							g_curCraft->meshRotation[meshIdx] ^= 1u;
-						}
-					} else {
-						OptRotationScale* rs = ModelMesh_GetRotScaleData(objectTypeIndex, meshIdx);
-						ObjectRecord* to = &g_objectTable[objIdx];
-						MobileObject* tm;
-						int side, fwd, up, rotationProj, dirProj, upProj;
-
-						Mission_ResolveObjectOrMissionPointWorldLoc(
-							(uint16_t)g_curCraft->warheadData[slot].turretTargetObjIdx, 0, 0, 0);
-						worldlocx -= to->world_x;
-						worldlocy -= to->world_y;
-						worldlocz -= to->world_z;
-						if (to->mobj->orientMatrixDirty) {
-							FVIEW_calcrotatemove(to->pitch, to->yaw, to);
-							FVIEW_calcrotateorient(to->roll, to->angleD, to);
-						}
-						tm = to->mobj;
-						side = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedSideX, tm->cachedSideY,
-											tm->cachedSideZ);
-						fwd = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedFwdX, tm->cachedFwdY,
-										   tm->cachedFwdZ);
-						up = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, tm->cachedUpX, tm->cachedUpY,
-										  tm->cachedUpZ);
-						worldlocx = side - (int)rs->pivot.x;
-						worldlocy = -(fwd + (int)rs->pivot.y);
-						worldlocz = up - (int)rs->pivot.z;
-						rotationProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->rotationAxis.x,
+												Mission_ResolveObjectOrMissionPointWorldLoc(
+													(uint16_t)g_curCraft->warheadData[slot]
+														.turretTargetObjIdx,
+													0, 0, 0);
+												worldlocx -= turretObject->world_x;
+												worldlocy -= turretObject->world_y;
+												worldlocz -= turretObject->world_z;
+												if (turretObject->mobj->orientMatrixDirty) {
+													FVIEW_calcrotatemove(turretObject->pitch,
+																		 turretObject->yaw, turretObject);
+													FVIEW_calcrotateorient(turretObject->roll,
+																		   turretObject->angleD,
+																		   turretObject);
+												}
+												side = Math_Dot3Q15(worldlocx, worldlocy, worldlocz,
+																	turretObject->mobj->cachedSideX,
+																	turretObject->mobj->cachedSideY,
+																	turretObject->mobj->cachedSideZ);
+												fwd = Math_Dot3Q15(worldlocx, worldlocy, worldlocz,
+																   turretObject->mobj->cachedFwdX,
+																   turretObject->mobj->cachedFwdY,
+																   turretObject->mobj->cachedFwdZ);
+												up = Math_Dot3Q15(worldlocx, worldlocy, worldlocz,
+																  turretObject->mobj->cachedUpX,
+																  turretObject->mobj->cachedUpY,
+																  turretObject->mobj->cachedUpZ);
+												worldlocx = side - (int)rs->pivot.x;
+												worldlocy = -(fwd + (int)rs->pivot.y);
+												worldlocz = up - (int)rs->pivot.z;
+												dirProj = Math_Dot3Q15(
+													worldlocx, worldlocy, worldlocz, (int)rs->rotationAxis.x,
 													(int)rs->rotationAxis.y, (int)rs->rotationAxis.z);
-						dirProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->directionAxis.x,
-											   (int)rs->directionAxis.y, (int)rs->directionAxis.z);
-						upProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz, (int)rs->upAxis.x,
-											  (int)rs->upAxis.y, (int)rs->upAxis.z);
-						(void)rotationProj;
-						g_curCraft->meshRotation[meshIdx] = (uint8_t)(trig2_arctan(upProj, dirProj) >> 8);
-					}
-				}
-			}
-
-			// Per-mesh: animated textures, hull-damage effects, crew/gun mesh idle spin.
-			remainingMeshes = meshCount;
-			for (m = 0; remainingMeshes != 0; ++m, --remainingMeshes) {
-				MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectTypeIndex, m);
-
-				if (meshType == 3) {
-					// Animated-texture mesh: advance the frame stored in componentState[49],
-					// temporarily reusing OBJ_AnimationTextureGroup2008's model info.
-					// Modern port: XWA_CRAFT_ANIM_FRAME keeps the frame in its
-					// own field, because a model with 50 or more meshes uses
-					// componentState[49] for a mesh.
-					ObjectTypeId savedType = g_objectTable[(uint16_t)objIdx].objectType;
-					uint16_t frame = XWA_CRAFT_ANIM_FRAME(g_curCraft);
-
-					g_flightObjectAnimFrameScratch = frame;
-					g_objectTable[(uint16_t)objIdx].objectType = OBJ_AnimationTextureGroup2008;
-					if (frame != 0 &&
-						g_objectTypes[g_objectTable[(uint16_t)objIdx].objectType].texLevels != NULL) {
-						ObjectTypeInfo* mi = &g_objectTypes[g_objectTable[(uint16_t)objIdx].objectType];
-						g_flightObjectAnimFrameScratch = (uint16_t)(frame + 1u);
-						if (g_flightObjectAnimFrameScratch > mi->frameCount) {
-							if ((mi->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) != 0) {
-								g_flightObjectAnimFrameScratch = 1;
-							} else {
-								g_flightObjectAnimFrameScratch = 0;
-								g_objectTable[(uint16_t)objIdx].objectType = OBJ_None;
-								if (objIdx >= g_activeRegionObjectSlotStart &&
-									objIdx < g_activeRegionCraftObjectSlotEnd) {
-									CraftData* c2 = g_objectTable[(uint16_t)objIdx].mobj->pCraft;
-									if (c2 != NULL) {
-										Craft_ClearEffectiveAiObjectLink(c2);
+												dirProj = Math_Dot3Q15(
+													worldlocx, worldlocy, worldlocz, (int)rs->directionAxis.x,
+													(int)rs->directionAxis.y, (int)rs->directionAxis.z);
+												upProj = Math_Dot3Q15(worldlocx, worldlocy, worldlocz,
+																	  (int)rs->upAxis.x, (int)rs->upAxis.y,
+																	  (int)rs->upAxis.z);
+												g_curCraft->meshRotation[meshIdx] =
+													(uint8_t)((uint16_t)trig2_arctan(upProj, dirProj) >> 8);
+											} else {
+#ifdef XWA_MODERN
+												if (XwaMissionSettings_NoTurretIdleSpin()) {
+													continue;
+												}
+#endif
+												if (g_curCraft->meshRotation[meshIdx] & 1) {
+													g_curCraft->meshRotation[meshIdx] += 4;
+												} else {
+													g_curCraft->meshRotation[meshIdx] -= 4;
+												}
+												if (GameRand() < 0x600) {
+													g_curCraft->meshRotation[meshIdx] ^= 1;
+												}
+											}
+										}
 									}
 								}
 							}
-						}
-					}
-					g_objectTable[(uint16_t)objIdx].objectType = savedType;
-					XWA_CRAFT_ANIM_FRAME(g_curCraft) = (uint8_t)g_flightObjectAnimFrameScratch;
-				}
 
-				// Cosmetic hull breakup effects on a dying craft.
-				if (g_curCraft->craftState == CRAFT_STATE_DYING) {
-					if (objectType != OBJ_NoAsset_222) {
-						if (ModelMesh_HasFuselage(objectTypeIndex) ||
-							g_objectTable[(uint16_t)objIdx].genusId == 0) {
-							if ((uint16_t)GameRand() < 0x1800u) {
-								Object_SpawnEffectFragment((uint16_t)objIdx);
-							}
-							if (g_objectTable[(uint16_t)objIdx].mobj->ejectionSpawnCount) {
-								FlightObject_SpawnEscapePodOrPilot((uint16_t)objIdx);
-								--g_objectTable[(uint16_t)objIdx].mobj->ejectionSpawnCount;
-							}
-						} else if (g_objectTable[(uint16_t)objIdx].mobj->pCraft->componentState[m] != 4) {
-							if (m % 3 == 0) {
-								Craft_SpawnMainHullExplosionEffects((uint16_t)objIdx, 0);
-							}
-						}
-					}
-				}
+							// Per-mesh: animated textures, hull-damage effects, crew/gun mesh idle spin.
+							for (m = 0; m < meshCount; ++m) {
+								MeshType meshType = ModelMesh_GetObjectTypeMeshType(objectType, m);
 
-				// Gun/crew mesh idle spin.
-				if (doRotate) {
-					if (meshType == 11 || meshType == 23 || meshType == 12 || meshType == 24 ||
-						meshType == 13 || meshType == 25) {
-						uint8_t mr = g_curCraft->meshRotation[m];
-						g_curCraft->meshRotation[m] = (mr & 1) ? (uint8_t)(mr + 4) : (uint8_t)(mr - 4);
-						if ((uint16_t)GameRand() < 0x200u) {
-							g_curCraft->meshRotation[m] ^= 1u;
-						}
-					}
-				}
-			}
+								if (meshType == MESH_Fuselage) {
+									// Animated-texture mesh: advance the frame stored in componentState[49],
+									// temporarily reusing OBJ_AnimationTextureGroup2008's model info.
+									// Modern port: XWA_CRAFT_ANIM_FRAME keeps the frame in its
+									// own field, because a model with 50 or more meshes uses
+									// componentState[49] for a mesh.
+									ObjectTypeInfo* modelInfo;
+									uint16_t frame;
 
-			// Chaff cloud particles while chaff is active.
-			if (g_curCraft->craftState == CRAFT_STATE_NORMAL && g_curCraft->cmTypeId == 1 &&
-				g_curCraft->chaffActiveTimer) {
+									g_flightObjectAnimFrameScratch = XWA_CRAFT_ANIM_FRAME(craft);
+									g_objectTable[objIdx].objectType = OBJ_AnimationTextureGroup2008;
+									animObjIdx = objIdx;
+									modelInfo = &g_objectTypes[g_objectTable[animObjIdx].objectType];
+									if (g_flightObjectAnimFrameScratch != 0 && modelInfo->texLevels != NULL) {
+										if (g_flightObjectAnimFrameScratch == -1) {
+											g_flightObjectAnimFrameScratch = 0;
+										}
+										++g_flightObjectAnimFrameScratch;
+										if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
+											if (modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) {
+												g_flightObjectAnimFrameScratch = 1;
+											} else {
+												g_flightObjectAnimFrameScratch = 0;
+												g_objectTable[animObjIdx].objectType = OBJ_None;
+												if (animObjIdx >= g_activeRegionObjectSlotStart &&
+													animObjIdx < g_activeRegionCraftObjectSlotEnd &&
+													g_objectTable[animObjIdx].mobj->pCraft != NULL) {
+													Craft_ClearEffectiveAiObjectLink(
+														g_objectTable[animObjIdx].mobj->pCraft);
+												}
+											}
+										}
+									}
+									g_objectTable[objIdx].objectType = objectType;
+									XWA_CRAFT_ANIM_FRAME(craft) = (uint8_t)g_flightObjectAnimFrameScratch;
+								}
+
+								// Cosmetic hull breakup effects on a dying craft.
+								if (g_curCraft->craftState == CRAFT_STATE_DYING &&
+									objectType != OBJ_NoAsset_222) {
+									if (!ModelMesh_HasFuselage(objectType) &&
+										g_objectTable[objIdx].genusId != 0) {
+										if (g_objectTable[objIdx].mobj->pCraft->componentState[m] != 4 &&
+											m % 3 == 0) {
+											Craft_SpawnMainHullExplosionEffects(objIdx, 0);
+										}
+									} else {
+										if (GameRand() < 0x1800) {
+											Object_SpawnEffectFragment(objIdx);
+										}
+										if (g_objectTable[objIdx].mobj->ejectionSpawnCount > 0) {
+											FlightObject_SpawnEscapePodOrPilot(objIdx);
+											--g_objectTable[objIdx].mobj->ejectionSpawnCount;
+										}
+									}
+								}
+
+								// Gun/crew mesh idle spin.
+								if (doRotate && (meshType == 11 || meshType == 23 || meshType == 12 ||
+												 meshType == 24 || meshType == 13 || meshType == 25)) {
+									if (g_curCraft->meshRotation[m] & 1) {
+										g_curCraft->meshRotation[m] += 4;
+									} else {
+										g_curCraft->meshRotation[m] -= 4;
+									}
+									if (GameRand() < 0x200) {
+										g_curCraft->meshRotation[m] ^= 1;
+									}
+								}
+							}
+
+							// Chaff cloud particles while chaff is active.
+							if (g_curCraft->craftState == CRAFT_STATE_NORMAL && g_curCraft->cmTypeId == 1 &&
+								g_curCraft->chaffActiveTimer != 0) {
 #ifdef XWA_MODERN
-				/* The craft's chaff state, before the classic code tests whether it was drawn. */
-				XwaEffectRecords_DropChaff((uint16_t)objIdx);
+								/* The craft's chaff state, before the classic code tests whether it was
+								 * drawn. */
+								XwaEffectRecords_DropChaff(objIdx);
 #endif
-				if (g_useHardware3D && g_objRenderState[(uint16_t)objIdx].drawnThisFrame) {
-					if ((g_gameTime & 0xFFF) != 0) {
-						Vec3f localOffset;
-						Vec3f direction = { 0.0f, 1.0f, 0.0f };
-						int minY = -ModelBounds_GetMinY(objectTypeIndex);
-						int sizeX = ModelBounds_GetSizeX(objectTypeIndex);
-						int sizeZ = ModelBounds_GetSizeZ(objectTypeIndex);
+								if (g_useHardware3D && g_objRenderState[objIdx].drawnThisFrame) {
+									if (g_gameTime & 0xFFF) {
+										Vec3f localOffset;
+										Vec3f direction = { 0.0f, 1.0f, 0.0f };
+										int minY = -ModelBounds_GetMinY(objectType);
+										int sizeX = ModelBounds_GetSizeX(objectType);
+										int sizeZ = ModelBounds_GetSizeZ(objectType);
 
-						localOffset.x = (float)(Particle_RandSignedUnitFloat() * (double)sizeX);
-						localOffset.y = (float)((double)minY * 1.25);
-						localOffset.z = (float)(Particle_RandSignedUnitFloat() * (double)sizeZ);
-						Particle_AttachEffectToObject(10, (uint16_t)objIdx, &localOffset, &direction);
-					}
-				} else {
-					Object_SpawnLocalEffectFragment((uint16_t)objIdx);
-					Object_SpawnLocalEffectFragment((uint16_t)objIdx);
-					Object_SpawnLocalEffectFragment((uint16_t)objIdx);
-				}
-			}
+										localOffset.x = Particle_RandSignedUnitFloat() * sizeX;
+										localOffset.y = (float)(minY * 1.25f);
+										localOffset.z = Particle_RandSignedUnitFloat() * sizeZ;
+										Particle_AttachEffectToObject(10, objIdx, &localOffset, &direction);
+									}
+								} else {
+									Object_SpawnLocalEffectFragment(objIdx);
+									Object_SpawnLocalEffectFragment(objIdx);
+									Object_SpawnLocalEffectFragment(objIdx);
+								}
+							}
 
 #ifdef XWA_MODERN
-			/* A model with crew.always_animate animates its crew on every
-			   object, in every view. Pilots keep their own call below. */
-			if ((g_objectTable[(uint16_t)objIdx].playerOwnerIdx != -1 && g_flightPlayerCount == 1 &&
-				 g_players[g_localPlayer].viewState.externalCameraActive) ||
-				(objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
-				 XwaArticulation_CrewAlwaysAnimates(objIdx))) {
+							/* A model with crew.always_animate animates its crew on every
+							   object, in every view. Pilots keep their own call below. */
+							if ((g_objectTable[objIdx].playerOwnerIdx != -1 && g_flightPlayerCount == 1 &&
+								 g_players[g_localPlayer].viewState.externalCameraActive) ||
+								(objectType != OBJ_RebelPilot && objectType != OBJ_ImperialPilot &&
+								 XwaArticulation_CrewAlwaysAnimates(objIdx))) {
 #else
-			if (g_objectTable[(uint16_t)objIdx].playerOwnerIdx != -1 && g_flightPlayerCount == 1 &&
-				g_players[g_localPlayer].viewState.externalCameraActive) {
+							if (g_objectTable[objIdx].playerOwnerIdx != -1 && g_flightPlayerCount == 1 &&
+								g_players[g_localPlayer].viewState.externalCameraActive) {
 #endif
-				FlightObject_AnimateCrewMeshRotations((uint16_t)objIdx, 0);
-			}
-			if (objectType == OBJ_RebelPilot || objectType == OBJ_ImperialPilot) {
-				FlightObject_AnimateCrewMeshRotations((uint16_t)objIdx, 0);
+								FlightObject_AnimateCrewMeshRotations(objIdx, 0);
+							}
+							if (objectType == OBJ_RebelPilot || objectType == OBJ_ImperialPilot) {
+								FlightObject_AnimateCrewMeshRotations(objIdx, 0);
+							}
+							break;
+						}
+						case GENUS_Debris:
+						case GENUS_Explosion:
+							if (objectType == OBJ_NoAsset_222) {
+								g_objectTable[objIdx].typeSpecificByte[1] = 1;
+								if (GameRand() < 0x800) {
+									Object_SpawnEffectFragment(objIdx);
+								}
+							} else {
+								ObjectTypeInfo* modelInfo;
+								uint16_t frame;
+
+								frame = g_objectTable[objIdx].typeSpecificByte[0];
+								g_flightObjectAnimFrameScratch = frame;
+								animObjIdx = objIdx;
+								modelInfo = &g_objectTypes[g_objectTable[animObjIdx].objectType];
+								if (frame != 0 && modelInfo->texLevels != NULL) {
+									if (frame == -1) {
+										frame = 0;
+									}
+									g_flightObjectAnimFrameScratch = frame + 1;
+									if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
+										if (modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) {
+											g_flightObjectAnimFrameScratch = 1;
+										}
+#ifdef XWA_MODERN
+										else if (g_objectTable[objIdx].genusId == GENUS_Explosion &&
+												 XwaEffectRecords_EndsByLifetime(objIdx)) {
+											/* Its effect's lifetime ends it
+											   (Object_UpdateLifetimeAndMovement). Until then the classic
+											   renderer shows the last image. */
+											g_flightObjectAnimFrameScratch = modelInfo->frameCount;
+										}
+#endif
+										else {
+											g_flightObjectAnimFrameScratch = 0;
+											g_objectTable[animObjIdx].objectType = OBJ_None;
+											if (animObjIdx >= g_activeRegionObjectSlotStart &&
+												animObjIdx < g_activeRegionCraftObjectSlotEnd &&
+												g_objectTable[animObjIdx].mobj->pCraft != NULL) {
+												Craft_ClearEffectiveAiObjectLink(
+													g_objectTable[animObjIdx].mobj->pCraft);
+											}
+										}
+									}
+								}
+								g_objectTable[objIdx].typeSpecificByte[0] =
+									(uint8_t)g_flightObjectAnimFrameScratch;
+							}
+							break;
+						default:
+							break;
+					}
+				}
+			} else if (objectType != 0 && g_objectTypes[objectType].texLevels != NULL) {
+				ObjectTypeInfo* modelInfo;
+				uint16_t frame;
+
+				frame = g_objectTable[objIdx].typeSpecificByte[0];
+				g_flightObjectAnimFrameScratch = frame;
+				animObjIdx = objIdx;
+				modelInfo = &g_objectTypes[g_objectTable[animObjIdx].objectType];
+				if (frame != 0 && modelInfo->texLevels != NULL) {
+					if (frame == -1) {
+						frame = 0;
+					}
+					g_flightObjectAnimFrameScratch = frame + 1;
+					if (g_flightObjectAnimFrameScratch > modelInfo->frameCount) {
+						if (modelInfo->flags & OBJECT_TYPE_FLAG_ANIMATION_LOOPS) {
+							g_flightObjectAnimFrameScratch = 1;
+						} else {
+							g_flightObjectAnimFrameScratch = 0;
+							g_objectTable[animObjIdx].objectType = OBJ_None;
+							if (animObjIdx >= g_activeRegionObjectSlotStart &&
+								animObjIdx < g_activeRegionCraftObjectSlotEnd &&
+#ifdef XWA_MODERN
+								g_objectTable[animObjIdx].mobj != NULL &&
+#endif
+								g_objectTable[animObjIdx].mobj->pCraft != NULL) {
+								Craft_ClearEffectiveAiObjectLink(g_objectTable[animObjIdx].mobj->pCraft);
+							}
+						}
+					}
+				}
+				g_objectTable[objIdx].typeSpecificByte[0] = (uint8_t)g_flightObjectAnimFrameScratch;
 			}
 		}
 	}
 
 	// ---- Phase 3: Death Star superlaser sequencing ----
 	if (g_deathStarSuperlaserRegions[regionIdx].enabled) {
-		if (!g_deathStarSuperlaserRegions[regionIdx].shotActive) {
-			int shotStartGameTime = g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime;
-
-			if (g_deathStarSuperlaserRegions[regionIdx].alternateDelayPhase) {
-				if (g_gameTime - shotStartGameTime >
-					g_deathStarSuperlaserRegions[regionIdx].repeatShotDelayTicks) {
-					DeathStar_SelectSuperlaserTarget(0xFFFFu);
-					g_deathStarSuperlaserRegions[regionIdx].shotActive = 1;
-					g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime = g_gameTime;
-					g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
-				}
-			} else if (g_gameTime - shotStartGameTime >
-					   g_deathStarSuperlaserRegions[regionIdx].firstShotDelayTicks) {
-				DeathStar_SelectSuperlaserTarget(0xFFFFu);
-				g_deathStarSuperlaserRegions[regionIdx].shotActive = 1;
-				g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime = g_gameTime;
-				g_deathStarSuperlaserRegions[regionIdx].alternateDelayPhase = 1;
-				g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
-			}
-			return;
-		}
-
-		{
+		if (g_deathStarSuperlaserRegions[regionIdx].shotActive) {
 			int elapsed = g_gameTime - g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime;
 			int warmupTicks = g_deathStarSuperlaserRegions[regionIdx].warmupTicks;
 
-			if (elapsed < warmupTicks) {
-				// Warm-up: ramp the beam emitter sprite frame.
-				double t = (double)elapsed / (double)warmupTicks;
-				uint16_t frameCount = g_objectTypes[488].frameCount;
-
-				if (t >= 0.5) {
-					WorldRectRecord* spr = g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect;
-					spr->frame =
-						(spr->frame == frameCount - 1) ? (uint8_t)frameCount : (uint8_t)(frameCount - 1);
-				} else {
-					int span = (uint16_t)(frameCount - 2);
-					g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame =
-						(uint8_t)((int64_t)((t + t) * (double)span) + 1);
+			if (elapsed >= warmupTicks) {
+				if (!g_deathStarSuperlaserRegions[regionIdx].beamLightActive) {
+					DeathStar_FireSuperlaser();
 				}
-				return;
-			}
+				if (elapsed > g_deathStarSuperlaserRegions[regionIdx].warmupTicks +
+								  g_deathStarSuperlaserRegions[regionIdx].holdTicks +
+								  g_deathStarSuperlaserRegions[regionIdx].travelTicks) {
+					g_deathStarSuperlaserRegions[regionIdx].shotActive = 0;
+					g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
+					collide_damagecraft(g_deathStarSuperlaserRegions[regionIdx].targetObjIdx, 0xFFFF,
+										g_deathStarSuperlaserRegions[regionIdx].laserObjIdx, 0, 0);
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].objectType = OBJ_None;
+				}
 
-			if (!g_deathStarSuperlaserRegions[regionIdx].beamLightActive) {
-				DeathStar_FireSuperlaser();
-			}
-			if (elapsed > g_deathStarSuperlaserRegions[regionIdx].warmupTicks +
-							  g_deathStarSuperlaserRegions[regionIdx].travelTicks +
-							  g_deathStarSuperlaserRegions[regionIdx].holdTicks) {
-				g_deathStarSuperlaserRegions[regionIdx].shotActive = 0;
-				g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
-				collide_damagecraft(g_deathStarSuperlaserRegions[regionIdx].targetObjIdx, 0xFFFFu,
-									g_deathStarSuperlaserRegions[regionIdx].laserObjIdx, 0, 0);
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].objectType = OBJ_None;
-			}
-
-			{
-				int afterWarmup = elapsed - g_deathStarSuperlaserRegions[regionIdx].warmupTicks;
-				if (afterWarmup >= g_deathStarSuperlaserRegions[regionIdx].holdTicks) {
-					// Travel: drive the laser object from beam start toward the target.
-					int travel = afterWarmup - g_deathStarSuperlaserRegions[regionIdx].holdTicks;
-					double frac =
-						(double)travel / (double)g_deathStarSuperlaserRegions[regionIdx].travelTicks;
-					double dx =
-						(double)g_objectTable[(uint16_t)g_deathStarSuperlaserRegions[regionIdx].targetObjIdx]
-							.world_x -
-						(double)g_deathStarSuperlaserRegions[regionIdx].beamStartX;
-					float dy = (float)((double)g_objectTable[(uint16_t)g_deathStarSuperlaserRegions[regionIdx]
-																 .targetObjIdx]
-										   .world_y -
-									   (double)g_deathStarSuperlaserRegions[regionIdx].beamStartY);
-					float dz = (float)((double)g_objectTable[(uint16_t)g_deathStarSuperlaserRegions[regionIdx]
-																 .targetObjIdx]
-										   .world_z -
-									   (double)g_deathStarSuperlaserRegions[regionIdx].beamStartZ);
-					double dist = sqrt(dx * dx + (double)(dy * dy) + (double)(dz * dz));
-					double inv = 1.0 / dist;
-
-					g_deathStarSuperlaserRegions[regionIdx].remainingDistance = (float)dist;
-					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_x =
-						(int)(int64_t)(inv * dx * frac *
-										   g_deathStarSuperlaserRegions[regionIdx].remainingDistance +
-									   (double)g_deathStarSuperlaserRegions[regionIdx].beamStartX);
-					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_y =
-						(int)(int64_t)(inv * dy * g_deathStarSuperlaserRegions[regionIdx].remainingDistance *
-										   frac +
-									   (double)g_deathStarSuperlaserRegions[regionIdx].beamStartY);
-					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_z =
-						(int)(int64_t)(inv * dz * g_deathStarSuperlaserRegions[regionIdx].remainingDistance *
-										   frac +
-									   (double)g_deathStarSuperlaserRegions[regionIdx].beamStartZ);
-					g_deathStarSuperlaserRegions[regionIdx].remainingDistance =
-						(float)((1.0 - frac) * g_deathStarSuperlaserRegions[regionIdx].remainingDistance);
-					g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame = 0;
-				} else {
+				if (elapsed - g_deathStarSuperlaserRegions[regionIdx].warmupTicks <
+					g_deathStarSuperlaserRegions[regionIdx].holdTicks) {
 					uint16_t frameCount = g_objectTypes[488].frameCount;
-					WorldRectRecord* spr = g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect;
-					spr->frame =
-						(spr->frame == frameCount - 1) ? (uint8_t)frameCount : (uint8_t)(frameCount - 1);
-				}
-			}
 
-			// Sweep the beam segment against active craft for collateral damage.
-			g_collisionSegmentStartWorldX =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_x;
-			g_collisionSegmentStartWorldY =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_y;
-			g_collisionSegmentStartWorldZ =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_z;
-			g_collisionProbeWorldX =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_x;
-			g_collisionProbeWorldY =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_y;
-			g_collisionProbeWorldZ =
-				g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_z;
-			objIdx = g_activeRegionObjectSlotStart;
-			if ((uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd) {
-				do {
-					if ((uint16_t)objIdx != g_deathStarSuperlaserRegions[regionIdx].targetObjIdx &&
+					if (g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame == frameCount - 1) {
+						g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame = (uint8_t)frameCount;
+					} else {
+						g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame =
+							(uint8_t)(frameCount - 1);
+					}
+				} else {
+					// Travel: drive the laser object from beam start toward the target.
+					float travelFraction =
+						(float)(elapsed - g_deathStarSuperlaserRegions[regionIdx].warmupTicks -
+								g_deathStarSuperlaserRegions[regionIdx].holdTicks) /
+						(float)g_deathStarSuperlaserRegions[regionIdx].travelTicks;
+					uint16_t targetObjIdx = (uint16_t)g_deathStarSuperlaserRegions[regionIdx].targetObjIdx;
+					float deltaX = (float)g_objectTable[targetObjIdx].world_x -
+								   (float)g_deathStarSuperlaserRegions[regionIdx].beamStartX;
+					float deltaY = (float)g_objectTable[targetObjIdx].world_y -
+								   (float)g_deathStarSuperlaserRegions[regionIdx].beamStartY;
+					float deltaZ = (float)g_objectTable[targetObjIdx].world_z -
+								   (float)g_deathStarSuperlaserRegions[regionIdx].beamStartZ;
+					float distance;
+					float inverseDistance;
+					float directionX;
+					float directionY;
+					float directionZ;
+
+					distance = (float)sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
+					g_deathStarSuperlaserRegions[regionIdx].remainingDistance = distance;
+					inverseDistance = (float)(1.0 / distance);
+					directionX = inverseDistance * deltaX;
+					directionY = inverseDistance * deltaY;
+					directionZ = inverseDistance * deltaZ;
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_x =
+						(int)(directionX * travelFraction *
+								  g_deathStarSuperlaserRegions[regionIdx].remainingDistance +
+							  g_deathStarSuperlaserRegions[regionIdx].beamStartX);
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_y =
+						(int)(directionY * g_deathStarSuperlaserRegions[regionIdx].remainingDistance *
+								  travelFraction +
+							  g_deathStarSuperlaserRegions[regionIdx].beamStartY);
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_z =
+						(int)(directionZ * g_deathStarSuperlaserRegions[regionIdx].remainingDistance *
+								  travelFraction +
+							  g_deathStarSuperlaserRegions[regionIdx].beamStartZ);
+					g_deathStarSuperlaserRegions[regionIdx].remainingDistance =
+						(1.0f - travelFraction) * g_deathStarSuperlaserRegions[regionIdx].remainingDistance;
+					g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame = 0;
+				}
+
+				// Sweep the beam segment against active craft for collateral damage.
+				g_collisionSegmentStartWorldX =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_x;
+				g_collisionSegmentStartWorldY =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_y;
+				g_collisionSegmentStartWorldZ =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].laserObjIdx].world_z;
+				g_collisionProbeWorldX =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_x;
+				g_collisionProbeWorldY =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_y;
+				g_collisionProbeWorldZ =
+					g_objectTable[g_deathStarSuperlaserRegions[regionIdx].targetObjIdx].world_z;
+				for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd;
+					 ++objIdx) {
+					if (objIdx != g_deathStarSuperlaserRegions[regionIdx].targetObjIdx &&
 						collide_CheckSweptModelCollision(g_deathStarSuperlaserRegions[regionIdx].laserObjIdx,
 														 objIdx) > 0) {
-						collide_damagecraft((uint16_t)objIdx, 0xFFFFu,
+						collide_damagecraft(objIdx, 0xFFFF,
 											g_deathStarSuperlaserRegions[regionIdx].laserObjIdx, 0, 0);
 					}
-					++objIdx;
-				} while ((uint16_t)objIdx < g_activeRegionCraftObjectSlotEnd);
+				}
+			} else {
+				// Warm-up: ramp the beam emitter sprite frame.
+				float elapsedTime = (float)elapsed;
+				float warmupTime = (float)warmupTicks;
+				float warmupFraction = elapsedTime / warmupTime;
+				uint16_t frameCount = g_objectTypes[488].frameCount - 2;
+
+				if (warmupFraction < 0.5f) {
+					g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame =
+						(uint8_t)((warmupFraction + warmupFraction) * frameCount) + 1;
+				} else {
+					frameCount = g_objectTypes[488].frameCount;
+					if (g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame == frameCount - 1) {
+						g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame = (uint8_t)frameCount;
+					} else {
+						g_deathStarSuperlaserRegions[regionIdx].beamSpriteRect->frame =
+							(uint8_t)(frameCount - 1);
+					}
+				}
 			}
+		} else if (g_deathStarSuperlaserRegions[regionIdx].alternateDelayPhase) {
+			if (g_gameTime - g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime >
+				g_deathStarSuperlaserRegions[regionIdx].repeatShotDelayTicks) {
+				DeathStar_SelectSuperlaserTarget(0xFFFF);
+				g_deathStarSuperlaserRegions[regionIdx].shotActive = 1;
+				g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime = g_gameTime;
+				g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
+			}
+		} else if (g_gameTime - g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime >
+				   g_deathStarSuperlaserRegions[regionIdx].firstShotDelayTicks) {
+			DeathStar_SelectSuperlaserTarget(0xFFFF);
+			g_deathStarSuperlaserRegions[regionIdx].shotActive = 1;
+			g_deathStarSuperlaserRegions[regionIdx].shotStartGameTime = g_gameTime;
+			g_deathStarSuperlaserRegions[regionIdx].alternateDelayPhase = 1;
+			g_deathStarSuperlaserRegions[regionIdx].beamLightActive = 0;
 		}
 	}
 }
