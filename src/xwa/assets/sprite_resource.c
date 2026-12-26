@@ -540,119 +540,106 @@ int16_t SpriteResource_UnloadGroup(int16_t groupId) {
 
 // FUNCTION: XWA 0x4CDED0
 Sprite* SpriteResource_ResolveSprite(int16_t groupId, uint16_t spriteId) {
-	uint16_t i;
 	uint16_t groupIndex;
-	uint16_t targetSpriteId;
-	SpriteResourceIndexEntry* indexBase;
 	uint16_t spriteCount;
 	uint16_t index;
-	int attempts;
+	uint16_t step;
+	uint16_t attempts;
 	int found;
+	unsigned char* lockedMemory;
+	SpriteResourceIndexEntry* entries;
 
-	found = 0;
-
-	for (i = 0; i < SPRITE_RESOURCE_MAX_GROUPS; ++i) {
-		if (g_spriteGroups[i].groupId == groupId) {
+	for (index = 0; index < SPRITE_RESOURCE_MAX_GROUPS; ++index) {
+		if (g_spriteGroups[index].groupId == groupId) {
 			break;
 		}
 	}
 
-	if (i < SPRITE_RESOURCE_MAX_GROUPS) {
-		groupIndex = i;
+	if (index < SPRITE_RESOURCE_MAX_GROUPS) {
+		groupIndex = index;
 	} else {
-		groupIndex = (uint16_t)SpriteResource_LoadGroup(groupId);
+		groupIndex = SpriteResource_LoadGroup(groupId);
 	}
 
-	if (groupIndex >= SPRITE_RESOURCE_MAX_GROUPS) {
-		return NULL;
-	}
-
-	if (g_spriteGroups[groupIndex].lockState - 1 != 0) {
-		unsigned char* lockedMemory;
-
+	if (groupIndex < SPRITE_RESOURCE_MAX_GROUPS) {
+		if (g_spriteGroups[groupIndex].lockState != 1) {
 #ifndef XWA_MODERN
-		if (g_spriteGroups[groupIndex].hGlobal != NULL) {
-			lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
-		} else {
-			lockedMemory = NULL;
-		}
-#else
-		lockedMemory = g_spriteGroups[groupIndex].hGlobal;
-#endif
-		if (lockedMemory == NULL) {
-			g_spriteGroups[groupIndex].groupId = -1;
-			groupIndex = (uint16_t)SpriteResource_LoadGroup(groupId);
-			if (groupIndex >= 0xfff0u) {
-				return NULL;
+			if (g_spriteGroups[groupIndex].hGlobal != NULL) {
+				lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
+			} else {
+				lockedMemory = NULL;
 			}
-
-#ifndef XWA_MODERN
-			lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
 #else
 			lockedMemory = g_spriteGroups[groupIndex].hGlobal;
 #endif
 			if (lockedMemory == NULL) {
+				g_spriteGroups[groupIndex].groupId = -1;
+				groupIndex = SpriteResource_LoadGroup(groupId);
+				if (groupIndex >= 0xfff0u) {
+					return NULL;
+				}
+
+#ifndef XWA_MODERN
+				lockedMemory = GlobalLock(g_spriteGroups[groupIndex].hGlobal);
+#else
+				lockedMemory = g_spriteGroups[groupIndex].hGlobal;
+#endif
+				if (lockedMemory == NULL) {
+					return NULL;
+				}
+			}
+
+			g_spriteGroups[groupIndex].indexBase = lockedMemory;
+			g_spriteGroups[groupIndex].dataBase = lockedMemory + g_spriteGroups[groupIndex].indexSize;
+			g_spriteGroups[groupIndex].lockState = 1;
+		}
+
+		spriteCount = g_spriteGroups[groupIndex].spriteCount;
+		entries = (SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
+		index = spriteCount >> 1;
+		step = index;
+		attempts = 16;
+		found = 0;
+
+		do {
+			if (entries[index].spriteId != spriteId) {
+				if (entries[index].spriteId > spriteId) {
+					step >>= 1;
+					if (step == 0) {
+						step = 1;
+					}
+					index -= step;
+					if (index >= 0x8000u) {
+						index = 0;
+					}
+				} else {
+					step >>= 1;
+					if (step == 0) {
+						step = 1;
+					}
+					index += step;
+					if (index >= spriteCount) {
+						index = spriteCount - 1;
+					}
+				}
+			} else {
+				found = 1;
+				break;
+			}
+		} while (attempts-- != 0);
+
+		if (found != 1) {
+			for (index = 0; index < spriteCount; ++index) {
+				if (entries[index].spriteId == spriteId) {
+					break;
+				}
+			}
+			if (index >= spriteCount) {
 				return NULL;
 			}
 		}
 
-		g_spriteGroups[groupIndex].indexBase = lockedMemory;
-		g_spriteGroups[groupIndex].dataBase = lockedMemory + g_spriteGroups[groupIndex].indexSize;
-		g_spriteGroups[groupIndex].lockState = 1;
-	}
-
-	spriteCount = g_spriteGroups[groupIndex].spriteCount;
-	targetSpriteId = spriteId;
-	indexBase = (SpriteResourceIndexEntry*)g_spriteGroups[groupIndex].indexBase;
-	index = spriteCount >> 1;
-	groupId = index;
-	attempts = 16;
-
-	for (;;) {
-		uint16_t indexedSpriteId = indexBase[index].spriteId;
-
-		if (indexedSpriteId == targetSpriteId) {
-			found = 1;
-			break;
-		}
-
-		if (indexedSpriteId > targetSpriteId) {
-			groupId = (uint16_t)groupId >> 1;
-			if ((uint16_t)groupId == 0) {
-				groupId = 1;
-			}
-			index -= (uint16_t)groupId;
-			if (index >= 0x8000u) {
-				index = 0;
-			}
-		} else {
-			groupId = (uint16_t)groupId >> 1;
-			if ((uint16_t)groupId == 0) {
-				groupId = 1;
-			}
-			index += (uint16_t)groupId;
-			if (index >= spriteCount) {
-				index = spriteCount - 1;
-			}
-		}
-
-		if (attempts-- == 0) {
-			break;
-		}
-	}
-
-	if (found == 1) {
-		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + indexBase[index].dataOffset);
-	}
-
-	for (index = 0; index < spriteCount; ++index) {
-		if (indexBase[index].spriteId == targetSpriteId) {
-			break;
-		}
-	}
-
-	if (index < spriteCount) {
-		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + indexBase[index].dataOffset);
+		return (Sprite*)(g_spriteGroups[groupIndex].dataBase + entries[index].dataOffset);
 	}
 
 	return NULL;
