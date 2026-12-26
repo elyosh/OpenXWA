@@ -4082,8 +4082,6 @@ bool paiman_UpdatePlayerDeliveryAutopilot(unsigned int playerIdx) {
 // FUNCTION: XWA 0x4B0770
 static char paiman_boardmaneuver(void) {
 	uint16_t targetObjIdx;
-	ObjectRecord* objRecord;
-	MobileObject* mobj;
 	CraftData* craft;
 	AiController* targetAi;
 	uint16_t targetModelIdx;
@@ -4097,10 +4095,8 @@ static char paiman_boardmaneuver(void) {
 		g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
 			.fg.orders[4 * g_paiContext.curOrderCoord.regionIdx + g_paiContext.curOrderCoord.orderSlot]
 			.variable1);
-	objRecord = &g_objectTable[targetObjIdx];
-	mobj = g_objectTable[targetObjIdx].mobj;
-	if (mobj != NULL) {
-		craft = mobj->pCraft;
+	if (g_objectTable[targetObjIdx].mobj != NULL) {
+		craft = g_objectTable[targetObjIdx].mobj->pCraft;
 		targetAi = pai_GetEffectiveAIController(craft);
 		targetModelIdx = craft->modelDefIndex;
 		targetFlightGroupIdx = g_objectTable[targetObjIdx].flightGroupIdx;
@@ -4116,27 +4112,28 @@ static char paiman_boardmaneuver(void) {
 	switch (g_paiContext.aiController->maneuverPhase) {
 		case 0: {
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				ModelDef* targetModelDef;
 				int attachZ;
 				int upOffset;
 				int extraOffset;
 
-				targetModelDef = &g_modelDefs[targetModelIdx];
-				attachZ = targetModelDef->meshAttachData[0];
+				attachZ = g_modelDefs[targetModelIdx].meshAttachData[0];
 				if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter ||
 					g_objectTable[targetObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[3];
 				} else if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
 						   g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] + targetModelDef->meshAttachData[2] -
-							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] +
+							   g_modelDefs[targetModelIdx].meshAttachData[1];
+					upOffset -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				} else {
-					upOffset = 2 * targetModelDef->meshAttachData[2] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+					upOffset += g_modelDefs[targetModelIdx].meshAttachData[2];
 				}
-				extraOffset = 2 * (targetModelDef->meshAttachData[2] -
-								   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4]);
+				extraOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
+							  g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
+				extraOffset *= 2;
 				if (extraOffset > 932)
 					extraOffset = 932;
 #ifdef XWA_MODERN
@@ -4144,7 +4141,8 @@ static char paiman_boardmaneuver(void) {
 					attachZ -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[0];
 				}
 #endif
-				pai_RotateLocalVectorToWorldScratch(objRecord, 0, upOffset + extraOffset, attachZ);
+				pai_RotateLocalVectorToWorldScratch(&g_objectTable[targetObjIdx], 0, upOffset + extraOffset,
+													attachZ);
 				g_paiContext.aiController->aimPointX = g_rotatedX + g_objectTable[targetObjIdx].world_x;
 				g_paiContext.aiController->aimPointY = g_rotatedY + g_objectTable[targetObjIdx].world_y;
 				g_paiContext.aiController->aimPointZ = g_rotatedZ + g_objectTable[targetObjIdx].world_z;
@@ -4207,27 +4205,22 @@ static char paiman_boardmaneuver(void) {
 			Q16Angle alignRoll;
 			Q16Angle alignYaw;
 			Q16Angle alignPitch;
-			int absX;
-			int absY;
-			int absZ;
 
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				ModelDef* targetModelDef;
 				int attachZ;
 				int upOffset;
 
-				targetModelDef = &g_modelDefs[targetModelIdx];
-				attachZ = targetModelDef->meshAttachData[0];
+				attachZ = g_modelDefs[targetModelIdx].meshAttachData[0];
 				if (g_objectTable[targetObjIdx].genusId == GENUS_Fighter ||
 					g_objectTable[targetObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[3];
 				} else if (g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Fighter ||
 						   g_objectTable[g_paiContext.aiObjIdx].genusId == GENUS_Transport) {
-					upOffset = targetModelDef->meshAttachData[1] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[1] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				} else {
-					upOffset = targetModelDef->meshAttachData[2] -
+					upOffset = g_modelDefs[targetModelIdx].meshAttachData[2] -
 							   g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[4];
 				}
 #ifdef XWA_MODERN
@@ -4235,7 +4228,7 @@ static char paiman_boardmaneuver(void) {
 					attachZ -= g_modelDefs[g_curCraft->modelDefIndex].meshAttachData[0];
 				}
 #endif
-				pai_RotateLocalVectorToWorldScratch(objRecord, 0, upOffset, attachZ);
+				pai_RotateLocalVectorToWorldScratch(&g_objectTable[targetObjIdx], 0, upOffset, attachZ);
 				g_curCraft->pushAccumX = g_rotatedX + g_objectTable[targetObjIdx].world_x -
 										 g_objectTable[g_paiContext.aiObjIdx].world_x;
 				pushX = g_curCraft->pushAccumX;
@@ -4283,10 +4276,13 @@ static char paiman_boardmaneuver(void) {
 					g_curCraft->aiFlight.headingState = 2;
 			}
 
-			absX = pushX < 0 ? -pushX : pushX;
-			absY = pushY < 0 ? -pushY : pushY;
-			absZ = pushZ < 0 ? -pushZ : pushZ;
-			if (absX + absY + absZ >= 16)
+			if (pushX < 0)
+				pushX = -pushX;
+			if (pushY < 0)
+				pushY = -pushY;
+			if (pushZ < 0)
+				pushZ = -pushZ;
+			if (pushX + pushY + pushZ >= 16)
 				return 0;
 			g_curCraft->pushAccumX = 0;
 			g_curCraft->pushAccumY = 0;
@@ -4352,17 +4348,14 @@ static char paiman_boardmaneuver(void) {
 
 				anyRearmed = 0;
 				for (i = 0; i < craft->warheadLauncherCount; ++i) {
-					int first;
-					int last;
-					int slot;
+					uint16_t last;
+					uint16_t slot;
 
 					if (!craft->warheadSlotTypeIds[i])
 						continue;
-					first = g_modelDefs[targetModelIdx].warheadLauncherFirstSlot[i];
 					last = g_modelDefs[targetModelIdx].warheadLauncherLastSlot[i];
-					if (first > last)
-						continue;
-					for (slot = first; slot <= last; ++slot) {
+					for (slot = g_modelDefs[targetModelIdx].warheadLauncherFirstSlot[i]; slot <= last;
+						 ++slot) {
 						uint16_t warhead;
 						uint16_t targetCount;
 						uint8_t status1;
@@ -4408,17 +4401,16 @@ static char paiman_boardmaneuver(void) {
 								targetCount = (uint16_t)(targetCount >> 1);
 						}
 #else
-						targetCount =
-							(uint16_t)MATH2_fraction(g_modelDefs[targetModelIdx].warheadLauncherCapacity[i],
+						targetCount = MATH2_fraction(g_modelDefs[targetModelIdx].warheadLauncherCapacity[i],
 													 g_warheadAmmoCounts[warhead]);
 						if (targetCount == 0)
 							targetCount = 1;
 						status1 =
 							g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx].fg.status1;
 						if (status1 == 1)
-							targetCount = (uint16_t)(targetCount * 2);
+							targetCount <<= 1;
 						else if (status1 == 2)
-							targetCount = (uint16_t)(targetCount >> 1);
+							targetCount >>= 1;
 #endif
 						if (targetCount == 0)
 							targetCount = 1;
@@ -4426,7 +4418,7 @@ static char paiman_boardmaneuver(void) {
 							targetCount = 99;
 						if (craft->warheadData[slot].count < targetCount) {
 							++craft->warheadData[slot].count;
-							if (targetObjIdx == (uint16_t)g_players[g_localPlayer].objectIndex) {
+							if (targetObjIdx == g_players[g_localPlayer].objectIndex) {
 								if (warhead == OBJ_WarheadAdvancedTorpedo ||
 									warhead == OBJ_WarheadAdvancedMissile ||
 									warhead == OBJ_WarheadSpaceBomb || warhead == OBJ_WarheadRocket)
@@ -4444,22 +4436,20 @@ static char paiman_boardmaneuver(void) {
 					craft->cmAmmoCount = g_modelDefs[targetModelIdx].countermeasureCount;
 
 				{
-					uint16_t repaired;
 					uint16_t bit;
 					uint16_t n;
 
-					repaired = anyRearmed;
 					bit = 1;
 					for (n = 0; n < 10; ++n) {
 						if ((craft->systemFlags & bit) != 0 && (craft->workingSubsystems & bit) == 0) {
 							craft->workingSubsystems |= bit;
-							repaired = 1;
+							anyRearmed = 1;
 							break;
 						}
-						bit = (uint16_t)(bit * 2);
+						bit <<= 1;
 					}
 					g_paiContext.aiController->aiPlanState = 472;
-					if (repaired)
+					if (anyRearmed)
 						g_paiContext.aiController->maneuverTimer = 1416;
 				}
 				return 0;
@@ -4470,7 +4460,7 @@ static char paiman_boardmaneuver(void) {
 					if (g_curCraft->cargoIndex != 0xffu) {
 						craft->cargoIndex = g_curCraft->cargoIndex;
 					} else {
-						int i;
+						uint16_t i;
 
 						for (i = 0; i < 16; ++i) {
 							craft->specialCargoName[i] = g_curCraft->specialCargoName[i];
@@ -4502,33 +4492,33 @@ static char paiman_boardmaneuver(void) {
 #endif
 				g_curCraft->boardingState = 1;
 				if (g_objectTable[targetObjIdx].playerOwnerIdx != -1) {
-					int doHud;
-					int k;
+					uint16_t k;
 
-					doHud = 0;
 					if (g_objectTable[targetObjIdx].playerOwnerIdx == g_localPlayer) {
-						int objectIndex;
+						int playerObjIdx;
+						int isRebelFighter;
 
-						objectIndex = g_players[g_localPlayer].objectIndex;
-						if (objectIndex != 0xffff) {
-							ObjectTypeId t;
+						playerObjIdx = g_players[g_localPlayer].objectIndex;
+						if (playerObjIdx != 0xffff) {
+							uint16_t objectType;
 
-							t = g_objectTable[objectIndex].objectType;
-							if (t == OBJ_XWing || t == OBJ_YWing || t == OBJ_AWing || t == OBJ_Z95 ||
-								t == OBJ_BWing)
-								doHud = 1;
+							objectType = g_objectTable[playerObjIdx].objectType;
+							isRebelFighter = objectType == OBJ_XWing || objectType == OBJ_YWing ||
+											 objectType == OBJ_AWing || objectType == OBJ_Z95 ||
+											 objectType == OBJ_BWing;
+						} else {
+							isRebelFighter = 0;
 						}
-					}
-					if (doHud) {
-						uint16_t featureBit;
-						int m;
+						if (isRebelFighter) {
+							uint16_t featureBit;
 
-						featureBit = 1;
-						for (m = 0; m < 13; ++m) {
-							if ((craft->installedHudFeatureMask & featureBit) != 0 &&
-								(craft->activeHudFeatureMask & featureBit) == 0)
-								craft->activeHudFeatureMask |= featureBit;
-							featureBit = (uint16_t)(featureBit * 2);
+							featureBit = 1;
+							for (k = 0; k < 13; ++k) {
+								if ((craft->installedHudFeatureMask & featureBit) != 0 &&
+									(craft->activeHudFeatureMask & featureBit) == 0)
+									craft->activeHudFeatureMask |= featureBit;
+								featureBit <<= 1;
+							}
 						}
 					}
 					for (k = 0; k < 10; ++k) {
@@ -4546,7 +4536,7 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = 0xffu;
 					} else {
-						int i;
+						uint16_t i;
 
 						for (i = 0; i < 16; ++i) {
 							g_curCraft->specialCargoName[i] = craft->specialCargoName[i];
@@ -4568,7 +4558,7 @@ static char paiman_boardmaneuver(void) {
 						g_curCraft->cargoIndex = craft->cargoIndex;
 						craft->cargoIndex = cargoIndex;
 					} else {
-						int i;
+						uint16_t i;
 
 						for (i = 0; i < 16; ++i) {
 							char cargoChar;
@@ -4589,13 +4579,13 @@ static char paiman_boardmaneuver(void) {
 				if (g_objectTable[targetObjIdx].mobj != NULL) {
 					paiman_TransferObjectToAiTeam(targetObjIdx, craft, 0x80u);
 					if (craft->wasCaptured) {
-						if (craft->aiFlight.maxSpeedCache)
+						if (craft->aiFlight.maxSpeedCache != 0)
 							targetAi->pendingPlanId = (uint8_t)pai_findplanbyname("flyhomeevadepln");
 						else
 							targetAi->pendingPlanId = (uint8_t)pai_findplanbyname("stationaryldrpln");
 						msg_emitCraftMessage(targetObjIdx, craft, MSG_CAPTURED);
 					} else {
-						uint8_t order;
+						int order;
 
 						order = g_missionFlightGroups[targetFlightGroupIdx]
 									.fg.orders[4 * g_objectTable[targetObjIdx].regionIdx]
@@ -4675,7 +4665,7 @@ static char paiman_boardmaneuver(void) {
 						craft->workingSubsystems = savedWorkingSubsystems;
 					}
 				} else {
-					++g_missionFgStats[targetFlightGroupIdx].outcomeCount[6];
+					++g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx].outcomeCount[6];
 					g_objectTable[targetObjIdx].objectType = OBJ_None;
 				}
 				fsfx_SpeakTacticalOfficerEvent(4, 105, g_paiContext.aiObjIdx, 0xffffu);
@@ -4701,31 +4691,23 @@ static char paiman_boardmaneuver(void) {
 			}
 
 			if (g_objectTable[targetObjIdx].mobj != NULL) {
-				MobileObject* boarderMobj;
-
-				boarderMobj = g_objectTable[g_paiContext.aiObjIdx].mobj;
-				if (boarderMobj->iff == g_objectTable[targetObjIdx].mobj->iff) {
-					uint8_t team;
-
-					team = boarderMobj->team;
-					if ((int8_t)craft->iffVisibility[team] < 1) {
+				if (g_objectTable[g_paiContext.aiObjIdx].mobj->iff == g_objectTable[targetObjIdx].mobj->iff) {
+					if ((int8_t)craft->iffVisibility[g_objectTable[g_paiContext.aiObjIdx].mobj->team] < 1) {
 						int8_t maxVis;
-						uint8_t* vis;
-						int nn;
+						uint16_t i;
 
 						maxVis = 0;
-						vis = craft->iffVisibility;
-						nn = 10;
-						do {
-							if ((int8_t)*vis > maxVis)
-								maxVis = (int8_t)*vis;
-							++vis;
-						} while (--nn);
-						craft->iffVisibility[team] = (uint8_t)(maxVis + 1);
-						++g_missionFgStats[targetFlightGroupIdx].outcomeCount[8];
-						if (g_missionFlightGroups[targetFlightGroupIdx].fg.specialCargoCraft ==
-							craft->waveNumber)
-							g_missionFgStats[targetFlightGroupIdx].specialCargoOutcome[8] = 1;
+						for (i = 0; i < 10; ++i) {
+							if ((int8_t)craft->iffVisibility[i] > maxVis)
+								maxVis = (int8_t)craft->iffVisibility[i];
+						}
+						craft->iffVisibility[g_objectTable[g_paiContext.aiObjIdx].mobj->team] =
+							(uint8_t)(maxVis + 1);
+						++g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx].outcomeCount[8];
+						if (g_missionFlightGroups[g_objectTable[targetObjIdx].flightGroupIdx]
+								.fg.specialCargoCraft == craft->waveNumber)
+							g_missionFgStats[g_objectTable[targetObjIdx].flightGroupIdx]
+								.specialCargoOutcome[8] = 1;
 					}
 				} else {
 					fsfx_PlaySound(60, 0xffffu, (unsigned int)g_localPlayer);
@@ -4759,13 +4741,13 @@ static char paiman_boardmaneuver(void) {
 			return 0;
 		}
 		case 3:
-			if (g_paiContext.aiController->maneuverTimer != 0) {
-				if (g_objectTable[targetObjIdx].mobj == NULL) {
-					g_curCraft->pushAccumX = 0;
-					g_curCraft->pushAccumY = 0;
-					g_curCraft->pushAccumZ = 500;
-					return 0;
-				}
+			if (g_paiContext.aiController->maneuverTimer == 0) {
+				g_paiContext.aiController->targetObjIdx = 0xffffu;
+				g_paiContext.aiController->targetSignature = 0;
+				g_paiContext.aiController->hasLiveTarget = 0;
+				return 1;
+			}
+			if (g_objectTable[targetObjIdx].mobj != NULL) {
 				pai_calcrotatedpoint(&g_objectTable[g_paiContext.aiObjIdx], 0, 0x4000, 0);
 				g_curCraft->pushAccumX = g_rotatedX + g_objectTable[targetObjIdx].world_x -
 										 g_objectTable[g_paiContext.aiObjIdx].world_x;
@@ -4773,12 +4755,12 @@ static char paiman_boardmaneuver(void) {
 										 g_objectTable[g_paiContext.aiObjIdx].world_y;
 				g_curCraft->pushAccumZ = g_rotatedZ + g_objectTable[targetObjIdx].world_z -
 										 g_objectTable[g_paiContext.aiObjIdx].world_z;
-				return 0;
+			} else {
+				g_curCraft->pushAccumX = 0;
+				g_curCraft->pushAccumY = 0;
+				g_curCraft->pushAccumZ = 500;
 			}
-			g_paiContext.aiController->targetObjIdx = 0xffffu;
-			g_paiContext.aiController->targetSignature = 0;
-			g_paiContext.aiController->hasLiveTarget = 0;
-			return 1;
+			break;
 	}
 
 	return 0;
