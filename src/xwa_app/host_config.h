@@ -8,6 +8,7 @@
 #include "xwa_runtime/config/modern_audio_options.h"
 #include "xwa_runtime/config/modern_input_options.h"
 #include "xwa_runtime/config/modern_video_options.h"
+#include "xwa_runtime/telemetry/telemetry.h"
 
 #include <stddef.h>
 
@@ -18,6 +19,7 @@ extern "C" {
 #define XWA_HOST_CONFIG_MANIFEST_CAPACITY 256
 
 typedef struct XwaHostConfig {
+	XwaTelemetryOptions telemetry;
 	XwaInstallPaths paths;
 	int flight_simulation_step_ticks;
 	float model_smooth_angle_degrees;
@@ -59,6 +61,9 @@ typedef struct XwaHostConfig {
  * reports the problem later. */
 void XwaHostConfig_LoadStartup(AeronVfs* vfs, const XwaLaunchOptions* launch, AeronStartupOptions* options);
 int XwaHostConfig_Load(AeronVfs* vfs, XwaHostConfig* out, char* error, size_t error_size);
+int XwaHostConfig_ValidateTelemetryOptions(const XwaTelemetryOptions* options, char* error, size_t error_size);
+int XwaHostConfig_SaveTelemetryOptions(AeronVfs* vfs, const XwaTelemetryOptions* options, char* error,
+                                      size_t error_size);
 int XwaHostConfig_SaveAudioOptions(AeronVfs* vfs, const XwaModernAudioOptions* options, char* error,
 								   size_t error_size);
 int XwaHostConfig_SaveVideoOptions(AeronVfs* vfs, const XwaModernVideoOptions* options, char* error,

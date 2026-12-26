@@ -1081,6 +1081,9 @@ int XwaHostConfig_Load(AeronVfs* vfs, XwaHostConfig* out, char* error, size_t er
 		return host_config_error(error, error_size, "cannot load %s", path);
 	}
 	memset(out, 0, sizeof *out);
+	out->telemetry.port = 20777;
+	out->telemetry.json = 1;
+	snprintf(out->telemetry.server, sizeof out->telemetry.server, "%s", "127.0.0.1");
 	out->flight_simulation_step_ticks = 1;
 	out->paths.use_mod = 1;
 	if (!host_config_load_shipped_config(vfs, out, error, error_size)) {
@@ -1095,6 +1098,29 @@ int XwaHostConfig_Load(AeronVfs* vfs, XwaHostConfig* out, char* error, size_t er
 	if (AeronConfigNode_Type(AeronConfigFile_Root(config)) != AERON_CONFIG_MAP) {
 		AeronConfigFile_Destroy(config);
 		return host_config_error(error, error_size, "user configuration root must be a mapping: %s", path);
+	}
+	{
+		const AeronConfigNode* enabled = AeronConfigFile_GetNode(config, "telemetry.enabled");
+		const AeronConfigNode* continuous = AeronConfigFile_GetNode(config, "telemetry.continuous");
+		const AeronConfigNode* port = AeronConfigFile_GetNode(config, "telemetry.port");
+		const AeronConfigNode* server = AeronConfigFile_GetNode(config, "telemetry.server");
+		const AeronConfigNode* format = AeronConfigFile_GetNode(config, "telemetry.format");
+		const char* address = AeronConfigNode_String(server, NULL);
+		const char* fmt = AeronConfigNode_String(format, NULL);
+		int64_t p = AeronConfigNode_Int(port, 20777);
+		if ((enabled && AeronConfigNode_Type(enabled) != AERON_CONFIG_BOOL) ||
+			(continuous && AeronConfigNode_Type(continuous) != AERON_CONFIG_BOOL) ||
+			(port && (AeronConfigNode_Type(port) != AERON_CONFIG_INT || p < 1 || p > 65535)) ||
+			(server && (!address || !*address || strlen(address) >= sizeof out->telemetry.server)) ||
+			(format && (!fmt || (strcmp(fmt, "json") && strcmp(fmt, "simplified"))))) {
+			AeronConfigFile_Destroy(config);
+			return host_config_error(error, error_size, "invalid telemetry settings in %s", path);
+		}
+		out->telemetry.enabled = AeronConfigNode_Bool(enabled, 0);
+		out->telemetry.continuous = AeronConfigNode_Bool(continuous, 0);
+		out->telemetry.port = (int)p;
+		if (address) snprintf(out->telemetry.server, sizeof out->telemetry.server, "%s", address);
+		if (fmt) out->telemetry.json = strcmp(fmt, "json") == 0;
 	}
 	{
 		const AeronConfigNode* models = AeronConfigFile_GetNode(config, "models");
@@ -1464,6 +1490,57 @@ int XwaHostConfig_SaveInputOptions(AeronVfs* vfs, const XwaModernInputOptions* o
 		AeronConfigFile_Destroy(document);
 		return host_config_error(error, error_size, "the input settings would not load again: %s",
 								 "the saved values differ");
+	}
+	return host_config_save_user_document(vfs, document, error, error_size);
+}
+
+int XwaHostConfig_ValidateTelemetryOptions(const XwaTelemetryOptions* options, char* error, size_t error_size) {
+	const char* p;
+	int part;
+	if (!options || options->port < 1 || options->port > 65535) {
+		if (error && error_size) snprintf(error, error_size, "UDP Port must be between 1 and 65535.");
+		return 0;
+	}
+	if (options->json != 0 && options->json != 1) {
+		if (error && error_size) snprintf(error, error_size, "Choose JSON or Simplified for Format.");
+		return 0;
+	}
+	p = options->server;
+	for (int i = 0; i < 4; ++i) {
+		int value = 0, digits = 0;
+		if (*p == '0' && p[1] >= '0' && p[1] <= '9') goto invalid_address;
+		while (*p >= '0' && *p <= '9') {
+			value = value * 10 + (*p++ - '0');
+			if (++digits > 3 || value > 255) goto invalid_address;
+		}
+		if (!digits) goto invalid_address;
+		part = i == 3 ? '\0' : '.';
+		if (*p != part) goto invalid_address;
+		if (i != 3) ++p;
+	}
+	return 1;
+invalid_address:
+	if (error && error_size) snprintf(error, error_size, "Enter a valid Server IPv4 address, such as 127.0.0.1.");
+	return 0;
+}
+
+int XwaHostConfig_SaveTelemetryOptions(AeronVfs* vfs, const XwaTelemetryOptions* options, char* error,
+										 size_t error_size) {
+	AeronConfigFile* document = NULL;
+	AeronConfigError config_error = { 0 };
+	if (!vfs || !XwaHostConfig_ValidateTelemetryOptions(options, error, error_size))
+		return 0;
+	if (!host_config_prepare_user_document(vfs, &document, error, error_size))
+		return 0;
+	if (!AeronConfigFile_SetBool(document, "telemetry.enabled", options->enabled != 0, &config_error) ||
+		!AeronConfigFile_SetBool(document, "telemetry.continuous", options->continuous != 0, &config_error) ||
+		!AeronConfigFile_SetString(document, "telemetry.server", options->server, &config_error) ||
+		!AeronConfigFile_SetInt(document, "telemetry.port", options->port, &config_error) ||
+		!AeronConfigFile_SetString(document, "telemetry.format", options->json ? "json" : "simplified",
+								  &config_error)) {
+		AeronConfigFile_Destroy(document);
+		return host_config_error(error, error_size, "could not update user configuration: %s",
+								 config_error.message[0] ? config_error.message : "invalid telemetry settings");
 	}
 	return host_config_save_user_document(vfs, document, error, error_size);
 }

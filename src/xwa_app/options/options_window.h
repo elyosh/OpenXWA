@@ -1,12 +1,13 @@
 #ifndef XWA_APP_OPTIONS_WINDOW_H
 #define XWA_APP_OPTIONS_WINDOW_H
 #include "ui.h"
+#include "xwa_runtime/telemetry/telemetry.h"
 
 /* The OpenXWA Options window: the Video, Controller, Keyboard, Mouse, Mods
  * and Updates tabs. The datapad opens it (XwaPort_RequestOptionsWindow). Video and mouse
  * changes apply at once. Controller and keyboard changes apply only on Close.
  * Close saves them all. */
-bool XwaOptionsWindow_Init(XwaAppUi* ui, char* error, size_t capacity);
+bool XwaOptionsWindow_Init(XwaAppUi* ui, XwaTelemetryOptions* telemetry, char* error, size_t capacity);
 void XwaOptionsWindow_Shutdown(void);
 void XwaOptionsWindow_FlushForExit(void);
 bool XwaOptionsWindow_Open(void);
