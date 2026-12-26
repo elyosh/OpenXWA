@@ -662,7 +662,7 @@ bool pai_IsPlanCompleteForOrderSlot(uint16_t planId, uint8_t orderSlot, uint8_t 
 }
 
 // FUNCTION: XWA 0x4A2640
-int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx) {
+uint16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx) {
 	uint32_t objIdx;
 	CraftData* craft;
 	uint8_t craftState;
@@ -674,12 +674,12 @@ int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx) {
 			if (craftState != CRAFT_STATE_DESTROYED && craftState != CRAFT_STATE_DYING &&
 				(uint16_t)g_objectTable[objIdx].flightGroupIdx == (uint16_t)mothershipFlightGroupIdx &&
 				craft->leader_obj_idx == -1) {
-				return (int16_t)objIdx;
+				return (uint16_t)objIdx;
 			}
 		}
 	}
 
-	return (int16_t)(objIdx | 0xffffu);
+	return 0xffffu;
 }
 
 /* Mission_ObjectMatchesTriggerVariable can change g_paiContext, so the current order is read again

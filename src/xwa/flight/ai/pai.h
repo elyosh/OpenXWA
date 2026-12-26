@@ -96,7 +96,7 @@ void pai_CalcAnglesToAimPoint(void);
 uint16_t pai_GetEffectiveSkillValue(CraftData* craft);
 AiController* pai_GetEffectiveAIController(CraftData* craft);
 void pai_setupcraftcontext(int objIdx);
-int16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx);
+uint16_t pai_FindMothershipObject(int16_t mothershipFlightGroupIdx);
 int16_t pai_CurrentOrderTargetsMatchObject(uint16_t objIdx);
 int pai_OrderSlotMatchingObjectHasOrderClass(int sourceObjIdx, int orderClass, uint16_t targetObjIdx);
 uint16_t pai_OrderSlotCanBoardTarget(uint8_t orderSlot, uint8_t regionIdx);

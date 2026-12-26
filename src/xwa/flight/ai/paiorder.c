@@ -398,22 +398,22 @@ char paiorder_flyhomeorder(void) {
 		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartViaMothership !=
 			0) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
-					.fg.capturedDepartureMothership);
+			mothershipObjIdx =
+				pai_FindMothershipObject(g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
+											 .fg.capturedDepartureMothership);
 			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 	} else {
 		flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		if (g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departMethod == 1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
+			mothershipObjIdx = pai_FindMothershipObject(
 				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
 			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 		if (mothershipObjIdx == 0xffffu &&
 			g_missionFlightGroups[flightGroupIdx].fg.alternateMothershipUsed == 1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
-				g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
+			mothershipObjIdx =
+				pai_FindMothershipObject(g_missionFlightGroups[flightGroupIdx].fg.alternateMothership);
 			flightGroupIdx = g_paiContext.curOrderCoord.flightGroupIdx;
 		}
 	}
@@ -490,17 +490,17 @@ char paiorder_enterhangarorder(void) {
 	g_paiContext.aiController->thinkInterval = 29;
 
 	if (g_curCraft->wasCaptured) {
-		mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
+		mothershipObjIdx = pai_FindMothershipObject(
 			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.capturedDepartureMothership);
 		outcomeId = 20;
 	} else {
-		mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
+		mothershipObjIdx = pai_FindMothershipObject(
 			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.departureMothership);
 		outcomeId = 18;
 		if (mothershipObjIdx == 0xffffu &&
 			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothershipUsed ==
 				1) {
-			mothershipObjIdx = (uint16_t)pai_FindMothershipObject(
+			mothershipObjIdx = pai_FindMothershipObject(
 				g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx].fg.alternateMothership);
 			outcomeId = 19;
 		}
