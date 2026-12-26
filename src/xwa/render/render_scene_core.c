@@ -1,7 +1,9 @@
 #include "xwa/render/renderer_internal.h"
 
+#include "xwa/flight/flight.h"
 #include "xwa/flight/flight_display.h"
 #include "xwa/flight/yard.h"
+#include "xwa/render/std3d_device.h"
 #include "xwa_runtime/compat/win32_api.h"
 
 #ifdef XWA_MODERN
@@ -12,6 +14,107 @@
 #include "xwa_runtime/models/opt_synth.h"
 #include "xwa_runtime/models/weapon_models.h"
 #endif
+
+#ifndef XWA_MODERN
+/* The function returns char and only sets al, but Renderer_InitD3DDevice tests all
+ * of eax (0x442036), so its file did not have the right prototype. */
+int std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer);
+#endif
+
+// FUNCTION: XWA 0x4531B0
+extern __inline int16_t Renderer_IsTextureClampSupported(void) {
+	if (g_useHardware3D && g_pStd3DCurDevice) {
+		return g_pStd3DCurDevice->caps.bClampSupported;
+	}
+	return 1;
+}
+
+// FUNCTION: XWA 0x441EE0
+void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurface) {
+	Std3DDeviceCaps deviceCaps;
+	unsigned int deviceIdx;
+	int startupResult;
+	int filterFlags;
+	const int16_t enabled = 1;
+
+	std3D_BuildRenderTargetDesc(width, height, g_surfacePitch);
+	std3D_ResetUnusedStartupState(0, 0, 0, 0, 0, 0, 0);
+	startupResult = std3D_Startup(lpDD, lpRenderSurface);
+	g_useHardware3D = startupResult;
+	if (!startupResult) {
+		return;
+	}
+	memset(&deviceCaps, 0, sizeof(deviceCaps));
+	deviceCaps.bHardware = enabled;
+	deviceCaps.bTexturePerspective = enabled;
+	deviceCaps.bHasZBuffer = enabled;
+	deviceCaps.colorModelFlags = 2;
+	deviceIdx = std3D_SelectBestDevice(&deviceCaps);
+	memcpy(&deviceCaps, &g_std3DDevices[deviceIdx].caps, sizeof(deviceCaps));
+
+	if (deviceCaps.bHasZBuffer && deviceCaps.bTexturePerspective && deviceCaps.bHardware) {
+		filterFlags = g_bilinearEnabled ? 0x180 : 0;
+		g_d3dRenderStatePreset0_unused = g_d3dRenderStateDefaultFlags[0] + filterFlags;
+		g_d3dRenderStateUntexturedFace = g_d3dRenderStateDefaultFlags[1] + filterFlags;
+		g_d3dRenderStateDeferredAlphaMesh = g_d3dRenderStateDefaultFlags[2] + filterFlags;
+		g_d3dRenderStateTexturedMesh = g_d3dRenderStateDefaultFlags[3] + filterFlags;
+		g_d3dRenderStateMeshPass2 = g_d3dRenderStateDefaultFlags[4] + filterFlags;
+		g_d3dRenderStateMultiTextureMesh = g_d3dRenderStateDefaultFlags[5] + filterFlags;
+		g_d3dRenderStateGlowQuad = g_d3dRenderStateDefaultFlags[6] + filterFlags;
+		g_d3dRenderStatePreset7_unused = g_d3dRenderStateDefaultFlags[7];
+
+		if (std3D_CreateDevice(deviceIdx, enabled)) {
+			if (!std3D_GetZBufferSurface()) {
+				DebugPrintf("ERROR! Failed to get HW Zbuffer");
+				if (g_d3dInfoActiveCount) {
+					while (g_d3dInfoListHead) {
+						g_d3dInfoListHead->refCount = enabled;
+						D3DInfo_Release(g_d3dInfoListHead);
+					}
+				}
+				std3D_Close(0);
+			} else {
+				g_hwMipmapFilter = std3D_SetMipmapFilter(g_hwMipmapFilter);
+				if (!Renderer_IsTextureClampSupported() ||
+					(g_hitEffectsEnabled = enabled,
+					 !g_gameConfig.hitEffects[g_flightPlayerCount > enabled])) {
+					g_hitEffectsEnabled = 0;
+				}
+
+				if (!g_usePalettizedTextures || !std3D_GetPal8Available()) {
+					g_usePalettizedTextures = 0;
+				} else {
+					g_usePalettizedTextures = enabled;
+				}
+
+				g_unusedD3DMaxVertsClamped384 = g_d3dMaxVerts;
+				if ((unsigned int)g_d3dMaxVerts >= 384) {
+					g_unusedD3DMaxVertsClamped384 = 384;
+				}
+				g_clipIdxA = g_clipIdxAStorage;
+				g_clipIdxB = g_clipIdxBStorage;
+
+				if (g_hwMipmapFilter) {
+					DebugPrintf("You are using hardware mipmapping.");
+				} else {
+					DebugPrintf("You are not using hardware mipmapping.");
+				}
+				if (g_usePalettizedTextures) {
+					DebugPrintf("You are using 8-bit palettized textures for textures with no alpha.");
+				} else {
+					DebugPrintf("You are using only 16-bit hicolor textures.");
+				}
+				return;
+			}
+		}
+	} else {
+		DebugPrintf("Essential Hardware Feature NOT Supported: Z:%d Tex:%d HW:%d\n", deviceCaps.bHasZBuffer,
+					deviceCaps.bTexturePerspective, deviceCaps.bHardware);
+	}
+
+	std3D_Shutdown();
+	g_useHardware3D = 0;
+}
 
 // FUNCTION: XWA 0x4421C0
 void RenderScene_SetDepthProjectionScale(float depthProjScale) { g_depthProjScale = depthProjScale; }

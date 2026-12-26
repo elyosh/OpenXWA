@@ -917,4 +917,4 @@ void std3D_Shutdown(void) {
 	g_std3DStartupDone = 0;
 }
 
-/* Renderer_InitD3DDevice @0x441EE0 lives in std3d_device.c with the device chain. */
+/* Renderer_InitD3DDevice @0x441EE0 lives in render_scene_core.c. */

@@ -166,7 +166,7 @@ Std3DTexFmt* g_pFmtPal8;
 /* --- startup / caps helpers ---------------------------------------------- */
 
 // FUNCTION: XWA 0x593F44
-static void std3D_BuildRenderTargetDesc(unsigned int w, unsigned int h, int pitch) {
+void std3D_BuildRenderTargetDesc(unsigned int w, unsigned int h, int pitch) {
 	memset(&g_std3DRenderTargetDesc, 0, sizeof(g_std3DRenderTargetDesc));
 	g_pStd3DRenderTarget = &g_std3DRenderTargetDesc;
 	g_pStd3DRenderTarget->width = (int)w;
@@ -191,8 +191,8 @@ static void std3D_BuildRenderTargetDesc(unsigned int w, unsigned int h, int pitc
 }
 
 // FUNCTION: XWA 0x593F1D
-static void std3D_ResetUnusedStartupState(int value0, int value1, int value2, int flag, int unused0,
-										  int unused1, int unused2) {
+void std3D_ResetUnusedStartupState(int value0, int value1, int value2, int flag, int unused0, int unused1,
+								   int unused2) {
 	/* The original call site supplies seven values, but this retail helper stores four. */
 	(void)unused0;
 	(void)unused1;
@@ -1331,7 +1331,7 @@ char std3D_CreateZBuffer(int width, int height) {
 }
 
 // FUNCTION: XWA 0x59453F
-int std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer) {
+char std3D_CreateDevice(unsigned int deviceIdx, char bUseZBuffer) {
 	int result;
 	const char* zCompareText;
 	int maxVerts;
@@ -1531,115 +1531,3 @@ void std3D_DestroyDevice(void) {
 
 // FUNCTION: XWA 0x59395A
 int std3D_GetPal8Available(void) { return g_bPal8Available; }
-
-#ifndef XWA_MODERN
-/* The original compiler emits the 56-byte capability record clear inline. */
-#pragma intrinsic(memcpy, memset)
-#endif
-
-#ifndef XWA_MODERN
-#pragma optimize("g", on)
-#endif
-// FUNCTION: XWA 0x4531B0
-extern __inline int16_t Renderer_IsTextureClampSupported(void) {
-	if (g_useHardware3D && g_pStd3DCurDevice) {
-		return g_pStd3DCurDevice->caps.bClampSupported;
-	}
-	return 1;
-}
-#ifndef XWA_MODERN
-#pragma optimize("g", off)
-#endif
-
-#ifndef XWA_MODERN
-#pragma optimize("g", on)
-#endif
-// FUNCTION: XWA 0x441EE0
-void Renderer_InitD3DDevice(IDirectDraw* lpDD, IDirectDrawSurface* lpRenderSurface) {
-	Std3DDeviceCaps deviceCaps;
-	unsigned int deviceIdx;
-	int startupResult;
-	int filterFlags;
-	const int16_t enabled = 1;
-
-	std3D_BuildRenderTargetDesc(width, height, g_surfacePitch);
-	std3D_ResetUnusedStartupState(0, 0, 0, 0, 0, 0, 0);
-	startupResult = std3D_Startup(lpDD, lpRenderSurface);
-	g_useHardware3D = startupResult;
-	if (!startupResult) {
-		return;
-	}
-	memset(&deviceCaps, 0, sizeof(deviceCaps));
-	deviceCaps.bHardware = enabled;
-	deviceCaps.bTexturePerspective = enabled;
-	deviceCaps.bHasZBuffer = enabled;
-	deviceCaps.colorModelFlags = 2;
-	deviceIdx = std3D_SelectBestDevice(&deviceCaps);
-	memcpy(&deviceCaps, &g_std3DDevices[deviceIdx].caps, sizeof(deviceCaps));
-
-	if (deviceCaps.bHasZBuffer && deviceCaps.bTexturePerspective && deviceCaps.bHardware) {
-		filterFlags = g_bilinearEnabled ? 0x180 : 0;
-		g_d3dRenderStatePreset0_unused = g_d3dRenderStateDefaultFlags[0] + filterFlags;
-		g_d3dRenderStateUntexturedFace = g_d3dRenderStateDefaultFlags[1] + filterFlags;
-		g_d3dRenderStateDeferredAlphaMesh = g_d3dRenderStateDefaultFlags[2] + filterFlags;
-		g_d3dRenderStateTexturedMesh = g_d3dRenderStateDefaultFlags[3] + filterFlags;
-		g_d3dRenderStateMeshPass2 = g_d3dRenderStateDefaultFlags[4] + filterFlags;
-		g_d3dRenderStateMultiTextureMesh = g_d3dRenderStateDefaultFlags[5] + filterFlags;
-		g_d3dRenderStateGlowQuad = g_d3dRenderStateDefaultFlags[6] + filterFlags;
-		g_d3dRenderStatePreset7_unused = g_d3dRenderStateDefaultFlags[7];
-
-		if (std3D_CreateDevice(deviceIdx, enabled)) {
-			if (!std3D_GetZBufferSurface()) {
-				DebugPrintf("ERROR! Failed to get HW Zbuffer");
-				if (g_d3dInfoActiveCount) {
-					while (g_d3dInfoListHead) {
-						g_d3dInfoListHead->refCount = enabled;
-						D3DInfo_Release(g_d3dInfoListHead);
-					}
-				}
-				std3D_Close(0);
-			} else {
-				g_hwMipmapFilter = std3D_SetMipmapFilter(g_hwMipmapFilter);
-				if (!Renderer_IsTextureClampSupported() ||
-					(g_hitEffectsEnabled = enabled,
-					 !g_gameConfig.hitEffects[g_flightPlayerCount > enabled])) {
-					g_hitEffectsEnabled = 0;
-				}
-
-				if (!g_usePalettizedTextures || !std3D_GetPal8Available()) {
-					g_usePalettizedTextures = 0;
-				} else {
-					g_usePalettizedTextures = enabled;
-				}
-
-				g_unusedD3DMaxVertsClamped384 = g_d3dMaxVerts;
-				if ((unsigned int)g_d3dMaxVerts >= 384) {
-					g_unusedD3DMaxVertsClamped384 = 384;
-				}
-				g_clipIdxA = g_clipIdxAStorage;
-				g_clipIdxB = g_clipIdxBStorage;
-
-				if (g_hwMipmapFilter) {
-					DebugPrintf("You are using hardware mipmapping.");
-				} else {
-					DebugPrintf("You are not using hardware mipmapping.");
-				}
-				if (g_usePalettizedTextures) {
-					DebugPrintf("You are using 8-bit palettized textures for textures with no alpha.");
-				} else {
-					DebugPrintf("You are using only 16-bit hicolor textures.");
-				}
-				return;
-			}
-		}
-	} else {
-		DebugPrintf("Essential Hardware Feature NOT Supported: Z:%d Tex:%d HW:%d\n", deviceCaps.bHasZBuffer,
-					deviceCaps.bTexturePerspective, deviceCaps.bHardware);
-	}
-
-	std3D_Shutdown();
-	g_useHardware3D = 0;
-}
-#ifndef XWA_MODERN
-#pragma optimize("g", off)
-#endif
