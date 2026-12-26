@@ -237,7 +237,9 @@ static int16_t FrontImage_FlicReadInitialPalette(FlicState* state, unsigned char
 // FUNCTION: XWA 0x574360
 static int16_t FrontImage_FlicOpen(char* fileName, FlicState* state, void* palette) {
 	XwaFile* stream;
+	int16_t opened;
 
+	opened = 0;
 	stream = File_Open(AERON_VFS_ROOT_ASSET, fileName, "rb");
 	if (stream != NULL) {
 		state->file = stream;
@@ -246,11 +248,11 @@ static int16_t FrontImage_FlicOpen(char* fileName, FlicState* state, void* palet
 		if (state->magic == 0xaf11 || state->magic == 0xaf12) {
 			FrontImage_FlicReadInitialPalette(state, palette);
 			File_Seek(stream, 128, SEEK_SET);
-			return 1;
+			opened = 1;
 		}
 	}
 
-	return 0;
+	return opened;
 }
 
 // FUNCTION: XWA 0x574760
