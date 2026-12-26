@@ -76,12 +76,18 @@ typedef struct FlightNetTauntPacket {
 	uint32_t playerIdx;
 	char taunts[280];
 } FlightNetTauntPacket;
+
+typedef struct FlightNetWorldStateChunkRecord {
+	int32_t worldOffset;
+	int32_t dataSize;
+} FlightNetWorldStateChunkRecord;
 #pragma pack(pop)
 
 typedef char flight_net_options_wire_size[(sizeof(FlightNetOptionsWire) == 52) ? 1 : -1];
 typedef char flight_net_options_packet_size[(sizeof(FlightNetOptionsPacket) == 56) ? 1 : -1];
 typedef char flight_net_roster_options_packet_size[(sizeof(FlightNetRosterOptionsPacket) == 424) ? 1 : -1];
 typedef char flight_net_taunt_packet_size[(sizeof(FlightNetTauntPacket) == 288) ? 1 : -1];
+typedef char flight_net_world_state_chunk_record_size[(sizeof(FlightNetWorldStateChunkRecord) == 8) ? 1 : -1];
 
 // FUNCTION: XWA 0x4EB010
 extern __inline char* FlightNet_GetStatusPlayerName(void) {
@@ -1654,12 +1660,14 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 	int packetFreeBytes;
 	int segmentCount;
 	int segmentSize;
-	uint8_t* payload;
+	uint32_t* packetHeader;
+	FlightNetWorldStateChunkRecord* record;
 	int result;
 
 	alertToggle = 0;
 	stillLoadingElapsed = 0;
-	g_inputTimestamp += (int)Time_GetFrameDelta();
+	result = 1;
+	g_inputTimestamp = Time_GetFrameDelta() + g_inputTimestamp;
 	FlightAlert_SaveBoxBackground();
 
 	strcpy(line1, g_strDiskIoMessages[23]);
@@ -1679,8 +1687,9 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 
 	g_flightNetScratchPacket[0] = NET_PACKET_RESYNC_REQUEST;
 	g_flightNetScratchPacket[1] = g_flightNetWorldChecksumEpoch;
-	result = Flight_BuildWorldStateObjectPresenceMap((uint8_t*)g_flightNetScratchPacket + 8, worldState);
-	NetSession_SendPacket(directPlayId, g_flightNetScratchPacket, result + 8);
+	NetSession_SendPacket(
+		directPlayId, g_flightNetScratchPacket,
+		Flight_BuildWorldStateObjectPresenceMap((uint8_t*)&g_flightNetScratchPacket[2], worldState) + 8);
 
 	g_flightNetPendingAckCount = 1;
 	retryCount = 10;
@@ -1689,11 +1698,10 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 
 		g_flightNetRemoteResyncChecksumsReceivedFlag = 0;
 		elapsedThisPass = 0;
-		while (elapsedThisPass < 236) {
+		while (!g_flightNetRemoteResyncChecksumsReceivedFlag && elapsedThisPass < 236) {
 			int savedInputTimestamp;
-			int delta;
 
-			if (FlightInput_HasKeyReady() && FlightInput_GetNextKey() == 27) {
+			if (FlightInput_HasKeyReady() && (uint16_t)FlightInput_GetNextKey() == 27) {
 				elapsedThisPass = 236;
 				retryCount = 1;
 				break;
@@ -1701,13 +1709,9 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 
 			savedInputTimestamp = g_inputTimestamp;
 			FlightNet_ProcessIncomingPackets();
-			g_inputTimestamp += (int)Time_GetFrameDelta();
-			delta = g_inputTimestamp - savedInputTimestamp;
+			g_inputTimestamp = Time_GetFrameDelta() + g_inputTimestamp;
+			elapsedThisPass += g_inputTimestamp - savedInputTimestamp;
 			g_inputTimestamp = savedInputTimestamp;
-			elapsedThisPass += delta;
-			if (g_flightNetRemoteResyncChecksumsReceivedFlag) {
-				break;
-			}
 		}
 
 		stillLoadingElapsed += elapsedThisPass;
@@ -1747,10 +1751,11 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 	worldOffset = 0;
 	segmentSize = Flight_ComputeWorldStateResyncSegmentSize(worldStateSize);
 	packetFreeBytes = 492;
-	g_flightNetWorldStateChunkPackets[0].packetType = NET_PACKET_RESYNC_CHUNK;
-	g_flightNetWorldStateChunkPackets[0].baseChecksum = g_flightNetWorldChecksumEpoch;
-	g_flightNetWorldStateChunkPackets[0].chunkIndex = 0;
-	payload = g_flightNetWorldStateChunkPackets[0].payload;
+	packetHeader = (uint32_t*)&g_flightNetWorldStateChunkPackets[0];
+	*packetHeader++ = NET_PACKET_RESYNC_CHUNK;
+	*packetHeader++ = g_flightNetWorldChecksumEpoch;
+	*packetHeader++ = 0;
+	record = (FlightNetWorldStateChunkRecord*)packetHeader;
 
 	for (segmentIndex = 0; segmentIndex < segmentCount; ++segmentIndex) {
 		if (g_flightNetLocalResyncChecksums[segmentIndex] == g_flightNetRemoteResyncChecksums[segmentIndex]) {
@@ -1771,26 +1776,21 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 
 			while (remainingSegmentBytes != 0) {
 				int recordBytes;
-				int dataBytes;
 
 				recordBytes = remainingSegmentBytes + 8;
 				if (recordBytes > packetFreeBytes) {
 					recordBytes = packetFreeBytes;
 				}
-				dataBytes = recordBytes - 8;
-				memcpy(payload, &worldOffset, sizeof(worldOffset));
-				memcpy(payload + 4, &dataBytes, sizeof(dataBytes));
-				memcpy(payload + 8, &worldState[worldOffset], (size_t)dataBytes);
-				payload += recordBytes;
+				record->worldOffset = worldOffset;
+				record->dataSize = recordBytes - 8;
 				packetFreeBytes -= recordBytes;
-				worldOffset += dataBytes;
-				remainingSegmentBytes -= dataBytes;
+				memcpy(record + 1, &worldState[worldOffset], (size_t)record->dataSize);
+				worldOffset += record->dataSize;
+				remainingSegmentBytes -= record->dataSize;
+				record = (FlightNetWorldStateChunkRecord*)((uint8_t*)record + recordBytes);
 
-				if (packetFreeBytes < 32) {
-					int terminator;
-
-					terminator = -1;
-					memcpy(payload, &terminator, sizeof(terminator));
+				if (packetFreeBytes < 32u) {
+					record->worldOffset = -1;
 					NetSession_SendPacket(directPlayId,
 										  (uint32_t*)&g_flightNetWorldStateChunkPackets[chunkSlot],
 										  508 - packetFreeBytes);
@@ -1804,35 +1804,33 @@ int FlightNet_SendWorldStateResyncToPlayer(int directPlayId, uint8_t* worldState
 						}
 						g_flightNetScratchPacket[0] = NET_PACKET_STILL_LOADING;
 						NetSession_BroadcastPacketToPlayers(g_flightNetScratchPacket, 4);
-						if (alertToggle) {
-							FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x30u);
-						} else {
-							FlightAlert_DrawBox(3, g_strDiskIoMessages[29], NULL, 0x30u);
-						}
 						alertToggle = !alertToggle;
+						if (alertToggle) {
+							FlightAlert_DrawBox(3, g_strDiskIoMessages[29], NULL, 0x30u);
+						} else {
+							FlightAlert_DrawBox(3, g_strDiskIoMessages[26], NULL, 0x30u);
+						}
 						chunkSlot = 0;
 						memset(g_flightNetWorldStateChunkAcked, 0, sizeof(g_flightNetWorldStateChunkAcked));
 					}
 
 					packetFreeBytes = 492;
-					g_flightNetWorldStateChunkPackets[chunkSlot].packetType = NET_PACKET_RESYNC_CHUNK;
-					g_flightNetWorldStateChunkPackets[chunkSlot].baseChecksum = g_flightNetWorldChecksumEpoch;
-					g_flightNetWorldStateChunkPackets[chunkSlot].chunkIndex = (uint32_t)chunkSlot;
-					payload = g_flightNetWorldStateChunkPackets[chunkSlot].payload;
+					packetHeader = (uint32_t*)&g_flightNetWorldStateChunkPackets[chunkSlot];
+					*packetHeader++ = NET_PACKET_RESYNC_CHUNK;
+					*packetHeader++ = g_flightNetWorldChecksumEpoch;
+					*packetHeader++ = (uint32_t)chunkSlot;
+					record = (FlightNetWorldStateChunkRecord*)packetHeader;
 				}
 			}
 		}
 	}
 
-	result = 1;
-	if (packetFreeBytes < 496) {
-		int terminator;
-
-		terminator = -1;
-		memcpy(payload, &terminator, sizeof(terminator));
+	if (packetFreeBytes < 496u) {
+		record->worldOffset = -1;
 		NetSession_SendPacket(directPlayId, (uint32_t*)&g_flightNetWorldStateChunkPackets[chunkSlot],
 							  508 - packetFreeBytes);
-		if (!FlightNet_WaitForWorldStateChunkAcks(directPlayId, chunkSlot + 1)) {
+		++chunkSlot;
+		if (!FlightNet_WaitForWorldStateChunkAcks(directPlayId, chunkSlot)) {
 			result = 0;
 		}
 	}
