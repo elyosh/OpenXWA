@@ -5715,9 +5715,7 @@ static char paiman_dropoffmaneuver(void) {
 	uint16_t formationSlotIdx;
 	uint16_t variable2;
 	int leaderObjIdx;
-	unsigned int scanSlot;
-	int scanObjIdx;
-	ObjectRecord* scanObj;
+	uint16_t objIdx;
 	int minZ;
 	int dx;
 	int dy;
@@ -5726,7 +5724,7 @@ static char paiman_dropoffmaneuver(void) {
 	CraftData* savedCurCraft;
 
 	if (g_paiContext.aiController->maneuverPhase == 0) {
-		formationSlotIdx = (uint8_t)g_paiContext.aiController->waypointIndex;
+		formationSlotIdx = g_paiContext.aiController->waypointIndex & 0xFF;
 		leaderObjIdx = -1;
 		variable2 =
 			g_missionFlightGroups[g_paiContext.curOrderCoord.flightGroupIdx]
@@ -5734,25 +5732,23 @@ static char paiman_dropoffmaneuver(void) {
 				.variable2;
 
 		// Latch the flight group's standing (unled) leader as the formation basis.
-		for (scanSlot = g_activeRegionObjectSlotStart; (uint16_t)scanSlot < g_activeRegionCraftObjectSlotEnd;
-			 ++scanSlot) {
-			scanObjIdx = (uint16_t)scanSlot;
-			scanObj = &g_objectTable[scanObjIdx];
-			if (scanObj->objectType != OBJ_None && scanObj->flightGroupIdx == variable2 &&
-				scanObj->mobj->pCraft->leader_obj_idx == -1) {
-				leaderObjIdx = scanObjIdx;
+		for (objIdx = g_activeRegionObjectSlotStart; objIdx < g_activeRegionCraftObjectSlotEnd; ++objIdx) {
+			if (g_objectTable[objIdx].objectType != OBJ_None &&
+				g_objectTable[objIdx].flightGroupIdx == variable2 &&
+				g_objectTable[objIdx].mobj->pCraft->leader_obj_idx == -1) {
+				leaderObjIdx = objIdx;
 			}
 		}
 
 		Mission_ResolveFormationSlotWorldLoc(variable2, formationSlotIdx, leaderObjIdx);
 
-		minZ = ModelBounds_GetMinZ((uint16_t)g_objectTable[g_paiContext.aiObjIdx].objectType);
+		minZ = -ModelBounds_GetMinZ((uint16_t)g_objectTable[g_paiContext.aiObjIdx].objectType);
 
 		g_curCraft->pushAccumX = worldlocx - g_objectTable[g_paiContext.aiObjIdx].world_x;
 		dx = g_curCraft->pushAccumX;
 		g_curCraft->pushAccumY = worldlocy - g_objectTable[g_paiContext.aiObjIdx].world_y;
 		dy = g_curCraft->pushAccumY;
-		g_curCraft->pushAccumZ = worldlocz - minZ - g_objectTable[g_paiContext.aiObjIdx].world_z;
+		g_curCraft->pushAccumZ = worldlocz + minZ - g_objectTable[g_paiContext.aiObjIdx].world_z;
 		dz = g_curCraft->pushAccumZ;
 
 		trig2_ctop(dx, dy, dz);
