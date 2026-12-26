@@ -42,9 +42,16 @@ void XwaFilmState_Read(void);
 /* The part of the block that a multiplayer flight also saves (flight_checkpoint.h): the state of the port's
    rules, the effect records and the movement. The film's settings, the local player's hangar and the Death
    Star aren't in it. Restore it after the world state. `objects` lists the objects of the world
-   (XwaObjectSlotList_Fill). */
+   (XwaObjectSlotList_Fill). PutShared returns where the records of the explosions are, for the checksums
+   (flight_checksum.h). */
+typedef struct XwaFilmStateExplosions {
+	size_t start;
+	size_t end;
+} XwaFilmStateExplosions;
+
 size_t XwaFilmState_SharedMaximum(void);
-void XwaFilmState_PutShared(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
+XwaFilmStateExplosions XwaFilmState_PutShared(XwaStateCursor* cursor,
+											  const struct XwaObjectSlotList* objects);
 void XwaFilmState_RestoreShared(XwaStateCursor* cursor, const struct XwaObjectSlotList* objects);
 
 /* Reads the object table layout of the film being played (version 8 or

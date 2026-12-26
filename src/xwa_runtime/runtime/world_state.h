@@ -187,6 +187,9 @@ typedef struct XwaWorldStateSections {
 	size_t playersEnd; /* the players */
 } XwaWorldStateSections;
 
+/* The parts of the world state that XwaWorldState_Save wrote last. */
+extern XwaWorldStateSections g_xwaWorldStateSections;
+
 /* Writes the world state to `buffer`, as Flight_SaveWorldState writes it to
    the world-state buffer, and returns its size. Like snprintf, it writes
    only what fits in `capacity` bytes: when the size is larger, the buffer

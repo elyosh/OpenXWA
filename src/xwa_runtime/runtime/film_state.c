@@ -191,13 +191,16 @@ static void FilmState_PutCount(uint8_t* countBytes, uint16_t count) {
 }
 
 /* Writes the effect records' part. */
-static void FilmState_PutEffects(XwaStateCursor* cursor, uint16_t version, const XwaObjectSlotList* objects) {
+static XwaFilmStateExplosions FilmState_PutEffects(XwaStateCursor* cursor, uint16_t version,
+												   const XwaObjectSlotList* objects) {
+	XwaFilmStateExplosions explosions;
 	uint8_t* countBytes;
 	uint16_t count = 0;
 	uint32_t i;
 
 	XwaStateCursor_PutI32(cursor, (int32_t)XwaEffectRecords_Tick());
 	countBytes = XwaStateCursor_Take(cursor, sizeof count);
+	explosions.start = cursor->at;
 	for (i = 0; i < objects->count; ++i) {
 		const XwaExplosionRecord* record = FilmState_SavedExplosion(objects->slots[i]);
 
@@ -206,6 +209,7 @@ static void FilmState_PutEffects(XwaStateCursor* cursor, uint16_t version, const
 			++count;
 		}
 	}
+	explosions.end = cursor->at;
 	FilmState_PutCount(countBytes, count);
 	count = 0;
 	countBytes = XwaStateCursor_Take(cursor, sizeof count);
@@ -220,6 +224,7 @@ static void FilmState_PutEffects(XwaStateCursor* cursor, uint16_t version, const
 		}
 	}
 	FilmState_PutCount(countBytes, count);
+	return explosions;
 }
 
 /* The effect records read from a block, until they're restored. */
@@ -531,11 +536,14 @@ size_t XwaFilmState_SharedMaximum(void) {
 		   2 + g_regionObjectSlotEnd * (size_t)FILM_STATE_MOVEMENT_SIZE;
 }
 
-void XwaFilmState_PutShared(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {
+XwaFilmStateExplosions XwaFilmState_PutShared(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {
+	XwaFilmStateExplosions explosions;
+
 	FilmState_PutDelaysPoolsAndTargets(cursor);
 	FilmState_PutArrivals(cursor);
-	FilmState_PutEffects(cursor, FILM_STATE_SHARED_VERSION, objects);
+	explosions = FilmState_PutEffects(cursor, FILM_STATE_SHARED_VERSION, objects);
 	FilmState_PutMovement(cursor, objects);
+	return explosions;
 }
 
 void XwaFilmState_RestoreShared(XwaStateCursor* cursor, const XwaObjectSlotList* objects) {

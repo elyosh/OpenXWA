@@ -11,6 +11,7 @@
 #include "xwa/render/renderer.h"
 #include "xwa/util/time.h"
 #include "xwa_runtime/input/flight_controls.h"
+#include "xwa_runtime/net/flight_checksum.h"
 #include "xwa_runtime/net/flight_inputs.h"
 #include "xwa_runtime/net/flight_packets.h"
 #include "xwa_runtime/timing/modern_flight_timing.h"
@@ -60,6 +61,7 @@ static struct {
 void XwaFlightFrame_Begin(void) {
 	memset(&g_frame, 0, sizeof(g_frame));
 	XwaFlightPackets_Begin();
+	XwaFlightChecksum_Begin();
 }
 
 static void XwaFlightFrame_StartBudget(void) {
@@ -120,6 +122,7 @@ static void XwaFlightFrame_EndWorld(void) {
 	g_gameTime = g_frame.world->tick;
 	g_serverTickTime = g_frame.world->tick;
 	Flight_SaveWorldState();
+	XwaFlightChecksum_WorldSaved();
 	g_frame.world = NULL;
 	g_frame.rebuilding = 1;
 }
@@ -263,6 +266,8 @@ static XwaFlightFrameResult XwaFlightFrame_RunStages(void) {
 
 static void XwaFlightFrame_LogStats(uint64_t start, XwaFlightFrameResult result) {
 	const uint64_t now = Aeron_NowUs();
+	int compared;
+	int different;
 
 	++g_frame.frames;
 	g_frame.pictures += result == XWA_FLIGHT_FRAME_DRAW;
@@ -273,13 +278,14 @@ static void XwaFlightFrame_LogStats(uint64_t start, XwaFlightFrameResult result)
 		g_frame.stats_start = start;
 	if (now - g_frame.stats_start < STATS_US)
 		return;
+	XwaFlightChecksum_Counts(&compared, &different);
 	Aeron_LogVerbose(
 		"xwa.netstats",
 		"tick=%d ahead=%d lead=%d frames=%d pictures=%d unfinished=%d messages=%d steps[confirmed=%d "
-		"predicted=%d] longest=%.1fms",
+		"predicted=%d] longest=%.1fms compared=%d different=%d",
 		g_serverTickTime, g_inputTimestamp - g_serverTickTime, g_flightNetClockLeadAllowanceMs,
 		g_frame.frames, g_frame.pictures, g_frame.unfinished, g_frame.messages, g_frame.confirmed_steps,
-		g_frame.predicted_steps, (double)g_frame.longest_frame / 1000.0);
+		g_frame.predicted_steps, (double)g_frame.longest_frame / 1000.0, compared, different);
 	g_frame.stats_start = now;
 	g_frame.longest_frame = 0;
 	g_frame.frames = g_frame.pictures = g_frame.unfinished = g_frame.messages = 0;

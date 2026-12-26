@@ -24,6 +24,15 @@ int XwaFlightCheckpoint_IsUsed(void);
 size_t XwaFlightCheckpoint_Maximum(void);
 /* Adds the block to the image, which holds a world state of `worldSize` bytes. Returns the image's size. */
 size_t XwaFlightCheckpoint_Append(uint8_t* image, size_t worldSize, size_t capacity);
+/* Where the last added block is in the image, and the records of the explosions in it. All 0 if the block
+   didn't fit. */
+typedef struct XwaFlightCheckpointLayout {
+	size_t start;
+	size_t explosionsStart;
+	size_t explosionsEnd;
+	size_t end;
+} XwaFlightCheckpointLayout;
+const XwaFlightCheckpointLayout* XwaFlightCheckpoint_Layout(void);
 /* Restores the state from the block of the image. Call it after the world state is restored. */
 void XwaFlightCheckpoint_Restore(uint8_t* image, size_t size);
 

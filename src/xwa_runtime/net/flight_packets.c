@@ -7,6 +7,7 @@
 #include "xwa/net/flight_sync.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
+#include "xwa_runtime/net/flight_checksum.h"
 #include "xwa_runtime/net/flight_inputs.h"
 
 #include <limits.h>
@@ -203,6 +204,10 @@ static int XwaFlightPackets_Handle(int sender, const uint32_t* packet, int size)
 			return XwaFlightPackets_HandleWorldPart(sender, packet, size);
 		case NET_PACKET_INPUT_BATCH:
 			XwaFlightPackets_HandleBatch(sender, player, packet, size);
+			break;
+		case NET_PACKET_SERVER_CHECKSUM:
+		case NET_PACKET_WORLD_CHECKSUM:
+			XwaFlightChecksum_HandlePacket(player, packet, size);
 			break;
 		case NET_PACKET_STILL_LOADING:
 			if (sender == NetSession_GetHostDplayId())

@@ -14,6 +14,7 @@
 
 static const uint8_t s_magic[4] = { 'X', 'W', 'C', 'P' };
 static XwaObjectSlotList s_objects;
+static XwaFlightCheckpointLayout s_layout;
 
 int XwaFlightCheckpoint_IsUsed(void) { return g_flightPlayerCount > 1; }
 
@@ -24,10 +25,12 @@ size_t XwaFlightCheckpoint_Maximum(void) {
 
 size_t XwaFlightCheckpoint_Append(uint8_t* image, size_t worldSize, size_t capacity) {
 	XwaStateCursor cursor = { image, capacity, worldSize, 1 };
+	XwaFilmStateExplosions explosions;
 
+	memset(&s_layout, 0, sizeof s_layout);
 	XwaObjectSlotList_Fill(&s_objects);
 	XwaStateCursor_PutBytes(&cursor, s_magic, sizeof s_magic);
-	XwaFilmState_PutShared(&cursor, &s_objects);
+	explosions = XwaFilmState_PutShared(&cursor, &s_objects);
 	XwaModernFlightTiming_PutState(&cursor);
 	XwaHighRateMotion_PutState(&cursor, &s_objects);
 	XwaStateCursor_PutI32(&cursor, (int32_t)worldSize);
@@ -36,8 +39,14 @@ size_t XwaFlightCheckpoint_Append(uint8_t* image, size_t worldSize, size_t capac
 					   capacity);
 		return worldSize;
 	}
+	s_layout.start = worldSize;
+	s_layout.explosionsStart = explosions.start;
+	s_layout.explosionsEnd = explosions.end;
+	s_layout.end = cursor.at;
 	return cursor.at;
 }
+
+const XwaFlightCheckpointLayout* XwaFlightCheckpoint_Layout(void) { return &s_layout; }
 
 void XwaFlightCheckpoint_Restore(uint8_t* image, size_t size) {
 	const size_t worldSize = size >= 4 ? Aeron_ReadU32Le(image + size - 4) : 0;

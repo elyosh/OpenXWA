@@ -16,6 +16,7 @@
 #include <string.h>
 
 size_t g_xwaWorldStateBufferCapacity;
+XwaWorldStateSections g_xwaWorldStateSections;
 
 typedef char xwa_flight_serialized_object_record_size[(sizeof(FlightSerializedObjectRecord) == 39) ? 1 : -1];
 typedef char xwa_flight_serialized_mobile_object_size[(sizeof(FlightSerializedMobileObject) == 229) ? 1 : -1];
@@ -906,7 +907,8 @@ int XwaWorldState_Save(void) {
 		/* The effects of the explosions made after the step, by the proving grounds, set their lifetimes. */
 		XwaEffectRecords_PickEffects(0);
 	}
-	size = XwaWorldState_Serialize(g_worldStateBuffer, g_xwaWorldStateBufferCapacity, NULL);
+	size =
+		XwaWorldState_Serialize(g_worldStateBuffer, g_xwaWorldStateBufferCapacity, &g_xwaWorldStateSections);
 	if (size > g_xwaWorldStateBufferCapacity) {
 		Aeron_LogError("xwa.flight", "world state: %zu bytes don't fit in the %zu-byte buffer", size,
 					   g_xwaWorldStateBufferCapacity);
