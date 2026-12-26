@@ -1457,7 +1457,6 @@ unsigned int NetReliable_FindOrCreatePeerSlot(int directPlayId) {
 int NetReliable_IsDuplicateRecvSequence(int directPlayId, int sequence, int channelA, int channelB) {
 	uint32_t savedSlotCount;
 	unsigned int slot;
-	NetReliablePeerSlot* peer;
 	int recvSeq;
 	int delta;
 
@@ -1467,13 +1466,12 @@ int NetReliable_IsDuplicateRecvSequence(int directPlayId, int sequence, int chan
 		return 0;
 	}
 
-	peer = &g_netSessionState.reliablePeerSlots[slot];
 	if (channelA) {
-		recvSeq = peer->recvSeqChannelA;
+		recvSeq = g_netSessionState.reliablePeerSlots[slot].recvSeqChannelA;
 	} else if (channelB) {
-		recvSeq = peer->recvSeqChannelB;
+		recvSeq = g_netSessionState.reliablePeerSlots[slot].recvSeqChannelB;
 	} else {
-		recvSeq = peer->recvSeqDefault;
+		recvSeq = g_netSessionState.reliablePeerSlots[slot].recvSeqDefault;
 	}
 
 	delta = sequence - recvSeq;
@@ -1482,11 +1480,11 @@ int NetReliable_IsDuplicateRecvSequence(int directPlayId, int sequence, int chan
 	}
 
 	if (channelA) {
-		peer->recvSeqChannelA = sequence;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqChannelA = sequence;
 	} else if (channelB) {
-		peer->recvSeqChannelB = sequence;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqChannelB = sequence;
 	} else {
-		peer->recvSeqDefault = sequence;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqDefault = sequence;
 	}
 	return 0;
 }
