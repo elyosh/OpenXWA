@@ -1738,7 +1738,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 		int ownerPlayerIdx;
 		uint16_t cooldown;
 
-		ownerPlayerIdx = ownerObj->playerOwnerIdx;
+		ownerPlayerIdx = g_objectTable[(uint16_t)ownerObjIdx].playerOwnerIdx;
 		if (ownerPlayerIdx != -1) {
 			if ((g_curCraft->workingSubsystems & 0x10u) == 0) {
 				return;
@@ -1804,9 +1804,9 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	launchZ = ownerObj->world_z;
 	if (g_objectTypes[ownerObj->objectType].flags & OBJECT_TYPE_FLAG_FLOAT_HARDPOINT_WEAPONS) {
 		Mission_ResolveObjectOrMissionPointWorldLoc(targetRef, 0, 0, 0);
-		dx = worldlocx - launchX;
-		dy = worldlocy - launchY;
-		dz = worldlocz - launchZ;
+		targetX = worldlocx - launchX;
+		targetY = worldlocy - launchY;
+		targetZ = worldlocz - launchZ;
 		if (ownerObj->mobj == NULL) {
 			return;
 		}
@@ -1828,27 +1828,18 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 			sideZ = ownerObj->mobj->cachedSideZ;
 			sideY = ownerObj->mobj->cachedSideY;
 			sideX = ownerObj->mobj->cachedSideX;
-			g_rotatedX = Math_Dot3Q15(sideX, sideY, sideZ, dx, dy, dz);
+			g_rotatedX = Math_Dot3Q15(sideX, sideY, sideZ, targetX, targetY, targetZ);
 			fwdZ = ownerObj->mobj->cachedFwdZ;
 			fwdY = ownerObj->mobj->cachedFwdY;
 			fwdX = ownerObj->mobj->cachedFwdX;
-			g_rotatedY = -Math_Dot3Q15(fwdX, fwdY, fwdZ, dx, dy, dz);
+			g_rotatedY = -Math_Dot3Q15(fwdX, fwdY, fwdZ, targetX, targetY, targetZ);
 			upZ = ownerObj->mobj->cachedUpZ;
 			upY = ownerObj->mobj->cachedUpY;
 			upX = ownerObj->mobj->cachedUpX;
-			g_rotatedZ = Math_Dot3Q15(upX, upY, upZ, dx, dy, dz);
+			g_rotatedZ = Math_Dot3Q15(upX, upY, upZ, targetX, targetY, targetZ);
 		}
 		{
 			int excludedHardpointIndices[256];
-			int localSide;
-			int localUp;
-			int localFwd;
-
-			localSide = 0;
-			localUp = 0;
-			localFwd = 0;
-			meshIdx = 0xffu;
-			hardpointIdx = 0xffu;
 
 			if (g_modelDefs[modelIndex].floatHardpointCount != 0) {
 				ModelFloatHardpoint* floatHardpoints;
@@ -1880,9 +1871,9 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 					return;
 				}
 
-				localSide = floatHardpoints[hardpointIdx].x;
-				localUp = floatHardpoints[hardpointIdx].z;
-				localFwd = -floatHardpoints[hardpointIdx].negY;
+				targetX = floatHardpoints[hardpointIdx].x;
+				targetY = -floatHardpoints[hardpointIdx].negY;
+				targetZ = floatHardpoints[hardpointIdx].z;
 				meshIdx = floatHardpoints[hardpointIdx].componentIndex;
 			} else {
 				uint8_t* vertexComponentMap;
@@ -1908,9 +1899,9 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 					return;
 				}
 
-				localSide = ModelMesh_GetVertexX(ownerObj->objectType, meshIdx, hardpointIdx);
-				localFwd = -ModelMesh_GetVertexY(ownerObj->objectType, meshIdx, hardpointIdx);
-				localUp = ModelMesh_GetVertexZ(ownerObj->objectType, meshIdx, hardpointIdx);
+				targetX = ModelMesh_GetVertexX(ownerObj->objectType, meshIdx, hardpointIdx);
+				targetY = -ModelMesh_GetVertexY(ownerObj->objectType, meshIdx, hardpointIdx);
+				targetZ = ModelMesh_GetVertexZ(ownerObj->objectType, meshIdx, hardpointIdx);
 			}
 
 			{
@@ -1927,15 +1918,15 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 				fwdX = ownerObj->mobj->cachedFwdX;
 				upX = ownerObj->mobj->cachedUpX;
 				sideX = ownerObj->mobj->cachedSideX;
-				g_rotatedX = Math_Dot3Q15(sideX, upX, fwdX, localSide, localUp, localFwd);
+				g_rotatedX = Math_Dot3Q15(sideX, upX, fwdX, targetX, targetZ, targetY);
 				upY = ownerObj->mobj->cachedUpY;
 				fwdY = ownerObj->mobj->cachedFwdY;
 				sideY = ownerObj->mobj->cachedSideY;
-				g_rotatedY = Math_Dot3Q15(sideY, upY, fwdY, localSide, localUp, localFwd);
+				g_rotatedY = Math_Dot3Q15(sideY, upY, fwdY, targetX, targetZ, targetY);
 				fwdZ = ownerObj->mobj->cachedFwdZ;
 				upZ = ownerObj->mobj->cachedUpZ;
 				sideZ = ownerObj->mobj->cachedSideZ;
-				g_rotatedZ = Math_Dot3Q15(sideZ, upZ, fwdZ, localSide, localUp, localFwd);
+				g_rotatedZ = Math_Dot3Q15(sideZ, upZ, fwdZ, targetX, targetZ, targetY);
 			}
 		}
 	} else {
@@ -2072,12 +2063,11 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	}
 
 	if (g_curCraft->warheadData[launcherIdx].count != 0) {
-		int isIonLauncherGroup;
+		uint16_t isIonLauncherGroup;
 		int groupIdx;
-		int groupsLeft;
 
 		isIonLauncherGroup = 0;
-		for (groupsLeft = 3, groupIdx = 0; groupsLeft != 0; --groupsLeft, ++groupIdx) {
+		for (groupIdx = 0; groupIdx < 3; ++groupIdx) {
 			if (launcherIdx >= g_modelDefs[modelIndex].laserGroupFirstSlot[groupIdx] &&
 				launcherIdx <= g_modelDefs[modelIndex].laserGroupLastSlot[groupIdx] &&
 				(g_modelDefs[modelIndex].laserGroupWeaponType[groupIdx] == OBJ_WarheadLaser1 ||
@@ -2197,7 +2187,7 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 #else
 
 		targetObj = &g_objectTable[targetRef];
-		if (ownerObj->playerOwnerIdx != -1) {
+		if (g_objectTable[(uint16_t)ownerObjIdx].playerOwnerIdx != -1) {
 			MobileObject* targetMobj;
 
 			targetMobj = targetObj->mobj;
@@ -2330,9 +2320,9 @@ void laser_firewarheadlauncher(unsigned int ownerObjIdx, uint16_t launcherIdx, u
 	}
 
 	FVIEW_calcrotatemove(pitch, yaw, &g_objectTable[projectileObjIdx]);
-	projectileMobj->prevWorldX = launchX;
-	projectileMobj->prevWorldY = launchY;
-	projectileMobj->prevWorldZ = launchZ;
+	g_objectTable[projectileObjIdx].mobj->prevWorldX = launchX;
+	g_objectTable[projectileObjIdx].mobj->prevWorldY = launchY;
+	g_objectTable[projectileObjIdx].mobj->prevWorldZ = launchZ;
 	{
 		int offsetX;
 		int offsetY;
