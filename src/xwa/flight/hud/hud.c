@@ -7018,8 +7018,8 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	int bottomY;
 	int upperReadoutY;
 	int lowerReadoutY;
-	int centerX;
-	uint16_t textWidth;
+	int halfTextWidth;
+	int textX;
 
 	if (g_players[g_localPlayer].currentTargetObjectIdx == 0xffffu) {
 		return;
@@ -7032,23 +7032,22 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	FlightText_SetShadowEnabled(0);
 
 	targetNameY = boxY - (uint8_t)g_flightFontLineHeight;
-	textWidth = FlightText_MeasureStringWidth(g_hudTargetNameText);
-	centerX = boxX + boxWidth / 2;
-	FlightText_SetCursor(centerX - (textWidth >> 1), targetNameY);
+	halfTextWidth = FlightText_MeasureStringWidth(g_hudTargetNameText) >> 1;
+	FlightText_SetCursor(boxX + boxWidth / 2 - halfTextWidth, targetNameY);
 	FlightText_DrawString(g_hudTargetNameText);
 
 	FlightText_SetColor(0x47u);
-	textWidth = FlightText_MeasureStringWidth("100");
+	textX = boxX - FlightText_MeasureStringWidth("100");
 	bottomY = boxY + boxHeight;
-	FlightText_SetCursor(boxX - textWidth, bottomY - (uint8_t)g_flightFontLineHeight + 2);
+	FlightText_SetCursor(textX, bottomY - (uint8_t)g_flightFontLineHeight + 2);
 	FlightText_DrawDecimalNumber(g_hudTargetHullDisplayPct, 3u, 1u);
 
 	upperReadoutY = boxY - 2;
 	FlightText_SetCursor(boxX + boxWidth + 3, upperReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetSystemDisplayPct, 3u, 1u);
 
-	textWidth = FlightText_MeasureStringWidth("200");
-	FlightText_SetCursor(boxX - textWidth, upperReadoutY);
+	textX = boxX - FlightText_MeasureStringWidth("200");
+	FlightText_SetCursor(textX, upperReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetShieldDisplayPct, 3u, 1u);
 
 	lowerReadoutY = bottomY - (uint8_t)g_flightFontLineHeight + 2;
@@ -7059,8 +7058,8 @@ void Hud_DrawTargetBoxReadout(int boxX, int boxY, int boxWidth, int boxHeight) {
 	FlightText_SetCursor(boxX + boxWidth + 13, lowerReadoutY);
 	FlightText_DrawDecimalNumber(g_hudTargetDistanceFrac, 2u, 2u);
 
-	textWidth = FlightText_MeasureStringWidth(g_hudTargetStatusText);
-	FlightText_SetCursor(centerX - (textWidth >> 1), bottomY);
+	halfTextWidth = FlightText_MeasureStringWidth(g_hudTargetStatusText) >> 1;
+	FlightText_SetCursor(boxX + boxWidth / 2 - halfTextWidth, bottomY);
 	FlightText_DrawString(g_hudTargetStatusText);
 	FlightText_SetRenderOffset(0, 0);
 }
