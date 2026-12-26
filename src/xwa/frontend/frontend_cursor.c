@@ -107,8 +107,7 @@ void FrontendCursor_Init(void) {
 	g_frontState.cursorHeight = 10;
 	g_frontState.cursorMaskPixels = g_frontState.cursorDefaultMask.pixels;
 	g_frontState.cursorSaveBuf = g_frontState.cursorDefaultSaveBuf;
-	memcpy(g_frontState.cursorMaskPixels, &g_defaultCursorBitmap,
-		   g_frontState.cursorWidth * g_frontState.cursorHeight);
+	g_frontState.cursorDefaultMask = g_defaultCursorBitmap;
 	memset(g_frontState.cursorSpriteName, 0, sizeof(g_frontState.cursorSpriteName));
 }
 
