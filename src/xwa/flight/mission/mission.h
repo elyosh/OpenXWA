@@ -278,7 +278,7 @@ int Mission_ComputeCraftLoadoutPointValue(int craftType, int warheadType, int be
 										  int countermeasureType);
 unsigned int Mission_ComputeCraftPointValue(int objIdx);
 ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint16_t existingObjIdx);
-uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, ObjectTypeId objectType);
+uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, uint16_t objectType);
 void Mission_SpawnFlightGroupStaticObjects(uint16_t instanceFilter);
 short Mission_SpawnFlightGroupWaveCraft(uint16_t instanceFilter);
 void Mission_ProcessFlightGroupWaveCompletion(uint16_t flightGroupIdx);

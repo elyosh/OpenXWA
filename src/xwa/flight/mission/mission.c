@@ -7142,7 +7142,7 @@ ObjectIndex Mission_InitFlightGroupObjectSlot(uint16_t objectTypeOverride, uint1
 }
 
 // FUNCTION: XWA 0x41D810
-uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, ObjectTypeId objectType) {
+uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, uint16_t objectType) {
 	uint32_t slot;
 	uint32_t slotEnd;
 	ObjectRecord* objectTable;
@@ -7191,7 +7191,7 @@ uint16_t Mission_SpawnPreparedObject(uint16_t flightGroupIdx, uint16_t genusId, 
 		g_objectTable[objectIdx].genusId = (ModelGenusId)genusId;
 		g_objectTable[objectIdx].objectType = objectType;
 		g_objectTable[objectIdx].typeSpecificWord = 1023;
-		if ((g_objectTypes[(uint16_t)objectType].assetFlags & 6u) != 0) {
+		if ((g_objectTypes[objectType].assetFlags & 6u) != 0) {
 			g_objectTable[objectIdx].typeSpecificByte[0] = 1;
 		} else {
 			g_objectTable[objectIdx].typeSpecificByte[0] = 0;
@@ -7215,89 +7215,77 @@ void Mission_SpawnFlightGroupStaticObjects(uint16_t instanceFilter) {
 	int baseY;
 	int baseX;
 	int baseZ;
-	ObjectTypeId objectType;
-	uint16_t flightGroupIdx;
+	uint16_t objectType;
 
-	flightGroupIdx = g_currentFlightGroupIdx;
-	if (g_missionFgStats[flightGroupIdx].outcomeCount[0] == 0) {
+	if (g_missionFgStats[g_currentFlightGroupIdx].outcomeCount[0] == 0) {
 		return;
 	}
 
 	objectType =
-		(ObjectTypeId)
-			g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[flightGroupIdx].fg.craftType];
-	if ((int8_t)g_objectTypes[(uint16_t)objectType].flags >= 0) {
+		g_objectTypeTables.craftTypeToObjectType[g_missionFlightGroups[g_currentFlightGroupIdx].fg.craftType];
+	if ((g_objectTypes[objectType].flags & 0x80u) == 0) {
 		return;
 	}
 
-	switch (g_objectTypes[(uint16_t)objectType].genusId) {
+	switch (g_objectTypes[objectType].genusId) {
 		case GENUS_Asteroid: {
 			GameRand_SavePrimarySeed();
 			Math_SeedRandom(GameRand_GetSavedSeed());
 
-			rowCount = 0;
 			baseX = g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].x;
 			baseY = -g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].y;
 			baseZ = g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].z;
 
-			if (g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft != 0) {
+			for (rowCount = 0; rowCount < g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft;
+				 ++rowCount) {
+				int spawnX;
+				int spawnY;
+				int spawnZ;
+				uint32_t objectIdx;
+
 				do {
-					int spawnX;
-					int spawnY;
-					int spawnZ;
-					uint32_t objectIdx;
+					spawnX = (GameRand() & 0x1ff) + baseX - 256;
+					spawnY = (GameRand() & 0x1ff) + baseY - 256;
+					spawnZ = (GameRand() & 0x1ff) + baseZ - 256;
 
-					for (;;) {
-						spawnX = (GameRand() & 0x1ff) + baseX - 256;
-						spawnY = (GameRand() & 0x1ff) + baseY - 256;
-						spawnZ = (GameRand() & 0x1ff) + baseZ - 256;
-
-						for (objectIdx = g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd;
-							 ++objectIdx) {
-							ObjectRecord* object;
-
-							object = &g_objectTable[objectIdx];
-							if (object->objectType != OBJ_None && spawnX == object->world_x &&
-								spawnY == object->world_y && spawnZ == object->world_z) {
-								break;
-							}
-						}
-						if (objectIdx >= g_regionStaticObjectSlotEnd) {
+					for (objectIdx = g_objScanStart; objectIdx < g_regionStaticObjectSlotEnd; ++objectIdx) {
+						if (g_objectTable[objectIdx].objectType != OBJ_None &&
+							spawnX == g_objectTable[objectIdx].world_x &&
+							spawnY == g_objectTable[objectIdx].world_y &&
+							spawnZ == g_objectTable[objectIdx].world_z) {
 							break;
 						}
 					}
+				} while (objectIdx < g_regionStaticObjectSlotEnd);
 
-					g_preparedSpawnMissionX = spawnX;
-					g_preparedSpawnMissionY = spawnY;
-					g_preparedSpawnMissionZ = spawnZ;
-					g_preparedSpawnYawByte = 0;
-					g_preparedSpawnPitchByte = 0;
-					g_preparedSpawnRollByte = 0;
-					Mission_SpawnPreparedObject(
-						g_currentFlightGroupIdx, GENUS_Asteroid,
-						(ObjectTypeId)(uint8_t)(((int)(uint16_t)GameRand() % 6) - 33));
-					++rowCount;
-				} while (rowCount < g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft);
+				g_preparedSpawnMissionX = spawnX;
+				g_preparedSpawnMissionY = spawnY;
+				g_preparedSpawnMissionZ = spawnZ;
+				g_preparedSpawnYawByte = 0;
+				g_preparedSpawnPitchByte = 0;
+				g_preparedSpawnRollByte = 0;
+				Mission_SpawnPreparedObject(g_currentFlightGroupIdx, GENUS_Asteroid,
+											(uint8_t)(GameRand() % 6 + OBJ_AsteroidHR1));
 			}
 
 			GameRand_SetSavedSeed((uint16_t)GameRand());
 			GameRand_RestorePrimarySeed();
-			return;
+			break;
 		}
 		case GENUS_Mine: {
-			int xStep;
-			int yStep;
-			int zColStep;
-			int zRowStep;
-			int numberOfCraft;
+			int last;
+			unsigned int xStep;
+			unsigned int yStep;
+			unsigned int zColStep;
+			unsigned int zRowStep;
 			int ordinal;
-			int rowZ;
+			int colCount;
 
 			xStep = 0;
 			yStep = 0;
-			zColStep = 0;
 			zRowStep = 0;
-			switch (g_missionFlightGroups[flightGroupIdx].fg.status1 & 3u) {
+			zColStep = 0;
+			switch (g_missionFlightGroups[g_currentFlightGroupIdx].fg.status1 & 3u) {
 				case 0:
 					xStep = 64;
 					yStep = 64;
@@ -7312,60 +7300,37 @@ void Mission_SpawnFlightGroupStaticObjects(uint16_t instanceFilter) {
 					break;
 			}
 
-			numberOfCraft = g_missionFlightGroups[flightGroupIdx].fg.numberOfCraft;
-			baseX = (int)g_missionFlightGroups[flightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].x -
-					(int)(((uint32_t)((numberOfCraft - 1) * xStep)) >> 1);
-			baseY = -((int)g_missionFlightGroups[flightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].y +
-					  (int)(((uint32_t)((numberOfCraft - 1) * yStep)) >> 1));
-			baseZ = (int)g_missionFlightGroups[flightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].z -
-					(int)(((uint32_t)((numberOfCraft - 1) * zColStep)) >> 1) -
-					(int)(((uint32_t)((numberOfCraft - 1) * zRowStep)) >> 1);
+			last = g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft - 1;
+			baseX = g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].x -
+					last * xStep / 2;
+			baseY =
+				-(g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].y +
+				  last * yStep / 2);
+			baseZ = g_missionFlightGroups[g_currentFlightGroupIdx].fg.missionPoints[XWA_FG_POINT_START_1].z -
+					last * zColStep / 2 - last * zRowStep / 2;
 
-			g_preparedSpawnYawByte = g_missionFlightGroups[flightGroupIdx].fg.yaw;
-			g_preparedSpawnPitchByte = g_missionFlightGroups[flightGroupIdx].fg.pitch;
-			g_preparedSpawnRollByte = g_missionFlightGroups[flightGroupIdx].fg.roll;
+			g_preparedSpawnYawByte = g_missionFlightGroups[g_currentFlightGroupIdx].fg.yaw;
+			g_preparedSpawnPitchByte = g_missionFlightGroups[g_currentFlightGroupIdx].fg.pitch;
+			g_preparedSpawnRollByte = g_missionFlightGroups[g_currentFlightGroupIdx].fg.roll;
 
 			ordinal = 0;
-			rowCount = 0;
-			if ((unsigned int)numberOfCraft > 0u) {
-				rowZ = 0;
-				do {
-					int colCount;
-					int x;
-					int colZ;
-
-					colCount = 0;
-					if (numberOfCraft > 0) {
-						x = baseX;
-						colZ = 0;
-						do {
-							if ((instanceFilter == 0xffffu || instanceFilter == ordinal) &&
-								g_missionFgStats[flightGroupIdx].outcomeCount[1] <
-									g_missionFgStats[flightGroupIdx].outcomeCount[0]) {
-								g_preparedSpawnMissionY = baseY;
-								g_preparedSpawnMissionX = x;
-								g_preparedSpawnMissionZ = baseZ + rowZ + colZ;
-								Mission_SpawnPreparedObject(flightGroupIdx, GENUS_Mine, objectType);
-								flightGroupIdx = g_currentFlightGroupIdx;
-							}
-
-							x += xStep;
-							++ordinal;
-							colZ += zColStep;
-							++colCount;
-						} while (colCount < g_missionFlightGroups[flightGroupIdx].fg.numberOfCraft);
+			for (rowCount = 0; rowCount < g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft;
+				 ++rowCount) {
+				for (colCount = 0; colCount < g_missionFlightGroups[g_currentFlightGroupIdx].fg.numberOfCraft;
+					 ++colCount) {
+					if ((instanceFilter == 0xffffu || instanceFilter == ordinal) &&
+						g_missionFgStats[g_currentFlightGroupIdx].outcomeCount[1] <
+							g_missionFgStats[g_currentFlightGroupIdx].outcomeCount[0]) {
+						g_preparedSpawnMissionX = baseX + colCount * xStep;
+						g_preparedSpawnMissionY = baseY + rowCount * yStep;
+						g_preparedSpawnMissionZ = baseZ + rowCount * zRowStep + colCount * zColStep;
+						Mission_SpawnPreparedObject(g_currentFlightGroupIdx, GENUS_Mine, objectType);
 					}
-
-					baseY += yStep;
-					rowZ += zRowStep;
-					++rowCount;
-					numberOfCraft = g_missionFlightGroups[flightGroupIdx].fg.numberOfCraft;
-				} while (rowCount < (unsigned int)numberOfCraft);
+					++ordinal;
+				}
 			}
-			return;
+			break;
 		}
-		default:
-			return;
 	}
 }
 
