@@ -3113,22 +3113,21 @@ char paiorder_changesidesorder(void) {
 
 // FUNCTION: XWA 0x4BDA30
 char paiorder_inspectedorder(void) {
-	AiController* aiController;
-	ObjectRecord* objectTable;
-	uint16_t targetObjIdx;
-	int8_t* iffVisibility;
-	int inspectorTeam;
+	unsigned int targetObjIdx;
+	CraftData* targetCraft;
+	int8_t inspectorTeam;
 
-	aiController = g_paiContext.aiController;
-	if (!((aiController->maneuverMode == 12 && aiController->maneuverPhase == 1 &&
-		   aiController->maneuverTimer > 472) ||
-		  aiController->targetObjIdx == 0xffffu)) {
-		targetObjIdx = aiController->targetObjIdx;
-		objectTable = g_objectTable;
-		inspectorTeam = (int8_t)objectTable[g_paiContext.aiObjIdx].mobj->team;
-		iffVisibility = (int8_t*)&objectTable[targetObjIdx].mobj->pCraft->iffVisibility[inspectorTeam];
-		if (*iffVisibility > 0) {
-			aiController->targetObjIdx = 0xffffu;
+	if (g_paiContext.aiController->maneuverMode == 12 && g_paiContext.aiController->maneuverPhase == 1 &&
+		g_paiContext.aiController->maneuverTimer > 472) {
+		return 0;
+	}
+
+	if (g_paiContext.aiController->targetObjIdx != 0xffffu) {
+		targetObjIdx = g_paiContext.aiController->targetObjIdx;
+		targetCraft = g_objectTable[targetObjIdx].mobj->pCraft;
+		inspectorTeam = (int8_t)g_objectTable[g_paiContext.aiObjIdx].mobj->team;
+		if ((int8_t)targetCraft->iffVisibility[inspectorTeam] > 0) {
+			g_paiContext.aiController->targetObjIdx = 0xffffu;
 			g_paiContext.aiController->targetSignature = 0;
 			g_paiContext.aiController->hasLiveTarget = 0;
 			return 1;
@@ -3139,11 +3138,10 @@ char paiorder_inspectedorder(void) {
 			pai_ObjectRefDirectionToObjectRef(g_paiContext.aiObjIdx, targetObjIdx);
 			paiorder_UpdateInspectionVisibility(g_paiContext.aiObjIdx, targetObjIdx,
 												(unsigned int)trig2_polardistance);
-			aiController = g_paiContext.aiController;
 		}
 
-		if (*iffVisibility > 0) {
-			aiController->targetObjIdx = 0xffffu;
+		if ((int8_t)targetCraft->iffVisibility[inspectorTeam] > 0) {
+			g_paiContext.aiController->targetObjIdx = 0xffffu;
 			g_paiContext.aiController->targetSignature = 0;
 			g_paiContext.aiController->hasLiveTarget = 0;
 			return 1;
