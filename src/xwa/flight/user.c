@@ -6683,7 +6683,6 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 									  int killerPlayerIdx) {
 	char nameBuffer[64];
 	char assistNameBuffer[64];
-	ObjectRecord* object;
 	MobileObject* mobj;
 	int modelIndex;
 	int modelForwardOffset;
@@ -6712,10 +6711,9 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 		g_objectTable[g_players[playerIdx].objectIndex].mobj->prevWorldY;
 	g_players[playerIdx].viewState.savedTargetZ =
 		g_objectTable[g_players[playerIdx].objectIndex].mobj->prevWorldZ;
-	object = &g_objectTable[g_players[playerIdx].objectIndex];
-	mobj = object->mobj;
+	mobj = g_objectTable[g_players[playerIdx].objectIndex].mobj;
 	if (mobj != NULL) {
-		modelIndex = GetModelDefIndexFromType(object->objectType);
+		modelIndex = GetModelDefIndexFromType(g_objectTable[g_players[playerIdx].objectIndex].objectType);
 		if (modelIndex != 0xffff) {
 			modelForwardOffset = ((int16_t)g_modelDefs[modelIndex].boundSizeY
 								  << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) +
@@ -6725,10 +6723,9 @@ void Player_StartPostDestructionState(unsigned int playerIdx, unsigned int kille
 			g_players[playerIdx].viewState.savedTargetZ -= Math_MulQ15(mobj->cachedFwdZ, modelForwardOffset);
 		}
 	}
-	object = &g_objectTable[g_players[playerIdx].objectIndex];
-	mobj = object->mobj;
+	mobj = g_objectTable[g_players[playerIdx].objectIndex].mobj;
 	if (mobj != NULL) {
-		modelIndex = GetModelDefIndexFromType(object->objectType);
+		modelIndex = GetModelDefIndexFromType(g_objectTable[g_players[playerIdx].objectIndex].objectType);
 		if (modelIndex != 0xffff) {
 			modelForwardOffset = ((int16_t)g_modelDefs[modelIndex].boundSizeY
 								  << (uint8_t)g_modelDefs[modelIndex].boundSizeShift) +
