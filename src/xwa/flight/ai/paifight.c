@@ -2111,7 +2111,7 @@ char paifight_gunneroffenseorder(void) {
 // FUNCTION: XWA 0x4A8520
 char paifight_missiledefenseorder(void) {
 	CraftData* craft;
-	int launcherIdx;
+	uint16_t launcherIdx;
 
 	craft = g_curCraft;
 	if (craft->craftState == CRAFT_STATE_DYING || craft->workingSubsystems == 0 ||
@@ -2119,24 +2119,18 @@ char paifight_missiledefenseorder(void) {
 		return 0;
 	}
 
-	launcherIdx = 0;
-	if ((uint8_t)craft->warheadLauncherCount > 0) {
-		do {
-			uint16_t currentLauncherIdx;
-			uint16_t firstSlot;
-			int warheadSlot;
+	for (launcherIdx = 0; launcherIdx < (uint8_t)craft->warheadLauncherCount; ++launcherIdx) {
+		uint16_t warheadSlot;
 
-			currentLauncherIdx = (uint16_t)launcherIdx;
-			firstSlot = g_modelDefs[craft->modelDefIndex].warheadLauncherFirstSlot[currentLauncherIdx];
-			warheadSlot = (uint16_t)firstSlot;
-			while (warheadSlot <
-				   g_modelDefs[craft->modelDefIndex].warheadLauncherLastSlot[currentLauncherIdx] + 1) {
-				uint16_t bestTargetObjIdx;
-				uint32_t bestRangeScore;
-				uint16_t objectIdx;
+		for (warheadSlot = g_modelDefs[craft->modelDefIndex].warheadLauncherFirstSlot[launcherIdx];
+			 warheadSlot < g_modelDefs[craft->modelDefIndex].warheadLauncherLastSlot[launcherIdx] + 1;
+			 ++warheadSlot) {
+			uint16_t bestTargetObjIdx;
+			uint32_t bestRangeScore;
+			uint16_t objectIdx;
 
-				if (craft->componentState
-						[g_modelDefs[craft->modelDefIndex].weaponHardpoints[warheadSlot].meshIdx] == 0) {
+			if (craft->componentState
+					[g_modelDefs[craft->modelDefIndex].weaponHardpoints[warheadSlot].meshIdx] == 0) {
 #ifdef XWA_MODERN
 					if ((XwaMissionSettings_StarshipMissileDefenseAnyWarhead() ||
 						 craft->warheadData[warheadSlot].projectileTypeId == OBJ_WarheadMissile ||
@@ -2183,19 +2177,17 @@ char paifight_missiledefenseorder(void) {
 								   (candidateAi->maneuverMode == 12 || candidateAi->maneuverMode == 23)) ||
 								  candidateCraft->lastAttackerObjIdx == objectIdx ||
 								  candidateCraft->aiFlight.threatObjIdx == objectIdx)) {
-								int playerOwnerIdx;
-
-								playerOwnerIdx = g_objectTable[objectIdx].playerOwnerIdx;
-								if (playerOwnerIdx == -1) {
+								if (g_objectTable[objectIdx].playerOwnerIdx == -1) {
 									continue;
 								}
 								if (Object_IsHostileToTeam(
 										objectIdx, g_objectTable[g_paiContext.aiObjIdx].mobj->team) != 1) {
 									continue;
 								}
-								if ((uint16_t)g_players[playerOwnerIdx].targetSubState < 5u ||
-									(uint32_t)(uint16_t)g_players[playerOwnerIdx].currentTargetObjectIdx !=
-										g_paiContext.aiObjIdx) {
+								if ((uint16_t)g_players[g_objectTable[objectIdx].playerOwnerIdx]
+											.targetSubState < 5u ||
+									(uint16_t)g_players[g_objectTable[objectIdx].playerOwnerIdx]
+											.currentTargetObjectIdx != g_paiContext.aiObjIdx) {
 									continue;
 								}
 							}
@@ -2209,20 +2201,16 @@ char paifight_missiledefenseorder(void) {
 
 							{
 								uint16_t homingProjectileCount;
-								int projectileObjIdx;
+								uint16_t projectileObjIdx;
 
 								homingProjectileCount = 0;
-								for (projectileObjIdx = g_projectileObjectSlotStart;
-									 (uint16_t)projectileObjIdx < g_projectileObjectSlotEnd;
-									 ++projectileObjIdx) {
-									ObjectRecord* projectileObj;
-
-									projectileObj = &g_objectTable[(uint16_t)projectileObjIdx];
-									if (projectileObj->objectType != OBJ_None &&
-										projectileObjIdx != objectIdx) {
+								for (projectileObjIdx = (uint16_t)g_projectileObjectSlotStart;
+									 projectileObjIdx < g_projectileObjectSlotEnd; ++projectileObjIdx) {
+									if (g_objectTable[projectileObjIdx].objectType != OBJ_None &&
+										objectIdx != projectileObjIdx) {
 										WarheadGuidanceState* guidance;
 
-										guidance = projectileObj->mobj->pWarheadGuidance;
+										guidance = g_objectTable[projectileObjIdx].mobj->pWarheadGuidance;
 										if (guidance->homingTier != 0 &&
 											guidance->targetObjIdx == objectIdx) {
 											++homingProjectileCount;
@@ -2254,7 +2242,7 @@ char paifight_missiledefenseorder(void) {
 						}
 
 						craft = g_curCraft;
-						if (g_curCraft->warheadData[warheadSlot].turretTargetObjIdx != -1) {
+						if ((uint16_t)g_curCraft->warheadData[warheadSlot].turretTargetObjIdx != 0xffffu) {
 							uint16_t savedTargetObjIdx;
 							int projectileObjIdx;
 
@@ -2275,12 +2263,8 @@ char paifight_missiledefenseorder(void) {
 							craft = g_curCraft;
 						}
 					}
-				}
-				++firstSlot;
-				warheadSlot = (uint16_t)firstSlot;
 			}
-			++launcherIdx;
-		} while ((uint16_t)launcherIdx < (uint8_t)craft->warheadLauncherCount);
+		}
 	}
 
 	return 0;
