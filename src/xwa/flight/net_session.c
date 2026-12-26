@@ -1418,35 +1418,27 @@ void NetReliable_ResetRecvQueueState(void) {
 // FUNCTION: XWA 0x49E890
 unsigned int NetReliable_FindOrCreatePeerSlot(int directPlayId) {
 	unsigned int slot;
-	NetReliablePeerSlot* peer;
 
-	slot = 0;
-	if (g_netSessionState.netSlotCount != 0) {
-		peer = g_netSessionState.reliablePeerSlots;
-		while (peer->directPlayId != directPlayId) {
-			++slot;
-			++peer;
-			if (slot >= g_netSessionState.netSlotCount) {
-				break;
-			}
+	for (slot = 0; slot < g_netSessionState.netSlotCount; ++slot) {
+		if (g_netSessionState.reliablePeerSlots[slot].directPlayId == directPlayId) {
+			return slot;
 		}
 	}
 
 	if (slot == g_netSessionState.netSlotCount && slot < 40u) {
-		peer = &g_netSessionState.reliablePeerSlots[slot];
-		peer->directPlayId = directPlayId;
-		peer->prevRecvSeqDefault = 127;
-		peer->prevRecvSeqChannelA = 127;
-		peer->prevRecvSeqChannelB = 127;
-		peer->recvSeqDefault = 127;
-		peer->recvSeqChannelA = 127;
-		peer->recvSeqChannelB = 127;
-		peer->sendSeq = 0;
-		peer->lastPiggybackType = 57;
-		peer->piggybackLength = 1;
-		peer->lastActivityMs = timeGetTime();
-		peer->packetCount = 0;
-		peer->packetDropCount = 0;
+		g_netSessionState.reliablePeerSlots[slot].directPlayId = directPlayId;
+		g_netSessionState.reliablePeerSlots[slot].prevRecvSeqDefault = 127;
+		g_netSessionState.reliablePeerSlots[slot].prevRecvSeqChannelA = 127;
+		g_netSessionState.reliablePeerSlots[slot].prevRecvSeqChannelB = 127;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqDefault = 127;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqChannelA = 127;
+		g_netSessionState.reliablePeerSlots[slot].recvSeqChannelB = 127;
+		g_netSessionState.reliablePeerSlots[slot].sendSeq = 0;
+		g_netSessionState.reliablePeerSlots[slot].lastPiggybackType = 57;
+		g_netSessionState.reliablePeerSlots[slot].piggybackLength = 1;
+		g_netSessionState.reliablePeerSlots[slot].lastActivityMs = timeGetTime();
+		g_netSessionState.reliablePeerSlots[slot].packetCount = 0;
+		g_netSessionState.reliablePeerSlots[slot].packetDropCount = 0;
 		++g_netSessionState.netSlotCount;
 	}
 
