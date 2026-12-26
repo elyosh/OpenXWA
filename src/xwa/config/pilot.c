@@ -51,14 +51,24 @@ int Pilot_CreateNew(const char* pilotName) {
 	previousSessionMode = g_frontendMissionSessionMode;
 #endif
 
-	for (i = 0;; ++i) {
+	i = 0;
+	while (1) {
 		sprintf(fileName, "%s%d.plt", pilotName, i);
+#ifdef XWA_MODERN
 		stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "rb");
+#else
+		stream = fopen(fileName, "rb");
+#endif
 		if (stream == NULL) {
 			break;
 		}
 
+#ifdef XWA_MODERN
 		File_Close(stream);
+#else
+		fclose(stream);
+#endif
+		++i;
 	}
 
 	stream = File_Open(AERON_VFS_ROOT_USER, PILOT_FILE(fileName), "wb");
