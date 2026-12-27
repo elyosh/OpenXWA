@@ -498,81 +498,83 @@ int FrontendDialog_NetworkAbortErrorCallback(int frameState) {
 		FrontImage_DrawSprite("dialogbox", 0, 0);
 		FrontendDisplay_UnlockOffscreenSurface(1);
 		FrontendText_ResetGlyphScratchBuffer(20);
-		return 0;
-	}
-
-	FrontendDraw_RectAssign(&out, 116, 225, 568, 245);
-	out.bottom = out.top + 20;
-	FrontendText_DrawCentered(15, g_frontDialogText0, &out, 0xffff);
-	FrontendDraw_RectOffsetXY(&out, 0, 20);
-	FrontendText_DrawCentered(15, g_frontDialogText1, &out, 0xffff);
-	FrontendDraw_RectOffsetXY(&out, 0, 20);
-	FrontendText_DrawCentered(15, g_frontDialogText2OrEdit, &out, 0xffff);
-
-	if (!g_frontDialogOkayLabel[0] && !g_frontDialogCancelLabel[0]) {
-		FrontImage_GetResourceRect("yesbutton", &out);
-		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
-		pressed = FrontendButton_DrawSpriteHitTest(
-			&out, "yesbutton", "yesbutton", FrontendString_Get(STR_OKAY), 12, 0xffff, 20, "buttonsound");
-		if (Keyboard_DequeueChar() == '\r') {
-			pressed = 1;
-		}
-		if (pressed) {
-			g_dialogResult = 1;
-			done = 1;
-		}
-	} else if (!g_frontDialogOkayLabel[0]) {
-		FrontImage_GetResourceRect("nobutton", &out);
-		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
-		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
-												   0xffff, 21, "buttonsound");
-		if (Keyboard_DequeueChar() == 27) {
-			pressed = 1;
-		}
-		if (pressed) {
-			g_dialogResult = 0;
-			done = 1;
-		}
-	} else if (!g_frontDialogCancelLabel[0]) {
-		FrontImage_GetResourceRect("yesbutton", &out);
-		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
-		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
-												   0xffff, 20, "buttonsound");
-		if (Keyboard_DequeueChar() == '\r') {
-			pressed = 1;
-		}
-		if (pressed) {
-			g_dialogResult = 1;
-			done = 1;
-		}
 	} else {
-		FrontImage_GetResourceRect("yesbutton", &out);
-		FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
-		pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel, 12,
-												   0xffff, 20, "buttonsound");
-		if (Keyboard_PeekChar() == '\r') {
-			Keyboard_DequeueChar();
-			pressed = 1;
-		}
-		if (pressed) {
-			g_dialogResult = 1;
-			done = 1;
-		}
+		FrontendDraw_RectAssign(&out, 116, 225, 568, 245);
+		out.bottom = out.top + 20;
+		FrontendText_DrawCentered(15, g_frontDialogText0, &out, 0xffff);
+		FrontendDraw_RectOffsetXY(&out, 0, 20);
+		FrontendText_DrawCentered(15, g_frontDialogText1, &out, 0xffff);
+		FrontendDraw_RectOffsetXY(&out, 0, 20);
+		FrontendText_DrawCentered(15, g_frontDialogText2OrEdit, &out, 0xffff);
 
-		FrontImage_GetResourceRect("nobutton", &out);
-		FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
-		pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel, 12,
-												   0xffff, 21, "buttonsound");
-		if (Keyboard_DequeueChar() == 27) {
-			Keyboard_DiscardChar();
-			pressed = 1;
+		if (!g_frontDialogOkayLabel[0] && !g_frontDialogCancelLabel[0]) {
+			FrontImage_GetResourceRect("yesbutton", &out);
+			FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+			pressed = FrontendButton_DrawSpriteHitTest(
+				&out, "yesbutton", "yesbutton", FrontendString_Get(STR_OKAY), 12, 0xffff, 20, "buttonsound");
+			if (Keyboard_DequeueChar() == '\r') {
+				pressed = 1;
+			}
+			if (pressed) {
+				g_dialogResult = 1;
+				done = 1;
+			}
+		} else if (!g_frontDialogOkayLabel[0]) {
+			FrontImage_GetResourceRect("nobutton", &out);
+			FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+			pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel,
+													   12, 0xffff, 21, "buttonsound");
+			if (Keyboard_DequeueChar() == 27) {
+				pressed = 1;
+			}
+			if (pressed) {
+				g_dialogResult = 0;
+				done = 1;
+			}
+		} else if (!g_frontDialogCancelLabel[0]) {
+			FrontImage_GetResourceRect("yesbutton", &out);
+			FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+			pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel,
+													   12, 0xffff, 20, "buttonsound");
+			if (Keyboard_DequeueChar() == '\r') {
+				pressed = 1;
+			}
+			if (pressed) {
+				g_dialogResult = 1;
+				done = 1;
+			}
+		} else {
+			FrontImage_GetResourceRect("yesbutton", &out);
+			FrontendDraw_RectOffsetXY(&out, 62, 236 - ((out.bottom - out.top + 1) >> 1));
+			pressed = FrontendButton_DrawSpriteHitTest(&out, "yesbutton", "yesbutton", g_frontDialogOkayLabel,
+													   12, 0xffff, 20, "buttonsound");
+			if (Keyboard_PeekChar() == '\r') {
+				Keyboard_DequeueChar();
+				pressed = 1;
+			}
+			if (pressed) {
+				g_dialogResult = 1;
+				done = 1;
+			}
+
+			FrontImage_GetResourceRect("nobutton", &out);
+			FrontendDraw_RectOffsetXY(&out, 528, 236 - ((out.bottom - out.top + 1) >> 1));
+			pressed = FrontendButton_DrawSpriteHitTest(&out, "nobutton", "nobutton", g_frontDialogCancelLabel,
+													   12, 0xffff, 21, "buttonsound");
+			if (Keyboard_DequeueChar() == 27) {
+				Keyboard_DiscardChar();
+				pressed = 1;
+			}
+			if (pressed) {
+				g_dialogResult = 0;
+				done = 1;
+			}
 		}
-		if (pressed) {
-			g_dialogResult = 0;
-			done = 1;
+		if (done) {
+			return 1;
 		}
 	}
-	return done != 0;
+	return 0;
 }
 
 // FUNCTION: XWA 0x55A810
