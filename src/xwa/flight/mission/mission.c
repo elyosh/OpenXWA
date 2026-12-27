@@ -66,6 +66,7 @@
 #include "xwa_runtime/models/warhead_pools.h"
 #include "xwa_runtime/models/weapon_models.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/runtime/craft_slots.h"
 #include "xwa_runtime/runtime/proximity_targets.h"
@@ -4957,8 +4958,14 @@ void Mission_InitFlightRuntimeState(void) {
 		pl->targetPresetSlot[3] = -1;
 		pl->engineWashSourceObjIdx = -1;
 		pl->engineWashStrength = 0;
+#ifdef XWA_MODERN
+		pl->aiControlledFlag =
+			(uint8_t)(g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1 &&
+					  XwaCoop_IsFirstPlayer(p));
+#else
 		pl->aiControlledFlag =
 			(uint8_t)(g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1);
+#endif
 		pl->hyperspacePhase = 0;
 		pl->hyperspaceRuntime.targetRegionOrMode = 4;
 		pl->hyperspaceRuntime.phaseElapsedTicks = 0;

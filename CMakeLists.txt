@@ -360,6 +360,7 @@ set(XWA_RUNTIME_SOURCES
     src/xwa_runtime/render/hud_target_marker.c
     src/xwa_runtime/render/render_device.c
     src/xwa_runtime/render/render_state_presets.c
+    src/xwa_runtime/net/coop_missions.c
     src/xwa_runtime/net/flight_checkpoint.c
     src/xwa_runtime/net/flight_checksum.c
     src/xwa_runtime/net/flight_frame.c

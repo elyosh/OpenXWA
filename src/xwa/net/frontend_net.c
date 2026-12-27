@@ -1422,7 +1422,7 @@ int FrontendNet_ProcessNetworkPackets(void) {
 				Net_SendPacketAndFlush(senderPlayerId, &g_frontendNetPacketScratch, 4);
 			} else if (Net_SetPlayerReady(senderPlayerId)) {
 				g_missionSetupJoinBroadcastCooldownFrames = 100;
-				if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE) {
+				if (MISSION_SETUP_IS_MELEE_LAYOUT) {
 					for (slotIndex = 0; slotIndex < 16; ++slotIndex) {
 						if (g_combatSimSlots[slotIndex].fgIndex >= 0 &&
 							g_combatSimSlots[slotIndex].ownerPlayerId == 0) {

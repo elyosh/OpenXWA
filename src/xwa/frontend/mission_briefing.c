@@ -53,6 +53,7 @@
 #include "xwa/util/debug.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/models/model_source.h"
+#include "xwa_runtime/net/coop_missions.h"
 #endif
 
 #include <stdio.h>
@@ -2635,7 +2636,12 @@ int MissionBriefing_Update(int frameCounter) {
 				if (g_frontendRightBarAnimState == 1) {
 					int clicked;
 
-					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR) {
+					if (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR
+#ifdef XWA_MODERN
+						/* The flight of a session starts in space. */
+						&& !XwaCoop_IsTourSession()
+#endif
+					) {
 						clicked = FrontendButton_DrawSpriteWithHoverText(
 							&rect, "begin", "begin", (void*)FrontendString_Get(STR_MAP_TO_HANGAR),
 							(unsigned int)g_colorPaleBlue, (unsigned int)g_colorLightBlue, 7, "flysound");

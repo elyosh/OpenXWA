@@ -61,6 +61,7 @@
 #include "xwa_runtime/models/warhead_launchers.h"
 #include "xwa_runtime/models/weapon_rates.h"
 #include "xwa_runtime/models/weapon_stats.h"
+#include "xwa_runtime/net/coop_missions.h"
 #include "xwa_runtime/runtime/flight_dialogs.h"
 #include "xwa_runtime/runtime/flight_modal.h"
 #include "xwa_runtime/runtime/flight_pause_task.h"
@@ -323,7 +324,7 @@ void Flight_UpdateEntity(unsigned int playerIdx) {
 			 : g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1 &&
 				   !g_missionElapsedClock.time[0] && !g_missionElapsedClock.time[1] &&
 				   g_missionElapsedClock.time[2] == 8u) &&
-		!g_players[playerIdx].currentSeatIdx) {
+		!g_players[playerIdx].currentSeatIdx && XwaCoop_IsFirstPlayer((int)playerIdx)) {
 #else
 	if (g_pilotData.missionDescriptionIds[g_pilotData.missionDirectoryId] == 1 &&
 		!g_missionElapsedClock.time[0] && !g_missionElapsedClock.time[1] &&

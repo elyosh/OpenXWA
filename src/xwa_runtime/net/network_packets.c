@@ -201,7 +201,8 @@ static int XwaNetworkPackets_CheckOptions(int team_count, int craft_selection) {
 }
 
 int XwaNetworkPackets_CheckDirectory(int directory) {
-	return directory == MISSION_DIRECTORY_SKIRMISH || directory == MISSION_DIRECTORY_MELEE;
+	return directory == MISSION_DIRECTORY_SKIRMISH || directory == MISSION_DIRECTORY_MELEE ||
+		   directory == MISSION_DIRECTORY_TOUR;
 }
 
 static int XwaNetworkPackets_CheckState(uint8_t* data) {

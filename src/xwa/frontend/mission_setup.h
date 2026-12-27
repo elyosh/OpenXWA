@@ -3,6 +3,9 @@
 
 #include "xwa/frontend/frontend_rect.h"
 #include "xwa/frontend/tech_library.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/net/coop_missions.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -19,6 +22,23 @@ typedef enum MissionDirectoryId {
 	MISSION_DIRECTORY_TOUR = 4,
 	MISSION_DIRECTORY_MISSIONS_RESERVED = 5
 } MissionDirectoryId;
+
+/* The original has no tour missions in a session (coop_missions.h). */
+#ifdef XWA_MODERN
+#define MISSION_SETUP_TOUR_MISSION_AVAILABLE(missionIdx) XwaCoop_IsMissionAvailable(missionIdx)
+/* In a session, tour missions use the layout of the melee missions. */
+#define MISSION_SETUP_IS_MELEE_LAYOUT XwaCoop_UsesMeleeLayout()
+#define MISSION_SETUP_IS_TOUR_LAYOUT                                                                         \
+	(g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR && !XwaCoop_IsTourSession())
+#define MISSION_SETUP_TOUR_PANEL                                                                             \
+	(XwaCoop_IsTourSession() ? MISSION_SETUP_PANEL_TEAM_ASSIGNMENT : MISSION_SETUP_PANEL_DEFAULT)
+#else
+#define MISSION_SETUP_TOUR_MISSION_AVAILABLE(missionIdx)                                                     \
+	(g_pilotData.tourOfDutyMissions[missionIdx].completedCount)
+#define MISSION_SETUP_IS_MELEE_LAYOUT (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_MELEE)
+#define MISSION_SETUP_IS_TOUR_LAYOUT (g_pilotData.missionDirectoryId == MISSION_DIRECTORY_TOUR)
+#define MISSION_SETUP_TOUR_PANEL MISSION_SETUP_PANEL_DEFAULT
+#endif
 
 typedef enum MissionSetupSlotSummaryMode {
 	MISSION_SETUP_SLOT_SUMMARY_CRAFT = 0,
