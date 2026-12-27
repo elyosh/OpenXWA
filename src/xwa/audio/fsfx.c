@@ -1002,6 +1002,12 @@ int fsfx_speakorderack(int playerIdx, int speakerObjIdx, int voiceCategory, int 
 	char forcedAnonymousSpeaker;
 	unsigned int candidateObjects[12];
 
+#ifdef XWA_MODERN
+	/* Voices are silent in predicted steps, so don't count the line as played. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return 0;
+	}
+#endif
 	isMissionLeaderVoice = 0;
 	forcedAnonymousSpeaker = 0;
 	if (!g_gameConfig.voicePilotEnabled) {
@@ -1807,6 +1813,13 @@ void fsfx_UpdateMissileThreatWarning(void) {
 	MobileObject* mobj;
 	CraftData* craft;
 
+#ifdef XWA_MODERN
+	/* The predicted steps are ahead of the confirmed ones. If both control the tone, it restarts each time
+	   they disagree. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return;
+	}
+#endif
 	if (g_players[g_localPlayer].objectIndex == 0xffff) {
 		return;
 	}
@@ -2922,6 +2935,12 @@ int fsfx_SpeakTacticalOfficerEvent(int voiceCategory, int messageId, unsigned in
 								   unsigned int probability) {
 	uint16_t objectSerial;
 
+#ifdef XWA_MODERN
+	/* Voices are silent in predicted steps, and the time of the last message must not change there. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return 0;
+	}
+#endif
 	if (g_gameConfig.voiceTacticalOfficerEnabled == 0) {
 		return 0;
 	}

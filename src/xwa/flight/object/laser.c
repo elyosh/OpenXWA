@@ -246,6 +246,9 @@ void laser_weaponsfire(void) {
 						}
 
 						if (playerIdx == g_localPlayer && !g_fsfxEnemyFighterAttackCalloutPlayed &&
+#ifdef XWA_MODERN
+							!g_flightSimSideEffectsSuppressed &&
+#endif
 							lockTicks >= (int)(lockThreshold >> 1) && lockTicks < (int)lockThreshold &&
 							(g_objectTable[currentTargetObjIdx].genusId == GENUS_Starship ||
 							 g_objectTable[currentTargetObjIdx].genusId == GENUS_Platform ||

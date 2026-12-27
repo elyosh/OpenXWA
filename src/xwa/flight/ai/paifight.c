@@ -2748,7 +2748,11 @@ char paifight_fightershootorder(void) {
 							(targetGenus == GENUS_Transport && g_missionFormatVersion >= 14)) {
 							if (Object_IsHostileToTeam((uint16_t)g_paiContext.aiObjIdx,
 													   (uint16_t)g_players[g_localPlayer].playerIff)) {
-								if (!g_fsfxEnemyWarheadAttackCalloutPlayed) {
+								if (
+#ifdef XWA_MODERN
+									!g_flightSimSideEffectsSuppressed &&
+#endif
+									!g_fsfxEnemyWarheadAttackCalloutPlayed) {
 									fsfx_speakorderack(g_localPlayer, -1, 34, 4, 0xffffu, 0xc000u);
 									g_fsfxEnemyWarheadAttackCalloutPlayed = 1;
 								}

@@ -44,8 +44,8 @@ void XwaFlightFrame_DropPrediction(void);
 
 /* Whether a predicted step is running now. These steps run again with each
  * message of the host, so they must not create effects that aren't part of the
- * saved world: particles, sparks, burn marks. The confirmed step creates them,
- * together with the damage and the sound of the hit.
+ * saved world: particles, sparks, burn marks, trails. The confirmed step
+ * creates them, together with the damage and the sound of the hit.
  * g_flightSimSideEffectsSuppressed can't be used for this, because it stays set
  * during the drawing, which also creates particles and marks. */
 int XwaFlightFrame_InPredictedStep(void);

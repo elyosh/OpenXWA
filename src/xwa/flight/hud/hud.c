@@ -14172,7 +14172,12 @@ void Hud_UpdateFlightMessagePanes(void) {
 		g_flightGroupMessagePane.stateOrMessageId = 0xffff;
 	}
 
-	if (g_playerFlightTransientTimers[localPlayerIdx].targetDescriptionRefreshTimer == 0) {
+	if (
+#ifdef XWA_MODERN
+		/* Predicted steps don't show messages, so a new description must wait for the confirmed step. */
+		!g_flightSimSideEffectsSuppressed &&
+#endif
+		g_playerFlightTransientTimers[localPlayerIdx].targetDescriptionRefreshTimer == 0) {
 		int16_t currentTargetObjectIdx;
 
 		currentTargetObjectIdx = g_players[localPlayerIdx].currentTargetObjectIdx;

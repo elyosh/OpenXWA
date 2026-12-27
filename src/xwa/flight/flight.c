@@ -514,6 +514,12 @@ int Flight_UpdateFighterWarnings(char resetState) {
 		return 0;
 	}
 
+#ifdef XWA_MODERN
+	/* Voices are silent in predicted steps, so a warning found there would never be heard. */
+	if (g_flightSimSideEffectsSuppressed) {
+		return 0;
+	}
+#endif
 	result = g_flightSideEffectsEnabled;
 	if (!g_flightSideEffectsEnabled) {
 		return result;
@@ -3383,7 +3389,11 @@ void FlightObject_UpdatePlayerHyperspaceTransition(unsigned int playerIdx) {
 						fsfx_PlaySound(118, 0xFFFFu, g_localPlayer);
 #endif
 					ForceFeedback_PlayHyperspaceOutboundEffect();
-					Music_TriggerSequence(2190, g_players[playerIdx].regionIndex, 3);
+#ifdef XWA_MODERN
+					/* A step that runs again must not restart the music. */
+					if (g_flightSfxSideEffectGate != 2)
+#endif
+						Music_TriggerSequence(2190, g_players[playerIdx].regionIndex, 3);
 					// Snapshot the live lights as fade base, then fade to black.
 					for (li = 0; li < g_dirLightCount; ++li) {
 						g_directionalLights[li].fade.baseIntensity = g_directionalLights[li].intensity;

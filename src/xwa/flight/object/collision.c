@@ -2691,6 +2691,10 @@ char collide_damagecraft(unsigned int targetObjIdx, uint16_t componentId, unsign
 		if ((tt < OBJ_Rubble01 || tt > OBJ_Rubble12) &&
 			(uint16_t)g_objectTable[damageSourceObjIdx].mobj->sourceObjIdx ==
 				g_players[g_localPlayer].objectIndex &&
+#ifdef XWA_MODERN
+			/* A hit counts once, not in each predicted step that finds it again. */
+			!g_flightSimSideEffectsSuppressed &&
+#endif
 			!Object_IsHostileToTeam((uint16_t)targetObjIdx, g_players[g_localPlayer].playerIff)) {
 			++g_fsfxLocalPlayerTargetedProjectileFriendlyHitCount;
 			if (g_fsfxLocalPlayerTargetedProjectileFriendlyHitCount == 2)

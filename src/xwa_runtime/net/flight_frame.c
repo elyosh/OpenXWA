@@ -121,6 +121,8 @@ static void XwaFlightFrame_BeginWorld(const XwaFlightWorldMessage* world) {
 }
 
 static void XwaFlightFrame_EndWorld(void) {
+	/* The cameras move once for all the steps of the message. */
+	g_elapsedTicks = XWA_FLIGHT_WORLD_TICKS;
 	for (int player = 0; player < XWA_INPUT_HISTORY_PLAYER_COUNT; ++player) {
 		if (g_players[player].connectedFlag && player != g_localPlayer)
 			FlightView_UpdatePlayerCamera(player);

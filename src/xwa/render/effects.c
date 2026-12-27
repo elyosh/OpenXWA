@@ -2789,6 +2789,11 @@ ObjectTrailEmitter* ObjectTrail_CreateEmitter(uint16_t objectIdx, uint16_t objec
 	ObjectTrailEmitter* trail;
 
 	trail = NULL;
+#ifdef XWA_MODERN
+	if (XwaFlightFrame_InPredictedStep()) {
+		return NULL;
+	}
+#endif
 	if (!g_useHardware3D || !g_trailsEnabled) {
 		return NULL;
 	}
