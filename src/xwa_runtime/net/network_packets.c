@@ -75,6 +75,64 @@ static const struct {
 	{ NET_PACKET_READY_ROSTER, 8 },
 };
 
+/* The game logs these packets because they show who joined or left and why a
+ * game started or ended. */
+static const struct {
+	uint8_t type;
+	const char* text;
+} s_loggedPackets[] = {
+	{ NET_PACKET_FRONTEND_GAME_STARTED, "game already started" },
+	{ NET_PACKET_JOIN_REQUEST, "join request" },
+	{ NET_PACKET_GAME_FULL, "game full" },
+	{ NET_PACKET_PLAYER_ADMITTED, "player admitted" },
+	{ NET_PACKET_HOST_CANCELLED, "host left" },
+	{ NET_PACKET_PLAYER_LEFT, "player left" },
+	{ NET_PACKET_STATE_LEAVE_DEBRIEFING, "debriefing ended" },
+	{ NET_PACKET_STATE_ENTER_BRIEFING, "briefing started" },
+	{ NET_PACKET_RETURN_TO_SETUP, "return to the mission setup" },
+	{ NET_PACKET_PLAYER_KICKED, "player removed by the host" },
+	{ NET_PACKET_SESSION_CANCELLED, "game cancelled by the host" },
+	{ NET_PACKET_VERSION_MISMATCH, "different version" },
+	{ NET_PACKET_PASSWORD_REQUIRED, "wrong password" },
+	{ NET_PACKET_ROSTER_LOCKED, "host not accepting players" },
+	{ NET_PACKET_RETURN_TO_MISSION_SELECTION, "return to the mission selection" },
+	{ NET_PACKET_LAUNCH_MISSION, "mission launch" },
+};
+
+static void XwaNetworkPackets_LogEvent(int sender, int type, const uint8_t* data, unsigned int size) {
+	for (size_t i = 0; i < sizeof(s_loggedPackets) / sizeof(s_loggedPackets[0]); ++i) {
+		if (s_loggedPackets[i].type != type) {
+			continue;
+		}
+		if (type == NET_PACKET_PLAYER_ADMITTED && size >= 4) {
+			Aeron_LogInfo("xwa.network", "received from player id %d: player id %u admitted", sender,
+						  Aeron_ReadU32Le(data));
+		} else {
+			Aeron_LogInfo("xwa.network", "received from player id %d: %s", sender, s_loggedPackets[i].text);
+		}
+		return;
+	}
+}
+
+void XwaNetworkPackets_LogLoss(XwaNetworkLoss loss, int player_id) {
+	static const char* const texts[] = { "missing packet, requesting it again",
+										 "lost packet, continuing without it", "receive queue full" };
+	static struct {
+		uint64_t next;
+		unsigned int hidden;
+	} s_log[sizeof(texts) / sizeof(texts[0])];
+	const uint64_t now = Aeron_NowUs();
+
+	if (now < s_log[loss].next) {
+		++s_log[loss].hidden;
+		return;
+	}
+	Aeron_LogWarn("xwa.network", "%s (player id %d, %u similar lines skipped)", texts[loss], player_id,
+				  s_log[loss].hidden);
+	s_log[loss].next = now + 1000000;
+	s_log[loss].hidden = 0;
+}
+
 int XwaNetworkPackets_CheckWire(const NetSessionWirePacket* wire, uint32_t size) {
 	const uint8_t* bytes = (const uint8_t*)wire;
 	unsigned int type;
@@ -240,9 +298,10 @@ int XwaNetworkPackets_CheckFrontend(int sender, void* packet, unsigned int size)
 		}
 		if (size >= s_packetSizes[i].size &&
 			XwaNetworkPackets_CheckData(sender, type, (uint8_t*)packet + 4, size)) {
+			XwaNetworkPackets_LogEvent(sender, type, (const uint8_t*)packet + 4, size);
 			return 1;
 		}
-		Aeron_LogWarn("xwa.network", "Dropped packet %d from player %d (%u bytes)", type, sender, size);
+		Aeron_LogWarn("xwa.network", "dropped packet %d from player id %d (%u bytes)", type, sender, size);
 		return 0;
 	}
 	return 0;

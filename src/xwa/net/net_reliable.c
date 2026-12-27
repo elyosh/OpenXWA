@@ -3,6 +3,9 @@
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
 #include "xwa/util/time.h"
+#ifdef XWA_MODERN
+#include "xwa_runtime/net/network_packets.h"
+#endif
 
 #include <string.h>
 
@@ -232,6 +235,9 @@ int NetReliable_CompactLocalReceiveQueue(void) {
 	unsigned int keptCount;
 	unsigned int slot;
 
+#ifdef XWA_MODERN
+	XwaNetworkPackets_LogLoss(XWA_NETWORK_LOSS_QUEUE_FULL, 0);
+#endif
 	dstIndex = (unsigned int)g_netRecvQueueReadIndex;
 	srcIndex = (unsigned int)g_netRecvQueueReadIndex;
 	keptCount = 0;

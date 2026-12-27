@@ -8,6 +8,7 @@
 #include "xwa/net/flight_sync.h"
 #include "xwa/net/net_packets.h"
 #include "xwa/net/net_session.h"
+#include "xwa_runtime/models/names.h"
 #include "xwa_runtime/runtime/state_cursor.h"
 #include "xwa_runtime/runtime/world_state.h"
 
@@ -34,7 +35,10 @@ enum {
 	ACK_AFTER_BYTES = 16 * CHUNK_BYTES,
 	FRAME_CHUNKS = 16,
 	/* A repair stops when no data has arrived between this many comparisons. */
-	IDLE_COMPARISONS = 2
+	IDLE_COMPARISONS = 2,
+	/* These limit the log when the worlds stay different for a whole flight. */
+	LOGGED_DIFFERENCES = 16,
+	LOGGED_REPAIRS = 20
 };
 
 typedef struct ResyncBuffer {
@@ -82,6 +86,7 @@ static struct {
 	ResyncBuffer messages;
 	size_t next_message;
 	size_t acknowledged;
+	int logged_repairs;
 
 	/* Host */
 	int player;
@@ -244,8 +249,12 @@ void XwaFlightResync_WorldCompared(int tick, const XwaFlightWorldImage* image, c
 void XwaFlightResync_Request(int tick) {
 	uint32_t first = 0;
 
-	if (g_resync.active || tick != g_resync.tick || !XwaFlightResync_FindPieces())
+	if (g_resync.active || tick != g_resync.tick)
 		return;
+	if (!XwaFlightResync_FindPieces()) {
+		Aeron_LogError("xwa.network", "world repair: the world of tick %d has an unexpected layout", tick);
+		return;
+	}
 	Aeron_LogInfo("xwa.network", "world repair: asking the host for the world of tick %d", tick);
 	XwaFlightResync_Stop();
 	g_resync.active = 1;
@@ -273,6 +282,8 @@ void XwaFlightResync_KeepMessage(const XwaFlightWorldMessage* message) {
 		!XwaFlightResync_Append(&g_resync.messages, message->inputs,
 								(size_t)message->count * sizeof(message->inputs[0]))) {
 		/* A repair needs all messages. */
+		Aeron_LogError("xwa.network", "world repair: not enough memory for the world messages (%zu bytes)",
+					   g_resync.messages.size);
 		XwaFlightResync_Stop();
 		g_resync.tick = -1;
 		g_resync.messages.size = 0;
@@ -356,8 +367,16 @@ static void XwaFlightResync_HandleChecksums(int player, const uint32_t* packet, 
 
 	/* One client at a time. Another one asks again after the next comparison. */
 	if ((int)packet[1] != g_resync.tick || !g_players[player].connectedFlag || g_resync.data.size ||
-		(g_resync.active && player != g_resync.player))
+		(g_resync.active && player != g_resync.player)) {
+		if (first == 0)
+			Aeron_LogInfo(
+				"xwa.network",
+				"world repair: ignored the request of player %d for tick %d (last compared tick: %d, "
+				"repair of player %d %s)",
+				player, (int)packet[1], g_resync.tick, g_resync.player,
+				g_resync.active ? "is running" : "has ended");
 		return;
+	}
 	if (first == 0) {
 		uint32_t* checksums = realloc(g_resync.client_checksums, (total + 1) * sizeof(*checksums));
 
@@ -378,7 +397,8 @@ static void XwaFlightResync_HandleChecksums(int player, const uint32_t* packet, 
 	if (g_resync.client_checksums_arrived != total)
 		return;
 	if (!XwaFlightResync_CollectData()) {
-		Aeron_LogError("xwa.network", "world repair: the host's world has an unexpected layout");
+		Aeron_LogError("xwa.network", "world repair: the host's world of tick %d has an unexpected layout",
+					   g_resync.tick);
 		XwaFlightResync_Stop();
 		return;
 	}
@@ -390,6 +410,7 @@ void XwaFlightResync_Send(void) {
 	if (!g_resync.active || !g_resync.data.size || !NetSession_GetLocalPlayerId())
 		return;
 	if (!g_players[g_resync.player].connectedFlag || !g_netSession.players[g_resync.player].activeFlag) {
+		Aeron_LogInfo("xwa.network", "world repair stopped: player %d left", g_resync.player);
 		XwaFlightResync_Stop();
 		return;
 	}
@@ -431,8 +452,12 @@ static void XwaFlightResync_SendAck(void) {
 static void XwaFlightResync_HandleChunk(const uint32_t* packet, int size) {
 	/* The packets of the host arrive in order. */
 	if (packet[2] != g_resync.arrived ||
-		!XwaFlightResync_Append(&g_resync.data, &packet[3], (size_t)(size - CHUNK_HEADER_BYTES)))
+		!XwaFlightResync_Append(&g_resync.data, &packet[3], (size_t)(size - CHUNK_HEADER_BYTES))) {
+		Aeron_LogError("xwa.network", "world repair stopped: received data for offset %u, expected %zu",
+					   packet[2], g_resync.arrived);
+		XwaFlightResync_Stop();
 		return;
+	}
 	g_resync.arrived = g_resync.data.size;
 	if (g_resync.arrived - g_resync.acknowledged >= ACK_AFTER_BYTES)
 		XwaFlightResync_SendAck();
@@ -467,6 +492,98 @@ static int XwaFlightResync_BuildImage(uint8_t* out, size_t capacity, uint32_t pi
 		at += count;
 	}
 	return next == end && at == size;
+}
+
+/* Logs the first difference between the two versions of a record. A version is
+ * NULL if that computer doesn't have the record. */
+static void XwaFlightResync_LogRecord(const char* name, const uint8_t* mine, const uint8_t* host,
+									  size_t size) {
+	size_t at = 0;
+
+	if (mine == NULL && host == NULL)
+		return;
+	if (mine == NULL || host == NULL) {
+		Aeron_LogWarn("xwa.network", "  %s: only %s has it", name,
+					  mine != NULL ? "this computer" : "the host");
+		return;
+	}
+	while (at < size && mine[at] == host[at])
+		++at;
+	if (at == size)
+		return;
+	/* Start at a whole 32-bit value, which is easier to read. */
+	at &= ~(size_t)3;
+	if (size - at < 4)
+		at = size < 4 ? 0 : size - 4;
+	Aeron_LogWarn("xwa.network", "  %s: byte %zu of %zu is %08x here, %08x on the host", name, at, size,
+				  size < 4 ? mine[at] : Aeron_ReadU32Le(mine + at),
+				  size < 4 ? host[at] : Aeron_ReadU32Le(host + at));
+}
+
+static const char* XwaFlightResync_TypeName(int type) {
+	const char* name = XwaNames_Name(&g_xwaObjectTypeNames, type);
+
+	return name != NULL ? name : type == OBJ_None ? "empty" : "?";
+}
+
+static void XwaFlightResync_LogObject(uint32_t slot, const uint8_t* mine, const uint8_t* host) {
+	const int type = Aeron_ReadU16Le(mine);
+	const int host_type = Aeron_ReadU16Le(host);
+	XwaWorldStateRecords a;
+	XwaWorldStateRecords b;
+
+	XwaWorldState_FindRecords(mine, &a);
+	XwaWorldState_FindRecords(host, &b);
+	Aeron_LogWarn("xwa.network", " object %u: type %d (%s) here, type %d (%s) on the host", slot, type,
+				  XwaFlightResync_TypeName(type), host_type, XwaFlightResync_TypeName(host_type));
+	if (type != host_type)
+		return;
+	XwaFlightResync_LogRecord("object", a.object, b.object, offsetof(FlightSerializedObjectRecord, mobj));
+	XwaFlightResync_LogRecord("mobile object", a.mobile, b.mobile,
+							  offsetof(FlightSerializedMobileObject, moveVectorDirty));
+	XwaFlightResync_LogRecord("craft", a.craft, b.craft, sizeof(FlightSerializedCraftData));
+	XwaFlightResync_LogRecord("warhead", a.warhead, b.warhead, sizeof(FlightSerializedWarheadGuidanceState));
+	XwaFlightResync_LogRecord("character", a.character, b.character,
+							  sizeof(FlightSerializedMobileObjectCharData));
+}
+
+static void XwaFlightResync_LogDifferences(void) {
+	const uint8_t* next = g_resync.data.data;
+	const uint8_t* end = next + g_resync.data.size;
+	const XwaWorldStateSections* sections = &g_resync.image.sections;
+	int count = 0;
+
+	if (g_resync.logged_repairs == LOGGED_REPAIRS)
+		return;
+	if (++g_resync.logged_repairs == LOGGED_REPAIRS)
+		Aeron_LogWarn("xwa.network", " the differences of later repairs in this flight aren't logged");
+	while (end - next >= PIECE_HEADER_BYTES) {
+		const uint32_t index = Aeron_ReadU16Le(next);
+		const size_t size = Aeron_ReadU16Le(next + 2);
+		const uint8_t* host = next + PIECE_HEADER_BYTES;
+
+		next = host + size;
+		if (index >= g_resync.pieces.count || ++count > LOGGED_DIFFERENCES)
+			continue;
+		const ResyncPiece* piece = &g_resync.pieces.items[index];
+		const uint8_t* mine = g_resync.image.data + piece->start;
+
+		if (index < g_regionObjectSlotEnd) {
+			XwaFlightResync_LogObject(index, mine, host);
+		} else {
+			const char* name = piece->start < sections->missionEnd   ? "mission"
+							   : piece->start < sections->playersEnd ? "players"
+																	 : "extensions";
+			const size_t section = piece->start < sections->missionEnd   ? sections->objectsEnd
+								   : piece->start < sections->playersEnd ? sections->missionEnd
+																		 : sections->playersEnd;
+
+			Aeron_LogWarn("xwa.network", " %s, from byte %zu", name, piece->start - section);
+			XwaFlightResync_LogRecord(name, mine, host, size < piece->size ? size : piece->size);
+		}
+	}
+	if (count > LOGGED_DIFFERENCES)
+		Aeron_LogWarn("xwa.network", " and %d more differences", count - LOGGED_DIFFERENCES);
 }
 
 /* As in the original: the vectors of the objects are calculated again from
@@ -525,6 +642,7 @@ static int XwaFlightResync_Apply(const uint32_t* packet) {
 		   XwaFlightChecksum_Calculate(&image, checksums) &&
 		   memcmp(checksums, (const uint8_t*)packet + cursor.at, sizeof(checksums)) == 0;
 	if (same) {
+		XwaFlightResync_LogDifferences();
 		memcpy(g_worldStateBuffer, data, image.size);
 		g_worldStateSize = worldStateSize = (int)image.size;
 		memcpy(g_worldStateDupBuffer, data, image.size);

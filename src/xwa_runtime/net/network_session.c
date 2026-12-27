@@ -28,6 +28,45 @@ enum {
 	SESSION_FAILED
 };
 
+static const char* const s_phaseNames[] = { "idle",
+											"closing the last session",
+											"creating DirectPlay",
+											"contacting the lobby",
+											"opening the session",
+											"creating the player",
+											"creating the group",
+											"reading the players",
+											"registering with the lobby",
+											"waiting for the host",
+											"waiting to be admitted",
+											"connected",
+											"failed" };
+static const char* const s_errorNames[] = { "none",
+											"invalid request",
+											"unauthorized",
+											"not found",
+											"conflict",
+											"incompatible",
+											"full",
+											"not joinable",
+											"closed",
+											"body too large",
+											"unsupported media type",
+											"rate limited",
+											"no capacity",
+											"unavailable",
+											"method not allowed",
+											"connection failed",
+											"network error",
+											"timeout",
+											"no memory",
+											"no lobby configured",
+											"busy" };
+
+typedef char phase_names_match[sizeof(s_phaseNames) / sizeof(s_phaseNames[0]) == SESSION_FAILED + 1 ? 1 : -1];
+typedef char error_names_match
+	[sizeof(s_errorNames) / sizeof(s_errorNames[0]) == AERON_DPLAY_DIRECTORY_ERROR_BUSY + 1 ? 1 : -1];
+
 static struct {
 	int phase, host, opened, registered, closing, cancel_join, flight, lost;
 	GUID instance;
@@ -108,12 +147,23 @@ void XwaNetworkSession_OnClose(void) {
 
 void XwaNetworkSession_Leave(void) { Net_ShutdownDirectPlaySession(); }
 
+static const char* XwaNetworkSession_ErrorName(AeronDplayDirectoryError error) {
+	return (unsigned)error < sizeof(s_errorNames) / sizeof(s_errorNames[0]) ? s_errorNames[error] : "unknown";
+}
+
 static int XwaNetworkSession_Fail(AeronDplayDirectoryError error) {
-	Aeron_LogWarn("xwa.network", "Session failed in phase %d (error %u)", g_session.phase, (unsigned)error);
+	Aeron_LogWarn("xwa.network", "session failed while %s (%s): %s", s_phaseNames[g_session.phase],
+				  g_session.host ? "host" : "client", XwaNetworkSession_ErrorName(error));
 	XwaNetworkSession_Leave();
 	g_session.error = error;
 	g_session.phase = SESSION_FAILED;
 	return 0;
+}
+
+static int XwaNetworkSession_FailDirectPlay(HRESULT result) {
+	Aeron_LogWarn("xwa.network", "DirectPlay error 0x%08x while %s", (unsigned)result,
+				  s_phaseNames[g_session.phase]);
+	return XwaNetworkSession_Fail(AERON_DPLAY_DIRECTORY_ERROR_CONNECTION_FAILED);
 }
 
 static int XwaNetworkSession_Start(const char* info, const char* player, const char* name, int host,
@@ -139,6 +189,8 @@ static int XwaNetworkSession_Start(const char* info, const char* player, const c
 	if (room)
 		g_session.instance = *room;
 	g_session.phase = SESSION_CLOSE;
+	Aeron_LogInfo("xwa.network", "%s a game with OpenXWA %s, mod '%s'", host ? "hosting" : "joining",
+				  OPENXWA_VERSION, XwaPort_ModName());
 	return XWA_NETWORK_PENDING;
 }
 
@@ -212,12 +264,19 @@ static int XwaNetworkSession_Handshake(void) {
 		int* packet = Net_GetNextAppPacket(&sender, &size);
 		if (!packet)
 			break;
-		if (size < header || packet[0] != NET_PACKET_SEQUENCE_STATUS)
+		if (size < header || packet[0] != NET_PACKET_SEQUENCE_STATUS) {
+			Aeron_LogInfo("xwa.network", "ignored packet %d (%u bytes) before the first packet of the host",
+						  size >= 4 ? packet[0] : 0, size);
 			continue;
+		}
 		NetRosterSyncPacket sync = { 0 };
 		memcpy(&sync, packet, size < sizeof(sync) ? size : sizeof(sync));
-		if (sync.peerCount > 40 || size < header + sync.peerCount * sizeof(sync.peers[0]))
+		if (sync.peerCount > 40 || size < header + sync.peerCount * sizeof(sync.peers[0])) {
+			Aeron_LogWarn("xwa.network",
+						  "the first packet of the host has a wrong size: %u bytes for %u players", size,
+						  (unsigned)sync.peerCount);
 			continue;
+		}
 		g_frontState.netHostPlayerId = sender;
 		NetReliablePeerSlot saved = { 0 };
 		for (unsigned i = 0; i < g_frontState.netSequenceCount; ++i)
@@ -274,6 +333,8 @@ static int XwaNetworkSession_Register(void) {
 	if (status.state != AERON_DPLAY_DIRECTORY_SUCCEEDED)
 		return XWA_NETWORK_PENDING;
 	g_session.phase = SESSION_ESTABLISHED;
+	Aeron_LogInfo("xwa.network", "game registered with the lobby, this computer has player id %d",
+				  g_frontState.netRuntimeLocalPlayer.playerId);
 	return 1;
 }
 
@@ -329,7 +390,7 @@ int XwaNetworkSession_Tick(void) {
 			if (result == DPERR_PENDING || result == DPERR_BUSY)
 				break;
 			if (result)
-				return XwaNetworkSession_Fail(AERON_DPLAY_DIRECTORY_ERROR_CONNECTION_FAILED);
+				return XwaNetworkSession_FailDirectPlay(result);
 			g_session.instance = g_frontState.netJoinedSessionGuid = desc.guidInstance;
 			g_session.phase = SESSION_PLAYER;
 			break;
@@ -352,7 +413,7 @@ int XwaNetworkSession_Tick(void) {
 			if (result == DPERR_PENDING || result == DPERR_BUSY)
 				break;
 			if (result)
-				return XwaNetworkSession_Fail(AERON_DPLAY_DIRECTORY_ERROR_CONNECTION_FAILED);
+				return XwaNetworkSession_FailDirectPlay(result);
 			g_frontState.netGroupDplayId = (int)group;
 			g_frontState.netRuntimeReliablePeerSlots[0].directPlayId = g_frontState.netGroupDplayId;
 			g_frontState.netSequenceCount = 1;
@@ -394,6 +455,8 @@ int XwaNetworkSession_Admission(int sender, int player) {
 	AeronDplayDirectory_FinishJoin();
 	g_session.deadline = 0;
 	g_session.phase = SESSION_ESTABLISHED;
+	Aeron_LogInfo("xwa.network", "admitted by the host (player id %d), this computer has player id %d",
+				  sender, player);
 	return 1;
 }
 
@@ -404,6 +467,7 @@ void XwaNetworkSession_Reject(void) {
 }
 
 void XwaNetworkSession_HostLost(void) {
+	Aeron_LogWarn("xwa.network", "the host left the session%s", g_session.flight ? " during the flight" : "");
 	if (g_session.phase != SESSION_ESTABLISHED || g_session.flight)
 		g_session.lost = 1;
 }
@@ -466,6 +530,8 @@ void XwaNetworkSession_Service(void) {
 	AeronDplayDirectory_GetHostStatus(&status);
 	uint64_t now = Aeron_NowUs();
 	if (status.state == AERON_DPLAY_DIRECTORY_FAILED && now >= g_session.retry) {
+		Aeron_LogWarn("xwa.network", "the lobby registration failed (%s), registering again",
+					  XwaNetworkSession_ErrorName(status.error));
 		AeronDplayDirectory_StartHosting(&g_session.instance, &g_session.published);
 		g_session.retry = now + 15000000;
 	}

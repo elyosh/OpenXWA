@@ -14,6 +14,16 @@ extern "C" {
 /* The highest pilot rating that has a name. */
 enum { XWA_NETWORK_MAX_RATING = STR_JEDI_MASTER5_ABR - STR_TARGET_DRONE_ABR };
 
+typedef enum XwaNetworkLoss {
+	XWA_NETWORK_LOSS_OVERDUE, /* a packet is missing, and the sender didn't send it again */
+	XWA_NETWORK_LOSS_SKIPPED, /* the game stopped waiting for a missing packet */
+	XWA_NETWORK_LOSS_QUEUE_FULL
+} XwaNetworkLoss;
+
+/* Logs each kind of loss at most once per second. `player_id` is the DirectPlay
+ * id of the sender, or 0 if the queue is full. */
+void XwaNetworkPackets_LogLoss(XwaNetworkLoss loss, int player_id);
+
 /* Returns 1 if the sizes in a packet from DirectPlay are right. */
 int XwaNetworkPackets_CheckWire(const NetSessionWirePacket* wire, uint32_t size);
 /* Returns 1 if FrontendNet_ProcessNetworkPackets can use the packet: it has a

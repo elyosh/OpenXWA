@@ -11,6 +11,7 @@
 #include "xwa/util/time.h"
 #ifdef XWA_MODERN
 #include "xwa_runtime/net/flight_network.h"
+#include "xwa_runtime/net/network_packets.h"
 #include "xwa_runtime/net/network_session.h"
 #endif
 
@@ -1083,6 +1084,10 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 								if (g_netSessionRecvQueue[queueIndex].meta0 > maxRequests) {
 									/* Stop waiting for the missing packets and deliver the next one we have.
 									 */
+#ifdef XWA_MODERN
+									XwaNetworkPackets_LogLoss(XWA_NETWORK_LOSS_SKIPPED,
+															  g_netSessionRecvQueue[queueIndex].directPlayId);
+#endif
 									g_netSession.reliablePeerSlots[peerSlot].lastActivityMs = timeGetTime();
 									missingSequence = firstMissing;
 									while (1) {
@@ -1139,7 +1144,10 @@ int* NetSession_ReceivePacket(int* outSenderDirectPlayId, int* outPayloadSize) {
 									return (int*)g_netSession.receiveScratchPacket.payload;
 								}
 								channel = isChannelA ? 0 : (isChannelB ? 2 : 1);
-#ifndef XWA_MODERN
+#ifdef XWA_MODERN
+								XwaNetworkPackets_LogLoss(XWA_NETWORK_LOSS_OVERDUE,
+														  g_netSessionRecvQueue[queueIndex].directPlayId);
+#else
 								if (packetType == NET_PACKET_WORLD_MESSAGE) {
 									request[0] = NET_PACKET_WORLD_NACK;
 									request[1] =

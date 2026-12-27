@@ -82,6 +82,21 @@ works with TrackIR on Windows, and with OpenTrack on every platform.
 Flight sounds are placed in 3D. With headphones, a dedicated mode lets you
 hear where each sound comes from. 5.1 and 7.1 speakers are also supported.
 
+## Multiplayer
+
+Up to eight players can fly skirmishes and melees together over the internet,
+from the **Multiplayer** screen of the combat simulator. All players need the
+same version of OpenXWA and the same mod.
+
+If you report a multiplayer problem, please include the `diagnostics` folder
+of every player in the game:
+
+| Platform | Folder |
+|---|---|
+| Windows | `%APPDATA%\TotallyOpen\OpenXWA\diagnostics` |
+| macOS | `~/Library/Application Support/TotallyOpen/OpenXWA/diagnostics` |
+| Linux | `~/.local/share/TotallyOpen/OpenXWA/diagnostics` |
+
 ## Getting started
 
 1. Download the latest package for your platform from
@@ -115,12 +130,12 @@ OpenXWA needs a modern GPU.
 
 ## Current state
 
-Every original function not dedicated to multiplayer has been reimplemented,
-including the digital iMUSE audio engine.
+The original functions have been reimplemented, including multiplayer and the
+digital iMUSE audio engine.
 
 OpenXWA remains under active development. Bugs and differences from the
 original game are still possible despite this level of coverage. Multiplayer
-is not implemented.
+is new and needs more testing.
 
 ## OpenXW, OpenTIE, and OpenXvT
 

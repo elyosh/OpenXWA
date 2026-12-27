@@ -1,5 +1,6 @@
 #include "xwa_runtime/runtime/flight_task.h"
 #include "xwa/flight/hangar.h"
+#include "xwa_runtime/net/flight_checksum.h"
 #include "xwa_runtime/net/flight_data.h"
 #include "xwa_runtime/net/flight_frame.h"
 #include "xwa_runtime/net/flight_network.h"
@@ -1062,6 +1063,7 @@ static void XwaFlightTask_ReturnFromMissionEntryFailure(int shutdownSoundEngine)
 }
 
 static void XwaFlightTask_FailMissionStart(void) {
+	Aeron_LogWarn("xwa.network", "the flight didn't start");
 	g_flightDisplaySurfacesActive = 0;
 	Sound_StopAllInstances();
 	XwaFlightTask_Log("mission-start-sync-failed");
@@ -1203,6 +1205,8 @@ static void XwaFlightTask_BeginHostWait(void) {
 	char line[256];
 	char* statusPlayerName;
 
+	Aeron_LogWarn("xwa.network", "tick %d: no messages from the host, waiting (%d ticks ahead of the host)",
+				  g_serverTickTime, g_inputTimestamp - g_serverTickTime);
 	FlightNet_BroadcastPlayerDisconnected(g_localPlayer);
 	g_flightNetHostTimeoutElapsedMs = 0;
 	g_inputTimestamp += (int)Time_GetFrameDelta();
@@ -1282,17 +1286,34 @@ static void XwaFlightTask_WaitForHost(void) {
 		g_flightNetClockAdjustAccumTicks +=
 			g_inputTimestamp - (g_serverTickTime + g_flightNetClockLeadAllowanceMs);
 		g_inputTimestamp = g_serverTickTime + g_flightNetClockLeadAllowanceMs;
+		Aeron_LogInfo("xwa.network", "tick %d: receiving messages from the host again", g_serverTickTime);
 		return;
 	}
 	if (leave) {
-		Aeron_LogWarn("xwa.network", "flight ended at tick %d: no message from the host", g_serverTickTime);
+		Aeron_LogWarn("xwa.network", "flight ended at tick %d: %s", g_serverTickTime,
+					  g_flightNetHostTimeoutElapsedMs > 7080 ? "no message from the host for 30 seconds"
+															 : "the player stopped waiting for the host");
 		XwaFlightTask_LeaveWithoutHost();
 	}
+}
+
+static void XwaFlightTask_LogEnd(void) {
+	int compared;
+	int different;
+
+	XwaFlightChecksum_Counts(&compared, &different);
+	Aeron_LogInfo("xwa.network", "flight ended at tick %d: %s (worlds different in %d of %d comparisons)",
+				  g_serverTickTime,
+				  g_flightNetHostAbortReceived             ? "a player ended it for everybody"
+				  : g_players[g_localPlayer].connectedFlag ? "the mission is over"
+														   : "this player left",
+				  different, compared);
 }
 
 static void XwaFlightTask_RunMultiplayerFrame(void) {
 	const int drawnTick = g_xwaFlightTaskLastStepTargetTimestamp;
 	XwaFlightTaskLoopTiming timing;
+	int lagIndicator;
 
 	/* The debriefing then shows the message that the host left (XwaNetworkSession_EndFlight). */
 	if (XwaNetworkSession_IsLost()) {
@@ -1314,6 +1335,7 @@ static void XwaFlightTask_RunMultiplayerFrame(void) {
 				msg_writeMessageLogFile();
 				g_messageLogFileWriteRequested = 0;
 			}
+			XwaFlightTask_LogEnd();
 			XwaFlightTask_RequestInstanceCleanup(0);
 			return;
 		case XWA_FLIGHT_FRAME_HOST_SILENT:
@@ -1324,6 +1346,13 @@ static void XwaFlightTask_RunMultiplayerFrame(void) {
 			g_xwaFlightTaskNextWakeElapsedUs = XwaTime_GetElapsedUs();
 			return;
 		case XWA_FLIGHT_FRAME_UNCHANGED:
+			/* When the host's messages are late, the prediction stops and nothing else redraws the picture.
+			   Redraw it so that the "High Latency" text appears and disappears. */
+			lagIndicator = g_lagIndicator;
+			XwaFlightTask_UpdateNetworkIndicators();
+			if (g_lagIndicator != lagIndicator) {
+				break;
+			}
 			g_xwaFlightTaskKeepsPicture = 1;
 			return;
 		case XWA_FLIGHT_FRAME_DRAW:

@@ -82,6 +82,9 @@ int Net_PumpIncomingPackets(void) {
 			unsigned int payloadSize;
 
 			if (g_frontState.netRuntimeRecvQueueCount >= 1023) {
+#ifdef XWA_MODERN
+				XwaNetworkPackets_LogLoss(XWA_NETWORK_LOSS_QUEUE_FULL, 0);
+#endif
 				if (wasBackBufferLocked) {
 					g_drawSurfacePtr = FrontendDisplay_LockBackBuffer();
 				}
@@ -3002,6 +3005,11 @@ int* Net_DequeueIncomingPacket(int* outSenderId, unsigned int* outPacketSize) {
 						}
 						if (now - (uint32_t)g_frontState.netRuntimeRecvQueue[queueIndex].aux > retryDelayMs) {
 							if (g_frontState.netRuntimeRecvQueue[queueIndex].meta0 <= retryLimit) {
+#ifdef XWA_MODERN
+								XwaNetworkPackets_LogLoss(
+									XWA_NETWORK_LOSS_OVERDUE,
+									g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId);
+#endif
 								sprintf(debugText, "(RP %d) ", missingSequence);
 								channel = useChannel0 ? 0 : (useChannel2 ? 2 : 1);
 								request[0] = NET_PACKET_NACK;
@@ -3013,6 +3021,11 @@ int* Net_DequeueIncomingPacket(int* outSenderId, unsigned int* outPacketSize) {
 								requestSent = 1;
 							} else {
 								/* The sender did not answer: continue with the next packet that is here. */
+#ifdef XWA_MODERN
+								XwaNetworkPackets_LogLoss(
+									XWA_NETWORK_LOSS_SKIPPED,
+									g_frontState.netRuntimeRecvQueue[queueIndex].directPlayId);
+#endif
 								g_frontState.netRuntimeReliablePeerSlots[peerSlot].lastActivityMs =
 									GetTickCount();
 								missingSequence = firstMissingSequence;

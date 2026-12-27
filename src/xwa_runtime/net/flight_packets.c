@@ -34,7 +34,9 @@ enum {
 	PROBE_TICKS = 472,
 	/* The first frames of a flight are slow, so the client uses the shortest
 	 * of its first measurements. */
-	START_PROBES = 3
+	START_PROBES = 3,
+	/* Log the late inputs of a player at most once every 10 seconds. */
+	LATE_LOG_TICKS = 2360
 };
 
 typedef char batch_fits_packet[BATCH_HEADER_BYTES + BATCH_INPUTS * XWA_FLIGHT_INPUT_WIRE_SIZE <= PACKET_BYTES
@@ -58,6 +60,12 @@ static struct {
 	int probe_time;
 	int start_probes;
 	int start_lead;
+	/* These avoid repeated log lines. `refused` has one bit for each player who still sends inputs after
+	 * leaving. */
+	unsigned int refused;
+	int unknown_sender;
+	int late_messages[XWA_INPUT_HISTORY_PLAYER_COUNT];
+	int next_late_log[XWA_INPUT_HISTORY_PLAYER_COUNT];
 } g_packets;
 
 static uint32_t g_packet[PACKET_BYTES / sizeof(uint32_t)];
@@ -94,6 +102,9 @@ static void XwaFlightPackets_HandleProbeReply(int sent) {
 			XwaFlightPackets_SendClockProbe();
 		else if (g_packets.start_lead < PROBE_TICKS)
 			g_flightNetClockLeadAllowanceMs = g_packets.start_lead;
+		if (g_packets.start_probes == START_PROBES)
+			Aeron_LogInfo("xwa.network", "round trip to the host: %d ticks",
+						  g_packets.start_lead - PROBE_MARGIN_TICKS);
 		return;
 	}
 	if (lead >= PROBE_TICKS)
@@ -112,6 +123,10 @@ static void XwaFlightPackets_HandleBatch(int sender, int player, const uint32_t*
 	if (!NetSession_GetLocalPlayerId() || player == g_localPlayer || size < BATCH_HEADER_BYTES)
 		return;
 	if (!g_players[player].connectedFlag || (g_packets.departed & (1u << player))) {
+		if (!(g_packets.refused & (1u << player)))
+			Aeron_LogInfo("xwa.network", "ignoring inputs from player %d, who already left the flight",
+						  player);
+		g_packets.refused |= 1u << player;
 		g_flightNetScratchPacket[0] = NET_PACKET_PLAYER_ABORT;
 		g_flightNetScratchPacket[1] = (uint32_t)player;
 		NetSession_SendPacket(sender, g_flightNetScratchPacket, 8);
@@ -166,8 +181,10 @@ static int XwaFlightPackets_HandleWorldPart(int sender, const uint32_t* packet, 
 	for (int i = 0; i < count; ++i) {
 		XwaFlightWorldInput* input = &world->inputs[world->count];
 
-		if (world->count == (int)(sizeof(world->inputs) / sizeof(world->inputs[0])))
+		if (world->count == (int)(sizeof(world->inputs) / sizeof(world->inputs[0]))) {
+			Aeron_LogWarn("xwa.network", "world message %d has more than %d inputs", tick, world->count);
 			return 0;
+		}
 		input->player = XwaStateCursor_GetU8(&cursor);
 		if (!XwaFlightInputs_Get(&cursor, &input->tick, &input->input) || input->tick > tick ||
 			input->player >= XWA_INPUT_HISTORY_PLAYER_COUNT) {
@@ -179,14 +196,21 @@ static int XwaFlightPackets_HandleWorldPart(int sender, const uint32_t* packet, 
 	return last;
 }
 
-static void XwaFlightPackets_HandlePlayerAbort(int player) {
+static void XwaFlightPackets_HandlePlayerAbort(int sender, int player) {
 	if (player < 0 || player >= XWA_INPUT_HISTORY_PLAYER_COUNT)
 		return;
 	/* The other computers remove the player with the host's next message. */
-	if (NetSession_GetLocalPlayerId())
+	if (NetSession_GetLocalPlayerId()) {
+		if (!(g_packets.departed & (1u << player)))
+			Aeron_LogInfo("xwa.network", "tick %d: player %d left the flight", g_serverTickTime, player);
 		g_packets.departed |= 1u << player;
+	}
 	if (player != g_localPlayer)
 		return;
+	/* A player who leaves also receives their own packet, so check that the host sent it. */
+	if (!NetSession_GetLocalPlayerId() && sender == NetSession_GetHostDplayId())
+		Aeron_LogWarn("xwa.network", "tick %d: the host removed this player from the flight",
+					  g_serverTickTime);
 	g_playerAbortFlags[g_localPlayer] = 1;
 	g_flightMissionEndPending = 1;
 	g_players[g_localPlayer].connectedFlag = 0;
@@ -197,8 +221,14 @@ static int XwaFlightPackets_Handle(int sender, const uint32_t* packet, int size)
 	const int player = NetSession_FindPlayerSlotByDpid(sender);
 	const int value = size >= 8 ? (int)packet[1] : 0;
 
-	if (size < 4 || player >= XWA_INPUT_HISTORY_PLAYER_COUNT)
+	if (size < 4 || player >= XWA_INPUT_HISTORY_PLAYER_COUNT) {
+		if (sender != g_packets.unknown_sender)
+			Aeron_LogWarn("xwa.network",
+						  "dropped packet %d (%d bytes) from player id %d, who isn't in this flight",
+						  size >= 4 ? (int)packet[0] : 0, size, sender);
+		g_packets.unknown_sender = sender;
 		return 0;
+	}
 	switch (packet[0]) {
 		case NET_PACKET_WORLD_MESSAGE:
 			g_flightNetHostTimeoutElapsedMs = 0;
@@ -242,17 +272,22 @@ static int XwaFlightPackets_Handle(int sender, const uint32_t* packet, int size)
 				g_flightNetResyncPlayerDplayId = value;
 			break;
 		case NET_PACKET_SESSION_ABORT:
+			Aeron_LogInfo("xwa.network", "tick %d: player %d ended the flight for all players",
+						  g_serverTickTime, player);
 			g_flightMissionEndPending = 1;
 			g_flightNetHostAbortReceived = 1;
 			g_players[g_localPlayer].connectedFlag = 0;
 			break;
 		case NET_PACKET_PLAYER_ABORT:
 			if (size >= 8)
-				XwaFlightPackets_HandlePlayerAbort(value);
+				XwaFlightPackets_HandlePlayerAbort(sender, value);
 			break;
 		case NET_PACKET_PLAYER_DISCONNECTED:
-			if (size >= 8 && value >= 0 && value < XWA_INPUT_HISTORY_PLAYER_COUNT)
+			if (size >= 8 && value >= 0 && value < XWA_INPUT_HISTORY_PLAYER_COUNT) {
+				Aeron_LogInfo("xwa.network", "tick %d: player %d is waiting for messages from the host",
+							  g_serverTickTime, value);
 				g_playerConnected[value] = 0;
+			}
 			break;
 		default:
 			break;
@@ -278,6 +313,29 @@ const XwaFlightWorldMessage* XwaFlightPackets_Read(void) {
 	}
 }
 
+/* Returns 1 if the host doesn't have the player's inputs for the next world message. */
+static int XwaFlightPackets_IsLate(int player) {
+	const InputFrame* newest;
+
+	if (!g_players[player].connectedFlag || (g_packets.departed & (1u << player)))
+		return 0;
+	newest = FlightSync_FindLastNonzeroInputFrame(player);
+	return newest == NULL ||
+		   newest->timestamp <= g_flightNetLastSentWorldMessageTimestamp + XWA_FLIGHT_WORLD_TICKS;
+}
+
+static void XwaFlightPackets_LogLatePlayers(void) {
+	for (int player = 0; player < XWA_INPUT_HISTORY_PLAYER_COUNT; ++player) {
+		if (g_packets.late_messages[player] == 0 ||
+			g_flightNetLastSentWorldMessageTimestamp < g_packets.next_late_log[player])
+			continue;
+		Aeron_LogWarn("xwa.network", "tick %d: inputs of player %d arrived too late for %d world messages",
+					  g_flightNetLastSentWorldMessageTimestamp, player, g_packets.late_messages[player]);
+		g_packets.late_messages[player] = 0;
+		g_packets.next_late_log[player] = g_flightNetLastSentWorldMessageTimestamp + LATE_LOG_TICKS;
+	}
+}
+
 /* As in the original: every 8 ticks, once the inputs of all players for this
  * time have arrived. If they are late, the host waits for at most 5 messages. */
 static int XwaFlightPackets_IsWorldMessageDue(void) {
@@ -293,14 +351,12 @@ static int XwaFlightPackets_IsWorldMessageDue(void) {
 		return 0;
 	if (waited <= WORLD_LATE_MESSAGES * XWA_FLIGHT_WORLD_TICKS) {
 		for (int player = 0; player < XWA_INPUT_HISTORY_PLAYER_COUNT; ++player) {
-			const InputFrame* newest;
-
-			if (!g_players[player].connectedFlag || (g_packets.departed & (1u << player)))
-				continue;
-			newest = FlightSync_FindLastNonzeroInputFrame(player);
-			if (newest == NULL ||
-				newest->timestamp <= g_flightNetLastSentWorldMessageTimestamp + XWA_FLIGHT_WORLD_TICKS)
+			if (XwaFlightPackets_IsLate(player))
 				return 0;
+		}
+	} else {
+		for (int player = 0; player < XWA_INPUT_HISTORY_PLAYER_COUNT; ++player) {
+			g_packets.late_messages[player] += XwaFlightPackets_IsLate(player);
 		}
 	}
 	g_flightNetNextClientInputSendTimestamp += XWA_FLIGHT_WORLD_TICKS;
@@ -322,7 +378,7 @@ static void XwaFlightPackets_SendWorldPart(XwaStateCursor* cursor, int part, int
 }
 
 static void XwaFlightPackets_RemovePlayer(int player, const char* reason) {
-	Aeron_LogWarn("xwa.network", "player %d removed: %s", player, reason);
+	Aeron_LogWarn("xwa.network", "tick %d: player %d removed: %s", g_serverTickTime, player, reason);
 	FlightNet_BroadcastPlayerAbort(player);
 	g_flightNetPeerSilenceTicks[player] = 0;
 	g_packets.departed |= 1u << player;
@@ -380,6 +436,7 @@ int XwaFlightPackets_SendWorldMessage(void) {
 	}
 	XwaFlightPackets_SendWorldPart(&cursor, part, 1, count);
 	XwaFlightPackets_CheckSilence();
+	XwaFlightPackets_LogLatePlayers();
 	return 1;
 }
 

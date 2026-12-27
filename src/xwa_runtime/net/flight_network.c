@@ -58,6 +58,17 @@ typedef enum FlightSyncPhase {
 	FLIGHT_SYNC_ACKS   /* host: waits for the answers, at most 100 ticks */
 } FlightSyncPhase;
 
+static const char* const s_phaseWaitsFor[] = { "nothing",
+											   "the options of all players",
+											   "the host's list of options",
+											   "the taunts of all players",
+											   "all players to load the mission",
+											   "the host's start packet",
+											   "replies to the start packet" };
+
+typedef char
+	phase_texts_match[sizeof(s_phaseWaitsFor) / sizeof(s_phaseWaitsFor[0]) == FLIGHT_SYNC_ACKS + 1 ? 1 : -1];
+
 /* What arrived. A player can be ahead of the others and send the packets of
  * the next phase, so each packet counts in any phase. One bit per player. */
 static struct {
@@ -97,8 +108,11 @@ static int XwaFlightNetwork_HostSession(void) {
 	while ((packet = NetSession_ReceiveGamePacket(&sender, &size)) != NULL) {
 		const int player = NetSession_FindPlayerSlotByDpid(sender);
 
-		if (packet[0] == NET_PACKET_STARTUP_READY && player < FLIGHT_PLAYERS)
-			g_start.players |= 1u << player;
+		if (packet[0] != NET_PACKET_STARTUP_READY || player >= FLIGHT_PLAYERS)
+			continue;
+		if (!(g_start.players & (1u << player)))
+			Aeron_LogInfo("xwa.network", "flight start: player %d (player id %d) is ready", player, sender);
+		g_start.players |= 1u << player;
 	}
 	for (int i = 0; i < g_netSession.playerCount; ++i) {
 		if (g_netSession.players[i].activeFlag && !(g_start.players & (1u << i)))
@@ -123,8 +137,12 @@ static int XwaFlightNetwork_ClientSession(void) {
 			case NET_PACKET_HOST_CANCELLED:
 			case NET_PACKET_SESSION_CANCELLED:
 			case NET_PACKET_PLAYER_KICKED:
+				Aeron_LogInfo("xwa.network", "flight start: the host %s",
+							  packet[0] == NET_PACKET_PLAYER_KICKED ? "removed this player"
+																	: "cancelled the game");
 				return 0;
 			case NET_PACKET_RETURN_TO_SETUP:
+				Aeron_LogInfo("xwa.network", "flight start: the host returned to the mission setup");
 				return XWA_FLIGHT_NETWORK_SETUP;
 			case NET_PACKET_ROSTER_COUNT:
 				if (size >= 8 && packet[1] > 0 && packet[1] <= FLIGHT_PLAYERS)
@@ -147,8 +165,10 @@ static int XwaFlightNetwork_ClientSession(void) {
 				break;
 		}
 	}
-	if (XwaNetworkSession_IsLost())
+	if (XwaNetworkSession_IsLost()) {
+		Aeron_LogWarn("xwa.network", "flight start: the connection to the host is lost");
 		return 0;
+	}
 	/* While the host is in the briefing, its frontend drops this packet
 	 * (Net_DequeueIncomingPacket). The original sends it only once. */
 	if (!g_start.count && Aeron_NowUs() >= g_start.next_ready)
@@ -167,6 +187,33 @@ static int XwaFlightNetwork_AllPlayers(unsigned int players) {
 			return 0;
 	}
 	return 1;
+}
+
+static void XwaFlightNetwork_LogStartFailure(void) {
+	const unsigned int arrived = g_sync.phase == FLIGHT_SYNC_OPTIONS  ? g_sync.options
+								 : g_sync.phase == FLIGHT_SYNC_TAUNTS ? g_sync.taunts
+								 : g_sync.phase == FLIGHT_SYNC_READY  ? g_sync.ready
+																	  : ~0u;
+
+	Aeron_LogWarn("xwa.network", "flight start: %s while waiting for %s",
+				  XwaNetworkSession_IsLost() ? "the connection to the host is lost" : "no packets received",
+				  s_phaseWaitsFor[g_sync.phase]);
+	for (int i = 0; i < g_netSession.playerCount; ++i) {
+		if (g_netSession.players[i].activeFlag && !(arrived & (1u << i)))
+			Aeron_LogWarn("xwa.network", "flight start: player %d (player id %d) is missing", i,
+						  g_netSession.players[i].directPlayId);
+	}
+}
+
+static void XwaFlightNetwork_LogPlayers(void) {
+	Aeron_LogInfo("xwa.network", "flight start: %d players, this computer is player %d (%s)",
+				  g_netSession.playerCount, g_localPlayer, NetSession_GetLocalPlayerId() ? "host" : "client");
+	for (int i = 0; i < g_netSession.playerCount; ++i) {
+		Aeron_LogInfo("xwa.network", "flight start: player %d has player id %d%s%s", i,
+					  g_netSession.players[i].directPlayId,
+					  g_netSession.players[i].directPlayId == NetSession_GetHostDplayId() ? ", host" : "",
+					  g_netSession.players[i].activeFlag ? "" : ", already left");
+	}
 }
 
 static void XwaFlightNetwork_ShowBox(void) {
@@ -294,6 +341,10 @@ static void XwaFlightNetwork_HandlePacket(const int* packet, int sender, int siz
 					XwaFlightNetwork_ReadOptions(i, &list->options[i]);
 				}
 				g_sync.options_list = 1;
+			} else if (!host) {
+				Aeron_LogError("xwa.network",
+							   "flight start: invalid options list from the host (%d bytes, expected %d)",
+							   size, XwaFlightNetwork_OptionsListSize() + 4);
 			}
 			break;
 		}
@@ -334,6 +385,7 @@ static int XwaFlightNetwork_ReadPackets(uint64_t timeout_us) {
 }
 
 static void XwaFlightNetwork_BeginOptions(void) {
+	XwaFlightNetwork_LogPlayers();
 	if (NetSession_GetLocalPlayerId()) {
 		FlightNetOptionsWire options;
 
@@ -410,8 +462,7 @@ int XwaFlightNetwork_Options(void) {
 		/* As in the original, the flight starts without the missing taunts. */
 		const int start = g_sync.phase == FLIGHT_SYNC_TAUNTS && !XwaNetworkSession_IsLost();
 
-		Aeron_LogWarn("xwa.network", "flight start: no answer in the options exchange (phase %d)",
-					  g_sync.phase);
+		XwaFlightNetwork_LogStartFailure();
 		return XwaFlightNetwork_EndSync(start);
 	}
 	if (g_sync.phase == FLIGHT_SYNC_OPTIONS && XwaFlightNetwork_AllPlayers(g_sync.options)) {
@@ -446,6 +497,7 @@ int XwaFlightNetwork_BeginStart(void) {
 /* Starts the clock when the start packet arrives. */
 static void XwaFlightNetwork_StartClock(void) {
 	XwaFlightNetwork_HideBox();
+	Aeron_LogInfo("xwa.network", "flight started, %d ticks per step", XwaModernFlightTiming_StepTicks());
 	g_flightNetScratchPacket[0] = NET_PACKET_ACK;
 	NetSession_SendPacket(NetSession_GetHostDplayId(), g_flightNetScratchPacket, 4);
 	Time_GetFrameDelta();
@@ -487,7 +539,7 @@ int XwaFlightNetwork_Start(void) {
 		return XwaFlightNetwork_EndStart(1);
 	}
 	if (!XwaFlightNetwork_ReadPackets(PACKET_TIMEOUT_US)) {
-		Aeron_LogWarn("xwa.network", "flight start: no answer before the start (phase %d)", g_sync.phase);
+		XwaFlightNetwork_LogStartFailure();
 		return XwaFlightNetwork_EndStart(0);
 	}
 	if (g_sync.phase == FLIGHT_SYNC_READY && XwaFlightNetwork_AllPlayers(g_sync.ready)) {
